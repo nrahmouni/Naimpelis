@@ -1,6 +1,5 @@
 import type express from 'express';
 import {
-  CHROME_UA,
   buildHlsProxyUrl,
   buildTsProxyUrl,
   type ExtractedStreamResult,
@@ -72,8 +71,6 @@ export async function handleExternalSportsExtract(params: {
   const {
     rawInput,
     resolverType,
-    preferLang,
-    titleHint,
     cacheKey,
     setCache,
     sendOk,
@@ -173,59 +170,10 @@ export async function handleExternalSportsExtract(params: {
     return sendOk(result);
   }
 
-  let canFrame = false;
-  let canProxyInline = false;
-  try {
-    const probeController = new AbortController();
-    const probeTimer = setTimeout(() => probeController.abort(), 3500);
-    const probeRes = await fetch(fullTargetUrl, {
-      headers: { 'User-Agent': CHROME_UA },
-      signal: probeController.signal,
-    });
-    clearTimeout(probeTimer);
-    const ct = String(probeRes.headers.get('content-type') || '').toLowerCase();
-    const xfo = String(probeRes.headers.get('x-frame-options') || '').toLowerCase();
-    const csp = String(probeRes.headers.get('content-security-policy') || '').toLowerCase();
-    probeController.abort();
-    const blockedByXfo = xfo.includes('deny') || xfo.includes('sameorigin');
-    const blockedByCsp =
-      csp.includes('frame-ancestors') &&
-      !csp.includes('frame-ancestors *') &&
-      !csp.includes('frame-ancestors https:');
-    canFrame = probeRes.ok && !blockedByXfo && !blockedByCsp;
-    canProxyInline = probeRes.ok && ct.includes('text/html');
-  } catch {
-    canFrame = false;
-    canProxyInline = false;
-  }
-
-  const useInlineProxy =
-    canProxyInline ||
-    /(^|\.)(vidfast\.[a-z.]+|vidsrc\.[a-z.]+|videm\.buzz|2embed\.cc)/i.test(fullTargetUrl);
-  const inlineEmbedUrl = useInlineProxy
-    ? `/api/embed-proxy?url=${encodeURIComponent(fullTargetUrl)}`
-    : fullTargetUrl;
-  const playInline = canFrame || useInlineProxy;
-
-  const extFallbackResult: ExtractedStreamResult = {
-    success: true,
-    mode: playInline ? 'embed' : 'cloud',
-    streamUrl: playInline ? inlineEmbedUrl : fullTargetUrl,
-    rawStreamUrl: fullTargetUrl,
-    title: titleHint || 'Señal Web Directa',
-    tracks: playInline
-      ? [
-          {
-            id: 'ext-web-embed-1',
-            label: 'Reproductor Web Integrado',
-            lang: preferLang || 'ES',
-            sourceUrl: fullTargetUrl,
-            resolverType: 'web_embed',
-            resolvedStreamUrl: inlineEmbedUrl,
-          },
-        ]
-      : [],
-    expiresAt: Date.now() + 2 * 60 * 1000,
-  };
-  return sendOk(extFallbackResult);
+  return sendJsonStatus(404, {
+    success: false,
+    canUseCloudBrowser: false,
+    error:
+      'Señal sin flujo HLS/MP4 directo compatible (fuentes embed/vidrock desactivadas para garantizar calidad).',
+  });
 }

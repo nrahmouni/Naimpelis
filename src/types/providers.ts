@@ -15,6 +15,9 @@ export interface ProviderLiveItem {
   categoryName: string;
   logo: string;
   playbackUrl: string;
+  langTag?: string;
+  qualityTag?: string;
+  qualityScore?: number;
 }
 
 export interface ProviderMovieItem {
@@ -30,6 +33,9 @@ export interface ProviderMovieItem {
   year: string;
   ext: string;
   playbackUrl: string;
+  langTag?: string;
+  qualityTag?: string;
+  qualityScore?: number;
 }
 
 export interface ProviderSeriesItem {
@@ -44,6 +50,9 @@ export interface ProviderSeriesItem {
   rating: string;
   year: string;
   plot: string;
+  langTag?: string;
+  qualityTag?: string;
+  qualityScore?: number;
 }
 
 export interface ProviderSeriesEpisodeItem {

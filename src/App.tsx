@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Search } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import { RiffanBackIcon, RiffanLoaderR } from './components/ui/RiffanIcons';
 import { pickLang } from './utils/i18n';
@@ -345,7 +345,7 @@ export function App() {
           )}
 
           {activeWorld === 'entry' && !isMobileChatWithKeyboard && !isAutoImmersiveLandscape && (
-            <header className="shrink-0 z-30 h-14 px-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 bg-[#000000]/92 backdrop-blur-2xl border-b border-white/[0.08] flex items-center justify-between gap-3">
+            <header className="shrink-0 z-30 h-14 px-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 bg-[#07080C]/90 backdrop-blur-2xl border-b border-white/[0.08] flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
@@ -368,7 +368,7 @@ export function App() {
                     rif: 'Ɣer deffar',
                     zh: '返回',
                   })}
-                  className="min-w-11 min-h-11 rounded-2xl bg-[#0D0D12]/90 hover:bg-white/[0.08] border border-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all tv-focus-ring shrink-0"
+                  className="min-w-11 min-h-11 rounded-2xl bg-[#0D0F17]/90 hover:bg-white/[0.08] border border-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all tv-focus-ring shrink-0"
                 >
                   <RiffanBackIcon size={19} animate="hover" />
                 </button>
@@ -382,45 +382,92 @@ export function App() {
                     mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   aria-label="RiffanTV"
-                  className="flex items-center min-h-11 py-1 px-1.5 rounded-2xl cursor-pointer active:scale-95 transition-transform group tv-focus-ring"
+                  className="flex items-center min-h-11 py-1 px-1.5 rounded-2xl cursor-pointer active:scale-95 transition-transform group tv-focus-ring shrink-0"
                 >
                   <NaimBrandLogo variant="full" size={30} />
                 </button>
               </div>
 
-              <button
-                type="button"
-                data-tv-focusable="true"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setAvatarMenuOpen(true);
-                }}
-                aria-label={pickLang(lang, {
-                  es: 'Menú de perfil',
-                  ca: 'Menú de perfil',
-                  en: 'Profile menu',
-                  rif: 'Umuɣ n uprufil',
-                  zh: '个人菜单',
-                })}
-                className="relative w-11 h-11 rounded-full border border-white/15 flex items-center justify-center text-sm font-bold text-white cursor-pointer active:scale-95 transition-transform shrink-0 overflow-visible shadow-[0_0_0_2px_rgba(124,58,237,0.22)] tv-focus-ring"
-                style={{ backgroundColor: profile.color || '#7C3AED' }}
+              <nav
+                aria-label="Navegación rápida StreamVid"
+                className="hidden md:flex items-center gap-1 bg-white/[0.04] p-1 rounded-2xl border border-white/[0.07]"
               >
-                {authUser?.photoURL ? (
-                  <img
-                    src={authUser.photoURL}
-                    alt={profile.name}
-                    className="w-full h-full object-cover rounded-full"
-                  />
-                ) : (
-                  <span>{getMonogramInitials(profile.name)}</span>
-                )}
-                {unreadNotificationsCount > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#EB0400] ring-2 ring-[#000000]"
-                  />
-                )}
-              </button>
+                {(
+                  [
+                    { id: 'cine', es: 'Cine y Series', ca: 'Cine i Sèries', en: 'Movies & TV' },
+                    { id: 'tv', es: 'TV en Directo', ca: 'TV en Directe', en: 'Live TV' },
+                    { id: 'futbol', es: 'Fútbol', ca: 'Futbol', en: 'Football' },
+                    { id: 'champions', es: 'Champions', ca: 'Champions', en: 'Champions' },
+                    { id: 'music', es: 'Música', ca: 'Música', en: 'Music' },
+                  ] as const
+                ).map((navItem) => (
+                  <button
+                    key={navItem.id}
+                    type="button"
+                    data-tv-focusable="true"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      enterWorld(navItem.id, { withPortal: true });
+                    }}
+                    className="min-h-9 px-3 rounded-xl text-xs font-bold text-zinc-300 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {pickLang(lang, { es: navItem.es, ca: navItem.ca, en: navItem.en })}
+                  </button>
+                ))}
+              </nav>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setShowCommandSearch(true);
+                  }}
+                  aria-label={pickLang(lang, {
+                    es: 'Buscar en toda la plataforma',
+                    ca: 'Cercar a tota la plataforma',
+                    en: 'Search catalog',
+                  })}
+                  className="w-10 h-10 rounded-full bg-[#0D0F17] hover:bg-white/[0.1] border border-white/[0.09] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all tv-focus-ring"
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setAvatarMenuOpen(true);
+                  }}
+                  aria-label={pickLang(lang, {
+                    es: 'Menú de perfil',
+                    ca: 'Menú de perfil',
+                    en: 'Profile menu',
+                    rif: 'Umuɣ n uprufil',
+                    zh: '个人菜单',
+                  })}
+                  className="relative w-11 h-11 rounded-full border border-white/15 flex items-center justify-center text-sm font-bold text-white cursor-pointer active:scale-95 transition-transform shrink-0 overflow-visible shadow-[0_0_0_2px_rgba(124,58,237,0.22)] tv-focus-ring"
+                  style={{ backgroundColor: profile.color || '#7C3AED' }}
+                >
+                  {authUser?.photoURL ? (
+                    <img
+                      src={authUser.photoURL}
+                      alt={profile.name}
+                      className="w-full h-full object-cover rounded-full"
+                    />
+                  ) : (
+                    <span>{getMonogramInitials(profile.name)}</span>
+                  )}
+                  {unreadNotificationsCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#EB0400] ring-2 ring-[#07080C]"
+                    />
+                  )}
+                </button>
+              </div>
             </header>
           )}
 

@@ -118,7 +118,7 @@ export function useFootballBoardQuery(enabled = true, lang = 'es') {
       const rawItems: FootballMatchboardItem[] = Array.isArray(data?.matches) ? data.matches : [];
       return rawItems.map((item) => {
         const localKickoffTime = formatLocalKickoffTime(
-          item.kickoffMs > 0 ? item.kickoffMs : item.kickoffIso,
+          (item.kickoffMs ?? 0) > 0 ? item.kickoffMs : item.kickoffIso,
           item.kickoffTime,
           tz
         );

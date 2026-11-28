@@ -160,13 +160,6 @@ export function useNativePlayerStageState({
 
   useEffect(() => {
     const readVisibleViewport = (): { w: number; h: number } => {
-      const stageEl = stageWrapperRef?.current;
-      if (stageEl && (isFullscreen || isHorizontalFullscreen)) {
-        const rect = stageEl.getBoundingClientRect();
-        if (rect.width > 100 && rect.height > 100) {
-          return { w: Math.round(rect.width), h: Math.round(rect.height) };
-        }
-      }
       const vv = window.visualViewport;
       const nextW = Math.round(vv?.width || window.innerWidth);
       const nextH = Math.round(vv?.height || window.innerHeight);
@@ -196,10 +189,16 @@ export function useNativePlayerStageState({
       setTimeout(updateViewportOrientation, 350);
     };
 
+    const onWebkitBeginFullscreen = () => {
+      setIsFullscreen(true);
+      setIsHorizontalFullscreen(false);
+    };
+
     const onWebkitEndFullscreen = () => {
       setIsFullscreen(false);
       setIsHorizontalFullscreen(false);
       updateViewportOrientation();
+      setTimeout(updateViewportOrientation, 120);
     };
 
     updateViewportOrientation();
@@ -212,6 +211,7 @@ export function useNativePlayerStageState({
     }
 
     const vidEl = videoRef.current;
+    vidEl?.addEventListener('webkitbeginfullscreen', onWebkitBeginFullscreen);
     vidEl?.addEventListener('webkitendfullscreen', onWebkitEndFullscreen);
     window.addEventListener('resize', updateViewportOrientation);
     window.addEventListener('orientationchange', updateViewportOrientation);
@@ -221,6 +221,7 @@ export function useNativePlayerStageState({
     return () => {
       window.cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
+      vidEl?.removeEventListener('webkitbeginfullscreen', onWebkitBeginFullscreen);
       vidEl?.removeEventListener('webkitendfullscreen', onWebkitEndFullscreen);
       window.removeEventListener('resize', updateViewportOrientation);
       window.removeEventListener('orientationchange', updateViewportOrientation);

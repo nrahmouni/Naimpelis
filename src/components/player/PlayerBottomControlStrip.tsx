@@ -8,6 +8,7 @@ import {
   RiffanSlidersIcon,
 } from '../ui/RiffanIcons';
 import { MediaLanguageSelector } from '../ui/LanguageBadge';
+import { LiveSignalSwitcher } from './LiveSignalSwitcher';
 import { resolveTrackLang } from './trackLabelUtils';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -194,48 +195,14 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
             })()}
           </div>
         ) : videoState.isLive && videoState.tracks.length > 1 ? (
-          <div className="flex items-center gap-1 bg-white/[0.04] p-1 rounded-2xl border border-white/[0.08] shrink-0">
-            {videoState.tracks.slice(0, 5).map((tr, idx) => {
-              const active = idx === videoState.activeTrackIndex;
-              const hasZh = String(tr.lang || '').toUpperCase() === 'ZH' || /中文/.test(tr.label || '');
-              const rawLbl = String(tr.label || '');
-              const shortTag = /edge\s*2/i.test(rawLbl)
-                ? 'Edge 2'
-                : /passthrough/i.test(rawLbl)
-                  ? 'AAC'
-                  : /720p|estabilidad/i.test(`${rawLbl} ${tr.quality || ''}`)
-                    ? '720p'
-                    : /belix/i.test(rawLbl)
-                      ? 'Belix'
-                      : /1080p|directa|españa/i.test(`${rawLbl} ${tr.quality || ''}`)
-                        ? 'HD'
-                        : '';
-              const signalText = `${pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} ${idx + 1}${shortTag ? ` · ${shortTag}` : ''}`;
-              return (
-                <button
-                  key={`${tr.id || 'live'}-${idx}`}
-                  type="button"
-                  title={tr.label}
-                  onClick={() => {
-                    triggerHaptic('light');
-                    onSelectTrack(idx, 0);
-                  }}
-                  className={`min-h-[38px] px-2.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5 ${
-                    active
-                      ? 'bg-[#7C3AED] text-white shadow-[0_4px_14px_rgba(124,58,237,0.4)]'
-                      : 'text-zinc-300 hover:bg-white/10'
-                  }`}
-                >
-                  {hasZh && (
-                    <span className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold">
-                      中文
-                    </span>
-                  )}
-                  <span>{signalText}</span>
-                </button>
-              );
-            })}
-          </div>
+          <LiveSignalSwitcher
+            lang={lang}
+            tracks={videoState.tracks}
+            activeTrackIndex={videoState.activeTrackIndex}
+            mediaTitle={videoState.title}
+            mediaSubtitle={videoState.subtitle}
+            onSelectTrack={onSelectTrack}
+          />
         ) : (
           <div className="flex items-center gap-2 text-xs font-semibold text-zinc-300">
             <RiffanLiveIcon

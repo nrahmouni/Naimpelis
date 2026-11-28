@@ -85,8 +85,18 @@ export async function fetchLiveSportsAgendaFeeds(): Promise<{
                       ? `${homeTeam} vs ${awayTeam}`
                       : String(ev?.title || 'Evento en Vivo').trim();
                   const rawTime = String(ev?.time || '').trim();
-                  const timeMatch = rawTime.match(/(\d{1,2}:\d{2})/);
+                  const parsedKickoffMs = rawTime ? Date.parse(rawTime) : NaN;
+                  const hasValidKickoffMs = Number.isFinite(parsedKickoffMs) && parsedKickoffMs > 0;
+                  const kickoffMs = hasValidKickoffMs ? parsedKickoffMs : undefined;
+                  const kickoffIso = hasValidKickoffMs ? new Date(parsedKickoffMs).toISOString() : undefined;
+                  const timeMatch = rawTime.match(/T(\d{2}:\d{2})/) || rawTime.match(/(\d{1,2}:\d{2})/);
                   const timeStr = timeMatch ? timeMatch[1] : 'EN VIVO';
+
+                  const nowMs = Date.now();
+                  const isWindowLive =
+                    !hasValidKickoffMs ||
+                    (nowMs >= parsedKickoffMs - 15 * 60 * 1000 &&
+                      nowMs <= parsedKickoffMs + 130 * 60 * 1000);
 
                   const key = `sxhd-${leagueName}-${timeStr}-${matchTitle}`;
                   liveGrouped.set(key, {
@@ -97,7 +107,9 @@ export async function fetchLiveSportsAgendaFeeds(): Promise<{
                     competition: leagueName,
                     sport: mappedSport,
                     time: timeStr,
-                    isLive: true,
+                    kickoffMs,
+                    kickoffIso,
+                    isLive: isWindowLive,
                     is247Channel: false,
                     channels: validTracks,
                   });
@@ -112,6 +124,8 @@ export async function fetchLiveSportsAgendaFeeds(): Promise<{
                       code: String(ev?.code || '').trim(),
                       rawTime,
                       timeStr,
+                      kickoffMs,
+                      kickoffIso,
                       channels: validTracks,
                     });
                   }

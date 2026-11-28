@@ -25,6 +25,10 @@ import {
 import { vodHlsManifestCache } from './vodManifestManager.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { evaluateDirectPlayEligibility } from '../../services/mediaPlaneRouter.ts';
+import {
+  consumeWarmRawManifest,
+  prefetchSegmentToWarmCache,
+} from './liveManifestWarmCache.ts';
 
 export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) => string) {
   return async (req: express.Request, res: express.Response): Promise<void> => {
@@ -85,8 +89,12 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
 
       let baseUrl = targetUrl;
       let manifestText = '';
+      const warmEntry = !forceAac && req.method !== 'HEAD' ? consumeWarmRawManifest(targetUrl) : null;
 
-      if (shouldBypassNodeFetch(targetUrl)) {
+      if (warmEntry) {
+        baseUrl = warmEntry.baseUrl || targetUrl;
+        manifestText = warmEntry.text;
+      } else if (shouldBypassNodeFetch(targetUrl)) {
         let fallback = await curlGetText(targetUrl, headers, 7);
         if (!fallback.text || !fallback.text.includes('#EXTM3U')) {
           const plainTxt = await curlPlainGetText(targetUrl, 7).catch(() => '');
@@ -204,7 +212,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
             resolvedUrl.includes('stream_tv=');
           nextLineIsVariantPlaylist = false;
 
-          if (!isPlaylist && forceAac) {
+          if (!isPlaylist) {
             discoveredTsUrls.push(resolvedUrl);
           }
 
@@ -301,6 +309,11 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         (!manifestText.includes('#EXT-X-MEDIA-SEQUENCE') && targetUrl.includes('ibra.lat'));
       if (!forceAac && isStaticVodManifest) {
         vodHlsManifestCache.set(vodCacheKey, finalManifest);
+      } else if (!forceAac && !isStaticVodManifest && discoveredTsUrls.length > 0 && req.method !== 'HEAD') {
+        const latestSeg = discoveredTsUrls[discoveredTsUrls.length - 1];
+        if (latestSeg) {
+          prefetchSegmentToWarmCache(latestSeg, effectiveReferer).catch(() => {});
+        }
       }
 
       applyProxyCorsHeaders(res, reqId);

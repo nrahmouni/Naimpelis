@@ -36,6 +36,53 @@ interface ProvidersCatalogSectionProps {
   ) => void;
 }
 
+type ProviderLangFilter = 'ALL' | 'ES' | 'LAT' | 'EN' | 'HK_TW';
+type ProviderSortMode = 'quality' | 'castellano';
+
+function scoreProviderQuality(name: string, categoryName: string): number {
+  const hay = `${name} ${categoryName}`.toLowerCase();
+  if (/\b(?:4k|uhd|2160p?|ultra\s*hd)\b/.test(hay)) return 400;
+  if (/\b(?:1080p?|fhd|full\s*hd|hevc|bluray)\b/.test(hay)) return 300;
+  if (/\b(?:720p?|hd\+)\b/.test(hay)) return 200;
+  if (/\bhd\b/.test(hay)) return 160;
+  if (/\b(?:sd|480p?|360p?)\b/.test(hay)) return 100;
+  return 160;
+}
+
+function getProviderQualityTag(score: number): string {
+  if (score >= 400) return '4K UHD';
+  if (score >= 300) return '1080p';
+  if (score >= 200) return '720p';
+  if (score <= 100) return 'SD';
+  return 'HD';
+}
+
+function inferProviderLangBucket(name: string, categoryName: string): Exclude<ProviderLangFilter, 'ALL'> {
+  const hay = `${name} ${categoryName}`.toLowerCase();
+  if (/\b(?:hk|hong\s*kong|now\s*sports|tw|taiwan|elta|hami|mod)\b/.test(hay)) return 'HK_TW';
+  if (/\b(?:lat|latino|latin|mexico|argentina|colombia)\b/.test(hay)) return 'LAT';
+  if (/\b(?:en|eng|english|uk|usa|us|sky\s*sports|tnt\s*sports|premier)\b/.test(hay)) return 'EN';
+  return 'ES';
+}
+
+function sortByQualityOrCastellano<T extends { name: string; categoryName: string }>(
+  items: T[],
+  mode: ProviderSortMode
+): T[] {
+  return [...items].sort((a, b) => {
+    const qA = scoreProviderQuality(a.name, a.categoryName);
+    const qB = scoreProviderQuality(b.name, b.categoryName);
+    const esA = inferProviderLangBucket(a.name, a.categoryName) === 'ES' ? 1 : 0;
+    const esB = inferProviderLangBucket(b.name, b.categoryName) === 'ES' ? 1 : 0;
+    if (mode === 'castellano') {
+      if (esB !== esA) return esB - esA;
+      return qB - qA;
+    }
+    if (qB !== qA) return qB - qA;
+    return esB - esA;
+  });
+}
+
 export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = ({
   onPlayChannel,
   onPlayCustomUrl,
@@ -46,6 +93,8 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
   const [selectedScope, setSelectedScope] = useState<'all' | string>('all');
   const [mediaTab, setMediaTab] = useState<ProviderMediaTab>('live');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+  const [langFilter, setLangFilter] = useState<ProviderLangFilter>('ALL');
+  const [sortMode, setSortMode] = useState<ProviderSortMode>('quality');
   const [searchInput, setSearchInput] = useState<string>('');
   const [debouncedQuery, setDebouncedQuery] = useState<string>('');
   const [visibleLimit, setVisibleLimit] = useState<number>(BATCH_SIZE);
@@ -122,6 +171,9 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         ) {
           continue;
         }
+        if (langFilter !== 'ALL' && inferProviderLangBucket(item.name, item.categoryName) !== langFilter) {
+          continue;
+        }
         if (
           debouncedQuery &&
           !item.name.toLowerCase().includes(debouncedQuery) &&
@@ -133,8 +185,8 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         out.push(item);
       }
     }
-    return out;
-  }, [activeSlots, mediaTab, selectedCategoryId, debouncedQuery]);
+    return sortByQualityOrCastellano(out, sortMode);
+  }, [activeSlots, mediaTab, selectedCategoryId, langFilter, debouncedQuery, sortMode]);
 
   const filteredMovies = useMemo<ProviderMovieItem[]>(() => {
     if (mediaTab !== 'movies') return [];
@@ -150,6 +202,9 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         ) {
           continue;
         }
+        if (langFilter !== 'ALL' && inferProviderLangBucket(item.name, item.categoryName) !== langFilter) {
+          continue;
+        }
         if (
           debouncedQuery &&
           !item.name.toLowerCase().includes(debouncedQuery) &&
@@ -161,8 +216,8 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         out.push(item);
       }
     }
-    return out;
-  }, [activeSlots, mediaTab, selectedCategoryId, debouncedQuery]);
+    return sortByQualityOrCastellano(out, sortMode);
+  }, [activeSlots, mediaTab, selectedCategoryId, langFilter, debouncedQuery, sortMode]);
 
   const filteredSeries = useMemo<ProviderSeriesItem[]>(() => {
     if (mediaTab !== 'series') return [];
@@ -178,6 +233,9 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         ) {
           continue;
         }
+        if (langFilter !== 'ALL' && inferProviderLangBucket(item.name, item.categoryName) !== langFilter) {
+          continue;
+        }
         if (
           debouncedQuery &&
           !item.name.toLowerCase().includes(debouncedQuery) &&
@@ -189,8 +247,8 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         out.push(item);
       }
     }
-    return out;
-  }, [activeSlots, mediaTab, selectedCategoryId, debouncedQuery]);
+    return sortByQualityOrCastellano(out, sortMode);
+  }, [activeSlots, mediaTab, selectedCategoryId, langFilter, debouncedQuery, sortMode]);
 
   const totalMatchesCount =
     mediaTab === 'live'
@@ -277,7 +335,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
   return (
     <section
       data-testid="providers-catalog-section"
-      className="space-y-4 rounded-[26px] bg-[#0B0B10] border border-white/[0.08] p-4 sm:p-5"
+      className="space-y-4 rounded-[26px] streamvid-surface p-4 sm:p-5 shadow-[0_18px_48px_rgba(0,0,0,0.45)]"
     >
       {/* TOP SUMMARY PANEL: PER-SERVER & ACCUMULATED TOTAL COUNTS */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -487,6 +545,59 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         )}
       </div>
 
+      {/* LANGUAGE + QUALITY PRIORITY TOOLBAR */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {(
+            [
+              { id: 'ALL', label: 'Todos idiomas' },
+              { id: 'ES', label: 'Castellano (ES)' },
+              { id: 'LAT', label: 'Latino' },
+              { id: 'EN', label: 'English' },
+              { id: 'HK_TW', label: 'HK / Taiwán' },
+            ] as const
+          ).map((lf) => (
+            <button
+              key={lf.id}
+              type="button"
+              onClick={() => setLangFilter(lf.id)}
+              className={`min-h-9 px-3 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                langFilter === lf.id
+                  ? 'bg-[#7C3AED] text-white'
+                  : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
+              }`}
+            >
+              {lf.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-black border border-white/[0.08] shrink-0">
+          <button
+            type="button"
+            onClick={() => setSortMode('quality')}
+            className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+              sortMode === 'quality'
+                ? 'bg-amber-400/20 text-amber-300'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            4K / Mejor calidad
+          </button>
+          <button
+            type="button"
+            onClick={() => setSortMode('castellano')}
+            className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+              sortMode === 'castellano'
+                ? 'bg-[#7C3AED]/30 text-[#DDD6FE]'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            Castellano primero
+          </button>
+        </div>
+      </div>
+
       {/* STATUS LINE */}
       <div className="flex items-center justify-between text-xs text-zinc-400 tabular-nums">
         <span>
@@ -524,8 +635,8 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                     <p className="text-xs font-semibold text-white truncate">
                       {item.name}
                     </p>
-                    <p className="text-[11px] text-zinc-400 truncate">
-                      {item.categoryName} · {item.providerName}
+                    <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                      {getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))} · {item.categoryName} · {item.providerName}
                     </p>
                   </div>
                 </button>
@@ -558,8 +669,8 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                     <p className="text-xs font-semibold text-white truncate">
                       {item.name}
                     </p>
-                    <p className="text-[11px] text-zinc-400 truncate">
-                      {item.categoryName} · {item.providerName}
+                    <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                      {getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))} · {item.categoryName} · {item.providerName}
                     </p>
                   </div>
                 </button>
@@ -595,8 +706,8 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                     <p className="text-xs font-semibold text-white truncate">
                       {item.name}
                     </p>
-                    <p className="text-[11px] text-zinc-400 truncate">
-                      {item.categoryName} · {item.providerName}
+                    <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                      {getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))} · {item.categoryName} · {item.providerName}
                     </p>
                   </div>
                 </button>

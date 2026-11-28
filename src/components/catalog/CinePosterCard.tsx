@@ -71,10 +71,18 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = ({
                 fallbackIcon={fallbackIcon}
               />
 
-              {/* Subtle bottom gradient for rank readability */}
-              {typeof rankIndex === 'number' && (
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
-              )}
+              {/* StreamVid Hover Reveal Play Overlay + Bottom Gradient */}
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent opacity-80 sm:opacity-65 sm:group-hover:opacity-100 transition-opacity duration-200" />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 hidden sm:flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+              >
+                <span className="w-11 h-11 rounded-full bg-[#7C3AED]/95 text-white shadow-[0_8px_24px_rgba(124,58,237,0.6)] flex items-center justify-center scale-90 group-hover:scale-100 transition-transform duration-200">
+                  <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current ml-0.5">
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                </span>
+              </span>
 
               {typeof rankIndex === 'number' && (
                 <span className="pointer-events-none absolute bottom-2 left-2.5 font-display font-black text-3xl leading-none text-white drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)] tabular-nums">

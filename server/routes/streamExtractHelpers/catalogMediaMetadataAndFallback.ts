@@ -1,7 +1,6 @@
 import {
   generateSpanishTitleHints,
   type ExtractedStreamResult,
-  type TrackRecord,
 } from '../../extractors/httpHelpers.ts';
 import {
   fetchMovidyPageMetadata,

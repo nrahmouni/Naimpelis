@@ -1,6 +1,6 @@
 import type { ProviderCatalogData } from '../types/providers';
 
-export const XTREAM_IDB_NAME = 'riffantv_xtream_catalog_v1';
+export const XTREAM_IDB_NAME = 'riffantv_xtream_catalog_v2';
 export const XTREAM_IDB_STORE = 'provider_catalogs';
 export const XTREAM_IDB_VERSION = 1;
 export const XTREAM_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 horas
@@ -20,6 +20,22 @@ function hasIndexedDb(): boolean {
 function openCatalogDb(): Promise<IDBDatabase | null> {
   if (!hasIndexedDb()) return Promise.resolve(null);
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (db: IDBDatabase | null) => {
+      if (settled) {
+        if (db) {
+          try {
+            db.close();
+          } catch {
+            // ignore
+          }
+        }
+        return;
+      }
+      settled = true;
+      resolve(db);
+    };
+    const timer = setTimeout(() => finish(null), 900);
     try {
       const req = indexedDB.open(XTREAM_IDB_NAME, XTREAM_IDB_VERSION);
       req.onupgradeneeded = () => {
@@ -28,11 +44,21 @@ function openCatalogDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(XTREAM_IDB_STORE, { keyPath: 'providerId' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-      req.onblocked = () => resolve(null);
+      req.onsuccess = () => {
+        clearTimeout(timer);
+        finish(req.result);
+      };
+      req.onerror = () => {
+        clearTimeout(timer);
+        finish(null);
+      };
+      req.onblocked = () => {
+        clearTimeout(timer);
+        finish(null);
+      };
     } catch {
-      resolve(null);
+      clearTimeout(timer);
+      finish(null);
     }
   });
 }

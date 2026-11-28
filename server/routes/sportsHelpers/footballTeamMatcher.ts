@@ -1,6 +1,11 @@
 import { type TrackRecord } from '../../extractors/httpHelpers.ts';
 import { findEpgVerifiedBroadcastersForFixture } from '../../services/epgService.ts';
 import type { VerifiedMatchTvSchedule } from '../../services/tvScheduleVerifier.ts';
+import { findWarmAsianBroadcasterTracks } from '../../services/providers/asianSportsBroadcasters.ts';
+import {
+  findWarmSportsChannelTracks,
+  inferProviderQualityMeta,
+} from '../../services/providers/xtreamMultiProviderService.ts';
 import type { SoccerLeagueFeedDef } from './sportsChannels247.ts';
 
 const COUNTRY_NAME_TO_ISO2: Record<string, string> = {
@@ -278,7 +283,9 @@ export function isFeaturedSpanishClubMatch(
   return checkFeaturedSide(homeTeam) || checkFeaturedSide(awayTeam);
 }
 
-export function sortTracksWithDaznPriority<T extends { label?: string; lang?: string }>(
+export function sortTracksWithDaznPriority<
+  T extends { label?: string; lang?: string; resolverType?: string; quality?: string }
+>(
   tracks: T[],
   leagueSlug?: string,
   preferredLang: PreferredSportsTrackLang = 'ES'
@@ -291,6 +298,8 @@ export function sortTracksWithDaznPriority<T extends { label?: string; lang?: st
     .map((tr, idx) => {
       const lbl = String(tr.label || '').toLowerCase();
       const trLang = String(tr.lang || '').toUpperCase();
+      const isHk = trLang === 'HK' || /\b(?:now\s*tv|now\s*sports|now\s*player|hong\s*kong)\b/.test(lbl);
+      const isTw = trLang === 'TW' || /\b(?:elta|hami\s*video|dazn.*taiwan|taiwan|taiw[aá]n)\b/.test(lbl);
       const isZh = trLang === 'ZH' || /中文|cctv|风云|广东|btv/.test(lbl);
       const isEn =
         trLang === 'EN' ||
@@ -299,9 +308,11 @@ export function sortTracksWithDaznPriority<T extends { label?: string; lang?: st
       const isDazn = /\bdazn\b/.test(lbl);
       const isMovistar = /\bmovistar\b|\bm\+/.test(lbl);
       const isRtve = /\bla 1\b|\bteledeporte\b|\brtve\b/.test(lbl);
-      const isEs = trLang === 'ES' || (!isZh && !isEn);
+      const isEs = trLang === 'ES' || (!isZh && !isEn && !isHk && !isTw);
+      const isDirectNative = tr.resolverType === 'tdt_hls' || tr.resolverType === 'direct_hls';
+      const qualityScore = inferProviderQualityMeta(String(tr.quality || tr.label || '')).score;
 
-      let tier = 5;
+      let tier = 6;
       if (preferredLang === 'EN') {
         const isSkyPl = /sky sports premier league/.test(lbl);
         const isSky = /sky sports/.test(lbl);
@@ -311,33 +322,49 @@ export function sortTracksWithDaznPriority<T extends { label?: string; lang?: st
           else tier = 2;
         } else if (isEs) {
           tier = 3;
-        } else {
+        } else if (isHk || isTw) {
           tier = 4;
+        } else {
+          tier = 5;
         }
       } else if (preferredLang === 'ZH') {
         if (isZh) {
           tier = /cctv|风云/.test(lbl) ? 0 : 1;
-        } else if (isEs) {
+        } else if (isHk || isTw) {
           tier = 2;
-        } else if (isEn) {
+        } else if (isEs) {
           tier = 3;
-        } else {
+        } else if (isEn) {
           tier = 4;
+        } else {
+          tier = 5;
         }
       } else {
         // Preferred ES (used for es, ca, rif)
         if (isLaLiga) {
-          tier = isDaznLaLiga ? 0 : isDazn ? 1 : isMovistar ? 2 : isEs ? 3 : isEn ? 4 : 5;
+          tier = isDaznLaLiga ? 0 : isDazn ? 1 : isMovistar ? 2 : isEs ? 3 : isEn ? 4 : isHk || isTw ? 5 : 6;
         } else if (slugLower.startsWith('uefa.nations') || slugLower.startsWith('fifa.') || slugLower.startsWith('uefa.euro')) {
-          tier = isRtve ? 0 : isDazn ? 1 : isMovistar ? 2 : isEs ? 3 : isEn ? 4 : 5;
+          tier = isRtve ? 0 : isDazn ? 1 : isMovistar ? 2 : isEs ? 3 : isEn ? 4 : isHk || isTw ? 5 : 6;
         } else {
-          tier = isDazn ? 0 : isMovistar ? 1 : isRtve ? 2 : isEs ? 3 : isEn ? 4 : 5;
+          tier = isDazn ? 0 : isMovistar ? 1 : isRtve ? 2 : isEs ? 3 : isEn ? 4 : isHk || isTw ? 5 : 6;
         }
       }
 
-      return { tr, tier, idx };
+      return {
+        tr,
+        tier,
+        directBonus: isDirectNative ? 0 : 1,
+        qualityScore,
+        idx,
+      };
     })
-    .sort((a, b) => a.tier - b.tier || a.idx - b.idx)
+    .sort(
+      (a, b) =>
+        a.tier - b.tier ||
+        a.directBonus - b.directBonus ||
+        b.qualityScore - a.qualityScore ||
+        a.idx - b.idx
+    )
     .map((x) => x.tr);
 }
 
@@ -352,6 +379,8 @@ export interface VerifiedTvGuideSummary {
   es?: string[];
   en?: string[];
   zh?: string[];
+  hk?: string[];
+  tw?: string[];
 }
 
 function cleanDisplayBroadcasterNames(rawNames: string[], maxItems = 2): string[] {
@@ -440,11 +469,15 @@ export function buildVerifiedTvGuideSummary(
     3
   );
   const zh = cleanDisplayBroadcasterNames(verifiedSchedule.zhBroadcasterNames, 3);
+  const hk = cleanDisplayBroadcasterNames(verifiedSchedule.hkBroadcasterNames || [], 4);
+  const tw = cleanDisplayBroadcasterNames(verifiedSchedule.twBroadcasterNames || [], 4);
   return {
     checked: verifiedSchedule.checked,
     ...(es.length > 0 ? { es } : {}),
     ...(en.length > 0 ? { en } : {}),
     ...(zh.length > 0 ? { zh } : {}),
+    ...(hk.length > 0 ? { hk } : {}),
+    ...(tw.length > 0 ? { tw } : {}),
   };
 }
 
@@ -848,8 +881,12 @@ export function buildFootballMatchChannels(params: {
   const seenUrls = new Set<string>();
 
   const pushTrack = (track: TrackRecord) => {
-    if (!track.sourceUrl || seenUrls.has(track.sourceUrl)) return;
-    seenUrls.add(track.sourceUrl);
+    const rawUrl = String(track.sourceUrl || '').trim();
+    if (!rawUrl || seenUrls.has(rawUrl)) return;
+    if (track.resolverType === 'web_embed' || /(?:vidrock|vidsrc|2embed|vidfast|vidlink|embed)/i.test(rawUrl)) {
+      return;
+    }
+    seenUrls.add(rawUrl);
     channels.push(track);
   };
 
@@ -871,22 +908,69 @@ export function buildFootballMatchChannels(params: {
     });
   }
 
-  // 2. REAL CONFIRMED SPANISH TV LISTING CHANNELS (FotMob ES / ESPN ES)
+  // 2. WARM SERVER SPORTS FEEDS MATCHING CONFIRMED BROADCASTERS (DIRECT HLS, NO EMBEDS)
+  const allEsNames = [
+    ...(verifiedSchedule?.esBroadcasterNames || []),
+    ...epgMatches.filter((e) => e.lang === 'ES').map((e) => e.channelLabel),
+  ];
+  if (allEsNames.length > 0) {
+    const esKeywords = allEsNames.flatMap((name) => {
+      const low = name.toLowerCase();
+      if (/dazn\s*laliga/.test(low)) return ['dazn laliga', 'dazn la liga'];
+      if (/m\+\s*laliga|movistar\s*laliga/.test(low)) return ['m+ laliga', 'movistar laliga', 'laliga tv'];
+      if (/campeones/.test(low)) return ['liga de campeones', 'm+ campeones', 'movistar liga de campeones'];
+      if (/hypermotion/.test(low)) return ['hypermotion', 'laliga smartbank'];
+      if (/dazn\s*[1-4]/.test(low)) return [low.replace(/\s+/g, ' ').trim()];
+      if (/movistar|m\+/.test(low)) return ['movistar plus', 'vamos'];
+      if (/la 1/.test(low)) return ['la 1', 'tve 1'];
+      if (/teledeporte|\btdp\b/.test(low)) return ['teledeporte', 'tdp'];
+      return [name];
+    });
+    for (const xt of findWarmSportsChannelTracks(esKeywords, ['ES'], 6)) {
+      pushTrack({
+        ...xt,
+        id: `${matchId}-${xt.id}`,
+      });
+    }
+  }
+
+  // 3. REAL CONFIRMED SPANISH TV LISTING CHANNELS (FotMob ES / ESPN ES)
   for (const esName of verifiedSchedule?.esBroadcasterNames || []) {
     mapConfirmedSpanishBroadcasterToTracks(matchId, esName, pushTrack);
   }
 
-  // 3. REAL CONFIRMED ENGLISH / UK TV LISTING CHANNELS (FotMob GB / ESPN EN)
-  for (const enName of verifiedSchedule?.enBroadcasterNames || []) {
+  // 4. REAL CONFIRMED ENGLISH / UK TV LISTING CHANNELS (FotMob GB / ESPN EN + Warm Providers)
+  const enNames = verifiedSchedule?.enBroadcasterNames || [];
+  if (enNames.length > 0) {
+    for (const xt of findWarmSportsChannelTracks(enNames, ['EN'], 4)) {
+      pushTrack({
+        ...xt,
+        id: `${matchId}-${xt.id}`,
+      });
+    }
+  }
+  for (const enName of enNames) {
     mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack);
   }
 
-  // 4. REAL CONFIRMED CHINESE TV CHANNELS (CNTV CCTV-5 / CCTV-5+ / CCTV-16 EPG)
+  // 5. CONFIRMED HONG KONG & TAIWAN TV CHANNELS (Now TV/Now Sports, Now Player, beIN HK, DAZN TW, ELTA 1-4, Hami, MOD)
+  for (const hkName of verifiedSchedule?.hkBroadcasterNames || []) {
+    for (const xt of findWarmAsianBroadcasterTracks(hkName, matchId, 'HK')) {
+      pushTrack(xt);
+    }
+  }
+  for (const twName of verifiedSchedule?.twBroadcasterNames || []) {
+    for (const xt of findWarmAsianBroadcasterTracks(twName, matchId, 'TW')) {
+      pushTrack(xt);
+    }
+  }
+
+  // 6. REAL CONFIRMED CHINESE TV CHANNELS (CNTV CCTV-5 / CCTV-5+ / CCTV-16 EPG)
   for (const zhName of verifiedSchedule?.zhBroadcasterNames || []) {
     mapConfirmedChineseBroadcasterToTracks(matchId, zhName, pushTrack);
   }
 
-  // 5. LIVE SCRAPED FEEDS FROM MATCH AGENDA (Only when that exact fixture is in today's live agenda)
+  // 7. LIVE SCRAPED FEEDS FROM MATCH AGENDA (Only when that exact fixture is in today's live agenda)
   let feedCounter = 1;
   for (const sm of scrapedMatches) {
     if (sm.is247Channel) continue;
@@ -909,17 +993,18 @@ export function buildFootballMatchChannels(params: {
 
   // Order by preferred language and broadcaster priority without discarding any verified feed
   const sorted = sortTracksWithDaznPriority(channels, league.slug, preferredLang);
-  const esTracks = sorted.filter((c) => c.lang === 'ES').slice(0, 6);
-  const enTracks = sorted.filter((c) => c.lang === 'EN').slice(0, 4);
+  const esTracks = sorted.filter((c) => c.lang === 'ES').slice(0, 8);
+  const enTracks = sorted.filter((c) => c.lang === 'EN').slice(0, 5);
+  const hkTwTracks = sorted.filter((c) => c.lang === 'HK' || c.lang === 'TW').slice(0, 6);
   const zhTracks = sorted.filter((c) => c.lang === 'ZH').slice(0, 4);
   const others = sorted
-    .filter((c) => c.lang !== 'ES' && c.lang !== 'EN' && c.lang !== 'ZH')
+    .filter((c) => c.lang !== 'ES' && c.lang !== 'EN' && c.lang !== 'ZH' && c.lang !== 'HK' && c.lang !== 'TW')
     .slice(0, 3);
 
   return preferredLang === 'EN'
-    ? [...enTracks, ...esTracks, ...zhTracks, ...others]
+    ? [...enTracks, ...esTracks, ...hkTwTracks, ...zhTracks, ...others]
     : preferredLang === 'ZH'
-      ? [...zhTracks, ...esTracks, ...enTracks, ...others]
-      : [...esTracks, ...enTracks, ...zhTracks, ...others];
+      ? [...zhTracks, ...hkTwTracks, ...esTracks, ...enTracks, ...others]
+      : [...esTracks, ...enTracks, ...hkTwTracks, ...zhTracks, ...others];
 }
 

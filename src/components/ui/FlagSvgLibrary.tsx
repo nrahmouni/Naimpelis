@@ -39,6 +39,8 @@ export type FlagCode =
   | 'om'
   | 'kw'
   | 'bh'
+  | 'hk'
+  | 'tw'
   | 'rif';
 
 export const FlagBadgeSvg: React.FC<{ code: FlagCode; className?: string }> = ({
@@ -305,6 +307,37 @@ export const FlagBadgeSvg: React.FC<{ code: FlagCode; className?: string }> = ({
       <svg viewBox="0 0 24 16" className={baseClass} aria-hidden="true">
         <rect width="24" height="16" fill="#C1272D" />
         <polygon points="12,3.4 13.15,6.8 16.75,6.8 13.85,8.9 14.95,12.3 12,10.2 9.05,12.3 10.15,8.9 7.25,6.8 10.85,6.8" fill="none" stroke="#006233" strokeWidth="1.25" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+
+  if (code === 'hk') {
+    return (
+      <svg viewBox="0 0 24 16" className={baseClass} aria-hidden="true">
+        <rect width="24" height="16" fill="#DE2910" />
+        <g transform="translate(12 8)">
+          {[0, 72, 144, 216, 288].map((deg) => (
+            <path
+              key={deg}
+              d="M0,0 C1.4,-1.8 1.6,-3.8 0,-4.8 C-1.3,-3.6 -1.1,-1.6 0,0 Z"
+              fill="#FFFFFF"
+              transform={`rotate(${deg})`}
+            />
+          ))}
+          <circle cx="0" cy="0" r="0.85" fill="#DE2910" />
+        </g>
+      </svg>
+    );
+  }
+
+  if (code === 'tw') {
+    return (
+      <svg viewBox="0 0 24 16" className={baseClass} aria-hidden="true">
+        <rect width="24" height="16" fill="#FE0000" />
+        <rect width="12" height="8.5" fill="#000095" />
+        <circle cx="6" cy="4.25" r="2.1" fill="#FFFFFF" />
+        <circle cx="6" cy="4.25" r="1.15" fill="#000095" />
+        <circle cx="6" cy="4.25" r="0.9" fill="#FFFFFF" />
       </svg>
     );
   }

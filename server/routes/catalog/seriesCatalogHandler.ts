@@ -695,9 +695,9 @@ export async function handleSeriesCatalogRequest(
       }
 
       const warmSeries = query
-        ? searchWarmProviderCatalog(query, 'series', 24).series
-        : !provCfg && !isAnime && (category === 'trending' || category === 'popular' || category === '4k')
-        ? getCuratedWarmProviderSeries(24)
+        ? searchWarmProviderCatalog(query, 'series', 40).series
+        : !provCfg && !isAnime
+        ? getCuratedWarmProviderSeries(48)
         : [];
 
       const langDisplayMap: Record<string, string> = {

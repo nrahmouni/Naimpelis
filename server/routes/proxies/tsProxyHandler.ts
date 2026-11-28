@@ -18,6 +18,7 @@ import {
 } from './proxyUtils.ts';
 import { remuxDvbTsToAac } from './dvbTranscoder.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
+import { getWarmPrefetchedSegment } from './liveManifestWarmCache.ts';
 
 export async function handleTsProxy(req: express.Request, res: express.Response): Promise<void> {
   const reqId = getOrCreateRequestId(req);
@@ -118,6 +119,21 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     } catch {
       if (req.destroyed || res.writableEnded) return;
       res.status(502).end();
+      return;
+    }
+  }
+
+  if (!effectiveForceAac && !isUrlSubtitle && !isUrlMp4 && !req.headers.range) {
+    const warmSeg = getWarmPrefetchedSegment(targetUrl);
+    if (warmSeg && warmSeg.buffer.length > 0) {
+      const stripOffset = findDisguisedTsOffset(warmSeg.buffer);
+      const outBuf = stripOffset > 0 ? warmSeg.buffer.subarray(stripOffset) : warmSeg.buffer;
+      applyProxyCorsHeaders(res, reqId);
+      res.status(200);
+      res.setHeader('Content-Type', 'video/mp2t');
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Length', String(outBuf.length));
+      res.end(outBuf);
       return;
     }
   }

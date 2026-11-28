@@ -100,7 +100,7 @@ export function formatUniqueTrackChipLabels(
   });
 }
 
-export type CanonicalTrackLang = 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT';
+export type CanonicalTrackLang = 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT' | 'HK' | 'TW' | 'ZH';
 
 export function resolveTrackLang(
   tr?: StreamTrack | null,
@@ -108,10 +108,37 @@ export function resolveTrackLang(
 ): CanonicalTrackLang {
   const raw = String(tr?.lang || contextMeta?.fallbackLang || '').toUpperCase();
   if (!tr && !raw && !contextMeta?.subtitle && !contextMeta?.title) return 'ES';
+  const label = `${tr?.label || ''} ${contextMeta?.subtitle || ''} ${contextMeta?.title || ''}`.toLowerCase();
+
+  if (
+    raw === 'HK' ||
+    /\b(?:now\s*tv|now\s*sports|now\s*player|bein\s*sports\s*(?:hk|hong\s*kong)|bein\s*sports\s*connect\s*(?:hk|hong\s*kong)|hong\s*kong)\b/i.test(
+      label
+    ) ||
+    /粵語|廣東話/.test(label)
+  ) {
+    return 'HK';
+  }
+  if (
+    raw === 'TW' ||
+    /\b(?:dazn\s*(?:tw|taiwan|taiw[aá]n)|elta(?:\s*sports|\s*tv)?|hami\s*video|chunghwa|mod\s*(?:\(|taiwan)?)\b/i.test(
+      label
+    ) ||
+    /愛爾達|繁體/.test(label)
+  ) {
+    return 'TW';
+  }
+  if (
+    raw === 'ZH' ||
+    raw === 'CN' ||
+    /\b(?:cctv|guangdong|fengyun|btv|mandarin)\b/i.test(label) ||
+    /中文|央视|广东|风云/.test(label)
+  ) {
+    return 'ZH';
+  }
   if (raw === 'CAT' || raw === 'CA' || raw.includes('CATAL') || raw.includes('VALENCI')) {
     return 'CAT';
   }
-  const label = `${tr?.label || ''} ${contextMeta?.subtitle || ''} ${contextMeta?.title || ''}`.toLowerCase();
   if (
     label.includes('català') ||
     label.includes('catala') ||
@@ -141,3 +168,14 @@ export function resolveTrackLang(
   }
   return 'ES';
 }
+
+export function parseTrackQualityScore(quality?: string, label?: string): number {
+  const hay = `${quality || ''} ${label || ''}`.toLowerCase();
+  if (/\b(?:4k|uhd|2160p?|ultra\s*hd)\b/.test(hay)) return 400;
+  if (/\b(?:1080p?|fhd|full\s*hd|hevc|bluray|remux)\b/.test(hay)) return 300;
+  if (/\b(?:720p?|hd\+)\b/.test(hay)) return 200;
+  if (/\bhd\b/.test(hay)) return 160;
+  if (/\b(?:sd|480p?|360p?|lq)\b/.test(hay)) return 100;
+  return 160;
+}
+

@@ -67,6 +67,7 @@ export const ALL_LIVE_CATEGORIES: { id: 'all' | 'tdt_all' | TdtCategory; es: str
   { id: 'usa_tv', es: 'EE.UU. (FOX / CNN)', ca: 'EUA (FOX / CNN)', en: 'USA (FOX / CNN)' },
   { id: 'europa_tv', es: 'Europa (BBC / Euronews)', ca: 'Europa (BBC / Euronews)', en: 'Europe (BBC / Euronews)' },
   { id: 'noticias_intl', es: 'Al Jazeera y Noticias', ca: 'Al Jazeera i Notícies', en: 'Al Jazeera & News' },
+  { id: 'hk_tw_sports', es: 'Hong Kong & Taiwán (Now · beIN HK · DAZN TW · ELTA)', ca: 'Hong Kong i Taiwan (Now · beIN HK · DAZN TW · ELTA)', en: 'Hong Kong & Taiwan (Now · beIN HK · DAZN TW · ELTA)' },
   { id: 'china_football', es: 'Fútbol China (中文)', ca: 'Futbol Xina (中文)', en: 'China Football (中文)' },
   { id: 'uk_sports', es: 'UK Sports (EN)', ca: 'UK Sports (EN)', en: 'UK Sports (EN)' },
   { id: 'beinsports', es: 'beIN SPORTS', ca: 'beIN SPORTS', en: 'beIN SPORTS' },
@@ -273,6 +274,24 @@ export const TV_FILTER_GROUPS: TvFilterGroup[] = [
     },
     categories: [
       { id: 'uk_sports', es: 'UK Sports (Sky Sports & Eurosport)', ca: 'UK Sports (Sky Sports & Eurosport)', en: 'UK Sports (Sky Sports & Eurosport)' },
+    ],
+  },
+  {
+    region: 'hk_tw',
+    flagCode: 'hk',
+    name: { es: 'Hong Kong & Taiwán', ca: 'Hong Kong i Taiwan', en: 'Hong Kong & Taiwan' },
+    sub: {
+      es: 'Now Sports, Now Player, beIN HK, DAZN Taiwán, ELTA Sports 1–4, Hami Video & MOD',
+      ca: 'Now Sports, Now Player, beIN HK, DAZN Taiwan, ELTA Sports 1–4, Hami Video i MOD',
+      en: 'Now Sports, Now Player, beIN HK, DAZN Taiwan, ELTA Sports 1–4, Hami Video & MOD',
+    },
+    categories: [
+      {
+        id: 'hk_tw_sports',
+        es: 'Now Sports · beIN HK · DAZN TW · ELTA 1–4 · Hami · MOD',
+        ca: 'Now Sports · beIN HK · DAZN TW · ELTA 1–4 · Hami · MOD',
+        en: 'Now Sports · beIN HK · DAZN TW · ELTA 1–4 · Hami · MOD',
+      },
     ],
   },
   {

@@ -288,9 +288,9 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
       }
 
       const warmMovies = searchQueryForScrapers
-        ? searchWarmProviderCatalog(searchQueryForScrapers, 'movie', 24).movies
-        : !query && provider === 'all' && (category === 'trending' || category === 'popular' || category === '4k')
-        ? getCuratedWarmProviderMovies(24)
+        ? searchWarmProviderCatalog(searchQueryForScrapers, 'movie', 40).movies
+        : !query && provider === 'all'
+        ? getCuratedWarmProviderMovies(48)
         : [];
 
       const langDisplayMap: Record<string, string> = {

@@ -4,7 +4,7 @@
  * untruncated channel/EPG names, real-time EPG indicator bars, and region/EPG filter bottom sheet.
  */
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { Clock, Film, Globe, Loader2, Radio, Search, SlidersHorizontal, Star, Trophy, X } from 'lucide-react';
+import { Clock, Film, Globe, Loader2, Play, Radio, Search, SlidersHorizontal, Star, Trophy, X } from 'lucide-react';
 import type {
   AppLanguage,
   ChannelLiveEpg,
@@ -209,6 +209,26 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   const displayedRemaining = remainingChannels.slice(0, visibleLimit);
   const remainingHiddenCount = Math.max(0, remainingChannels.length - displayedRemaining.length);
 
+  const spotlightChannels = useMemo(() => {
+    if (tvFavOnly || normalizedQuery || tdtChannels.length === 0) return [];
+    const preferredOrder = [
+      /movistar.*laliga|laliga.*tv|campeones/i,
+      /dazn\s*laliga|dazn\s*1|dazn\s*f1/i,
+      /^la\s*1\b|antena\s*3|lasexta/i,
+      /now\s*sports|elta\s*sports|bein\s*sports/i,
+    ];
+    const picked: SpanishTdtChannel[] = [];
+    const seen = new Set<string>();
+    for (const rx of preferredOrder) {
+      const hit = tdtChannels.find((c) => !seen.has(c.id) && rx.test(c.name));
+      if (hit) {
+        seen.add(hit.id);
+        picked.push(hit);
+      }
+    }
+    return picked.slice(0, 4);
+  }, [tdtChannels, tvFavOnly, normalizedQuery]);
+
   const resetAllFilters = () => {
     triggerHaptic('light');
     setInlineQuery('');
@@ -273,6 +293,67 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                 en: 'Release to refresh',
               })}
         </div>
+      )}
+
+      {/* STREAMVID LIVE TV SPOTLIGHT FEATURED SHOWCASE */}
+      {spotlightChannels.length > 0 && (
+        <section className="rounded-3xl streamvid-surface p-3.5 sm:p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-white">
+              <Radio className="w-3.5 h-3.5 text-[#EB0400] animate-pulse" />
+              <span>
+                {pickLang(lang, {
+                  es: 'Emisión destacada en directo',
+                  ca: 'Emissió destacada en directe',
+                  en: 'Featured live broadcasts',
+                })}
+              </span>
+            </div>
+            {epgMadridClock && (
+              <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
+                {epgMadridClock} CET
+              </span>
+            )}
+          </div>
+          <div className="streamvid-rail no-scrollbar">
+            {spotlightChannels.map((ch) => {
+              const chEpg = getChannelLiveEpg(ch.id);
+              const isPlaying = Boolean(
+                activeVideoRawUrl && ch.channels.some((s) => s.sourceUrl === activeVideoRawUrl)
+              );
+              return (
+                <button
+                  key={`spot-${ch.id}`}
+                  type="button"
+                  onClick={() => handlePlayAndRecord(ch, chEpg?.now?.title)}
+                  className={`scroll-snap-item min-w-[235px] sm:min-w-[260px] p-3 rounded-2xl border text-left flex items-center justify-between gap-3 cursor-pointer active:scale-[0.98] transition-all shrink-0 ${
+                    isPlaying
+                      ? 'bg-[#7C3AED]/20 border-[#7C3AED] text-white'
+                      : 'bg-[#090B12] hover:bg-[#141724] border-white/[0.08] hover:border-[#7C3AED]/55 text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ChannelLogoBadge channel={ch} size="md" />
+                    <div className="min-w-0">
+                      <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
+                        {ch.name}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                        {chEpg?.now?.title || ch.network}
+                      </p>
+                      <p className="text-[10px] font-mono text-[#A78BFA] mt-0.5 tabular-nums">
+                        {ch.quality || '1080p'} · {Math.max(1, ch.channels.length)} señ.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="w-9 h-9 rounded-full bg-[#7C3AED]/90 text-white flex items-center justify-center shrink-0">
+                    <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* CLEAN SINGLE TOOLBAR: [Todos | España | Favoritos] + [Regiones y filtros] */}

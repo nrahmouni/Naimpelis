@@ -575,7 +575,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       : secondaryStreams[0]?.layout || secondaryStream?.layout || 'corner';
 
   return (
-    <section className={getPlayerSectionClass({ isTvMode, isMinimized, isCinemaMode })}>
+    <section className={getPlayerSectionClass({ isTvMode, isMinimized, isCinemaMode, isStageFullscreen })}>
       <div
         ref={stageWrapperRef}
         {...stagePointerHandlers}

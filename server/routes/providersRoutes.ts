@@ -4,6 +4,8 @@ import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxies/proxyUtils.ts';
 import {
+  browseWarmProviderCatalog,
+  buildLiteProviderCatalogSnapshot,
   decryptOpaqueArtworkToken,
   fetchProviderOpaqueSegment,
   fetchProviderSeriesInfo,
@@ -40,6 +42,7 @@ export function registerProvidersRoutes(
 
     const providerId = String(req.body?.providerId || '').trim();
     const forceRefresh = Boolean(req.body?.forceRefresh);
+    const lite = Boolean(req.body?.lite);
     if (!providerId || !getDefaultProviderById(providerId)) {
       res.status(404).json({ success: false, error: 'Proveedor no encontrado' });
       return;
@@ -51,7 +54,42 @@ export function registerProvidersRoutes(
       return;
     }
 
-    res.json({ success: true, catalog });
+    res.json({
+      success: true,
+      catalog: lite ? buildLiteProviderCatalogSnapshot(catalog, 80) : catalog,
+    });
+  });
+
+  app.get('/api/providers/browse', (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId);
+    res.setHeader('Cache-Control', 'private, max-age=60');
+
+    const scope = String(req.query.scope || 'all').trim();
+    const rawTab = String(req.query.tab || 'live').trim().toLowerCase();
+    const tab = rawTab === 'movies' || rawTab === 'series' ? rawTab : 'live';
+    const q = String(req.query.q || '').trim();
+    const category = String(req.query.category || 'all').trim();
+    const lang = String(req.query.lang || 'ALL').trim();
+    const sort = String(req.query.sort || 'quality').trim() === 'castellano' ? 'castellano' : 'quality';
+    const offset = Math.max(0, parseInt(String(req.query.offset || '0'), 10) || 0);
+    const limit = Math.max(12, Math.min(120, parseInt(String(req.query.limit || '48'), 10) || 48));
+
+    const result = browseWarmProviderCatalog({
+      scope,
+      tab,
+      q,
+      category,
+      lang,
+      sort,
+      offset,
+      limit,
+    });
+
+    res.json({
+      success: true,
+      ...result,
+    });
   });
 
   app.get('/api/providers/unified-live', (req, res) => {

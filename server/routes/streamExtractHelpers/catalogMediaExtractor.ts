@@ -225,23 +225,47 @@ export async function handleCatalogMediaExtract(
     value: Awaited<ReturnType<typeof extractVestStreamsAndSubtitles>>;
   } = { value: null };
 
-  let fastDirectEsReadyResolve: (() => void) | null = null;
-  let fastDirectEsReadyFired = false;
-  const fastDirectEsReadyPromise = new Promise<void>((resolve) => {
-    fastDirectEsReadyResolve = resolve;
+  let bestFastDirectScore = 0;
+  let fastDirectReadyResolve: (() => void) | null = null;
+  let fastDirectReadyFired = false;
+  const fastDirectReadyPromise = new Promise<void>((resolve) => {
+    fastDirectReadyResolve = resolve;
   });
   const signalFastDirectEsIfReady = (tracks: TrackRecord[]) => {
-    if (
-      !fastDirectEsReadyFired &&
-      tracks.some(
-        (t) =>
-          String(t.lang || '').toUpperCase() === preferLang &&
-          (t.resolverType === 'direct_hls' || t.resolverType === 'direct_mp4') &&
-          Boolean(t.resolvedStreamUrl)
-      )
-    ) {
-      fastDirectEsReadyFired = true;
-      fastDirectEsReadyResolve?.();
+    if (!Array.isArray(tracks) || tracks.length === 0) return;
+    for (const t of tracks) {
+      if (
+        (t.resolverType !== 'direct_hls' && t.resolverType !== 'direct_mp4') ||
+        !t.resolvedStreamUrl ||
+        FORBIDDEN_EMBED_OR_VID_RE.test(String(t.resolvedStreamUrl || t.sourceUrl || ''))
+      ) {
+        continue;
+      }
+      const langUp = String(t.lang || '').toUpperCase();
+      const qRaw = `${t.quality || ''} ${t.label || ''}`.toUpperCase();
+      const qScore = /4K|2160|UHD/.test(qRaw)
+        ? 400
+        : /1080|FHD/.test(qRaw)
+        ? 300
+        : /720/.test(qRaw)
+        ? 200
+        : 160;
+      const isPreferredLang = langUp === preferLang || (preferLang === 'ES' && langUp === 'ES');
+      if (isPreferredLang && qScore >= 300) {
+        bestFastDirectScore = Math.max(bestFastDirectScore, qScore);
+        if (!fastDirectReadyFired) {
+          fastDirectReadyFired = true;
+          fastDirectReadyResolve?.();
+        }
+        return;
+      }
+      if (isPreferredLang || !fastDirectReadyFired) {
+        bestFastDirectScore = Math.max(bestFastDirectScore, isPreferredLang ? qScore : qScore - 50);
+      }
+    }
+    if (bestFastDirectScore >= 200 && !fastDirectReadyFired) {
+      fastDirectReadyFired = true;
+      fastDirectReadyResolve?.();
     }
   };
 
@@ -289,9 +313,9 @@ export async function handleCatalogMediaExtract(
             season: effectiveSeason,
             episode: effectiveEpisode,
             preferLang,
-            limit: 16,
+            limit: 20,
           }),
-          4600,
+          4200,
           [] as TrackRecord[]
         ).then((res) => {
           providerTracks = res;
@@ -376,7 +400,7 @@ export async function handleCatalogMediaExtract(
         })
       : Promise.resolve();
   const embed69P =
-    resolvedTmdbId || combinedTitleHints.length > 0
+    !directOnly && (resolvedTmdbId || combinedTitleHints.length > 0)
       ? withExtractTimeout(
           extractEmbed69SpanishTracks({
             tmdbId: resolvedTmdbId || undefined,
@@ -391,7 +415,7 @@ export async function handleCatalogMediaExtract(
             force: forceExtract,
             skipGnula: true,
           }),
-          6000,
+          5200,
           [] as TrackRecord[]
         ).then((res) => {
           esTracks = res;
@@ -431,34 +455,41 @@ export async function handleCatalogMediaExtract(
     embed69P,
     vestP,
   ]);
+  primaryAllPromise.catch(() => {});
 
-  if (isSpanishNativePreferred) {
-    // Wait for native Spanish sources, or return within 1.4s after a verified direct ES track is ready
+  if (directPlaybackUrlParam && /^\/api\/providers\/(?:vod|series-stream)\//i.test(directPlaybackUrlParam)) {
+    // Immediate direct provider hit: wait at most 280ms for secondary tracks, never block playback
     await Promise.race([
       primaryAllPromise,
-      fastDirectEsReadyPromise.then(
-        () => new Promise<void>((resolve) => setTimeout(resolve, 1400))
-      ),
+      new Promise<void>((resolve) => setTimeout(resolve, 280)),
     ]);
   } else {
-    await primaryAllPromise;
+    // Instant return (0ms extra wait) on verified preferred 4K/FHD direct signal; max 350ms grace otherwise
+    await Promise.race([
+      primaryAllPromise,
+      fastDirectReadyPromise.then(() =>
+        bestFastDirectScore >= 300
+          ? Promise.resolve()
+          : new Promise<void>((resolve) => setTimeout(resolve, isSpanishNativePreferred ? 250 : 350))
+      ),
+    ]);
   }
 
-  const clickedProviderTracks: TrackRecord[] = /^\/api\/providers\/(?:vod|series-stream)\//i.test(
-    directPlaybackUrlParam
-  )
-    ? [
-        {
-          id: `provider-clicked-${preferLang.toLowerCase()}`,
-          label: `Servidor Seleccionado · Directo`,
-          lang: preferLang || 'ES',
-          quality: /4k|2160/i.test(titleHint) ? '4K UHD' : '1080p FHD',
-          sourceUrl: directPlaybackUrlParam,
-          resolvedStreamUrl: directPlaybackUrlParam,
-          resolverType: /\.m3u8(\?|$)/i.test(directPlaybackUrlParam) ? 'direct_hls' : 'direct_mp4',
-        },
-      ]
-    : [];
+  const clickedProviderTracks: TrackRecord[] =
+    /^\/api\/providers\/(?:vod|series-stream)\//i.test(directPlaybackUrlParam) &&
+    !FORBIDDEN_EMBED_OR_VID_RE.test(directPlaybackUrlParam)
+      ? [
+          {
+            id: `provider-clicked-${preferLang.toLowerCase()}`,
+            label: `Servidor Seleccionado · Directo`,
+            lang: preferLang || 'ES',
+            quality: /4k|2160/i.test(titleHint) ? '4K UHD' : '1080p FHD',
+            sourceUrl: directPlaybackUrlParam,
+            resolvedStreamUrl: directPlaybackUrlParam,
+            resolverType: /\.m3u8(\?|$)/i.test(directPlaybackUrlParam) ? 'direct_hls' : 'direct_mp4',
+          },
+        ]
+      : [];
 
   const montepinarTracks: TrackRecord[] = montepinarExtracted?.tracks || [];
   const montepinarSubtitles = montepinarExtracted?.subtitles || [];

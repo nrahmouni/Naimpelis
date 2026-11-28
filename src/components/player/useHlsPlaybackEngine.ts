@@ -235,8 +235,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         lowLatencyMode: false,
         startFragPrefetch: true,
         startPosition: targetResumeSec > 3 ? targetResumeSec : -1,
-        liveSyncDurationCount: videoState.isLive ? (isDvbLiveUrl ? 1 : 2) : 3,
-        liveMaxLatencyDurationCount: isDvbLiveUrl ? 7 : 8,
+        liveSyncDurationCount: videoState.isLive ? 1 : 3,
+        liveMaxLatencyDurationCount: isDvbLiveUrl ? 6 : 7,
         maxLiveSyncPlaybackRate: 1,
         backBufferLength: 20,
         maxBufferLength: 35,
@@ -251,13 +251,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         abrEwmaDefaultEstimate: 7_500_000,
         manifestLoadingTimeOut: isDvbLiveUrl ? 9000 : 12000,
         manifestLoadingMaxRetry: isDvbLiveUrl ? 4 : 6,
-        manifestLoadingRetryDelay: 300,
+        manifestLoadingRetryDelay: 200,
         levelLoadingTimeOut: 11000,
         levelLoadingMaxRetry: 5,
-        levelLoadingRetryDelay: 300,
+        levelLoadingRetryDelay: 200,
         fragLoadingTimeOut: 15000,
         fragLoadingMaxRetry: 6,
-        fragLoadingRetryDelay: 350,
+        fragLoadingRetryDelay: 250,
       });
       hlsRef.current = hls;
 
@@ -448,6 +448,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         parsingBurstErrors = 0;
         liveNetworkStallBurst = 0;
         setStreamError(null);
+        clearBufferingIndicator();
       });
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {

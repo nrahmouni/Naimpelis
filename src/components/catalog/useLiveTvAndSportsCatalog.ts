@@ -23,6 +23,7 @@ export type FootballBrandFilter =
   | 'tnt_space'
   | 'movistar'
   | 'dazn'
+  | 'hk_tw_sports'
   | 'world_cricket'
   | 'rbtv_sports';
 
@@ -294,6 +295,7 @@ export function useLiveTvAndSportsCatalog({
       'dazn',
       'movistar',
       'bein_arabic',
+      'hk_tw_sports',
       'china_football',
       'uk_sports',
       'beinsports',
@@ -307,7 +309,7 @@ export function useLiveTvAndSportsCatalog({
     const normQuery = trimmedSearch ? normalizeForSearch(trimmedSearch) : '';
     const useQueryFilter =
       Boolean(normQuery) &&
-      /chiringuito|inside|mega|cctv|china|chino|zh|guangdong|fengyun|xinshijue|tianjin|sky|uk|premier|eurosport|mutv|talksport|fifa|bein|arab|arabe|arryadia|maroc|marruecos|fox|espn|dsport|directv|tnt|space|movistar|dazn|laliga|campeones|vamos|f1|motor|fight|cricket|willow|sony|star sport|bahrain|rta|iraqia|aci|ekol|famelack|sportzfy/i.test(
+      /chiringuito|inside|mega|now sports|now player|elta|hami|chunghwa|taiwan|hong kong|cctv|china|chino|zh|guangdong|fengyun|xinshijue|tianjin|sky|uk|premier|eurosport|mutv|talksport|fifa|bein|arab|arabe|arryadia|maroc|marruecos|fox|espn|dsport|directv|tnt|space|movistar|dazn|laliga|campeones|vamos|f1|motor|fight|cricket|willow|sony|star sport|bahrain|rta|iraqia|aci|ekol|famelack|sportzfy/i.test(
         normQuery
       );
 
@@ -361,6 +363,7 @@ export function useLiveTvAndSportsCatalog({
       'movistar',
       'dazn',
       'uk_sports',
+      'hk_tw_sports',
       'china_football',
       'beinsports',
       'bein_arabic',
@@ -418,6 +421,7 @@ export function useLiveTvAndSportsCatalog({
         const isSportsChannel =
           ch.category === 'dazn' ||
           ch.category === 'uk_sports' ||
+          ch.category === 'hk_tw_sports' ||
           ch.category === 'china_football' ||
           ch.category === 'beinsports' ||
           ch.category === 'espn' ||
@@ -493,6 +497,7 @@ export function useLiveTvAndSportsCatalog({
   const footballNetworkCounts = useMemo(() => {
     const allowedCats = new Set([
       'bein_arabic',
+      'hk_tw_sports',
       'china_football',
       'uk_sports',
       'beinsports',

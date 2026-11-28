@@ -300,10 +300,18 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     const container = stageWrapperRef.current;
     const video = videoRef.current as WebKitVideoElement | null;
 
-    const currentlyFull = Boolean(document.fullscreenElement) || isHorizontalFullscreen;
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isIosDevice =
+      /iPhone|iPad|iPod/i.test(ua) ||
+      (/Macintosh/i.test(ua) && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1);
+    const isNativeVideoMode = videoState.mode === 'hls' || videoState.mode === 'direct';
+
+    const currentlyFull =
+      Boolean(document.fullscreenElement) || isHorizontalFullscreen || isFullscreen;
     if (currentlyFull) {
       setIsHorizontalFullscreen(false);
       setIsFullscreen(false);
+      setForceLandscapeRotation(false);
       try {
         (window.screen?.orientation as unknown as ScreenOrientationWithLock)?.unlock?.();
       } catch {
@@ -316,10 +324,32 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
           // ignore
         }
       }
+      const wkExit = (video as unknown as { webkitExitFullscreen?: () => void } | null)
+        ?.webkitExitFullscreen;
+      if (typeof wkExit === 'function') {
+        try {
+          wkExit.call(video);
+        } catch {
+          // ignore
+        }
+      }
       setTimeout(() => {
         setViewportDims(readVisualViewportDims());
       }, 120);
       return;
+    }
+
+    // On iOS Safari, invoking native webkitEnterFullscreen directly gives true edge-to-edge full screen
+    // without colliding with rotated CSS fixed overlays or Safari toolbars.
+    if (!preferCssStageOnly && isIosDevice && isNativeVideoMode && video?.webkitEnterFullscreen) {
+      try {
+        setForceLandscapeRotation(false);
+        setIsHorizontalFullscreen(false);
+        video.webkitEnterFullscreen();
+        return;
+      } catch {
+        // Fall through cleanly to CSS fullscreen stage if native call throws
+      }
     }
 
     setForceLandscapeRotation(true);
@@ -330,11 +360,9 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     try {
       if (container?.requestFullscreen) {
         await container.requestFullscreen();
-      } else if (!preferCssStageOnly && video?.webkitEnterFullscreen) {
-        video.webkitEnterFullscreen();
       }
     } catch {
-      // Fallback: CSS Horizontal Fullscreen Stage is already active via isHorizontalFullscreen
+      // Fallback: CSS Horizontal Fullscreen Stage is active at 100dvw x 100dvh
     }
 
     try {

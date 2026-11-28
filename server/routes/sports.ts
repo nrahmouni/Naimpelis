@@ -47,6 +47,8 @@ import { TDT_NATIONAL_AND_PAY_CHANNELS } from '../data/tdtNationalAndPayChannels
 import { registerChiringuitoRoutes } from './chiringuitoRoutes.ts';
 import { extractLiveSportsHlsDirect } from '../extractors/sportsExtractor.ts';
 import { livePushHub } from '../services/livePushHub.ts';
+import { getHydratedHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
+import { findWarmSportsChannelTracks } from '../services/providers/xtreamMultiProviderService.ts';
 
 const championsHubCache = new Map<string, { payload: any; ts: number }>();
 
@@ -231,12 +233,13 @@ async function fetchAndCacheFootballBoard(opts: {
   const { dateKey, isToday, localToday, timeZone, preferredLang } = opts;
 
     try {
-      const fetchEspnDates =
-        timeZone === 'Europe/Madrid'
-          ? [dateKey]
-          : [shiftDateKey(dateKey, -1), dateKey, shiftDateKey(dateKey, 1)];
+      const fetchEspnDates = isToday
+        ? [shiftDateKey(dateKey, -1), dateKey]
+        : timeZone === 'Europe/Madrid'
+        ? [dateKey]
+        : [shiftDateKey(dateKey, -1), dateKey, shiftDateKey(dateKey, 1)];
 
-      const [liveFeeds, fotmobMatches, _epgReady, ...responses] = await Promise.all([
+      const [liveFeeds, fotmobMatches, fotmobYesterdayMatches, _epgReady, ...responses] = await Promise.all([
         isToday
           ? Promise.race([
               fetchLiveSportsAgendaFeeds(),
@@ -249,6 +252,12 @@ async function fetchAndCacheFootballBoard(opts: {
           fetchFotmobDayIndex(dateKey).catch(() => []),
           new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2800)),
         ]),
+        isToday
+          ? Promise.race([
+              fetchFotmobDayIndex(shiftDateKey(dateKey, -1)).catch(() => []),
+              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2400)),
+            ])
+          : Promise.resolve([] as any[]),
         ensureEpgScheduleReady(2200),
         ...SOCCER_BOARD_LEAGUES.flatMap((league) =>
           fetchEspnDates.map((espnDate) =>
@@ -267,9 +276,10 @@ async function fetchAndCacheFootballBoard(opts: {
       const items: any[] = [];
       const seenEventIds = new Set<string>();
       const matchedFotmobIds = new Set<string>();
+      const knownFinishedFixtures: Array<{ homeTeam: string; awayTeam: string }> = [];
 
-      const findFotmobMatch = (homeName: string, awayName: string) =>
-        fotmobMatches.find(
+      const findFotmobMatch = (homeName: string, awayName: string, pool = fotmobMatches) =>
+        pool.find(
           (fm) =>
             (doFootballTeamNamesMatch(homeName, fm.homeName) &&
               doFootballTeamNamesMatch(awayName, fm.awayName)) ||
@@ -303,6 +313,12 @@ async function fetchAndCacheFootballBoard(opts: {
           const statusName = String(ev?.status?.type?.name || '');
           let statusState: 'live' | 'upcoming' | 'finished' =
             rawState === 'in' ? 'live' : rawState === 'post' ? 'finished' : 'upcoming';
+
+          const rawHomeName = String(home.team?.shortDisplayName || home.team?.displayName || '').trim();
+          const rawAwayName = String(away.team?.shortDisplayName || away.team?.displayName || '').trim();
+          if (statusState === 'finished' && rawHomeName && rawAwayName) {
+            knownFinishedFixtures.push({ homeTeam: rawHomeName, awayTeam: rawAwayName });
+          }
 
           // Filter cross-midnight ESPN dates down to the exact requested local day (keeping currently live fixtures)
           if (
@@ -407,6 +423,7 @@ async function fetchAndCacheFootballBoard(opts: {
       }
 
       if (isToday && liveFeeds.streamXhdFootball.length > 0) {
+        const nowMs = Date.now();
         for (let idx = 0; idx < liveFeeds.streamXhdFootball.length; idx++) {
           const sx = liveFeeds.streamXhdFootball[idx];
           const existingItem = items.find((it) =>
@@ -415,8 +432,8 @@ async function fetchAndCacheFootballBoard(opts: {
             (doFootballTeamNamesMatch(it.homeTeam, sx.awayTeam) && doFootballTeamNamesMatch(it.awayTeam, sx.homeTeam))
           );
           if (existingItem) {
-            // Merge direct streams into existing item avoiding duplicate URLs
-            if (Array.isArray(sx.channels)) {
+            // Merge direct streams into existing non-finished item avoiding duplicate URLs
+            if (existingItem.statusState !== 'finished' && Array.isArray(sx.channels)) {
               let fIdx = existingItem.channels.length + 1;
               for (const ch of sx.channels) {
                 if (!existingItem.channels.some((c: any) => c.sourceUrl === ch.sourceUrl)) {
@@ -430,8 +447,66 @@ async function fetchAndCacheFootballBoard(opts: {
             continue;
           }
 
-          const fm = findFotmobMatch(sx.homeTeam, sx.awayTeam);
-          if (fm) matchedFotmobIds.add(fm.fotmobId);
+          // Skip fixtures already known to be finished on ESPN (including yesterday's late matches)
+          const finishedOnEspn = knownFinishedFixtures.some(
+            (kf) =>
+              (doFootballTeamNamesMatch(kf.homeTeam, sx.homeTeam) &&
+                doFootballTeamNamesMatch(kf.awayTeam, sx.awayTeam)) ||
+              (doFootballTeamNamesMatch(kf.homeTeam, sx.awayTeam) &&
+                doFootballTeamNamesMatch(kf.awayTeam, sx.homeTeam))
+          );
+          if (finishedOnEspn) continue;
+
+          const fmToday = findFotmobMatch(sx.homeTeam, sx.awayTeam, fotmobMatches);
+          const fmPrev = fmToday ? undefined : findFotmobMatch(sx.homeTeam, sx.awayTeam, fotmobYesterdayMatches);
+          const fm = fmToday || fmPrev;
+          if (fmToday) matchedFotmobIds.add(fmToday.fotmobId);
+
+          if (fm?.statusState === 'finished') continue;
+
+          const sxKickoffMs = Number(sx.kickoffMs || 0);
+          if (sxKickoffMs > 0 && nowMs - sxKickoffMs > 130 * 60 * 1000 && fm?.statusState !== 'live') {
+            // Already finished >2h10m ago (stale scraper row)
+            continue;
+          }
+
+          const resolvedKickoffMs = fm?.kickoffMs || (sxKickoffMs > 0 ? sxKickoffMs : 0);
+          let sxStatusState: 'live' | 'upcoming' | 'finished' = fm?.statusState || 'live';
+          let sxStatusLabel = fm?.statusLabel || 'EN VIVO';
+
+          if (!fm) {
+            if (resolvedKickoffMs > 0) {
+              if (resolvedKickoffMs - nowMs > 15 * 60 * 1000) {
+                sxStatusState = 'upcoming';
+                sxStatusLabel = 'Por empezar';
+              } else if (nowMs - resolvedKickoffMs > 130 * 60 * 1000) {
+                sxStatusState = 'finished';
+                sxStatusLabel = 'Final';
+              }
+            } else if (
+              /\b(?:laliga|champions|premier|serie\s*a|bundesliga|ligue\s*1|europa\s*league)\b/i.test(
+                sx.leagueName || ''
+              )
+            ) {
+              // Major European leagues are 100% covered by ESPN/FotMob; never invent phantom live rows without timestamp
+              continue;
+            }
+          }
+
+          if (sxStatusState === 'finished') continue;
+          if (
+            sxStatusState === 'upcoming' &&
+            resolvedKickoffMs > 0 &&
+            getDateKeyInTimeZone(new Date(resolvedKickoffMs), timeZone) !== dateKey
+          ) {
+            continue;
+          }
+
+          const resolvedDateObj = resolvedKickoffMs > 0 ? new Date(resolvedKickoffMs) : new Date();
+          const formattedLocalTime =
+            resolvedKickoffMs > 0
+              ? formatKickoffTimeInTimeZone(resolvedDateObj, timeZone)
+              : sx.timeStr || 'EN VIVO';
 
           const sxId = `sxhd-${idx + 1}-${normalizeTeamToken(sx.homeTeam).slice(0, 8)}`;
           const codeUpper = String(sx.code || '').toUpperCase();
@@ -454,20 +529,20 @@ async function fetchAndCacheFootballBoard(opts: {
             leagueName: fm?.leagueName || sx.leagueName || 'Fútbol en Vivo',
             groupTitle: `${codeUpper || 'En Vivo'}: ${fm?.leagueName || sx.leagueName || 'Fútbol en Directo'}`,
             regionFlagUrl: fm?.regionFlagUrl || `https://flagcdn.com/w40/${flagIso}.png`,
-            priority: 12,
-            kickoffIso: fm?.utcTime || new Date().toISOString(),
-            kickoffTime: fm?.kickoffTime || sx.timeStr || 'EN VIVO',
-            kickoffMs: fm?.kickoffMs || Date.now(),
-            statusState: fm?.statusState || 'live',
-            statusLabel: fm?.statusLabel || 'EN VIVO',
+            priority: codeUpper === 'ES' || fm?.ccode === 'ESP' || fm?.ccode === 'EUR' ? 5 : 22,
+            kickoffIso: fm?.utcTime || resolvedDateObj.toISOString(),
+            kickoffTime: fm?.kickoffTime || formattedLocalTime,
+            kickoffMs: resolvedKickoffMs || nowMs,
+            statusState: sxStatusState,
+            statusLabel: sxStatusLabel,
             homeTeam: fm?.homeName || sx.homeTeam,
             awayTeam: fm?.awayName || sx.awayTeam,
             homeShort: (fm?.homeName || sx.homeTeam).slice(0, 3).toUpperCase(),
             awayShort: (fm?.awayName || sx.awayTeam).slice(0, 3).toUpperCase(),
             homeLogo: fm?.homeLogo || sx.homeLogo,
             awayLogo: fm?.awayLogo || sx.awayLogo,
-            homeScore: fm ? fm.homeScore : '•',
-            awayScore: fm ? fm.awayScore : '•',
+            homeScore: fm ? fm.homeScore : sxStatusState === 'upcoming' ? '-' : '•',
+            awayScore: fm ? fm.awayScore : sxStatusState === 'upcoming' ? '-' : '•',
             homeRedCards: fm?.homeRedCards || 0,
             awayRedCards: fm?.awayRedCards || 0,
             channels: sanitizedSxChannels,
@@ -659,9 +734,37 @@ export function registerSportsRoutes(app: Express): void {
     if (cachedSportsSchedule && Date.now() - cachedSportsSchedule.ts < 90 * 1000) {
       return res.json({ success: true, events: channelHealthMonitor.prioritizeChannels(cachedSportsSchedule.matches) });
     }
-    const permanentChannels = getPermanent247SportsMatches();
+    const permanentChannels = getPermanent247SportsMatches().map((m) => {
+      const kws = m.id.includes('laliga')
+        ? ['laliga', 'movistar laliga', 'dazn laliga']
+        : m.id.includes('champions')
+        ? ['liga de campeones', 'bein sports', 'elta sports', 'now sports']
+        : m.id.includes('f1')
+        ? ['dazn f1', 'sky sports f1', 'movistar f1']
+        : ['dazn', 'movistar', 'sky sports', 'espn'];
+      const extraTracks = findWarmSportsChannelTracks(kws, ['ES', 'HK', 'TW'], 8);
+      if (extraTracks.length === 0) return m;
+      const seenU = new Set((m.channels || []).map((c: any) => c.sourceUrl));
+      return {
+        ...m,
+        channels: [
+          ...extraTracks.filter((tr) => !seenU.has(tr.sourceUrl)),
+          ...(m.channels || []),
+        ],
+      };
+    });
+    const hkTwSportsEvents = getHydratedHkTwLiveChannels().map((ch) => ({
+      id: ch.id,
+      title: ch.name,
+      competition: ch.network,
+      sport: 'soccer' as const,
+      time: 'EN VIVO 24/7',
+      isLive: true,
+      is247Channel: true,
+      channels: ch.channels,
+    }));
     const { rojaMatches } = await fetchLiveSportsAgendaFeeds();
-    const combined = [...permanentChannels, ...rojaMatches.slice(0, 40)];
+    const combined = [...permanentChannels, ...hkTwSportsEvents, ...rojaMatches.slice(0, 40)];
     cachedSportsSchedule = { matches: combined, ts: Date.now() };
     res.json({ success: true, events: channelHealthMonitor.prioritizeChannels(combined) });
   });

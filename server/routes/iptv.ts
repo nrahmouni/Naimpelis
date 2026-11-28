@@ -3,6 +3,7 @@
  * @description TDT catalog API + Smart TV IPTV suite (.m3u playlists, live HLS resolver, PNG channel badges, and XMLTV /epg.xml).
  */
 import type { Express, Request, Response } from 'express';
+import type { SpanishTdtChannel } from '../../src/typesMediaAndSports.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
 import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
@@ -35,8 +36,10 @@ import {
 import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
 import {
   getUnifiedBestQualityLiveChannels,
+  inferProviderQualityMeta,
   normalizeProviderSearchText,
 } from '../services/providers/xtreamMultiProviderService.ts';
+import { getHydratedHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
 import {
   ensureLiveDvbCleanHlsSession,
   getActiveDvbSessionPath,
@@ -126,19 +129,22 @@ export function registerIptvAndTdtRoutes(
       (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : '') ||
       'default';
     const belixActive = isAnyBelixConnected(belixSessionKey);
-    const baseMerged = [
+    const baseMerged: SpanishTdtChannel[] = [
       ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS, belixActive),
       ...getBelixLiveChannels({ sessionKey: belixSessionKey }),
       ...getCuratedRbtvChannels(),
     ];
 
-    const unifiedProviderChannels = getUnifiedBestQualityLiveChannels({
-      query: String(req.query.q || '').trim(),
-      limit: 160,
-    });
+    const unifiedProviderChannels: SpanishTdtChannel[] = [
+      ...getHydratedHkTwLiveChannels(),
+      ...getUnifiedBestQualityLiveChannels({
+        query: String(req.query.q || '').trim(),
+        limit: 420,
+      }),
+    ];
 
     const mergedByNormName = new Map<string, number>();
-    const merged = baseMerged.map((ch, idx) => {
+    const merged: SpanishTdtChannel[] = baseMerged.map((ch, idx) => {
       const norm = normalizeProviderSearchText(ch.name);
       if (norm && !mergedByNormName.has(norm)) mergedByNormName.set(norm, idx);
       return { ...ch, channels: [...ch.channels] };
@@ -154,6 +160,14 @@ export function registerIptvAndTdtRoutes(
         if (extraTracks.length > 0) {
           target.channels.push(...extraTracks);
         }
+        target.channels.sort((a, b) => {
+          const aEs = String(a.lang || '').toUpperCase() === 'ES' ? 1 : 0;
+          const bEs = String(b.lang || '').toUpperCase() === 'ES' ? 1 : 0;
+          if (aEs !== bEs) return bEs - aEs;
+          const aScore = inferProviderQualityMeta(String(a.quality || a.label || '')).score;
+          const bScore = inferProviderQualityMeta(String(b.quality || b.label || '')).score;
+          return bScore - aScore;
+        });
         if (/4k/i.test(pCh.quality || '') && !/4k/i.test(target.quality || '')) {
           target.quality = pCh.quality;
         }
@@ -445,35 +459,45 @@ export function registerIptvAndTdtRoutes(
     const rawTracks: TrackRecord[] = Array.isArray(channel.channels) ? channel.channels : [];
     const tracks = channelHealthMonitor.prioritizeTracks(rawTracks);
     const triedDvbUrls = new Set<string>();
-    for (const track of tracks) {
+    const belixSidMatch = String(req.headers.cookie || '').match(/(?:^|;\s*)belix_sid=([^;]+)/);
+    const belixSessionKey =
+      String(req.headers['x-belix-session'] || '').trim() ||
+      (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : '') ||
+      'default';
+
+    const resolveSingleIptvTrack = async (
+      track: TrackRecord
+    ): Promise<{
+      rewritten: string;
+      cacheEntry?: {
+        rawM3u8Url: string;
+        referer: string;
+        forceAac: boolean;
+        isPublicCorsCdn: boolean;
+        isDvb: boolean;
+        ts: number;
+      };
+    } | null> => {
       try {
         const sourceUrl = String(track?.sourceUrl || '').trim();
-        if (!sourceUrl) continue;
+        if (!sourceUrl) return null;
 
         const isElahmad = track.resolverType === 'elahmad_live' || isElahmadUrl(sourceUrl);
         if (isElahmad) {
           const elResolved = await resolveElahmadChannelToHls(sourceUrl);
-          if (!elResolved || elResolved.isYoutube) continue;
+          if (!elResolved || elResolved.isYoutube) return null;
           const signedElUrl = await maybeSignEasyBroadcastUrl(elResolved.streamUrl);
           const manifestObj = await fetchUpstreamManifestText(signedElUrl, elResolved.referer, forceAacOverride);
-          if (!manifestObj) continue;
+          if (!manifestObj) return null;
           const unwrapped = await unwrapMasterPlaylistForIptv(manifestObj, elResolved.referer, forceAacOverride);
-          if (!unwrapped) continue;
+          if (!unwrapped) return null;
           const segOk = await verifyIptvMediaManifestSegments(
             unwrapped.text,
             unwrapped.finalUrl,
             elResolved.referer
           );
-          if (!segOk) continue;
+          if (!segOk) return null;
           const trimmedText = trimLiveDvrManifestForIptv(unwrapped.text, 6);
-          iptvChannelResolveCache.set(channel.id, {
-            rawM3u8Url: unwrapped.finalUrl,
-            referer: elResolved.referer,
-            forceAac: forceAacOverride,
-            isPublicCorsCdn: false,
-            isDvb: false,
-            ts: Date.now(),
-          });
           const rewritten = rewriteManifestForSamsungIptv(
             trimmedText,
             unwrapped.finalUrl,
@@ -482,7 +506,17 @@ export function registerIptvAndTdtRoutes(
             false,
             publicOrigin
           );
-          return sendIptvM3u8Response(res, rewritten);
+          return {
+            rewritten,
+            cacheEntry: {
+              rawM3u8Url: unwrapped.finalUrl,
+              referer: elResolved.referer,
+              forceAac: forceAacOverride,
+              isPublicCorsCdn: false,
+              isDvb: false,
+              ts: Date.now(),
+            },
+          };
         }
 
         const isDirectHls =
@@ -491,14 +525,9 @@ export function registerIptvAndTdtRoutes(
           /\.m3u8(\?|$)/i.test(sourceUrl);
 
         if (sourceUrl.startsWith('/api/belix/stream/')) {
-          const belixSidMatch = String(req.headers.cookie || '').match(/(?:^|;\s*)belix_sid=([^;]+)/);
-          const belixSessionKey =
-            String(req.headers['x-belix-session'] || '').trim() ||
-            (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : '') ||
-            'default';
           if (!isAnyBelixConnected(belixSessionKey)) {
             markTrackDown(sourceUrl, 503);
-            continue;
+            return null;
           }
           const belixStreamId = sourceUrl.split('/').pop()?.replace(/\.m3u8.*$/i, '') || '';
           const belixManifest = await resolveBelixManifest(
@@ -509,9 +538,9 @@ export function registerIptvAndTdtRoutes(
           );
           if (!belixManifest) {
             markTrackDown(sourceUrl, 503);
-            continue;
+            return null;
           }
-          return sendIptvM3u8Response(res, belixManifest);
+          return { rewritten: belixManifest };
         }
 
         if (isDirectHls) {
@@ -523,29 +552,29 @@ export function registerIptvAndTdtRoutes(
           const forceAac = forceAacOverride;
 
           if (isDvbHeadendStream(cleanUrl)) {
-            if (triedDvbUrls.has(cleanUrl)) {
-              continue;
-            }
+            if (triedDvbUrls.has(cleanUrl)) return null;
             triedDvbUrls.add(cleanUrl);
             const activeDvbPath = getActiveDvbSessionPath(cleanUrl);
             const dvbPlaylist =
               (activeDvbPath && readLiveDvbPlaylistForIptv(activeDvbPath, publicOrigin)) ||
               (await resolveDvbIptvPlaylistText(cleanUrl, referer, publicOrigin));
             if (dvbPlaylist) {
-              iptvChannelResolveCache.set(channel.id, {
-                rawM3u8Url: cleanUrl,
-                referer,
-                forceAac: false,
-                isPublicCorsCdn: false,
-                isDvb: true,
-                ts: Date.now(),
-              });
-              return sendIptvM3u8Response(res, dvbPlaylist);
+              return {
+                rewritten: dvbPlaylist,
+                cacheEntry: {
+                  rawM3u8Url: cleanUrl,
+                  referer,
+                  forceAac: false,
+                  isPublicCorsCdn: false,
+                  isDvb: true,
+                  ts: Date.now(),
+                },
+              };
             }
             const probeManifest = await fetchUpstreamManifestText(cleanUrl, referer, true);
             if (!probeManifest) {
               markTrackDown(sourceUrl, 502);
-              continue;
+              return null;
             }
             const trimmedFallback = trimLiveDvrManifestForIptv(probeManifest.text, 6);
             const rewrittenFallback = rewriteManifestForSamsungIptv(
@@ -556,21 +585,19 @@ export function registerIptvAndTdtRoutes(
               false,
               publicOrigin
             );
-            return sendIptvM3u8Response(res, rewrittenFallback);
+            return { rewritten: rewrittenFallback };
           }
 
           const manifestObj = await fetchUpstreamManifestText(cleanUrl, referer, forceAac);
           if (!manifestObj) {
             markTrackDown(sourceUrl, 502);
-            continue;
+            return null;
           }
-
           const unwrapped = await unwrapMasterPlaylistForIptv(manifestObj, referer, forceAac);
           if (!unwrapped) {
             markTrackDown(sourceUrl, 404);
-            continue;
+            return null;
           }
-
           const segOk = await verifyIptvMediaManifestSegments(
             unwrapped.text,
             unwrapped.finalUrl,
@@ -578,20 +605,9 @@ export function registerIptvAndTdtRoutes(
           );
           if (!segOk) {
             markTrackDown(sourceUrl, 403);
-            continue;
+            return null;
           }
-
           const trimmedText = trimLiveDvrManifestForIptv(unwrapped.text, 6);
-
-          iptvChannelResolveCache.set(channel.id, {
-            rawM3u8Url: unwrapped.finalUrl,
-            referer,
-            forceAac,
-            isPublicCorsCdn: false,
-            isDvb: false,
-            ts: Date.now(),
-          });
-
           const rewritten = rewriteManifestForSamsungIptv(
             trimmedText,
             unwrapped.finalUrl,
@@ -600,47 +616,47 @@ export function registerIptvAndTdtRoutes(
             false,
             publicOrigin
           );
-          return sendIptvM3u8Response(res, rewritten);
+          return {
+            rewritten,
+            cacheEntry: {
+              rawM3u8Url: unwrapped.finalUrl,
+              referer,
+              forceAac,
+              isPublicCorsCdn: false,
+              isDvb: false,
+              ts: Date.now(),
+            },
+          };
         }
 
         const fullTarget = /^https?:\/\//i.test(sourceUrl) ? sourceUrl : `https://${sourceUrl}`;
         let directSports = await extractLiveSportsHlsDirect(fullTarget);
-        if (directSports?.isBrokenGreenFeed) continue;
+        if (directSports?.isBrokenGreenFeed) return null;
 
         const isKnownDirectMirror = /footunder\.online|tilinhd\.|streamxhd\./i.test(fullTarget);
         if (!directSports && !isKnownDirectMirror) {
           directSports = await sniffStreamWithHeadless(fullTarget);
         }
-        if (!directSports || !directSports.streamUrl || directSports.isDirectMp4) continue;
+        if (!directSports || !directSports.streamUrl || directSports.isDirectMp4) return null;
 
         const manifestObj = await fetchUpstreamManifestText(
           directSports.streamUrl,
           directSports.referer,
           false
         );
-        if (!manifestObj) continue;
+        if (!manifestObj) return null;
 
         const unwrapped = await unwrapMasterPlaylistForIptv(manifestObj, directSports.referer, false);
-        if (!unwrapped) continue;
+        if (!unwrapped) return null;
 
         const clean = await verifyM3u8HasCleanVideoFrame(
           unwrapped.text,
           unwrapped.finalUrl,
           directSports.referer
         );
-        if (!clean) continue;
+        if (!clean) return null;
 
         const trimmedText = trimLiveDvrManifestForIptv(unwrapped.text, 6);
-
-        iptvChannelResolveCache.set(channel.id, {
-          rawM3u8Url: unwrapped.finalUrl,
-          referer: directSports.referer,
-          forceAac: forceAacOverride,
-          isPublicCorsCdn: false,
-          isDvb: false,
-          ts: Date.now(),
-        });
-
         const rewritten = rewriteManifestForSamsungIptv(
           trimmedText,
           unwrapped.finalUrl,
@@ -649,9 +665,31 @@ export function registerIptvAndTdtRoutes(
           false,
           publicOrigin
         );
-        return sendIptvM3u8Response(res, rewritten);
+        return {
+          rewritten,
+          cacheEntry: {
+            rawM3u8Url: unwrapped.finalUrl,
+            referer: directSports.referer,
+            forceAac: forceAacOverride,
+            isPublicCorsCdn: false,
+            isDvb: false,
+            ts: Date.now(),
+          },
+        };
       } catch {
-        // try next backup track
+        return null;
+      }
+    };
+
+    for (let i = 0; i < tracks.length; i += 3) {
+      const batch = tracks.slice(i, i + 3);
+      const settled = await Promise.all(batch.map((tr) => resolveSingleIptvTrack(tr)));
+      const hit = settled.find((item): item is NonNullable<typeof item> => Boolean(item?.rewritten));
+      if (hit) {
+        if (hit.cacheEntry) {
+          iptvChannelResolveCache.set(channel.id, hit.cacheEntry);
+        }
+        return sendIptvM3u8Response(res, hit.rewritten);
       }
     }
 

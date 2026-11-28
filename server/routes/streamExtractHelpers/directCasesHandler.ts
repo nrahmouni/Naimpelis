@@ -28,6 +28,10 @@ import {
   resolveChiringuitoLiveStream,
 } from '../../services/chiringuitoLiveService.ts';
 import { isAnyBelixConnected, resolveBelixManifest } from '../../services/belix/belixXtreamClient.ts';
+import {
+  prefetchSegmentToWarmCache,
+  setWarmRawManifest,
+} from '../proxies/liveManifestWarmCache.ts';
 
 export async function handleDirectExtractCases(params: {
   rawInput: string;
@@ -46,7 +50,6 @@ export async function handleDirectExtractCases(params: {
     resolverType,
     preferLang,
     titleHint,
-    isSandboxedFrame,
     belixSessionKey,
     cacheKey,
     setCache,
@@ -384,6 +387,30 @@ export async function handleDirectExtractCases(params: {
         'Esta señal TDT está temporalmente sin emisión. Prueba la señal alternativa.'
       );
     }
+
+    if (!isDvb && manifestText && !isDirectBrowserCorsPublicCdn) {
+      setWarmRawManifest(cleanCheckUrl, {
+        text: manifestText,
+        baseUrl: cleanCheckUrl,
+        referer: originRef,
+      });
+      if (!manifestText.includes('#EXT-X-STREAM-INF')) {
+        const segLines = manifestText
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => l && !l.startsWith('#') && !/\.m3u8(\?|$)/i.test(l));
+        const lastSeg = segLines[segLines.length - 1];
+        if (lastSeg) {
+          try {
+            const absSeg = new URL(lastSeg, cleanCheckUrl).href;
+            prefetchSegmentToWarmCache(absSeg, originRef).catch(() => {});
+          } catch {
+            // ignore invalid segment URL
+          }
+        }
+      }
+    }
+
     const finalStreamUrl = isDirectBrowserCorsPublicCdn
       ? cleanCheckUrl
       : buildHlsProxyUrl(cleanCheckUrl, originRef, isDvb);

@@ -190,6 +190,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
             const localKickoffDateLabel = formatLocalKickoffDateLabel(
               kickoffInput,
               item.kickoffDateLabel,
+              Date.now(),
               deviceTz
             );
             const baseKey = String(item.id || `${item.eventId}-${localKickoffTime}`);

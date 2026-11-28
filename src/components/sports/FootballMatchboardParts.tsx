@@ -84,7 +84,7 @@ export function toSportsMatch(
   timeZone?: string
 ): SportsMatch {
   const localKickoffTime = formatLocalKickoffTime(
-    item.kickoffMs > 0 ? item.kickoffMs : item.kickoffIso,
+    (item.kickoffMs ?? 0) > 0 ? item.kickoffMs : item.kickoffIso,
     item.kickoffTime,
     timeZone
   );
@@ -239,6 +239,8 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
       idx,
       langBucket,
       isZh: langBucket === 'ZH',
+      isHk: langBucket === 'HK',
+      isTw: langBucket === 'TW',
       isEn: langBucket === 'EN',
       isSpanish: langBucket === 'ES',
     };
@@ -397,13 +399,16 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
               {visibleChannels.length > 0 ? (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {visibleChannels.map(({ ch, idx, isZh, isEn, isSpanish }) => {
+                    {visibleChannels.map(({ ch, idx, isZh, isHk, isTw, isEn, isSpanish }) => {
                       const isActiveSignal = activeVideoRawUrl === ch.sourceUrl;
                       const isMplus = /movistar|m\+/i.test(ch.label || '');
                       const isDazn = /dazn/i.test(ch.label || '');
                       const isSky = /sky sports/i.test(ch.label || '');
                       const isTnt = /tnt sports/i.test(ch.label || '');
                       const isFifa = /fifa\+/i.test(ch.label || '');
+                      const isNowHk = /now\s*(?:tv|sports|player)/i.test(ch.label || '');
+                      const isBeinHk = /bein.*hk|hong\s*kong/i.test(ch.label || '');
+                      const isEltaTw = /elta|hami|mod\b/i.test(ch.label || '');
 
                       return (
                         <div key={`${selectedMatchObj.id}-${ch.id}-${idx}`} className="flex items-center gap-2">
@@ -422,6 +427,8 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                                 ? 'bg-amber-500/[0.08] hover:bg-amber-500/[0.16] border-amber-500/30 text-white'
                                 : isEn
                                 ? 'bg-sky-500/[0.08] hover:bg-sky-500/[0.16] border-sky-500/30 text-white'
+                                : isHk || isTw
+                                ? 'bg-rose-500/[0.08] hover:bg-rose-500/[0.16] border-rose-500/30 text-white'
                                 : 'bg-white/[0.05] hover:bg-white/[0.1] text-white border-white/[0.09]'
                             }`}
                           >
@@ -439,6 +446,16 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                                       : isMplus
                                       ? 'Movistar Plus+ · Guía TV'
                                       : 'Español · Guía TV'
+                                    : isHk
+                                    ? isNowHk
+                                      ? 'Now TV (Now Sports / Player) · Hong Kong'
+                                      : isBeinHk
+                                      ? 'beIN SPORTS Hong Kong · Champions League'
+                                      : 'Hong Kong · Guía TV Oficial'
+                                    : isTw
+                                    ? isEltaTw
+                                      ? 'ELTA Sports / Hami / MOD · Taiwán'
+                                      : 'DAZN Taiwán · LaLiga & UCL'
                                     : isEn
                                     ? isSky
                                       ? 'Sky Sports UK · TV Guide'
@@ -475,6 +492,16 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                               {isEn && (
                                 <span className="px-1.5 py-0.5 rounded bg-sky-500/25 text-sky-300 text-[10px] font-extrabold tracking-wide border border-sky-500/40">
                                   EN
+                                </span>
+                              )}
+                              {isHk && (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-200 text-[10px] font-extrabold tracking-wide border border-rose-500/40">
+                                  HK
+                                </span>
+                              )}
+                              {isTw && (
+                                <span className="px-1.5 py-0.5 rounded bg-teal-500/25 text-teal-200 text-[10px] font-extrabold tracking-wide border border-teal-500/40">
+                                  TW
                                 </span>
                               )}
                               {isZh && (
@@ -552,6 +579,8 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                           const allGuide = [
                             ...(g?.es || []),
                             ...(g?.en || []),
+                            ...(g?.hk || []),
+                            ...(g?.tw || []),
                             ...(g?.zh || []),
                           ];
                           if (allGuide.length > 0) {

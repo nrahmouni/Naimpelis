@@ -321,7 +321,7 @@ export interface FootballMatchboardItem {
   statusLabel: string;
   matchdayLabel?: string;
   spanishBroadcaster?: { name: string; brand: 'movistar' | 'dazn' | 'dazn_mplus' | 'rtve'; badgeColor: string } | null;
-  verifiedTvGuide?: { checked: boolean; es?: string[]; en?: string[]; zh?: string[] };
+  verifiedTvGuide?: { checked: boolean; es?: string[]; en?: string[]; zh?: string[]; hk?: string[]; tw?: string[] };
   homeTeam: string;
   awayTeam: string;
   homeShort: string;
@@ -534,7 +534,8 @@ export type TdtCategory =
   | 'famelack_movies'
   | 'kids_world'
   | 'belix_live'
-  | 'rbtv_sports';
+  | 'rbtv_sports'
+  | 'hk_tw_sports';
 
 export interface SpanishTdtChannel {
   id: string;
@@ -548,7 +549,7 @@ export interface SpanishTdtChannel {
   quality: string;
   description: string;
   countryCode?: string;
-  sourceHub?: 'tdt' | 'famelack' | 'elahmad' | 'freetv' | 'iptvorg' | 'sportzfy' | 'belix' | 'rbtv';
+  sourceHub?: 'tdt' | 'famelack' | 'elahmad' | 'freetv' | 'iptvorg' | 'sportzfy' | 'belix' | 'rbtv' | 'xtream';
   channels: StreamTrack[];
   healthSummary?: ChannelHealthSummary;
 }

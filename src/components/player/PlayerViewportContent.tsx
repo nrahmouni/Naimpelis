@@ -207,7 +207,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
       style={
         p.shouldRotate90
           ? {
-              position: 'absolute',
+              position: 'fixed',
               top: '50%',
               left: '50%',
               width: `${p.viewportDims.h}px`,
@@ -217,11 +217,17 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
               transform: 'translate(-50%, -50%) rotate(90deg)',
               transformOrigin: 'center center',
             }
+          : p.isStageFullscreen
+          ? {
+              position: 'relative',
+              width: '100%',
+              height: '100%',
+            }
           : undefined
       }
       className={
         p.shouldRotate90
-          ? 'overflow-hidden select-none'
+          ? 'overflow-hidden select-none bg-black'
           : 'relative w-full h-full overflow-hidden select-none'
       }
     >

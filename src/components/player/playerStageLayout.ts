@@ -147,7 +147,9 @@ export function getPlayerSectionClass(opts: {
   isTvMode: boolean;
   isMinimized: boolean;
   isCinemaMode: boolean;
+  isStageFullscreen?: boolean;
 }): string {
+  if (opts.isStageFullscreen) return 'w-full bg-black overflow-visible';
   if (opts.isTvMode) return 'w-full h-screen h-full overflow-hidden bg-black';
   if (opts.isMinimized) {
     return 'w-full overflow-hidden bg-black rounded-2xl border border-white/20 shadow-[0_24px_70px_rgba(0,0,0,0.9)]';
@@ -160,15 +162,12 @@ export function getStageWrapperStyle(isStageFullscreen: boolean): React.CSSPrope
   if (!isStageFullscreen) return undefined;
   return {
     position: 'fixed',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: '100%',
+    inset: 0,
+    width: '100dvw',
     height: '100dvh',
-    maxWidth: '100vw',
+    maxWidth: '100dvw',
     maxHeight: '100dvh',
-    zIndex: 250,
+    zIndex: 9999,
     borderRadius: 0,
   };
 }

@@ -13,6 +13,7 @@ export type TvRegionId =
   | 'us'
   | 'eu'
   | 'uk'
+  | 'hk_tw'
   | 'cn'
   | 'world_cricket'
   | 'elahmad_mena'
@@ -23,7 +24,7 @@ export type TvRegionId =
 export interface ChannelRegionMeta {
   region: Exclude<TvRegionId, 'all'>;
   flagCode: FlagCode;
-  langTag: 'ES' | 'CAT' | 'EN' | 'AR' | 'FR' | 'DE' | 'IT' | 'PT' | 'TR' | 'NL' | 'RU' | '中文';
+  langTag: 'ES' | 'CAT' | 'EN' | 'AR' | 'FR' | 'DE' | 'IT' | 'PT' | 'TR' | 'NL' | 'RU' | 'HK' | 'TW' | '中文';
   countryEs: string;
   countryCa: string;
   countryEn: string;
@@ -143,6 +144,23 @@ export function getChannelRegionMeta(
       countryEs: 'ADRAR Europa · FR · DE · IT · TR · UK · NL · BE · RU',
       countryCa: 'ADRAR Europa · FR · DE · IT · TR · UK · NL · BE · RU',
       countryEn: 'ADRAR Europe · FR · DE · IT · TR · UK · NL · BE · RU',
+    };
+  }
+  if (ch.category === 'hk_tw_sports' || ch.id.startsWith('hk-') || ch.id.startsWith('tw-')) {
+    const isTw = ch.id.startsWith('tw-') || (ch.countryCode || '').toUpperCase() === 'TW';
+    return {
+      region: 'hk_tw',
+      flagCode: isTw ? 'tw' : 'hk',
+      langTag: isTw ? 'TW' : 'HK',
+      countryEs: isTw
+        ? 'Taiwán · DAZN TW · ELTA Sports · Hami Video · MOD'
+        : 'Hong Kong · Now Sports · beIN SPORTS HK',
+      countryCa: isTw
+        ? 'Taiwan · DAZN TW · ELTA Sports · Hami Video · MOD'
+        : 'Hong Kong · Now Sports · beIN SPORTS HK',
+      countryEn: isTw
+        ? 'Taiwan · DAZN TW · ELTA Sports · Hami Video · MOD'
+        : 'Hong Kong · Now Sports · beIN SPORTS HK',
     };
   }
   if (ch.category === 'china_football' || ch.id.startsWith('cn-')) {
@@ -294,6 +312,7 @@ export function getCategoryRegion(category: 'all' | 'tdt_all' | TdtCategory): Tv
   if (category === 'world_cricket') return 'world_cricket';
   if (category === 'elahmad_mena') return 'elahmad_mena';
   if (category === 'adrar_europa') return 'adrar_europa';
+  if (category === 'hk_tw_sports') return 'hk_tw';
   if (category === 'china_football') return 'cn';
   if (category === 'marruecos') return 'ma';
   if (category === 'bein_arabic' || category === 'noticias_intl') return 'ar';

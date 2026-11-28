@@ -1,6 +1,6 @@
 import type { AppLanguage, FootballMatchboardItem, StreamTrack } from '../../types';
 
-export type RecommendedSportsLang = 'ES' | 'EN' | 'ZH';
+export type RecommendedSportsLang = 'ES' | 'EN' | 'HK' | 'TW' | 'ZH';
 
 export function resolveRecommendedSportsLang(lang: AppLanguage): RecommendedSportsLang {
   if (lang === 'en') return 'EN';
@@ -12,6 +12,22 @@ export function resolveRecommendedSportsLang(lang: AppLanguage): RecommendedSpor
 export function getTrackLanguageBucket(ch: Pick<StreamTrack, 'lang' | 'label'>): RecommendedSportsLang {
   const lbl = String(ch.label || '').toLowerCase();
   const trLang = String(ch.lang || '').toUpperCase();
+  if (
+    trLang === 'HK' ||
+    /\b(?:now\s*tv|now\s*sports|now\s*player|bein\s*sports\s*(?:hk|hong\s*kong)|bein\s*sports\s*connect\s*(?:hk|hong\s*kong)|hong\s*kong)\b/i.test(
+      lbl
+    )
+  ) {
+    return 'HK';
+  }
+  if (
+    trLang === 'TW' ||
+    /\b(?:dazn\s*(?:tw|taiwan|taiw[aá]n)|elta(?:\s*sports|\s*tv)?|hami\s*video|chunghwa|mod\b.*taiwan|taiwan|taiw[aá]n)\b/i.test(
+      lbl
+    )
+  ) {
+    return 'TW';
+  }
   if (trLang === 'ZH' || /中文|cctv|风云|广东|btv/.test(lbl)) return 'ZH';
   if (
     trLang === 'EN' ||
@@ -35,12 +51,21 @@ export function pickPreferredChannelIndex(
   const exactIdx = channels.findIndex((c) => getTrackLanguageBucket(c) === targetLang);
   if (exactIdx >= 0) return exactIdx;
 
-  // For EN fallback to ES before ZH; for ES/CA/RIF fallback to non-ZH before ZH
+  // For EN fallback to ES before HK/TW/ZH; for ES/CA/RIF fallback to ES -> EN -> others
   if (targetLang === 'EN') {
     const esIdx = channels.findIndex((c) => getTrackLanguageBucket(c) === 'ES');
     if (esIdx >= 0) return esIdx;
+  } else if (targetLang === 'ZH') {
+    const asiaIdx = channels.findIndex((c) => {
+      const b = getTrackLanguageBucket(c);
+      return b === 'HK' || b === 'TW' || b === 'ZH';
+    });
+    if (asiaIdx >= 0) return asiaIdx;
   } else if (targetLang === 'ES') {
-    const nonZhIdx = channels.findIndex((c) => getTrackLanguageBucket(c) !== 'ZH');
+    const nonZhIdx = channels.findIndex((c) => {
+      const b = getTrackLanguageBucket(c);
+      return b === 'ES' || b === 'EN';
+    });
     if (nonZhIdx >= 0) return nonZhIdx;
   }
   return 0;

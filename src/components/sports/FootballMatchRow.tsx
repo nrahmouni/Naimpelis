@@ -125,9 +125,16 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
     item.matchdayLabel!.toLowerCase() !== String(item.leagueName || '').toLowerCase();
 
   const broadcasterHint = React.useMemo(() => {
+    const hkTwGuide = [
+      ...(item.verifiedTvGuide?.hk || []),
+      ...(item.verifiedTvGuide?.tw || []),
+    ];
     if (recommendedSportsLang === 'EN') {
       if (item.verifiedTvGuide?.en?.length) {
         return { name: item.verifiedTvGuide.en.slice(0, 2).join(' · '), color: '#38BDF8' };
+      }
+      if (hkTwGuide.length) {
+        return { name: hkTwGuide.slice(0, 2).join(' · '), color: '#FB7185' };
       }
       if (item.spanishBroadcaster) {
         return { name: item.spanishBroadcaster.name, color: item.spanishBroadcaster.badgeColor };
@@ -137,7 +144,10 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
       }
       return null;
     }
-    if (recommendedSportsLang === 'ZH') {
+    if (recommendedSportsLang === 'ZH' || recommendedSportsLang === 'HK' || recommendedSportsLang === 'TW') {
+      if (hkTwGuide.length) {
+        return { name: hkTwGuide.slice(0, 2).join(' · '), color: '#FB7185' };
+      }
       if (item.verifiedTvGuide?.zh?.length) {
         return { name: item.verifiedTvGuide.zh.slice(0, 2).join(' · '), color: '#F87171' };
       }
@@ -157,6 +167,9 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
     }
     if (item.verifiedTvGuide?.en?.length) {
       return { name: item.verifiedTvGuide.en.slice(0, 2).join(' · '), color: '#38BDF8' };
+    }
+    if (hkTwGuide.length) {
+      return { name: hkTwGuide.slice(0, 2).join(' · '), color: '#FB7185' };
     }
     if (primaryCh) {
       return { name: formatQuickChannelLabel(primaryCh, lang), color: '#94A3B8' };

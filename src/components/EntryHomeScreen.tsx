@@ -16,6 +16,9 @@ import { useBackInterceptor } from '../lib/backInterceptor';
 import { PosterImage } from './ui/PosterImage';
 import { UniversalHomeSearch } from './home/UniversalHomeSearch';
 import { EntryHomeBentoGrid } from './home/EntryHomeBentoGrid';
+import { HomeHeroSpotlight } from './home/HomeHeroSpotlight';
+import { CinePosterCard } from './catalog/CinePosterCard';
+import { ChannelLogoBadge } from './ui/ChannelLogoBadge';
 import { ProvidersCatalogSection } from './providers/ProvidersCatalogSection';
 import { BarcaMadridDirectBanner } from './home/BarcaMadridDirectBanner';
 import {
@@ -325,6 +328,17 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           />
         </section>
 
+        {/* 2B. STREAMVID HERO SPOTLIGHT SHOWCASE */}
+        <HomeHeroSpotlight
+          lang={lang}
+          movies={movies}
+          series={series}
+          liveMatches={liveMatches}
+          onPlayMovie={(m) => onOpenMovieDetails(m)}
+          onOpenSeries={(s) => onOpenSeriesPage(s)}
+          onPlayMatch={(m) => onPlayMatch(m, 0)}
+        />
+
         {/* 3. DIRECT BARÇA / REAL MADRID PLAY CARD (ONLY 30 MIN BEFORE KICKOFF OR LIVE; REMOVED WHEN FINISHED) */}
         <BarcaMadridDirectBanner
           lang={lang}
@@ -334,7 +348,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           onPlayMatch={onPlayMatch}
         />
 
-        {/* 4. SIMPLIFIED SPOTIFY-INSPIRED QUICK ACCESS HUB */}
+        {/* 4. STREAMVID QUICK ACCESS HUB & RIFFAN MUSIC */}
         <EntryHomeBentoGrid
           lang={lang}
           sessionMode={sessionMode}
@@ -347,6 +361,119 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           onPreloadWorld={onPreloadWorld}
           onCardClick={handleCardClick}
         />
+
+        {/* 4A. STREAMVID DISCOVERY RAILS (MOVIES, SERIES & LIVE TV) */}
+        {movies.length > 0 && (
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display font-bold text-sm sm:text-base text-white tracking-tight">
+                {pickLang(lang, {
+                  es: 'Películas destacadas · ES & 4K',
+                  ca: 'Pel·lícules destacades · ES & 4K',
+                  en: 'Featured Movies · 4K',
+                })}
+              </h2>
+              <button
+                type="button"
+                onClick={() => handleCardClick('cine')}
+                className="min-h-10 px-2.5 rounded-xl text-xs font-semibold text-[#C4A7FF] hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <span>{pickLang(lang, { es: 'Explorar cine', ca: 'Explorar cinema', en: 'See all' })}</span>
+                <RiffanChevronRightIcon size={14} animate="hover" />
+              </button>
+            </div>
+            <div className="streamvid-rail no-scrollbar">
+              {movies.slice(0, 14).map((mov) => (
+                <CinePosterCard
+                  key={`home-mov-${mov.id}`}
+                  item={mov}
+                  forcedKind="movie"
+                  onSelect={onOpenMovieDetails}
+                  className="scroll-snap-item w-[132px] sm:w-[152px] shrink-0"
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {series.length > 0 && (
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display font-bold text-sm sm:text-base text-white tracking-tight">
+                {pickLang(lang, {
+                  es: 'Series del momento',
+                  ca: 'Sèries del moment',
+                  en: 'Trending Series',
+                })}
+              </h2>
+              <button
+                type="button"
+                onClick={() => handleCardClick('cine')}
+                className="min-h-10 px-2.5 rounded-xl text-xs font-semibold text-[#C4A7FF] hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <span>{pickLang(lang, { es: 'Ver series', ca: 'Veure sèries', en: 'See all' })}</span>
+                <RiffanChevronRightIcon size={14} animate="hover" />
+              </button>
+            </div>
+            <div className="streamvid-rail no-scrollbar">
+              {series.slice(0, 14).map((ser) => (
+                <CinePosterCard
+                  key={`home-ser-${ser.id}`}
+                  item={ser}
+                  forcedKind="tv"
+                  onSelect={onOpenSeriesPage}
+                  className="scroll-snap-item w-[132px] sm:w-[152px] shrink-0"
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {tdtChannels.length > 0 && (
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display font-bold text-sm sm:text-base text-white tracking-tight">
+                {pickLang(lang, {
+                  es: 'TV en Directo · Canales Destacados',
+                  ca: 'TV en Directe · Canals Destacats',
+                  en: 'Live TV · Featured Channels',
+                })}
+              </h2>
+              <button
+                type="button"
+                onClick={() => handleCardClick('tv')}
+                className="min-h-10 px-2.5 rounded-xl text-xs font-semibold text-[#C4A7FF] hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <span>{pickLang(lang, { es: 'Abrir TV en vivo', ca: 'Obrir TV en directe', en: 'Open Live TV' })}</span>
+                <RiffanChevronRightIcon size={14} animate="hover" />
+              </button>
+            </div>
+            <div className="streamvid-rail no-scrollbar">
+              {tdtChannels.slice(0, 12).map((ch) => (
+                <button
+                  key={`home-ch-${ch.id}`}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    onPlayChannel(ch);
+                  }}
+                  className="scroll-snap-item w-[210px] sm:w-[235px] p-3 rounded-2xl streamvid-surface hover:border-[#7C3AED]/60 text-left flex items-center gap-3 shrink-0 cursor-pointer active:scale-[0.98] transition-all"
+                >
+                  <ChannelLogoBadge channel={ch} size="md" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
+                      {ch.name}
+                    </p>
+                    <p className="text-[11px] text-zinc-400 truncate mt-0.5">{ch.network}</p>
+                    <p className="text-[10px] font-mono text-[#A78BFA] tabular-nums mt-0.5">
+                      {ch.quality || 'HD'} · EN DIRECTO
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* 4B. MATERIALIZED MULTI-PROVIDER CATALOG (AUTO-SYNCED AT STARTUP) */}
         <ProvidersCatalogSection

@@ -143,79 +143,114 @@ export async function resolveOrderedCandidateTracks(opts: {
     (a, b) => a - b
   );
 
+  const resolveSingleCandidate = async (
+    idx: number,
+    candidate: TrackRecord
+  ): Promise<{ idx: number; streamUrl: string; mode: 'hls' | 'direct'; updatedTrack: TrackRecord } | null> => {
+    if (
+      candidate.resolverType === 'web_embed' ||
+      candidate.resolverType === 'bingetrix_en'
+    ) {
+      deadTrackIndices.add(idx);
+      return null;
+    }
+
+    if (candidate.resolvedStreamUrl) {
+      const u = candidate.resolvedStreamUrl;
+      if (!isTestEnv && /^\/api\/providers\/(?:vod|series-stream|live)\//i.test(u)) {
+        const alive = await probeProviderStreamAlive(u).catch(() => false);
+        if (!alive) {
+          deadTrackIndices.add(idx);
+          return null;
+        }
+      }
+      return {
+        idx,
+        streamUrl: u,
+        mode: candidate.resolverType === 'direct_mp4' ? 'direct' : 'hls',
+        updatedTrack: candidate,
+      };
+    }
+
+    if (candidate.resolverType === 'movidy_embed') {
+      const resolvedMv = await withExtractTimeout(
+        resolveMovidyEmbedTrack(candidate.sourceUrl),
+        2800,
+        null
+      );
+      if (resolvedMv?.mode === 'hls') {
+        const updatedTrack = { ...candidate, resolvedStreamUrl: resolvedMv.proxyUrl };
+        orderedTracks[idx] = updatedTrack;
+        return { idx, streamUrl: resolvedMv.proxyUrl, mode: 'hls', updatedTrack };
+      }
+      deadTrackIndices.add(idx);
+      return null;
+    }
+
+    if (candidate.resolverType === 'vidhide_hls') {
+      const unpacked = await withExtractTimeout(
+        unpackVidhideToHls(candidate.sourceUrl),
+        3000,
+        null
+      );
+      if (unpacked) {
+        const updatedTrack = { ...candidate, resolvedStreamUrl: unpacked.proxyUrl };
+        orderedTracks[idx] = updatedTrack;
+        return { idx, streamUrl: unpacked.proxyUrl, mode: 'hls', updatedTrack };
+      }
+      deadTrackIndices.add(idx);
+      return null;
+    }
+
+    if (candidate.resolverType === 'embed_sniff') {
+      if (opts.directOnly) {
+        deadTrackIndices.add(idx);
+        return null;
+      }
+      const sniffed = await withExtractTimeout(
+        sniffStreamWithHeadless(candidate.sourceUrl),
+        3500,
+        null
+      );
+      if (sniffed) {
+        const proxiedUrl = sniffed.isDirectMp4
+          ? buildTsProxyUrl(sniffed.streamUrl, sniffed.referer)
+          : buildHlsProxyUrl(sniffed.streamUrl, sniffed.referer);
+        const updatedTrack = { ...candidate, resolvedStreamUrl: proxiedUrl };
+        orderedTracks[idx] = updatedTrack;
+        return {
+          idx,
+          streamUrl: proxiedUrl,
+          mode: sniffed.isDirectMp4 ? 'direct' : 'hls',
+          updatedTrack,
+        };
+      }
+      deadTrackIndices.add(idx);
+      return null;
+    }
+
+    return null;
+  };
+
   for (const tierScore of tierScores) {
+    const tierIndices: number[] = [];
     for (let i = 0; i < orderedTracks.length; i++) {
-      if (getLangScore(orderedTracks[i].lang) !== tierScore) continue;
-      const candidate = orderedTracks[i];
-
-      if (candidate.resolverType === 'web_embed' || candidate.resolverType === 'bingetrix_en') {
-        deadTrackIndices.add(i);
-        continue;
+      if (getLangScore(orderedTracks[i].lang) === tierScore) {
+        tierIndices.push(i);
       }
+    }
 
-      if (candidate.resolvedStreamUrl) {
-        const u = candidate.resolvedStreamUrl;
-        if (!isTestEnv && /^\/api\/providers\/(?:vod|series-stream|live)\//i.test(u)) {
-          const alive = await probeProviderStreamAlive(u).catch(() => false);
-          if (!alive) {
-            deadTrackIndices.add(i);
-            continue;
-          }
-        }
-        primaryStreamUrl = u;
-        primaryMode = candidate.resolverType === 'direct_mp4' ? 'direct' : 'hls';
-        resolvedTrack = candidate;
+    for (let b = 0; b < tierIndices.length; b += 3) {
+      const batchIndices = tierIndices.slice(b, b + 3);
+      const batchResults = await Promise.all(
+        batchIndices.map((idx) => resolveSingleCandidate(idx, orderedTracks[idx]))
+      );
+      const winner = batchResults.find((r): r is NonNullable<typeof r> => Boolean(r?.streamUrl));
+      if (winner) {
+        primaryStreamUrl = winner.streamUrl;
+        primaryMode = winner.mode;
+        resolvedTrack = winner.updatedTrack;
         break;
-      }
-
-      if (candidate.resolverType === 'movidy_embed') {
-        const resolvedMv = await withExtractTimeout(
-          resolveMovidyEmbedTrack(candidate.sourceUrl),
-          3800,
-          null
-        );
-        if (resolvedMv?.mode === 'hls') {
-          orderedTracks[i] = { ...candidate, resolvedStreamUrl: resolvedMv.proxyUrl };
-          primaryStreamUrl = resolvedMv.proxyUrl;
-          primaryMode = 'hls';
-          resolvedTrack = orderedTracks[i];
-          break;
-        } else {
-          deadTrackIndices.add(i);
-        }
-      } else if (candidate.resolverType === 'vidhide_hls') {
-        const unpacked = await withExtractTimeout(
-          unpackVidhideToHls(candidate.sourceUrl),
-          4200,
-          null
-        );
-        if (unpacked) {
-          orderedTracks[i] = { ...candidate, resolvedStreamUrl: unpacked.proxyUrl };
-          primaryStreamUrl = unpacked.proxyUrl;
-          primaryMode = 'hls';
-          resolvedTrack = orderedTracks[i];
-          break;
-        } else {
-          deadTrackIndices.add(i);
-        }
-      } else if (candidate.resolverType === 'embed_sniff') {
-        const sniffed = await withExtractTimeout(
-          sniffStreamWithHeadless(candidate.sourceUrl),
-          5500,
-          null
-        );
-        if (sniffed) {
-          const proxiedUrl = sniffed.isDirectMp4
-            ? buildTsProxyUrl(sniffed.streamUrl, sniffed.referer)
-            : buildHlsProxyUrl(sniffed.streamUrl, sniffed.referer);
-          orderedTracks[i] = { ...candidate, resolvedStreamUrl: proxiedUrl };
-          primaryStreamUrl = proxiedUrl;
-          primaryMode = sniffed.isDirectMp4 ? 'direct' : 'hls';
-          resolvedTrack = orderedTracks[i];
-          break;
-        } else {
-          deadTrackIndices.add(i);
-        }
       }
     }
 

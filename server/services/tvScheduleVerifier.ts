@@ -12,6 +12,8 @@ export interface VerifiedMatchTvSchedule {
   esBroadcasterNames: string[];
   enBroadcasterNames: string[];
   zhBroadcasterNames: string[];
+  hkBroadcasterNames: string[];
+  twBroadcasterNames: string[];
   espnBroadcasts?: string[];
   epgMatches: EpgVerifiedBroadcast[];
 }
@@ -161,7 +163,7 @@ export async function ensureEpgScheduleReady(timeoutMs = 3800): Promise<void> {
 
 export async function fetchFotmobMatchTvListing(
   fotmobMatchId: string,
-  countryCode: 'ES' | 'GB'
+  countryCode: 'ES' | 'GB' | 'HK' | 'TW'
 ): Promise<string[]> {
   const id = String(fotmobMatchId || '').trim();
   if (!id) return [];
@@ -332,21 +334,29 @@ export async function verifySingleFixtureTvSchedule(params: {
 
   let fotmobEs: string[] = [];
   let fotmobEn: string[] = [];
+  let fotmobHk: string[] = [];
+  let fotmobTw: string[] = [];
   let zhNames: string[] = [];
 
   if (queryExternalListings && withinListingHorizon) {
-    const [esList, gbList, cnList] = await Promise.all([
+    const [esList, gbList, hkList, twList, cnList] = await Promise.all([
       fotmobMatchId ? fetchFotmobMatchTvListing(fotmobMatchId, 'ES') : Promise.resolve([]),
       fotmobMatchId ? fetchFotmobMatchTvListing(fotmobMatchId, 'GB') : Promise.resolve([]),
+      fotmobMatchId ? fetchFotmobMatchTvListing(fotmobMatchId, 'HK') : Promise.resolve([]),
+      fotmobMatchId ? fetchFotmobMatchTvListing(fotmobMatchId, 'TW') : Promise.resolve([]),
       findVerifiedChineseBroadcastersForFixture(homeTeam, awayTeam, kickoffMs),
     ]);
     fotmobEs = esList;
     fotmobEn = gbList;
+    fotmobHk = hkList;
+    fotmobTw = twList;
     zhNames = cnList;
   }
 
   const esSet = new Set<string>(fotmobEs);
   const enSet = new Set<string>(fotmobEn);
+  const hkSet = new Set<string>(fotmobHk);
+  const twSet = new Set<string>(fotmobTw);
 
   for (const epg of epgMatches) {
     if (epg.lang === 'EN') {
@@ -356,9 +366,13 @@ export async function verifySingleFixtureTvSchedule(params: {
     }
   }
 
-  // Filter ESPN broadcasts into ES or EN if unambiguous
+  // Filter ESPN broadcasts into ES, EN, HK, or TW if unambiguous
   for (const eb of espnBroadcasts) {
-    if (/dazn|movistar|m\+|laliga|la 1|teledeporte|rtve|vamos|esport3|cuatro|telecinco/i.test(eb)) {
+    if (/now\s*(?:tv|sports|player)|bein\s*sports.*(?:hk|hong\s*kong)|bein\s*sports\s*connect.*(?:hk|hong\s*kong)/i.test(eb)) {
+      hkSet.add(eb);
+    } else if (/dazn\s*(?:tw|taiwan|taiw[aá]n)|elta(?:\s*sports|\s*tv)?|hami\s*video|\bmod\b.*taiwan/i.test(eb)) {
+      twSet.add(eb);
+    } else if (/dazn|movistar|m\+|laliga|la 1|teledeporte|rtve|vamos|esport3|cuatro|telecinco/i.test(eb)) {
       esSet.add(eb);
     } else if (/sky sports|tnt sports|bbc|itv|channel 4|premier sports|cbs|espn\+|fifa\+/i.test(eb)) {
       enSet.add(eb);
@@ -370,6 +384,8 @@ export async function verifySingleFixtureTvSchedule(params: {
     esBroadcasterNames: Array.from(esSet),
     enBroadcasterNames: Array.from(enSet),
     zhBroadcasterNames: zhNames,
+    hkBroadcasterNames: Array.from(hkSet),
+    twBroadcasterNames: Array.from(twSet),
     espnBroadcasts,
     epgMatches,
   };

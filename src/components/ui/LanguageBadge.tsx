@@ -4,7 +4,7 @@ import { RiffanSpinner } from './RiffanIcons';
 import { FlagBadgeSvg, type FlagCode } from './FlagSvgLibrary';
 
 export { FlagBadgeSvg, type FlagCode };
-export type UnifiedLanguageCode = 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT';
+export type UnifiedLanguageCode = 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT' | 'HK' | 'TW' | 'ZH';
 
 interface LanguageBadgeProps {
   code: string;
@@ -18,6 +18,9 @@ interface LanguageBadgeProps {
 export function normalizeLangCode(raw?: string): UnifiedLanguageCode {
   if (!raw) return 'ES';
   const up = String(raw).trim().toUpperCase();
+  if (up === 'HK' || up.includes('HONG KONG') || up.includes('NOW TV') || up.includes('NOW SPORTS')) return 'HK';
+  if (up === 'TW' || up.includes('TAIW') || up.includes('ELTA') || up.includes('HAMI')) return 'TW';
+  if (up === 'ZH' || up === 'CN' || up.includes('CHINA') || up.includes('MANDAR') || up.includes('中文')) return 'ZH';
   if (up === 'CAT' || up === 'CA' || up.includes('CATAL') || up.includes('VALENCI')) return 'CAT';
   if (up === 'LAT' || up.includes('LATINO') || up.includes('LATIN')) return 'LAT';
   if (up === 'VOSE' || up.includes('SUB') || up.includes('ORIGINAL')) return 'VOSE';
@@ -31,6 +34,9 @@ export const LANGUAGE_LABELS: Record<UnifiedLanguageCode, { short: string; title
   LAT: { short: 'LAT', title: 'Español Latino', flag: 'lat' },
   VOSE: { short: 'VOSE', title: 'Subtitulado (VOSE)', flag: 'vose' },
   EN: { short: 'EN', title: 'English', flag: 'en' },
+  HK: { short: 'HK', title: 'Hong Kong', flag: 'hk' },
+  TW: { short: 'TW', title: 'Taiwán', flag: 'tw' },
+  ZH: { short: 'ZH', title: '中文 (China)', flag: 'cn' },
 };
 
 export const LanguageBadge: React.FC<LanguageBadgeProps> = ({
