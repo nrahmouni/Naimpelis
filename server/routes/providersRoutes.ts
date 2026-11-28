@@ -8,7 +8,9 @@ import {
   fetchProviderOpaqueSegment,
   fetchProviderSeriesInfo,
   fetchXtreamJsonAction,
+  getAllWarmProviderCatalogs,
   getRotatedAccountOrder,
+  getUnifiedBestQualityLiveChannels,
   resolveProviderLiveManifest,
   resolveProviderSubPlaylist,
   streamProviderVodOrSeries,
@@ -50,6 +52,41 @@ export function registerProvidersRoutes(
     }
 
     res.json({ success: true, catalog });
+  });
+
+  app.get('/api/providers/unified-live', (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId);
+    res.setHeader('Cache-Control', 'private, max-age=120');
+
+    const query = String(req.query.q || '').trim();
+    const langFilter = String(req.query.lang || 'all').trim();
+    const limit = Math.max(10, Math.min(2000, parseInt(String(req.query.limit || '400'), 10) || 400));
+
+    const channels = getUnifiedBestQualityLiveChannels({
+      query,
+      langFilter,
+      limit,
+    });
+
+    const warmCatalogs = getAllWarmProviderCatalogs();
+    const totals = warmCatalogs.reduce(
+      (acc, c) => {
+        acc.live += c.counts.live;
+        acc.movies += c.counts.movies;
+        acc.series += c.counts.series;
+        acc.servers += 1;
+        return acc;
+      },
+      { live: 0, movies: 0, series: 0, servers: 0 }
+    );
+
+    res.json({
+      success: true,
+      totals,
+      totalUnified: channels.length,
+      channels,
+    });
   });
 
   app.post('/api/providers/xtream/proxy', async (req, res) => {

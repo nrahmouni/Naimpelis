@@ -545,6 +545,7 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
         onPlaySeriesEpisode={(series, episode, preferLang, opts) => {
           void onPlaySeriesEpisode(series, episode, preferLang, opts);
         }}
+        onPlayCustomUrl={p.onPlayCustomUrl}
         onReplayHistoryItem={(item, forceRestart) => {
           void onReplayHistoryItem(item, forceRestart);
         }}

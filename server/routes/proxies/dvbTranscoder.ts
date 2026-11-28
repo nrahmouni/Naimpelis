@@ -347,10 +347,10 @@ async function startOrReuseLiveDvbCleanHlsSession(
     }
     if (evicted) {
       // Wait cleanly so Xtream edge releases previous max_connections socket before opening next channel
-      await new Promise((r) => setTimeout(r, 180));
+      await new Promise((r) => setTimeout(r, 90));
     }
   } else if (isM3u8Input && !probe) {
-    const reachable = await probeDvbUpstreamReachable(cleanUpstream, referer, 1600);
+    const reachable = await probeDvbUpstreamReachable(cleanUpstream, referer, 1100);
     if (!reachable) {
       return null;
     }
@@ -473,7 +473,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
   });
 
   session.readyPromise = new Promise<boolean>((resolve) => {
-    const deadline = Date.now() + (isXtreamLive ? 6_500 : 12_000);
+    const deadline = Date.now() + (isXtreamLive ? 6_000 : 10_000);
     let inTick = false;
     const poll = setInterval(async () => {
       if (session.dead) {
@@ -495,7 +495,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
         if (segMatches && segMatches.length >= 1) {
           const firstSegPath = path.join(sessionDir, segMatches[0]);
           const st = await fs.promises.stat(firstSegPath);
-          if (st.size > 1024) {
+          if (st.size > 512) {
             clearInterval(poll);
             resolve(true);
             return;
@@ -506,7 +506,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
       } finally {
         inTick = false;
       }
-    }, 50);
+    }, 35);
   });
 
   liveDvbSessions.set(sessionKey, session);

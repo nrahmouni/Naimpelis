@@ -28,10 +28,6 @@ import {
   extractLocalizedTmdbTitleHints,
   resolveTmdbIdByTitle,
 } from '../../services/tmdbCatalogHelpers.ts';
-import {
-  buildWebEmbedTracks,
-  searchYouTubeFullFallback,
-} from '../../services/streamExtractFallback.ts';
 
 export interface ResolvedCatalogMetadata {
   effectiveMediaType: 'movie' | 'tv';
@@ -414,7 +410,7 @@ export async function resolveCatalogMediaMetadata(opts: {
   };
 }
 
-export async function buildFallbackCatalogResult(opts: {
+export async function buildFallbackCatalogResult(_opts: {
   titleHint: string;
   extractedMovidyCleanTitle: string;
   extractedGnulaCleanTitle: string;
@@ -431,98 +427,6 @@ export async function buildFallbackCatalogResult(opts: {
   isSandboxedFrame: boolean;
   directOnly?: boolean;
 }): Promise<ExtractedStreamResult | null> {
-  const {
-    titleHint,
-    extractedMovidyCleanTitle,
-    extractedGnulaCleanTitle,
-    tmdbResolvedTitle,
-    tmdbOriginalLanguage = '',
-    isUnreleasedEpisode = false,
-    effectiveMediaType,
-    effectiveSeason,
-    effectiveEpisode,
-    episodeTitleHint,
-    preferLang,
-    resolvedTmdbId,
-    rawInput,
-    isSandboxedFrame,
-    directOnly = false,
-  } = opts;
-
-  if (isUnreleasedEpisode || directOnly) {
-    return null;
-  }
-
-  const isSpanishNativeRequest = tmdbOriginalLanguage === 'es' && preferLang === 'ES';
-
-  const fallbackBaseTitle =
-    titleHint || extractedMovidyCleanTitle || extractedGnulaCleanTitle || tmdbResolvedTitle || '';
-  const displayFallbackTitle =
-    titleHint ||
-    (fallbackBaseTitle
-      ? effectiveMediaType === 'tv'
-        ? `${fallbackBaseTitle} · ${effectiveSeason}x${String(effectiveEpisode).padStart(2, '0')}`
-        : fallbackBaseTitle
-      : 'RiffanTV HD');
-
-  const [ytFallback, embedFallbackTracks] = await Promise.all([
-    preferLang === 'ES' || !resolvedTmdbId
-      ? searchYouTubeFullFallback({
-          fallbackBaseTitle,
-          episodeTitleHint,
-          preferLang,
-          effectiveMediaType,
-          effectiveSeason,
-          effectiveEpisode,
-        }).catch(() => null)
-      : Promise.resolve(null),
-    isSpanishNativeRequest
-      ? Promise.resolve([] as TrackRecord[])
-      : buildWebEmbedTracks({
-          resolvedTmdbId,
-          effectiveMediaType,
-          effectiveSeason,
-          effectiveEpisode,
-          rawInput,
-          isSandboxedFrame,
-        }),
-  ]);
-
-  const safeYtFallback =
-    ytFallback && (effectiveMediaType !== 'tv' || ytFallback.exactEpisodeMatch)
-      ? ytFallback
-      : null;
-
-  const combinedFallbackTracks: TrackRecord[] =
-    safeYtFallback && (preferLang === 'ES' || embedFallbackTracks.length === 0)
-      ? [safeYtFallback.track, ...embedFallbackTracks]
-      : embedFallbackTracks.length > 0
-      ? [...embedFallbackTracks, ...(safeYtFallback ? [safeYtFallback.track] : [])]
-      : safeYtFallback
-      ? [safeYtFallback.track]
-      : [];
-
-  if (combinedFallbackTracks.length === 0) return null;
-
-  const firstTrack = combinedFallbackTracks[0];
-  const fallbackMode: ExtractedStreamResult['mode'] =
-    firstTrack.resolverType === 'youtube' ? 'youtube' : 'embed';
-  const resolvedLang = String(firstTrack.lang || 'EN').toUpperCase();
-  return {
-    success: true,
-    mode: fallbackMode,
-    streamUrl: firstTrack.resolvedStreamUrl || firstTrack.sourceUrl,
-    rawStreamUrl: firstTrack.sourceUrl,
-    youtubeId: firstTrack.resolverType === 'youtube' ? firstTrack.resolvedStreamUrl : undefined,
-    title: displayFallbackTitle,
-    tracks: combinedFallbackTracks,
-    requestedLang: preferLang,
-    resolvedLang,
-    resolvedLabel: firstTrack.label,
-    languageFallbackUsed: resolvedLang !== preferLang,
-    availableLanguages: Array.from(
-      new Set(combinedFallbackTracks.map((t) => String(t.lang || '').toUpperCase()))
-    ),
-    expiresAt: Date.now() + 30 * 1000,
-  };
+  // Never fall back to web embeds (vidrock, vidbolt, vidsrc, 2embed) or unrelated YouTube results.
+  return null;
 }

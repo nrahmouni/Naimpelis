@@ -325,6 +325,24 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
               });
               return;
             }
+            if (seriesItem.xtreamProviderId && seriesItem.xtreamSeriesId) {
+              store.setRequestedMovieModal(null);
+              store.setRequestedSeriesModal(null);
+              store.setRequestedProviderSeriesModal({
+                id: seriesItem.id,
+                seriesId: seriesItem.xtreamSeriesId,
+                providerId: seriesItem.xtreamProviderId,
+                name: seriesItem.title,
+                providerName: seriesItem.platform || 'Servidor VIP',
+                categoryId: '',
+                categoryName: seriesItem.genres?.[0] || 'Series',
+                poster: seriesItem.poster,
+                rating: seriesItem.rating,
+                year: seriesItem.year,
+                plot: seriesItem.overview,
+              });
+              return;
+            }
             store.setRequestedSeriesModal(null);
             store.setRequestedMovieModal(seriesItem);
           }}

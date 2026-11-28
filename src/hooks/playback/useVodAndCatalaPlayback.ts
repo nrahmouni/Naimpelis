@@ -123,7 +123,8 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       const params = new URLSearchParams({
         mediaType: 'movie',
         tmdbId: movie.tmdbId ? String(movie.tmdbId) : '',
-        url: movie.bingetrixUrl || movie.movidyUrl || movie.gnulaUrl || movie.vestUrl || '',
+        url: movie.movidyUrl || movie.gnulaUrl || movie.vestUrl || '',
+        directUrl: movie.directPlaybackUrl || '',
         movidyUrl: movie.movidyUrl || '',
         gnulaUrl: movie.gnulaUrl || '',
         vestUrl: movie.vestUrl || '',

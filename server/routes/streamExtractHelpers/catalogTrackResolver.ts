@@ -20,10 +20,7 @@ import {
   findGnulaHdUrlByTitle,
 } from '../../extractors/gnulaHdExtractor.ts';
 import { sniffStreamWithHeadless } from '../../extractors/sportsExtractor.ts';
-import {
-  toProxiedEmbedUrl,
-  verifyWebEmbedCandidateAlive,
-} from '../../services/streamExtractFallback.ts';
+import { probeProviderStreamAlive } from '../../services/providers/xtreamMultiProviderService.ts';
 
 export interface SubtitleCandidateRecord {
   id?: string;
@@ -118,7 +115,7 @@ export async function resolveGnulaTracksForCatalog(opts: {
 
 export interface ResolvedCandidateTracksResult {
   primaryStreamUrl: string;
-  primaryMode: 'hls' | 'direct' | 'embed';
+  primaryMode: 'hls' | 'direct';
   resolvedTrack: TrackRecord | null;
   validTracks: TrackRecord[];
 }
@@ -128,45 +125,44 @@ export async function resolveOrderedCandidateTracks(opts: {
   getLangScore: (lang: string) => number;
   sourcePriority: (tr: TrackRecord) => number;
   getTrackHealthScore: (tr: TrackRecord) => number;
-  isSandboxedFrame: boolean;
+  isSandboxedFrame?: boolean;
   directOnly?: boolean;
 }): Promise<ResolvedCandidateTracksResult | null> {
   const {
     orderedTracks,
     getLangScore,
-    sourcePriority,
-    getTrackHealthScore,
-    isSandboxedFrame,
-    directOnly = false,
   } = opts;
 
   let primaryStreamUrl = '';
-  let primaryMode: 'hls' | 'direct' | 'embed' = 'hls';
+  let primaryMode: 'hls' | 'direct' = 'hls';
   let resolvedTrack: TrackRecord | null = null;
   const deadTrackIndices = new Set<number>();
+  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
   const tierScores = Array.from(new Set(orderedTracks.map((t) => getLangScore(t.lang)))).sort(
     (a, b) => a - b
   );
 
   for (const tierScore of tierScores) {
-    const tierWebEmbedCandidates: { idx: number; track: TrackRecord; url: string }[] = [];
-
     for (let i = 0; i < orderedTracks.length; i++) {
       if (getLangScore(orderedTracks[i].lang) !== tierScore) continue;
       const candidate = orderedTracks[i];
 
-      if (candidate.resolverType === 'web_embed') {
-        if (!directOnly && candidate.sourceUrl) {
-          tierWebEmbedCandidates.push({ idx: i, track: candidate, url: candidate.sourceUrl });
-        } else {
-          deadTrackIndices.add(i);
-        }
+      if (candidate.resolverType === 'web_embed' || candidate.resolverType === 'bingetrix_en') {
+        deadTrackIndices.add(i);
         continue;
       }
 
       if (candidate.resolvedStreamUrl) {
-        primaryStreamUrl = candidate.resolvedStreamUrl;
+        const u = candidate.resolvedStreamUrl;
+        if (!isTestEnv && /^\/api\/providers\/(?:vod|series-stream|live)\//i.test(u)) {
+          const alive = await probeProviderStreamAlive(u).catch(() => false);
+          if (!alive) {
+            deadTrackIndices.add(i);
+            continue;
+          }
+        }
+        primaryStreamUrl = u;
         primaryMode = candidate.resolverType === 'direct_mp4' ? 'direct' : 'hls';
         resolvedTrack = candidate;
         break;
@@ -184,17 +180,6 @@ export async function resolveOrderedCandidateTracks(opts: {
           primaryMode = 'hls';
           resolvedTrack = orderedTracks[i];
           break;
-        } else if (!directOnly && resolvedMv?.mode === 'embed') {
-          orderedTracks[i] = {
-            ...candidate,
-            resolverType: 'web_embed',
-            sourceUrl: resolvedMv.embedUrl,
-          };
-          tierWebEmbedCandidates.push({
-            idx: i,
-            track: orderedTracks[i],
-            url: resolvedMv.embedUrl,
-          });
         } else {
           deadTrackIndices.add(i);
         }
@@ -235,45 +220,15 @@ export async function resolveOrderedCandidateTracks(opts: {
     }
 
     if (primaryStreamUrl) break;
-
-    if (!directOnly && tierWebEmbedCandidates.length > 0) {
-      tierWebEmbedCandidates.sort(
-        (a, b) =>
-          sourcePriority(a.track) - sourcePriority(b.track) ||
-          getTrackHealthScore(a.track) - getTrackHealthScore(b.track)
-      );
-      for (const cand of tierWebEmbedCandidates) {
-        const alive = await verifyWebEmbedCandidateAlive(cand.track, cand.url);
-        if (!alive) {
-          deadTrackIndices.add(cand.idx);
-          continue;
-        }
-        const proxiedWeb = toProxiedEmbedUrl(cand.url, isSandboxedFrame);
-        orderedTracks[cand.idx] = { ...cand.track, resolvedStreamUrl: proxiedWeb };
-        primaryStreamUrl = proxiedWeb;
-        primaryMode = 'embed';
-        resolvedTrack = orderedTracks[cand.idx];
-        break;
-      }
-    }
-
-    if (primaryStreamUrl) break;
   }
 
   if (!primaryStreamUrl) return null;
 
-  const langsWithNativeTracks = new Set(
-    orderedTracks
-      .filter((tr, idx) => !deadTrackIndices.has(idx) && tr.resolverType !== 'web_embed')
-      .map((tr) => String(tr.lang || '').toUpperCase())
-  );
   const validTracks = orderedTracks.filter(
     (tr, idx) =>
       !deadTrackIndices.has(idx) &&
-      (!directOnly || tr.resolverType !== 'web_embed') &&
-      (primaryMode === 'embed' ||
-        tr.resolverType !== 'web_embed' ||
-        !langsWithNativeTracks.has(String(tr.lang || '').toUpperCase()))
+      tr.resolverType !== 'web_embed' &&
+      tr.resolverType !== 'bingetrix_en'
   );
 
   return {

@@ -3,6 +3,7 @@ import { SOCCER_BOARD_LEAGUES, type SoccerLeagueFeedDef } from './sportsChannels
 import {
   buildFootballMatchChannels,
   buildVerifiedTvGuideSummary,
+  isFeaturedSpanishClubMatch,
   resolveVerifiedSpanishBroadcasterBadge,
   resolveTeamBadgeUrl,
 } from './footballTeamMatcher.ts';
@@ -21,38 +22,68 @@ export type CalendarScopeMode =
   | { kind: 'league'; key: string; slug: string }
   | { kind: 'team'; key: string; teamIds: string[] };
 
-const extendedCalendarCache = new LruTtlCache<string, any[]>(40, 5 * 60 * 1000);
+const extendedCalendarCache = new LruTtlCache<string, any[]>(80, 5 * 60 * 1000);
 
-const MADRID_TIME_FMT = new Intl.DateTimeFormat('es-ES', {
-  timeZone: 'Europe/Madrid',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
+export function sanitizeTimeZone(rawTz?: string): string {
+  const candidate = String(rawTz || '').trim();
+  if (!candidate) return 'Europe/Madrid';
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: candidate }).format(new Date());
+    return candidate;
+  } catch {
+    return 'Europe/Madrid';
+  }
+}
 
-const MADRID_DATE_KEY_FMT = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Europe/Madrid',
-});
+export function getDateKeyInTimeZone(d: Date = new Date(), timeZone = 'Europe/Madrid'): string {
+  const tz = sanitizeTimeZone(timeZone);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz })
+    .format(d)
+    .replace(/-/g, '');
+}
 
-const MADRID_SHORT_DATE_FMT = new Intl.DateTimeFormat('es-ES', {
-  timeZone: 'Europe/Madrid',
-  weekday: 'short',
-  day: '2-digit',
-  month: 'short',
-});
+export function formatKickoffTimeInTimeZone(kickoffDate: Date, timeZone = 'Europe/Madrid'): string {
+  if (Number.isNaN(kickoffDate.getTime())) return '20:45';
+  const tz = sanitizeTimeZone(timeZone);
+  const formatted = new Intl.DateTimeFormat('es-ES', {
+    timeZone: tz,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(kickoffDate);
+  return formatted.startsWith('24:') ? `00:${formatted.slice(3)}` : formatted;
+}
+
+export function formatDateLabelInTimeZone(
+  kickoffDate: Date,
+  timeZone = 'Europe/Madrid',
+  todayKey = getDateKeyInTimeZone(new Date(), timeZone)
+): string {
+  if (Number.isNaN(kickoffDate.getTime())) return '';
+  const tz = sanitizeTimeZone(timeZone);
+  const matchKey = getDateKeyInTimeZone(kickoffDate, tz);
+  if (matchKey === todayKey) return 'Hoy';
+  const tomorrowKey = getDateKeyInTimeZone(new Date(Date.now() + 86_400_000), tz);
+  if (matchKey === tomorrowKey) return 'Mañana';
+  const yesterdayKey = getDateKeyInTimeZone(new Date(Date.now() - 86_400_000), tz);
+  if (matchKey === yesterdayKey) return 'Ayer';
+  const raw = new Intl.DateTimeFormat('es-ES', {
+    timeZone: tz,
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+  })
+    .format(kickoffDate)
+    .replace(/\./g, '');
+  return raw.replace(/\s+/g, ' ').trim();
+}
 
 export function getMadridDateKey(d: Date = new Date()): string {
-  return MADRID_DATE_KEY_FMT.format(d).replace(/-/g, '');
+  return getDateKeyInTimeZone(d, 'Europe/Madrid');
 }
 
 export function formatMadridDateLabel(kickoffDate: Date, todayKey = getMadridDateKey()): string {
-  if (Number.isNaN(kickoffDate.getTime())) return '';
-  const matchKey = getMadridDateKey(kickoffDate);
-  if (matchKey === todayKey) return 'Hoy';
-  const tomorrowKey = getMadridDateKey(new Date(Date.now() + 86_400_000));
-  if (matchKey === tomorrowKey) return 'Mañana';
-  const raw = MADRID_SHORT_DATE_FMT.format(kickoffDate).replace(/\./g, '');
-  return raw.replace(/\s+/g, ' ').trim();
+  return formatDateLabelInTimeZone(kickoffDate, 'Europe/Madrid', todayKey);
 }
 
 function normQuery(raw: string): string {
@@ -80,7 +111,7 @@ export function resolveCalendarScopeMode(params: {
     combined.includes('clasico') ||
     (combined.includes('barc') && combined.includes('madrid'))
   ) {
-    return { kind: 'team', key: 'barca_madrid', teamIds: ['83', '86'] };
+    return { kind: 'team', key: 'barca_madrid', teamIds: ['83', '86', '1068'] };
   }
   if (
     /\b(espana|spain|seleccion|seleccion espanola|la roja)\b/.test(combined) &&
@@ -88,7 +119,18 @@ export function resolveCalendarScopeMode(params: {
   ) {
     return { kind: 'team', key: 'espana', teamIds: ['164'] };
   }
-  if (combined.includes('barcelona') || combined === 'barca') {
+  if (
+    /\b(atletico|atleti|atl madrid|atletico madrid|atletico de madrid)\b/.test(combined) &&
+    !combined.includes('athletic')
+  ) {
+    return { kind: 'team', key: 'atletico', teamIds: ['1068'] };
+  }
+  if (
+    (combined.includes('barcelona') || combined === 'barca') &&
+    !combined.includes('ecuador') &&
+    !combined.includes('guayaquil') &&
+    !combined.includes('barcelona sc')
+  ) {
     return { kind: 'team', key: 'barcelona', teamIds: ['83'] };
   }
   if (combined.includes('real_madrid') || combined.includes('real madrid')) {
@@ -195,7 +237,8 @@ function mapEspnEventToBoardItem(
   leagueDef: SoccerLeagueFeedDef,
   scrapedMatches: any[],
   todayKey: string,
-  espnLeagueLogo?: string
+  espnLeagueLogo?: string,
+  timeZone = 'Europe/Madrid'
 ) {
   const eventId = String(ev?.id || '').trim();
   const comp = ev?.competitions?.[0];
@@ -207,8 +250,8 @@ function mapEspnEventToBoardItem(
   const kickoffDate = ev?.date ? new Date(ev.date) : new Date();
   const kickoffTime = Number.isNaN(kickoffDate.getTime())
     ? '20:45'
-    : MADRID_TIME_FMT.format(kickoffDate);
-  const kickoffDateLabel = formatMadridDateLabel(kickoffDate, todayKey);
+    : formatKickoffTimeInTimeZone(kickoffDate, timeZone);
+  const kickoffDateLabel = formatDateLabelInTimeZone(kickoffDate, timeZone, todayKey);
 
   const stType = comp?.status?.type || ev?.status?.type || {};
   const rawState = String(stType?.state || '').toLowerCase();
@@ -285,17 +328,19 @@ async function fetchJsonSafe(url: string, timeoutMs = 4500): Promise<any | null>
 
 export async function fetchExtendedFootballCalendar(
   scope: CalendarScopeMode,
-  scrapedMatches: any[]
+  scrapedMatches: any[],
+  timeZone = 'Europe/Madrid'
 ): Promise<any[]> {
-  const todayKey = getMadridDateKey();
-  const cacheKey = `${scope.key}:${todayKey}`;
+  const safeTz = sanitizeTimeZone(timeZone);
+  const todayKey = getDateKeyInTimeZone(new Date(), safeTz);
+  const cacheKey = `${scope.key}:${todayKey}:${safeTz}`;
   const cached = extendedCalendarCache.get(cacheKey);
   if (cached) return cached;
 
   await ensureEpgScheduleReady(3500);
 
   const itemsMap = new Map<string, any>();
-  const yesterdayKey = getMadridDateKey(new Date(Date.now() - 86_400_000));
+  const yesterdayKey = getDateKeyInTimeZone(new Date(Date.now() - 86_400_000), safeTz);
 
   if (scope.kind === 'team') {
     const reqs = scope.teamIds.flatMap((teamId) => {
@@ -327,11 +372,29 @@ export async function fetchExtendedFootballCalendar(
           leagueSlug,
           ev?.league?.shortName || ev?.league?.name
         );
-        const mapped = mapEspnEventToBoardItem(ev, leagueMeta, scrapedMatches, todayKey);
+        const mapped = mapEspnEventToBoardItem(
+          ev,
+          leagueMeta,
+          scrapedMatches,
+          todayKey,
+          undefined,
+          safeTz
+        );
         if (!mapped) continue;
+        if (
+          !isFeaturedSpanishClubMatch(
+            mapped.homeTeam,
+            mapped.awayTeam,
+            `${mapped.leagueSlug} ${mapped.leagueName}`
+          )
+        ) {
+          continue;
+        }
 
         // Keep live, upcoming, today's finished fixtures, or full-season Spain NT fixtures when between FIFA windows
-        const evDateKey = mapped.kickoffMs ? getMadridDateKey(new Date(mapped.kickoffMs)) : todayKey;
+        const evDateKey = mapped.kickoffMs
+          ? getDateKeyInTimeZone(new Date(mapped.kickoffMs), safeTz)
+          : todayKey;
         const allowSeasonHistory = scope.key === 'espana' && evDateKey >= '20260101';
         if (mapped.statusState === 'finished' && evDateKey < todayKey && !allowSeasonHistory) {
           continue;
@@ -356,7 +419,7 @@ export async function fetchExtendedFootballCalendar(
     for (const iso of rawWhitelist) {
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) continue;
-      const k = getMadridDateKey(d);
+      const k = getDateKeyInTimeZone(d, safeTz);
       if (k >= yesterdayKey) dateKeySet.add(k);
     }
 
@@ -367,7 +430,7 @@ export async function fetchExtendedFootballCalendar(
       if (typeof entry === 'string') {
         const d = new Date(entry);
         if (!Number.isNaN(d.getTime())) {
-          const k = getMadridDateKey(d);
+          const k = getDateKeyInTimeZone(d, safeTz);
           if (k >= yesterdayKey) dateKeySet.add(k);
         }
       }
@@ -375,7 +438,7 @@ export async function fetchExtendedFootballCalendar(
 
     if (dateKeySet.size === 0) {
       for (let dOffset = 0; dOffset <= 21; dOffset++) {
-        dateKeySet.add(getMadridDateKey(new Date(Date.now() + dOffset * 86_400_000)));
+        dateKeySet.add(getDateKeyInTimeZone(new Date(Date.now() + dOffset * 86_400_000), safeTz));
       }
     }
 
@@ -400,9 +463,18 @@ export async function fetchExtendedFootballCalendar(
       for (const ev of events) {
         const eventId = String(ev?.id || '').trim();
         if (!eventId || itemsMap.has(eventId)) continue;
-        const mapped = mapEspnEventToBoardItem(ev, leagueMeta, scrapedMatches, todayKey, espnLeagueLogo);
+        const mapped = mapEspnEventToBoardItem(
+          ev,
+          leagueMeta,
+          scrapedMatches,
+          todayKey,
+          espnLeagueLogo,
+          safeTz
+        );
         if (!mapped) continue;
-        const evDateKey = mapped.kickoffMs ? getMadridDateKey(new Date(mapped.kickoffMs)) : todayKey;
+        const evDateKey = mapped.kickoffMs
+          ? getDateKeyInTimeZone(new Date(mapped.kickoffMs), safeTz)
+          : todayKey;
         if (mapped.statusState === 'finished' && evDateKey < todayKey) continue;
         itemsMap.set(eventId, mapped);
       }
@@ -429,7 +501,7 @@ export async function fetchExtendedFootballCalendar(
 
   if (nearTermItems.length > 0) {
     const nearDates = Array.from(
-      new Set(nearTermItems.map((it) => getMadridDateKey(new Date(it.kickoffMs || Date.now()))))
+      new Set(nearTermItems.map((it) => getDateKeyInTimeZone(new Date(it.kickoffMs || Date.now()), 'Europe/Madrid')))
     ).slice(0, 8);
     const fotmobByDate = new Map<string, Awaited<ReturnType<typeof fetchFotmobDayIndex>>>();
     await Promise.all(
@@ -440,7 +512,7 @@ export async function fetchExtendedFootballCalendar(
     );
 
     await runWithConcurrency(nearTermItems, 8, async (it) => {
-      const dk = getMadridDateKey(new Date(it.kickoffMs || Date.now()));
+      const dk = getDateKeyInTimeZone(new Date(it.kickoffMs || Date.now()), 'Europe/Madrid');
       const dayMatches = fotmobByDate.get(dk) || [];
       const fm = dayMatches.find(
         (m) =>

@@ -32,9 +32,12 @@ import {
 } from './sportsHelpers/footballTeamMatcher.ts';
 import {
   fetchExtendedFootballCalendar,
-  formatMadridDateLabel,
+  formatDateLabelInTimeZone,
+  formatKickoffTimeInTimeZone,
   formatSpanishMatchdayLabel,
+  getDateKeyInTimeZone,
   resolveCalendarScopeMode,
+  sanitizeTimeZone,
   translateFootballStatusLabel,
 } from './sportsHelpers/upcomingCalendarHelper.ts';
 import { ensureEpgScheduleReady, extractEspnCompBroadcastNames, runWithConcurrency, verifySingleFixtureTvSchedule } from '../services/tvScheduleVerifier.ts';
@@ -73,20 +76,30 @@ function orderBoardChannels(
   return [...sortTracksWithDaznPriority(alive, leagueSlug, preferredLang), ...down];
 }
 
+function shiftDateKey(dateKey: string, deltaDays: number): string {
+  const y = Number(dateKey.slice(0, 4));
+  const m = Number(dateKey.slice(4, 6)) - 1;
+  const d = Number(dateKey.slice(6, 8));
+  const shifted = new Date(Date.UTC(y, m, d + deltaDays, 12, 0, 0));
+  return shifted.toISOString().slice(0, 10).replace(/-/g, '');
+}
+
+const footballBoardByTzDateCache = new Map<string, { dateKey: string; matches: any[]; ts: number }>();
+
 export async function getFootballBoardMatches(opts?: {
   date?: string;
   calendar?: string;
   league?: string;
   team?: string;
   lang?: string;
+  tz?: string;
   forceRefresh?: boolean;
-}): Promise<{ dateKey: string; calendarScope?: string; matches: any[] }> {
+}): Promise<{ dateKey: string; timeZone: string; calendarScope?: string; matches: any[] }> {
+  const safeTz = sanitizeTimeZone(opts?.tz);
   const requestedDate = String(opts?.date || '').replace(/\D/g, '').slice(0, 8);
-  const madridToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' })
-    .format(new Date())
-    .replace(/-/g, '');
-  const dateKey = requestedDate.length === 8 ? requestedDate : madridToday;
-  const isToday = dateKey === madridToday;
+  const localToday = getDateKeyInTimeZone(new Date(), safeTz);
+  const dateKey = requestedDate.length === 8 ? requestedDate : localToday;
+  const isToday = dateKey === localToday;
   const cacheTtlMs = isToday ? 18 * 1000 : 2 * 60 * 1000;
   const preferredLang = resolvePreferredSportsTrackLang(opts?.lang);
 
@@ -104,7 +117,8 @@ export async function getFootballBoardMatches(opts?: {
       }));
       const calendarItems = await fetchExtendedFootballCalendar(
         calendarScope,
-        liveFeeds.rojaMatches
+        liveFeeds.rojaMatches,
+        safeTz
       );
       const prioritized = calendarItems.map((m) => ({
         ...m,
@@ -112,6 +126,7 @@ export async function getFootballBoardMatches(opts?: {
       }));
       return {
         dateKey,
+        timeZone: safeTz,
         calendarScope: calendarScope.key,
         matches: prioritized,
       };
@@ -121,42 +136,57 @@ export async function getFootballBoardMatches(opts?: {
   }
 
   const staleWindowMs = isToday ? 10 * 60 * 1000 : 15 * 60 * 1000;
-  const prioritizeBoard = (matches: any[]) =>
-    matches.map((m) => ({
-      ...m,
-      channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang),
-    }));
+  const localizeAndPrioritizeBoard = (matches: any[]) =>
+    matches.map((m) => {
+      const hasValidKickoff = Number(m.kickoffMs || 0) > 0;
+      const d = hasValidKickoff ? new Date(m.kickoffMs) : m.kickoffIso ? new Date(m.kickoffIso) : null;
+      const localizedTime =
+        d && !Number.isNaN(d.getTime()) ? formatKickoffTimeInTimeZone(d, safeTz) : m.kickoffTime;
+      const localizedDateLabel =
+        d && !Number.isNaN(d.getTime())
+          ? formatDateLabelInTimeZone(d, safeTz, localToday)
+          : m.kickoffDateLabel;
+      return {
+        ...m,
+        kickoffTime: localizedTime,
+        kickoffDateLabel: localizedDateLabel,
+        channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang),
+      };
+    });
 
+  const flightKey = `${dateKey}:${safeTz}`;
   const triggerSingleFlightFetch = () => {
-    const existing = inFlightFootballBoards.get(dateKey);
+    const existing = inFlightFootballBoards.get(flightKey);
     if (existing) return existing;
     const job = fetchAndCacheFootballBoard({
       dateKey,
       isToday,
-      madridToday,
+      localToday,
+      timeZone: safeTz,
       preferredLang,
     }).finally(() => {
-      if (inFlightFootballBoards.get(dateKey) === job) {
-        inFlightFootballBoards.delete(dateKey);
+      if (inFlightFootballBoards.get(flightKey) === job) {
+        inFlightFootballBoards.delete(flightKey);
       }
     });
-    inFlightFootballBoards.set(dateKey, job);
+    inFlightFootballBoards.set(flightKey, job);
     return job;
   };
 
-  if (!opts?.forceRefresh && cachedFootballBoard && cachedFootballBoard.dateKey === dateKey) {
-    const ageMs = Date.now() - cachedFootballBoard.ts;
+  const cachedEntry = footballBoardByTzDateCache.get(flightKey);
+  if (!opts?.forceRefresh && cachedEntry && cachedEntry.dateKey === dateKey) {
+    const ageMs = Date.now() - cachedEntry.ts;
     if (ageMs < cacheTtlMs) {
-      return { dateKey, matches: prioritizeBoard(cachedFootballBoard.matches) };
+      return { dateKey, timeZone: safeTz, matches: localizeAndPrioritizeBoard(cachedEntry.matches) };
     }
-    if (ageMs < staleWindowMs && cachedFootballBoard.matches.length > 0) {
+    if (ageMs < staleWindowMs && cachedEntry.matches.length > 0) {
       void triggerSingleFlightFetch().catch(() => undefined);
-      return { dateKey, matches: prioritizeBoard(cachedFootballBoard.matches) };
+      return { dateKey, timeZone: safeTz, matches: localizeAndPrioritizeBoard(cachedEntry.matches) };
     }
   }
 
   const board = await triggerSingleFlightFetch();
-  return { dateKey: board.dateKey, matches: prioritizeBoard(board.matches) };
+  return { dateKey: board.dateKey, timeZone: safeTz, matches: localizeAndPrioritizeBoard(board.matches) };
 }
 
 export async function prewarmTodayFootballBoard(): Promise<void> {
@@ -194,19 +224,17 @@ export async function getLiveVoiceMatches() {
 async function fetchAndCacheFootballBoard(opts: {
   dateKey: string;
   isToday: boolean;
-  madridToday: string;
+  localToday: string;
+  timeZone: string;
   preferredLang: PreferredSportsTrackLang;
 }): Promise<{ dateKey: string; matches: any[] }> {
-  const { dateKey, isToday, madridToday, preferredLang } = opts;
-
+  const { dateKey, isToday, localToday, timeZone, preferredLang } = opts;
 
     try {
-      const madridTimeFmt = new Intl.DateTimeFormat('es-ES', {
-        timeZone: 'Europe/Madrid',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      });
+      const fetchEspnDates =
+        timeZone === 'Europe/Madrid'
+          ? [dateKey]
+          : [shiftDateKey(dateKey, -1), dateKey, shiftDateKey(dateKey, 1)];
 
       const [liveFeeds, fotmobMatches, _epgReady, ...responses] = await Promise.all([
         isToday
@@ -222,14 +250,16 @@ async function fetchAndCacheFootballBoard(opts: {
           new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2800)),
         ]),
         ensureEpgScheduleReady(2200),
-        ...SOCCER_BOARD_LEAGUES.map((league) =>
-          fetch(
-            `https://site.api.espn.com/apis/site/v2/sports/soccer/${league.slug}/scoreboard?dates=${dateKey}&lang=es&region=es`,
-            { signal: AbortSignal.timeout(3200) }
+        ...SOCCER_BOARD_LEAGUES.flatMap((league) =>
+          fetchEspnDates.map((espnDate) =>
+            fetch(
+              `https://site.api.espn.com/apis/site/v2/sports/soccer/${league.slug}/scoreboard?dates=${espnDate}&lang=es&region=es`,
+              { signal: AbortSignal.timeout(3200) }
+            )
+              .then((r) => (r.ok ? r.json() : null))
+              .then((json) => ({ league, json }))
+              .catch(() => ({ league, json: null }))
           )
-            .then((r) => (r.ok ? r.json() : null))
-            .then((json) => ({ league, json }))
-            .catch(() => ({ league, json: null }))
         ),
       ]);
 
@@ -267,12 +297,22 @@ async function fetchAndCacheFootballBoard(opts: {
           const kickoffDate = ev?.date ? new Date(ev.date) : new Date();
           const kickoffTime = Number.isNaN(kickoffDate.getTime())
             ? '20:45'
-            : madridTimeFmt.format(kickoffDate);
+            : formatKickoffTimeInTimeZone(kickoffDate, timeZone);
 
           const rawState = String(ev?.status?.type?.state || '').toLowerCase();
           const statusName = String(ev?.status?.type?.name || '');
           let statusState: 'live' | 'upcoming' | 'finished' =
             rawState === 'in' ? 'live' : rawState === 'post' ? 'finished' : 'upcoming';
+
+          // Filter cross-midnight ESPN dates down to the exact requested local day (keeping currently live fixtures)
+          if (
+            fetchEspnDates.length > 1 &&
+            statusState !== 'live' &&
+            !Number.isNaN(kickoffDate.getTime()) &&
+            getDateKeyInTimeZone(kickoffDate, timeZone) !== dateKey
+          ) {
+            continue;
+          }
 
           let statusLabel = translateFootballStatusLabel(
             statusState === 'live'
@@ -320,6 +360,8 @@ async function fetchAndCacheFootballBoard(opts: {
               : String(away.score ?? '0');
 
           const kickoffMs = fm?.kickoffMs || kickoffDate.getTime() || 0;
+          const localizedKickoffDate = kickoffMs > 0 ? new Date(kickoffMs) : kickoffDate;
+          const localizedTime = formatKickoffTimeInTimeZone(localizedKickoffDate, timeZone);
           const espnBroadcasts = extractEspnCompBroadcastNames(comp);
 
           const matchdayLabel = formatSpanishMatchdayLabel(
@@ -338,10 +380,10 @@ async function fetchAndCacheFootballBoard(opts: {
             regionFlagUrl: league.regionFlagUrl,
             leagueLogoUrl: espnLeagueLogo,
             priority: league.priority,
-            kickoffIso: kickoffDate.toISOString(),
-            kickoffTime: fm?.kickoffTime || kickoffTime,
+            kickoffIso: localizedKickoffDate.toISOString(),
+            kickoffTime: localizedTime || kickoffTime,
             kickoffMs,
-            kickoffDateLabel: formatMadridDateLabel(kickoffDate, madridToday),
+            kickoffDateLabel: formatDateLabelInTimeZone(localizedKickoffDate, timeZone, localToday),
             statusState,
             statusLabel,
             matchdayLabel,
@@ -571,32 +613,43 @@ async function fetchAndCacheFootballBoard(opts: {
         if (rank(a.statusState) !== rank(b.statusState)) {
           return rank(a.statusState) - rank(b.statusState);
         }
-        const aFeat = isFeaturedSpanishClubMatch(a.homeTeam, a.awayTeam) ? 0 : 1;
-        const bFeat = isFeaturedSpanishClubMatch(b.homeTeam, b.awayTeam) ? 0 : 1;
-        if (aFeat !== bFeat) return aFeat - bFeat;
-        if (a.priority !== b.priority) return a.priority - b.priority;
-        return a.kickoffMs - b.kickoffMs;
-      });
+      const aFeat = isFeaturedSpanishClubMatch(a.homeTeam, a.awayTeam, `${a.leagueSlug} ${a.leagueName}`) ? 0 : 1;
+      const bFeat = isFeaturedSpanishClubMatch(b.homeTeam, b.awayTeam, `${b.leagueSlug} ${b.leagueName}`) ? 0 : 1;
+      if (aFeat !== bFeat) return aFeat - bFeat;
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      return a.kickoffMs - b.kickoffMs;
+    });
 
-      cachedFootballBoard = { dateKey, matches: cleanItems, ts: Date.now() };
-      livePushHub.broadcastPublic('football-board:update', {
-        dateKey,
-        count: cleanItems.length,
-        ts: cachedFootballBoard.ts,
-      });
-      const prioritizedItems = cleanItems.map((m) => ({
-        ...m,
-        channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang),
-      }));
-      return { dateKey, matches: prioritizedItems };
-    } catch (err) {
-      logger.warn({ err, dateKey }, 'football_matchboard_fetch_error');
-      const fallbackItems = (cachedFootballBoard?.matches || []).map((m: any) => ({
-        ...m,
-        channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang),
-      }));
-      return { dateKey, matches: fallbackItems };
+    const boardEntry = { dateKey, matches: cleanItems, ts: Date.now() };
+    footballBoardByTzDateCache.set(`${dateKey}:${timeZone}`, boardEntry);
+    if (footballBoardByTzDateCache.size > 24) {
+      const oldestKey = footballBoardByTzDateCache.keys().next().value;
+      if (oldestKey) footballBoardByTzDateCache.delete(oldestKey);
     }
+    if (isToday && timeZone === 'Europe/Madrid') {
+      cachedFootballBoard = boardEntry;
+    } else if (isToday && !cachedFootballBoard) {
+      cachedFootballBoard = boardEntry;
+    }
+    livePushHub.broadcastPublic('football-board:update', {
+      dateKey,
+      count: cleanItems.length,
+      ts: boardEntry.ts,
+    });
+    const prioritizedItems = cleanItems.map((m) => ({
+      ...m,
+      channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang),
+    }));
+    return { dateKey, matches: prioritizedItems };
+  } catch (err) {
+    logger.warn({ err, dateKey }, 'football_matchboard_fetch_error');
+    const fallbackEntry = footballBoardByTzDateCache.get(`${dateKey}:${timeZone}`) || cachedFootballBoard;
+    const fallbackItems = (fallbackEntry?.matches || []).map((m: any) => ({
+      ...m,
+      channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang),
+    }));
+    return { dateKey, matches: fallbackItems };
+  }
 }
 
 export function registerSportsRoutes(app: Express): void {
@@ -678,6 +731,7 @@ export function registerSportsRoutes(app: Express): void {
       league: typeof req.query.league === 'string' ? req.query.league : undefined,
       team: typeof req.query.team === 'string' ? req.query.team : undefined,
       lang: typeof req.query.lang === 'string' ? req.query.lang : undefined,
+      tz: typeof req.query.tz === 'string' ? req.query.tz : undefined,
       forceRefresh: req.query.refresh === '1',
     });
     return res.json({ success: true, ...result });

@@ -306,6 +306,24 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
           });
           return;
         }
+        if (item.xtreamProviderId && item.xtreamSeriesId) {
+          store.setRequestedMovieModal(null);
+          store.setRequestedSeriesModal(null);
+          store.setRequestedProviderSeriesModal({
+            id: item.id,
+            seriesId: item.xtreamSeriesId,
+            providerId: item.xtreamProviderId,
+            name: item.title,
+            providerName: item.platform || 'Servidor VIP',
+            categoryId: '',
+            categoryName: item.genres?.[0] || 'Series',
+            poster: item.poster,
+            rating: item.rating,
+            year: item.year,
+            plot: item.overview,
+          });
+          return;
+        }
       }
       store.setRequestedSeriesModal(null);
       store.setRequestedMovieModal(item);

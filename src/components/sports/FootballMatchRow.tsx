@@ -10,6 +10,10 @@ import type {
 import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
 import { buildChannelFavId } from '../../utils/storage';
+import {
+  formatLocalKickoffDateLabel,
+  formatLocalKickoffTime,
+} from '../../utils/localMatchTime';
 import { TeamCrestImg, hasValidScore } from './FootballMatchboardParts';
 import {
   getTrackLanguageBucket,
@@ -171,6 +175,10 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
     return entries;
   }, [item.channels, preferredIdx]);
 
+  const kickoffSource = item.kickoffMs || item.kickoffIso;
+  const localKickoffTime = formatLocalKickoffTime(kickoffSource, item.kickoffTime);
+  const localKickoffDateLabel = formatLocalKickoffDateLabel(kickoffSource, item.kickoffDateLabel);
+
   return (
     <article
       className={`cv-row-auto relative rounded-2xl p-4 space-y-3 border transition-colors ${
@@ -184,7 +192,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
       <button
         type="button"
         onClick={() => onOpenMatchSheet(item)}
-        aria-label={`${item.homeTeam} vs ${item.awayTeam} (${item.kickoffTime})`}
+        aria-label={`${item.homeTeam} vs ${item.awayTeam} (${localKickoffTime})`}
         className="absolute inset-0 z-0 rounded-2xl cursor-pointer"
       />
 
@@ -204,9 +212,9 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
             </span>
           ) : (
             <span className="font-bold tabular-nums text-[#A78BFA]">
-              {item.kickoffDateLabel && item.kickoffDateLabel !== 'Hoy'
-                ? `${item.kickoffDateLabel} · ${item.kickoffTime}`
-                : `${pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Assa' })} · ${item.kickoffTime}`}
+              {localKickoffDateLabel && localKickoffDateLabel !== 'Hoy'
+                ? `${localKickoffDateLabel} · ${localKickoffTime}`
+                : `${pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Assa' })} · ${localKickoffTime}`}
             </span>
           )}
 

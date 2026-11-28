@@ -230,9 +230,14 @@ export function h2GetRaw(
   targetUrl: string,
   headers: Record<string, string> = {},
   maxTimeSec = 6,
-  redirectsLeft = 4
+  redirectsLeft = 4,
+  signal?: AbortSignal
 ): Promise<{ buf: Buffer; effectiveUrl: string; status: number }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      return reject(new DOMException('The operation was aborted.', 'AbortError'));
+    }
+
     let u: URL;
     try {
       u = new URL(targetUrl);
@@ -244,6 +249,7 @@ export function h2GetRaw(
       streamingFetch(targetUrl, {
         headers,
         timeoutMs: maxTimeSec * 1000,
+        signal,
       })
         .then(async (r) => ({
           buf: Buffer.from(await r.arrayBuffer()),
@@ -263,6 +269,9 @@ export function h2GetRaw(
         clearTimeout(overallTimer);
         overallTimer = null;
       }
+      if (signal && onAbort) {
+        signal.removeEventListener('abort', onAbort);
+      }
     };
     const finishErr = (err: Error) => {
       if (settled) return;
@@ -275,6 +284,12 @@ export function h2GetRaw(
       }
       reject(err);
     };
+    const onAbort = () => {
+      finishErr(new DOMException('The operation was aborted.', 'AbortError') as unknown as Error);
+    };
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
 
     overallTimer = setTimeout(() => {
       finishErr(new Error(`HTTP/2 connect/request timeout after ${maxTimeSec}s`));
@@ -323,7 +338,7 @@ export function h2GetRaw(
 
       if ([301, 302, 303, 307, 308].includes(status) && locationHeader && redirectsLeft > 0) {
         const nextUrl = new URL(locationHeader, targetUrl).href;
-        h2GetRaw(nextUrl, headers, maxTimeSec, redirectsLeft - 1).then(resolve).catch(reject);
+        h2GetRaw(nextUrl, headers, maxTimeSec, redirectsLeft - 1, signal).then(resolve).catch(reject);
         return;
       }
 
@@ -366,21 +381,32 @@ export async function curlGetText(
   headers: Record<string, string> = {},
   maxTimeSec = 6,
   preferCurlCli = false,
-  forceIpv4 = true
+  forceIpv4 = true,
+  signal?: AbortSignal
 ): Promise<{ text: string; effectiveUrl: string }> {
+  if (signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
+
   const spainProxy = getSpainProxyUrlForTarget(targetUrl);
   if (!preferCurlCli && !spainProxy) {
     try {
-      const h2 = await h2GetRaw(targetUrl, headers, maxTimeSec);
+      const h2 = await h2GetRaw(targetUrl, headers, maxTimeSec, 4, signal);
       if (h2.buf.length > 0 && h2.status < 400) {
         return { text: h2.buf.toString('utf8'), effectiveUrl: h2.effectiveUrl };
       }
-    } catch {
+    } catch (err) {
+      if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
+        throw err;
+      }
       // fallback to curl if available
     }
   }
 
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      return reject(new DOMException('The operation was aborted.', 'AbortError'));
+    }
     const args = [
       ...(forceIpv4 ? ['-4'] : []),
       '-sS',
@@ -399,7 +425,10 @@ export async function curlGetText(
       if (v) args.push('-H', `${k}: ${v}`);
     }
     args.push(targetUrl);
-    execFile('curl', args, { maxBuffer: 15 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile('curl', args, { maxBuffer: 45 * 1024 * 1024, signal }, (err, stdout, stderr) => {
+      if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
+        return reject(new DOMException('The operation was aborted.', 'AbortError'));
+      }
       if (err && !stdout) {
         return reject(new Error(stderr || err.message));
       }

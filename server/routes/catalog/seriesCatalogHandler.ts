@@ -48,6 +48,13 @@ import {
   normalizeNoSpaceForSearch,
   rankTmdbSearchResultsForQuery,
 } from '../../services/tmdbCatalogHelpers.ts';
+import {
+  getCuratedWarmProviderSeries,
+  inferProviderQualityMeta,
+  inferProviderTrackLang,
+  normalizeProviderSearchText,
+  searchWarmProviderCatalog,
+} from '../../services/providers/xtreamMultiProviderService.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
 
@@ -685,6 +692,77 @@ export async function handleSeriesCatalogRequest(
           if (combinedSeries.some((s) => normalizeTitleForMatch(s.title) === kVs)) continue;
         }
         combinedSeries.push(vs);
+      }
+
+      const warmSeries = query
+        ? searchWarmProviderCatalog(query, 'series', 24).series
+        : !provCfg && !isAnime && (category === 'trending' || category === 'popular' || category === '4k')
+        ? getCuratedWarmProviderSeries(24)
+        : [];
+
+      const langDisplayMap: Record<string, string> = {
+        ES: 'Castellano',
+        LAT: 'Latino',
+        VOSE: 'VOSE',
+        EN: 'EN',
+        CAT: 'Català',
+        FR: 'FR',
+        PT: 'PT',
+        AR: 'AR',
+        IT: 'IT',
+        DE: 'DE',
+      };
+
+      for (const ps of warmSeries) {
+        const cleanTitle = ps.name.replace(/^\[[^\]]+\]\s*/g, '').replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '').trim() || ps.name;
+        const pLang = inferProviderTrackLang(ps.categoryName, ps.name);
+        const pQual = inferProviderQualityMeta(ps.name, ps.categoryName);
+        const langLabel = langDisplayMap[pLang] || pLang;
+
+        const existingMatch = combinedSeries.find((s) =>
+          areTitlesStrictlyEqual(cleanTitle, [s.title, s.originalTitle, s.altTitle || ''].filter(Boolean))
+        );
+        if (existingMatch) {
+          if (!existingMatch.xtreamProviderId) {
+            existingMatch.xtreamProviderId = ps.providerId;
+            existingMatch.xtreamSeriesId = ps.seriesId;
+          }
+          if (pQual.tier === '4k') {
+            existingMatch.is4k = true;
+            existingMatch.quality = '4K UHD';
+          }
+          const prevLangs: string[] = Array.isArray(existingMatch.languages) ? existingMatch.languages : [];
+          if (!prevLangs.includes(langLabel)) {
+            existingMatch.languages = pLang === 'ES' ? [langLabel, ...prevLangs] : [...prevLangs, langLabel];
+          }
+          continue;
+        }
+
+        const kPs = normalizeProviderSearchText(cleanTitle);
+        if (
+          kPs &&
+          combinedSeries.some((s) => normalizeProviderSearchText(s.title) === kPs)
+        ) {
+          continue;
+        }
+
+        combinedSeries.push({
+          id: `prov-tv-${ps.providerId}-${ps.seriesId}`,
+          mediaType: 'tv',
+          title: cleanTitle,
+          originalTitle: cleanTitle,
+          year: ps.year || 'TV',
+          rating: ps.rating || '',
+          overview: ps.plot || `Serie disponible en ${pQual.qualityLabel} (${langLabel}) · ${ps.categoryName}`,
+          poster: ps.poster,
+          backdrop: ps.poster,
+          xtreamProviderId: ps.providerId,
+          xtreamSeriesId: ps.seriesId,
+          languages: [langLabel],
+          platform: ps.providerName,
+          is4k: pQual.tier === '4k',
+          quality: pQual.qualityLabel,
+        });
       }
     }
 

@@ -103,7 +103,8 @@ async function verifyCleanFrameCached(m3u: string, m3uUrl: string, referer: stri
 
 export async function fetchSportsHtmlHopWithUrl(
   url: string,
-  referer: string
+  referer: string,
+  signal?: AbortSignal
 ): Promise<{ text: string; finalUrl: string }> {
   try {
     const res = await streamingFetch(url, {
@@ -113,14 +114,24 @@ export async function fetchSportsHtmlHopWithUrl(
         Accept: 'text/html,application/xhtml+xml,*/*;q=0.9',
       },
       timeoutMs: 2600,
+      signal,
     });
     if (res.ok) return { text: await res.text(), finalUrl: res.url || url };
-  } catch {
+  } catch (err) {
+    if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') throw err;
     // fallback to HTTP/2 helper
   }
-  const fb = await curlGetText(url, { Referer: referer, 'User-Agent': CHROME_UA }, 3).catch(
-    () => ({ text: '', effectiveUrl: url })
-  );
+  const fb = await curlGetText(
+    url,
+    { Referer: referer, 'User-Agent': CHROME_UA },
+    3,
+    false,
+    false,
+    signal
+  ).catch((err) => {
+    if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') throw err;
+    return { text: '', effectiveUrl: url };
+  });
   return { text: fb.text, finalUrl: fb.effectiveUrl || url };
 }
 
@@ -129,8 +140,30 @@ export async function fetchSportsHtmlHop(url: string, referer: string): Promise<
   return text;
 }
 
+function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (val) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(val);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
 export async function extractLiveSportsHlsDirect(
-  initialUrl: string
+  initialUrl: string,
+  signal?: AbortSignal
 ): Promise<{
   streamUrl: string;
   referer: string;
@@ -138,6 +171,9 @@ export async function extractLiveSportsHlsDirect(
   isBrokenGreenFeed?: boolean;
   verifiedClean?: boolean;
 } | null> {
+  if (signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
   const normalizedInitial = healUpstreamSportsDomain(initialUrl);
   const now = Date.now();
   const cachedDirect = resolvedSportsDirectCache.get(normalizedInitial);
@@ -145,9 +181,9 @@ export async function extractLiveSportsHlsDirect(
     return cachedDirect.result;
   }
   const inflight = inFlightSportsDirect.get(normalizedInitial);
-  if (inflight) return inflight;
+  if (inflight) return raceWithAbort(inflight, signal);
 
-  const job = extractLiveSportsHlsDirectUncached(normalizedInitial).then((res) => {
+  const job = extractLiveSportsHlsDirectUncached(normalizedInitial, signal).then((res) => {
     if (res && res.streamUrl) {
       if (resolvedSportsDirectCache.size > 120) resolvedSportsDirectCache.clear();
       resolvedSportsDirectCache.set(normalizedInitial, { result: res, ts: Date.now() });
@@ -157,11 +193,12 @@ export async function extractLiveSportsHlsDirect(
     inFlightSportsDirect.delete(normalizedInitial);
   });
   inFlightSportsDirect.set(normalizedInitial, job);
-  return job;
+  return raceWithAbort(job, signal);
 }
 
 async function extractLiveSportsHlsDirectUncached(
-  initialUrl: string
+  initialUrl: string,
+  signal?: AbortSignal
 ): Promise<{
   streamUrl: string;
   referer: string;
@@ -178,10 +215,14 @@ async function extractLiveSportsHlsDirectUncached(
   }
 
   for (let hop = 0; hop < 7; hop++) {
+    if (signal?.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }
     currentUrl = healUpstreamSportsDomain(currentUrl);
     const { text: html, finalUrl: resolvedHtmlUrl } = await fetchSportsHtmlHopWithUrl(
       currentUrl,
-      currentReferer
+      currentReferer,
+      signal
     );
     if (!html) break;
     if (resolvedHtmlUrl) currentUrl = healUpstreamSportsDomain(resolvedHtmlUrl);
@@ -192,7 +233,8 @@ async function extractLiveSportsHlsDirectUncached(
         const refOrigin = new URL(currentUrl).origin + '/';
         const { text: checkM3u, finalUrl: finalM3uUrl } = await fetchSportsHtmlHopWithUrl(
           streamXhdM3u,
-          refOrigin
+          refOrigin,
+          signal
         );
         const resolvedM3u = finalM3uUrl || streamXhdM3u;
         if (checkM3u.includes('#EXTM3U')) {
@@ -254,7 +296,8 @@ async function extractLiveSportsHlsDirectUncached(
           candidateTargets.map(async (cand) => {
             const { text: checkM3u, finalUrl: finalCandUrl } = await fetchSportsHtmlHopWithUrl(
               cand.url,
-              cand.ref
+              cand.ref,
+              signal
             );
             const resolvedCand = finalCandUrl || cand.url;
             if (!checkM3u.includes('#EXTM3U')) return null;

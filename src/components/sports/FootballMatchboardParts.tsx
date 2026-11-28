@@ -12,6 +12,12 @@ import { shareDedicatedLink } from '../../utils/shareDedicatedLink';
 import { BottomSheet, SegmentedControl } from '../ui/DesignSystem';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import {
+  formatLocalDateKey,
+  formatLocalIsoDate,
+  formatLocalKickoffTime,
+  resolveSafeTimeZone,
+} from '../../utils/localMatchTime';
+import {
   getTrackLanguageBucket,
   resolveRecommendedSportsLang,
 } from './FootballMatchboardHelpers';
@@ -22,48 +28,66 @@ const LiveMatchCenter = lazyWithRetry(() =>
 
 export type MatchSheetTab = 'signals' | 'stats';
 
-export function formatOffsetDateKey(dayOffset: number): {
+export function formatOffsetDateKey(
+  dayOffset: number,
+  timeZone?: string,
+  nowMs: number = Date.now()
+): {
   dateKey: string;
   isoDate: string;
   labelEs: string;
   labelCa: string;
   labelEn: string;
 } {
-  const d = new Date();
-  d.setDate(d.getDate() + dayOffset);
-  const isoDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(d);
+  const tz = resolveSafeTimeZone(timeZone);
+  const d = new Date(nowMs + dayOffset * 86_400_000);
+  const isoDate = formatLocalIsoDate(d, tz);
   const dateKey = isoDate.replace(/-/g, '');
   if (dayOffset === 0) return { dateKey, isoDate, labelEs: 'Hoy', labelCa: 'Avui', labelEn: 'Today' };
   if (dayOffset === -1) return { dateKey, isoDate, labelEs: 'Ayer', labelCa: 'Ahir', labelEn: 'Yesterday' };
   if (dayOffset === 1) return { dateKey, isoDate, labelEs: 'Mañana', labelCa: 'Demà', labelEn: 'Tomorrow' };
   const shortEs = new Intl.DateTimeFormat('es-ES', {
-    timeZone: 'Europe/Madrid',
+    timeZone: tz,
     day: '2-digit',
     month: 'short',
   }).format(d);
   const shortCa = new Intl.DateTimeFormat('ca-ES', {
-    timeZone: 'Europe/Madrid',
+    timeZone: tz,
     day: '2-digit',
     month: 'short',
   }).format(d);
   const shortEn = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Europe/Madrid',
+    timeZone: tz,
     day: '2-digit',
     month: 'short',
   }).format(d);
   return { dateKey, isoDate, labelEs: shortEs, labelCa: shortCa, labelEn: shortEn };
 }
 
-export function computeDayOffsetFromIsoDate(isoDateStr: string): number | null {
+export function computeDayOffsetFromIsoDate(
+  isoDateStr: string,
+  timeZone?: string,
+  nowMs: number = Date.now()
+): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDateStr)) return null;
-  const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date());
+  const tz = resolveSafeTimeZone(timeZone);
+  const todayIso = formatLocalDateKey(nowMs, tz).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
   const todayUtc = Date.parse(`${todayIso}T00:00:00Z`);
   const targetUtc = Date.parse(`${isoDateStr}T00:00:00Z`);
   if (Number.isNaN(todayUtc) || Number.isNaN(targetUtc)) return null;
   return Math.round((targetUtc - todayUtc) / 86_400_000);
 }
 
-export function toSportsMatch(item: FootballMatchboardItem, lang: AppLanguage): SportsMatch {
+export function toSportsMatch(
+  item: FootballMatchboardItem,
+  lang: AppLanguage,
+  timeZone?: string
+): SportsMatch {
+  const localKickoffTime = formatLocalKickoffTime(
+    item.kickoffMs > 0 ? item.kickoffMs : item.kickoffIso,
+    item.kickoffTime,
+    timeZone
+  );
   return {
     id: item.id,
     title: `${item.homeTeam} vs ${item.awayTeam}`,
@@ -72,7 +96,7 @@ export function toSportsMatch(item: FootballMatchboardItem, lang: AppLanguage): 
     time:
       item.statusState === 'live'
         ? item.statusLabel || pickLang(lang, { es: 'EN VIVO', ca: 'EN DIRECTE', en: 'LIVE' })
-        : item.kickoffTime,
+        : localKickoffTime,
     isLive: item.statusState === 'live',
     is247Channel: false,
     channels: item.channels,
@@ -93,7 +117,7 @@ export function toSportsMatch(item: FootballMatchboardItem, lang: AppLanguage): 
       statusLabel: item.statusLabel,
       kickoffMs: item.kickoffMs,
       kickoffIso: item.kickoffIso,
-      kickoffTime: item.kickoffTime,
+      kickoffTime: localKickoffTime,
       spanishBroadcaster: item.spanishBroadcaster,
     },
   };

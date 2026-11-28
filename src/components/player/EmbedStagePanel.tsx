@@ -209,7 +209,7 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
                     const label = extLabels[idx] || `Servidor ${idx + 1}`;
                     return (
                       <button
-                        key={tr.id || idx}
+                        key={`${tr.id || 'ext'}-${idx}`}
                         type="button"
                         onClick={() => {
                           triggerHaptic('light');
@@ -376,6 +376,7 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
         key={inlineIframeSrc}
         src={inlineIframeSrc}
         title={videoState.title || 'Reproductor Web HD'}
+        sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
         allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
         allowFullScreen
         referrerPolicy="no-referrer"

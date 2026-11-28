@@ -270,7 +270,8 @@ export async function extractGhostflixVidboltTracks(opts: {
 
   for (const { srv, data } of responses) {
     const sources = Array.isArray(data?.stream?.sources) ? data.stream.sources : [];
-    for (const src of sources) {
+    for (let srcIdx = 0; srcIdx < sources.length; srcIdx++) {
+      const src = sources[srcIdx];
       const streamUrl = String(src?.url || '').trim();
       if (!/^https?:\/\//i.test(streamUrl) || seenUrls.has(streamUrl)) continue;
       seenUrls.add(streamUrl);
@@ -292,13 +293,14 @@ export async function extractGhostflixVidboltTracks(opts: {
       const proxyUrl = buildHlsProxyUrl(streamUrl, VIDBOLT_REFERER);
       const serverName = (data?.stream?.server || srv).replace(/^./, (c) => c.toUpperCase());
       const quality = src?.quality || '1080p';
+      const idSuffix = srcIdx > 0 ? `-${srcIdx}` : '';
       const hasEsAudio = parsedMaster.audioLangs.includes('ES');
       const hasLatAudio = parsedMaster.audioLangs.includes('LAT');
       const hasEsSub = parsedMaster.subtitles.some((s) => s.lang === 'es');
 
       if (hasEsAudio) {
         tracks.push({
-          id: `vidbolt-${srv}-es`,
+          id: `vidbolt-${srv}-es${idSuffix}`,
           label: `Ghostflix ${serverName} · Audio Español HD`,
           lang: 'ES',
           quality,
@@ -310,7 +312,7 @@ export async function extractGhostflixVidboltTracks(opts: {
       }
       if (hasLatAudio) {
         tracks.push({
-          id: `vidbolt-${srv}-lat`,
+          id: `vidbolt-${srv}-lat${idSuffix}`,
           label: `Ghostflix ${serverName} · Audio Latino HD`,
           lang: 'LAT',
           quality,
@@ -321,7 +323,7 @@ export async function extractGhostflixVidboltTracks(opts: {
         });
       }
       tracks.push({
-        id: `vidbolt-${srv}-${hasEsSub ? 'vose' : 'en'}`,
+        id: `vidbolt-${srv}-${hasEsSub ? 'vose' : 'en'}${idSuffix}`,
         label: `Ghostflix ${serverName} ${
           parsedMaster.audioSummary.length > 1
             ? `Multi-Audio (${parsedMaster.audioSummary.slice(0, 3).join('/')})`

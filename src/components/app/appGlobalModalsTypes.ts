@@ -174,6 +174,10 @@ export interface AppGlobalModalsLayerProps {
   worldSearchQuery: string;
   onAddToQueue: (item: Omit<RoomQueueItem, 'id' | 'addedBy'>) => void;
   onPlayChannel: (ch: SpanishTdtChannel) => void;
+  onPlayCustomUrl?: (
+    rawUrl: string,
+    meta?: { title?: string; subtitle?: string; poster?: string }
+  ) => void;
   onPlayMatch: (m: SportsMatch) => void;
   onSyncPlayerAction: (action: 'play' | 'pause' | 'seek' | 'change_url', patch: Partial<VideoState>) => void;
   onNextEpisode: () => void;

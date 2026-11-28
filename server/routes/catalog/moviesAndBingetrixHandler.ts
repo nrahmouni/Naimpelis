@@ -31,6 +31,13 @@ import {
   fetchTmdbMovieCatalog,
   movieCatalogCache,
 } from '../../services/tmdbCatalogHelpers.ts';
+import {
+  getCuratedWarmProviderMovies,
+  inferProviderQualityMeta,
+  inferProviderTrackLang,
+  normalizeProviderSearchText,
+  searchWarmProviderCatalog,
+} from '../../services/providers/xtreamMultiProviderService.ts';
 import { tvLangProbeCache } from './tvDetailsHandler.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
@@ -278,6 +285,73 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         if (kVe && seenNormTitles.has(kVe)) continue;
         if (kVe) seenNormTitles.add(kVe);
         combinedMovies.push(ve);
+      }
+
+      const warmMovies = searchQueryForScrapers
+        ? searchWarmProviderCatalog(searchQueryForScrapers, 'movie', 24).movies
+        : !query && provider === 'all' && (category === 'trending' || category === 'popular' || category === '4k')
+        ? getCuratedWarmProviderMovies(24)
+        : [];
+
+      const langDisplayMap: Record<string, string> = {
+        ES: 'Castellano',
+        LAT: 'Latino',
+        VOSE: 'VOSE',
+        EN: 'EN',
+        CAT: 'Català',
+        FR: 'FR',
+        PT: 'PT',
+        AR: 'AR',
+        IT: 'IT',
+        DE: 'DE',
+      };
+
+      for (const pm of warmMovies) {
+        const cleanPmTitle = pm.name.replace(/^\[[^\]]+\]\s*/g, '').replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '').trim() || pm.name;
+        const pLang = inferProviderTrackLang(pm.categoryName, pm.name);
+        const pQual = inferProviderQualityMeta(pm.name, pm.categoryName);
+        const langLabel = langDisplayMap[pLang] || pLang;
+
+        const existingMatch = combinedMovies.find((m) =>
+          areTitlesStrictlyEqual(cleanPmTitle, [m.title, m.originalTitle, m.altTitle || ''].filter(Boolean))
+        );
+        if (existingMatch) {
+          if (!existingMatch.directPlaybackUrl) {
+            existingMatch.directPlaybackUrl = pm.playbackUrl;
+          }
+          if (pQual.tier === '4k') {
+            existingMatch.is4k = true;
+            existingMatch.quality = '4K UHD';
+          } else if (!existingMatch.quality && pQual.tier === 'fhd') {
+            existingMatch.quality = '1080p FHD';
+          }
+          const prevLangs: string[] = Array.isArray(existingMatch.languages) ? existingMatch.languages : [];
+          if (!prevLangs.includes(langLabel)) {
+            existingMatch.languages = pLang === 'ES' ? [langLabel, ...prevLangs] : [...prevLangs, langLabel];
+          }
+          continue;
+        }
+
+        const kPm = normalizeProviderSearchText(cleanPmTitle);
+        if (kPm && seenNormTitles.has(kPm)) continue;
+        if (kPm) seenNormTitles.add(kPm);
+
+        combinedMovies.push({
+          id: `prov-mov-${pm.providerId}-${pm.streamId}`,
+          mediaType: 'movie',
+          title: cleanPmTitle,
+          originalTitle: cleanPmTitle,
+          year: pm.year || 'HD',
+          rating: pm.rating || '',
+          overview: `Disponible en ${pQual.qualityLabel} (${langLabel}) · ${pm.categoryName}`,
+          poster: pm.poster,
+          backdrop: pm.poster,
+          directPlaybackUrl: pm.playbackUrl,
+          languages: [langLabel],
+          platform: pm.providerName,
+          is4k: pQual.tier === '4k',
+          quality: pQual.qualityLabel,
+        });
       }
     }
 

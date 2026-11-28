@@ -219,7 +219,11 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
             }
           : undefined
       }
-      className="relative w-full h-full overflow-hidden select-none"
+      className={
+        p.shouldRotate90
+          ? 'overflow-hidden select-none'
+          : 'relative w-full h-full overflow-hidden select-none'
+      }
     >
       <PlayerTopHudBar
         videoState={p.videoState}

@@ -6,16 +6,8 @@ import {
   type ExtractedStreamResult,
   type TrackRecord,
 } from '../../extractors/httpHelpers.ts';
-import { extractClipboxDirectStreams } from '../../extractors/clipboxDirectExtractor.ts';
 import { extractEmbed69SpanishTracks } from '../../extractors/vidhideEmbed69.ts';
-import {
-  extract2EmbedEnglishTracks,
-  extractBingetrixEnglishTracks,
-  extractGhostflixVidboltTracks,
-  extractVidRockHlsTracks,
-  extractVidsrcBuzzHlsTracks,
-  isMovidyVerUrl,
-} from '../../extractors/bingetrixMovidy.ts';
+import { isMovidyVerUrl } from '../../extractors/bingetrixMovidy.ts';
 import { isGnulaHdUrl } from '../../extractors/gnulaHdExtractor.ts';
 import { extractDailymotionSeriesTracks } from '../../extractors/dailymotionExtractor.ts';
 import { extractArchiveOrgTracks } from '../../extractors/archiveOrgExtractor.ts';
@@ -29,6 +21,7 @@ import {
   isVestMirrorUrl,
 } from '../../services/vestMirrorService.ts';
 import { channelHealthMonitor } from '../../services/channelHealthMonitor.ts';
+import { findBestWarmProviderStreams } from '../../services/providers/xtreamMultiProviderService.ts';
 import {
   buildFallbackCatalogResult,
   resolveCatalogMediaMetadata,
@@ -48,6 +41,7 @@ export interface CatalogMediaExtractParams {
   movidyUrlParam: string;
   gnulaUrlParam: string;
   vestUrlParam: string;
+  directPlaybackUrlParam?: string;
   resolverType: string;
   preferLang: string;
   titleHint: string;
@@ -68,6 +62,9 @@ export interface CatalogMediaExtractParams {
   sendUnavailable?: (status: number, body: Record<string, any>) => express.Response;
 }
 
+const FORBIDDEN_EMBED_OR_VID_RE =
+  /(?:vidrock|vidlink|vidsrc|vidbolt|vidnest|vidfast|videm|2embed|ghostflix|vsembed|moviesapi|videasy|vidzee|vixsrc|primesrc|embed69|streamwish|filelions|voe\.sx|voe\.bar|hglink|byse\.|ok\.ru)/i;
+
 export async function handleCatalogMediaExtract(
   params: CatalogMediaExtractParams
 ): Promise<express.Response | null> {
@@ -76,6 +73,7 @@ export async function handleCatalogMediaExtract(
     movidyUrlParam,
     gnulaUrlParam,
     vestUrlParam,
+    directPlaybackUrlParam = '',
     resolverType,
     preferLang,
     titleHint,
@@ -119,10 +117,10 @@ export async function handleCatalogMediaExtract(
     Boolean(bingetrixMovieMatch) ||
     Boolean(externalEmbedTvMatch) ||
     Boolean(externalEmbedMovieMatch) ||
+    Boolean(directPlaybackUrlParam) ||
     isMovidyLink ||
     isGnulaLink ||
     isVestLink ||
-    resolverType === 'bingetrix_en' ||
     (!rawInput && Boolean(titleHint));
 
   if (!isCatalogMediaRequest || resolverType === 'sports_channel') {
@@ -211,11 +209,10 @@ export async function handleCatalogMediaExtract(
       : Promise.resolve([] as any[]);
 
   const isSpanishNativePreferred = tmdbOriginalLanguage === 'es' && preferLang === 'ES';
-  const prefersSpanishTier = preferLang === 'ES' || preferLang === 'LAT';
-  const enTimeout = prefersSpanishTier ? 3800 : 6200;
 
   let movidyTracks: TrackRecord[] = [];
   let gnulaTracks: TrackRecord[] = [];
+  let providerTracks: TrackRecord[] = [];
   let dailymotionTracks: TrackRecord[] = [];
   let archiveOrgTracks: TrackRecord[] = [];
   let spanishSeriesTracks: TrackRecord[] = [];
@@ -224,22 +221,9 @@ export async function handleCatalogMediaExtract(
     subtitles: [],
   };
   let esTracks: TrackRecord[] = [];
-  let vidRockTracks: TrackRecord[] = [];
-  let bingetrixEnTracks: TrackRecord[] = [];
-  let twoEmbedEnTracks: TrackRecord[] = [];
-  let vidBuzzHlsTracks: TrackRecord[] = [];
-  let clipboxDirectExtracted: { tracks: TrackRecord[]; subtitles: any[] } = {
-    tracks: [],
-    subtitles: [],
-  };
   const vestExtractedHolder: {
     value: Awaited<ReturnType<typeof extractVestStreamsAndSubtitles>>;
   } = { value: null };
-  let ghostflixExtracted: { tracks: TrackRecord[]; subtitles: any[]; detectedLangs: any[] } = {
-    tracks: [],
-    subtitles: [],
-    detectedLangs: [],
-  };
 
   let fastDirectEsReadyResolve: (() => void) | null = null;
   let fastDirectEsReadyFired = false;
@@ -295,6 +279,25 @@ export async function handleCatalogMediaExtract(
     gnulaTracks = res;
     signalFastDirectEsIfReady(res);
   });
+  const providerP =
+    combinedTitleHints.length > 0
+      ? withExtractTimeout(
+          findBestWarmProviderStreams({
+            titleHints: combinedTitleHints,
+            year: effectiveYearForExtract,
+            mediaType: effectiveMediaType,
+            season: effectiveSeason,
+            episode: effectiveEpisode,
+            preferLang,
+            limit: 16,
+          }),
+          4600,
+          [] as TrackRecord[]
+        ).then((res) => {
+          providerTracks = res;
+          signalFastDirectEsIfReady(res);
+        })
+      : Promise.resolve();
   const dmP =
     effectiveMediaType === 'tv' && combinedTitleHints.length > 0
       ? withExtractTimeout(
@@ -417,118 +420,16 @@ export async function handleCatalogMediaExtract(
       })
     : Promise.resolve();
 
-  const vidRockP =
-    resolvedTmdbId && !isSpanishNativePreferred
-      ? withExtractTimeout(
-          extractVidRockHlsTracks({
-            tmdbId: resolvedTmdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-          }),
-          enTimeout,
-          [] as TrackRecord[]
-        ).then((res) => {
-          vidRockTracks = res;
-        })
-      : Promise.resolve();
-  const bingetrixEnP =
-    resolvedTmdbId && !isSpanishNativePreferred
-      ? withExtractTimeout(
-          extractBingetrixEnglishTracks({
-            tmdbId: resolvedTmdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-          }),
-          3600,
-          [] as TrackRecord[]
-        ).then((res) => {
-          bingetrixEnTracks = res;
-        })
-      : Promise.resolve();
-  const twoEmbedEnP =
-    resolvedTmdbId && !isSpanishNativePreferred
-      ? withExtractTimeout(
-          extract2EmbedEnglishTracks({
-            tmdbId: resolvedTmdbId,
-            imdbId: tmdbImdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-          }),
-          enTimeout,
-          [] as TrackRecord[]
-        ).then((res) => {
-          twoEmbedEnTracks = res;
-        })
-      : Promise.resolve();
-  const vidBuzzP =
-    (resolvedTmdbId || tmdbImdbId) && !isSpanishNativePreferred
-      ? withExtractTimeout(
-          extractVidsrcBuzzHlsTracks({
-            tmdbId: resolvedTmdbId || undefined,
-            imdbId: tmdbImdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-          }),
-          enTimeout,
-          [] as TrackRecord[]
-        ).then((res) => {
-          vidBuzzHlsTracks = res;
-        })
-      : Promise.resolve();
-  const ghostflixP =
-    resolvedTmdbId && !isSpanishNativePreferred
-      ? withExtractTimeout(
-          extractGhostflixVidboltTracks({
-            tmdbId: resolvedTmdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveSeason,
-            episode: effectiveEpisode,
-            force: forceExtract,
-          }),
-          4800,
-          { tracks: [] as TrackRecord[], subtitles: [], detectedLangs: [] }
-        ).then((res) => {
-          ghostflixExtracted = res;
-        })
-      : Promise.resolve();
-
-  const clipboxDirectP = resolvedTmdbId
-    ? withExtractTimeout(
-        extractClipboxDirectStreams({
-          tmdbId: resolvedTmdbId,
-          mediaType: effectiveMediaType,
-          season: effectiveSeason,
-          episode: effectiveEpisode,
-          originalLanguage: tmdbOriginalLanguage,
-        }),
-        4800,
-        { tracks: [] as TrackRecord[], subtitles: [] }
-      ).then((res) => {
-        clipboxDirectExtracted = res;
-      })
-    : Promise.resolve();
-
   const primaryAllPromise = Promise.all([
     movidyP,
     gnulaP,
+    providerP,
     dmP,
     archiveP,
     spanishSeriesP,
     montepinarP,
     embed69P,
     vestP,
-  ]);
-  const secondaryAllPromise = Promise.all([
-    clipboxDirectP,
-    vidRockP,
-    bingetrixEnP,
-    twoEmbedEnP,
-    vidBuzzP,
-    ghostflixP,
   ]);
 
   if (isSpanishNativePreferred) {
@@ -541,45 +442,24 @@ export async function handleCatalogMediaExtract(
     ]);
   } else {
     await primaryAllPromise;
-    const primaryHasPreferredSpanish =
-      prefersSpanishTier &&
-      [
-        ...movidyTracks,
-        ...gnulaTracks,
-        ...dailymotionTracks,
-        ...archiveOrgTracks,
-        ...spanishSeriesTracks,
-        ...esTracks,
-        ...(vestExtractedHolder.value?.tracks || []),
-      ].some(
-        (t) =>
-          String(t.lang || '').toUpperCase() === preferLang &&
-          t.resolverType !== 'web_embed'
-      );
-
-    if (primaryHasPreferredSpanish) {
-      // Primary Spanish sources already succeeded; allow only a brief 350ms grace window for EN tracks
-      await Promise.race([
-        secondaryAllPromise,
-        new Promise<void>((resolve) => setTimeout(resolve, 350)),
-      ]);
-    } else {
-      await secondaryAllPromise;
-    }
   }
 
-  const ghostflixTracks: TrackRecord[] = ghostflixExtracted?.tracks || [];
-  const ghostflixSubtitles = ghostflixExtracted?.subtitles || [];
-  const clipboxTracks: TrackRecord[] = clipboxDirectExtracted?.tracks || [];
-  const clipboxSubtitles = clipboxDirectExtracted?.subtitles || [];
-  const enTracks: TrackRecord[] = [
-    ...vidRockTracks,
-    ...ghostflixTracks,
-    ...clipboxTracks,
-    ...bingetrixEnTracks,
-    ...twoEmbedEnTracks,
-    ...vidBuzzHlsTracks,
-  ];
+  const clickedProviderTracks: TrackRecord[] = /^\/api\/providers\/(?:vod|series-stream)\//i.test(
+    directPlaybackUrlParam
+  )
+    ? [
+        {
+          id: `provider-clicked-${preferLang.toLowerCase()}`,
+          label: `Servidor Seleccionado · Directo`,
+          lang: preferLang || 'ES',
+          quality: /4k|2160/i.test(titleHint) ? '4K UHD' : '1080p FHD',
+          sourceUrl: directPlaybackUrlParam,
+          resolvedStreamUrl: directPlaybackUrlParam,
+          resolverType: /\.m3u8(\?|$)/i.test(directPlaybackUrlParam) ? 'direct_hls' : 'direct_mp4',
+        },
+      ]
+    : [];
+
   const montepinarTracks: TrackRecord[] = montepinarExtracted?.tracks || [];
   const montepinarSubtitles = montepinarExtracted?.subtitles || [];
   const vestTracks: TrackRecord[] = vestExtractedHolder.value?.tracks || [];
@@ -588,50 +468,77 @@ export async function handleCatalogMediaExtract(
 
   const rawDiscovered: TrackRecord[] = isVestLink
     ? [
+        ...clickedProviderTracks,
         ...vestTracks,
         ...movidyTracks,
+        ...providerTracks,
         ...gnulaTracks,
         ...montepinarTracks,
         ...dailymotionTracks,
         ...archiveOrgTracks,
         ...spanishSeriesTracks,
-        ...enTracks,
         ...esTracks,
       ]
     : !hasExplicitMovidyUrl && hasExplicitGnulaUrl
     ? [
+        ...clickedProviderTracks,
         ...gnulaTracks,
+        ...providerTracks,
         ...montepinarTracks,
         ...dailymotionTracks,
         ...archiveOrgTracks,
         ...spanishSeriesTracks,
         ...movidyTracks,
-        ...enTracks,
         ...esTracks,
         ...vestTracks,
       ]
     : [
+        ...clickedProviderTracks,
         ...movidyTracks,
+        ...providerTracks,
         ...gnulaTracks,
         ...montepinarTracks,
         ...dailymotionTracks,
         ...archiveOrgTracks,
         ...spanishSeriesTracks,
-        ...enTracks,
         ...esTracks,
         ...vestTracks,
       ];
 
   const seenTrackKeys = new Set<string>();
-  const allDiscovered: TrackRecord[] = rawDiscovered.filter((tr) => {
-    const rawU = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
-    const archiveNorm = rawU.match(/archive\.org\/(?:\d+\/items|download)\/([^?#]+)/i)?.[1];
-    const dedupeKey = archiveNorm ? `ia:${decodeURIComponent(archiveNorm).toLowerCase()}` : rawU;
-    if (!dedupeKey) return true;
-    if (seenTrackKeys.has(dedupeKey)) return false;
-    seenTrackKeys.add(dedupeKey);
-    return true;
-  });
+  const seenTrackIds = new Set<string>();
+  const allDiscovered: TrackRecord[] = rawDiscovered
+    .filter((tr) => {
+      if (tr.resolverType === 'web_embed' || tr.resolverType === 'bingetrix_en') {
+        return false;
+      }
+      if (
+        FORBIDDEN_EMBED_OR_VID_RE.test(tr.id || '') ||
+        FORBIDDEN_EMBED_OR_VID_RE.test(tr.sourceUrl || '') ||
+        FORBIDDEN_EMBED_OR_VID_RE.test(tr.resolvedStreamUrl || '')
+      ) {
+        return false;
+      }
+      const rawU = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
+      const archiveNorm = rawU.match(/archive\.org\/(?:\d+\/items|download)\/([^?#]+)/i)?.[1];
+      const dedupeKey = archiveNorm ? `ia:${decodeURIComponent(archiveNorm).toLowerCase()}` : rawU;
+      if (!dedupeKey) return true;
+      if (seenTrackKeys.has(dedupeKey)) return false;
+      seenTrackKeys.add(dedupeKey);
+      return true;
+    })
+    .map((tr, idx) => {
+      const baseId = String(tr.id || `track-${idx}`).trim();
+      if (!seenTrackIds.has(baseId)) {
+        seenTrackIds.add(baseId);
+        return tr.id ? tr : { ...tr, id: baseId };
+      }
+      let suffix = idx;
+      while (seenTrackIds.has(`${baseId}-${suffix}`)) suffix += 1;
+      const uniqueId = `${baseId}-${suffix}`;
+      seenTrackIds.add(uniqueId);
+      return { ...tr, id: uniqueId };
+    });
 
   const { orderedTracks, getLangScore, sourcePriority, getTrackHealthScore } = rankCandidateTracks({
     allDiscovered,
@@ -648,7 +555,7 @@ export async function handleCatalogMediaExtract(
     sourcePriority,
     getTrackHealthScore,
     isSandboxedFrame,
-    directOnly,
+    directOnly: true,
   });
 
   if (resolvedSelection) {
@@ -664,8 +571,8 @@ export async function handleCatalogMediaExtract(
       effectiveEpisode,
       vestDetailMeta,
       vestSubtitles,
-      clipboxSubtitles,
-      ghostflixSubtitles,
+      clipboxSubtitles: [],
+      ghostflixSubtitles: [],
       extraSubtitles: montepinarSubtitles,
       resolvedTmdbId,
       subtitlesPromise,

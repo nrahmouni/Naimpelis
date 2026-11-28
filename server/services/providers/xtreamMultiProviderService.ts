@@ -17,6 +17,7 @@ import type {
   ProviderSeriesInfoResult,
   ProviderSeriesItem,
 } from '../../../src/types/providers.ts';
+import type { SpanishTdtChannel, TdtCategory } from '../../../src/typesMediaAndSports.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
@@ -28,7 +29,11 @@ import {
 } from '../../routes/proxies/dvbTranscoder.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from '../../routes/proxies/proxyUtils.ts';
 
-const SERVER_SYNC_TTL_MS = 5 * 60 * 1000;
+import type { TrackRecord } from '../../extractors/httpHelpers.ts';
+
+const SERVER_SYNC_TTL_MS = 20 * 60 * 1000;
+const XTREAM_PROBE_TIMEOUT_MS = 4_500;
+const XTREAM_BULK_TIMEOUT_MS = 25_000;
 const XTREAM_ACTION_TIMEOUT_MS = 12_000;
 const ARTWORK_SEAL_KEY = crypto
   .createHash('sha256')
@@ -38,6 +43,46 @@ const ARTWORK_SEAL_KEY = crypto
 const activeAccountIndexMap = new Map<string, number>();
 const serverCatalogCache = new Map<string, { data: ProviderCatalogData; expiresAt: number }>();
 const inFlightSyncMap = new Map<string, Promise<ProviderCatalogData>>();
+const seriesInfoCache = new LruTtlCache<string, ProviderSeriesInfoResult>(300, 15 * 60 * 1000);
+
+let activeSyncCount = 0;
+const syncWaitQueue: Array<() => void> = [];
+const MAX_CONCURRENT_PROVIDER_SYNCS = 3;
+
+async function withProviderSyncSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeSyncCount >= MAX_CONCURRENT_PROVIDER_SYNCS) {
+    await new Promise<void>((resolve) => syncWaitQueue.push(resolve));
+  }
+  activeSyncCount += 1;
+  try {
+    return await fn();
+  } finally {
+    activeSyncCount = Math.max(0, activeSyncCount - 1);
+    const next = syncWaitQueue.shift();
+    if (next) next();
+  }
+}
+
+async function runWithConcurrencyLimit<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = new Array(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      try {
+        results[idx] = { status: 'fulfilled', value: await worker(items[idx]) };
+      } catch (reason) {
+        results[idx] = { status: 'rejected', reason };
+      }
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
 
 interface OpaqueProxyEntry {
   rawUrl: string;
@@ -125,6 +170,7 @@ export function clearProviderRuntimeStateForTest(): void {
   activeAccountIndexMap.clear();
   serverCatalogCache.clear();
   inFlightSyncMap.clear();
+  seriesInfoCache.clear();
   opaqueSubPlaylistCache.clear();
   opaqueSegmentCache.clear();
 }
@@ -151,11 +197,12 @@ export async function fetchXtreamJsonAction(
   const headers: Record<string, string> = {
     'User-Agent': 'IPTVSmartersPlayer',
     Accept: 'application/json, text/plain, */*',
+    'Accept-Encoding': 'gzip, deflate, br',
   };
 
   try {
     const res = await streamingFetch(targetUrl, { headers, timeoutMs });
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401 || res.status === 403 || res.status === 404) {
       return { ok: false, accountRejected: true };
     }
     if (res.ok) {
@@ -323,17 +370,27 @@ async function fetchFullCatalogForAccount(
   provider: DefaultProviderConfig,
   account: XtreamAccountCredential
 ): Promise<ProviderCatalogData | null> {
-  const probe = await fetchXtreamJsonAction(provider.baseUrl, account, 'get_live_categories');
+  const probe = await fetchXtreamJsonAction(
+    provider.baseUrl,
+    account,
+    'get_live_categories',
+    undefined,
+    XTREAM_PROBE_TIMEOUT_MS
+  );
   if (!probe.ok) return null;
 
-  const [liveStreamsRes, vodCatsRes, vodStreamsRes, seriesCatsRes, seriesRes] =
-    await Promise.allSettled([
-      fetchXtreamJsonAction(provider.baseUrl, account, 'get_live_streams'),
-      fetchXtreamJsonAction(provider.baseUrl, account, 'get_vod_categories'),
-      fetchXtreamJsonAction(provider.baseUrl, account, 'get_vod_streams'),
-      fetchXtreamJsonAction(provider.baseUrl, account, 'get_series_categories'),
-      fetchXtreamJsonAction(provider.baseUrl, account, 'get_series'),
-    ]);
+  const actions = [
+    { action: 'get_vod_categories', timeoutMs: XTREAM_PROBE_TIMEOUT_MS },
+    { action: 'get_series_categories', timeoutMs: XTREAM_PROBE_TIMEOUT_MS },
+    { action: 'get_live_streams', timeoutMs: XTREAM_BULK_TIMEOUT_MS },
+    { action: 'get_vod_streams', timeoutMs: XTREAM_BULK_TIMEOUT_MS },
+    { action: 'get_series', timeoutMs: XTREAM_BULK_TIMEOUT_MS },
+  ];
+
+  const [vodCatsRes, seriesCatsRes, liveStreamsRes, vodStreamsRes, seriesRes] =
+    await runWithConcurrencyLimit(actions, 2, (item) =>
+      fetchXtreamJsonAction(provider.baseUrl, account, item.action, undefined, item.timeoutMs)
+    );
 
   const rawLiveStreams =
     liveStreamsRes.status === 'fulfilled' && liveStreamsRes.value.ok
@@ -402,11 +459,9 @@ export async function syncProviderCatalog(
   const provider = getDefaultProviderById(providerId);
   if (!provider) return null;
 
-  if (!forceRefresh) {
-    const cached = serverCatalogCache.get(providerId);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.data;
-    }
+  const cached = serverCatalogCache.get(providerId);
+  if (!forceRefresh && cached && cached.expiresAt > Date.now() && cached.data.status === 'ready') {
+    return cached.data;
   }
 
   const existingFlight = inFlightSyncMap.get(providerId);
@@ -414,7 +469,7 @@ export async function syncProviderCatalog(
     return existingFlight;
   }
 
-  const flight = (async (): Promise<ProviderCatalogData> => {
+  const flight = withProviderSyncSlot(async (): Promise<ProviderCatalogData> => {
     const orderedAccounts = getRotatedAccountOrder(provider);
     for (const { account, index } of orderedAccounts) {
       try {
@@ -432,6 +487,11 @@ export async function syncProviderCatalog(
       }
     }
 
+    // Preserve last healthy snapshot if transient failure occurred during background refresh
+    if (cached && cached.data.status === 'ready') {
+      return cached.data;
+    }
+
     return {
       providerId: provider.id,
       providerName: provider.name,
@@ -446,7 +506,7 @@ export async function syncProviderCatalog(
       vodStreams: [],
       seriesList: [],
     };
-  })();
+  });
 
   inFlightSyncMap.set(providerId, flight);
   try {
@@ -458,6 +518,729 @@ export async function syncProviderCatalog(
   }
 }
 
+export function getAllWarmProviderCatalogs(): ProviderCatalogData[] {
+  const ready: ProviderCatalogData[] = [];
+  for (const p of DEFAULT_PROVIDERS) {
+    const cached = serverCatalogCache.get(p.id);
+    if (cached && cached.data.status === 'ready') {
+      ready.push(cached.data);
+    }
+  }
+  return ready;
+}
+
+let prewarmRunningPromise: Promise<void> | null = null;
+export async function prewarmAllDefaultProviders(): Promise<void> {
+  if (prewarmRunningPromise) return prewarmRunningPromise;
+  prewarmRunningPromise = (async () => {
+    await runWithConcurrencyLimit(DEFAULT_PROVIDERS, 2, (p) =>
+      syncProviderCatalog(p.id, false).catch(() => null)
+    );
+  })().finally(() => {
+    prewarmRunningPromise = null;
+  });
+  return prewarmRunningPromise;
+}
+
+export function normalizeProviderSearchText(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/^\[[^\]]+\]\s*/g, '')
+    .replace(/\b(?:es|lat|castellano|espanol|sub|vose|4k|uhd|hd|fhd|sd|1080p|720p)\b/g, ' ')
+    .replace(/\((?:19|20)\d{2}\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const TRAILING_TAG_WORDS_RE =
+  /\s*(?:\b(?:4k|uhd|2160p?|1080p?|720p?|480p?|fhd|hd|sd|hevc|h\.?265|x265|x264|bluray|bdrip|brrip|webrip|web-dl|webdl|remux|hdr10?\+?|dolby\s*vision|dv|dual|multi|castellano|espanol|esp|spain|latino|lat|vose|subtitulada|sub|subs|subesp|raw|cam|ts|hdcam|extended|extendida|unrated)\b)+\s*$/gi;
+
+function normalizeStrictFragment(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’`´]/g, '')
+    .replace(/[&+]/g, ' y ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractStrictNormalizedVariants(raw: string): {
+  variants: string[];
+  year: string;
+} {
+  let working = String(raw || '').trim();
+  if (!working) return { variants: [], year: '' };
+
+  // Strip leading server/country/language bracketed or piped prefixes like [ES], |4K|, ES -, ES |, SPAIN:
+  for (let i = 0; i < 4; i++) {
+    const before = working;
+    working = working
+      .replace(/^\s*(?:\[[^\]]{1,24}\]|\((?:4k|uhd|fhd|hd|sd|es|esp|lat|vo|vose|sub|dual|cast|spain|latino|cine|estrenos?)[^)]*\))\s*/i, '')
+      .replace(/^\s*(?:[A-Z]{2,6}(?:\s+[A-Z0-9]{1,6})?\s*[|:\-–—]+\s*)+(?=\S)/, '')
+      .replace(/^\s*\|\s*[a-z0-9\s]{1,18}\|\s*/i, '')
+      .trim();
+    if (working === before) break;
+  }
+
+  let extractedYear = '';
+  const parenYearMatches = Array.from(working.matchAll(/\(((?:19|20)\d{2})\)/g));
+  if (parenYearMatches.length > 0) {
+    extractedYear = parenYearMatches[parenYearMatches.length - 1][1];
+    working = working.replace(/\((?:19|20)\d{2}\)/g, ' ').trim();
+  } else {
+    const trailingYear = working.match(/[\s\-–—]+((?:19|20)\d{2})\s*$/);
+    if (trailingYear && working.slice(0, trailingYear.index).trim().length >= 2) {
+      extractedYear = trailingYear[1];
+      working = working.slice(0, trailingYear.index).trim();
+    }
+  }
+
+  // Strip trailing bracketed/parenthetical quality or language markers e.g. [4K], (Castellano), (Dual)
+  for (let i = 0; i < 4; i++) {
+    const before = working;
+    working = working
+      .replace(
+        /\s*(?:\[(?:4k|uhd|fhd|hd|sd|es|esp|lat|vo|vose|sub|subs|dual|hevc|hdr|1080p|720p|2160p|castellano|latino|bluray)[^\]]*\]|\((?:4k|uhd|fhd|hd|sd|es|esp|lat|vo|vose|sub|subs|dual|hevc|hdr|1080p|720p|2160p|castellano|latino|bluray)[^)]*\))\s*$/i,
+        ''
+      )
+      .replace(TRAILING_TAG_WORDS_RE, '')
+      .trim();
+    if (working === before) break;
+  }
+
+  const rawForms = new Set<string>([working]);
+  if (working.includes(' / ') || working.includes(' | ')) {
+    for (const part of working.split(/\s+[\/|]\s+/)) {
+      const p = part.trim();
+      if (p.length >= 2) rawForms.add(p);
+    }
+  }
+
+  const variants = new Set<string>();
+  for (const form of rawForms) {
+    const norm = normalizeStrictFragment(form);
+    if (norm.length >= 1) variants.add(norm);
+    // Also strip a leading year-free trailing tag inside sub-parts
+    const stripped = normalizeStrictFragment(form.replace(TRAILING_TAG_WORDS_RE, '').trim());
+    if (stripped.length >= 1) variants.add(stripped);
+  }
+
+  return {
+    variants: Array.from(variants),
+    year: extractedYear,
+  };
+}
+
+function doesStrictTitleMatch(
+  itemTitle: string,
+  itemYearField: string,
+  targetNormalizedHints: Set<string>,
+  targetYear: string
+): { matched: boolean; score: number } {
+  const parsed = extractStrictNormalizedVariants(itemTitle);
+  if (parsed.variants.length === 0) return { matched: false, score: 0 };
+
+  const itemYear = String(itemYearField || parsed.year || '').trim();
+  if (/^(?:19|20)\d{2}$/.test(targetYear) && /^(?:19|20)\d{2}$/.test(itemYear)) {
+    if (Math.abs(Number(targetYear) - Number(itemYear)) > 1) {
+      return { matched: false, score: 0 };
+    }
+  }
+
+  const exactHit = parsed.variants.some((v) => targetNormalizedHints.has(v));
+  if (!exactHit) return { matched: false, score: 0 };
+
+  let score = 900;
+  if (targetYear && itemYear && targetYear === itemYear) score += 160;
+  else if (targetYear && itemYear && Math.abs(Number(targetYear) - Number(itemYear)) === 1) score += 80;
+  return { matched: true, score };
+}
+
+export type ProviderTrackLang =
+  | 'ES'
+  | 'LAT'
+  | 'VOSE'
+  | 'EN'
+  | 'CAT'
+  | 'FR'
+  | 'PT'
+  | 'AR'
+  | 'IT'
+  | 'DE';
+
+export interface ProviderQualityMeta {
+  qualityLabel: '4K UHD' | '1080p FHD' | '720p HD' | 'SD';
+  score: number;
+  tier: '4k' | 'fhd' | 'hd' | 'sd';
+}
+
+export function inferProviderTrackLang(categoryName: string, itemName: string): ProviderTrackLang {
+  const hay = ` ${categoryName} ${itemName} `.toLowerCase();
+  if (/\b(?:vose|subtitul|sub\s*esp|dual\s*sub)\b/i.test(hay)) return 'VOSE';
+  if (/\b(?:cat|catala|català|tv3|324|esport3|sx3|super3)\b/i.test(hay)) return 'CAT';
+  if (/\b(?:lat|latino|latin|mex|mexico|méxico|arg|argentina|col|colombia|chile|peru|perú)\b|(?:\|?\s*la\s*\|)/i.test(hay)) return 'LAT';
+  if (/\b(?:esp|españa|espana|castellano|spain)\b|(?:^|[\s|\[])es(?:[\s|:\-\]])/i.test(hay)) return 'ES';
+  if (/\b(?:eng|english|uk|usa|us|united\s*states|united\s*kingdom|bbc|itv|sky\s*sports|tnt\s*sports)\b|(?:^|[\s|\[])(?:en|uk|us)(?:[\s|:\-\]])/i.test(hay)) return 'EN';
+  if (/\b(?:fr|france|french|français|francais|canal\+|tf1|bein\s*sports\s*fr|rmc)\b/i.test(hay)) return 'FR';
+  if (/\b(?:pt|portugal|portugues|português|brasil|brazil|sport\s*tv|eleven\s*pt)\b/i.test(hay)) return 'PT';
+  if (/\b(?:ar|arab|arabic|arabe|árabe|mena|maroc|maghreb|mbc|shahid|ssc)\b/i.test(hay)) return 'AR';
+  if (/\b(?:it|italy|italia|italian|rai|mediaset|sky\s*sport\s*it)\b/i.test(hay)) return 'IT';
+  if (/\b(?:de|germany|deutsch|deutschland|dach|zdf|ard)\b/i.test(hay)) return 'DE';
+  return 'ES';
+}
+
+export function inferProviderQualityMeta(itemName: string, categoryName = ''): ProviderQualityMeta {
+  const hay = `${itemName} ${categoryName}`.toLowerCase();
+  if (/\b(?:4k|uhd|2160p?|ultra\s*hd)\b/i.test(hay)) {
+    return { qualityLabel: '4K UHD', score: 400, tier: '4k' };
+  }
+  if (/\b(?:fhd|1080p?|full\s*hd|raw|hevc|h\.?265|bluray|remux)\b/i.test(hay)) {
+    return { qualityLabel: '1080p FHD', score: 300, tier: 'fhd' };
+  }
+  if (/\b(?:hd|720p?)\b/i.test(hay)) {
+    return { qualityLabel: '720p HD', score: 200, tier: 'hd' };
+  }
+  if (/\b(?:sd|480p?|360p?|lq)\b/i.test(hay)) {
+    return { qualityLabel: 'SD', score: 100, tier: 'sd' };
+  }
+  return { qualityLabel: '1080p FHD', score: 240, tier: 'fhd' };
+}
+
+function inferProviderChannelCountryAndCategory(
+  name: string,
+  categoryName: string,
+  lang: ProviderTrackLang
+): { countryCode: string; category: TdtCategory } {
+  const hay = `${categoryName} ${name}`.toLowerCase();
+  const isSports =
+    /\b(?:sport|deporte|deportes|futbol|fútbol|laliga|la\s*liga|dazn|movistar\s*liga|champions|uefa|bein|espn|fox\s*sports|sky\s*sports|tnt\s*sports|f1|formula|motogp|eurosport|nba|ufc|boxeo|tenis|golf)\b/i.test(
+      hay
+    );
+  const isCinema = /\b(?:cine|pelicula|película|movie|cinema|series|estreno|hollywood|hbo|tnt|axn|warner|syfy|fox)\b/i.test(hay);
+  const isDocs = /\b(?:docu|documental|discovery|national\s*geographic|natgeo|historia|caza|pesca|viajar)\b/i.test(hay);
+  const isKids = /\b(?:kids|infantil|disney|nick|cartoon|boing|clan|super3|sx3|baby)\b/i.test(hay);
+
+  let category: TdtCategory = 'entretenimiento';
+  if (/\b(?:movistar|m\+\s*liga|m\.\s*laliga|vamos)\b/i.test(hay)) category = 'movistar';
+  else if (/\bdazn\b/i.test(hay)) category = 'dazn';
+  else if (/\bbein\b/i.test(hay) && lang === 'AR') category = 'bein_arabic';
+  else if (/\bbein\b/i.test(hay)) category = 'beinsports';
+  else if (/\bespn\b/i.test(hay)) category = 'espn';
+  else if (isSports) category = 'noticias_deportes';
+  else if (isCinema) category = 'cine_series';
+  else if (isDocs) category = 'documentales';
+  else if (isKids) category = 'infantil_autonomicas';
+
+  const countryCodeMap: Record<ProviderTrackLang, string> = {
+    ES: 'ES',
+    CAT: 'ES',
+    VOSE: 'ES',
+    LAT: 'LAT',
+    EN: /\b(?:usa|us|espn|fox|cnn)\b/i.test(hay) ? 'US' : 'GB',
+    FR: 'FR',
+    PT: 'PT',
+    AR: 'MA',
+    IT: 'IT',
+    DE: 'DE',
+  };
+
+  return {
+    countryCode: countryCodeMap[lang] || 'ES',
+    category,
+  };
+}
+
+export function searchWarmProviderCatalog(
+  query: string,
+  kind: 'live' | 'movie' | 'series' | 'all' = 'all',
+  limit = 20
+): { live: ProviderLiveItem[]; movies: ProviderMovieItem[]; series: ProviderSeriesItem[] } {
+  const normQ = normalizeProviderSearchText(query);
+  if (!normQ || normQ.length < 2) return { live: [], movies: [], series: [] };
+  const tokens = normQ.split(' ').filter((t) => t.length >= 2);
+  const catalogs = getAllWarmProviderCatalogs();
+
+  const scoreItem = (name: string, category: string): number => {
+    const normN = normalizeProviderSearchText(name);
+    if (!normN) return 0;
+    let base = 0;
+    if (normN === normQ) base = 300;
+    else if (normN.startsWith(`${normQ} `) || normN === normQ) base = 240;
+    else if (normN.includes(normQ)) base = 180;
+    else {
+      const matched = tokens.filter((tok) => normN.includes(tok));
+      if (matched.length === tokens.length && tokens.length > 0) base = 140;
+      else if (category.toLowerCase().includes(normQ)) base = 90;
+    }
+    if (base === 0) return 0;
+    const lang = inferProviderTrackLang(category, name);
+    const qMeta = inferProviderQualityMeta(name, category);
+    const langBonus = lang === 'ES' ? 36 : lang === 'LAT' ? 18 : 0;
+    const qualityBonus = Math.round(qMeta.score / 20);
+    return base + langBonus + qualityBonus;
+  };
+
+  const liveHits: Array<{ item: ProviderLiveItem; score: number }> = [];
+  const movieHits: Array<{ item: ProviderMovieItem; score: number }> = [];
+  const seriesHits: Array<{ item: ProviderSeriesItem; score: number }> = [];
+
+  for (const cat of catalogs) {
+    if (kind === 'all' || kind === 'live') {
+      for (const item of cat.liveStreams) {
+        const sc = scoreItem(item.name, item.categoryName);
+        if (sc > 0) liveHits.push({ item, score: sc });
+      }
+    }
+    if (kind === 'all' || kind === 'movie') {
+      for (const item of cat.vodStreams) {
+        const sc = scoreItem(item.name, item.categoryName);
+        if (sc > 0) movieHits.push({ item, score: sc });
+      }
+    }
+    if (kind === 'all' || kind === 'series') {
+      for (const item of cat.seriesList) {
+        const sc = scoreItem(item.name, item.categoryName);
+        if (sc > 0) seriesHits.push({ item, score: sc });
+      }
+    }
+  }
+
+  return {
+    live: liveHits.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.item),
+    movies: movieHits.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.item),
+    series: seriesHits.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.item),
+  };
+}
+
+export function getCuratedWarmProviderMovies(limit = 30): ProviderMovieItem[] {
+  const catalogs = getAllWarmProviderCatalogs();
+  if (catalogs.length === 0) return [];
+  const candidates: Array<{ item: ProviderMovieItem; score: number }> = [];
+  for (const cat of catalogs) {
+    for (const item of cat.vodStreams) {
+      const lang = inferProviderTrackLang(item.categoryName, item.name);
+      const qMeta = inferProviderQualityMeta(item.name, item.categoryName);
+      if (lang !== 'ES' && qMeta.tier !== '4k') continue;
+      const extBonus = item.ext === 'mp4' || item.ext === 'm3u8' ? 50 : 0;
+      const langBonus = lang === 'ES' ? 500 : lang === 'LAT' ? 180 : 120;
+      candidates.push({ item, score: langBonus + qMeta.score + extBonus });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  const out: ProviderMovieItem[] = [];
+  const seen = new Set<string>();
+  for (const { item } of candidates) {
+    const norm = normalizeProviderSearchText(item.name);
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(item);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export function getCuratedWarmProviderSeries(limit = 30): ProviderSeriesItem[] {
+  const catalogs = getAllWarmProviderCatalogs();
+  if (catalogs.length === 0) return [];
+  const candidates: Array<{ item: ProviderSeriesItem; score: number }> = [];
+  for (const cat of catalogs) {
+    for (const item of cat.seriesList) {
+      const lang = inferProviderTrackLang(item.categoryName, item.name);
+      const qMeta = inferProviderQualityMeta(item.name, item.categoryName);
+      if (lang !== 'ES' && qMeta.tier !== '4k') continue;
+      const langBonus = lang === 'ES' ? 500 : lang === 'LAT' ? 180 : 120;
+      candidates.push({ item, score: langBonus + qMeta.score });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  const out: ProviderSeriesItem[] = [];
+  const seen = new Set<string>();
+  for (const { item } of candidates) {
+    const norm = normalizeProviderSearchText(item.name);
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(item);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export function getCuratedWarmProviderLiveChannels(limit = 36): ProviderLiveItem[] {
+  const catalogs = getAllWarmProviderCatalogs();
+  if (catalogs.length === 0) return [];
+  const candidates: Array<{ item: ProviderLiveItem; rank: number }> = [];
+  const seenNames = new Set<string>();
+  const spanishOrSportsRe = /\b(es\||spain|españa|espana|dazn|movistar|la 1|la 2|antena 3|cuatro|telecinco|lasexta|laliga|champions|eurosport|tnt sports|sky sports)\b/i;
+
+  for (const cat of catalogs) {
+    for (const item of cat.liveStreams) {
+      if (!spanishOrSportsRe.test(`${item.categoryName} ${item.name}`)) continue;
+      const lang = inferProviderTrackLang(item.categoryName, item.name);
+      const qMeta = inferProviderQualityMeta(item.name, item.categoryName);
+      const rank = (lang === 'ES' ? 500 : 0) + qMeta.score;
+      candidates.push({ item, rank });
+    }
+  }
+
+  candidates.sort((a, b) => b.rank - a.rank);
+  const preferred: ProviderLiveItem[] = [];
+  for (const { item } of candidates) {
+    const key = normalizeProviderSearchText(item.name);
+    if (!key || seenNames.has(key)) continue;
+    seenNames.add(key);
+    preferred.push(item);
+    if (preferred.length >= limit) break;
+  }
+  return preferred;
+}
+
+export function getUnifiedBestQualityLiveChannels(opts?: {
+  query?: string;
+  limit?: number;
+  langFilter?: string;
+}): SpanishTdtChannel[] {
+  const catalogs = getAllWarmProviderCatalogs();
+  if (catalogs.length === 0) return [];
+
+  const cleanQ = normalizeProviderSearchText(opts?.query || '');
+  const limit = opts?.limit ?? 140;
+  const langFilter = String(opts?.langFilter || '').trim().toUpperCase();
+
+  interface GroupedChannelBucket {
+    normKey: string;
+    bestScore: number;
+    bestItem: ProviderLiveItem;
+    bestLang: ProviderTrackLang;
+    bestQuality: ProviderQualityMeta;
+    variants: Array<{ item: ProviderLiveItem; lang: ProviderTrackLang; quality: ProviderQualityMeta; rank: number }>;
+  }
+
+  const buckets = new Map<string, GroupedChannelBucket>();
+
+  for (const cat of catalogs) {
+    for (const item of cat.liveStreams) {
+      const normName = normalizeProviderSearchText(item.name);
+      if (!normName || normName.length < 2) continue;
+      if (cleanQ && !normName.includes(cleanQ) && !item.categoryName.toLowerCase().includes(cleanQ)) {
+        continue;
+      }
+      const lang = inferProviderTrackLang(item.categoryName, item.name);
+      if (langFilter && langFilter !== 'ALL' && lang !== langFilter) continue;
+
+      const quality = inferProviderQualityMeta(item.name, item.categoryName);
+      const isSportsOrEs =
+        lang === 'ES' ||
+        /\b(?:dazn|movistar|laliga|champions|eurosport|tnt|sky\s*sports|la\s*1|antena|telecinco|cuatro|lasexta)\b/i.test(
+          `${item.categoryName} ${item.name}`
+        );
+      const rank = (lang === 'ES' ? 600 : isSportsOrEs ? 300 : 0) + quality.score;
+      const bucketKey = `${lang}:${normName}`;
+
+      const existing = buckets.get(bucketKey);
+      if (!existing) {
+        buckets.set(bucketKey, {
+          normKey: bucketKey,
+          bestScore: rank,
+          bestItem: item,
+          bestLang: lang,
+          bestQuality: quality,
+          variants: [{ item, lang, quality, rank }],
+        });
+      } else {
+        existing.variants.push({ item, lang, quality, rank });
+        if (rank > existing.bestScore) {
+          existing.bestScore = rank;
+          existing.bestItem = item;
+          existing.bestLang = lang;
+          existing.bestQuality = quality;
+        }
+      }
+    }
+  }
+
+  const sortedBuckets = Array.from(buckets.values())
+    .sort((a, b) => b.bestScore - a.bestScore || b.variants.length - a.variants.length)
+    .slice(0, limit);
+
+  return sortedBuckets.map((bucket, idx) => {
+    const sortedVariants = [...bucket.variants].sort((a, b) => b.rank - a.rank).slice(0, 6);
+    const primary = bucket.bestItem;
+    const { countryCode, category } = inferProviderChannelCountryAndCategory(
+      primary.name,
+      primary.categoryName,
+      bucket.bestLang
+    );
+    const cleanMark = primary.name
+      .replace(/^\[[^\]]+\]\s*/g, '')
+      .replace(/\b(?:4k|uhd|fhd|hd|sd|es|esp|spain)\b/gi, '')
+      .trim()
+      .slice(0, 3)
+      .toUpperCase();
+
+    return {
+      id: `prov-${bucket.bestLang.toLowerCase()}-${primary.providerId}-${primary.streamId}`,
+      dial: 700 + idx,
+      name: primary.name.replace(/^\[[^\]]+\]\s*/g, '').trim() || primary.name,
+      shortMark: cleanMark || 'TV',
+      brandTone: bucket.bestQuality.tier === '4k' ? '#F59E0B' : '#7C3AED',
+      logoUrl: primary.logo || undefined,
+      network: `${primary.providerName} · ${bucket.bestQuality.qualityLabel}`,
+      category,
+      quality: bucket.bestQuality.qualityLabel,
+      description: `${bucket.bestQuality.qualityLabel} · ${bucket.bestLang} · ${sortedVariants.length} fuente${sortedVariants.length > 1 ? 's' : ''}`,
+      countryCode,
+      channels: sortedVariants.map((v, vIdx) => ({
+        id: `${v.item.id}-m${vIdx}`,
+        label: `${v.item.providerName} · ${v.quality.qualityLabel}`,
+        lang: v.lang,
+        quality: v.quality.qualityLabel,
+        sourceUrl: v.item.playbackUrl,
+        resolvedStreamUrl: v.item.playbackUrl,
+        resolverType: 'tdt_hls' as const,
+      })),
+    };
+  });
+}
+
+export async function findBestWarmProviderStreams(opts: {
+  titleHints: string[];
+  year?: string;
+  mediaType: 'movie' | 'tv';
+  season?: number;
+  episode?: number;
+  preferLang?: string;
+  limit?: number;
+}): Promise<TrackRecord[]> {
+  let catalogs = getAllWarmProviderCatalogs();
+  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+  if (catalogs.length === 0 && !isTestEnv) {
+    await Promise.race([
+      prewarmAllDefaultProviders().catch(() => {}),
+      new Promise<void>((resolve) => setTimeout(resolve, 2200)),
+    ]);
+    catalogs = getAllWarmProviderCatalogs();
+  }
+  if (catalogs.length === 0) return [];
+
+  const targetHintSet = new Set<string>();
+  for (const h of opts.titleHints) {
+    const parsed = extractStrictNormalizedVariants(h);
+    for (const v of parsed.variants) {
+      if (v.length >= 1) targetHintSet.add(v);
+    }
+  }
+  if (targetHintSet.size === 0) return [];
+
+  const targetYear = String(opts.year || '').trim();
+  const preferredLang = String(opts.preferLang || 'ES').trim().toUpperCase();
+  const limit = opts.limit ?? 14;
+  const tracks: TrackRecord[] = [];
+  const seenUrls = new Set<string>();
+
+  const scoreLangAndQuality = (
+    itemName: string,
+    categoryName: string,
+    ext: string
+  ): { lang: ProviderTrackLang; quality: ProviderQualityMeta; bonus: number } => {
+    const lang = inferProviderTrackLang(categoryName, itemName);
+    const quality = inferProviderQualityMeta(itemName, categoryName);
+    let langBonus = 0;
+    if (lang === preferredLang) langBonus = 480;
+    else if (lang === 'ES') langBonus = 360;
+    else if (lang === 'LAT') langBonus = 180;
+    else if (lang === 'VOSE') langBonus = 140;
+    else if (lang === 'EN') langBonus = 100;
+
+    const containerBonus = ext === 'mp4' || ext === 'm3u8' ? 75 : ext === 'webm' ? 40 : 0;
+    return {
+      lang,
+      quality,
+      bonus: langBonus + quality.score + containerBonus,
+    };
+  };
+
+  if (opts.mediaType === 'movie') {
+    const candidates: Array<{
+      item: ProviderMovieItem;
+      score: number;
+      lang: ProviderTrackLang;
+      quality: ProviderQualityMeta;
+    }> = [];
+
+    for (const cat of catalogs) {
+      for (const item of cat.vodStreams) {
+        const strict = doesStrictTitleMatch(item.name, item.year, targetHintSet, targetYear);
+        if (!strict.matched) continue;
+        const meta = scoreLangAndQuality(item.name, item.categoryName, item.ext);
+        candidates.push({
+          item,
+          score: strict.score + meta.bonus,
+          lang: meta.lang,
+          quality: meta.quality,
+        });
+      }
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    for (const cand of candidates.slice(0, limit)) {
+      if (seenUrls.has(cand.item.playbackUrl)) continue;
+      seenUrls.add(cand.item.playbackUrl);
+      tracks.push({
+        id: `provider-${cand.item.id}`,
+        label: `${cand.item.providerName} · ${cand.quality.qualityLabel}`,
+        lang: cand.lang,
+        quality: cand.quality.qualityLabel,
+        sourceUrl: cand.item.playbackUrl,
+        resolvedStreamUrl: cand.item.playbackUrl,
+        resolverType: cand.item.ext === 'm3u8' ? 'direct_hls' : 'direct_mp4',
+      });
+    }
+    return tracks;
+  }
+
+  const season = Number(opts.season || 1);
+  const episode = Number(opts.episode || 1);
+  const seriesCandidates: Array<{
+    item: ProviderSeriesItem;
+    score: number;
+    lang: ProviderTrackLang;
+    quality: ProviderQualityMeta;
+  }> = [];
+
+  for (const cat of catalogs) {
+    for (const item of cat.seriesList) {
+      const strict = doesStrictTitleMatch(item.name, item.year, targetHintSet, targetYear);
+      if (!strict.matched) continue;
+      const meta = scoreLangAndQuality(item.name, item.categoryName, 'mp4');
+      seriesCandidates.push({
+        item,
+        score: strict.score + meta.bonus,
+        lang: meta.lang,
+        quality: meta.quality,
+      });
+    }
+  }
+
+  seriesCandidates.sort((a, b) => b.score - a.score);
+  const topSeries = seriesCandidates.slice(0, 8);
+  const infoResults = await Promise.all(
+    topSeries.map(({ item }) =>
+      fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null)
+    )
+  );
+
+  const episodeCandidates: Array<{
+    ep: ProviderSeriesEpisodeItem;
+    seriesItem: ProviderSeriesItem;
+    lang: ProviderTrackLang;
+    quality: ProviderQualityMeta;
+    score: number;
+  }> = [];
+
+  for (let i = 0; i < infoResults.length; i++) {
+    const info = infoResults[i];
+    const cand = topSeries[i];
+    if (!info) continue;
+    const seasonEps = info.episodesBySeason[String(season)] || [];
+    const ep = seasonEps.find((e) => e.episodeNum === episode);
+    if (!ep) continue;
+    const epQuality = inferProviderQualityMeta(`${cand.item.name} ${ep.title}`, cand.item.categoryName);
+    const meta = scoreLangAndQuality(`${cand.item.name} ${ep.title}`, cand.item.categoryName, ep.ext);
+    episodeCandidates.push({
+      ep,
+      seriesItem: cand.item,
+      lang: cand.lang,
+      quality: epQuality.score >= cand.quality.score ? epQuality : cand.quality,
+      score: cand.score + meta.bonus,
+    });
+  }
+
+  episodeCandidates.sort((a, b) => b.score - a.score);
+  for (const { ep, seriesItem, lang, quality } of episodeCandidates) {
+    if (seenUrls.has(ep.playbackUrl)) continue;
+    seenUrls.add(ep.playbackUrl);
+    tracks.push({
+      id: `provider-${ep.id}`,
+      label: `${seriesItem.providerName} · ${quality.qualityLabel} · ${season}x${String(episode).padStart(2, '0')}`,
+      lang,
+      quality: quality.qualityLabel,
+      sourceUrl: ep.playbackUrl,
+      resolvedStreamUrl: ep.playbackUrl,
+      resolverType: ep.ext === 'm3u8' ? 'direct_hls' : 'direct_mp4',
+    });
+    if (tracks.length >= limit) break;
+  }
+
+  return tracks;
+}
+
+export async function probeProviderStreamAlive(playbackUrl: string): Promise<boolean> {
+  const m = String(playbackUrl || '')
+    .trim()
+    .match(/^\/api\/providers\/(vod|series-stream|live)\/([^/]+)\/([a-zA-Z0-9_-]+)(?:\.([a-z0-9]+))?/i);
+  if (!m) return true;
+
+  const routeKind = m[1].toLowerCase();
+  const providerId = decodeURIComponent(m[2]);
+  const streamId = decodeURIComponent(m[3]);
+  const ext = sanitizeExt(m[4], routeKind === 'live' ? 'm3u8' : 'mp4');
+  const provider = getDefaultProviderById(providerId);
+  if (!provider) return false;
+
+  if (routeKind === 'live') {
+    const manifest = await resolveProviderLiveManifest(providerId, streamId).catch(() => null);
+    return Boolean(manifest);
+  }
+
+  const upstreamKind = routeKind === 'vod' ? 'movie' : 'series';
+  const cleanOrigin = provider.baseUrl.replace(/\/+$/, '');
+  const referer = `${cleanOrigin}/`;
+
+  for (const { account, index } of getRotatedAccountOrder(provider)) {
+    const u = encodeURIComponent(account.username);
+    const p = encodeURIComponent(account.password);
+    const targetUrl = `${cleanOrigin}/${upstreamKind}/${u}/${p}/${encodeURIComponent(streamId)}.${ext}`;
+    try {
+      await assertSafeProxyUrl(targetUrl);
+      if (ext === 'm3u8') {
+        const loaded = await fetchProviderPlaylistText(targetUrl, referer, 1800).catch(() => null);
+        if (loaded) {
+          activeAccountIndexMap.set(provider.id, index);
+          return true;
+        }
+        continue;
+      }
+
+      const upstream = await streamingFetch(targetUrl, {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'IPTVSmartersPlayer',
+          Accept: '*/*',
+          Referer: referer,
+          Range: 'bytes=0-65535',
+        },
+        timeoutMs: 1800,
+      });
+      const ct = String(upstream.headers.get('content-type') || '').toLowerCase();
+      void upstream.body?.cancel().catch(() => {});
+      if ((upstream.ok || upstream.status === 206) && !ct.includes('text/html') && !ct.includes('application/json')) {
+        activeAccountIndexMap.set(provider.id, index);
+        return true;
+      }
+    } catch {
+      // rotate to next account
+    }
+  }
+
+  return false;
+}
+
 export async function fetchProviderSeriesInfo(
   providerId: string,
   seriesId: string
@@ -465,6 +1248,10 @@ export async function fetchProviderSeriesInfo(
   const provider = getDefaultProviderById(providerId);
   const cleanSeriesId = String(seriesId || '').trim();
   if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanSeriesId)) return null;
+
+  const cacheKey = `${providerId}:${cleanSeriesId}`;
+  const cachedInfo = seriesInfoCache.get(cacheKey);
+  if (cachedInfo) return cachedInfo;
 
   const orderedAccounts = getRotatedAccountOrder(provider);
   for (const { account, index } of orderedAccounts) {
@@ -520,7 +1307,7 @@ export async function fetchProviderSeriesInfo(
       }
 
       seasonNums.sort((a, b) => a - b);
-      return {
+      const result: ProviderSeriesInfoResult = {
         providerId: provider.id,
         providerName: provider.name,
         seriesId: cleanSeriesId,
@@ -530,6 +1317,8 @@ export async function fetchProviderSeriesInfo(
         seasons: seasonNums,
         episodesBySeason,
       };
+      seriesInfoCache.set(cacheKey, result);
+      return result;
     } catch {
       // rotate
     }
@@ -615,6 +1404,10 @@ async function fetchProviderPlaylistText(
 
   try {
     const res = await streamingFetch(targetUrl, { headers, timeoutMs });
+    if (res.status === 401 || res.status === 403 || res.status === 404) {
+      void res.body?.cancel().catch(() => {});
+      return null;
+    }
     if (res.ok) {
       const text = await res.text();
       if (text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(text)) {
@@ -627,7 +1420,7 @@ async function fetchProviderPlaylistText(
     // fallback to curl
   }
 
-  const fb = await curlGetText(targetUrl, headers, 3, false, true).catch(() => ({
+  const fb = await curlGetText(targetUrl, headers, 2, false, true).catch(() => ({
     text: '',
     effectiveUrl: targetUrl,
   }));
@@ -669,7 +1462,7 @@ export async function resolveProviderLiveManifest(
     }
 
     const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
-    const loaded = await fetchProviderPlaylistText(m3u8Url, referer, isTestEnv ? 2200 : 1800).catch(
+    const loaded = await fetchProviderPlaylistText(m3u8Url, referer, isTestEnv ? 2200 : 1250).catch(
       () => null
     );
     if (loaded) {

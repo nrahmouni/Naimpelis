@@ -326,12 +326,16 @@ export async function handleDirectExtractCases(params: {
       );
 
     let isAlive = false;
+    let isExplicitDeadStatus = false;
     let manifestText = '';
     try {
       const chk = await fetch(cleanCheckUrl, {
         headers: checkHeaders,
-        signal: AbortSignal.timeout(isDvb ? 6000 : 2500),
+        signal: AbortSignal.timeout(isDvb ? 4500 : 1900),
       });
+      if (chk.status === 401 || chk.status === 403 || chk.status === 404 || chk.status === 410) {
+        isExplicitDeadStatus = true;
+      }
       if (chk.ok) {
         const txt = await chk.text();
         if (txt.includes('#EXTM3U') && !/nosignal/i.test(txt)) {
@@ -342,8 +346,8 @@ export async function handleDirectExtractCases(params: {
     } catch {
       // fallback to curl below
     }
-    if (!isAlive) {
-      const fb = await curlGetText(cleanCheckUrl, checkHeaders, isCnStream || isDvb ? 5 : 3, isCnStream).catch(() => ({
+    if (!isAlive && !isExplicitDeadStatus) {
+      const fb = await curlGetText(cleanCheckUrl, checkHeaders, isCnStream || isDvb ? 4 : 2, isCnStream).catch(() => ({
         text: '',
       }));
       if (fb.text && fb.text.includes('#EXTM3U') && !/nosignal/i.test(fb.text)) {
@@ -351,9 +355,9 @@ export async function handleDirectExtractCases(params: {
         manifestText = fb.text;
       }
     }
-    if (!isAlive && isCnStream) {
-      await new Promise((r) => setTimeout(r, 200));
-      const fb2 = await curlGetText(cleanCheckUrl, checkHeaders, 5, true).catch(() => ({
+    if (!isAlive && isCnStream && !isExplicitDeadStatus) {
+      await new Promise((r) => setTimeout(r, 150));
+      const fb2 = await curlGetText(cleanCheckUrl, checkHeaders, 4, true).catch(() => ({
         text: '',
       }));
       if (fb2.text && fb2.text.includes('#EXTM3U') && !/nosignal/i.test(fb2.text)) {
@@ -362,64 +366,16 @@ export async function handleDirectExtractCases(params: {
       }
     }
 
-    if (isAlive && !isDvb && !isCnStream && !isFastTrustedCdn && manifestText) {
-      try {
-        let mediaText = manifestText;
-        let mediaBase = cleanCheckUrl;
-        if (mediaText.includes('#EXT-X-STREAM-INF')) {
-          const lines = mediaText.split(/\r?\n/);
-          let nextVar = false;
-          let pickedVar = '';
-          for (const rawLine of lines) {
-            const tr = rawLine.trim();
-            if (!tr) continue;
-            if (tr.startsWith('#EXT-X-STREAM-INF')) {
-              nextVar = true;
-            } else if (nextVar && !tr.startsWith('#')) {
-              nextVar = false;
-              const varUrl = new URL(tr, mediaBase).href;
-              const vRes = await fetch(varUrl, {
-                headers: checkHeaders,
-                signal: AbortSignal.timeout(1800),
-              }).catch(() => null);
-              if (vRes?.ok) {
-                const vTxt = await vRes.text();
-                if (vTxt.includes('#EXTM3U') && !/nosignal/i.test(vTxt)) {
-                  mediaText = vTxt;
-                  mediaBase = varUrl;
-                  pickedVar = varUrl;
-                  break;
-                }
-              }
-            }
-          }
-          if (!pickedVar) {
-            isAlive = false;
-          }
-        }
-        if (isAlive && !mediaText.includes('#EXT-X-STREAM-INF') && !mediaText.includes('#EXTINF:')) {
-          const mLines = mediaText.split(/\r?\n/);
-          let segUrl = '';
-          for (let i = mLines.length - 1; i >= 0; i--) {
-            const tr = mLines[i].trim();
-            if (!tr || tr.startsWith('#')) continue;
-            segUrl = new URL(tr, mediaBase).href;
-            break;
-          }
-          if (segUrl) {
-            const segRes = await fetch(segUrl, {
-              headers: { ...checkHeaders, Range: 'bytes=0-2047' },
-              signal: AbortSignal.timeout(1800),
-            }).catch(() => null);
-            await segRes?.body?.cancel?.().catch(() => {});
-            if (segRes && !segRes.ok && segRes.status !== 416) {
-              isAlive = false;
-            }
-          }
-        }
-      } catch {
-        // keep manifest check result on non-fatal probe edge errors
-      }
+    if (
+      isAlive &&
+      !isDvb &&
+      !isCnStream &&
+      !isFastTrustedCdn &&
+      manifestText &&
+      !manifestText.includes('#EXTINF:') &&
+      !manifestText.includes('#EXT-X-STREAM-INF')
+    ) {
+      isAlive = false;
     }
 
     if (!isAlive) {
@@ -562,20 +518,7 @@ export async function handleDirectExtractCases(params: {
       setCache(cacheKey, result);
       return sendOk(result);
     }
-    if (resolvedMv?.mode === 'embed') {
-      const result: ExtractedStreamResult = {
-        success: true,
-        mode: 'embed',
-        streamUrl: resolvedMv.embedUrl,
-        rawStreamUrl: resolvedMv.embedUrl,
-        requestedLang: preferLang,
-        resolvedLang: preferLang,
-        expiresAt: Date.now() + 20 * 60 * 1000,
-      };
-      setCache(cacheKey, result);
-      return sendOk(result);
-    }
-    return sendErr(404, 'El servidor de esta pista Movidy no está activo ahora mismo.');
+    return sendErr(404, 'El servidor de esta pista Movidy no dispone de emisión directa HLS activa.');
   }
 
   // CASE 1B-VEST: Direct Vest/Groot track switch
@@ -599,36 +542,16 @@ export async function handleDirectExtractCases(params: {
     }
   }
 
-  // CASE 1C: Verified Web Embed Player track switch (`web_embed`) & ClipBox embed players
-  const isClipboxPlayerHost =
-    /(?:^|\.)(vidlink\.pro|player\.videasy\.net|player\.vidzee\.wtf|vixsrc\.to|vidrock\.net|vidnest\.io|moviesapi\.club|2embed\.cc|megaplay\.buzz|vidfast\.[a-z.]+|vidsrc\.[a-z]+|videm\.buzz|primesrc\.me)/i.test(
+  // CASE 1C: Web Embed / VidRock / VidLink / VidSrc / 2Embed players strictly blocked
+  const isBlockedEmbedHost =
+    /(?:^|\.)(vidlink\.pro|player\.videasy\.net|player\.vidzee\.wtf|vixsrc\.to|vidrock\.net|vidnest\.io|moviesapi\.club|2embed\.[a-z.]+|megaplay\.buzz|vidfast\.[a-z.]+|vidsrc\.[a-z.]+|videm\.buzz|primesrc\.me|vidbolt\.[a-z.]+|ghostflix\.[a-z.]+|vsembed\.[a-z.]+)/i.test(
       rawInput
     );
-  if ((resolverType === 'web_embed' || (!resolverType && isClipboxPlayerHost)) && rawInput) {
-    const fullEmbedUrl = /^https?:\/\//i.test(rawInput) ? rawInput : `https://${rawInput}`;
-    const isCloudflareDirectEmbed =
-      /(?:^|\.)(voe\.sx|voe\.bar|hglink\.to|streamwish\.[a-z]+|ok\.ru|byse\.[a-z]+|filelions\.[a-z]+)/i.test(
-        fullEmbedUrl
-      );
-    const isHtmlProxyTarget =
-      /(^|\.)(vidsrc\.buzz|videm\.buzz|vidrock\.net|2embed\.cc|www\.2embed\.cc|vidfast\.[a-z.]+)/i.test(
-        fullEmbedUrl
-      ) ||
-      (isSandboxedFrame && !isCloudflareDirectEmbed);
-    const safeEmbedUrl = isHtmlProxyTarget
-      ? `/api/embed-proxy?url=${encodeURIComponent(fullEmbedUrl)}`
-      : fullEmbedUrl;
-    const result: ExtractedStreamResult = {
-      success: true,
-      mode: 'embed',
-      streamUrl: safeEmbedUrl,
-      rawStreamUrl: fullEmbedUrl,
-      requestedLang: preferLang,
-      resolvedLang: preferLang,
-      expiresAt: Date.now() + 30 * 60 * 1000,
-    };
-    setCache(cacheKey, result);
-    return sendOk(result);
+  if ((resolverType === 'web_embed' || isBlockedEmbedHost) && rawInput) {
+    return sendErr(
+      404,
+      'Reproductores web externos desactivados; usa una señal directa nativa estable.'
+    );
   }
 
   // CASE 2: YouTube URL

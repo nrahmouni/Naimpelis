@@ -1,5 +1,6 @@
 import type { AppLanguage, SportsMatch } from '../../types';
 import { pickLang } from '../../utils/i18n';
+import { formatLocalKickoffTime } from '../../utils/localMatchTime';
 import { pickPreferredChannelIndex } from '../sports/FootballMatchboardHelpers';
 
 export const BARCA_MADRID_PRE_KICKOFF_WINDOW_MS = 30 * 60 * 1000;
@@ -10,7 +11,10 @@ const FINISHED_STATUS_RE =
   /^(final|ft|ft[- ]?pen|ft[- ]?aet|aet|full[- ]?time|ended|terminado|finalizado|penalties|penaltis|suspendido|aplazado|postponed|cancelled|abandonado)$/i;
 
 const NON_FIRST_TEAM_COMPETITION_RE =
-  /(wchampions|femenin|femeni|women|woman|u19|u21|u23|sub-?\d+|juvenil|youth|segunda\s*(rfef|division)|tercera\s*rfef|primera\s*(federacion|b)|ecu\.|ecuador|copa\s*ecuador|liga\s*pro|barcelona\s*sc|guayaquil|castilla|barca\s*atletic|barcelona\s*b|real\s*madrid\s*(b|c)\b|baloncesto|basketball|euroleague|euroliga|esp\.acb|\bacb\b|liga\s*endesa|futsal|futbol\s*sala|balonmano|handball)/i;
+  /(wchampions|femenin|femeni|women|woman|u17|u19|u20|u21|u23|sub-?\s*\d+|juvenil|youth|segunda\s*(rfef|division)|tercera\s*rfef|primera\s*(federacion|b)|ecu\.|ecuador|copa\s*ecuador|liga\s*pro|barcelona\s*sc|sporting\s*club|guayaquil|castilla|barca\s*atletic|barcelona\s*(b|c)\b|real\s*madrid\s*(b|c)\b|atletico\s*(?:de\s*)?madrid\s*(b|c)\b|atletico\s*madrileno|baloncesto|basketball|euroleague|euroliga|esp\.acb|\bacb\b|liga\s*endesa|futsal|futbol\s*sala|balonmano|handball|hockey)/i;
+
+const NON_FIRST_TEAM_SQUAD_SUFFIX_RE =
+  /\b(b|c|w|ii|iii|u17|u19|u20|u21|u23|sub\s*\d+|castilla|atletic|madrileno|juvenil|femenino|femenina|femeni|women|sc|guayaquil|ecuador|san luis|mineiro|nacional|paranaense|tucuman)\b/;
 
 function normalizeClubName(raw: string): string {
   return String(raw || '')
@@ -22,17 +26,63 @@ function normalizeClubName(raw: string): string {
     .trim();
 }
 
-export function isFirstTeamBarcelonaOrRealMadridName(teamName: string): boolean {
+export function isFirstTeamBarcelonaName(teamName: string): boolean {
   const clean = normalizeClubName(teamName);
-  if (!clean) return false;
+  if (!clean || NON_FIRST_TEAM_SQUAD_SUFFIX_RE.test(clean)) return false;
   return (
     clean === 'barcelona' ||
     clean === 'fc barcelona' ||
     clean === 'f c barcelona' ||
     clean === 'barca' ||
+    clean === 'fc barca'
+  );
+}
+
+export function isFirstTeamRealMadridName(teamName: string): boolean {
+  const clean = normalizeClubName(teamName);
+  if (!clean || NON_FIRST_TEAM_SQUAD_SUFFIX_RE.test(clean)) return false;
+  return (
     clean === 'real madrid' ||
     clean === 'real madrid cf' ||
     clean === 'real madrid c f'
+  );
+}
+
+export function isFirstTeamAtleticoMadridName(teamName: string): boolean {
+  const clean = normalizeClubName(teamName);
+  if (!clean || NON_FIRST_TEAM_SQUAD_SUFFIX_RE.test(clean)) return false;
+  return (
+    clean === 'atletico madrid' ||
+    clean === 'atletico de madrid' ||
+    clean === 'club atletico de madrid' ||
+    clean === 'atl madrid'
+  );
+}
+
+export function isFirstTeamSpainNationalName(teamName: string): boolean {
+  const clean = normalizeClubName(teamName);
+  if (!clean || NON_FIRST_TEAM_SQUAD_SUFFIX_RE.test(clean)) return false;
+  if (clean.includes('espanyol')) return false;
+  return (
+    clean === 'espana' ||
+    clean === 'spain' ||
+    clean === 'seleccion espanola' ||
+    clean === 'seleccion de espana' ||
+    clean === 'la roja'
+  );
+}
+
+/**
+ * Checks whether the given club or national team name is a supported first-team featured side:
+ * FC Barcelona (of Barcelona, NEVER Barcelona SC of Ecuador), Real Madrid, Atlético de Madrid,
+ * or Selección Española senior men's national team.
+ */
+export function isFirstTeamBarcelonaOrRealMadridName(teamName: string): boolean {
+  return (
+    isFirstTeamBarcelonaName(teamName) ||
+    isFirstTeamRealMadridName(teamName) ||
+    isFirstTeamAtleticoMadridName(teamName) ||
+    isFirstTeamSpainNationalName(teamName)
   );
 }
 
@@ -43,6 +93,15 @@ export function isFirstTeamBarcaOrMadridMatch(match: SportsMatch): boolean {
 
   const competitionHay = `${meta.leagueSlug || ''} ${meta.leagueName || ''} ${match.competition || ''} ${match.title || ''} ${meta.homeTeam || ''} ${meta.awayTeam || ''}`;
   if (NON_FIRST_TEAM_COMPETITION_RE.test(competitionHay)) return false;
+
+  const leagueLower = String(meta.leagueSlug || '').toLowerCase();
+  if (
+    leagueLower.startsWith('ecu.') ||
+    leagueLower.startsWith('conmebol.') ||
+    leagueLower.includes('ecuador')
+  ) {
+    return false;
+  }
 
   return (
     isFirstTeamBarcelonaOrRealMadridName(meta.homeTeam) ||
@@ -124,7 +183,8 @@ export function getPreferredBarcaMadridChannelIndex(
 export function getBarcaMadridBannerDisplayMeta(
   match: SportsMatch,
   nowMs: number,
-  lang: AppLanguage
+  lang: AppLanguage,
+  timeZone?: string
 ): {
   isLiveNow: boolean;
   statusHeadline: string;
@@ -144,7 +204,11 @@ export function getBarcaMadridBannerDisplayMeta(
   const kickoffMs = Number(meta?.kickoffMs || 0);
   const diffMs = kickoffMs > 0 ? kickoffMs - nowMs : 0;
   const minsLeft = Math.max(0, Math.ceil(diffMs / 60_000));
-  const kickoffTimeLabel = String(meta?.kickoffTime || match.time || '').trim();
+  const kickoffTimeLabel = formatLocalKickoffTime(
+    kickoffMs > 0 ? kickoffMs : meta?.kickoffIso,
+    String(meta?.kickoffTime || match.time || '').trim(),
+    timeZone
+  );
 
   let statusHeadline = '';
   if (isLiveNow) {

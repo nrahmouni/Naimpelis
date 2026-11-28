@@ -112,7 +112,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
               </div>
             </div>
 
-            <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="pointer-events-auto flex items-center flex-wrap justify-end gap-1 sm:gap-2 shrink-0 max-w-[68%] sm:max-w-none">
               {!isTvMode && (isFullscreen || isHorizontalFullscreen) && onToggleTouchLock && (
                 <button
                   type="button"

@@ -61,6 +61,7 @@ export function registerStreamExtractRoute(
     const movidyUrlParam = String(req.query.movidyUrl || '').trim();
     const gnulaUrlParam = String(req.query.gnulaUrl || '').trim();
     const vestUrlParam = String(req.query.vestUrl || '').trim();
+    const directPlaybackUrlParam = String(req.query.directUrl || '').trim();
     const resolverType = String(req.query.resolverType || '').trim();
     const preferLang = String(req.query.preferLang || req.query.lang || 'ES').toUpperCase();
     const titleHint = String(req.query.title || '').trim();
@@ -76,11 +77,19 @@ export function registerStreamExtractRoute(
     const forceExtract = String(req.query.force || req.query.forceSpanish || '') === '1';
     const directOnly = String(req.query.directOnly || '').trim() === '1';
 
-    if (!rawInput && !movidyUrlParam && !gnulaUrlParam && !vestUrlParam && !titleHint && !tmdbIdParam) {
+    if (
+      !rawInput &&
+      !movidyUrlParam &&
+      !gnulaUrlParam &&
+      !vestUrlParam &&
+      !directPlaybackUrlParam &&
+      !titleHint &&
+      !tmdbIdParam
+    ) {
       return res.status(400).json({ success: false, error: 'Falta el enlace o título del contenido.' });
     }
 
-    const cacheKey = `v3|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${titleHint}`;
+    const cacheKey = `v4|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}`;
     const cached = !forceExtract ? extractionCache.get(cacheKey) : undefined;
     if (cached && cached.expiresAt > Date.now()) {
       return res.json(formatResp(req, cached));
@@ -162,6 +171,7 @@ export function registerStreamExtractRoute(
           movidyUrlParam,
           gnulaUrlParam,
           vestUrlParam,
+          directPlaybackUrlParam,
           resolverType,
           preferLang,
           titleHint,

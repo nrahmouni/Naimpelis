@@ -288,7 +288,12 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     onSyncAction('seek', { currentTime: nextSec, isPlaying: !video.paused });
   };
 
-  const handleToggleFullscreen = async (e?: React.MouseEvent) => {
+  const readVisualViewportDims = () => ({
+    w: Math.round(window.visualViewport?.width || window.innerWidth),
+    h: Math.round(window.visualViewport?.height || window.innerHeight),
+  });
+
+  const handleToggleFullscreen = async (e?: React.MouseEvent, preferCssStageOnly = false) => {
     e?.stopPropagation();
     triggerHaptic('light');
     revealControls();
@@ -312,7 +317,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
         }
       }
       setTimeout(() => {
-        setViewportDims({ w: window.innerWidth, h: window.innerHeight });
+        setViewportDims(readVisualViewportDims());
       }, 120);
       return;
     }
@@ -320,12 +325,12 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     setForceLandscapeRotation(true);
     setIsHorizontalFullscreen(true);
     setIsFullscreen(true);
-    setViewportDims({ w: window.innerWidth, h: window.innerHeight });
+    setViewportDims(readVisualViewportDims());
 
     try {
       if (container?.requestFullscreen) {
         await container.requestFullscreen();
-      } else if (video?.webkitEnterFullscreen) {
+      } else if (!preferCssStageOnly && video?.webkitEnterFullscreen) {
         video.webkitEnterFullscreen();
       }
     } catch {
@@ -342,10 +347,10 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     }
 
     setTimeout(() => {
-      setViewportDims({ w: window.innerWidth, h: window.innerHeight });
+      setViewportDims(readVisualViewportDims());
     }, 120);
     setTimeout(() => {
-      setViewportDims({ w: window.innerWidth, h: window.innerHeight });
+      setViewportDims(readVisualViewportDims());
     }, 350);
 
     showTransientToast(
@@ -363,7 +368,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     revealControls();
 
     if (!isHorizontalFullscreen && !isFullscreen) {
-      await handleToggleFullscreen(e);
+      await handleToggleFullscreen(e, true);
       return;
     }
 

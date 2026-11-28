@@ -34,6 +34,10 @@ import {
 } from '../services/belix/belixXtreamClient.ts';
 import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
 import {
+  getUnifiedBestQualityLiveChannels,
+  normalizeProviderSearchText,
+} from '../services/providers/xtreamMultiProviderService.ts';
+import {
   ensureLiveDvbCleanHlsSession,
   getActiveDvbSessionPath,
   readLiveDvbPlaylistForIptv,
@@ -122,11 +126,43 @@ export function registerIptvAndTdtRoutes(
       (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : '') ||
       'default';
     const belixActive = isAnyBelixConnected(belixSessionKey);
-    const merged = [
+    const baseMerged = [
       ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS, belixActive),
       ...getBelixLiveChannels({ sessionKey: belixSessionKey }),
       ...getCuratedRbtvChannels(),
     ];
+
+    const unifiedProviderChannels = getUnifiedBestQualityLiveChannels({
+      query: String(req.query.q || '').trim(),
+      limit: 160,
+    });
+
+    const mergedByNormName = new Map<string, number>();
+    const merged = baseMerged.map((ch, idx) => {
+      const norm = normalizeProviderSearchText(ch.name);
+      if (norm && !mergedByNormName.has(norm)) mergedByNormName.set(norm, idx);
+      return { ...ch, channels: [...ch.channels] };
+    });
+
+    for (const pCh of unifiedProviderChannels) {
+      const norm = normalizeProviderSearchText(pCh.name);
+      const matchIdx = norm ? mergedByNormName.get(norm) : undefined;
+      if (matchIdx !== undefined) {
+        const target = merged[matchIdx];
+        const existingUrls = new Set(target.channels.map((tr) => tr.sourceUrl));
+        const extraTracks = pCh.channels.filter((tr) => !existingUrls.has(tr.sourceUrl));
+        if (extraTracks.length > 0) {
+          target.channels.push(...extraTracks);
+        }
+        if (/4k/i.test(pCh.quality || '') && !/4k/i.test(target.quality || '')) {
+          target.quality = pCh.quality;
+        }
+        continue;
+      }
+      if (norm) mergedByNormName.set(norm, merged.length);
+      merged.push(pCh);
+    }
+
     res.json({
       success: true,
       iptvMeta: getIptvSyncMeta(),

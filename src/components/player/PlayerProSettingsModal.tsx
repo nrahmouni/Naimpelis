@@ -335,7 +335,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                   className="w-full min-h-[36px] px-3 rounded-lg bg-[#26262C] border border-white/15 text-xs font-semibold text-white outline-none cursor-pointer"
                 >
                   {videoState.tracks.map((track, idx) => (
-                    <option key={track.id || idx} value={idx} className="bg-[#18181B]">
+                    <option key={`${track.id || 'srv'}-${idx}`} value={idx} className="bg-[#18181B]">
                       {track.label}
                     </option>
                   ))}

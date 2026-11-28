@@ -83,6 +83,9 @@ export interface CatalogMovie {
   addedAt?: number;
   is4k?: boolean;
   quality?: string;
+  directPlaybackUrl?: string;
+  xtreamProviderId?: string;
+  xtreamSeriesId?: string;
 }
 
 export interface CastMemberItem {

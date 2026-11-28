@@ -8,6 +8,7 @@ import type {
   SubtitleStyleSettings,
   TvSeriesDetails,
 } from '../types';
+import type { ProviderSeriesItem } from '../types/providers';
 
 const SUBTITLE_STYLE_KEY = 'naimcine_subtitle_style_v2';
 const SCHEDULED_ROOMS_KEY = 'naimcine_scheduled_rooms_v1';
@@ -140,6 +141,7 @@ interface AppShellState {
   requestedMovieModal: CatalogMovie | null;
   requestedSeriesModal: RequestedSeriesModalPayload | null;
   requestedCatalaModal: RequestedCatalaModalPayload | null;
+  requestedProviderSeriesModal: ProviderSeriesItem | null;
   requestedEpgChannel: SpanishTdtChannel | null;
   requestedMatchSlug: string | null;
   playbackReturnContext: PlaybackReturnContext | null;
@@ -203,6 +205,7 @@ interface AppShellState {
   setRequestedMovieModal: (movie: CatalogMovie | null) => void;
   setRequestedSeriesModal: (payload: RequestedSeriesModalPayload | null) => void;
   setRequestedCatalaModal: (payload: RequestedCatalaModalPayload | null) => void;
+  setRequestedProviderSeriesModal: (series: ProviderSeriesItem | null) => void;
   setRequestedEpgChannel: (channel: SpanishTdtChannel | null) => void;
   setRequestedMatchSlug: (slug: string | null) => void;
   setPlaybackReturnContext: (ctx: PlaybackReturnContext | null) => void;
@@ -316,6 +319,7 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   requestedMovieModal: null,
   requestedSeriesModal: null,
   requestedCatalaModal: null,
+  requestedProviderSeriesModal: null,
   requestedEpgChannel: null,
   requestedMatchSlug: null,
   playbackReturnContext: null,
@@ -433,6 +437,10 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   setRequestedCatalaModal: (requestedCatalaModal) => {
     if (get().requestedCatalaModal === requestedCatalaModal) return;
     set({ requestedCatalaModal });
+  },
+  setRequestedProviderSeriesModal: (requestedProviderSeriesModal) => {
+    if (get().requestedProviderSeriesModal === requestedProviderSeriesModal) return;
+    set({ requestedProviderSeriesModal });
   },
   setRequestedEpgChannel: (requestedEpgChannel) => {
     if (get().requestedEpgChannel === requestedEpgChannel) return;

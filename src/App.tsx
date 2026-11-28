@@ -754,6 +754,7 @@ export function App() {
             onPlayChannel={(ch) => {
               void playback.handlePlayTdtChannel(ch, 0);
             }}
+            onPlayCustomUrl={playback.handlePlayCustomUrl}
             onPlayMatch={(m) => {
               void playback.handlePlaySportsMatch(m, 0);
             }}

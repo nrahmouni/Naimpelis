@@ -467,7 +467,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
         if (isGeneralTv) return true;
         return queryMatchesFields([ch.name, ch.network || '', ch.shortMark || ''], deferredNormQuery);
       })
-      .slice(0, 8);
+      .slice(0, 14);
   }, [deferredHasMinQuery, deferredNormQuery, tdtChannels, queryMatchesFields]);
 
   const matchedGames = useMemo(() => {

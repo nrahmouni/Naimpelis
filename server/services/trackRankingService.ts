@@ -72,7 +72,10 @@ export function rankCandidateTracks({
     if (isVestLink && rt === 'vest_hls') return 0;
     if (
       rt === 'direct_mp4' &&
-      (tr.id.startsWith('cm-lqsa-') || tr.id.startsWith('ia-') || tr.id.startsWith('archive-'))
+      (tr.id.startsWith('cm-lqsa-') ||
+        tr.id.startsWith('ia-') ||
+        tr.id.startsWith('archive-') ||
+        tr.id.startsWith('provider-'))
     ) {
       return 1;
     }
@@ -96,25 +99,16 @@ export function rankCandidateTracks({
 
   const sourcePriority = (tr: TrackRecord): number => {
     if (isVestLink && tr.resolverType === 'vest_hls') return 0;
+    if (tr.id.startsWith('provider-clicked-')) return 0;
     if (!hasExplicitMovidyUrl && hasExplicitGnulaUrl && tr.id.startsWith('gnula-')) return 0;
     if (tr.id.startsWith('cm-lqsa-') && tr.resolverType === 'direct_mp4') return 0;
     if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 1;
+    if (tr.id.startsWith('provider-')) return 2;
     if (tr.id.startsWith('gnula-')) return 2;
     if (tr.id.startsWith('ia-')) return 2;
     if (tr.id.startsWith('dm-') || tr.id.startsWith('seriesmetro-')) return 2;
     if (tr.id.startsWith('archive-')) return 3;
     if (tr.id.startsWith('cm-lqsa-')) return 3;
-    if (
-      tr.id.startsWith('clipbox-') ||
-      tr.id.startsWith('vidbolt-') ||
-      tr.id.startsWith('bingetrix-') ||
-      tr.id.startsWith('vidrock-') ||
-      tr.id.startsWith('2embed-') ||
-      tr.id.startsWith('vidbuzz-') ||
-      tr.resolverType === 'bingetrix_en'
-    ) {
-      return 3;
-    }
     return 4;
   };
 
@@ -159,7 +153,14 @@ export function rankCandidateTracks({
     if (dDiff !== 0) return dDiff;
     const rDiff = resolverPriority(a) - resolverPriority(b);
     if (rDiff !== 0) return rDiff;
-    const sDiff = sourcePriority(a) - sourcePriority(b);
+    const sA = sourcePriority(a);
+    const sB = sourcePriority(b);
+    // Among verified primary Spanish/server sources (Movidy, direct servers, Gnula), let 4K/1080p beat 720p/480p
+    if (sA <= 2 && sB <= 2) {
+      const qDiff = qualityRank(a.quality) - qualityRank(b.quality);
+      if (qDiff !== 0) return qDiff;
+    }
+    const sDiff = sA - sB;
     if (sDiff !== 0) return sDiff;
     const qDiff = qualityRank(a.quality) - qualityRank(b.quality);
     if (qDiff !== 0) return qDiff;

@@ -233,18 +233,49 @@ export function resolvePreferredSportsTrackLang(appLang?: string): PreferredSpor
   return 'ES'; // es, ca, rif -> Spanish broadcasters recommended
 }
 
+const NON_FIRST_TEAM_TOKEN_RE =
+  /(^|_)(b|c|w|ii|iii|u17|u19|u20|u21|u23|sub_?\d+|castilla|barca_atletic|atletic|madrileno|juvenil|femenino|femenina|femeni|women|woman|sc|guayaquil|ecuador|san_luis|mineiro|nacional|paranaense|tucuman|futsal|baloncesto|basketball)($|_)/;
+
 export function isSpainNationalTeam(homeTeam: string, awayTeam: string): boolean {
   const h = normalizeTeamToken(homeTeam);
   const a = normalizeTeamToken(awayTeam);
-  return /(^|_)(espana|spain|seleccion_espanola|la_roja)($|_)/.test(`${h}__${a}`);
+  const checkSide = (tok: string) =>
+    Boolean(tok) &&
+    !NON_FIRST_TEAM_TOKEN_RE.test(tok) &&
+    !tok.includes('espanyol') &&
+    /(^|_)(espana|spain|seleccion_espanola|seleccion_de_espana|la_roja)($|_)/.test(tok);
+  return checkSide(h) || checkSide(a);
 }
 
-export function isFeaturedSpanishClubMatch(homeTeam: string, awayTeam: string): boolean {
-  const hay = `${normalizeTeamToken(homeTeam)}_${normalizeTeamToken(awayTeam)}`;
-  return (
-    /(^|_)(barcelona|fc_barcelona|barca|real_madrid)($|_)/.test(hay) ||
-    isSpainNationalTeam(homeTeam, awayTeam)
-  );
+export function isFeaturedSpanishClubMatch(
+  homeTeam: string,
+  awayTeam: string,
+  leagueSlugOrName?: string
+): boolean {
+  const compTok = normalizeTeamToken(leagueSlugOrName || '');
+  if (
+    compTok &&
+    /(ecu_|conmebol_|liga_pro|copa_ecuador|barcelona_sc|guayaquil|femenin|women|u17|u19|u20|u21|u23|juvenil|futsal|basketball|baloncesto|euroliga|acb)/.test(
+      compTok
+    )
+  ) {
+    return false;
+  }
+
+  const checkFeaturedSide = (rawTeam: string): boolean => {
+    const tok = normalizeTeamToken(rawTeam);
+    if (!tok || NON_FIRST_TEAM_TOKEN_RE.test(tok)) return false;
+    if (tok.includes('espanyol') || tok.includes('athletic')) return false;
+    return (
+      /^(fc_)?barcelona$/.test(tok) ||
+      /^(fc_)?barca$/.test(tok) ||
+      /^real_madrid(_cf)?$/.test(tok) ||
+      /^(club_)?atletico(_de)?_madrid$|^atl_madrid$/.test(tok) ||
+      /(^|_)(espana|spain|seleccion_espanola|seleccion_de_espana|la_roja)($|_)/.test(tok)
+    );
+  };
+
+  return checkFeaturedSide(homeTeam) || checkFeaturedSide(awayTeam);
 }
 
 export function sortTracksWithDaznPriority<T extends { label?: string; lang?: string }>(

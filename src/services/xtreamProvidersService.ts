@@ -94,10 +94,6 @@ export async function syncSingleProviderCatalog(
   }
 }
 
-/**
- * Reads DEFAULT_PROVIDERS and synchronizes all active servers concurrently with Promise.allSettled,
- * invoking onProviderResolved immediately as each server responds (or hits 6h IndexedDB cache).
- */
 export async function syncAllDefaultProvidersProgressively(
   opts: ProgressiveProvidersSyncOptions
 ): Promise<ProviderCatalogData[]> {
@@ -105,22 +101,52 @@ export async function syncAllDefaultProvidersProgressively(
     await clearCachedProviderCatalogs();
   }
 
-  const tasks = DEFAULT_PROVIDERS.map(async (provider) => {
-    const data = await syncSingleProviderCatalog(provider.id, {
-      forceRefresh: opts.forceRefresh,
-      signal: opts.signal,
-    });
-    if (!opts.signal?.aborted) {
-      opts.onProviderResolved(data);
-    }
-    return data;
-  });
+  const results: ProviderCatalogData[] = new Array(DEFAULT_PROVIDERS.length);
+  const queueIndices: number[] = [];
 
-  const settled = await Promise.allSettled(tasks);
-  return settled.map((result, idx) => {
-    if (result.status === 'fulfilled') return result.value;
-    return createEmptyErrorCatalog(DEFAULT_PROVIDER_SUMMARIES[idx]);
-  });
+  // Phase 1: Immediately emit any warm IndexedDB-cached providers at 0ms
+  await Promise.all(
+    DEFAULT_PROVIDERS.map(async (provider, idx) => {
+      if (!opts.forceRefresh) {
+        const cached = await readCachedProviderCatalog(provider.id);
+        if (
+          cached &&
+          cached.status === 'ready' &&
+          cached.counts.live + cached.counts.movies + cached.counts.series > 0
+        ) {
+          results[idx] = cached;
+          if (!opts.signal?.aborted) {
+            opts.onProviderResolved(cached);
+          }
+          return;
+        }
+      }
+      queueIndices.push(idx);
+    })
+  );
+
+  // Phase 2: Sync uncached servers cleanly with bounded concurrency (max 3 simultaneous)
+  let cursor = 0;
+  const workerCount = Math.min(3, queueIndices.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < queueIndices.length) {
+        if (opts.signal?.aborted) return;
+        const idx = queueIndices[cursor++];
+        const provider = DEFAULT_PROVIDERS[idx];
+        const data = await syncSingleProviderCatalog(provider.id, {
+          forceRefresh: opts.forceRefresh,
+          signal: opts.signal,
+        }).catch(() => createEmptyErrorCatalog(DEFAULT_PROVIDER_SUMMARIES[idx]));
+        results[idx] = data;
+        if (!opts.signal?.aborted) {
+          opts.onProviderResolved(data);
+        }
+      }
+    })
+  );
+
+  return results.map((r, idx) => r || createEmptyErrorCatalog(DEFAULT_PROVIDER_SUMMARIES[idx]));
 }
 
 export async function fetchProviderSeriesEpisodes(

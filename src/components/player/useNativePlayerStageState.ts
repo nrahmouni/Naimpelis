@@ -16,6 +16,7 @@ interface UseNativePlayerStageStateArgs {
   duration: number;
   autoNextCancelledForUrl: string;
   onNextEpisode?: () => void;
+  stageWrapperRef?: React.MutableRefObject<HTMLDivElement | null>;
   videoRef: React.MutableRefObject<HTMLVideoElement | null>;
   controlsTimeoutRef: React.MutableRefObject<ReturnType<typeof setTimeout> | null>;
   showControlsRef: React.MutableRefObject<boolean>;
@@ -47,6 +48,7 @@ export function useNativePlayerStageState({
   duration,
   autoNextCancelledForUrl,
   onNextEpisode,
+  stageWrapperRef,
   videoRef,
   controlsTimeoutRef,
   showControlsRef,
@@ -157,11 +159,25 @@ export function useNativePlayerStageState({
   }, [videoState.url, videoState.mode]);
 
   useEffect(() => {
+    const readVisibleViewport = (): { w: number; h: number } => {
+      const stageEl = stageWrapperRef?.current;
+      if (stageEl && (isFullscreen || isHorizontalFullscreen)) {
+        const rect = stageEl.getBoundingClientRect();
+        if (rect.width > 100 && rect.height > 100) {
+          return { w: Math.round(rect.width), h: Math.round(rect.height) };
+        }
+      }
+      const vv = window.visualViewport;
+      const nextW = Math.round(vv?.width || window.innerWidth);
+      const nextH = Math.round(vv?.height || window.innerHeight);
+      return { w: nextW, h: nextH };
+    };
+
     const updateViewportOrientation = () => {
-      const nextW = window.innerWidth;
-      const nextH = window.innerHeight;
+      const { w: nextW, h: nextH } = readVisibleViewport();
       setViewportDims((prev) => (prev.w === nextW && prev.h === nextH ? prev : { w: nextW, h: nextH }));
     };
+
     const onFsChange = () => {
       const activeFs = Boolean(document.fullscreenElement);
       setIsFullscreen((prev) => (prev === activeFs ? prev : activeFs));
@@ -179,15 +195,48 @@ export function useNativePlayerStageState({
       setTimeout(updateViewportOrientation, 120);
       setTimeout(updateViewportOrientation, 350);
     };
+
+    const onWebkitEndFullscreen = () => {
+      setIsFullscreen(false);
+      setIsHorizontalFullscreen(false);
+      updateViewportOrientation();
+    };
+
+    updateViewportOrientation();
+    const rafId = window.requestAnimationFrame(updateViewportOrientation);
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && stageWrapperRef?.current) {
+      resizeObserver = new ResizeObserver(updateViewportOrientation);
+      resizeObserver.observe(stageWrapperRef.current);
+    }
+
+    const vidEl = videoRef.current;
+    vidEl?.addEventListener('webkitendfullscreen', onWebkitEndFullscreen);
     window.addEventListener('resize', updateViewportOrientation);
     window.addEventListener('orientationchange', updateViewportOrientation);
+    window.visualViewport?.addEventListener('resize', updateViewportOrientation);
+    window.visualViewport?.addEventListener('scroll', updateViewportOrientation);
     document.addEventListener('fullscreenchange', onFsChange);
     return () => {
+      window.cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
+      vidEl?.removeEventListener('webkitendfullscreen', onWebkitEndFullscreen);
       window.removeEventListener('resize', updateViewportOrientation);
       window.removeEventListener('orientationchange', updateViewportOrientation);
+      window.visualViewport?.removeEventListener('resize', updateViewportOrientation);
+      window.visualViewport?.removeEventListener('scroll', updateViewportOrientation);
       document.removeEventListener('fullscreenchange', onFsChange);
     };
-  }, [setIsFullscreen, setIsHorizontalFullscreen, setViewportDims]);
+  }, [
+    isFullscreen,
+    isHorizontalFullscreen,
+    stageWrapperRef,
+    videoRef,
+    setIsFullscreen,
+    setIsHorizontalFullscreen,
+    setViewportDims,
+  ]);
 
   useEffect(() => {
     const vid = videoRef.current;

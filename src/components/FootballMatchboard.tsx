@@ -32,6 +32,11 @@ import {
   pickPreferredChannelIndex,
   resolveActiveCalendarScope,
 } from './sports/FootballMatchboardHelpers';
+import {
+  formatLocalKickoffDateLabel,
+  formatLocalKickoffTime,
+  getDeviceTimeZone,
+} from '../utils/localMatchTime';
 import { FootballMatchRow } from './sports/FootballMatchRow';
 
 interface FootballMatchboardProps {
@@ -144,6 +149,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
   const isTeamCalendarScope =
     calendarScope === 'barcelona' ||
     calendarScope === 'real_madrid' ||
+    calendarScope === 'atletico' ||
     calendarScope === 'barca_madrid' ||
     calendarScope === 'espana';
 
@@ -162,9 +168,11 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         setFetchError(false);
       }
       try {
+        const deviceTz = getDeviceTimeZone();
         const params = new URLSearchParams({
           date: activeDateInfo.dateKey,
           lang,
+          tz: deviceTz,
         });
         if (calendarScope) {
           params.set('calendar', calendarScope);
@@ -177,9 +185,21 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
           const rawIncoming: FootballMatchboardItem[] = data.matches;
           const dedupMap = new Map<string, FootballMatchboardItem>();
           for (const item of rawIncoming) {
-            const baseKey = String(item.id || `${item.eventId}-${item.kickoffTime}`);
+            const kickoffInput = item.kickoffMs || item.kickoffIso;
+            const localKickoffTime = formatLocalKickoffTime(kickoffInput, item.kickoffTime, deviceTz);
+            const localKickoffDateLabel = formatLocalKickoffDateLabel(
+              kickoffInput,
+              item.kickoffDateLabel,
+              deviceTz
+            );
+            const baseKey = String(item.id || `${item.eventId}-${localKickoffTime}`);
             const uniqueKey = dedupMap.has(baseKey) ? `${baseKey}-${dedupMap.size}` : baseKey;
-            dedupMap.set(uniqueKey, { ...item, id: uniqueKey });
+            dedupMap.set(uniqueKey, {
+              ...item,
+              id: uniqueKey,
+              kickoffTime: localKickoffTime,
+              kickoffDateLabel: localKickoffDateLabel,
+            });
           }
           const incoming = Array.from(dedupMap.values());
           setMatches(incoming);

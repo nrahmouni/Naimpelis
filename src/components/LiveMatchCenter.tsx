@@ -381,7 +381,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                   const isActiveSignal = idx === (activeTrackIndex ?? 0);
                   return (
                     <button
-                      key={tr.id || idx}
+                      key={`${tr.id || 'signal'}-${idx}`}
                       type="button"
                       onClick={() => {
                         triggerHaptic('light');

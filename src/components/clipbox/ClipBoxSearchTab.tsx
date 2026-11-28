@@ -481,9 +481,9 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
                 </div>
               ) : streamsData && streamsData.tracks.length > 0 ? (
                 <div className="space-y-2">
-                  {streamsData.tracks.map((tr) => (
+                  {streamsData.tracks.map((tr, idx) => (
                     <div
-                      key={tr.id}
+                      key={`${tr.id || 'cb'}-${idx}`}
                       className="flex items-center justify-between gap-2.5 p-3 rounded-2xl bg-black/55 border border-white/[0.08] hover:border-white/[0.18] transition-colors"
                     >
                       <div className="min-w-0 space-y-0.5">

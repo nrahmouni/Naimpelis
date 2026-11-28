@@ -124,6 +124,10 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
 
     const mediaType = item.mediaType === 'tv' ? 'tv' : 'movie';
     const idSegment = item.tmdbId || 0;
+    if (!idSegment && item.directPlaybackUrl) {
+      setLoading(false);
+      return;
+    }
     const movidyParam = item.movidyUrl ? `&movidyUrl=${encodeURIComponent(item.movidyUrl)}` : '';
     const gnulaParam = item.gnulaUrl ? `&gnulaUrl=${encodeURIComponent(item.gnulaUrl)}` : '';
     const vestParam = item.vestUrl ? `&vestUrl=${encodeURIComponent(item.vestUrl)}` : '';
@@ -165,7 +169,13 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     const isSeriesMedia = (details?.mediaType || item.mediaType) === 'tv';
     if (isSeriesMedia) return;
     const resolvedTmdbId = item.tmdbId || details?.tmdbId;
-    if (!resolvedTmdbId && !item.movidyUrl && !item.gnulaUrl && !item.vestUrl && !item.bingetrixUrl) {
+    if (
+      !resolvedTmdbId &&
+      !item.movidyUrl &&
+      !item.gnulaUrl &&
+      !item.vestUrl &&
+      !item.directPlaybackUrl
+    ) {
       return;
     }
     const preKey = `m|${resolvedTmdbId || item.id}|${selectedAudioLang}`;
@@ -178,7 +188,8 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       const params = new URLSearchParams({
         mediaType: 'movie',
         tmdbId: resolvedTmdbId ? String(resolvedTmdbId) : '',
-        url: item.bingetrixUrl || item.movidyUrl || item.gnulaUrl || item.vestUrl || '',
+        url: item.movidyUrl || item.gnulaUrl || item.vestUrl || '',
+        directUrl: item.directPlaybackUrl || '',
         movidyUrl: item.movidyUrl || '',
         gnulaUrl: item.gnulaUrl || '',
         vestUrl: item.vestUrl || '',
@@ -250,11 +261,6 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       mediaType: resolvedMediaType,
       tmdbId: resolvedTmdbId,
       originalTitle: item.originalTitle || latestDetails?.originalTitle,
-      bingetrixUrl:
-        item.bingetrixUrl ||
-        (resolvedMediaType !== 'tv' && resolvedTmdbId
-          ? `https://bingetrix.sc/watch/${resolvedTmdbId}`
-          : undefined),
       year:
         item.year && item.year !== 'HD'
           ? item.year
@@ -276,8 +282,21 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const overview = details?.overview || item.overview;
   const backdrop = details?.backdrop || item.backdrop || item.poster;
   const hasProbedLanguages = Array.isArray(details?.availableLanguages);
+  const directMappedLangs = Array.from(
+    new Set(
+      (item.languages || [])
+        .map((l) => String(l || '').trim().toUpperCase())
+        .filter((l): l is MovieAudioLangPreference =>
+          l === 'ES' || l === 'LAT' || l === 'VOSE' || l === 'EN'
+        )
+    )
+  );
   const visibleAudioOptions = hasProbedLanguages
     ? AUDIO_LANGUAGE_OPTIONS.filter((opt) => details!.availableLanguages!.includes(opt.code))
+    : item.directPlaybackUrl
+    ? AUDIO_LANGUAGE_OPTIONS.filter((opt) =>
+        (directMappedLangs.length > 0 ? directMappedLangs : ['ES']).includes(opt.code)
+      )
     : [];
 
   const ambientGlow = details?.dominantColor || extractSafeAmbientColor(title);
@@ -468,7 +487,10 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 <>
                   <button
                     type="button"
-                    disabled={(loading && !hasProbedLanguages) || (hasProbedLanguages && visibleAudioOptions.length === 0)}
+                    disabled={
+                      (loading && !hasProbedLanguages && !item.directPlaybackUrl) ||
+                      (hasProbedLanguages && visibleAudioOptions.length === 0 && !item.directPlaybackUrl)
+                    }
                     onClick={() => {
                       triggerHaptic('success');
                       const resolvedMediaType = details?.mediaType || item.mediaType;
@@ -478,11 +500,6 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                         mediaType: resolvedMediaType,
                         tmdbId: resolvedTmdbId,
                         originalTitle: item.originalTitle || details?.originalTitle,
-                        bingetrixUrl:
-                          item.bingetrixUrl ||
-                          (resolvedMediaType !== 'tv' && resolvedTmdbId
-                            ? `https://bingetrix.sc/watch/${resolvedTmdbId}`
-                            : undefined),
                         year:
                           item.year && item.year !== 'HD'
                             ? item.year
@@ -567,10 +584,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                       poster: item.poster || details?.poster,
                       tmdbId: item.tmdbId || details?.tmdbId,
                       url:
-                        item.bingetrixUrl ||
-                        (item.tmdbId || details?.tmdbId
-                          ? `https://bingetrix.sc/watch/${item.tmdbId || details?.tmdbId}`
-                          : undefined) ||
+                        item.directPlaybackUrl ||
                         item.movidyUrl ||
                         item.gnulaUrl ||
                         item.vestUrl,

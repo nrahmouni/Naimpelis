@@ -160,9 +160,14 @@ export function getStageWrapperStyle(isStageFullscreen: boolean): React.CSSPrope
   if (!isStageFullscreen) return undefined;
   return {
     position: 'fixed',
-    inset: 0,
-    width: '100vw',
-    height: '100vh',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100dvh',
+    maxWidth: '100vw',
+    maxHeight: '100dvh',
     zIndex: 250,
     borderRadius: 0,
   };
@@ -178,13 +183,17 @@ export function getStageWrapperClass(opts: {
   multiScreenCount?: number;
   multiScreenLayout?: 'corner' | 'split';
 }): string {
+  if (opts.isStageFullscreen) {
+    return 'bg-black overflow-hidden select-none';
+  }
+
   const isMultiSplitActive =
     !opts.isMinimized &&
     (opts.multiScreenCount ?? 1) >= 2 &&
     (opts.multiScreenLayout === 'split' || (opts.multiScreenCount ?? 1) >= 3);
 
   const heightCls =
-    opts.isTvMode || opts.isStageFullscreen
+    opts.isTvMode
       ? 'h-full'
       : opts.compactVideoForMobileKeyboard
       ? 'h-[122px] sm:aspect-video'
@@ -198,8 +207,7 @@ export function getStageWrapperClass(opts: {
     opts.isCinemaMode &&
     !opts.isMinimized &&
     !opts.isCompressed &&
-    !opts.isTvMode &&
-    !opts.isStageFullscreen
+    !opts.isTvMode
       ? 'z-50 lg:rounded-2xl ring-1 ring-white/15 shadow-[0_24px_90px_rgba(0,0,0,0.96)]'
       : '';
 

@@ -20,6 +20,7 @@ import { isSameCatalogItem } from '../../utils/storage';
 import { useAppStore, type PlaybackReturnContext } from '../../store/useAppStore';
 import { MediaDetailsModal } from '../MediaDetailsModal';
 import { SeriesEpisodePickerModal } from './SeriesEpisodePickerModal';
+import { ProviderSeriesModal } from '../providers/ProviderSeriesModal';
 
 interface GlobalVodModalsProps {
   lang: AppLanguage;
@@ -43,6 +44,10 @@ interface GlobalVodModalsProps {
   ) => void;
   onReplayHistoryItem: (item: WatchHistoryItem, forceRestart?: boolean) => void;
   onAddToQueue: (item: Omit<RoomQueueItem, 'id' | 'addedBy'>) => void;
+  onPlayCustomUrl?: (
+    rawUrl: string,
+    meta?: { title?: string; subtitle?: string; poster?: string }
+  ) => void;
 }
 
 export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
@@ -58,11 +63,14 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
   onPlaySeriesEpisode,
   onReplayHistoryItem,
   onAddToQueue,
+  onPlayCustomUrl,
 }) => {
   const requestedMovieModal = useAppStore((s) => s.requestedMovieModal);
   const requestedSeriesModal = useAppStore((s) => s.requestedSeriesModal);
+  const requestedProviderSeriesModal = useAppStore((s) => s.requestedProviderSeriesModal);
   const setRequestedMovieModal = useAppStore((s) => s.setRequestedMovieModal);
   const setRequestedSeriesModal = useAppStore((s) => s.setRequestedSeriesModal);
+  const setRequestedProviderSeriesModal = useAppStore((s) => s.setRequestedProviderSeriesModal);
 
   const [selectedSeries, setSelectedSeries] = useState<TvSeriesDetails | null>(null);
   const [highlightedEpisodeNumber, setHighlightedEpisodeNumber] = useState<number | null>(null);
@@ -441,6 +449,21 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
           onPlaySeriesEpisode(series, ep, pLang, opts);
         }}
         onAddToQueue={onAddToQueue}
+      />
+
+      <ProviderSeriesModal
+        series={requestedProviderSeriesModal}
+        onClose={() => setRequestedProviderSeriesModal(null)}
+        onPlayEpisode={(ep, series) => {
+          setRequestedProviderSeriesModal(null);
+          if (onPlayCustomUrl) {
+            onPlayCustomUrl(ep.playbackUrl, {
+              title: series.name,
+              subtitle: `T${ep.season}·E${ep.episodeNum} · ${ep.title}`,
+              poster: ep.poster || series.poster || undefined,
+            });
+          }
+        }}
       />
     </>
   );

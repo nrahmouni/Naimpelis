@@ -6,6 +6,13 @@ import type {
   SportsMatch,
 } from '../types';
 
+import { isFirstTeamBarcaOrMadridMatch } from '../components/home/barcaMadridHomeHelper';
+import {
+  formatLocalDateKey,
+  formatLocalKickoffTime,
+  getDeviceTimeZone,
+} from '../utils/localMatchTime';
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -80,8 +87,9 @@ export function useLiveScoresQuery(enabled = true) {
 
 export function useFootballBoardQuery(enabled = true, lang = 'es') {
   useLiveCatalogPush(enabled);
+  const deviceTz = getDeviceTimeZone();
   return useQuery<SportsMatch[]>({
-    queryKey: ['sports', 'football-board-home', lang],
+    queryKey: ['sports', 'football-board-home', lang, deviceTz],
     enabled,
     staleTime: 30_000,
     refetchInterval: (query) => {
@@ -90,67 +98,64 @@ export function useFootballBoardQuery(enabled = true, lang = 'es') {
       if (Array.isArray(matches)) {
         const now = Date.now();
         const nearOrLiveFeatured = matches.some((m) => {
-          const home = String(m.matchMeta?.homeTeam || '').toLowerCase();
-          const away = String(m.matchMeta?.awayTeam || '').toLowerCase();
-          const isFeatured =
-            home === 'barcelona' ||
-            home === 'fc barcelona' ||
-            home === 'real madrid' ||
-            away === 'barcelona' ||
-            away === 'fc barcelona' ||
-            away === 'real madrid';
-          if (!isFeatured) return false;
+          if (!isFirstTeamBarcaOrMadridMatch(m)) return false;
           if (m.matchMeta?.statusState === 'live' || m.isLive) return true;
           const k = Number(m.matchMeta?.kickoffMs || 0);
-          return k > 0 && k - now <= 15 * 60 * 1000 && k - now >= -150 * 60 * 1000;
+          return k > 0 && k - now <= 35 * 60 * 1000 && k - now >= -150 * 60 * 1000;
         });
         if (nearOrLiveFeatured) return sharedPushConnected ? 45_000 : 25_000;
       }
       return sharedPushConnected ? 120_000 : 60_000;
     },
     queryFn: async () => {
-      const dateKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' })
-        .format(new Date())
-        .replace(/-/g, '');
+      const tz = getDeviceTimeZone();
+      const dateKey = formatLocalDateKey(new Date(), tz);
       const res = await fetch(
-        `/api/sports/football-board?date=${dateKey}&lang=${encodeURIComponent(lang)}`
+        `/api/sports/football-board?date=${dateKey}&lang=${encodeURIComponent(lang)}&tz=${encodeURIComponent(tz)}`
       );
       if (!res.ok) throw new Error('Failed to load football board');
       const data = await res.json();
       const rawItems: FootballMatchboardItem[] = Array.isArray(data?.matches) ? data.matches : [];
-      return rawItems.map((item) => ({
-        id: item.id,
-        title: `${item.homeTeam} vs ${item.awayTeam}`,
-        competition: item.groupTitle,
-        sport: 'soccer',
-        time:
-          item.statusState === 'live'
-            ? item.statusLabel || 'EN VIVO'
-            : item.kickoffTime,
-        isLive: item.statusState === 'live',
-        is247Channel: false,
-        channels: item.channels || [],
-        matchMeta: {
-          eventId: item.eventId,
-          fotmobMatchId: item.fotmobMatchId,
-          leagueSlug: item.leagueSlug,
-          leagueName: item.leagueName,
-          homeTeam: item.homeTeam,
-          awayTeam: item.awayTeam,
-          homeShort: item.homeShort,
-          awayShort: item.awayShort,
-          homeLogo: item.homeLogo,
-          awayLogo: item.awayLogo,
-          homeScore: item.homeScore,
-          awayScore: item.awayScore,
-          statusState: item.statusState,
-          statusLabel: item.statusLabel,
-          kickoffMs: item.kickoffMs,
-          kickoffIso: item.kickoffIso,
-          kickoffTime: item.kickoffTime,
-          spanishBroadcaster: item.spanishBroadcaster,
-        },
-      }));
+      return rawItems.map((item) => {
+        const localKickoffTime = formatLocalKickoffTime(
+          item.kickoffMs > 0 ? item.kickoffMs : item.kickoffIso,
+          item.kickoffTime,
+          tz
+        );
+        return {
+          id: item.id,
+          title: `${item.homeTeam} vs ${item.awayTeam}`,
+          competition: item.groupTitle,
+          sport: 'soccer',
+          time:
+            item.statusState === 'live'
+              ? item.statusLabel || 'EN VIVO'
+              : localKickoffTime,
+          isLive: item.statusState === 'live',
+          is247Channel: false,
+          channels: item.channels || [],
+          matchMeta: {
+            eventId: item.eventId,
+            fotmobMatchId: item.fotmobMatchId,
+            leagueSlug: item.leagueSlug,
+            leagueName: item.leagueName,
+            homeTeam: item.homeTeam,
+            awayTeam: item.awayTeam,
+            homeShort: item.homeShort,
+            awayShort: item.awayShort,
+            homeLogo: item.homeLogo,
+            awayLogo: item.awayLogo,
+            homeScore: item.homeScore,
+            awayScore: item.awayScore,
+            statusState: item.statusState,
+            statusLabel: item.statusLabel,
+            kickoffMs: item.kickoffMs,
+            kickoffIso: item.kickoffIso,
+            kickoffTime: localKickoffTime,
+            spanishBroadcaster: item.spanishBroadcaster,
+          },
+        };
+      });
     },
   });
 }

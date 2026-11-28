@@ -168,7 +168,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     const active = idx === videoState.activeTrackIndex;
                     return (
                       <button
-                        key={tr.id || idx}
+                        key={`${tr.id || 'vod'}-${idx}`}
                         type="button"
                         onClick={() => {
                           triggerHaptic('light');
@@ -213,7 +213,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               const signalText = `${pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} ${idx + 1}${shortTag ? ` · ${shortTag}` : ''}`;
               return (
                 <button
-                  key={tr.id || idx}
+                  key={`${tr.id || 'live'}-${idx}`}
                   type="button"
                   title={tr.label}
                   onClick={() => {

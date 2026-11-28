@@ -223,5 +223,9 @@ export const OFFICIAL_CHANNEL_LOGO_URLS: Record<string, string> = {
 export function resolveOfficialChannelLogoUrl(
   ch: { id: string; logoUrl?: string | null }
 ): string | null {
-  return ch.logoUrl || OFFICIAL_CHANNEL_LOGO_URLS[ch.id] || null;
+  const official = OFFICIAL_CHANNEL_LOGO_URLS[ch.id] || null;
+  if (official) return official;
+  const raw = String(ch.logoUrl || '').trim();
+  if (!raw || /flagcdn\.com|\/flags\//i.test(raw)) return null;
+  return raw;
 }

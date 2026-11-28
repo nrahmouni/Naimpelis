@@ -33,11 +33,53 @@ export const AD_DOMAIN_PATTERNS = [
   '1xbet',
   'trafficjunky',
   'adnxs',
+  'defrostgauntlet',
+  'monetag',
+  'galaksion',
+  'juicyads',
+  'trafficstars',
+  'realsrv',
+  'histats',
+  'clckd',
 ];
 
 export function isBlockedAdUrl(url: string): boolean {
   const lower = url.toLowerCase();
   return AD_DOMAIN_PATTERNS.some((domain) => lower.includes(domain));
+}
+
+function getRootDomain(hostname: string): string {
+  const clean = String(hostname || '').toLowerCase().replace(/^www\./, '');
+  const parts = clean.split('.').filter(Boolean);
+  if (parts.length <= 2) return clean;
+  return parts.slice(-2).join('.');
+}
+
+function isAllowedSafePlayerLibraryUrl(absUrl: string): boolean {
+  try {
+    const u = new URL(absUrl);
+    const host = u.hostname.toLowerCase();
+    const path = u.pathname.toLowerCase();
+    if (host === 'ajax.googleapis.com') {
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path);
+    }
+    if (host === 'cdnjs.cloudflare.com') {
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr|font-awesome|clappr|shaka-player|dashjs)\//i.test(
+        path
+      );
+    }
+    if (host === 'cdn.jsdelivr.net' || host === 'unpkg.com') {
+      return /\/(jquery|hls\.js|video\.js|plyr|clappr|artplayer|shaka-player|dashjs)(?:@|\/)/i.test(
+        path
+      );
+    }
+    if (host === 'code.jquery.com') {
+      return /^\/jquery-/i.test(path);
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 export function sanitizeEmbedScript(rawJs: string, _scriptUrl = ''): string {
@@ -96,27 +138,51 @@ export function sanitizeEmbedHtml(rawHtml: string, baseHref: string): string {
   }
   html = html.replace(/<base\b[^>]*>/gi, '');
 
-  // 1. Strip CSP meta tags that can restrict same-origin proxied frames
-  html = html.replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '');
+  let baseHost = '';
+  let baseRoot = '';
+  try {
+    baseHost = new URL(resolvedBaseHref).hostname.toLowerCase();
+    baseRoot = getRootDomain(baseHost);
+  } catch {
+    baseHost = '';
+    baseRoot = '';
+  }
+
+  // 1. Strip CSP meta tags & ad-network verification meta tags (e.g. clckd, monetag)
+  html = html
+    .replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '')
+    .replace(
+      /<meta[^>]+name=["']?(?:clckd|monetag|juicyads|hilltopads|push-notifications|exoclick)[^"']*["']?[^>]*>/gi,
+      ''
+    );
 
   const isEmbedHostHostname = (host: string): boolean =>
-    /(^|\.)(vidfast\.[a-z.]+|vidlink\.pro|vidsrc\.(buzz|sh|to|me|cc|xyz|in|pm)|videm\.buzz|vidrock\.[a-z.]+|vidnest\.[a-z.]+|moviesapi\.[a-z.]+|vsembed\.[a-z.]+|2embed\.cc|streamsrcs\.2embed\.cc)$/i.test(
+    /(^|\.)(bingetrix\.sc|vidbolt\.st|ghostflix\.st|screenfetch4\.cyou|2vcdn\.skin|vidfast\.[a-z.]+|vidlink\.pro|vidsrc\.(buzz|sh|to|me|cc|xyz|in|pm)|videm\.buzz|vidrock\.[a-z.]+|vidnest\.[a-z.]+|moviesapi\.[a-z.]+|vsembed\.[a-z.]+|2embed\.cc|streamsrcs\.2embed\.cc|goodstream\.cc)$/i.test(
       host
     );
 
-  // 2. Remove external ad / popunder / anti-devtool scripts & proxy embed-host player/chunk scripts via /api/embed-script
+  // 2. Enforce strict allowlist on external <script src="..."> to block rotating ad/scam domains (e.g. defrostgauntlet.com, tagivi.com)
   html = html.replace(
     /<script\b([^>]*)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>([\s\S]*?)<\/script>/gi,
     (full, preAttrs, src, postAttrs, tail) => {
-      const rawSrc = String(src || '');
-      if (isBlockedAdUrl(rawSrc) || /adplox|whos\.amung\.us/i.test(rawSrc)) {
+      const rawSrc = String(src || '').trim();
+      if (!rawSrc || isBlockedAdUrl(rawSrc) || /adplox|whos\.amung\.us|disable-devtool/i.test(rawSrc)) {
         return '<!-- blocked ad script -->';
       }
       try {
         const absUrl = new URL(rawSrc, resolvedBaseHref).href;
         const parsed = new URL(absUrl);
+        const host = parsed.hostname.toLowerCase();
+        const sameSite = Boolean(baseRoot && getRootDomain(host) === baseRoot);
+        const knownPlayerHost = isEmbedHostHostname(host);
+        const safePlayerCdn = isAllowedSafePlayerLibraryUrl(absUrl);
+
+        if (!sameSite && !knownPlayerHost && !safePlayerCdn) {
+          return '<!-- blocked untrusted 3p script -->';
+        }
+
         if (
-          isEmbedHostHostname(parsed.hostname) &&
+          knownPlayerHost &&
           /\/_next\/static\/chunks\/|player|embed|sandbox/i.test(parsed.pathname)
         ) {
           const proxiedSrc = `/api/embed-script?url=${encodeURIComponent(
@@ -129,13 +195,13 @@ export function sanitizeEmbedHtml(rawHtml: string, baseHref: string): string {
           return `<script ${cleanedAttrs} src="${proxiedSrc}">${tail}</script>`;
         }
       } catch {
-        // leave non-URL script src as-is
+        // leave non-URL relative script src as-is
       }
       return full;
     }
   );
 
-  // 3. Remove small pure ad/popunder inline scripts, and surgically disarm sandbox detectors in any player script
+  // 3. Remove small pure ad/popunder/scam-alert inline scripts, and surgically disarm sandbox detectors in any player script
   html = html.replace(/<script\b(?![^>]*\bsrc\s*=)([^>]*)>([\s\S]*?)<\/script>/gi, (_full, attrs, body) => {
     let code = String(body || '');
     const isLargePlayerScript =
@@ -144,14 +210,14 @@ export function sanitizeEmbedHtml(rawHtml: string, baseHref: string): string {
 
     if (
       !isLargePlayerScript &&
-      /aclib|adcash|popunder|disabledevtool|unfortunatelyejectinflected|lahochat|lcban|tagivi|refcheck\.php|onclick\s*=\s*["']?window\.open/i.test(
+      /aclib|adcash|popunder|disabledevtool|unfortunatelyejectinflected|lahochat|lcban|tagivi|defrostgauntlet|refcheck\.php|browser\s+security|potential\s+threats|onclick\s*=\s*["']?window\.open/i.test(
         code
       )
     ) {
       return '<!-- blocked inline ad script -->';
     }
 
-    // Disarm top-window redirect & sandbox self-blocking detectors inside player scripts (vidsrc.buzz / videm.buzz / 2embed.cc / vidfast)
+    // Disarm top-window redirect & sandbox self-blocking detectors inside player scripts
     code = sanitizeEmbedScript(code, baseHref)
       .replace(/if\s*\(\s*Sandboxed\s*\(\s*\)\s*\)\s*throw\s*[^;]+;/gi, '')
       .replace(/if\s*\(\s*SB\s*===\s*['"]sandboxed['"]\s*\)/g, 'if(false)')
@@ -168,11 +234,34 @@ export function sanitizeEmbedHtml(rawHtml: string, baseHref: string): string {
     return `<script${attrs}>${code}</script>`;
   });
 
-  // 4. Strip sandbox error overlay markup & adplox tracking widgets
+  // 4. Strip sandbox error overlay markup, adplox tracking widgets, and third-party ad iframes
   html = html
     .replace(/<div\b[^>]*id\s*=\s*["']sbxErr["'][^>]*>[\s\S]*?<\/div>\s*<\/div>/gi, '')
     .replace(/<a\b[^>]+href\s*=\s*["']https?:\/\/adplox\.com[^"']*["'][^>]*>/gi, '<a href="javascript:void(0)">')
-    .replace(/<img\b[^>]+src\s*=\s*["']https?:\/\/whos\.amung\.us[^"']*["'][^>]*>/gi, '');
+    .replace(/<img\b[^>]+src\s*=\s*["']https?:\/\/whos\.amung\.us[^"']*["'][^>]*>/gi, '')
+    .replace(
+      /<iframe\b([^>]*)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>/gi,
+      (full, pre, iframeSrc, post) => {
+        const rawSrc = String(iframeSrc || '').trim();
+        if (!rawSrc || isBlockedAdUrl(rawSrc)) return '<!-- blocked ad iframe -->';
+        try {
+          const absUrl = new URL(rawSrc, resolvedBaseHref).href;
+          const parsed = new URL(absUrl);
+          const host = parsed.hostname.toLowerCase();
+          const sameSite = Boolean(baseRoot && getRootDomain(host) === baseRoot);
+          if (!sameSite && !isEmbedHostHostname(host)) {
+            return '<!-- blocked untrusted 3p iframe -->';
+          }
+          const proxiedUrl = `/api/embed-proxy?url=${encodeURIComponent(absUrl)}&referer=${encodeURIComponent(
+            resolvedBaseHref
+          )}`;
+          const cleaned = `${pre} ${post}`.replace(/\bsandbox\s*=\s*["'][^"']*["']/gi, '').trim();
+          return `<iframe ${cleaned} sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" src="${proxiedUrl}">`;
+        } catch {
+          return full;
+        }
+      }
+    );
 
   // 5. Route nested embed frames (e.g. 2embed.cc -> vidsrc.buzz / videm.buzz / streamsrcs) through /api/embed-proxy
   const toProxiedNestedEmbed = (urlVal: string): string => {
@@ -183,24 +272,38 @@ export function sanitizeEmbedHtml(rawHtml: string, baseHref: string): string {
   };
   html = html
     .replace(
-      /(data-src\s*=\s*["'])(https?:\/\/(?:www\.)?(?:vidsrc\.buzz|videm\.buzz|streamsrcs\.2embed\.cc)\/[^"']+)(["'])/gi,
+      /(data-src\s*=\s*["'])(https?:\/\/(?:www\.)?(?:vidsrc\.buzz|videm\.buzz|streamsrcs\.2embed\.cc|2embed\.cc|bingetrix\.sc|vidbolt\.st)\/[^"']+)(["'])/gi,
       (_m, pre, urlVal, post) => `${pre}${toProxiedNestedEmbed(urlVal)}${post}`
     )
     .replace(
-      /(go\s*\(\s*['"])(https?:\/\/(?:www\.)?(?:vidsrc\.buzz|videm\.buzz|streamsrcs\.2embed\.cc)\/[^'"]+)(['"]\s*\))/gi,
+      /(go\s*\(\s*['"])(https?:\/\/(?:www\.)?(?:vidsrc\.buzz|videm\.buzz|streamsrcs\.2embed\.cc|2embed\.cc|bingetrix\.sc|vidbolt\.st)\/[^'"]+)(['"]\s*\))/gi,
       (_m, pre, urlVal, post) => `${pre}${toProxiedNestedEmbed(urlVal)}${post}`
     );
 
-  // 6. Neutralize top-frame / sandbox checks, popup hijacks, and CORS-blocked upstream API/HLS calls via same-origin /api/embed-fetch & /api/embed-script
+  // 6. Neutralize top-frame / sandbox checks, popup hijacks, scam alerts, dynamic 3P script injection, and CORS-blocked upstream API/HLS calls
   const safeBaseLit = resolvedBaseHref.replace(/"/g, '&quot;');
   const guardScript = `<base href="${safeBaseLit}">
-<style>#sbxErr,#lhb{display:none!important;visibility:hidden!important;pointer-events:none!important;}</style>
+<style>#sbxErr,#lhb,[id*="adplox"],[class*="popunder"]{display:none!important;visibility:hidden!important;pointer-events:none!important;}</style>
 <script>(function(){
   var __BASE=${JSON.stringify(resolvedBaseHref)};
   var __PAGE=${JSON.stringify(baseHref)};
   var __BASE_ORIGIN='';
+  var __BASE_ROOT=${JSON.stringify(baseRoot)};
   try{__BASE_ORIGIN=new URL(__BASE).origin;}catch(e){}
-  var __EMBED_HOST_RE=/(^|\\.)(vidfast\\.[a-z.]+|vidlink\\.pro|vidsrc\\.(buzz|sh|to|me|cc|xyz|in|pm)|videm\\.buzz|vidrock\\.[a-z.]+|vidnest\\.[a-z.]+|moviesapi\\.[a-z.]+|vsembed\\.[a-z.]+|2embed\\.cc|goodstream\\.cc|relay\\.videm\\.buzz)$/i;
+  var __EMBED_HOST_RE=/(^|\\.)(bingetrix\\.sc|vidbolt\\.st|ghostflix\\.st|screenfetch4\\.cyou|2vcdn\\.skin|vidfast\\.[a-z.]+|vidlink\\.pro|vidsrc\\.(buzz|sh|to|me|cc|xyz|in|pm)|videm\\.buzz|vidrock\\.[a-z.]+|vidnest\\.[a-z.]+|moviesapi\\.[a-z.]+|vsembed\\.[a-z.]+|2embed\\.cc|streamsrcs\\.2embed\\.cc|goodstream\\.cc|relay\\.videm\\.buzz)$/i;
+  function __rootDom(h){var p=String(h||'').toLowerCase().replace(/^www\\./,'').split('.').filter(Boolean);return p.length<=2?p.join('.'):p.slice(-2).join('.');}
+  function __isTrustedScriptUrl(raw){
+    try{
+      if(!raw)return true;
+      var s=String(raw).trim();
+      if(!s||s.indexOf('blob:')===0||s.indexOf('data:')===0||s.indexOf('/api/')===0||s.indexOf(location.origin+'/api/')===0)return true;
+      var u=new URL(s,document.baseURI||__BASE);
+      var h=u.hostname.toLowerCase();
+      if(h===location.hostname||(__BASE_ROOT&&__rootDom(h)===__BASE_ROOT)||__EMBED_HOST_RE.test(h))return true;
+      if((h==='ajax.googleapis.com'||h==='cdnjs.cloudflare.com'||h==='cdn.jsdelivr.net'||h==='unpkg.com'||h==='code.jquery.com')&&/(jquery|hls\\.js|video\\.js|plyr|clappr|artplayer|shaka-player|dashjs)/i.test(u.pathname))return true;
+      return false;
+    }catch(e){return false;}
+  }
   function __toRelay(raw){
     try{
       if(raw===undefined||raw===null)return raw;
@@ -223,6 +326,7 @@ export function sanitizeEmbedHtml(rawHtml: string, baseHref: string): string {
       if(!raw)return raw;
       var s=String(raw);
       if(s.indexOf('blob:')===0||s.indexOf('data:')===0||s.indexOf('/api/embed-script')!==-1)return s;
+      if(!__isTrustedScriptUrl(s))return 'data:application/javascript,//blocked';
       var abs=new URL(s,document.baseURI||__BASE).href;
       var u=new URL(abs);
       if((u.origin===__BASE_ORIGIN||__EMBED_HOST_RE.test(u.hostname))&&/\\/_next\\/static\\/chunks\\/|player|embed|sandbox/i.test(u.pathname)){
@@ -231,11 +335,24 @@ export function sanitizeEmbedHtml(rawHtml: string, baseHref: string): string {
       return raw;
     }catch(e){return raw;}
   }
+  try{window.alert=function(){};window.confirm=function(){return false;};window.prompt=function(){return null;};if(navigator&&navigator.vibrate)navigator.vibrate=function(){return false;};}catch(e){}
   try{
     Object.defineProperty(Document.prototype,'domain',{configurable:true,get:function(){return location.hostname;},set:function(){}});
   }catch(e){}
   try{
     Object.defineProperty(document,'domain',{configurable:true,get:function(){return location.hostname;},set:function(){}});
+  }catch(e){}
+  try{
+    var __origAppendChild=Node.prototype.appendChild;
+    Node.prototype.appendChild=function(node){
+      if(node&&node.tagName==='SCRIPT'&&node.src&&!__isTrustedScriptUrl(node.src)){return node;}
+      return __origAppendChild.apply(this,arguments);
+    };
+    var __origInsertBefore=Node.prototype.insertBefore;
+    Node.prototype.insertBefore=function(node,ref){
+      if(node&&node.tagName==='SCRIPT'&&node.src&&!__isTrustedScriptUrl(node.src)){return node;}
+      return __origInsertBefore.apply(this,arguments);
+    };
   }catch(e){}
   try{
     var __origCreateEl=Document.prototype.createElement;

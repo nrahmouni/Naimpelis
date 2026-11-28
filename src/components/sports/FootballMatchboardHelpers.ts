@@ -56,17 +56,33 @@ export function normalizeFootballText(raw: string): string {
 
 export function isBarcaOrRealMadridMatch(homeTeam: string, awayTeam: string): boolean {
   const hay = normalizeFootballText(`${homeTeam} ${awayTeam}`);
-  return /\b(barcelona|fc barcelona|barca|real madrid)\b/.test(hay);
+  if (/\b(guayaquil|ecuador|barcelona sc|barca atletic|barcelona b|castilla|real madrid [bc])\b/.test(hay)) {
+    return false;
+  }
+  return /\b(fc barcelona|f\.?c\.? barcelona|barcelona|barca|real madrid)\b/.test(hay);
+}
+
+export function isAtleticoMadridMatch(homeTeam: string, awayTeam: string): boolean {
+  const hay = normalizeFootballText(`${homeTeam} ${awayTeam}`);
+  if (/\b(atletico (?:de )?madrid [bc]|atletico madrileno|femenin|women|u19|u21)\b/.test(hay)) {
+    return false;
+  }
+  return /\b(atletico madrid|atletico de madrid|club atletico de madrid|atl\.?\s*madrid)\b/.test(hay);
 }
 
 export function isSpainNationalTeamMatch(homeTeam: string, awayTeam: string): boolean {
   const hay = normalizeFootballText(`${homeTeam} ${awayTeam}`);
   if (/\bespanyol\b/.test(hay) && !/\b(espana|spain)\b/.test(hay)) return false;
+  if (/\b(u17|u19|u20|u21|u23|sub-?\d+|femenin|women|\bw\b)\b/.test(hay)) return false;
   return /\b(espana|spain|seleccion espanola|la roja)\b/.test(hay);
 }
 
 export function isPrioritySpanishHighlightMatch(homeTeam: string, awayTeam: string): boolean {
-  return isBarcaOrRealMadridMatch(homeTeam, awayTeam) || isSpainNationalTeamMatch(homeTeam, awayTeam);
+  return (
+    isBarcaOrRealMadridMatch(homeTeam, awayTeam) ||
+    isAtleticoMadridMatch(homeTeam, awayTeam) ||
+    isSpainNationalTeamMatch(homeTeam, awayTeam)
+  );
 }
 
 export function isPriorityTeamMatch(homeTeam: string, awayTeam: string): boolean {
@@ -133,8 +149,16 @@ export function matchesFootballSearchFilter(
   if (q === 'espana' || q === 'seleccion' || q === 'seleccion espanola' || q === 'la roja') {
     return isSpainNationalTeamMatch(m.homeTeam, m.awayTeam);
   }
+  if (q === 'atletico' || q === 'atletico madrid' || q === 'atletico de madrid') {
+    return isAtleticoMadridMatch(m.homeTeam, m.awayTeam);
+  }
   if (q === 'barca' || q === 'barcelona') {
-    return /\b(barcelona|fc barcelona|barca)\b/.test(hay);
+    return (
+      !hay.includes('ecuador') &&
+      !hay.includes('guayaquil') &&
+      !hay.includes('barcelona sc') &&
+      /\b(barcelona|fc barcelona|barca)\b/.test(hay)
+    );
   }
   return hay.includes(q);
 }
@@ -163,8 +187,11 @@ export function resolveActiveCalendarScope(
   ) {
     return 'espana';
   }
-  if (sq === 'barca' || sq === 'barcelona' || sq.includes('barcelona')) {
+  if ((sq === 'barca' || sq === 'barcelona' || sq.includes('barcelona')) && !sq.includes('ecuador') && !sq.includes('guayaquil') && !sq.includes('sc')) {
     return 'barcelona';
+  }
+  if (sq === 'atletico' || sq === 'atletico madrid' || sq.includes('atletico de madrid') || sq.includes('atletico madrid')) {
+    return 'atletico';
   }
   if (sq === 'real madrid' || sq.includes('real madrid')) {
     return 'real_madrid';
