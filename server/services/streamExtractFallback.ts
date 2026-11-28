@@ -6,6 +6,7 @@ import {
   normalizeTitleForMatch,
   type TrackRecord,
 } from '../extractors/httpHelpers.ts';
+import { probeVidsrcBuzzHasContent } from '../extractors/bingetrixMovidy.ts';
 
 function parseYtDurationSeconds(durText: string): number {
   const clean = String(durText || '').trim();
@@ -22,140 +23,51 @@ export function toProxiedEmbedUrl(url: string, isSandboxedFrame: boolean): strin
     url
   );
   const shouldProxyHtml =
-    /(^|\.)(2embed\.cc|bingetrix\.sc|vidbolt\.st)/i.test(url) ||
+    /(^|\.)(vidsrc\.buzz|videm\.buzz|2embed\.cc|vidfast\.[a-z.]+)/i.test(url) ||
     (isSandboxedFrame && !isCloudflareDirectEmbed);
   return shouldProxyHtml ? `/api/embed-proxy?url=${encodeURIComponent(url)}` : url;
 }
 
-const KNOWN_TRUSTED_WEB_EMBED_RE =
-  /(?:^|\.)(bingetrix\.sc|vidbolt\.st|2embed\.cc|vidsrc\.[a-z]+|vidlink\.pro|vidfast\.[a-z.]+|videm\.buzz|player\.videasy\.net|player\.vidzee\.wtf|vixsrc\.to|moviesapi\.club|megaplay\.buzz|primesrc\.me|ok\.ru|vk\.com|vkvideo\.ru|archive\.org|dailymotion\.com|youtube\.com|youtu\.be)$/i;
-
 export async function verifyWebEmbedCandidateAlive(
   track: TrackRecord,
-  url: string,
-  signal?: AbortSignal
+  url: string
 ): Promise<boolean> {
-  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
   if (!url || !/^https?:\/\//i.test(url)) return false;
-
-  let parsedHost = '';
-  try {
-    parsedHost = new URL(url).hostname.toLowerCase();
-  } catch {
-    return false;
+  if (/player\.gnulahd\./i.test(url)) {
+    try {
+      const headRes = await fetch(url, {
+        method: 'HEAD',
+        redirect: 'manual',
+        headers: { Referer: 'https://ww3.gnulahd.nu/', 'User-Agent': CHROME_UA },
+        signal: AbortSignal.timeout(2200),
+      });
+      const loc = String(headRes.headers.get('location') || '').toLowerCase();
+      if (loc.includes('aviso.mp4')) return false;
+    } catch {
+      // allow if HEAD check itself timed out
+    }
   }
-  const isTrustedEmbedHost = KNOWN_TRUSTED_WEB_EMBED_RE.test(parsedHost);
-  const isGnulaUrl = /gnulahd\./i.test(url) || track.id.startsWith('gnula-');
-
   if (/voe\.[a-z]+/i.test(url) && !track.id.startsWith('movidy-')) {
     try {
       const check = await curlGetText(
         url,
         { Referer: 'https://embed69.org/', 'User-Agent': CHROME_UA },
         3,
-        true,
-        true,
-        signal
+        true
       );
       if (
-        !check.text ||
+        check.text &&
         /<title>\s*404|not found<\/title>|file was deleted|no longer available/i.test(
           check.text.slice(0, 1200)
         )
       ) {
         return false;
       }
-      return /<(?:html|head|body|div|iframe|script|video)\b/i.test(check.text);
-    } catch (err) {
-      if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') throw err;
-      return false;
+    } catch {
+      // allow on network timeout
     }
   }
-
-  try {
-    const reqSig = signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(1300)])
-      : AbortSignal.timeout(1300);
-    const res = await fetch(url, {
-      method: 'GET',
-      redirect: 'follow',
-      headers: {
-        Range: 'bytes=0-1535',
-        Referer: isGnulaUrl ? 'https://ww3.gnulahd.nu/' : `${new URL(url).origin}/`,
-        'User-Agent': CHROME_UA,
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      },
-      signal: reqSig,
-    });
-
-    const finalUrl = String(res.url || url).toLowerCase();
-    if (finalUrl.includes('aviso.mp4') || /\.(mp4|m4v|mkv|webm|avi|ts|m3u8)(\?|$)/i.test(finalUrl)) {
-      try {
-        await res.body?.cancel?.();
-      } catch {
-        // ignore
-      }
-      return false;
-    }
-
-    if (res.status >= 400 && res.status !== 416) {
-      try {
-        await res.body?.cancel?.();
-      } catch {
-        // ignore
-      }
-      return false;
-    }
-
-    const ct = String(res.headers.get('content-type') || '').toLowerCase();
-    if (
-      ct &&
-      (ct.startsWith('video/') ||
-        ct.startsWith('audio/') ||
-        ct.startsWith('image/') ||
-        ct.includes('octet-stream') ||
-        ct.includes('mp4') ||
-        ct.includes('mpegurl') ||
-        ct.includes('application/json') ||
-        (!ct.includes('html') && !ct.includes('text/plain')))
-    ) {
-      try {
-        await res.body?.cancel?.();
-      } catch {
-        // ignore
-      }
-      return false;
-    }
-
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (
-      (buf.length >= 8 && buf.subarray(4, 8).toString('ascii') === 'ftyp') ||
-      (buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) ||
-      buf.subarray(0, Math.min(buf.length, 512)).includes(0)
-    ) {
-      return false;
-    }
-
-    const snippet = buf.toString('utf8', 0, Math.min(buf.length, 1536));
-    if (
-      /aviso\.mp4|<title>\s*404|not found<\/title>|file was deleted|no longer available|video has been removed/i.test(
-        snippet
-      )
-    ) {
-      return false;
-    }
-    if (snippet.trim().length > 0 && !snippet.includes('<')) {
-      return false;
-    }
-    if (!isTrustedEmbedHost && !/<(?:html|head|body|div|iframe|script|video|meta)\b/i.test(snippet)) {
-      return false;
-    }
-    return true;
-  } catch (err) {
-    if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') throw err;
-    // Trusted SPA embed players behind Cloudflare/CORS can fail Node fetch; unverified hosts must pass HTML probe
-    return isTrustedEmbedHost && !isGnulaUrl;
-  }
+  return true;
 }
 
 export async function searchYouTubeFullFallback(opts: {
@@ -353,43 +265,107 @@ export async function buildWebEmbedTracks(opts: {
     effectiveMediaType,
     effectiveSeason,
     effectiveEpisode,
+    rawInput,
     isSandboxedFrame,
   } = opts;
   if (!resolvedTmdbId) return [];
   const idStr = String(resolvedTmdbId);
   const s = Math.max(1, effectiveSeason || 1);
   const e = Math.max(1, effectiveEpisode || 1);
+  const isExplicitVidfastInput = /(^|\/|https?:\/\/)(?:www\.)?vidfast\.[a-z.]+/i.test(rawInput);
 
-  const bingetrixEntry =
+  const hasBuzzContent = await probeVidsrcBuzzHasContent({
+    tmdbId: idStr,
+    mediaType: effectiveMediaType,
+    season: s,
+    episode: e,
+  });
+
+  const vidfastEntry =
     effectiveMediaType === 'tv'
       ? {
-          id: `embed-bingetrix-${idStr}-${s}-${e}`,
-          label: 'Bingetrix · Web HD',
-          url: `https://bingetrix.sc/watch/tv/${idStr}/${s}/${e}`,
+          id: `embed-vidfast-${idStr}-${s}-${e}`,
+          label: 'Servidor Web · VidFast HD',
+          url: isExplicitVidfastInput && /vidfast\.[a-z.]+\/tv\//i.test(rawInput)
+            ? rawInput
+            : `https://vidfast.vc/tv/${idStr}/${s}/${e}?autoPlay=true&theme=9146FF`,
           proxyHtml: true,
           sandboxSafe: true,
         }
       : {
-          id: `embed-bingetrix-${idStr}`,
-          label: 'Bingetrix · Web HD',
-          url: `https://bingetrix.sc/watch/${idStr}`,
+          id: `embed-vidfast-${idStr}`,
+          label: 'Servidor Web · VidFast HD',
+          url: isExplicitVidfastInput && /vidfast\.[a-z.]+\/movie\//i.test(rawInput)
+            ? rawInput
+            : `https://vidfast.vc/movie/${idStr}?autoPlay=true&theme=9146FF`,
           proxyHtml: true,
           sandboxSafe: true,
         };
 
-  const vidboltEntry =
+  const vidrockEntry =
     effectiveMediaType === 'tv'
       ? {
-          id: `embed-vidbolt-${idStr}-${s}-${e}`,
-          label: 'Ghostflix · Multi-Audio HD',
-          url: `https://vidbolt.st/embed/tv/${idStr}/${s}/${e}`,
+          id: `embed-vidrock-${idStr}-${s}-${e}`,
+          label: 'Servidor Web · VidRock HD',
+          url: `https://vidrock.net/embed/tv/${idStr}/${s}/${e}`,
           proxyHtml: true,
           sandboxSafe: true,
         }
       : {
-          id: `embed-vidbolt-${idStr}`,
-          label: 'Ghostflix · Multi-Audio HD',
-          url: `https://vidbolt.st/embed/movie/${idStr}`,
+          id: `embed-vidrock-${idStr}`,
+          label: 'Servidor Web · VidRock HD',
+          url: `https://vidrock.net/embed/movie/${idStr}`,
+          proxyHtml: true,
+          sandboxSafe: true,
+        };
+
+  const vidnestEntry =
+    effectiveMediaType === 'tv'
+      ? {
+          id: `embed-vidnest-${idStr}-${s}-${e}`,
+          label: 'Servidor Web · VidNest HD',
+          url: `https://vidnest.fun/tv/${idStr}/${s}/${e}`,
+          proxyHtml: true,
+          sandboxSafe: true,
+        }
+      : {
+          id: `embed-vidnest-${idStr}`,
+          label: 'Servidor Web · VidNest HD',
+          url: `https://vidnest.fun/movie/${idStr}`,
+          proxyHtml: true,
+          sandboxSafe: true,
+        };
+
+  const vidsrcBuzzEntry =
+    effectiveMediaType === 'tv'
+      ? {
+          id: `embed-vidsrcbuzz-${idStr}-${s}-${e}`,
+          label: 'Servidor Web 1 · Cloud Limpio',
+          url: `https://vidsrc.buzz/embed/tv/${idStr}/${s}/${e}`,
+          proxyHtml: true,
+          sandboxSafe: true,
+        }
+      : {
+          id: `embed-vidsrcbuzz-${idStr}`,
+          label: 'Servidor Web 1 · Cloud Limpio',
+          url: `https://vidsrc.buzz/embed/movie/${idStr}`,
+          proxyHtml: true,
+          sandboxSafe: true,
+        };
+
+  const videmBuzzEntry =
+    effectiveMediaType === 'tv'
+      ? {
+          id: `embed-vidembuzz-${idStr}-${s}-${e}`,
+          label: 'Servidor Web 2 · VidEm Limpio',
+          url: `https://videm.buzz/embed/tv/${idStr}/${s}/${e}`,
+          proxyHtml: true,
+          sandboxSafe: true,
+        }
+      : {
+          id: `embed-vidembuzz-${idStr}`,
+          label: 'Servidor Web 2 · VidEm Limpio',
+          url: `https://videm.buzz/embed/movie/${idStr}`,
           proxyHtml: true,
           sandboxSafe: true,
         };
@@ -398,20 +374,39 @@ export async function buildWebEmbedTracks(opts: {
     effectiveMediaType === 'tv'
       ? {
           id: `embed-2embed-${idStr}-${s}-${e}`,
-          label: '2Embed · Cloud HD',
+          label: 'Servidor Web 3 · 2Embed Limpio',
           url: `https://www.2embed.cc/embedtv/${idStr}&s=${s}&e=${e}`,
           proxyHtml: true,
           sandboxSafe: true,
         }
       : {
           id: `embed-2embed-${idStr}`,
-          label: '2Embed · Cloud HD',
+          label: 'Servidor Web 3 · 2Embed Limpio',
           url: `https://www.2embed.cc/embed/${idStr}`,
           proxyHtml: true,
           sandboxSafe: true,
         };
 
-  const baseEntries = [bingetrixEntry, vidboltEntry, twoEmbedEntry];
+  let baseEntries: any[];
+  if (isExplicitVidfastInput) {
+    baseEntries = [vidfastEntry, vidrockEntry, vidnestEntry, twoEmbedEntry];
+  } else if (hasBuzzContent) {
+    baseEntries = [
+      vidsrcBuzzEntry,
+      videmBuzzEntry,
+      vidfastEntry,
+      vidrockEntry,
+      twoEmbedEntry,
+    ];
+  } else {
+    baseEntries = [
+      vidfastEntry,
+      vidrockEntry,
+      vidnestEntry,
+      twoEmbedEntry,
+    ];
+  }
+
   const orderedEntries = (isSandboxedFrame
     ? baseEntries.filter((entry) => entry.sandboxSafe)
     : baseEntries

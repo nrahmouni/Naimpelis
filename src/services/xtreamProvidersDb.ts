@@ -20,27 +20,6 @@ function hasIndexedDb(): boolean {
 function openCatalogDb(): Promise<IDBDatabase | null> {
   if (!hasIndexedDb()) return Promise.resolve(null);
   return new Promise((resolve) => {
-    let settled = false;
-    const finish = (db: IDBDatabase | null) => {
-      if (settled) {
-        if (db) {
-          try {
-            db.close();
-          } catch {
-            // ignore
-          }
-        }
-        return;
-      }
-      settled = true;
-      resolve(db);
-    };
-
-    const timer =
-      typeof globalThis.setTimeout === 'function'
-        ? globalThis.setTimeout(() => finish(null), 2000)
-        : null;
-
     try {
       const req = indexedDB.open(XTREAM_IDB_NAME, XTREAM_IDB_VERSION);
       req.onupgradeneeded = () => {
@@ -49,21 +28,11 @@ function openCatalogDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(XTREAM_IDB_STORE, { keyPath: 'providerId' });
         }
       };
-      req.onsuccess = () => {
-        if (timer !== null) globalThis.clearTimeout(timer);
-        finish(req.result);
-      };
-      req.onerror = () => {
-        if (timer !== null) globalThis.clearTimeout(timer);
-        finish(null);
-      };
-      req.onblocked = () => {
-        if (timer !== null) globalThis.clearTimeout(timer);
-        finish(null);
-      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
     } catch {
-      if (timer !== null) globalThis.clearTimeout(timer);
-      finish(null);
+      resolve(null);
     }
   });
 }

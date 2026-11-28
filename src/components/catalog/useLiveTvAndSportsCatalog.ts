@@ -203,15 +203,8 @@ export function useLiveTvAndSportsCatalog({
     const onBelixSynced = () => {
       void fetchTdtCatalog();
     };
-    const onProvidersWarmed = () => {
-      void fetchTdtCatalog();
-    };
     window.addEventListener('belix-channels-synced', onBelixSynced);
-    window.addEventListener('riffan:providers-status-ready', onProvidersWarmed);
-    return () => {
-      window.removeEventListener('belix-channels-synced', onBelixSynced);
-      window.removeEventListener('riffan:providers-status-ready', onProvidersWarmed);
-    };
+    return () => window.removeEventListener('belix-channels-synced', onBelixSynced);
   }, [fetchTdtCatalog]);
 
   useEffect(() => {

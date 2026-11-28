@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
   Clapperboard,
   Film,
   Layers,
@@ -9,6 +7,7 @@ import {
   Play,
   RefreshCw,
   Search,
+  Server,
   Tv,
   X,
 } from 'lucide-react';
@@ -27,38 +26,7 @@ import { PosterImage } from '../ui/PosterImage';
 import { ProviderSeriesModal } from './ProviderSeriesModal';
 
 const BATCH_SIZE = 48;
-const MAX_SEARCH_ITEMS_PER_TYPE = 240;
-const UNIFIED_SECTION_PREVIEW_LIMIT = 12;
-
-export function normalizeProviderCatalogSearch(raw: string): string {
-  return String(raw || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export function matchesProviderCatalogTokens(
-  tokens: string[],
-  fields: Array<string | undefined | null>
-): boolean {
-  if (tokens.length === 0) return true;
-  const hay = normalizeProviderCatalogSearch(fields.filter(Boolean).join(' '));
-  if (!hay) return false;
-  for (let i = 0; i < tokens.length; i++) {
-    if (!hay.includes(tokens[i])) return false;
-  }
-  return true;
-}
-
-interface RemoteProviderSearchState {
-  query: string;
-  loading: boolean;
-  live: ProviderLiveItem[];
-  movies: ProviderMovieItem[];
-  series: ProviderSeriesItem[];
-}
+const SEARCH_DEBOUNCE_MS = 250;
 
 interface ProvidersCatalogSectionProps {
   onPlayChannel: (channel: SpanishTdtChannel) => void;
@@ -66,117 +34,39 @@ interface ProvidersCatalogSectionProps {
     rawUrl: string,
     meta?: { title?: string; subtitle?: string; poster?: string }
   ) => void;
-  autoLoadCatalog?: boolean;
 }
 
 export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = ({
   onPlayChannel,
   onPlayCustomUrl,
-  autoLoadCatalog = false,
 }) => {
-  const {
-    orderedSlots,
-    totals,
-    isSyncingAny,
-    hasLoadedFullCatalogs,
-    loadFullCatalog,
-    loadSingleProvider,
-    refreshAllProviders,
-  } = useXtreamProvidersCatalog(autoLoadCatalog);
+  const { orderedSlots, totals, isSyncingAny, refreshAllProviders } =
+    useXtreamProvidersCatalog(true);
 
-  const [isExpanded, setIsExpanded] = useState<boolean>(autoLoadCatalog);
   const [selectedScope, setSelectedScope] = useState<'all' | string>('all');
   const [mediaTab, setMediaTab] = useState<ProviderMediaTab>('live');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [searchScopeTab, setSearchScopeTab] = useState<'all' | ProviderMediaTab>('all');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+  const [searchInput, setSearchInput] = useState<string>('');
+  const [debouncedQuery, setDebouncedQuery] = useState<string>('');
   const [visibleLimit, setVisibleLimit] = useState<number>(BATCH_SIZE);
   const [activeSeriesModal, setActiveSeriesModal] = useState<ProviderSeriesItem | null>(null);
-  const [remoteSearch, setRemoteSearch] = useState<RemoteProviderSearchState>({
-    query: '',
-    loading: false,
-    live: [],
-    movies: [],
-    series: [],
-  });
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const normalizedQuery = useMemo(
-    () => normalizeProviderCatalogSearch(searchQuery),
-    [searchQuery]
-  );
-  const queryTokens = useMemo(
-    () => (normalizedQuery ? normalizedQuery.split(' ').filter(Boolean) : []),
-    [normalizedQuery]
-  );
-  const hasSearchQuery = queryTokens.length > 0;
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchInput.trim().toLowerCase());
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
   useEffect(() => {
     setVisibleLimit(BATCH_SIZE);
-  }, [selectedScope, mediaTab, selectedCategoryId, normalizedQuery, searchScopeTab]);
+  }, [selectedScope, mediaTab, selectedCategoryId, debouncedQuery]);
 
   useEffect(() => {
     setSelectedCategoryId('all');
   }, [selectedScope, mediaTab]);
-
-  // Query backend fast warmed index immediately when searching so users see results
-  // even while all 11 full catalogs are finishing background sync.
-  useEffect(() => {
-    const trimmed = searchQuery.trim();
-    if (trimmed.length < 2) {
-      setRemoteSearch((prev) =>
-        prev.query || prev.loading || prev.live.length || prev.movies.length || prev.series.length
-          ? { query: '', loading: false, live: [], movies: [], series: [] }
-          : prev
-      );
-      return;
-    }
-
-    const ctrl = new AbortController();
-    setRemoteSearch((prev) => ({ ...prev, query: trimmed, loading: true }));
-
-    const timer = window.setTimeout(async () => {
-      try {
-        const res = await fetch(
-          `/api/providers/search?q=${encodeURIComponent(trimmed)}&limit=36`,
-          { signal: ctrl.signal }
-        );
-        if (!res.ok) {
-          if (!ctrl.signal.aborted) {
-            setRemoteSearch((prev) => ({ ...prev, loading: false }));
-          }
-          return;
-        }
-        const json = (await res.json().catch(() => null)) as
-          | {
-              success?: boolean;
-              live?: ProviderLiveItem[];
-              movies?: ProviderMovieItem[];
-              series?: ProviderSeriesItem[];
-            }
-          | null;
-        if (ctrl.signal.aborted) return;
-        setRemoteSearch({
-          query: trimmed,
-          loading: false,
-          live: Array.isArray(json?.live) ? json.live : [],
-          movies: Array.isArray(json?.movies) ? json.movies : [],
-          series: Array.isArray(json?.series) ? json.series : [],
-        });
-      } catch {
-        if (!ctrl.signal.aborted) {
-          setRemoteSearch((prev) => ({ ...prev, loading: false }));
-        }
-      }
-    }, 180);
-
-    return () => {
-      ctrl.abort();
-      window.clearTimeout(timer);
-    };
-  }, [searchQuery]);
 
   const activeSlots = useMemo(() => {
     if (selectedScope === 'all') return orderedSlots;
@@ -188,23 +78,23 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
     let movies = 0;
     let series = 0;
     for (const slot of activeSlots) {
-      live += slot.counts.live;
-      movies += slot.counts.movies;
-      series += slot.counts.series;
+      if (slot.data) {
+        live += slot.data.counts.live;
+        movies += slot.data.counts.movies;
+        series += slot.data.counts.series;
+      }
     }
     return { live, movies, series };
   }, [activeSlots]);
 
   const availableCategories = useMemo<ProviderCategoryItem[]>(() => {
-    if (hasSearchQuery && searchScopeTab === 'all') return [];
-    const effectiveTab = hasSearchQuery ? searchScopeTab : mediaTab;
     const map = new Map<string, string>();
     for (const slot of activeSlots) {
       if (!slot.data) continue;
       const list =
-        effectiveTab === 'live'
+        mediaTab === 'live'
           ? slot.data.liveCategories
-          : effectiveTab === 'movies'
+          : mediaTab === 'movies'
           ? slot.data.vodCategories
           : slot.data.seriesCategories;
       for (const c of list) {
@@ -216,293 +106,98 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
     return Array.from(map.entries())
       .map(([id, name]) => ({ id, name }))
       .slice(0, 80);
-  }, [activeSlots, mediaTab, hasSearchQuery, searchScopeTab]);
-
-  const isUnfiltered = selectedCategoryId === 'all';
+  }, [activeSlots, mediaTab]);
 
   const filteredLive = useMemo<ProviderLiveItem[]>(() => {
-    if (!hasSearchQuery && mediaTab !== 'live') return [];
+    if (mediaTab !== 'live') return [];
     const out: ProviderLiveItem[] = [];
-    const seenIds = new Set<string>();
-
     for (const slot of activeSlots) {
       const list = slot.data?.liveStreams;
       if (!list) continue;
-      if (!hasSearchQuery && isUnfiltered) {
-        const remaining = visibleLimit - out.length;
-        if (remaining <= 0) break;
-        const take = Math.min(remaining, list.length);
-        for (let i = 0; i < take; i++) out.push(list[i]);
-        continue;
-      }
       for (let i = 0; i < list.length; i++) {
         const item = list[i];
         if (
-          !isUnfiltered &&
+          selectedCategoryId !== 'all' &&
           item.categoryName.trim().toLowerCase() !== selectedCategoryId
         ) {
           continue;
         }
         if (
-          hasSearchQuery &&
-          !matchesProviderCatalogTokens(queryTokens, [
-            item.name,
-            item.categoryName,
-            item.providerName,
-          ])
+          debouncedQuery &&
+          !item.name.toLowerCase().includes(debouncedQuery) &&
+          !item.categoryName.toLowerCase().includes(debouncedQuery) &&
+          !item.providerName.toLowerCase().includes(debouncedQuery)
         ) {
           continue;
         }
-        if (!seenIds.has(item.id)) {
-          seenIds.add(item.id);
-          out.push(item);
-          if (hasSearchQuery && out.length >= MAX_SEARCH_ITEMS_PER_TYPE) break;
-        }
-      }
-      if (hasSearchQuery && out.length >= MAX_SEARCH_ITEMS_PER_TYPE) break;
-    }
-
-    if (hasSearchQuery && remoteSearch.live.length > 0 && out.length < MAX_SEARCH_ITEMS_PER_TYPE) {
-      for (const item of remoteSearch.live) {
-        if (selectedScope !== 'all' && item.providerId !== selectedScope) continue;
-        if (
-          !isUnfiltered &&
-          item.categoryName.trim().toLowerCase() !== selectedCategoryId
-        ) {
-          continue;
-        }
-        if (
-          !matchesProviderCatalogTokens(queryTokens, [
-            item.name,
-            item.categoryName,
-            item.providerName,
-          ])
-        ) {
-          continue;
-        }
-        if (!seenIds.has(item.id)) {
-          seenIds.add(item.id);
-          out.push(item);
-          if (out.length >= MAX_SEARCH_ITEMS_PER_TYPE) break;
-        }
+        out.push(item);
       }
     }
-
     return out;
-  }, [
-    activeSlots,
-    mediaTab,
-    selectedCategoryId,
-    isUnfiltered,
-    visibleLimit,
-    hasSearchQuery,
-    queryTokens,
-    remoteSearch.live,
-    selectedScope,
-  ]);
+  }, [activeSlots, mediaTab, selectedCategoryId, debouncedQuery]);
 
   const filteredMovies = useMemo<ProviderMovieItem[]>(() => {
-    if (!hasSearchQuery && mediaTab !== 'movies') return [];
+    if (mediaTab !== 'movies') return [];
     const out: ProviderMovieItem[] = [];
-    const seenIds = new Set<string>();
-
     for (const slot of activeSlots) {
       const list = slot.data?.vodStreams;
       if (!list) continue;
-      if (!hasSearchQuery && isUnfiltered) {
-        const remaining = visibleLimit - out.length;
-        if (remaining <= 0) break;
-        const take = Math.min(remaining, list.length);
-        for (let i = 0; i < take; i++) out.push(list[i]);
-        continue;
-      }
       for (let i = 0; i < list.length; i++) {
         const item = list[i];
         if (
-          !isUnfiltered &&
+          selectedCategoryId !== 'all' &&
           item.categoryName.trim().toLowerCase() !== selectedCategoryId
         ) {
           continue;
         }
         if (
-          hasSearchQuery &&
-          !matchesProviderCatalogTokens(queryTokens, [
-            item.name,
-            item.categoryName,
-            item.providerName,
-            item.year,
-          ])
+          debouncedQuery &&
+          !item.name.toLowerCase().includes(debouncedQuery) &&
+          !item.categoryName.toLowerCase().includes(debouncedQuery) &&
+          !item.providerName.toLowerCase().includes(debouncedQuery)
         ) {
           continue;
         }
-        if (!seenIds.has(item.id)) {
-          seenIds.add(item.id);
-          out.push(item);
-          if (hasSearchQuery && out.length >= MAX_SEARCH_ITEMS_PER_TYPE) break;
-        }
-      }
-      if (hasSearchQuery && out.length >= MAX_SEARCH_ITEMS_PER_TYPE) break;
-    }
-
-    if (hasSearchQuery && remoteSearch.movies.length > 0 && out.length < MAX_SEARCH_ITEMS_PER_TYPE) {
-      for (const item of remoteSearch.movies) {
-        if (selectedScope !== 'all' && item.providerId !== selectedScope) continue;
-        if (
-          !isUnfiltered &&
-          item.categoryName.trim().toLowerCase() !== selectedCategoryId
-        ) {
-          continue;
-        }
-        if (
-          !matchesProviderCatalogTokens(queryTokens, [
-            item.name,
-            item.categoryName,
-            item.providerName,
-            item.year,
-          ])
-        ) {
-          continue;
-        }
-        if (!seenIds.has(item.id)) {
-          seenIds.add(item.id);
-          out.push(item);
-          if (out.length >= MAX_SEARCH_ITEMS_PER_TYPE) break;
-        }
+        out.push(item);
       }
     }
-
     return out;
-  }, [
-    activeSlots,
-    mediaTab,
-    selectedCategoryId,
-    isUnfiltered,
-    visibleLimit,
-    hasSearchQuery,
-    queryTokens,
-    remoteSearch.movies,
-    selectedScope,
-  ]);
+  }, [activeSlots, mediaTab, selectedCategoryId, debouncedQuery]);
 
   const filteredSeries = useMemo<ProviderSeriesItem[]>(() => {
-    if (!hasSearchQuery && mediaTab !== 'series') return [];
+    if (mediaTab !== 'series') return [];
     const out: ProviderSeriesItem[] = [];
-    const seenIds = new Set<string>();
-
     for (const slot of activeSlots) {
       const list = slot.data?.seriesList;
       if (!list) continue;
-      if (!hasSearchQuery && isUnfiltered) {
-        const remaining = visibleLimit - out.length;
-        if (remaining <= 0) break;
-        const take = Math.min(remaining, list.length);
-        for (let i = 0; i < take; i++) out.push(list[i]);
-        continue;
-      }
       for (let i = 0; i < list.length; i++) {
         const item = list[i];
         if (
-          !isUnfiltered &&
+          selectedCategoryId !== 'all' &&
           item.categoryName.trim().toLowerCase() !== selectedCategoryId
         ) {
           continue;
         }
         if (
-          hasSearchQuery &&
-          !matchesProviderCatalogTokens(queryTokens, [
-            item.name,
-            item.categoryName,
-            item.providerName,
-            item.year,
-          ])
+          debouncedQuery &&
+          !item.name.toLowerCase().includes(debouncedQuery) &&
+          !item.categoryName.toLowerCase().includes(debouncedQuery) &&
+          !item.providerName.toLowerCase().includes(debouncedQuery)
         ) {
           continue;
         }
-        if (!seenIds.has(item.id)) {
-          seenIds.add(item.id);
-          out.push(item);
-          if (hasSearchQuery && out.length >= MAX_SEARCH_ITEMS_PER_TYPE) break;
-        }
-      }
-      if (hasSearchQuery && out.length >= MAX_SEARCH_ITEMS_PER_TYPE) break;
-    }
-
-    if (hasSearchQuery && remoteSearch.series.length > 0 && out.length < MAX_SEARCH_ITEMS_PER_TYPE) {
-      for (const item of remoteSearch.series) {
-        if (selectedScope !== 'all' && item.providerId !== selectedScope) continue;
-        if (
-          !isUnfiltered &&
-          item.categoryName.trim().toLowerCase() !== selectedCategoryId
-        ) {
-          continue;
-        }
-        if (
-          !matchesProviderCatalogTokens(queryTokens, [
-            item.name,
-            item.categoryName,
-            item.providerName,
-            item.year,
-          ])
-        ) {
-          continue;
-        }
-        if (!seenIds.has(item.id)) {
-          seenIds.add(item.id);
-          out.push(item);
-          if (out.length >= MAX_SEARCH_ITEMS_PER_TYPE) break;
-        }
+        out.push(item);
       }
     }
-
     return out;
-  }, [
-    activeSlots,
-    mediaTab,
-    selectedCategoryId,
-    isUnfiltered,
-    visibleLimit,
-    hasSearchQuery,
-    queryTokens,
-    remoteSearch.series,
-    selectedScope,
-  ]);
+  }, [activeSlots, mediaTab, selectedCategoryId, debouncedQuery]);
 
-  const loadedUnfilteredTotal = useMemo(() => {
-    let n = 0;
-    for (const slot of activeSlots) {
-      if (!slot.data) continue;
-      n +=
-        mediaTab === 'live'
-          ? slot.data.liveStreams.length
-          : mediaTab === 'movies'
-          ? slot.data.vodStreams.length
-          : slot.data.seriesList.length;
-    }
-    return n;
-  }, [activeSlots, mediaTab]);
-
-  const activeEffectiveTab: 'all' | ProviderMediaTab = hasSearchQuery
-    ? searchScopeTab
-    : mediaTab;
-
-  const totalSearchMatches =
-    filteredLive.length + filteredMovies.length + filteredSeries.length;
-
-  const totalMatchesCount = hasSearchQuery
-    ? activeEffectiveTab === 'all'
-      ? totalSearchMatches
-      : activeEffectiveTab === 'live'
+  const totalMatchesCount =
+    mediaTab === 'live'
       ? filteredLive.length
-      : activeEffectiveTab === 'movies'
+      : mediaTab === 'movies'
       ? filteredMovies.length
-      : filteredSeries.length
-    : isUnfiltered && hasLoadedFullCatalogs
-    ? loadedUnfilteredTotal
-    : mediaTab === 'live'
-    ? filteredLive.length
-    : mediaTab === 'movies'
-    ? filteredMovies.length
-    : filteredSeries.length;
+      : filteredSeries.length;
 
   useEffect(() => {
     const el = sentinelRef.current;
@@ -520,46 +215,6 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
     observer.observe(el);
     return () => observer.disconnect();
   }, [visibleLimit, totalMatchesCount]);
-
-  const handleToggleExpand = () => {
-    triggerHaptic('light');
-    const next = !isExpanded;
-    setIsExpanded(next);
-    if (next && !hasLoadedFullCatalogs) {
-      loadFullCatalog();
-    }
-  };
-
-  const handleSearchInputChange = (value: string) => {
-    const wasEmpty = searchQuery.trim().length === 0;
-    setSearchQuery(value);
-    if (value.trim().length > 0) {
-      if (wasEmpty) {
-        setSearchScopeTab('all');
-      }
-      if (!isExpanded) {
-        setIsExpanded(true);
-      }
-      if (!hasLoadedFullCatalogs) {
-        loadFullCatalog();
-      }
-    }
-  };
-
-  const handleClearSearch = () => {
-    setSearchQuery('');
-    setSearchScopeTab('all');
-    searchInputRef.current?.focus();
-  };
-
-  const handleServerChange = (nextScope: string) => {
-    setSelectedScope(nextScope);
-    if (nextScope !== 'all') {
-      loadSingleProvider(nextScope);
-    } else if (!hasLoadedFullCatalogs) {
-      loadFullCatalog();
-    }
-  };
 
   const handleLiveClick = (item: ProviderLiveItem) => {
     triggerHaptic('medium');
@@ -613,24 +268,23 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
     }
   };
 
-  const showCatalogBody = isExpanded;
   const activeScopeName =
     selectedScope === 'all'
-      ? 'Red de Servidores'
+      ? 'Catálogo Total'
       : orderedSlots.find((s) => s.providerId === selectedScope)?.providerName ||
-        'Servidor';
+        'Catálogo';
 
   return (
     <section
       data-testid="providers-catalog-section"
-      className="w-full overflow-hidden space-y-3 rounded-[22px] bg-[#0B0B10] border border-white/[0.08] p-4 sm:p-5"
+      className="space-y-4 rounded-[26px] bg-[#0B0B10] border border-white/[0.08] p-4 sm:p-5"
     >
-      {/* CLEAN UNCLIPPED SUMMARY HEADER */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
-        <div className="space-y-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
+      {/* TOP SUMMARY PANEL: PER-SERVER & ACCUMULATED TOTAL COUNTS */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <Layers className="w-4 h-4 text-[#A78BFA] shrink-0" />
-            <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight truncate">
+            <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
               {activeScopeName}
             </h2>
             <span className="text-xs font-mono text-zinc-400 tabular-nums">
@@ -639,23 +293,27 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-zinc-400 tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-300 tabular-nums">
             <span>
-              <strong className="text-zinc-100 font-semibold">
+              <strong className="text-white font-semibold">
                 {totals.totalLive.toLocaleString('es-ES')}
               </strong>{' '}
-              TV
+              TV en Vivo
             </span>
-            <span aria-hidden="true">·</span>
+            <span className="text-zinc-600" aria-hidden="true">
+              ·
+            </span>
             <span>
-              <strong className="text-zinc-100 font-semibold">
+              <strong className="text-white font-semibold">
                 {totals.totalMovies.toLocaleString('es-ES')}
               </strong>{' '}
               Películas
             </span>
-            <span aria-hidden="true">·</span>
+            <span className="text-zinc-600" aria-hidden="true">
+              ·
+            </span>
             <span>
-              <strong className="text-zinc-100 font-semibold">
+              <strong className="text-white font-semibold">
                 {totals.totalSeries.toLocaleString('es-ES')}
               </strong>{' '}
               Series
@@ -663,545 +321,312 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleToggleExpand}
-            className="min-h-10 px-3.5 rounded-xl bg-[#7C3AED]/18 hover:bg-[#7C3AED]/28 border border-[#7C3AED]/45 text-xs font-semibold text-[#D8B4FE] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            {isExpanded ? (
-              <>
-                <ChevronUp className="w-3.5 h-3.5" />
-                <span>Ocultar catálogo</span>
-              </>
-            ) : (
-              <>
-                <ChevronDown className="w-3.5 h-3.5" />
-                <span>Explorar catálogo</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setIsExpanded(true);
-              refreshAllProviders();
-            }}
-            disabled={isSyncingAny}
-            aria-label="Actualizar servidores"
-            className="min-h-10 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            {isSyncingAny ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A78BFA]" />
-            ) : (
-              <RefreshCw className="w-3.5 h-3.5 text-[#A78BFA]" />
-            )}
-            <span className="hidden sm:inline">Actualizar</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('light');
+            refreshAllProviders();
+          }}
+          disabled={isSyncingAny}
+          className="min-h-10 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 inline-flex items-center gap-2 self-start lg:self-auto cursor-pointer disabled:opacity-50 whitespace-nowrap"
+        >
+          {isSyncingAny ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A78BFA]" />
+          ) : (
+            <RefreshCw className="w-3.5 h-3.5 text-[#A78BFA]" />
+          )}
+          <span>Actualizar catálogo</span>
+        </button>
       </div>
 
-      {/* ALWAYS-VISIBLE UNIFIED SERVER SEARCH BAR (CHANNELS, MOVIES, SERIES) */}
-      <div className="flex items-center gap-2 rounded-2xl bg-black border border-white/[0.08] focus-within:border-[#7C3AED] px-3 transition-colors">
-        <Search className="w-4 h-4 text-zinc-400 shrink-0" />
-        <input
-          ref={searchInputRef}
-          type="search"
-          value={searchQuery}
-          onChange={(e) => handleSearchInputChange(e.target.value)}
-          placeholder="Buscar canales, películas o series en servidores..."
-          aria-label="Buscar canales, películas o series en Red de Servidores"
-          className="w-full min-h-11 bg-transparent text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none min-w-0"
-        />
-        {hasSearchQuery && (remoteSearch.loading || isSyncingAny) && (
-          <Loader2
-            className="w-3.5 h-3.5 animate-spin text-[#A78BFA] shrink-0"
-            aria-hidden="true"
-          />
-        )}
-        {searchQuery.length > 0 && (
-          <button
-            type="button"
-            onClick={handleClearSearch}
-            aria-label="Limpiar búsqueda"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
+      {/* DEDICATED SERVERS STRIP (FRIENDLY NAMES + EXACT COUNTS ONLY) */}
+      <div className="flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-1">
+        <button
+          type="button"
+          onClick={() => setSelectedScope('all')}
+          className={`min-h-14 px-3.5 py-2 rounded-2xl border text-left shrink-0 cursor-pointer transition-all ${
+            selectedScope === 'all'
+              ? 'bg-[#7C3AED]/20 border-[#7C3AED]/70 text-white'
+              : 'bg-[#111118] border-white/[0.07] text-zinc-300 hover:bg-white/[0.05]'
+          }`}
+        >
+          <div className="flex items-center gap-1.5 text-xs font-bold">
+            <Layers className="w-3.5 h-3.5 text-[#C4A7FF]" />
+            <span>Catálogo Total</span>
+          </div>
+          <div className="text-[11px] font-mono text-zinc-400 tabular-nums mt-0.5">
+            {totals.totalLive} TV · {totals.totalMovies} Cine · {totals.totalSeries} Series
+          </div>
+        </button>
+
+        {orderedSlots.map((slot) => {
+          const isActive = selectedScope === slot.providerId;
+          const counts = slot.data?.counts;
+          const isError = !slot.loading && slot.data?.status === 'error';
+          return (
+            <button
+              key={slot.providerId}
+              type="button"
+              onClick={() => setSelectedScope(slot.providerId)}
+              className={`min-h-14 px-3.5 py-2 rounded-2xl border text-left shrink-0 cursor-pointer transition-all ${
+                isActive
+                  ? 'bg-white/[0.1] border-white/30 text-white'
+                  : 'bg-[#111118] border-white/[0.07] text-zinc-300 hover:bg-white/[0.05]'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-xs font-bold">
+                <Server
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: slot.accentColor }}
+                />
+                <span className="whitespace-nowrap">{slot.providerName}</span>
+                {slot.loading && (
+                  <Loader2 className="w-3 h-3 animate-spin text-zinc-400 shrink-0" />
+                )}
+              </div>
+              <div className="text-[11px] font-mono text-zinc-400 tabular-nums mt-0.5 whitespace-nowrap">
+                {slot.loading && !counts
+                  ? 'Cargando...'
+                  : isError
+                  ? 'Sin respuesta'
+                  : `${counts?.live ?? 0} TV · ${counts?.movies ?? 0} Cine · ${counts?.series ?? 0} Series`}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
-      {showCatalogBody && (
-        <div className="space-y-3 pt-1 min-w-0">
-          {/* RESPONSIVE TABS (ALL + 3 MEDIA TYPES WHEN SEARCHING, 3 TABS WHEN BROWSING) */}
-          <div
-            className={`grid w-full gap-1 p-1 rounded-2xl bg-black border border-white/[0.08] ${
-              hasSearchQuery ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+      {/* MEDIA TABS + CATEGORY + 250MS DEBOUNCED SEARCH */}
+      <div className="flex flex-col md:flex-row md:items-center gap-2.5">
+        <div className="inline-flex items-center p-1 rounded-2xl bg-black border border-white/[0.08] shrink-0 self-start">
+          <button
+            type="button"
+            onClick={() => setMediaTab('live')}
+            className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+              mediaTab === 'live'
+                ? 'bg-[#7C3AED] text-white'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
-            {hasSearchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchScopeTab('all')}
-                className={`min-h-11 px-1.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 cursor-pointer transition-colors min-w-0 ${
-                  activeEffectiveTab === 'all'
-                    ? 'bg-[#7C3AED] text-white'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <span className="inline-flex items-center gap-1 truncate max-w-full">
-                  <Search className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Todo</span>
-                </span>
-                <span className="font-mono text-[10px] sm:text-[11px] opacity-85 tabular-nums">
-                  {totalSearchMatches.toLocaleString('es-ES')}
-                </span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setMediaTab('live');
-                if (hasSearchQuery) setSearchScopeTab('live');
-              }}
-              className={`min-h-11 px-1.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 cursor-pointer transition-colors min-w-0 ${
-                activeEffectiveTab === 'live'
-                  ? 'bg-[#7C3AED] text-white'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <span className="inline-flex items-center gap-1 truncate max-w-full">
-                <Tv className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">TV en Vivo</span>
-              </span>
-              <span className="font-mono text-[10px] sm:text-[11px] opacity-85 tabular-nums">
-                {(hasSearchQuery ? filteredLive.length : scopedCounts.live).toLocaleString('es-ES')}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setMediaTab('movies');
-                if (hasSearchQuery) setSearchScopeTab('movies');
-              }}
-              className={`min-h-11 px-1.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 cursor-pointer transition-colors min-w-0 ${
-                activeEffectiveTab === 'movies'
-                  ? 'bg-[#7C3AED] text-white'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <span className="inline-flex items-center gap-1 truncate max-w-full">
-                <Film className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Películas</span>
-              </span>
-              <span className="font-mono text-[10px] sm:text-[11px] opacity-85 tabular-nums">
-                {(hasSearchQuery ? filteredMovies.length : scopedCounts.movies).toLocaleString('es-ES')}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setMediaTab('series');
-                if (hasSearchQuery) setSearchScopeTab('series');
-              }}
-              className={`min-h-11 px-1.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 cursor-pointer transition-colors min-w-0 ${
-                activeEffectiveTab === 'series'
-                  ? 'bg-[#7C3AED] text-white'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <span className="inline-flex items-center gap-1 truncate max-w-full">
-                <Clapperboard className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Series</span>
-              </span>
-              <span className="font-mono text-[10px] sm:text-[11px] opacity-85 tabular-nums">
-                {(hasSearchQuery ? filteredSeries.length : scopedCounts.series).toLocaleString('es-ES')}
-              </span>
-            </button>
-          </div>
-
-          {/* CLEAN SERVER & CATEGORY SELECTORS (ZERO HORIZONTAL CLIPPING) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 min-w-0">
-            <select
-              value={selectedScope}
-              onChange={(e) => handleServerChange(e.target.value)}
-              aria-label="Filtrar por servidor"
-              className="w-full min-h-11 px-3 rounded-2xl bg-black border border-white/[0.08] focus:border-[#7C3AED] text-xs font-medium text-zinc-200 focus:outline-none cursor-pointer"
-            >
-              <option value="all">
-                Todos los servidores ({totals.readyCount}/{totals.totalProviders})
-              </option>
-              {orderedSlots.map((slot) => {
-                const suffix =
-                  slot.loading && slot.counts.live + slot.counts.movies + slot.counts.series === 0
-                    ? 'Cargando...'
-                    : !slot.loading && slot.status === 'error'
-                    ? 'Sin respuesta'
-                    : `${slot.counts.live.toLocaleString('es-ES')} TV · ${slot.counts.movies.toLocaleString('es-ES')} Cine · ${slot.counts.series.toLocaleString('es-ES')} Series`;
-                return (
-                  <option key={slot.providerId} value={slot.providerId}>
-                    {slot.providerName} ({suffix})
-                  </option>
-                );
-              })}
-            </select>
-
-            {availableCategories.length > 0 && (
-              <select
-                value={selectedCategoryId}
-                onChange={(e) => setSelectedCategoryId(e.target.value)}
-                aria-label="Filtrar por categoría"
-                className="w-full min-h-11 px-3 rounded-2xl bg-black border border-white/[0.08] focus:border-[#7C3AED] text-xs font-medium text-zinc-200 focus:outline-none cursor-pointer"
-              >
-                <option value="all">Todas las categorías</option>
-                {availableCategories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          {/* STATUS LINE */}
-          <div className="flex items-center justify-between gap-2 text-xs text-zinc-400 tabular-nums">
-            <span>
-              {hasSearchQuery
-                ? `${totalMatchesCount.toLocaleString('es-ES')} coincidencias para "${searchQuery.trim()}"`
-                : `Mostrando ${Math.min(visibleLimit, totalMatchesCount).toLocaleString('es-ES')} de ${totalMatchesCount.toLocaleString('es-ES')} resultados`}
+            <Tv className="w-3.5 h-3.5" />
+            <span>TV en Vivo</span>
+            <span className="font-mono text-[11px] opacity-80 tabular-nums">
+              ({scopedCounts.live.toLocaleString('es-ES')})
             </span>
-            {hasSearchQuery && (
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMediaTab('movies')}
+            className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+              mediaTab === 'movies'
+                ? 'bg-[#7C3AED] text-white'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Film className="w-3.5 h-3.5" />
+            <span>Películas</span>
+            <span className="font-mono text-[11px] opacity-80 tabular-nums">
+              ({scopedCounts.movies.toLocaleString('es-ES')})
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMediaTab('series')}
+            className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+              mediaTab === 'series'
+                ? 'bg-[#7C3AED] text-white'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Clapperboard className="w-3.5 h-3.5" />
+            <span>Series</span>
+            <span className="font-mono text-[11px] opacity-80 tabular-nums">
+              ({scopedCounts.series.toLocaleString('es-ES')})
+            </span>
+          </button>
+        </div>
+
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Buscar canal, película, serie o categoría..."
+            aria-label="Buscar en catálogo de servidores"
+            className="w-full min-h-11 pl-10 pr-9 rounded-2xl bg-black border border-white/[0.08] focus:border-[#7C3AED] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+          />
+          {searchInput && (
+            <button
+              type="button"
+              onClick={() => setSearchInput('')}
+              aria-label="Limpiar búsqueda"
+              className="w-7 h-7 rounded-lg text-zinc-400 hover:text-white flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {availableCategories.length > 0 && (
+          <select
+            value={selectedCategoryId}
+            onChange={(e) => setSelectedCategoryId(e.target.value)}
+            aria-label="Filtrar por categoría"
+            className="min-h-11 px-3 rounded-2xl bg-black border border-white/[0.08] focus:border-[#7C3AED] text-xs font-medium text-zinc-200 focus:outline-none max-w-full md:max-w-[220px] shrink-0 cursor-pointer"
+          >
+            <option value="all">Todas las categorías</option>
+            {availableCategories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* STATUS LINE */}
+      <div className="flex items-center justify-between text-xs text-zinc-400 tabular-nums">
+        <span>
+          Mostrando {Math.min(visibleLimit, totalMatchesCount).toLocaleString('es-ES')} de{' '}
+          {totalMatchesCount.toLocaleString('es-ES')} resultados
+        </span>
+      </div>
+
+      {/* BATCHED 48-CARD GRID WITH INTERSECTION OBSERVER */}
+      {totalMatchesCount > 0 ? (
+        <div className="space-y-4">
+          {mediaTab === 'live' && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+              {filteredLive.slice(0, visibleLimit).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleLiveClick(item)}
+                  className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                >
+                  <div className="relative w-full aspect-video bg-black">
+                    <PosterImage
+                      src={item.logo}
+                      alt={item.name}
+                      aspect="video"
+                      imgClassName="object-contain p-2 bg-[#09090E]"
+                      fallbackTitle={item.name}
+                      fallbackIcon={<Tv className="w-4 h-4" />}
+                    />
+                    <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                    </span>
+                  </div>
+                  <div className="p-2.5 space-y-0.5 min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">
+                      {item.name}
+                    </p>
+                    <p className="text-[11px] text-zinc-400 truncate">
+                      {item.categoryName} · {item.providerName}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {mediaTab === 'movies' && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+              {filteredMovies.slice(0, visibleLimit).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleMovieClick(item)}
+                  className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                >
+                  <div className="relative w-full">
+                    <PosterImage
+                      src={item.poster}
+                      alt={item.name}
+                      aspect="poster"
+                      fallbackTitle={item.name}
+                      fallbackIcon={<Film className="w-4 h-4" />}
+                    />
+                    <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                    </span>
+                  </div>
+                  <div className="p-2.5 space-y-0.5 min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">
+                      {item.name}
+                    </p>
+                    <p className="text-[11px] text-zinc-400 truncate">
+                      {item.categoryName} · {item.providerName}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {mediaTab === 'series' && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+              {filteredSeries.slice(0, visibleLimit).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setActiveSeriesModal(item);
+                  }}
+                  className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                >
+                  <div className="relative w-full">
+                    <PosterImage
+                      src={item.poster}
+                      alt={item.name}
+                      aspect="poster"
+                      fallbackTitle={item.name}
+                      fallbackIcon={<Clapperboard className="w-4 h-4" />}
+                    />
+                    <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                    </span>
+                  </div>
+                  <div className="p-2.5 space-y-0.5 min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">
+                      {item.name}
+                    </p>
+                    <p className="text-[11px] text-zinc-400 truncate">
+                      {item.categoryName} · {item.providerName}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {visibleLimit < totalMatchesCount && (
+            <div ref={sentinelRef} className="py-3 flex justify-center">
               <button
                 type="button"
-                onClick={handleClearSearch}
-                className="text-xs font-semibold text-[#C4A7FF] hover:text-white cursor-pointer"
+                onClick={() =>
+                  setVisibleLimit((prev) => Math.min(totalMatchesCount, prev + BATCH_SIZE))
+                }
+                className="min-h-10 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer"
               >
-                Limpiar búsqueda
+                Cargar {Math.min(BATCH_SIZE, totalMatchesCount - visibleLimit)} más
               </button>
-            )}
-          </div>
-
-          {/* SEARCH UNIFIED SECTIONS OR BATCHED 48-CARD GRID */}
-          {totalMatchesCount > 0 ? (
-            <div className="space-y-5">
-              {hasSearchQuery && activeEffectiveTab === 'all' ? (
-                <>
-                  {filteredLive.length > 0 && (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5">
-                          <Tv className="w-3.5 h-3.5 text-[#A78BFA]" />
-                          <span>TV en Vivo ({filteredLive.length})</span>
-                        </h3>
-                        {filteredLive.length > UNIFIED_SECTION_PREVIEW_LIMIT && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMediaTab('live');
-                              setSearchScopeTab('live');
-                            }}
-                            className="text-xs font-semibold text-[#C4A7FF] hover:text-white cursor-pointer"
-                          >
-                            Ver todos ({filteredLive.length})
-                          </button>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                        {filteredLive.slice(0, UNIFIED_SECTION_PREVIEW_LIMIT).map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => handleLiveClick(item)}
-                            className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col min-w-0"
-                          >
-                            <div className="relative w-full aspect-video bg-black">
-                              <PosterImage
-                                src={item.logo}
-                                alt={item.name}
-                                aspect="video"
-                                imgClassName="object-contain p-2 bg-[#09090E]"
-                                fallbackTitle={item.name}
-                                fallbackIcon={<Tv className="w-4 h-4" />}
-                              />
-                              <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
-                                <Play className="w-3.5 h-3.5 fill-current" />
-                              </span>
-                            </div>
-                            <div className="p-2.5 space-y-0.5 min-w-0">
-                              <p className="text-xs font-semibold text-white truncate">
-                                {item.name}
-                              </p>
-                              <p className="text-[11px] text-zinc-400 truncate">
-                                {item.categoryName} · {item.providerName}
-                              </p>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {filteredMovies.length > 0 && (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5">
-                          <Film className="w-3.5 h-3.5 text-[#A78BFA]" />
-                          <span>Películas ({filteredMovies.length})</span>
-                        </h3>
-                        {filteredMovies.length > UNIFIED_SECTION_PREVIEW_LIMIT && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMediaTab('movies');
-                              setSearchScopeTab('movies');
-                            }}
-                            className="text-xs font-semibold text-[#C4A7FF] hover:text-white cursor-pointer"
-                          >
-                            Ver todas ({filteredMovies.length})
-                          </button>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                        {filteredMovies.slice(0, UNIFIED_SECTION_PREVIEW_LIMIT).map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => handleMovieClick(item)}
-                            className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col min-w-0"
-                          >
-                            <div className="relative w-full">
-                              <PosterImage
-                                src={item.poster}
-                                alt={item.name}
-                                aspect="poster"
-                                fallbackTitle={item.name}
-                                fallbackIcon={<Film className="w-4 h-4" />}
-                              />
-                              <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
-                                <Play className="w-3.5 h-3.5 fill-current" />
-                              </span>
-                            </div>
-                            <div className="p-2.5 space-y-0.5 min-w-0">
-                              <p className="text-xs font-semibold text-white truncate">
-                                {item.name}
-                              </p>
-                              <p className="text-[11px] text-zinc-400 truncate">
-                                {item.categoryName} · {item.providerName}
-                              </p>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {filteredSeries.length > 0 && (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5">
-                          <Clapperboard className="w-3.5 h-3.5 text-[#A78BFA]" />
-                          <span>Series ({filteredSeries.length})</span>
-                        </h3>
-                        {filteredSeries.length > UNIFIED_SECTION_PREVIEW_LIMIT && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMediaTab('series');
-                              setSearchScopeTab('series');
-                            }}
-                            className="text-xs font-semibold text-[#C4A7FF] hover:text-white cursor-pointer"
-                          >
-                            Ver todas ({filteredSeries.length})
-                          </button>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                        {filteredSeries.slice(0, UNIFIED_SECTION_PREVIEW_LIMIT).map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('light');
-                              setActiveSeriesModal(item);
-                            }}
-                            className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col min-w-0"
-                          >
-                            <div className="relative w-full">
-                              <PosterImage
-                                src={item.poster}
-                                alt={item.name}
-                                aspect="poster"
-                                fallbackTitle={item.name}
-                                fallbackIcon={<Clapperboard className="w-4 h-4" />}
-                              />
-                              <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
-                                <Play className="w-3.5 h-3.5 fill-current" />
-                              </span>
-                            </div>
-                            <div className="p-2.5 space-y-0.5 min-w-0">
-                              <p className="text-xs font-semibold text-white truncate">
-                                {item.name}
-                              </p>
-                              <p className="text-[11px] text-zinc-400 truncate">
-                                {item.categoryName} · {item.providerName}
-                              </p>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  {activeEffectiveTab === 'live' && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                      {filteredLive.slice(0, visibleLimit).map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => handleLiveClick(item)}
-                          className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col min-w-0"
-                        >
-                          <div className="relative w-full aspect-video bg-black">
-                            <PosterImage
-                              src={item.logo}
-                              alt={item.name}
-                              aspect="video"
-                              imgClassName="object-contain p-2 bg-[#09090E]"
-                              fallbackTitle={item.name}
-                              fallbackIcon={<Tv className="w-4 h-4" />}
-                            />
-                            <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
-                              <Play className="w-3.5 h-3.5 fill-current" />
-                            </span>
-                          </div>
-                          <div className="p-2.5 space-y-0.5 min-w-0">
-                            <p className="text-xs font-semibold text-white truncate">
-                              {item.name}
-                            </p>
-                            <p className="text-[11px] text-zinc-400 truncate">
-                              {item.categoryName} · {item.providerName}
-                            </p>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {activeEffectiveTab === 'movies' && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                      {filteredMovies.slice(0, visibleLimit).map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => handleMovieClick(item)}
-                          className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col min-w-0"
-                        >
-                          <div className="relative w-full">
-                            <PosterImage
-                              src={item.poster}
-                              alt={item.name}
-                              aspect="poster"
-                              fallbackTitle={item.name}
-                              fallbackIcon={<Film className="w-4 h-4" />}
-                            />
-                            <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
-                              <Play className="w-3.5 h-3.5 fill-current" />
-                            </span>
-                          </div>
-                          <div className="p-2.5 space-y-0.5 min-w-0">
-                            <p className="text-xs font-semibold text-white truncate">
-                              {item.name}
-                            </p>
-                            <p className="text-[11px] text-zinc-400 truncate">
-                              {item.categoryName} · {item.providerName}
-                            </p>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {activeEffectiveTab === 'series' && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                      {filteredSeries.slice(0, visibleLimit).map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('light');
-                            setActiveSeriesModal(item);
-                          }}
-                          className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col min-w-0"
-                        >
-                          <div className="relative w-full">
-                            <PosterImage
-                              src={item.poster}
-                              alt={item.name}
-                              aspect="poster"
-                              fallbackTitle={item.name}
-                              fallbackIcon={<Clapperboard className="w-4 h-4" />}
-                            />
-                            <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
-                              <Play className="w-3.5 h-3.5 fill-current" />
-                            </span>
-                          </div>
-                          <div className="p-2.5 space-y-0.5 min-w-0">
-                            <p className="text-xs font-semibold text-white truncate">
-                              {item.name}
-                            </p>
-                            <p className="text-[11px] text-zinc-400 truncate">
-                              {item.categoryName} · {item.providerName}
-                            </p>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {visibleLimit < totalMatchesCount && (
-                    <div ref={sentinelRef} className="py-3 flex justify-center">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setVisibleLimit((prev) =>
-                            Math.min(totalMatchesCount, prev + BATCH_SIZE)
-                          )
-                        }
-                        className="min-h-10 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer"
-                      >
-                        Cargar {Math.min(BATCH_SIZE, totalMatchesCount - visibleLimit)} más
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
             </div>
+          )}
+        </div>
+      ) : (
+        <div className="py-10 text-center text-xs text-zinc-400 flex flex-col items-center gap-2">
+          {isSyncingAny ? (
+            <>
+              <Loader2 className="w-5 h-5 animate-spin text-[#A78BFA]" />
+              <span>Conectando servidores y materializando catálogo...</span>
+            </>
           ) : (
-            <div className="py-8 text-center text-xs text-zinc-400 flex flex-col items-center gap-2">
-              {isSyncingAny || (hasSearchQuery && remoteSearch.loading) ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin text-[#A78BFA]" />
-                  <span>
-                    {hasSearchQuery
-                      ? 'Buscando en los servidores conectados...'
-                      : 'Conectando servidores y preparando resultados...'}
-                  </span>
-                </>
-              ) : (
-                <span>
-                  {hasSearchQuery
-                    ? `No encontramos resultados para "${searchQuery.trim()}".`
-                    : 'No hay contenido que coincida con el filtro actual.'}
-                </span>
-              )}
-            </div>
+            <span>No hay contenido que coincida con el filtro actual.</span>
           )}
         </div>
       )}

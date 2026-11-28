@@ -148,9 +148,7 @@ export function createTrackAndQueuePlaybackHandlers(
             ? `Sincronizado en el segundo exacto (${Math.floor(resumeAt / 60)}:${String(
                 Math.floor(resumeAt % 60)
               ).padStart(2, '0')})`
-            : nextMode === 'embed'
-            ? 'Reproductor alternativo conectado'
-            : 'Reproduciendo señal HD directa',
+            : 'Reproduciendo señal HD sincronizada',
       });
       return;
     }

@@ -226,21 +226,13 @@ export function markHostNeedsCurlFallback(urlStr: string): void {
   }
 }
 
-function createAbortError(): Error {
-  return new DOMException('The operation was aborted.', 'AbortError');
-}
-
 export function h2GetRaw(
   targetUrl: string,
   headers: Record<string, string> = {},
   maxTimeSec = 6,
-  redirectsLeft = 4,
-  signal?: AbortSignal
+  redirectsLeft = 4
 ): Promise<{ buf: Buffer; effectiveUrl: string; status: number }> {
   return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      return reject(createAbortError());
-    }
     let u: URL;
     try {
       u = new URL(targetUrl);
@@ -251,9 +243,7 @@ export function h2GetRaw(
     if (u.protocol !== 'https:') {
       streamingFetch(targetUrl, {
         headers,
-        keepAliveAgent: true,
         timeoutMs: maxTimeSec * 1000,
-        signal,
       })
         .then(async (r) => ({
           buf: Buffer.from(await r.arrayBuffer()),
@@ -274,16 +264,10 @@ export function h2GetRaw(
         overallTimer = null;
       }
     };
-    const cleanupAbortListener = () => {
-      if (signal) {
-        signal.removeEventListener('abort', onAbort);
-      }
-    };
     const finishErr = (err: Error) => {
       if (settled) return;
       settled = true;
       clearOverallTimer();
-      cleanupAbortListener();
       try {
         client.destroy();
       } catch {
@@ -291,10 +275,6 @@ export function h2GetRaw(
       }
       reject(err);
     };
-    const onAbort = () => finishErr(createAbortError());
-    if (signal) {
-      signal.addEventListener('abort', onAbort, { once: true });
-    }
 
     overallTimer = setTimeout(() => {
       finishErr(new Error(`HTTP/2 connect/request timeout after ${maxTimeSec}s`));
@@ -335,21 +315,15 @@ export function h2GetRaw(
       if (settled) return;
       settled = true;
       clearOverallTimer();
-      cleanupAbortListener();
       try {
         client.close();
       } catch {
         // ignore
       }
 
-      if (signal?.aborted) {
-        reject(createAbortError());
-        return;
-      }
-
       if ([301, 302, 303, 307, 308].includes(status) && locationHeader && redirectsLeft > 0) {
         const nextUrl = new URL(locationHeader, targetUrl).href;
-        h2GetRaw(nextUrl, headers, maxTimeSec, redirectsLeft - 1, signal).then(resolve).catch(reject);
+        h2GetRaw(nextUrl, headers, maxTimeSec, redirectsLeft - 1).then(resolve).catch(reject);
         return;
       }
 
@@ -371,8 +345,7 @@ export function h2GetRaw(
 
     req.on('end', finalize);
     req.on('error', (err) => {
-      if (signal?.aborted) finishErr(createAbortError());
-      else if (chunks.length > 0) finalize();
+      if (chunks.length > 0) finalize();
       else finishErr(err);
     });
     req.setTimeout(maxTimeSec * 1000, () => {
@@ -393,28 +366,18 @@ export async function curlGetText(
   headers: Record<string, string> = {},
   maxTimeSec = 6,
   preferCurlCli = false,
-  forceIpv4 = true,
-  signal?: AbortSignal
+  forceIpv4 = true
 ): Promise<{ text: string; effectiveUrl: string }> {
-  if (signal?.aborted) {
-    throw createAbortError();
-  }
   const spainProxy = getSpainProxyUrlForTarget(targetUrl);
   if (!preferCurlCli && !spainProxy) {
     try {
-      const h2 = await h2GetRaw(targetUrl, headers, maxTimeSec, 4, signal);
+      const h2 = await h2GetRaw(targetUrl, headers, maxTimeSec);
       if (h2.buf.length > 0 && h2.status < 400) {
         return { text: h2.buf.toString('utf8'), effectiveUrl: h2.effectiveUrl };
       }
-    } catch (err) {
-      if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
-        throw createAbortError();
-      }
+    } catch {
       // fallback to curl if available
     }
-  }
-  if (signal?.aborted) {
-    throw createAbortError();
   }
 
   return new Promise((resolve, reject) => {
@@ -436,14 +399,7 @@ export async function curlGetText(
       if (v) args.push('-H', `${k}: ${v}`);
     }
     args.push(targetUrl);
-    let settled = false;
-    const child = execFile('curl', args, { maxBuffer: 15 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (signal) signal.removeEventListener('abort', onAbort);
-      if (settled) return;
-      settled = true;
-      if (signal?.aborted) {
-        return reject(createAbortError());
-      }
+    execFile('curl', args, { maxBuffer: 15 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err && !stdout) {
         return reject(new Error(stderr || err.message));
       }
@@ -457,52 +413,28 @@ export async function curlGetText(
       }
       resolve({ text: raw, effectiveUrl: targetUrl });
     });
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
-      reject(createAbortError());
-    };
-    if (signal) {
-      signal.addEventListener('abort', onAbort, { once: true });
-    }
   });
 }
 
 export async function curlGetBufferWithStatus(
   targetUrl: string,
   headers: Record<string, string> = {},
-  maxTimeSec = 7,
-  signal?: AbortSignal
+  maxTimeSec = 7
 ): Promise<{ buf: Buffer; status: number }> {
-  if (signal?.aborted) {
-    throw createAbortError();
-  }
   const spainProxy = getSpainProxyUrlForTarget(targetUrl);
   if (!spainProxy) {
     try {
-      const h2 = await h2GetRaw(targetUrl, headers, maxTimeSec, 4, signal);
+      const h2 = await h2GetRaw(targetUrl, headers, maxTimeSec);
       if (h2.buf.length > 0 && h2.status >= 200 && h2.status < 400) {
         return { buf: h2.buf, status: h2.status };
       }
-    } catch (err) {
-      if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
-        throw createAbortError();
-      }
+    } catch {
       // fallback to curl if available
     }
-  }
-  if (signal?.aborted) {
-    throw createAbortError();
   }
 
   const runCurl = (hdrs: Record<string, string>): Promise<{ buf: Buffer; status: number }> =>
     new Promise((resolve, reject) => {
-      if (signal?.aborted) return reject(createAbortError());
       const marker = Buffer.from('\n__HTTP_STATUS__:');
       const args = [
         '-4',
@@ -521,16 +453,11 @@ export async function curlGetBufferWithStatus(
         if (v) args.push('-H', `${k}: ${v}`);
       }
       args.push(targetUrl);
-      let settled = false;
-      const child = execFile(
+      execFile(
         'curl',
         args,
         { encoding: 'buffer', maxBuffer: 25 * 1024 * 1024 },
         (err, stdout, stderr) => {
-          if (signal) signal.removeEventListener('abort', onAbort);
-          if (settled) return;
-          settled = true;
-          if (signal?.aborted) return reject(createAbortError());
           const outBuf = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout || '');
           const idx = outBuf.lastIndexOf(marker);
           if (idx !== -1) {
@@ -551,54 +478,36 @@ export async function curlGetBufferWithStatus(
           resolve({ buf: outBuf, status: outBuf.length > 0 ? 200 : 502 });
         }
       );
-      const onAbort = () => {
-        if (settled) return;
-        settled = true;
-        try {
-          child.kill('SIGKILL');
-        } catch {
-          // ignore
-        }
-        reject(createAbortError());
-      };
-      if (signal) {
-        signal.addEventListener('abort', onAbort, { once: true });
-      }
     });
 
   const first = await runCurl(headers);
   if (first.buf.length > 0 && first.status >= 200 && first.status < 400) {
     return first;
   }
-  if (signal?.aborted) throw createAbortError();
 
   if (first.status === 400 || first.status === 401 || first.status === 403 || first.status === 406) {
     const noOriginHeaders: Record<string, string> = {};
     for (const [k, v] of Object.entries(headers)) {
       if (k.toLowerCase() !== 'origin') noOriginHeaders[k] = v;
     }
-    const second = await runCurl(noOriginHeaders).catch((e) => {
-      if (signal?.aborted || (e as { name?: string })?.name === 'AbortError') throw e;
-      return { buf: Buffer.alloc(0), status: 502 };
-    });
+    const second = await runCurl(noOriginHeaders).catch(() => ({
+      buf: Buffer.alloc(0),
+      status: 502,
+    }));
     if (second.buf.length > 0 && second.status >= 200 && second.status < 400) {
       return second;
     }
     const minimalHeaders: Record<string, string> = headers.Range ? { Range: headers.Range } : {};
-    const third = await runCurl(minimalHeaders).catch((e) => {
-      if (signal?.aborted || (e as { name?: string })?.name === 'AbortError') throw e;
-      return { buf: Buffer.alloc(0), status: 502 };
-    });
+    const third = await runCurl(minimalHeaders).catch(() => ({
+      buf: Buffer.alloc(0),
+      status: 502,
+    }));
     if (third.buf.length > 0 && third.status >= 200 && third.status < 400) {
       return third;
     }
   } else if (first.status >= 500 || first.status === 429 || first.status === 0) {
     await new Promise((r) => setTimeout(r, 200));
-    if (signal?.aborted) throw createAbortError();
-    const retry = await runCurl(headers).catch((e) => {
-      if (signal?.aborted || (e as { name?: string })?.name === 'AbortError') throw e;
-      return { buf: Buffer.alloc(0), status: 502 };
-    });
+    const retry = await runCurl(headers).catch(() => ({ buf: Buffer.alloc(0), status: 502 }));
     if (retry.buf.length > 0 && retry.status >= 200 && retry.status < 400) {
       return retry;
     }
@@ -610,10 +519,9 @@ export async function curlGetBufferWithStatus(
 export async function curlGetBuffer(
   targetUrl: string,
   headers: Record<string, string> = {},
-  maxTimeSec = 7,
-  signal?: AbortSignal
+  maxTimeSec = 7
 ): Promise<Buffer> {
-  const res = await curlGetBufferWithStatus(targetUrl, headers, maxTimeSec, signal);
+  const res = await curlGetBufferWithStatus(targetUrl, headers, maxTimeSec);
   return res.buf;
 }
 
@@ -621,14 +529,10 @@ export async function curlPostJsonText(
   url: string,
   payload: unknown,
   headers: Record<string, string>,
-  maxTimeSec = 5,
-  signal?: AbortSignal
+  maxTimeSec = 5
 ): Promise<string> {
-  if (signal?.aborted) {
-    throw createAbortError();
-  }
   const spainProxy = getSpainProxyUrlForTarget(url);
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const args = [
       '-4',
       '-sS',
@@ -649,49 +553,23 @@ export async function curlPostJsonText(
       if (v && k.toLowerCase() !== 'content-type') args.push('-H', `${k}: ${v}`);
     }
     args.push('-d', JSON.stringify(payload), url);
-    let settled = false;
-    const child = execFile('curl', args, { maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
-      if (signal) signal.removeEventListener('abort', onAbort);
-      if (settled) return;
-      settled = true;
-      if (signal?.aborted) return reject(createAbortError());
+    execFile('curl', args, { maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
       if (err && !stdout) return resolve('');
       resolve(String(stdout || ''));
     });
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
-      reject(createAbortError());
-    };
-    if (signal) {
-      signal.addEventListener('abort', onAbort, { once: true });
-    }
   });
 }
 
 export async function fetchTextWithCurlFallback(
   url: string,
   headers: Record<string, string>,
-  timeoutMs = 3500,
-  signal?: AbortSignal
+  timeoutMs = 3500
 ): Promise<string> {
-  if (signal?.aborted) throw createAbortError();
-  const effectiveSignal = signal
-    ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-    : AbortSignal.timeout(timeoutMs);
-
   if (!shouldBypassNodeFetch(url)) {
     try {
       const res = await streamingFetch(url, {
         headers,
-        keepAliveAgent: true,
         timeoutMs,
-        signal: effectiveSignal,
       });
       if (res.ok) {
         const txt = await res.text();
@@ -699,34 +577,21 @@ export async function fetchTextWithCurlFallback(
       } else if (res.status === 403 || res.status === 429 || res.status === 503) {
         markHostNeedsCurlFallback(url);
       }
-    } catch (err) {
-      if (signal?.aborted) throw createAbortError();
-      if ((err as { name?: string })?.name !== 'TimeoutError') {
-        markHostNeedsCurlFallback(url);
-      }
+    } catch {
+      markHostNeedsCurlFallback(url);
     }
   }
-  if (signal?.aborted) throw createAbortError();
   const fb = await curlGetText(
     url,
     headers,
-    Math.max(2, Math.ceil(timeoutMs / 1000)),
+    Math.max(3, Math.ceil(timeoutMs / 1000)),
     true,
-    true,
-    signal
-  ).catch((err) => {
-    if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') throw err;
-    return { text: '' };
-  });
+    true
+  ).catch(() => ({ text: '' }));
   return fb.text || '';
 }
 
-export async function probeHlsSegmentHealth(
-  rawM3u8Url: string,
-  origin: string,
-  signal?: AbortSignal
-): Promise<boolean> {
-  if (signal?.aborted) throw createAbortError();
+export async function probeHlsSegmentHealth(rawM3u8Url: string, origin: string): Promise<boolean> {
   const cleanOrigin = origin.replace(/\/+$/, '');
   const reqHeaders: Record<string, string> = {
     'User-Agent': CHROME_UA,
@@ -735,7 +600,7 @@ export async function probeHlsSegmentHealth(
   };
 
   try {
-    const masterText = await fetchTextWithCurlFallback(rawM3u8Url, reqHeaders, 2500, signal);
+    const masterText = await fetchTextWithCurlFallback(rawM3u8Url, reqHeaders, 3000);
     if (!masterText.includes('#EXTM3U')) return false;
 
     let mediaPlaylistUrl = rawM3u8Url;
@@ -772,7 +637,7 @@ export async function probeHlsSegmentHealth(
       }
       if (!bestVariant) return false;
       mediaPlaylistUrl = bestVariant;
-      mediaText = await fetchTextWithCurlFallback(mediaPlaylistUrl, reqHeaders, 2500, signal);
+      mediaText = await fetchTextWithCurlFallback(mediaPlaylistUrl, reqHeaders, 3000);
       if (!mediaText.includes('#EXTM3U')) return false;
     }
 
@@ -796,13 +661,9 @@ export async function probeHlsSegmentHealth(
 
     if (!shouldBypassNodeFetch(firstSegUrl)) {
       try {
-        const segSig = signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(2500)])
-          : AbortSignal.timeout(2500);
         const segResp = await streamingFetch(firstSegUrl, {
           headers: segHeaders,
-          timeoutMs: 2500,
-          signal: segSig,
+          timeoutMs: 2800,
         });
         if (segResp.ok) {
           const ab = await segResp.arrayBuffer();
@@ -812,26 +673,22 @@ export async function probeHlsSegmentHealth(
           }
           if (buf.length === 0 || isLikelyHtml(buf)) return false;
         }
-      } catch (err) {
-        if (signal?.aborted) throw createAbortError();
+      } catch {
         markHostNeedsCurlFallback(firstSegUrl);
       }
     }
 
-    const curlSeg = await curlGetBufferWithStatus(firstSegUrl, segHeaders, 3, signal).catch((err) => {
-      if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') throw err;
-      return { buf: Buffer.alloc(0), status: 0 };
-    });
+    const curlSeg = await curlGetBufferWithStatus(firstSegUrl, segHeaders, 3).catch(() => ({
+      buf: Buffer.alloc(0),
+      status: 0,
+    }));
     return (
       curlSeg.status >= 200 &&
       curlSeg.status < 400 &&
       curlSeg.buf.length >= 512 &&
       !isLikelyHtml(curlSeg.buf)
     );
-  } catch (err) {
-    if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
-      throw createAbortError();
-    }
+  } catch {
     return false;
   }
 }

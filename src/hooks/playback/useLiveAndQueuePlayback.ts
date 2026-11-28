@@ -14,7 +14,6 @@ import type {
 import type { PlaybackCoreContext } from './playbackTypes';
 import { createTrackAndQueuePlaybackHandlers } from './useTrackAndQueuePlayback';
 import { extractTrackHostKey, mergeCustomTdtTracks } from '../../utils/customTdtSources';
-import { useAppStore } from '../../store/useAppStore';
 
 interface LiveQueueExtras {
   handlePlayMovie: (
@@ -80,94 +79,6 @@ function isInstantDirectTdtStream(sourceUrl: string, resolverType: string): bool
     return true;
   }
   return false;
-}
-
-async function fetchFastProviderLiveSignals(
-  title: string,
-  parentSignal?: AbortSignal,
-  timeoutMs = 1800
-): Promise<StreamTrack[]> {
-  const cleanTitle = String(title || '').trim();
-  if (cleanTitle.length < 2) return [];
-  const ctrl = new AbortController();
-  const onAbort = () => ctrl.abort();
-  if (parentSignal) {
-    if (parentSignal.aborted) return [];
-    parentSignal.addEventListener('abort', onAbort, { once: true });
-  }
-  const timer = globalThis.setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(
-      `/api/providers/fast-live-signal?title=${encodeURIComponent(cleanTitle)}&limit=4`,
-      { signal: ctrl.signal }
-    );
-    if (!res.ok) return [];
-    const json = (await res.json().catch(() => null)) as
-      | { success?: boolean; tracks?: StreamTrack[] }
-      | null;
-    if (!json?.success || !Array.isArray(json.tracks)) return [];
-    return json.tracks.filter(
-      (t): t is StreamTrack => Boolean(t && typeof t.sourceUrl === 'string' && t.sourceUrl)
-    );
-  } catch {
-    return [];
-  } finally {
-    globalThis.clearTimeout(timer);
-    if (parentSignal) parentSignal.removeEventListener('abort', onAbort);
-  }
-}
-
-interface FastLiveResolveClientResult {
-  ok: boolean;
-  winningIndex: number;
-  streamUrl: string;
-  backupStreamUrl?: string;
-  mode: VideoState['mode'];
-  extraTracks?: StreamTrack[];
-}
-
-async function resolveLiveChannelFast(
-  params: {
-    channelId?: string;
-    title?: string;
-    broadcasters?: string[];
-    competition?: string;
-    preferLang?: string;
-    tracks: StreamTrack[];
-  },
-  parentSignal?: AbortSignal
-): Promise<FastLiveResolveClientResult | null> {
-  if (!Array.isArray(params.tracks) || params.tracks.length === 0) return null;
-  const ctrl = new AbortController();
-  const onAbort = () => ctrl.abort();
-  if (parentSignal) {
-    if (parentSignal.aborted) return null;
-    parentSignal.addEventListener('abort', onAbort, { once: true });
-  }
-  const timer = globalThis.setTimeout(() => ctrl.abort(), 4600);
-  try {
-    const preferQualityFirst = useAppStore.getState().playbackPriorityMode === 'best_quality';
-    const res = await fetch('/api/live/fast-resolve', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...params,
-        preferQualityFirst,
-      }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) return null;
-    const json = (await res.json().catch(() => null)) as FastLiveResolveClientResult | null;
-    if (json && json.ok && json.streamUrl) {
-      return json;
-    }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    globalThis.clearTimeout(timer);
-    if (parentSignal) parentSignal.removeEventListener('abort', onAbort);
-  }
 }
 
 export function useLiveAndQueuePlayback(
@@ -261,18 +172,12 @@ export function useLiveAndQueuePlayback(
     setExtractionError(null);
     setExtractionLabel(`${match.title} · Conectando ${channel.label}...`);
     activeHistoryIdRef.current = null;
-    const fastLivePromise =
-      failedIndices.size === 0
-        ? fetchFastProviderLiveSignals(match.title, signal, 1800)
-        : Promise.resolve<StreamTrack[]>([]);
 
     try {
       const sportsResolver = channel.resolverType || 'sports_channel';
       let data: {
         success?: boolean;
         streamUrl?: string;
-        backupStreamUrl?: string;
-        extraTracks?: StreamTrack[];
         mode?: VideoState['mode'] | 'cloud';
         canUseCloudBrowser?: boolean;
         error?: string;
@@ -288,40 +193,16 @@ export function useLiveAndQueuePlayback(
           data = { success: true, streamUrl: cachedSports.streamUrl, mode: cachedSports.mode || 'hls' };
           resOk = true;
         } else {
-          if (failedIndices.size === 0 && match.channels.length > 0) {
-            const fastWin = await resolveLiveChannelFast(
-              {
-                channelId: match.id,
-                title: match.title,
-                competition: match.competition,
-                preferLang: channel.lang || 'ES',
-                tracks: match.channels,
-              },
-              signal
-            );
-            if (fastWin) {
-              data = {
-                success: true,
-                streamUrl: fastWin.streamUrl,
-                backupStreamUrl: fastWin.backupStreamUrl,
-                extraTracks: fastWin.extraTracks,
-                mode: fastWin.mode || 'hls',
-              };
-              resOk = true;
-            }
-          }
-          if (!resOk) {
-            const params = new URLSearchParams({
-              url: channel.sourceUrl,
-              resolverType: sportsResolver,
-              title: match.title,
-            });
-            const res = await fetch(`/api/extract/stream?${params.toString()}`, { signal });
-            resOk = res.ok;
-            data = await res.json().catch(() => null);
-            if (resOk && data?.success && data.streamUrl && data.mode !== 'cloud') {
-              setCachedClientExtract(sportsResolver, channel.sourceUrl, data.streamUrl, data.mode);
-            }
+          const params = new URLSearchParams({
+            url: channel.sourceUrl,
+            resolverType: sportsResolver,
+            title: match.title,
+          });
+          const res = await fetch(`/api/extract/stream?${params.toString()}`, { signal });
+          resOk = res.ok;
+          data = await res.json().catch(() => null);
+          if (resOk && data?.success && data.streamUrl && data.mode !== 'cloud') {
+            setCachedClientExtract(sportsResolver, channel.sourceUrl, data.streamUrl, data.mode);
           }
         }
       }
@@ -340,35 +221,6 @@ export function useLiveAndQueuePlayback(
           const nextIdx = satCandidate ? satCandidate.idx : (remaining[0]?.idx ?? -1);
           if (nextIdx !== -1) {
             await handlePlaySportsMatch(match, nextIdx, nextFailed, extraction, true);
-            return;
-          }
-        }
-
-        if (failedIndices.size === 0) {
-          const fastFallback = await fastLivePromise;
-          if (reqSeq !== extractionReqSeqRef.current) return;
-          if (fastFallback.length > 0 && fastFallback[0].sourceUrl) {
-            const firstFast = fastFallback[0];
-            const nextState: VideoState = {
-              mode: 'hls',
-              url: firstFast.sourceUrl,
-              rawSourceUrl: firstFast.sourceUrl,
-              title: match.title,
-              subtitle: `${match.competition} · ${firstFast.label}`,
-              currentTime: 0,
-              isPlaying: true,
-              isLive: true,
-              tracks: fastFallback,
-              activeTrackIndex: 0,
-              seriesMeta: undefined,
-              lastUpdated: Date.now(),
-              updatedBy: profileName,
-            };
-            clearExtractionSnapshot();
-            videoStateUrlRef.current = nextState.url;
-            setVideoState(nextState);
-            commitVideoStateSync('change_url', nextState);
-            playCinemaSound('play');
             return;
           }
         }
@@ -405,17 +257,9 @@ export function useLiveAndQueuePlayback(
         return;
       }
 
-      const fastExtras = await Promise.race([
-        fastLivePromise,
-        new Promise<StreamTrack[]>((r) => globalThis.setTimeout(() => r([]), 150)),
-      ]);
-      const healthyChannels = [
-        ...match.channels
-          .map((c, idx) => (idx === channelIndex ? { ...c, resolvedStreamUrl: data.streamUrl } : c))
-          .filter((_, idx) => !failedIndices.has(idx)),
-        ...(data.extraTracks || []),
-        ...fastExtras,
-      ];
+      const healthyChannels = match.channels
+        .map((c, idx) => (idx === channelIndex ? { ...c, resolvedStreamUrl: data.streamUrl } : c))
+        .filter((_, idx) => !failedIndices.has(idx));
       const activeIdxInHealthy = Math.max(
         0,
         healthyChannels.findIndex((c) => c.id === channel.id)
@@ -424,7 +268,6 @@ export function useLiveAndQueuePlayback(
       const nextState: VideoState = {
         mode: data.mode || 'hls',
         url: data.streamUrl,
-        ...(data.backupStreamUrl ? { backupStreamUrl: data.backupStreamUrl } : {}),
         rawSourceUrl: channel.sourceUrl,
         title: match.title,
         subtitle: `${match.competition} · ${channel.label}`,
@@ -525,62 +368,23 @@ export function useLiveAndQueuePlayback(
       return nextFailed;
     };
 
-    const fastTdtPromise =
-      failedSignals.size === 0 && !chosenSignal.sourceUrl.startsWith('/api/providers/')
-        ? fetchFastProviderLiveSignals(effectiveTdtCh.name, signal, 1800)
-        : Promise.resolve<StreamTrack[]>([]);
-
     try {
       let resOk = false;
       let data: {
         success?: boolean;
         streamUrl?: string;
-        backupStreamUrl?: string;
-        extraTracks?: StreamTrack[];
-        winningIndex?: number;
         mode?: VideoState['mode'];
         error?: string;
       } | null = null;
 
-      if (failedSignals.size === 0 && signalIndex === 0 && effectiveTdtCh.channels.length > 0) {
-        const fastTdtWin = await resolveLiveChannelFast(
-          {
-            channelId: effectiveTdtCh.id,
-            title: effectiveTdtCh.name,
-            preferLang: 'ES',
-            tracks: effectiveTdtCh.channels.map((sig) => ({
-              id: sig.id,
-              label: `${effectiveTdtCh.name} · ${sig.label}`,
-              lang: 'ES',
-              quality: sig.quality,
-              sourceUrl: sig.sourceUrl,
-              referer: sig.referer,
-              resolverType: sig.resolverType || 'tdt_hls',
-            })),
-          },
-          signal
-        );
-        if (fastTdtWin) {
-          resOk = true;
-          data = {
-            success: true,
-            streamUrl: fastTdtWin.streamUrl,
-            backupStreamUrl: fastTdtWin.backupStreamUrl,
-            extraTracks: fastTdtWin.extraTracks,
-            winningIndex: fastTdtWin.winningIndex,
-            mode: fastTdtWin.mode || 'hls',
-          };
-        }
-      }
-
-      if (!data && isInstantDirectTdtStream(chosenSignal.sourceUrl, signalResolver)) {
+      if (isInstantDirectTdtStream(chosenSignal.sourceUrl, signalResolver)) {
         resOk = true;
         data = {
           success: true,
           streamUrl: chosenSignal.sourceUrl,
           mode: /\.(mp4|mkv|webm)(\?|$)/i.test(chosenSignal.sourceUrl) ? 'direct' : 'hls',
         };
-      } else if (!data) {
+      } else {
         const cachedTdt = getCachedClientExtract(signalResolver, chosenSignal.sourceUrl);
         if (cachedTdt) {
           resOk = true;
@@ -637,77 +441,35 @@ export function useLiveAndQueuePlayback(
             return;
           }
         }
-        const fastFallback = await fastTdtPromise;
-        if (reqSeq !== extractionReqSeqRef.current) return;
-        if (fastFallback.length > 0 && fastFallback[0].sourceUrl) {
-          const firstFast = fastFallback[0];
-          const nextState: VideoState = {
-            mode: 'hls',
-            url: firstFast.sourceUrl,
-            rawSourceUrl: firstFast.sourceUrl,
-            title: effectiveTdtCh.name,
-            subtitle: `TV en Directo · ${firstFast.label}`,
-            currentTime: 0,
-            isPlaying: true,
-            isLive: true,
-            tracks: fastFallback,
-            activeTrackIndex: 0,
-            seriesMeta: undefined,
-            lastUpdated: Date.now(),
-            updatedBy: profileName,
-          };
-          clearExtractionSnapshot();
-          videoStateUrlRef.current = nextState.url;
-          setVideoState(nextState);
-          commitVideoStateSync('change_url', nextState);
-          playCinemaSound('play');
-          return;
-        }
         setExtractionError(
           `Ninguna señal disponible en este instante para ${effectiveTdtCh.name}. Prueba recargar o activar VPN España.`
         );
         return;
       }
 
-      const fastTdtExtras = await Promise.race([
-        fastTdtPromise,
-        new Promise<StreamTrack[]>((r) => globalThis.setTimeout(() => r([]), 120)),
-      ]);
-      const winningTrackIdx =
-        typeof data.winningIndex === 'number' &&
-        data.winningIndex >= 0 &&
-        data.winningIndex < effectiveTdtCh.channels.length
-          ? data.winningIndex
-          : signalIndex;
-      const winningSignal = effectiveTdtCh.channels[winningTrackIdx] || chosenSignal;
-      const mappedTracks: StreamTrack[] = [
-        ...effectiveTdtCh.channels.map((sig, idx) => ({
-          id: sig.id,
-          label: `${effectiveTdtCh.name} · ${sig.label}`,
-          lang: 'ES',
-          quality: sig.quality,
-          sourceUrl: sig.sourceUrl,
-          resolverType: sig.resolverType || 'tdt_hls',
-          resolvedStreamUrl: idx === winningTrackIdx ? data.streamUrl : undefined,
-        })),
-        ...(data.extraTracks || []),
-        ...fastTdtExtras,
-      ];
+      const mappedTracks: StreamTrack[] = effectiveTdtCh.channels.map((sig, idx) => ({
+        id: sig.id,
+        label: `${effectiveTdtCh.name} · ${sig.label}`,
+        lang: 'ES',
+        quality: sig.quality,
+        sourceUrl: sig.sourceUrl,
+        resolverType: sig.resolverType || 'tdt_hls',
+        resolvedStreamUrl: idx === signalIndex ? data.streamUrl : undefined,
+      }));
 
       const nextState: VideoState = {
         mode: data.mode || 'hls',
         url: data.streamUrl,
-        ...(data.backupStreamUrl ? { backupStreamUrl: data.backupStreamUrl } : {}),
-        rawSourceUrl: winningSignal.sourceUrl,
+        rawSourceUrl: chosenSignal.sourceUrl,
         title: effectiveTdtCh.name,
         subtitle: liveProgramHint
           ? `En emisión: ${liveProgramHint} · ${effectiveTdtCh.network}`
-          : `TV en Directo · ${effectiveTdtCh.network} · ${winningSignal.label}`,
+          : `TV en Directo · ${effectiveTdtCh.network} · ${chosenSignal.label}`,
         currentTime: 0,
         isPlaying: true,
         isLive: true,
         tracks: mappedTracks,
-        activeTrackIndex: winningTrackIdx,
+        activeTrackIndex: signalIndex,
         seriesMeta: undefined,
         lastUpdated: Date.now(),
         updatedBy: profileName,

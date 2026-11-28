@@ -103,13 +103,8 @@ async function verifyCleanFrameCached(m3u: string, m3uUrl: string, referer: stri
 
 export async function fetchSportsHtmlHopWithUrl(
   url: string,
-  referer: string,
-  signal?: AbortSignal
+  referer: string
 ): Promise<{ text: string; finalUrl: string }> {
-  if (signal?.aborted) {
-    throw new DOMException('The operation was aborted.', 'AbortError');
-  }
-  const hopSig = signal ? AbortSignal.any([signal, AbortSignal.timeout(2600)]) : undefined;
   try {
     const res = await streamingFetch(url, {
       headers: {
@@ -118,35 +113,19 @@ export async function fetchSportsHtmlHopWithUrl(
         Accept: 'text/html,application/xhtml+xml,*/*;q=0.9',
       },
       timeoutMs: 2600,
-      signal: hopSig,
     });
     if (res.ok) return { text: await res.text(), finalUrl: res.url || url };
-  } catch (err) {
-    if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
-      throw err;
-    }
+  } catch {
     // fallback to HTTP/2 helper
   }
-  const fb = await curlGetText(
-    url,
-    { Referer: referer, 'User-Agent': CHROME_UA },
-    3,
-    false,
-    true,
-    signal
-  ).catch((err) => {
-    if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') throw err;
-    return { text: '', effectiveUrl: url };
-  });
+  const fb = await curlGetText(url, { Referer: referer, 'User-Agent': CHROME_UA }, 3).catch(
+    () => ({ text: '', effectiveUrl: url })
+  );
   return { text: fb.text, finalUrl: fb.effectiveUrl || url };
 }
 
-export async function fetchSportsHtmlHop(
-  url: string,
-  referer: string,
-  signal?: AbortSignal
-): Promise<string> {
-  const { text } = await fetchSportsHtmlHopWithUrl(url, referer, signal);
+export async function fetchSportsHtmlHop(url: string, referer: string): Promise<string> {
+  const { text } = await fetchSportsHtmlHopWithUrl(url, referer);
   return text;
 }
 
@@ -377,18 +356,14 @@ async function extractLiveSportsHlsDirectUncached(
 }
 
 export async function unwrapNestedEmbedChain(
-  initialUrl: string,
-  signal?: AbortSignal
+  initialUrl: string
 ): Promise<{ targetUrl: string; referer: string }> {
   let currentUrl = healUpstreamSportsDomain(initialUrl);
   let currentReferer = new URL(currentUrl).origin + '/';
 
   for (let hop = 0; hop < 5; hop++) {
-    if (signal?.aborted) {
-      throw new DOMException('The operation was aborted.', 'AbortError');
-    }
     try {
-      const html = await fetchSportsHtmlHop(currentUrl, currentReferer, signal);
+      const html = await fetchSportsHtmlHop(currentUrl, currentReferer);
       if (!html) break;
 
       if (html.includes('_econfig') || html.includes('Clappr') || html.includes('jwplayer')) {
@@ -417,10 +392,7 @@ export async function unwrapNestedEmbedChain(
       }
 
       break;
-    } catch (err) {
-      if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
-        throw err;
-      }
+    } catch {
       break;
     }
   }
@@ -429,19 +401,12 @@ export async function unwrapNestedEmbedChain(
 }
 
 export async function sniffStreamWithHeadless(
-  rawUrl: string,
-  signal?: AbortSignal
+  rawUrl: string
 ): Promise<{ streamUrl: string; referer: string; isDirectMp4: boolean } | null> {
   try {
-    if (signal?.aborted) {
-      throw new DOMException('The operation was aborted.', 'AbortError');
-    }
-    const { targetUrl, referer } = await unwrapNestedEmbedChain(rawUrl, signal);
-    return await sniffStreamViaHttp(targetUrl, referer, signal);
-  } catch (err) {
-    if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
-      throw err;
-    }
+    const { targetUrl, referer } = await unwrapNestedEmbedChain(rawUrl);
+    return await sniffStreamViaHttp(targetUrl, referer);
+  } catch {
     return null;
   }
 }

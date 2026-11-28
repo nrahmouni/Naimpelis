@@ -19,42 +19,6 @@ export interface RankCandidateTracksOutput {
 
 export type RankCandidateTracksFn = (input: RankCandidateTracksInput) => RankCandidateTracksOutput;
 
-export function normalizeTrackLangCode(rawLang?: string): string {
-  const clean = String(rawLang || '')
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z]/g, '');
-  if (!clean) return '';
-  if (
-    clean === 'ES' ||
-    clean === 'CAST' ||
-    clean === 'CASTELLANO' ||
-    clean === 'ESP' ||
-    clean === 'SPA' ||
-    clean === 'SPAIN' ||
-    clean === 'ESPANA' ||
-    clean === 'ESES'
-  ) {
-    return 'ES';
-  }
-  if (clean === 'LAT' || clean === 'LATINO' || clean === 'LATAM' || clean === 'LA' || clean === 'MX' || clean === 'ESMX') {
-    return 'LAT';
-  }
-  if (clean === 'VOSE' || clean === 'SUB' || clean === 'VO' || clean === 'SUBTITULADO') {
-    return 'VOSE';
-  }
-  if (clean === 'EN' || clean === 'ENG' || clean === 'ENGLISH' || clean === 'US' || clean === 'UK') {
-    return 'EN';
-  }
-  if (clean === 'CAT' || clean === 'CATALA' || clean === 'CA') return 'CAT';
-  if (clean === 'AR' || clean === 'ARB' || clean === 'ARABIC') return 'AR';
-  if (clean === 'FR' || clean === 'FRA' || clean === 'FRENCH') return 'FR';
-  if (clean === 'PT' || clean === 'POR' || clean === 'BR') return 'PT';
-  if (clean === 'IT' || clean === 'ITA') return 'IT';
-  if (clean === 'DE' || clean === 'GER' || clean === 'DEU') return 'DE';
-  return clean;
-}
-
 export function rankCandidateTracks({
   allDiscovered,
   preferLang,
@@ -63,41 +27,33 @@ export function rankCandidateTracks({
   hasExplicitGnulaUrl,
   healthMap,
 }: RankCandidateTracksInput): RankCandidateTracksOutput {
-  const normPrefer = normalizeTrackLangCode(preferLang) || String(preferLang || 'ES').toUpperCase();
   const getLangScore = (trackLang: string): number => {
-    const tl = normalizeTrackLangCode(trackLang);
-    if (normPrefer === 'EN') {
+    const tl = String(trackLang || '').toUpperCase();
+    if (preferLang === 'EN') {
       if (tl === 'EN') return 1;
       if (tl === 'VOSE') return 2;
       if (tl === 'ES') return 3;
       if (tl === 'LAT') return 4;
-      return tl === 'AR' ? 6 : 5;
+      return 5;
     }
-    if (normPrefer === 'LAT') {
+    if (preferLang === 'LAT') {
       if (tl === 'LAT') return 1;
       if (tl === 'ES') return 2;
       if (tl === 'VOSE') return 3;
       if (tl === 'EN') return 4;
-      return tl === 'AR' ? 6 : 5;
+      return 5;
     }
-    if (normPrefer === 'VOSE') {
+    if (preferLang === 'VOSE') {
       if (tl === 'VOSE') return 1;
       if (tl === 'EN') return 2;
       if (tl === 'ES') return 3;
       if (tl === 'LAT') return 4;
-      return tl === 'AR' ? 6 : 5;
-    }
-    if (normPrefer === 'AR') {
-      if (tl === 'AR') return 1;
-      if (tl === 'ES') return 2;
-      if (tl === 'EN') return 3;
       return 5;
     }
     if (tl === 'ES') return 1;
     if (tl === 'LAT') return 2;
     if (tl === 'VOSE') return 3;
     if (tl === 'EN') return 4;
-    if (tl === 'AR') return 6;
     return 5;
   };
 
@@ -142,18 +98,20 @@ export function rankCandidateTracks({
     if (isVestLink && tr.resolverType === 'vest_hls') return 0;
     if (!hasExplicitMovidyUrl && hasExplicitGnulaUrl && tr.id.startsWith('gnula-')) return 0;
     if (tr.id.startsWith('cm-lqsa-') && tr.resolverType === 'direct_mp4') return 0;
-    if (tr.id.startsWith('xtream-') || tr.id.startsWith('fast-')) return 0;
     if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 1;
     if (tr.id.startsWith('gnula-')) return 2;
     if (tr.id.startsWith('ia-')) return 2;
     if (tr.id.startsWith('dm-') || tr.id.startsWith('seriesmetro-')) return 2;
-    if (tr.id.startsWith('bingetrix-') || tr.resolverType === 'bingetrix_en') return 2;
     if (tr.id.startsWith('archive-')) return 3;
     if (tr.id.startsWith('cm-lqsa-')) return 3;
     if (
       tr.id.startsWith('clipbox-') ||
       tr.id.startsWith('vidbolt-') ||
-      tr.id.startsWith('2embed-')
+      tr.id.startsWith('bingetrix-') ||
+      tr.id.startsWith('vidrock-') ||
+      tr.id.startsWith('2embed-') ||
+      tr.id.startsWith('vidbuzz-') ||
+      tr.resolverType === 'bingetrix_en'
     ) {
       return 3;
     }

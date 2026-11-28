@@ -1,4 +1,6 @@
+import fs from 'fs';
 import { logger } from '../utils/logger.ts';
+import { loadDistributedKey, saveDistributedKey } from './distributedStore.ts';
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
 import {
   type ChannelHealthStatus,
@@ -17,25 +19,6 @@ import {
   unwrapProxyTargetUrl,
 } from './channelHealthProbe.ts';
 
-export const MAX_CHANNEL_PROBE_CONCURRENCY = 10;
-
-export async function runWithBoundedConcurrency<T>(
-  items: T[],
-  maxConcurrency: number,
-  worker: (item: T, index: number) => Promise<void>
-): Promise<void> {
-  if (!Array.isArray(items) || items.length === 0) return;
-  const limit = Math.max(1, Math.min(MAX_CHANNEL_PROBE_CONCURRENCY, Math.floor(maxConcurrency || 1)));
-  let cursor = 0;
-  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const idx = cursor++;
-      await worker(items[idx], idx);
-    }
-  });
-  await Promise.all(runners);
-}
-
 export {
   type ChannelHealthStatus,
   type ChannelHealthSummary,
@@ -49,13 +32,64 @@ export {
   type TrackHealthInfo,
 };
 
+const CHANNEL_HEALTH_SNAPSHOT_PATH = '/tmp/naimcine-channel-health-v1.json';
+const HEALTH_HYDRATE_MAX_AGE_MS = 20 * 60 * 1000;
+
 export class ChannelHealthMonitor {
   private readonly trackHealth = new Map<string, TrackHealthInfo>();
   private sweepPromise: Promise<void> | null = null;
   private schedulerTimer: ReturnType<typeof setInterval> | null = null;
   private initialTimer: ReturnType<typeof setTimeout> | null = null;
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private lastSweepAt: number | null = null;
   private lastSweepDurationMs = 0;
+
+  constructor() {
+    this.hydrateFromDisk();
+  }
+
+  private hydrateFromDisk(): void {
+    if (process.env.VITEST) return;
+    try {
+      if (fs.existsSync(CHANNEL_HEALTH_SNAPSHOT_PATH)) {
+        const parsed = JSON.parse(fs.readFileSync(CHANNEL_HEALTH_SNAPSHOT_PATH, 'utf8'));
+        this.importTrackStatuses(parsed);
+      }
+    } catch {
+      // ignore corrupt health snapshot
+    }
+    void loadDistributedKey<Record<string, TrackHealthInfo>>('channel-health:v1')
+      .then((remote) => {
+        if (remote && this.trackHealth.size === 0) {
+          this.importTrackStatuses(remote);
+        }
+      })
+      .catch(() => {});
+  }
+
+  importTrackStatuses(statuses: Record<string, TrackHealthInfo> | null | undefined): void {
+    if (!statuses || typeof statuses !== 'object') return;
+    const now = Date.now();
+    for (const [key, info] of Object.entries(statuses)) {
+      if (!key || !info || typeof info.status !== 'string') continue;
+      if (info.checkedAt && now - info.checkedAt > HEALTH_HYDRATE_MAX_AGE_MS) continue;
+      this.trackHealth.set(key, info);
+    }
+  }
+
+  private schedulePersist(): void {
+    if (process.env.VITEST || this.persistTimer) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      const snapshot = this.getAllTrackStatuses();
+      if (Object.keys(snapshot).length === 0) return;
+      void fs.promises
+        .writeFile(CHANNEL_HEALTH_SNAPSHOT_PATH, JSON.stringify(snapshot), 'utf8')
+        .catch(() => {});
+      void saveDistributedKey('channel-health:v1', snapshot, 1800).catch(() => {});
+    }, 20_000);
+    this.persistTimer.unref?.();
+  }
 
   getTrackHealth(sourceUrl: string): TrackHealthInfo | undefined {
     const key = normalizeTrackUrl(sourceUrl);
@@ -102,6 +136,7 @@ export class ChannelHealthMonitor {
       qoeRebuffers,
       qoeFailures,
     });
+    this.schedulePersist();
   }
 
   prioritizeTracks<T extends HealthProbeTrack>(tracks: T[]): T[] {
@@ -124,42 +159,27 @@ export class ChannelHealthMonitor {
           }
         : rawHealth;
       const src = String(track.sourceUrl || '');
-      const q = `${track.quality || ''} ${track.label || ''}`.toLowerCase();
+      const q = String(track.quality || '').toLowerCase();
       const isUhdHevc = /90\.163\.85\.113:8093\/stream\/6[4568]\//i.test(unwrapped);
       const isResidentialDvb = unwrapped.includes('90.163.85.113:8093');
       const isHttpsCdn = /^https:\/\//i.test(unwrapped) && !isResidentialDvb;
       const isPreferredEdge2 = /\/api\/belix\/stream\/531071(?:\.m3u8|\b)/i.test(src);
       const isBelix = src.startsWith('/api/belix/stream/');
-      const isXtreamProxy = /^\/api\/(?:xtream\/stream|providers\/stream|stream)\b/i.test(src);
-      const isHevc = /\b(?:hevc|h\.?265|x265)\b/.test(q);
-      const isFhdOr1080 = !isHevc && /\b(?:fhd|1080p?|full\s*hd)\b/.test(q);
-      const is4kNonResidential = !isUhdHevc && !isHevc && /(?:4k|uhd|2160p?|⁴ᴷ)/i.test(q);
       const qualityTier = isUhdHevc
-        ? 5
-        : /\b(?:576p?|480p?|360p?|sd|lq)\b/.test(q) || /azotosolutions\.com/i.test(src)
         ? 4
-        : isHevc
+        : /576p|480p|360p/.test(q) || /azotosolutions\.com/i.test(src)
         ? 3
-        : is4kNonResidential
-        ? 0
-        : isFhdOr1080
-        ? 1
-        : isXtreamProxy || isHttpsCdn || /\bhd\b/.test(q)
+        : /720p/.test(q)
         ? 2
-        : 3;
-      const isPriorityTrack =
-        /priority/i.test(String(track.id || '')) || /prioritaria/i.test(String(track.label || ''));
+        : 0;
       const transportPenalty = /interactvty\.pro/i.test(src)
         ? 1500
-        : isResidentialDvb
-        ? 120
-        : isPreferredEdge2 || isXtreamProxy
+        : isPreferredEdge2
         ? 0
         : isBelix
-        ? 250
+        ? 350
         : 0;
-      const penaltyMs =
-        (health?.qoeFailures || 0) * 1800 + (health?.qoeRebuffers || 0) * 600 + transportPenalty;
+      const penaltyMs = (health?.qoeFailures || 0) * 1500 + (health?.qoeRebuffers || 0) * 250 + transportPenalty;
       const effectiveLatency = Math.max(
         1,
         (health?.latencyMs ?? (health?.status === 'unknown' ? 1200 : 800)) + penaltyMs
@@ -167,18 +187,14 @@ export class ChannelHealthMonitor {
       return {
         track: health ? { ...track, health } : { ...track },
         originalIndex,
-        isPriorityTrack,
         isUhdHevc,
-        isHevc,
         isResidentialDvb,
         isHttpsCdn,
         isPreferredEdge2,
         isBelix,
-        isXtreamProxy,
         status: health?.status ?? ('unknown' as ChannelHealthStatus),
         qualityTier,
         latencyBucket: Math.floor(effectiveLatency / 750),
-        rawLatency: effectiveLatency,
       };
     });
 
@@ -186,57 +202,26 @@ export class ChannelHealthMonitor {
       if (a.status !== 'down' && b.status !== 'down' && a.isUhdHevc !== b.isUhdHevc) {
         return a.isUhdHevc ? 1 : -1;
       }
-      if (a.status !== 'down' && b.status !== 'down' && a.isPriorityTrack !== b.isPriorityTrack) {
-        return a.isPriorityTrack ? -1 : 1;
+      if (a.isPreferredEdge2 !== b.isPreferredEdge2) {
+        if (a.isPreferredEdge2 && a.status !== 'down') return -1;
+        if (b.isPreferredEdge2 && b.status !== 'down') return 1;
       }
       const rankDiff = STATUS_RANK[a.status] - STATUS_RANK[b.status];
       if (rankDiff !== 0) return rankDiff;
-
-      // Prefer verified Edge-2 / HTTPS CDNs / Xtream over single-socket residential DVB;
-      // when Edge-2 is down, fast healthy DVB competes on latency against generic Belix backups.
-      const aStrongEdge = a.isPreferredEdge2 || a.isHttpsCdn || a.isXtreamProxy;
-      const bStrongEdge = b.isPreferredEdge2 || b.isHttpsCdn || b.isXtreamProxy;
-      if (a.status !== 'down' && b.status !== 'down' && a.isResidentialDvb !== b.isResidentialDvb) {
-        if (a.isResidentialDvb && bStrongEdge) return 1;
-        if (b.isResidentialDvb && aStrongEdge) return -1;
-      }
-
-      const aFastXtream = a.isXtreamProxy && a.status === 'up' && a.qualityTier <= 2;
-      const bFastXtream = b.isXtreamProxy && b.status === 'up' && b.qualityTier <= 2;
-      if (aFastXtream !== bFastXtream) {
-        const other = aFastXtream ? b : a;
-        if (!other.isHttpsCdn || other.status !== 'up') {
-          return aFastXtream ? -1 : 1;
-        }
-      }
-
-      if (a.isPreferredEdge2 !== b.isPreferredEdge2) {
-        if (a.isPreferredEdge2 && a.status !== 'down') return -1;
-        if (b.isPreferredEdge2 && a.status !== 'down') return 1;
-      }
-      if (a.status !== 'down' && b.status !== 'down') {
-        if (a.status === 'up' && b.status === 'up') {
-          const aScore = a.rawLatency + a.qualityTier * 85;
-          const bScore = b.rawLatency + b.qualityTier * 85;
-          if (Math.abs(aScore - bScore) >= 25) {
-            return aScore - bScore;
-          }
-        }
-        if (a.qualityTier !== b.qualityTier) return a.qualityTier - b.qualityTier;
-        if (a.status !== 'unknown' && a.rawLatency !== b.rawLatency) {
-          return a.rawLatency - b.rawLatency;
-        }
-        if (a.isXtreamProxy !== b.isXtreamProxy) {
-          return a.isXtreamProxy ? -1 : 1;
-        }
-      }
       if (a.status === 'up' && b.status === 'up') {
         if (a.isHttpsCdn !== b.isHttpsCdn) {
           return a.isHttpsCdn ? -1 : 1;
         }
         if (a.isResidentialDvb !== b.isResidentialDvb) {
-          return a.isResidentialDvb ? 1 : -1;
+          return a.isResidentialDvb ? -1 : 1;
         }
+      }
+      if (a.isBelix && b.isBelix && a.status === b.status) {
+        return a.originalIndex - b.originalIndex;
+      }
+      if (a.status !== 'unknown') {
+        if (a.qualityTier !== b.qualityTier) return a.qualityTier - b.qualityTier;
+        if (a.latencyBucket !== b.latencyBucket) return a.latencyBucket - b.latencyBucket;
       }
       return a.originalIndex - b.originalIndex;
     });
@@ -297,7 +282,7 @@ export class ChannelHealthMonitor {
     const execute = async () => {
       const startedAt = Date.now();
       const staleMs = options?.staleMs ?? DEFAULT_STALE_MS;
-      const concurrency = Math.max(1, Math.min(MAX_CHANNEL_PROBE_CONCURRENCY, options?.concurrency ?? 8));
+      const concurrency = Math.max(1, Math.min(16, options?.concurrency ?? 8));
 
       const uniqueTracks = new Map<string, HealthProbeTrack>();
       for (const ch of channels) {
@@ -367,6 +352,7 @@ export class ChannelHealthMonitor {
 
       this.lastSweepAt = Date.now();
       this.lastSweepDurationMs = this.lastSweepAt - startedAt;
+      this.schedulePersist();
 
       const summary = this.getSummary();
       logger.info(

@@ -288,25 +288,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     onSyncAction('seek', { currentTime: nextSec, isPlaying: !video.paused });
   };
 
-  const readVisibleViewportDims = () => {
-    const stageEl = stageWrapperRef.current;
-    if (stageEl) {
-      const rect = stageEl.getBoundingClientRect();
-      if (rect.width > 100 && rect.height > 100 && (Boolean(document.fullscreenElement) || isHorizontalFullscreen)) {
-        return { w: Math.round(rect.width), h: Math.round(rect.height) };
-      }
-    }
-    const vv = window.visualViewport;
-    return {
-      w: Math.round(vv?.width || window.innerWidth || 390),
-      h: Math.round(vv?.height || window.innerHeight || 844),
-    };
-  };
-
-  const handleToggleFullscreen = async (
-    e?: React.MouseEvent,
-    options?: { skipNativeVideoFullscreen?: boolean }
-  ) => {
+  const handleToggleFullscreen = async (e?: React.MouseEvent) => {
     e?.stopPropagation();
     triggerHaptic('light');
     revealControls();
@@ -330,7 +312,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
         }
       }
       setTimeout(() => {
-        setViewportDims(readVisibleViewportDims());
+        setViewportDims({ w: window.innerWidth, h: window.innerHeight });
       }, 120);
       return;
     }
@@ -338,12 +320,12 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     setForceLandscapeRotation(true);
     setIsHorizontalFullscreen(true);
     setIsFullscreen(true);
-    setViewportDims(readVisibleViewportDims());
+    setViewportDims({ w: window.innerWidth, h: window.innerHeight });
 
     try {
       if (container?.requestFullscreen) {
         await container.requestFullscreen();
-      } else if (!options?.skipNativeVideoFullscreen && video?.webkitEnterFullscreen) {
+      } else if (video?.webkitEnterFullscreen) {
         video.webkitEnterFullscreen();
       }
     } catch {
@@ -359,14 +341,11 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
       // ignore
     }
 
-    requestAnimationFrame(() => {
-      setViewportDims(readVisibleViewportDims());
-    });
     setTimeout(() => {
-      setViewportDims(readVisibleViewportDims());
+      setViewportDims({ w: window.innerWidth, h: window.innerHeight });
     }, 120);
     setTimeout(() => {
-      setViewportDims(readVisibleViewportDims());
+      setViewportDims({ w: window.innerWidth, h: window.innerHeight });
     }, 350);
 
     showTransientToast(
@@ -384,15 +363,12 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     revealControls();
 
     if (!isHorizontalFullscreen && !isFullscreen) {
-      await handleToggleFullscreen(e, { skipNativeVideoFullscreen: true });
+      await handleToggleFullscreen(e);
       return;
     }
 
     const nextForce = !forceLandscapeRotation;
     setForceLandscapeRotation(nextForce);
-    requestAnimationFrame(() => {
-      setViewportDims(readVisibleViewportDims());
-    });
     try {
       const ori = window.screen?.orientation as unknown as ScreenOrientationWithLock | undefined;
       if (nextForce && ori?.lock) {

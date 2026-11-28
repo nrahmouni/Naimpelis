@@ -27,9 +27,8 @@ import {
   readLiveDvbPlaylistForIptv,
 } from '../../routes/proxies/dvbTranscoder.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from '../../routes/proxies/proxyUtils.ts';
-import { needsBrowserVodRemux, streamVodRemuxedAsMp4 } from '../xtreamVodRemuxer.ts';
 
-const SERVER_SYNC_TTL_MS = 6 * 60 * 60 * 1000;
+const SERVER_SYNC_TTL_MS = 5 * 60 * 1000;
 const XTREAM_ACTION_TIMEOUT_MS = 12_000;
 const ARTWORK_SEAL_KEY = crypto
   .createHash('sha256')
@@ -44,29 +43,10 @@ interface OpaqueProxyEntry {
   rawUrl: string;
   referer: string;
   ts: number;
-  liveSessionKey?: string;
-}
-
-interface LiveSessionEntry {
-  finalUrl: string;
-  referer: string;
-  accountIndex: number;
-}
-
-interface RollingProviderStreamState {
-  mediaSequence: number;
-  discontinuitySeq: number;
-  nextSeq: number;
-  segsByUrl: Map<string, number>;
-  updatedAt: number;
 }
 
 const opaqueSubPlaylistCache = new LruTtlCache<string, OpaqueProxyEntry>(2500, 15 * 60 * 1000);
 const opaqueSegmentCache = new LruTtlCache<string, OpaqueProxyEntry>(8000, 8 * 60 * 1000);
-const liveSessionUrlCache = new LruTtlCache<string, LiveSessionEntry>(400, 90_000);
-const liveRollingSeqCache = new LruTtlCache<string, RollingProviderStreamState>(400, 120_000);
-const providerSeriesInfoCache = new LruTtlCache<string, ProviderSeriesInfoResult>(300, 25 * 60 * 1000);
-const inFlightSeriesInfoMap = new Map<string, Promise<ProviderSeriesInfoResult | null>>();
 
 const KNOWN_PROVIDER_HOSTNAMES = new Set(
   DEFAULT_PROVIDERS.map((p) => {
@@ -147,8 +127,6 @@ export function clearProviderRuntimeStateForTest(): void {
   inFlightSyncMap.clear();
   opaqueSubPlaylistCache.clear();
   opaqueSegmentCache.clear();
-  liveSessionUrlCache.clear();
-  liveRollingSeqCache.clear();
 }
 
 function isAccountRejectedPayload(data: unknown): boolean {
@@ -175,10 +153,8 @@ export async function fetchXtreamJsonAction(
     Accept: 'application/json, text/plain, */*',
   };
 
-  let gotHttpResponse = false;
   try {
     const res = await streamingFetch(targetUrl, { headers, timeoutMs });
-    gotHttpResponse = true;
     if (res.status === 401 || res.status === 403) {
       return { ok: false, accountRejected: true };
     }
@@ -196,18 +172,8 @@ export async function fetchXtreamJsonAction(
     // Fallback to curlGetText for HTTP/1.0 or TLS compatibility
   }
 
-  if (gotHttpResponse) {
-    return { ok: false, accountRejected: false };
-  }
-
   try {
-    const fb = await curlGetText(
-      targetUrl,
-      headers,
-      Math.min(6, Math.max(3, Math.ceil(timeoutMs / 1500))),
-      false,
-      true
-    );
+    const fb = await curlGetText(targetUrl, headers, Math.max(4, Math.ceil(timeoutMs / 1000)), false, true);
     if (fb.text && !/^\s*<!doctype|^\s*<html/i.test(fb.text)) {
       const parsed = JSON.parse(fb.text) as unknown;
       if (isAccountRejectedPayload(parsed)) {
@@ -357,13 +323,7 @@ async function fetchFullCatalogForAccount(
   provider: DefaultProviderConfig,
   account: XtreamAccountCredential
 ): Promise<ProviderCatalogData | null> {
-  const probe = await fetchXtreamJsonAction(
-    provider.baseUrl,
-    account,
-    'get_live_categories',
-    undefined,
-    5500
-  );
+  const probe = await fetchXtreamJsonAction(provider.baseUrl, account, 'get_live_categories');
   if (!probe.ok) return null;
 
   const [liveStreamsRes, vodCatsRes, vodStreamsRes, seriesCatsRes, seriesRes] =
@@ -498,66 +458,6 @@ export async function syncProviderCatalog(
   }
 }
 
-export function getCachedProviderCatalogSnapshot(providerId: string): ProviderCatalogData | null {
-  const cached = serverCatalogCache.get(providerId);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.data;
-  }
-  return null;
-}
-
-export function getAllCachedProviderCatalogs(): ProviderCatalogData[] {
-  const now = Date.now();
-  const list: ProviderCatalogData[] = [];
-  for (const p of DEFAULT_PROVIDERS) {
-    const cached = serverCatalogCache.get(p.id);
-    if (cached && cached.expiresAt > now && cached.data.status === 'ready') {
-      list.push(cached.data);
-    }
-  }
-  return list;
-}
-
-export function getProviderStatusSummaries(): Array<{
-  providerId: string;
-  providerName: string;
-  accentColor: string;
-  status: 'loading' | 'ready' | 'error';
-  counts: { live: number; movies: number; series: number };
-  syncedAt: number | null;
-}> {
-  const now = Date.now();
-  return DEFAULT_PROVIDERS.map((p) => {
-    const cached = serverCatalogCache.get(p.id);
-    if (cached && cached.expiresAt > now) {
-      return {
-        providerId: p.id,
-        providerName: p.name,
-        accentColor: p.accentColor,
-        status: cached.data.status,
-        counts: cached.data.counts,
-        syncedAt: cached.data.syncedAt,
-      };
-    }
-    return {
-      providerId: p.id,
-      providerName: p.name,
-      accentColor: p.accentColor,
-      status: 'loading',
-      counts: { live: 0, movies: 0, series: 0 },
-      syncedAt: null,
-    };
-  });
-}
-
-let backgroundWarmStarted = false;
-export function warmDefaultProvidersBackground(): void {
-  if (backgroundWarmStarted) return;
-  if (process.env.NODE_ENV === 'test' || process.env.VITEST) return;
-  backgroundWarmStarted = true;
-  void Promise.allSettled(DEFAULT_PROVIDERS.map((p) => syncProviderCatalog(p.id, false)));
-}
-
 export async function fetchProviderSeriesInfo(
   providerId: string,
   seriesId: string
@@ -566,269 +466,86 @@ export async function fetchProviderSeriesInfo(
   const cleanSeriesId = String(seriesId || '').trim();
   if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanSeriesId)) return null;
 
-  const cacheKey = `${provider.id}:${cleanSeriesId}`;
-  const cached = providerSeriesInfoCache.get(cacheKey);
-  if (cached) return cached;
-
-  const existingInFlight = inFlightSeriesInfoMap.get(cacheKey);
-  if (existingInFlight) return existingInFlight;
-
-  const runner = (async (): Promise<ProviderSeriesInfoResult | null> => {
-    const orderedAccounts = getRotatedAccountOrder(provider);
-    for (const { account, index } of orderedAccounts) {
-      try {
-        const res = await fetchXtreamJsonAction(provider.baseUrl, account, 'get_series_info', {
-          series_id: cleanSeriesId,
-        });
-        if (!res.ok || !res.data || typeof res.data !== 'object') continue;
-        const raw = res.data as {
-          info?: Record<string, unknown>;
-          episodes?: Record<string, unknown[]>;
-        };
-        if (!raw.episodes || typeof raw.episodes !== 'object') continue;
-
-        activeAccountIndexMap.set(provider.id, index);
-        const episodesBySeason: Record<string, ProviderSeriesEpisodeItem[]> = {};
-        const seasonNums: number[] = [];
-
-        for (const [seasonKey, epList] of Object.entries(raw.episodes)) {
-          if (!Array.isArray(epList)) continue;
-          const seasonNum = Number(seasonKey) || 1;
-          const normalizedEps: ProviderSeriesEpisodeItem[] = [];
-          for (const epRaw of epList) {
-            if (!epRaw || typeof epRaw !== 'object') continue;
-            const ep = epRaw as Record<string, unknown>;
-            const episodeId = String(ep.id ?? '').trim();
-            if (!episodeId) continue;
-            const epInfo = (ep.info && typeof ep.info === 'object' ? ep.info : {}) as Record<
-              string,
-              unknown
-            >;
-            const ext = sanitizeExt(ep.container_extension, 'mp4');
-            const episodeNum = Number(ep.episode_num ?? 0) || normalizedEps.length + 1;
-            normalizedEps.push({
-              id: `${provider.id}-ep-${episodeId}`,
-              episodeId,
-              season: seasonNum,
-              episodeNum,
-              title: String(ep.title ?? `Episodio ${episodeNum}`).trim(),
-              duration: String(epInfo.duration ?? '').trim(),
-              poster: sanitizeProviderArtworkUrl(epInfo.movie_image ?? raw.info?.cover),
-              ext,
-              playbackUrl: `/api/providers/series-stream/${encodeURIComponent(
-                provider.id
-              )}/${encodeURIComponent(episodeId)}.${ext}`,
-            });
-          }
-          if (normalizedEps.length > 0) {
-            normalizedEps.sort((a, b) => a.episodeNum - b.episodeNum);
-            episodesBySeason[String(seasonNum)] = normalizedEps;
-            seasonNums.push(seasonNum);
-          }
-        }
-
-        seasonNums.sort((a, b) => a - b);
-        const payload: ProviderSeriesInfoResult = {
-          providerId: provider.id,
-          providerName: provider.name,
-          seriesId: cleanSeriesId,
-          title: String(raw.info?.name ?? 'Serie').trim(),
-          poster: sanitizeProviderArtworkUrl(raw.info?.cover),
-          plot: String(raw.info?.plot ?? '').trim(),
-          seasons: seasonNums,
-          episodesBySeason,
-        };
-        providerSeriesInfoCache.set(cacheKey, payload);
-        return payload;
-      } catch {
-        // rotate
-      }
-    }
-    return null;
-  })().finally(() => {
-    inFlightSeriesInfoMap.delete(cacheKey);
-  });
-
-  inFlightSeriesInfoMap.set(cacheKey, runner);
-  return runner;
-}
-
-function rewriteProviderUriAttributes(
-  rawLine: string,
-  trimmed: string,
-  baseUrl: string,
-  referer: string,
-  originPrefix: string,
-  now: number,
-  liveSessionKey?: string
-): string {
-  const absSuffix = originPrefix ? '?abs=1' : '';
-  return rawLine.replace(/URI="([^"]+)"/g, (_m, uriVal) => {
+  const orderedAccounts = getRotatedAccountOrder(provider);
+  for (const { account, index } of orderedAccounts) {
     try {
-      const absUri = new URL(uriVal, baseUrl).href;
-      const token = createOpaqueToken(absUri);
-      if (trimmed.startsWith('#EXT-X-MEDIA') || /\.m3u8(\?|$)/i.test(absUri)) {
-        opaqueSubPlaylistCache.set(token, {
-          rawUrl: absUri,
-          referer,
-          ts: now,
-          liveSessionKey,
-        });
-        return `URI="${originPrefix}/api/providers/sub/${token}.m3u8${absSuffix}"`;
+      const res = await fetchXtreamJsonAction(provider.baseUrl, account, 'get_series_info', {
+        series_id: cleanSeriesId,
+      });
+      if (!res.ok || !res.data || typeof res.data !== 'object') continue;
+      const raw = res.data as {
+        info?: Record<string, unknown>;
+        episodes?: Record<string, unknown[]>;
+      };
+      if (!raw.episodes || typeof raw.episodes !== 'object') continue;
+
+      activeAccountIndexMap.set(provider.id, index);
+      const episodesBySeason: Record<string, ProviderSeriesEpisodeItem[]> = {};
+      const seasonNums: number[] = [];
+
+      for (const [seasonKey, epList] of Object.entries(raw.episodes)) {
+        if (!Array.isArray(epList)) continue;
+        const seasonNum = Number(seasonKey) || 1;
+        const normalizedEps: ProviderSeriesEpisodeItem[] = [];
+        for (const epRaw of epList) {
+          if (!epRaw || typeof epRaw !== 'object') continue;
+          const ep = epRaw as Record<string, unknown>;
+          const episodeId = String(ep.id ?? '').trim();
+          if (!episodeId) continue;
+          const epInfo = (ep.info && typeof ep.info === 'object' ? ep.info : {}) as Record<
+            string,
+            unknown
+          >;
+          const ext = sanitizeExt(ep.container_extension, 'mp4');
+          const episodeNum = Number(ep.episode_num ?? 0) || normalizedEps.length + 1;
+          normalizedEps.push({
+            id: `${provider.id}-ep-${episodeId}`,
+            episodeId,
+            season: seasonNum,
+            episodeNum,
+            title: String(ep.title ?? `Episodio ${episodeNum}`).trim(),
+            duration: String(epInfo.duration ?? '').trim(),
+            poster: sanitizeProviderArtworkUrl(epInfo.movie_image ?? raw.info?.cover),
+            ext,
+            playbackUrl: `/api/providers/series-stream/${encodeURIComponent(
+              provider.id
+            )}/${encodeURIComponent(episodeId)}.${ext}`,
+          });
+        }
+        if (normalizedEps.length > 0) {
+          normalizedEps.sort((a, b) => a.episodeNum - b.episodeNum);
+          episodesBySeason[String(seasonNum)] = normalizedEps;
+          seasonNums.push(seasonNum);
+        }
       }
-      opaqueSegmentCache.set(token, { rawUrl: absUri, referer, ts: now });
-      return `URI="${originPrefix}/api/providers/seg/${token}.bin"`;
+
+      seasonNums.sort((a, b) => a - b);
+      return {
+        providerId: provider.id,
+        providerName: provider.name,
+        seriesId: cleanSeriesId,
+        title: String(raw.info?.name ?? 'Serie').trim(),
+        poster: sanitizeProviderArtworkUrl(raw.info?.cover),
+        plot: String(raw.info?.plot ?? '').trim(),
+        seasons: seasonNums,
+        episodesBySeason,
+      };
     } catch {
-      return _m;
+      // rotate
     }
-  });
+  }
+  return null;
 }
 
 export function rewriteProviderPlaylist(
   manifestText: string,
   baseUrl: string,
   referer: string,
-  originPrefix = '',
-  liveSessionKey?: string
+  originPrefix = ''
 ): string {
   const lines = manifestText.split(/\r?\n/);
-  const now = Date.now();
-  const isMasterOrVod =
-    manifestText.includes('#EXT-X-STREAM-INF') || manifestText.includes('#EXT-X-ENDLIST');
-
-  if (liveSessionKey && !isMasterOrVod) {
-    interface ParsedLiveSeg {
-      absUrl: string;
-      proxiedUrl: string;
-      tags: string[];
-      hadDiscontinuityBefore: boolean;
-    }
-
-    let targetDur = '4';
-    let rawMediaSeq = 0;
-    let pendingTags: string[] = [];
-    let pendingDisc = false;
-    const segments: ParsedLiveSeg[] = [];
-
-    for (const rawLine of lines) {
-      const trimmed = rawLine.trim();
-      if (!trimmed) continue;
-
-      if (trimmed.startsWith('#')) {
-        if (/^#EXT-X-TARGETDURATION:(\d+)/i.test(trimmed)) {
-          targetDur = trimmed.split(':')[1]?.trim() || targetDur;
-        } else if (/^#EXT-X-MEDIA-SEQUENCE:(\d+)/i.test(trimmed)) {
-          rawMediaSeq = parseInt(trimmed.split(':')[1] || '0', 10) || 0;
-        } else if (trimmed === '#EXT-X-DISCONTINUITY') {
-          pendingDisc = true;
-        } else if (
-          trimmed === '#EXTM3U' ||
-          trimmed.startsWith('#EXT-X-VERSION:') ||
-          trimmed.startsWith('#EXT-X-DISCONTINUITY-SEQUENCE:') ||
-          trimmed.startsWith('#EXT-X-ALLOW-CACHE:') ||
-          trimmed.startsWith('#EXT-X-PLAYLIST-TYPE:')
-        ) {
-          // emitted normalized below
-        } else if (trimmed.includes('URI="')) {
-          pendingTags.push(
-            rewriteProviderUriAttributes(rawLine, trimmed, baseUrl, referer, originPrefix, now)
-          );
-        } else {
-          pendingTags.push(rawLine);
-        }
-        continue;
-      }
-
-      try {
-        const absUrl = new URL(trimmed, baseUrl).href;
-        const token = createOpaqueToken(absUrl);
-        const extMatch = absUrl.match(/\.(m4s|mp4|aac|ts)(\?|$)/i);
-        const ext = extMatch ? extMatch[1].toLowerCase() : 'ts';
-        opaqueSegmentCache.set(token, { rawUrl: absUrl, referer, ts: now });
-        segments.push({
-          absUrl,
-          proxiedUrl: `${originPrefix}/api/providers/seg/${token}.${ext}`,
-          tags: pendingTags,
-          hadDiscontinuityBefore: pendingDisc,
-        });
-      } catch {
-        // ignore malformed segment line
-      }
-      pendingTags = [];
-      pendingDisc = false;
-    }
-
-    if (segments.length > 0) {
-      const prev = liveRollingSeqCache.get(liveSessionKey);
-      let baseSeq = rawMediaSeq > 0 ? rawMediaSeq : 0;
-      let discSeq = 0;
-      let needsTransitionDisc = false;
-
-      if (prev) {
-        let anchorIdx = -1;
-        let anchorPrevSeq = -1;
-        for (let i = 0; i < segments.length; i++) {
-          const matchedSeq = prev.segsByUrl.get(segments[i].absUrl);
-          if (matchedSeq !== undefined) {
-            anchorIdx = i;
-            anchorPrevSeq = matchedSeq;
-            break;
-          }
-        }
-        if (anchorIdx >= 0) {
-          baseSeq = Math.max(prev.mediaSequence, anchorPrevSeq - anchorIdx);
-          discSeq = prev.discontinuitySeq;
-          needsTransitionDisc = false;
-        } else {
-          baseSeq = prev.nextSeq;
-          discSeq = prev.discontinuitySeq + 1;
-          needsTransitionDisc = true;
-        }
-      }
-
-      const nextSegsByUrl = new Map<string, number>();
-      if (prev) {
-        const keepMinSeq = Math.max(0, baseSeq - 60);
-        for (const [u, s] of prev.segsByUrl.entries()) {
-          if (s >= keepMinSeq) nextSegsByUrl.set(u, s);
-        }
-      }
-      for (let i = 0; i < segments.length; i++) {
-        nextSegsByUrl.set(segments[i].absUrl, baseSeq + i);
-      }
-      liveRollingSeqCache.set(liveSessionKey, {
-        mediaSequence: baseSeq,
-        discontinuitySeq: discSeq,
-        nextSeq: baseSeq + segments.length,
-        segsByUrl: nextSegsByUrl,
-        updatedAt: now,
-      });
-
-      const out: string[] = [
-        '#EXTM3U',
-        '#EXT-X-VERSION:3',
-        `#EXT-X-TARGETDURATION:${targetDur}`,
-        `#EXT-X-MEDIA-SEQUENCE:${baseSeq}`,
-      ];
-      if (discSeq > 0) {
-        out.push(`#EXT-X-DISCONTINUITY-SEQUENCE:${discSeq}`);
-      }
-      if (needsTransitionDisc) {
-        out.push('#EXT-X-DISCONTINUITY');
-      }
-      for (let i = 0; i < segments.length; i++) {
-        const seg = segments[i];
-        if (i > 0 && seg.hadDiscontinuityBefore) {
-          out.push('#EXT-X-DISCONTINUITY');
-        }
-        for (const tag of seg.tags) out.push(tag);
-        out.push(seg.proxiedUrl);
-      }
-      return out.join('\n') + '\n';
-    }
-  }
-
   let nextIsPlaylist = false;
+  const now = Date.now();
   const out: string[] = [];
 
   for (const rawLine of lines) {
@@ -837,18 +554,23 @@ export function rewriteProviderPlaylist(
 
     if (trimmed.startsWith('#')) {
       if (trimmed.startsWith('#EXT-X-STREAM-INF')) nextIsPlaylist = true;
+      const absSuffix = originPrefix ? '?abs=1' : '';
       if (trimmed.includes('URI="')) {
-        out.push(
-          rewriteProviderUriAttributes(
-            rawLine,
-            trimmed,
-            baseUrl,
-            referer,
-            originPrefix,
-            now,
-            liveSessionKey
-          )
-        );
+        const replaced = rawLine.replace(/URI="([^"]+)"/g, (_m, uriVal) => {
+          try {
+            const absUri = new URL(uriVal, baseUrl).href;
+            const token = createOpaqueToken(absUri);
+            if (trimmed.startsWith('#EXT-X-MEDIA') || /\.m3u8(\?|$)/i.test(absUri)) {
+              opaqueSubPlaylistCache.set(token, { rawUrl: absUri, referer, ts: now });
+              return `URI="${originPrefix}/api/providers/sub/${token}.m3u8${absSuffix}"`;
+            }
+            opaqueSegmentCache.set(token, { rawUrl: absUri, referer, ts: now });
+            return `URI="${originPrefix}/api/providers/seg/${token}.bin"`;
+          } catch {
+            return _m;
+          }
+        });
+        out.push(replaced);
         continue;
       }
       out.push(rawLine);
@@ -862,12 +584,7 @@ export function rewriteProviderPlaylist(
       const token = createOpaqueToken(absUrl);
       const absSuffix = originPrefix ? '?abs=1' : '';
       if (isPlaylist) {
-        opaqueSubPlaylistCache.set(token, {
-          rawUrl: absUrl,
-          referer,
-          ts: now,
-          liveSessionKey,
-        });
+        opaqueSubPlaylistCache.set(token, { rawUrl: absUrl, referer, ts: now });
         out.push(`${originPrefix}/api/providers/sub/${token}.m3u8${absSuffix}`);
       } else {
         const extMatch = absUrl.match(/\.(m4s|mp4|aac|ts)(\?|$)/i);
@@ -887,8 +604,7 @@ export function rewriteProviderPlaylist(
 async function fetchProviderPlaylistText(
   targetUrl: string,
   referer: string,
-  timeoutMs = 1500,
-  opts?: { skipCurlRetry?: boolean; signal?: AbortSignal }
+  timeoutMs = 2400
 ): Promise<{ text: string; baseUrl: string } | null> {
   await assertSafeProxyUrl(targetUrl);
   const headers: Record<string, string> = {
@@ -898,12 +614,7 @@ async function fetchProviderPlaylistText(
   };
 
   try {
-    const res = await streamingFetch(targetUrl, {
-      headers,
-      timeoutMs,
-      keepAliveAgent: true,
-      signal: opts?.signal,
-    });
+    const res = await streamingFetch(targetUrl, { headers, timeoutMs });
     if (res.ok) {
       const text = await res.text();
       if (text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(text)) {
@@ -913,16 +624,10 @@ async function fetchProviderPlaylistText(
       }
     }
   } catch {
-    if (opts?.skipCurlRetry || opts?.signal?.aborted) {
-      return null;
-    }
+    // fallback to curl
   }
 
-  if (opts?.skipCurlRetry || opts?.signal?.aborted) {
-    return null;
-  }
-
-  const fb = await curlGetText(targetUrl, headers, 1, false, true, opts?.signal).catch(() => ({
+  const fb = await curlGetText(targetUrl, headers, 3, false, true).catch(() => ({
     text: '',
     effectiveUrl: targetUrl,
   }));
@@ -937,8 +642,7 @@ async function fetchProviderPlaylistText(
 export async function resolveProviderLiveManifest(
   providerId: string,
   streamId: string,
-  originPrefix = '',
-  opts?: { allowTranscodeFallback?: boolean; probeTimeoutMs?: number }
+  originPrefix = ''
 ): Promise<string | null> {
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
@@ -947,37 +651,7 @@ export async function resolveProviderLiveManifest(
   const cleanOrigin = provider.baseUrl.replace(/\/+$/, '');
   const referer = `${cleanOrigin}/`;
   const idEnc = encodeURIComponent(cleanId);
-  const sessionKey = `${provider.id}:${cleanId}`;
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-  const allowTranscode = opts?.allowTranscodeFallback !== false;
-  const probeTimeoutMs = Math.max(400, Math.min(2_500, opts?.probeTimeoutMs ?? 1_500));
-
-  // Reuse sticky redirected edge session URL so consecutive polls stay on the same stream window
-  const sticky = liveSessionUrlCache.get(sessionKey);
-  if (sticky) {
-    const stickyLoaded = await fetchProviderPlaylistText(
-      sticky.finalUrl,
-      sticky.referer,
-      Math.min(probeTimeoutMs, 1_500),
-      { skipCurlRetry: !allowTranscode }
-    ).catch(() => null);
-    if (stickyLoaded) {
-      liveSessionUrlCache.set(sessionKey, {
-        finalUrl: stickyLoaded.baseUrl,
-        referer: sticky.referer,
-        accountIndex: sticky.accountIndex,
-      });
-      activeAccountIndexMap.set(provider.id, sticky.accountIndex);
-      return rewriteProviderPlaylist(
-        stickyLoaded.text,
-        stickyLoaded.baseUrl,
-        sticky.referer,
-        originPrefix,
-        sessionKey
-      );
-    }
-    liveSessionUrlCache.delete(sessionKey);
-  }
 
   for (const { account, index } of getRotatedAccountOrder(provider)) {
     const u = encodeURIComponent(account.username);
@@ -995,20 +669,15 @@ export async function resolveProviderLiveManifest(
     }
 
     const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
-    const loaded = await fetchProviderPlaylistText(m3u8Url, referer, probeTimeoutMs, {
-      skipCurlRetry: !allowTranscode,
-    }).catch(() => null);
+    const loaded = await fetchProviderPlaylistText(m3u8Url, referer, isTestEnv ? 2200 : 1800).catch(
+      () => null
+    );
     if (loaded) {
       activeAccountIndexMap.set(provider.id, index);
-      liveSessionUrlCache.set(sessionKey, {
-        finalUrl: loaded.baseUrl,
-        referer,
-        accountIndex: index,
-      });
-      return rewriteProviderPlaylist(loaded.text, loaded.baseUrl, referer, originPrefix, sessionKey);
+      return rewriteProviderPlaylist(loaded.text, loaded.baseUrl, referer, originPrefix);
     }
 
-    if (!isTestEnv && allowTranscode) {
+    if (!isTestEnv) {
       const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
       if (dvbPath) {
         const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
@@ -1030,42 +699,9 @@ export async function resolveProviderSubPlaylist(
   const token = String(tokenWithExt || '').replace(/\.m3u8$/i, '').trim();
   const entry = opaqueSubPlaylistCache.get(token);
   if (!entry) return null;
-  const loaded = await fetchProviderPlaylistText(entry.rawUrl, entry.referer, 2000).catch(() => null);
+  const loaded = await fetchProviderPlaylistText(entry.rawUrl, entry.referer).catch(() => null);
   if (!loaded) return null;
-  return rewriteProviderPlaylist(
-    loaded.text,
-    loaded.baseUrl,
-    entry.referer,
-    originPrefix,
-    entry.liveSessionKey
-  );
-}
-
-export async function probeProviderOpaqueSegment(
-  tokenWithExt: string,
-  timeoutMs = 1100
-): Promise<boolean> {
-  const token = String(tokenWithExt || '').replace(/\.[a-z0-9]+$/i, '').trim();
-  const entry = opaqueSegmentCache.get(token);
-  if (!entry) return true;
-  try {
-    await assertSafeProxyUrl(entry.rawUrl);
-    const res = await streamingFetch(entry.rawUrl, {
-      method: 'GET',
-      headers: {
-        'User-Agent': 'IPTVSmartersPlayer',
-        Accept: '*/*',
-        Referer: entry.referer,
-        Range: 'bytes=0-1023',
-      },
-      keepAliveAgent: true,
-      timeoutMs: Math.min(1_500, timeoutMs),
-    });
-    if (res.body) void res.body.cancel().catch(() => undefined);
-    return res.ok || res.status === 206 || res.status === 416;
-  } catch {
-    return false;
-  }
+  return rewriteProviderPlaylist(loaded.text, loaded.baseUrl, entry.referer, originPrefix);
 }
 
 export async function fetchProviderOpaqueSegment(
@@ -1157,9 +793,6 @@ export async function streamProviderVodOrSeries(
   }
 
   const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : '';
-  const forceTranscode = req.query.transcode === '1' || req.query.remux === 'mp4';
-  const rawStart = Number(req.query.start);
-  const startSec = Number.isFinite(rawStart) && rawStart > 0 ? rawStart : undefined;
   const contentTypeFallback =
     ext === 'mkv'
       ? 'video/x-matroska'
@@ -1169,41 +802,14 @@ export async function streamProviderVodOrSeries(
       ? 'video/mp2t'
       : 'video/mp4';
 
-  if (needsBrowserVodRemux(ext, forceTranscode)) {
-    for (const { account, index } of getRotatedAccountOrder(provider)) {
-      const u = encodeURIComponent(account.username);
-      const p = encodeURIComponent(account.password);
-      const targetUrl = `${cleanOrigin}/${kind}/${u}/${p}/${encodeURIComponent(streamId)}.${ext}`;
-      try {
-        await assertSafeProxyUrl(targetUrl);
-        applyProxyCorsHeaders(res, reqId);
-        const started = await streamVodRemuxedAsMp4(req, res, {
-          upstreamUrl: targetUrl,
-          cacheKey: `multi:${providerId}:${kind}:${streamId}`,
-          startSec,
-          forceFullTranscode: forceTranscode,
-        });
-        if (started) {
-          activeAccountIndexMap.set(provider.id, index);
-          return;
-        }
-      } catch {
-        // rotate to next account
-      }
-      if (res.headersSent) return;
-    }
-  }
-
   for (const { account, index } of getRotatedAccountOrder(provider)) {
     const u = encodeURIComponent(account.username);
     const p = encodeURIComponent(account.password);
     const targetUrl = `${cleanOrigin}/${kind}/${u}/${p}/${encodeURIComponent(streamId)}.${ext}`;
-    const controller = new AbortController();
-    const onClose = () => controller.abort();
-    req.once('close', onClose);
-    let piped = false;
     try {
       await assertSafeProxyUrl(targetUrl);
+      const controller = new AbortController();
+      req.once('close', () => controller.abort());
       const headers: Record<string, string> = {
         'User-Agent': 'IPTVSmartersPlayer',
         Accept: '*/*',
@@ -1214,14 +820,9 @@ export async function streamProviderVodOrSeries(
       const upstream = await streamingFetch(targetUrl, {
         method: req.method === 'HEAD' ? 'HEAD' : 'GET',
         headers,
-        headersTimeoutOnly: true,
         signal: controller.signal,
-        timeoutMs: 9_500,
+        timeoutMs: 12_000,
       });
-
-      if (upstream.url) {
-        await assertSafeProxyUrl(upstream.url);
-      }
 
       if (!upstream.ok && upstream.status !== 206) {
         void upstream.body?.cancel().catch(() => {});
@@ -1242,7 +843,6 @@ export async function streamProviderVodOrSeries(
       if (cr) res.setHeader('Content-Range', cr);
 
       if (req.method === 'HEAD' || !upstream.body) {
-        req.off('close', onClose);
         res.end();
         return;
       }
@@ -1251,21 +851,11 @@ export async function streamProviderVodOrSeries(
       nodeStream.on('error', () => {
         if (!res.writableEnded) res.end();
       });
-      res.on('close', () => {
-        req.off('close', onClose);
-        nodeStream.destroy();
-        controller.abort();
-      });
-      piped = true;
       nodeStream.pipe(res);
       return;
     } catch {
       if (req.destroyed || res.writableEnded) return;
       // try next rotated account
-    } finally {
-      if (!piped) {
-        req.off('close', onClose);
-      }
     }
   }
 

@@ -8,18 +8,12 @@ import {
   fetchProviderOpaqueSegment,
   fetchProviderSeriesInfo,
   fetchXtreamJsonAction,
-  getProviderStatusSummaries,
   getRotatedAccountOrder,
   resolveProviderLiveManifest,
   resolveProviderSubPlaylist,
   streamProviderVodOrSeries,
   syncProviderCatalog,
-  warmDefaultProvidersBackground,
 } from '../services/providers/xtreamMultiProviderService.ts';
-import {
-  findFastProviderLiveSignals,
-  searchFastProviderIndex,
-} from '../services/providers/xtreamFastSignalService.ts';
 
 const ALLOWED_PROXY_ACTIONS = new Set([
   'get_live_categories',
@@ -56,45 +50,6 @@ export function registerProvidersRoutes(
     }
 
     res.json({ success: true, catalog });
-  });
-
-  app.get('/api/providers/status', (req, res) => {
-    const reqId = getOrCreateRequestId(req);
-    applyProxyCorsHeaders(res, reqId);
-    res.setHeader('Cache-Control', 'no-store');
-    warmDefaultProvidersBackground();
-    const providers = getProviderStatusSummaries();
-    res.json({ success: true, providers });
-  });
-
-  app.get('/api/providers/search', async (req, res) => {
-    const reqId = getOrCreateRequestId(req);
-    applyProxyCorsHeaders(res, reqId);
-    res.setHeader('Cache-Control', 'private, max-age=60');
-    const q = String(req.query.q || '').trim();
-    const limitRaw = parseInt(String(req.query.limit || '16'), 10);
-    const limit = Number.isFinite(limitRaw) ? Math.min(48, Math.max(4, limitRaw)) : 16;
-    if (q.length < 2) {
-      res.json({ success: true, live: [], movies: [], series: [], indexedProviders: 0 });
-      return;
-    }
-    const results = await searchFastProviderIndex(q, limit);
-    res.json({ success: true, ...results });
-  });
-
-  app.get('/api/providers/fast-live-signal', async (req, res) => {
-    const reqId = getOrCreateRequestId(req);
-    applyProxyCorsHeaders(res, reqId);
-    res.setHeader('Cache-Control', 'private, max-age=60');
-    const title = String(req.query.title || '').trim();
-    const limitRaw = parseInt(String(req.query.limit || '4'), 10);
-    const limit = Number.isFinite(limitRaw) ? Math.min(8, Math.max(1, limitRaw)) : 4;
-    if (title.length < 2) {
-      res.json({ success: true, tracks: [] });
-      return;
-    }
-    const tracks = await findFastProviderLiveSignals(title, limit);
-    res.json({ success: true, tracks });
   });
 
   app.post('/api/providers/xtream/proxy', async (req, res) => {

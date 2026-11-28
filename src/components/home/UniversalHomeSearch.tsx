@@ -8,12 +8,6 @@ import type {
   SportsMatch,
 } from '../../types';
 import type { MusicArtistRef, MusicRadioStation, MusicTrack } from '../../types/music';
-import type {
-  ProviderLiveItem,
-  ProviderMovieItem,
-  ProviderSeriesEpisodeItem,
-  ProviderSeriesItem,
-} from '../../types/providers';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanDiceIcon, RiffanFootballIcon } from '../ui/RiffanIcons';
@@ -22,7 +16,6 @@ import { mergeAndRankCatalogResults, normalizeSearchText } from '../../utils/cat
 import { useSuppressFloatingBubble } from '../../utils/useSuppressFloatingBubble';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useAppStore } from '../../store/useAppStore';
-import { ProviderSeriesModal } from '../providers/ProviderSeriesModal';
 import {
   HALLMARK_GAMES,
   type AiSearchJobState,
@@ -43,10 +36,6 @@ interface UniversalHomeSearchProps {
   onOpenMovieDetails: (movie: CatalogMovie) => void;
   onOpenSeriesPage: (series: CatalogMovie) => void;
   onPlayChannel: (channel: SpanishTdtChannel) => void;
-  onPlayCustomUrl?: (
-    rawUrl: string,
-    meta?: { title?: string; subtitle?: string; poster?: string }
-  ) => void;
   onPlayMatch: (match: SportsMatch) => void;
   onSelectGame: (gameId: string) => void;
   onOpenMusicWorld?: () => void;
@@ -76,7 +65,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
   onOpenMovieDetails,
   onOpenSeriesPage,
   onPlayChannel,
-  onPlayCustomUrl,
   onPlayMatch,
   onSelectGame,
   onOpenMusicWorld,
@@ -95,13 +83,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     artists: MusicArtistRef[];
     radios: MusicRadioStation[];
   }>({ tracks: [], artists: [], radios: [] });
-  const [providerHits, setProviderHits] = useState<{
-    live: ProviderLiveItem[];
-    movies: ProviderMovieItem[];
-    series: ProviderSeriesItem[];
-  }>({ live: [], movies: [], series: [] });
-  const [activeProviderSeriesModal, setActiveProviderSeriesModal] =
-    useState<ProviderSeriesItem | null>(null);
   const [loadingRemote, setLoadingRemote] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>(readRecentSearches);
 
@@ -223,11 +204,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
           ? prev
           : { tracks: [], artists: [], radios: [] }
       );
-      setProviderHits((prev) =>
-        prev.live.length === 0 && prev.movies.length === 0 && prev.series.length === 0
-          ? prev
-          : { live: [], movies: [], series: [] }
-      );
       setLoadingRemote((prev) => (prev ? false : prev));
       return;
     }
@@ -237,7 +213,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     setLoadingRemote(true);
 
     const timer = window.setTimeout(() => {
-      let pending = 4;
+      let pending = 3;
       const doneOne = () => {
         pending -= 1;
         if (active && pending <= 0) setLoadingRemote(false);
@@ -299,32 +275,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
           }
         })
         .finally(doneOne);
-
-      const providerTimeoutId = window.setTimeout(() => {
-        doneOne();
-      }, 2800);
-
-      fetch(`/api/providers/search?q=${encodeURIComponent(cleanQuery)}&limit=12`, {
-        signal: controller.signal,
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active) return;
-          setProviderHits({
-            live: Array.isArray(data?.live) ? data.live.slice(0, 12) : [],
-            movies: Array.isArray(data?.movies) ? data.movies.slice(0, 12) : [],
-            series: Array.isArray(data?.series) ? data.series.slice(0, 12) : [],
-          });
-        })
-        .catch(() => {
-          if (active && !controller.signal.aborted) {
-            setProviderHits({ live: [], movies: [], series: [] });
-          }
-        })
-        .finally(() => {
-          window.clearTimeout(providerTimeoutId);
-          doneOne();
-        });
     }, 200);
 
     return () => {
@@ -474,82 +424,21 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     return normalizedFields.some((f) => f.includes(rawNormQ));
   }, [norm]);
 
-  const providerMovieMap = useMemo(() => {
-    const map = new Map<string, ProviderMovieItem>();
-    for (const pm of providerHits.movies) {
-      map.set(`provider-vod-${pm.id}`, pm);
-    }
-    return map;
-  }, [providerHits.movies]);
-
-  const providerSeriesMap = useMemo(() => {
-    const map = new Map<string, ProviderSeriesItem>();
-    for (const ps of providerHits.series) {
-      map.set(`provider-series-${ps.id}`, ps);
-    }
-    return map;
-  }, [providerHits.series]);
-
   const matchedMovies = useMemo(() => {
     if (!deferredHasMinQuery || !deferredNormQuery) return [];
-    const base = mergeAndRankCatalogResults(remoteMovies, movies, deferredCleanQuery, {
+    return mergeAndRankCatalogResults(remoteMovies, movies, deferredCleanQuery, {
       limit: 12,
       minLocalScore: 60,
     });
-    if (providerHits.movies.length === 0) return base;
-
-    const seenTitles = new Set(base.map((m) => norm(m.title)));
-    const extras: CatalogMovie[] = [];
-    for (const pm of providerHits.movies) {
-      const cleanName = norm(pm.name);
-      if (!cleanName || seenTitles.has(cleanName)) continue;
-      seenTitles.add(cleanName);
-      extras.push({
-        id: `provider-vod-${pm.id}`,
-        mediaType: 'movie',
-        title: pm.name,
-        year: pm.year || 'HD',
-        rating: '',
-        overview: pm.categoryName || pm.providerName,
-        poster: pm.poster,
-        backdrop: pm.poster,
-        bingetrixUrl: pm.playbackUrl,
-        languages: ['ES'],
-        platform: pm.providerName,
-      });
-    }
-    return [...base, ...extras].slice(0, 12);
-  }, [deferredHasMinQuery, deferredNormQuery, deferredCleanQuery, movies, remoteMovies, providerHits.movies, norm]);
+  }, [deferredHasMinQuery, deferredNormQuery, deferredCleanQuery, movies, remoteMovies]);
 
   const matchedSeries = useMemo(() => {
     if (!deferredHasMinQuery || !deferredNormQuery) return [];
-    const base = mergeAndRankCatalogResults(remoteSeries, series, deferredCleanQuery, {
+    return mergeAndRankCatalogResults(remoteSeries, series, deferredCleanQuery, {
       limit: 12,
       minLocalScore: 60,
     });
-    if (providerHits.series.length === 0) return base;
-
-    const seenTitles = new Set(base.map((s) => norm(s.title)));
-    const extras: CatalogMovie[] = [];
-    for (const ps of providerHits.series) {
-      const cleanName = norm(ps.name);
-      if (!cleanName || seenTitles.has(cleanName)) continue;
-      seenTitles.add(cleanName);
-      extras.push({
-        id: `provider-series-${ps.id}`,
-        mediaType: 'tv',
-        title: ps.name,
-        year: ps.year || 'HD',
-        rating: '',
-        overview: ps.plot || ps.categoryName || ps.providerName,
-        poster: ps.poster,
-        backdrop: ps.poster,
-        languages: ['ES'],
-        platform: ps.providerName,
-      });
-    }
-    return [...base, ...extras].slice(0, 12);
-  }, [deferredHasMinQuery, deferredNormQuery, deferredCleanQuery, series, remoteSeries, providerHits.series, norm]);
+  }, [deferredHasMinQuery, deferredNormQuery, deferredCleanQuery, series, remoteSeries]);
 
   const matchedSports = useMemo(() => {
     if (!deferredHasMinQuery || !deferredNormQuery) return [];
@@ -573,45 +462,13 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
   const matchedTdt = useMemo(() => {
     if (!deferredHasMinQuery || !deferredNormQuery) return [];
     const isGeneralTv = /^(tv|tdt|canal|canales|tele|television|televisión)$/i.test(deferredNormQuery);
-    const localMatched = tdtChannels
+    return tdtChannels
       .filter((ch) => {
         if (isGeneralTv) return true;
         return queryMatchesFields([ch.name, ch.network || '', ch.shortMark || ''], deferredNormQuery);
       })
       .slice(0, 8);
-
-    if (providerHits.live.length === 0) return localMatched;
-
-    const seenNames = new Set(localMatched.map((ch) => norm(ch.name)));
-    const providerLiveAsTdt: SpanishTdtChannel[] = [];
-    for (const item of providerHits.live) {
-      const key = norm(item.name);
-      if (!key || seenNames.has(key)) continue;
-      seenNames.add(key);
-      providerLiveAsTdt.push({
-        id: item.id,
-        dial: 0,
-        name: item.name,
-        category: 'entretenimiento',
-        network: item.providerName,
-        quality: 'HD',
-        description: item.categoryName,
-        shortMark: item.name.slice(0, 3).toUpperCase(),
-        brandTone: '#8B5CF6',
-        logoUrl: item.logo || undefined,
-        channels: [
-          {
-            id: `${item.id}-hls`,
-            label: `Señal Rápida · ${item.providerName}`,
-            lang: 'ES',
-            sourceUrl: item.playbackUrl,
-            resolverType: 'tdt_hls',
-          },
-        ],
-      });
-    }
-    return [...localMatched, ...providerLiveAsTdt].slice(0, 12);
-  }, [deferredHasMinQuery, deferredNormQuery, tdtChannels, providerHits.live, queryMatchesFields, norm]);
+  }, [deferredHasMinQuery, deferredNormQuery, tdtChannels, queryMatchesFields]);
 
   const matchedGames = useMemo(() => {
     if (!deferredHasMinQuery || !deferredNormQuery) return [];
@@ -1101,25 +958,10 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                     onSelectGame={onSelectGame}
                     onOpenMovieDetails={(m) => {
                       saveRecentSearch(cleanQuery);
-                      const pm = providerMovieMap.get(m.id);
-                      if (pm && onPlayCustomUrl) {
-                        snapshotSearchOriginBeforeDirectPlay();
-                        onPlayCustomUrl(pm.playbackUrl, {
-                          title: pm.name,
-                          subtitle: `${pm.providerName} · ${pm.categoryName}`,
-                          poster: pm.poster || undefined,
-                        });
-                        return;
-                      }
                       onOpenMovieDetails(m);
                     }}
                     onOpenSeriesPage={(s) => {
                       saveRecentSearch(cleanQuery);
-                      const ps = providerSeriesMap.get(s.id);
-                      if (ps) {
-                        setActiveProviderSeriesModal(ps);
-                        return;
-                      }
                       onOpenSeriesPage(s);
                     }}
                   />
@@ -1129,23 +971,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
-
-      <ProviderSeriesModal
-        series={activeProviderSeriesModal}
-        onClose={() => setActiveProviderSeriesModal(null)}
-        onPlayEpisode={(ep: ProviderSeriesEpisodeItem, provSeries: ProviderSeriesItem) => {
-          triggerHaptic('medium');
-          setActiveProviderSeriesModal(null);
-          if (onPlayCustomUrl) {
-            snapshotSearchOriginBeforeDirectPlay();
-            onPlayCustomUrl(ep.playbackUrl, {
-              title: provSeries.name,
-              subtitle: `T${ep.season}·E${ep.episodeNum} · ${ep.title}`,
-              poster: ep.poster || provSeries.poster || undefined,
-            });
-          }
-        }}
-      />
     </div>
   );
 };

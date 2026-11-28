@@ -362,10 +362,8 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
               >
                 <ChannelLogoBadge channel={ch} size="sm" />
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-white leading-snug truncate">{ch.name}</p>
-                  <p className="text-[10px] text-zinc-400 truncate">
-                    {ch.dial > 0 ? `Dial ${ch.dial}` : ch.network || 'Señal Rápida'}
-                  </p>
+                  <p className="text-xs font-bold text-white leading-snug">{ch.name}</p>
+                  <p className="text-[10px] text-zinc-400">Dial {ch.dial}</p>
                 </div>
               </button>
             ))}

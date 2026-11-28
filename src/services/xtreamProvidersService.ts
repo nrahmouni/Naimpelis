@@ -13,8 +13,6 @@ import {
   writeCachedProviderCatalog,
 } from './xtreamProvidersDb';
 
-const SINGLE_PROVIDER_FETCH_TIMEOUT_MS = 45_000;
-
 export interface ProgressiveProvidersSyncOptions {
   forceRefresh?: boolean;
   signal?: AbortSignal;
@@ -61,20 +59,6 @@ export async function syncSingleProviderCatalog(
     }
   }
 
-  const reqController = new AbortController();
-  const onParentAbort = () => reqController.abort();
-  if (options.signal) {
-    if (options.signal.aborted) {
-      reqController.abort();
-    } else {
-      options.signal.addEventListener('abort', onParentAbort, { once: true });
-    }
-  }
-  const timeoutHandle =
-    typeof globalThis.setTimeout === 'function'
-      ? globalThis.setTimeout(() => reqController.abort(), SINGLE_PROVIDER_FETCH_TIMEOUT_MS)
-      : null;
-
   try {
     const res = await fetch('/api/providers/xtream/sync', {
       method: 'POST',
@@ -83,7 +67,7 @@ export async function syncSingleProviderCatalog(
         providerId,
         forceRefresh: Boolean(options.forceRefresh),
       }),
-      signal: reqController.signal,
+      signal: options.signal,
     });
 
     if (!res.ok) {
@@ -107,13 +91,6 @@ export async function syncSingleProviderCatalog(
     return catalog;
   } catch {
     return createEmptyErrorCatalog(summary);
-  } finally {
-    if (timeoutHandle !== null) {
-      globalThis.clearTimeout(timeoutHandle);
-    }
-    if (options.signal) {
-      options.signal.removeEventListener('abort', onParentAbort);
-    }
   }
 }
 
