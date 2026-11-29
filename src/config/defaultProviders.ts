@@ -135,8 +135,28 @@ export const DEFAULT_PROVIDER_SUMMARIES: PublicProviderSummary[] = DEFAULT_PROVI
   accountCount: p.accounts.length,
 }));
 
+const CANONICAL_TO_LEGACY_PROVIDER_ID: Record<string, string> = {};
+
+export function getPublicProviderSummaryById(
+  providerId: string
+): PublicProviderSummary | undefined {
+  const norm = String(providerId || '').trim().toLowerCase();
+  if (!norm) return undefined;
+  return DEFAULT_PROVIDER_SUMMARIES.find((p) => p.id === norm);
+}
+
 export function getDefaultProviderById(providerId: string): DefaultProviderConfig | undefined {
-  return DEFAULT_PROVIDERS.find((p) => p.id === providerId);
+  const norm = String(providerId || '').trim().toLowerCase();
+  if (!norm) return undefined;
+  const direct = DEFAULT_PROVIDERS.find((p) => p.id === norm);
+  if (direct) return direct;
+  const legacyEntry = Object.entries(CANONICAL_TO_LEGACY_PROVIDER_ID).find(
+    ([canonical, legacy]) => legacy === norm || canonical === norm
+  );
+  if (legacyEntry) {
+    return DEFAULT_PROVIDERS.find((p) => p.id === legacyEntry[0]);
+  }
+  return undefined;
 }
 
 /**

@@ -3,6 +3,7 @@ export type ProviderMediaTab = 'live' | 'movies' | 'series';
 export interface ProviderCategoryItem {
   id: string;
   name: string;
+  count?: number;
 }
 
 export interface ProviderLiveItem {
@@ -82,6 +83,18 @@ export interface ProviderCatalogCounts {
   live: number;
   movies: number;
   series: number;
+}
+
+export interface ProviderCatalogSummary {
+  id?: string;
+  providerId?: string;
+  name?: string;
+  providerName?: string;
+  syncedAt?: number | null;
+  counts?: ProviderCatalogCounts;
+  liveCount?: number;
+  movieCount?: number;
+  seriesCount?: number;
 }
 
 export interface ProviderCatalogData {

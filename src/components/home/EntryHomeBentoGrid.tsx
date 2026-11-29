@@ -292,6 +292,7 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
         es: 'Now Sports, ELTA y TV HK/TW',
         ca: 'Now Sports, ELTA i TV HK/TW',
         en: 'Now Sports, ELTA & HK/TW TV',
+        zh: '香港 · 台湾体育及综合',
       }),
       icon: (
         <span className="w-10 h-10 rounded-xl bg-teal-500/15 border border-teal-400/30 flex items-center justify-center text-teal-300 shrink-0">
@@ -299,6 +300,48 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
         </span>
       ),
       accentBorder: 'hover:border-teal-400/55',
+    },
+    {
+      id: 'china',
+      title: pickLang(lang, {
+        es: 'China TV',
+        ca: 'Xina TV',
+        en: 'China TV',
+        zh: '中国频道 · CCTV',
+      }),
+      subtitle: pickLang(lang, {
+        es: 'CCTV-5, Migu, deportes y 卫视',
+        ca: 'CCTV-5, Migu, esports i 卫视',
+        en: 'CCTV-5, Migu, sports & TV',
+        zh: '央视体育 · 卫视直播 · 体育赛事',
+      }),
+      icon: (
+        <span className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-400/30 flex items-center justify-center text-red-300 shrink-0">
+          <Tv className="w-4.5 h-4.5" />
+        </span>
+      ),
+      accentBorder: 'hover:border-red-400/55',
+    },
+    {
+      id: 'server',
+      title: pickLang(lang, {
+        es: 'Catálogo Total',
+        ca: 'Catàleg Total',
+        en: 'All Servers',
+        zh: '全部服务器',
+      }),
+      subtitle: pickLang(lang, {
+        es: '11 servidores HD y 4K',
+        ca: '11 servidors HD i 4K',
+        en: '11 HD & 4K servers',
+        zh: '11 个片源服务器总览',
+      }),
+      icon: (
+        <span className="w-10 h-10 rounded-xl bg-violet-500/15 border border-violet-400/30 flex items-center justify-center text-violet-300 shrink-0">
+          <Server className="w-4.5 h-4.5" />
+        </span>
+      ),
+      accentBorder: 'hover:border-violet-400/55',
     },
   ];
 
@@ -433,7 +476,7 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
           })}
         </h2>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
           {platformTiles.map((tile) => (
             <button
               key={tile.id}

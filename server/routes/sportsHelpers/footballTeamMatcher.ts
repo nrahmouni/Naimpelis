@@ -6,6 +6,7 @@ import {
   findWarmSportsChannelTracks,
   inferProviderQualityMeta,
 } from '../../services/providers/xtreamMultiProviderService.ts';
+import { getChineseFootballMatchTracks } from '../../extractors/chineseSports.ts';
 import type { SoccerLeagueFeedDef } from './sportsChannels247.ts';
 
 const COUNTRY_NAME_TO_ISO2: Record<string, string> = {
@@ -298,9 +299,21 @@ export function sortTracksWithDaznPriority<
     .map((tr, idx) => {
       const lbl = String(tr.label || '').toLowerCase();
       const trLang = String(tr.lang || '').toUpperCase();
-      const isHk = trLang === 'HK' || /\b(?:now\s*tv|now\s*sports|now\s*player|hong\s*kong)\b/.test(lbl);
-      const isTw = trLang === 'TW' || /\b(?:elta|hami\s*video|dazn.*taiwan|taiwan|taiw[aá]n)\b/.test(lbl);
-      const isZh = trLang === 'ZH' || /中文|cctv|风云|广东|btv/.test(lbl);
+      const isHk =
+        trLang === 'HK' ||
+        /\b(?:now\s*tv|now\s*sports|now\s*player|bein.*hk|hong\s*kong|tvb|viutv|rthk|hoy)\b|香港|翡翠|明珠|粵語|廣東話/.test(
+          lbl
+        );
+      const isTw =
+        trLang === 'TW' ||
+        /\b(?:elta|hami\s*video|dazn.*taiwan|taiwan|taiw[aá]n|eleven.*tw|videoland|mod)\b|愛爾達|緯來|博斯|繁體|台灣|臺灣/.test(
+          lbl
+        );
+      const isZh =
+        trLang === 'ZH' ||
+        /中文|汉语|国语|cctv|风云|广东|btv|央视|东方|湖南|浙江|江苏|咪咕|migu|五星|体育|gdty|fyzq|tjtv/.test(
+          lbl
+        );
       const isEn =
         trLang === 'EN' ||
         /\(uk\)|\buk\b|sky sports|talksport|cbs sports|fifa\+|eurosport.*uk/i.test(lbl);
@@ -964,10 +977,36 @@ export function buildFootballMatchChannels(params: {
       pushTrack(xt);
     }
   }
+  if (
+    (!verifiedSchedule?.hkBroadcasterNames?.length && !verifiedSchedule?.twBroadcasterNames?.length) ||
+    preferredLang === 'ZH'
+  ) {
+    for (const xt of [
+      ...findWarmAsianBroadcasterTracks('Now TV (Now Sports)', matchId, 'HK'),
+      ...findWarmAsianBroadcasterTracks('ELTA Sports 1', matchId, 'TW'),
+      ...findWarmAsianBroadcasterTracks('beIN SPORTS Hong Kong', matchId, 'HK'),
+    ]) {
+      pushTrack(xt);
+    }
+  }
 
-  // 6. REAL CONFIRMED CHINESE TV CHANNELS (CNTV CCTV-5 / CCTV-5+ / CCTV-16 EPG)
+  // 6. REAL CONFIRMED CHINESE TV CHANNELS (CNTV EPG + Curated CCTV-5/GDTY/FYZQ + Warm Xtream CN Sports)
   for (const zhName of verifiedSchedule?.zhBroadcasterNames || []) {
     mapConfirmedChineseBroadcasterToTracks(matchId, zhName, pushTrack);
+  }
+  for (const cnTrack of getChineseFootballMatchTracks(league.slug, matchId)) {
+    pushTrack(cnTrack);
+  }
+  for (const xt of findWarmSportsChannelTracks(
+    ['cctv 5', 'cctv5', 'cctv 5+', 'gdty', 'fyzq', 'migu', 'btv 6', '广东体育', '风云足球', '五星体育'],
+    ['ZH'],
+    4
+  )) {
+    pushTrack({
+      ...xt,
+      id: `${matchId}-${xt.id}`,
+      lang: 'ZH',
+    });
   }
 
   // 7. LIVE SCRAPED FEEDS FROM MATCH AGENDA (Only when that exact fixture is in today's live agenda)

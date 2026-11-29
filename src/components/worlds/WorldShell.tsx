@@ -136,12 +136,12 @@ export const WorldShell: React.FC<WorldShellProps> = ({
           : 'min-h-[calc(100dvh-4rem)] pb-14'
       } ${className}`}
     >
-      {/* CALM WORLD HEADER (non-sticky in Music world so scroll reveals full stage) */}
+      {/* ARCHITECTURAL WORLD HEADER */}
       <header
         className={
           isMusicWorld
             ? 'relative z-30 shrink-0 px-2.5 sm:px-5 pt-1.5 pb-1 pointer-events-none'
-            : 'sticky top-0 z-30 shrink-0 bg-[#000000]/92 backdrop-blur-2xl border-b border-white/[0.08] px-4 sm:px-5'
+            : 'sticky top-0 z-30 shrink-0 bg-[#040406]/92 backdrop-blur-2xl border-b border-white/[0.09] px-4 sm:px-6'
         }
       >
         <div
@@ -183,7 +183,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                   className={
                     isMusicWorld
                       ? 'w-full h-7 pl-8 pr-2 bg-transparent text-xs text-white placeholder:text-zinc-400 focus:outline-none'
-                      : 'w-full min-h-11 pl-10 pr-4 rounded-2xl bg-[#0D0D12] border border-[#7C3AED]/60 text-sm text-white placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#7C3AED]/35'
+                      : 'w-full min-h-11 pl-10 pr-4 rounded-xl bg-[#0A0A0E] border border-white/25 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/50'
                   }
                 />
               </div>
@@ -194,7 +194,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                 className={
                   isMusicWorld
                     ? 'w-7 h-7 rounded-full hover:bg-[#3B82F6]/20 flex items-center justify-center text-zinc-200 cursor-pointer shrink-0 active:scale-95 transition-all'
-                    : 'min-w-11 min-h-11 rounded-2xl bg-[#0D0D12] hover:bg-white/[0.08] border border-white/[0.08] flex items-center justify-center text-zinc-200 cursor-pointer shrink-0 active:scale-95 transition-all'
+                    : 'min-w-11 min-h-11 rounded-xl bg-[#0A0A0E] hover:bg-[#14141C] border border-white/[0.1] flex items-center justify-center text-zinc-200 cursor-pointer shrink-0 active:scale-95 transition-all'
                 }
               >
                 <RiffanCloseIcon size={isMusicWorld ? 14 : 17} animate="hover" />
@@ -206,7 +206,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                 className={
                   isMusicWorld
                     ? 'pointer-events-auto inline-flex items-center gap-0.5 h-8 sm:h-9 pl-0.5 pr-2 rounded-full bg-[#0C0C0F]/88 backdrop-blur-2xl border border-[#3B82F6]/28 shadow-[0_6px_18px_rgba(0,0,0,0.58)] min-w-0'
-                    : 'flex items-center gap-1.5 min-w-0'
+                    : 'flex items-center gap-2 min-w-0'
                 }
               >
                 <button
@@ -216,10 +216,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                   className={
                     isMusicWorld
                       ? 'w-7 h-7 sm:w-8 sm:h-8 rounded-full hover:bg-[#3B82F6]/18 active:scale-95 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-all shrink-0'
-                      : 'min-w-11 min-h-11 rounded-2xl hover:bg-white/[0.06] active:scale-95 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-all shrink-0'
+                      : 'min-w-11 min-h-11 rounded-xl bg-[#0A0A0E] hover:bg-[#14141C] border border-white/[0.1] active:scale-95 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-all shrink-0'
                   }
                 >
-                  <RiffanBackIcon size={isMusicWorld ? 14 : 20} animate="hover" />
+                  <RiffanBackIcon size={isMusicWorld ? 14 : 19} animate="hover" />
                 </button>
 
                 <button
@@ -229,7 +229,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                   className={
                     isMusicWorld
                       ? 'flex items-center gap-1 min-w-0 py-0.5 pr-0.5 cursor-pointer active:scale-95 transition-transform'
-                      : 'flex items-center gap-2 min-w-0 py-0.5 pr-2 cursor-pointer active:scale-95 transition-transform'
+                      : 'flex items-center gap-2.5 min-w-0 py-0.5 pr-2 cursor-pointer active:scale-95 transition-transform'
                   }
                 >
                   {isMusicWorld ? (
@@ -237,7 +237,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                   ) : (
                     <>
                       <NaimBrandLogo variant="mark" size={26} />
-                      <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight leading-tight">
+                      <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-[-0.02em] leading-tight">
                         {title}
                       </h2>
                     </>
@@ -256,7 +256,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                 {onSearchChange && (
                   <div className="flex items-center gap-1">
                     {searchValue.trim().length > 0 && !isMusicWorld && (
-                      <div className="inline-flex items-center max-w-[130px] sm:max-w-[180px] h-9 sm:h-10 pl-2.5 pr-1 rounded-2xl bg-[#7C3AED]/18 border border-[#7C3AED]/45 text-xs text-white gap-1">
+                      <div className="inline-flex items-center max-w-[130px] sm:max-w-[180px] h-9 sm:h-10 pl-2.5 pr-1 rounded-xl bg-white/[0.1] border border-white/25 text-xs text-white gap-1">
                         <button
                           type="button"
                           onClick={() => {
@@ -271,7 +271,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                           type="button"
                           onClick={handleClearSearchAndClose}
                           aria-label={pickLang(lang, { es: 'Limpiar filtro', ca: 'Netejar filtre', en: 'Clear filter' })}
-                          className="w-6 h-6 rounded-xl hover:bg-white/15 flex items-center justify-center text-zinc-200 cursor-pointer shrink-0"
+                          className="w-6 h-6 rounded-lg hover:bg-white/15 flex items-center justify-center text-zinc-200 cursor-pointer shrink-0"
                         >
                           <RiffanCloseIcon size={12} animate="hover" />
                         </button>
@@ -287,10 +287,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                       className={
                         isMusicWorld
                           ? 'w-7 h-7 sm:w-8 sm:h-8 rounded-full hover:bg-[#3B82F6]/18 flex items-center justify-center text-slate-200 hover:text-[#93C5FD] cursor-pointer active:scale-95 transition-all'
-                          : `min-w-11 min-h-11 rounded-2xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+                          : `min-w-11 min-h-11 rounded-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
                               searchValue.trim().length > 0
-                                ? 'bg-[#7C3AED]/20 border-[#7C3AED]/50 text-[#C4A7FF]'
-                                : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200 hover:text-white'
+                                ? 'rtv-cta-primary'
+                                : 'bg-[#0A0A0E] hover:bg-[#14141C] border-white/[0.1] text-zinc-200 hover:text-white'
                             }`
                       }
                     >
@@ -314,10 +314,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                                 ? 'bg-[#3B82F6]/25 text-[#93C5FD]'
                                 : 'hover:bg-[#3B82F6]/18 text-slate-200 hover:text-[#93C5FD]'
                             }`
-                          : `min-w-11 min-h-11 rounded-2xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+                          : `min-w-11 min-h-11 rounded-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
                               moreMenuOpen
-                                ? 'bg-white/[0.12] border-white/20 text-white'
-                                : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200 hover:text-white'
+                                ? 'bg-white/[0.14] border-white/25 text-white'
+                                : 'bg-[#0A0A0E] hover:bg-[#14141C] border-white/[0.1] text-zinc-200 hover:text-white'
                             }`
                       }
                     >
@@ -327,7 +327,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                     {moreMenuOpen && (
                       <div
                         role="menu"
-                        className="absolute right-0 mt-2 w-60 rounded-2xl bg-[#0D0D12]/96 backdrop-blur-2xl border border-white/[0.08] shadow-[0_18px_48px_rgba(0,0,0,0.85)] p-1.5 space-y-1 z-50 animate-fade-in"
+                        className="absolute right-0 mt-2 w-60 rounded-xl bg-[#0A0A0E]/98 backdrop-blur-2xl border border-white/[0.12] shadow-[0_18px_48px_rgba(0,0,0,0.88)] p-1.5 space-y-1 z-50 animate-fade-in"
                       >
                         {headerActions && (
                           <div className="px-1 py-0.5 flex flex-wrap gap-1">{headerActions}</div>

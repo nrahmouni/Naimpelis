@@ -11,6 +11,7 @@ import {
   fetchProviderSeriesInfo,
   fetchXtreamJsonAction,
   getAllWarmProviderCatalogs,
+  getProviderServerOverview,
   getRotatedAccountOrder,
   getUnifiedBestQualityLiveChannels,
   getWarmProviderServerSummaries,
@@ -19,7 +20,8 @@ import {
   streamProviderVodOrSeries,
   syncProviderCatalog,
 } from '../services/providers/xtreamMultiProviderService.ts';
-import { getHydratedHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
+import { getAllServerHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
+import { getHydratedChinaLiveChannels } from '../extractors/chineseSports.ts';
 
 const ALLOWED_PROXY_ACTIONS = new Set([
   'get_live_categories',
@@ -73,22 +75,15 @@ export function registerProvidersRoutes(
     });
   });
 
-  app.get('/api/providers/hktw-live', (req, res) => {
+  app.get('/api/providers/hktw-live', async (req, res) => {
     const reqId = getOrCreateRequestId(req);
     applyProxyCorsHeaders(res, reqId);
     res.setHeader('Cache-Control', 'private, max-age=60');
     const q = String(req.query.q || '').trim();
     const regionFilter = String(req.query.region || 'ALL').trim().toUpperCase();
 
-    const broadcasters = getHydratedHkTwLiveChannels();
-    const hk = getUnifiedBestQualityLiveChannels({ query: q, langFilter: 'HK', limit: 220 });
-    const tw = getUnifiedBestQualityLiveChannels({ query: q, langFilter: 'TW', limit: 220 });
-
-    const combined = [...broadcasters, ...hk, ...tw];
-    const seen = new Set<string>();
-    const channels = combined.filter((ch) => {
-      if (!ch?.id || seen.has(ch.id)) return false;
-      seen.add(ch.id);
+    const allChannels = await getAllServerHkTwLiveChannels({ query: q, ensureWarm: true });
+    const channels = allChannels.filter((ch) => {
       if (regionFilter === 'HK' && (ch.countryCode || '').toUpperCase() !== 'HK') return false;
       if (regionFilter === 'TW' && (ch.countryCode || '').toUpperCase() !== 'TW') return false;
       return true;
@@ -101,7 +96,40 @@ export function registerProvidersRoutes(
     });
   });
 
-  app.get('/api/providers/browse', (req, res) => {
+  app.get('/api/providers/china-live', async (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId);
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    const q = String(req.query.q || '').trim();
+
+    const channels = await getHydratedChinaLiveChannels({ query: q, ensureWarm: true });
+    res.json({
+      success: true,
+      total: channels.length,
+      channels,
+    });
+  });
+
+  app.get('/api/providers/server-overview/:providerId', async (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId);
+    const forceRefresh = req.query.refresh === '1';
+    res.setHeader('Cache-Control', forceRefresh ? 'no-store' : 'private, max-age=120');
+
+    const providerId = String(req.params.providerId || '').trim();
+    const overview = await getProviderServerOverview(providerId, forceRefresh);
+    if (!overview) {
+      res.status(404).json({ success: false, error: 'Servidor no encontrado' });
+      return;
+    }
+
+    res.json({
+      success: true,
+      overview,
+    });
+  });
+
+  app.get('/api/providers/browse', async (req, res) => {
     const reqId = getOrCreateRequestId(req);
     applyProxyCorsHeaders(res, reqId);
     res.setHeader('Cache-Control', 'private, max-age=60');
@@ -115,6 +143,10 @@ export function registerProvidersRoutes(
     const sort = String(req.query.sort || 'quality').trim() === 'castellano' ? 'castellano' : 'quality';
     const offset = Math.max(0, parseInt(String(req.query.offset || '0'), 10) || 0);
     const limit = Math.max(12, Math.min(120, parseInt(String(req.query.limit || '48'), 10) || 48));
+
+    if (scope !== 'all' && getDefaultProviderById(scope)) {
+      await syncProviderCatalog(scope, false).catch(() => null);
+    }
 
     const result = browseWarmProviderCatalog({
       scope,

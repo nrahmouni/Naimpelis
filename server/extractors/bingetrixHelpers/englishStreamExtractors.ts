@@ -10,12 +10,18 @@ import {
   rewriteVidsrcBuzzM3u8,
 } from '../httpHelpers.ts';
 import { unpackVidhideToHls } from '../vidhideHelpers/directHostUnpackers.ts';
-export {
+import {
   decryptVidRockToken,
   extractVidRockHlsTracks,
   extractVidsrcBuzzHlsTracks,
   probeVidsrcBuzzHasContent,
 } from './vidBuzzAndRockExtractors.ts';
+export {
+  decryptVidRockToken,
+  extractVidRockHlsTracks,
+  extractVidsrcBuzzHlsTracks,
+  probeVidsrcBuzzHasContent,
+};
 
 export { rewriteVidsrcBuzzM3u8 };
 
@@ -68,6 +74,27 @@ export async function extractBingetrixEnglishTracks(opts: {
   season?: number;
   episode?: number;
 }): Promise<TrackRecord[]> {
+  const fallbackPromise = (async (): Promise<TrackRecord[]> => {
+    const [buzzRes, rockRes] = await Promise.allSettled([
+      extractVidsrcBuzzHlsTracks({
+        tmdbId: opts.tmdbId,
+        mediaType: opts.mediaType,
+        season: opts.season,
+        episode: opts.episode,
+      }),
+      extractVidRockHlsTracks({
+        tmdbId: opts.tmdbId,
+        mediaType: opts.mediaType,
+        season: opts.season,
+        episode: opts.episode,
+      }),
+    ]);
+    const combined: TrackRecord[] = [];
+    if (rockRes.status === 'fulfilled' && rockRes.value.length > 0) combined.push(...rockRes.value);
+    if (buzzRes.status === 'fulfilled' && buzzRes.value.length > 0) combined.push(...buzzRes.value);
+    return combined;
+  })();
+
   try {
     const cleanId = String(opts.tmdbId).replace(/\D/g, '');
     if (!cleanId) return [];
@@ -84,38 +111,39 @@ export async function extractBingetrixEnglishTracks(opts: {
         Referer: `https://screenfetch4.cyou/embed/${mType}?tmdb=${cleanId}&o=https%3A%2F%2Fbingetrix.sc`,
         'User-Agent': CHROME_UA,
       },
-      5
-    );
-    if (!vsRaw.text) return [];
-    const vsJson: any = JSON.parse(vsRaw.text);
-    if (!vsJson?.src) return [];
+      4
+    ).catch(() => ({ text: '' }));
+    const vsJson: any = vsRaw.text ? JSON.parse(vsRaw.text) : null;
+    if (!vsJson?.src) return await fallbackPromise;
 
     const playerOrigin = new URL(vsJson.src).origin;
     const { text: landingHtml } = await curlGetText(
       vsJson.src,
       { Referer: 'https://screenfetch4.cyou/', 'User-Agent': CHROME_UA },
-      5
-    );
+      4
+    ).catch(() => ({ text: '' }));
 
     const cfgMatch = landingHtml.match(/window\.CFG\s*=\s*(\{[^;]+\});/);
-    if (!cfgMatch) return [];
+    if (!cfgMatch) return await fallbackPromise;
     const cfg = JSON.parse(cfgMatch[1]);
-    if (!cfg?.playerUrl) return [];
+    if (!cfg?.playerUrl) return await fallbackPromise;
 
     const { text: playerHtml } = await curlGetText(
       `${playerOrigin}${cfg.playerUrl}`,
       { Referer: vsJson.src, 'User-Agent': CHROME_UA },
-      5
-    );
+      4
+    ).catch(() => ({ text: '' }));
 
     const pCfgMatch = playerHtml.match(/window\.CONFIG\s*=\s*(\{[^;]+\});/);
-    if (!pCfgMatch) return [];
+    if (!pCfgMatch) return await fallbackPromise;
     const pCfg = JSON.parse(pCfgMatch[1]);
-    if (!pCfg?.apiToken || (pCfg?.turnstile && !String(pCfg.apiToken).trim())) return [];
+    if (!pCfg?.apiToken || (pCfg?.turnstile && !String(pCfg.apiToken).trim())) {
+      return await fallbackPromise;
+    }
 
     const baseMetaApi = pCfg.metaApi || cfg.metaApi || '';
     const baseStreamApi = pCfg.api || (baseMetaApi ? `${baseMetaApi}&stream_urls` : '');
-    if (!baseStreamApi) return [];
+    if (!baseStreamApi) return await fallbackPromise;
 
     const streamApiUrl = `${baseStreamApi}${baseStreamApi.includes('?') ? '&' : '?'}api_token=${encodeURIComponent(pCfg.apiToken)}`;
 
@@ -129,7 +157,7 @@ export async function extractBingetrixEnglishTracks(opts: {
       },
       6
     );
-    if (!apiText) return [];
+    if (!apiText) return await fallbackPromise;
     const apiJson: any = JSON.parse(apiText);
 
     let rawUrls: string[] = [];
@@ -155,7 +183,7 @@ export async function extractBingetrixEnglishTracks(opts: {
       }
     }
 
-    if (rawUrls.length === 0) return [];
+    if (rawUrls.length === 0) return await fallbackPromise;
 
     const stampedTracks = await Promise.all(
       rawUrls.slice(0, 3).map(async (rawStreamUrl, idx) => {
@@ -204,10 +232,11 @@ export async function extractBingetrixEnglishTracks(opts: {
       })
     );
 
-    return stampedTracks.filter((t): t is NonNullable<typeof t> => Boolean(t));
+    const ready = stampedTracks.filter((t): t is NonNullable<typeof t> => Boolean(t));
+    return ready.length > 0 ? ready : await fallbackPromise;
   } catch (err) {
     logger.warn({ err }, 'extractBingetrixEnglishTracks error');
-    return [];
+    return await fallbackPromise.catch(() => []);
   }
 }
 
@@ -240,7 +269,10 @@ export async function has2EmbedEnglishStreamFast(opts: {
     ).text;
 
     if (html) {
-      if (/https:\/\/streamsrcs\.2embed\.cc\/swish\?id=[a-zA-Z0-9_-]+/i.test(html)) {
+      if (
+        /https:\/\/streamsrcs\.2embed\.cc\/(?:swish|vcr)\?id=[a-zA-Z0-9_-]+/i.test(html) ||
+        /vidsrc\.buzz|videm\.buzz/i.test(html)
+      ) {
         return true;
       }
       if (mType === 'tv') {
@@ -413,9 +445,9 @@ export async function hasBingetrixEnglishStreamFast(opts: {
       },
       3
     );
-    if (!vsRaw.text) return false;
+    if (!vsRaw.text) return await probeVidsrcBuzzHasContent(opts);
     const vsJson: any = JSON.parse(vsRaw.text);
-    if (!vsJson?.src) return false;
+    if (!vsJson?.src) return await probeVidsrcBuzzHasContent(opts);
 
     const playerOrigin = new URL(vsJson.src).origin;
     const { text: landingHtml } = await curlGetText(
@@ -425,9 +457,9 @@ export async function hasBingetrixEnglishStreamFast(opts: {
     );
 
     const cfgMatch = landingHtml.match(/window\.CFG\s*=\s*(\{[^;]+\});/);
-    if (!cfgMatch) return false;
+    if (!cfgMatch) return await probeVidsrcBuzzHasContent(opts);
     const cfg = JSON.parse(cfgMatch[1]);
-    if (!cfg?.playerUrl) return false;
+    if (!cfg?.playerUrl) return await probeVidsrcBuzzHasContent(opts);
 
     const { text: playerHtml } = await curlGetText(
       `${playerOrigin}${cfg.playerUrl}`,
@@ -436,13 +468,15 @@ export async function hasBingetrixEnglishStreamFast(opts: {
     );
 
     const pCfgMatch = playerHtml.match(/window\.CONFIG\s*=\s*(\{[^;]+\});/);
-    if (!pCfgMatch) return false;
+    if (!pCfgMatch) return await probeVidsrcBuzzHasContent(opts);
     const pCfg = JSON.parse(pCfgMatch[1]);
-    if (!pCfg?.apiToken || (pCfg?.turnstile && !String(pCfg.apiToken).trim())) return false;
+    if (!pCfg?.apiToken || (pCfg?.turnstile && !String(pCfg.apiToken).trim())) {
+      return await probeVidsrcBuzzHasContent(opts);
+    }
 
     const baseMetaApi = pCfg.metaApi || cfg.metaApi || '';
     const baseStreamApi = pCfg.api || (baseMetaApi ? `${baseMetaApi}&stream_urls` : '');
-    if (!baseStreamApi) return false;
+    if (!baseStreamApi) return await probeVidsrcBuzzHasContent(opts);
 
     const streamApiUrl = `${baseStreamApi}${
       baseStreamApi.includes('?') ? '&' : '?'
@@ -458,11 +492,11 @@ export async function hasBingetrixEnglishStreamFast(opts: {
       },
       4
     );
-    if (!apiText) return false;
+    if (!apiText) return await probeVidsrcBuzzHasContent(opts);
     const apiJson: any = JSON.parse(apiText);
 
-    if (Array.isArray(apiJson?.data?.stream_urls)) {
-      return apiJson.data.stream_urls.length > 0;
+    if (Array.isArray(apiJson?.data?.stream_urls) && apiJson.data.stream_urls.length > 0) {
+      return true;
     }
     if (
       apiJson?.vs &&
@@ -471,9 +505,9 @@ export async function hasBingetrixEnglishStreamFast(opts: {
     ) {
       return true;
     }
-    return false;
+    return await probeVidsrcBuzzHasContent(opts);
   } catch {
-    return false;
+    return await probeVidsrcBuzzHasContent(opts).catch(() => false);
   }
 }
 

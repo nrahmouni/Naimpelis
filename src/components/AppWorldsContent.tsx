@@ -11,6 +11,7 @@ import {
   slugify,
   type CanonicalLinkInput,
 } from '../shared/dedicatedRoutes';
+import { getPublicProviderSummaryById } from '../config/defaultProviders';
 import { useAppStore } from '../store/useAppStore';
 import { EntryHomeScreen } from './EntryHomeScreen';
 import { WorldShell } from './worlds/WorldShell';
@@ -35,6 +36,9 @@ const BelixWorldView = lazyWithRetry(() =>
 const HkTwWorldView = lazyWithRetry(() =>
   import('./hktw/HkTwWorldView').then((m) => ({ default: m.HkTwWorldView }))
 );
+const ChinaWorldView = lazyWithRetry(() =>
+  import('./china/ChinaWorldView').then((m) => ({ default: m.ChinaWorldView }))
+);
 const AtresplayerWorldView = lazyWithRetry(() =>
   import('./atresplayer/AtresplayerWorldView').then((m) => ({ default: m.AtresplayerWorldView }))
 );
@@ -51,6 +55,11 @@ const RiffanMusicWorldView = lazyWithRetry(() =>
 const ChampionsWorldView = lazyWithRetry(() =>
   import('./champions/ChampionsWorldView').then((m) => ({
     default: m.ChampionsWorldView,
+  }))
+);
+const ServerPortalAppView = lazyWithRetry(() =>
+  import('./providers/ServerPortalAppView').then((m) => ({
+    default: m.ServerPortalAppView,
   }))
 );
 
@@ -121,6 +130,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
   const requestedSeriesModal = useAppStore((s) => s.requestedSeriesModal);
   const futbolFavOnly = useAppStore((s) => s.futbolFavOnly);
   const setFutbolFavOnly = useAppStore((s) => s.setFutbolFavOnly);
+  const activeServerId = useAppStore((s) => s.activeServerId);
+  const setActiveServerId = useAppStore((s) => s.setActiveServerId);
+  const setServerTab = useAppStore((s) => s.setServerTab);
   const suppressHomeSearchOverlay = Boolean(
     requestedMovieModal ||
       requestedSeriesModal ||
@@ -241,6 +253,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'hktw') {
       target = { kind: 'world', world: 'hktw' };
       title = 'RiffanTV · Hong Kong & Taiwán';
+    } else if (activeWorld === 'china') {
+      target = { kind: 'world', world: 'china' };
+      title = 'RiffanTV · China TV & Deportes';
     } else if (activeWorld === 'atresplayer') {
       target = { kind: 'world', world: 'atresplayer' };
       title = 'RiffanTV · Atresmedia en Directo y Programas';
@@ -253,6 +268,13 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'champions') {
       target = { kind: 'world', world: 'champions' };
       title = 'RiffanTV · Champions League & Multi-Partido';
+    } else if (activeWorld === 'server') {
+      const serverName =
+        activeServerId === 'all'
+          ? 'Catálogo Total'
+          : getPublicProviderSummaryById(activeServerId)?.name || activeServerId;
+      target = { kind: 'world', world: 'server', serverId: activeServerId };
+      title = `RiffanTV · ${serverName}`;
     }
 
     void shareDedicatedLink({ target, roomId: shareRoomId, title });
@@ -298,13 +320,20 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
                 world === 'rbtv' ||
                 world === 'belix' ||
                 world === 'hktw' ||
+                world === 'china' ||
                 world === 'atresplayer' ||
                 world === 'movistardazn' ||
                 world === 'music' ||
-                world === 'champions',
+                world === 'champions' ||
+                world === 'server',
               originRect,
             })
           }
+          onOpenServerPortal={(serverId, originRect) => {
+            setActiveServerId(serverId);
+            setServerTab('overview');
+            enterWorld('server', { withPortal: true, originRect });
+          }}
           onPreloadWorld={preloadWorld}
           lastUsedWorld={lastUsedWorld}
           liveMatchesCount={liveMatchesCount}
@@ -606,6 +635,49 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     );
   }
 
+  if (activeWorld === 'china') {
+    return (
+      <WorldShell
+        world="china"
+        title={pickLang(lang, {
+          es: 'China TV & Deportes',
+          ca: 'Xina TV & Esports',
+          en: 'China TV & Sports',
+          zh: '中国频道 · CCTV & 体育',
+        })}
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        searchValue={worldSearchQuery}
+        onSearchChange={setWorldSearchQuery}
+        searchPlaceholder={pickLang(lang, {
+          es: 'Buscar CCTV-5, Guangdong Sports, Migu, 卫视...',
+          ca: 'Cercar CCTV-5, Guangdong Sports, Migu, 卫视...',
+          en: 'Search CCTV-5, Guangdong Sports, Migu, 卫视...',
+          zh: '搜索 CCTV-5、广东体育、咪咕或各大卫视...',
+        })}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <ChinaWorldView
+          lang={lang}
+          externalSearchQuery={worldSearchQuery}
+          activeVideoRawUrl={roomState.videoState.rawSourceUrl}
+          isChannelFavorited={isChannelFavorited}
+          onToggleChannelFavorite={socialActions.handleToggleChannelFavorite}
+          onPlayTdtChannel={(ch, idx, liveHint) => {
+            void playback.handlePlayTdtChannel(ch, idx, liveHint);
+          }}
+        />
+      </WorldShell>
+    );
+  }
+
   if (activeWorld === 'atresplayer') {
     return (
       <WorldShell
@@ -781,6 +853,51 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             void playback.handleLaunchMultiMatchPreset(sources);
           }}
           onCloseAllMultiScreens={playback.handleCloseAllSecondaryStreams}
+        />
+      </WorldShell>
+    );
+  }
+
+  if (activeWorld === 'server') {
+    const serverName =
+      activeServerId === 'all'
+        ? 'Catálogo Total'
+        : getPublicProviderSummaryById(activeServerId)?.name || 'Servidor';
+
+    return (
+      <WorldShell
+        world="server"
+        title={serverName}
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        searchValue={worldSearchQuery}
+        onSearchChange={setWorldSearchQuery}
+        searchPlaceholder={pickLang(lang, {
+          es: `Buscar en ${serverName}...`,
+          ca: `Cercar a ${serverName}...`,
+          en: `Search in ${serverName}...`,
+        })}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <ServerPortalAppView
+          lang={lang}
+          serverId={activeServerId}
+          onSelectServer={(nextId) => {
+            setActiveServerId(nextId);
+            setServerTab('overview');
+          }}
+          externalSearchQuery={worldSearchQuery}
+          onPlayChannel={(ch) => {
+            void playback.handlePlayTdtChannel(ch, 0);
+          }}
+          onPlayCustomUrl={playback.handlePlayCustomUrl}
         />
       </WorldShell>
     );

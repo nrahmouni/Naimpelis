@@ -104,7 +104,7 @@ export async function extractVidsrcBuzzHlsTracks(opts: {
         if (!qObj || !qObj.t) continue;
 
         const rawServers = qObj?.ssr?.servers;
-        const servers: { name?: string; ref?: string }[] = Array.isArray(rawServers)
+        const servers: { name?: string; ref?: string; lang?: string }[] = Array.isArray(rawServers)
           ? rawServers
           : rawServers && typeof rawServers === 'object'
           ? Object.values(rawServers)
@@ -113,6 +113,17 @@ export async function extractVidsrcBuzzHlsTracks(opts: {
           : [];
         if (servers.length === 0) continue;
 
+        servers.sort((a, b) => {
+          const scoreSrv = (s: { name?: string; lang?: string }) => {
+            const label = `${s.lang || ''} ${s.name || ''}`.toLowerCase();
+            if (/hindi|bengali|tamil|telugu|dub\b/.test(label)) return 3;
+            if (/mp4|mkv|webm/.test(label)) return 2;
+            if (/english|\ben\b/.test(label)) return 0;
+            return 1;
+          };
+          return scoreSrv(a) - scoreSrv(b);
+        });
+
         const baseHrefMatch = html.match(/<base[^>]+href\s*=\s*["']([^"']+)["']/i);
         const resolvedBase = baseHrefMatch?.[1]
           ? new URL(baseHrefMatch[1], `${baseOrigin}/`).href
@@ -120,7 +131,7 @@ export async function extractVidsrcBuzzHlsTracks(opts: {
           ? `${baseOrigin}/pl/`
           : `${baseOrigin}/`;
 
-        for (const srv of servers.slice(0, 3)) {
+        for (const srv of servers.slice(0, 5)) {
           if (!srv?.ref) continue;
           const apiUrl = new URL(
             `api.php?a=play&ref=${encodeURIComponent(String(srv.ref))}&t=${encodeURIComponent(
@@ -229,9 +240,11 @@ export async function extractVidsrcBuzzHlsTracks(opts: {
 
           const vodManifestPath = registerVodManifest(rewritten);
           const serverLabel = String(srv.name || `Cloud ${tracks.length + 1}`).trim();
+          const isHindiOrNonEn = /hindi|bengali|tamil|telugu/i.test(`${srv.lang || ''} ${serverLabel}`);
+          if (isHindiOrNonEn && tracks.length > 0) continue;
           tracks.push({
             id: `vidbuzz-${mType}-${mediaId}-${tracks.length + 1}`,
-            label: `English HD · ${serverLabel}`,
+            label: isHindiOrNonEn ? `Multi · ${serverLabel}` : `English HD · ${serverLabel}`,
             lang: 'EN',
             quality: '1080p HLS',
             sourceUrl: embedUrl,
@@ -334,7 +347,7 @@ export async function extractVidRockHlsTracks(opts: {
       rawJson = await resp.json().catch(() => null);
     }
     if (!rawJson) {
-      const fb = await curlGetText(apiUrl, { 'User-Agent': CHROME_UA, Referer: 'https://vidrock.net/' }, 5, true).catch(
+      const fb = await curlGetText(apiUrl, { 'User-Agent': CHROME_UA, Referer: 'https://vidrock.net/' }, 5, true, false).catch(
         () => ({ text: '' })
       );
       if (fb.text) {

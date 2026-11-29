@@ -1,4 +1,13 @@
 import { CN_IPTV_UA, type TrackRecord, curlGetText } from './httpHelpers.ts';
+import type { SpanishTdtChannel, TdtCategory } from '../../src/typesMediaAndSports.ts';
+import {
+  getAllWarmProviderCatalogs,
+  inferProviderQualityMeta,
+  inferProviderTrackLang,
+  normalizeAsianChannelGroupingKey,
+  waitForWarmCatalogs,
+} from '../services/providers/xtreamMultiProviderService.ts';
+import { getCachedFamelackWorldChannels } from '../services/famelackIptvService.ts';
 
 export interface ChineseFootballChannelDef {
   id: string;
@@ -423,4 +432,283 @@ export async function fetch88KanqiuSchedule(): Promise<KanqiuMatchSummary[]> {
   } catch {
     return cachedKanqiu?.items || [];
   }
+}
+
+const CHINA_CHANNEL_RE =
+  /\b(?:cctv|cgtn|gdty|fyzq|migu|btv\s*\d*|tjtv|china|chinese|chn|hunan|zhejiang|jiangsu|dragon\s*tv|phoenix\s*tv|shanghai|guangdong|beijing|shenzhen|anhui|sichuan|shandong|great\s*wall)\b|(?:^|[\s|\[:(])cn(?:[\s|:\-\])]|$)|中文|汉语|国语|央视|央視|卫视|卫視|风云足球|广东体育|五星体育|北京体育|天津体育|上海体育|东方卫视|湖南卫视|浙江卫视|江苏卫视|广东|咪咕|中国/i;
+
+const CHINA_SPORTS_RE =
+  /\b(?:cctv\s*5|cctv5|cctv\s*16|cctv16|gdty|fyzq|migu|btv\s*6|tjtv5|sport|sports|football|soccer|tennis|golf|nba|cba)\b|体育|足球|风云|五星体育|咪咕|奥林匹克/i;
+
+const ADULT_EXCLUDE_RE = /\b(?:adult|xxx|18\+|porn|erotic|sexy)\b/i;
+const DIVIDER_BANNER_RE = /[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/;
+const NON_CHINA_PREFIX_RE =
+  /^\s*(?:\[[A-Z]{2,3}\]|\|?(?:PL|FR|DE|IT|ES|UK|US|PT|BR|AR|RU|RUS|GR|TR|NL|BE|RO|BG|TH|AF|EG|IN|PK|MX|CO|CL)\|?[\s:|\-]|Rus:)|\b(?:GREECE|RUSSIA2?|POLAND|THAILAND|ARABIC|TURKISH|NETHERLAND|FRANCE|SPAIN|ESPANA|GERMANY|ITALY|PORTUGAL|DSTV|BRASIL)\b/i;
+const EXPLICIT_CN_NAME_RE =
+  /(?:^|[\s|\[:(])(?:cn|chn)(?:[\s|:\-\])]|$)|中文|汉语|国语|央视|央視|卫视|卫視|风云足球|广东体育|五星体育|北京体育|天津体育|上海体育|中国/i;
+
+let hydratedChinaCache: { sig: string; ts: number; channels: SpanishTdtChannel[] } | null = null;
+
+export async function getHydratedChinaLiveChannels(opts?: {
+  query?: string;
+  ensureWarm?: boolean;
+}): Promise<SpanishTdtChannel[]> {
+  const catalogs = opts?.ensureWarm
+    ? await waitForWarmCatalogs(2800)
+    : getAllWarmProviderCatalogs();
+  const famelackCn = getCachedFamelackWorldChannels().filter(
+    (ch) => (ch.countryCode || '').toUpperCase() === 'CN'
+  );
+
+  const catalogSig = `${catalogs
+    .map((c) => `${c.providerId}:${c.syncedAt || 0}:${c.liveStreams.length}`)
+    .join('|')}::famelack:${famelackCn.length}`;
+
+  let fullList: SpanishTdtChannel[];
+  if (
+    hydratedChinaCache &&
+    hydratedChinaCache.sig === catalogSig &&
+    Date.now() - hydratedChinaCache.ts < 3 * 60 * 1000
+  ) {
+    fullList = hydratedChinaCache.channels;
+  } else {
+    interface ChinaBucket {
+      key: string;
+      isSports: boolean;
+      isCctv: boolean;
+      bestScore: number;
+      bestName: string;
+      bestShortMark: string;
+      bestBrandTone: string;
+      bestNetwork: string;
+      bestCategoryName: string;
+      bestDescription: string;
+      bestLogo?: string;
+      bestQualityLabel: string;
+      curatedId?: string;
+      curatedDial?: number;
+      tracks: Array<{ score: number; track: TrackRecord }>;
+    }
+
+    const buckets = new Map<string, ChinaBucket>();
+
+    const canonicalizeChinaName = (raw: string): string => {
+      const cleaned = String(raw || '')
+        .replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, '')
+        .replace(/^\s*(?:CN|CHN|CHINA)\s*[|:\-–]+\s*/i, '')
+        .trim();
+      const low = cleaned.toLowerCase();
+      if (/cctv[\s\-]*5\+|cctv5p/.test(low)) return 'cctv 5 plus';
+      if (/cctv[\s\-]*5(?!\d|\+)/.test(low)) return 'cctv 5';
+      if (/cctv[\s\-]*16/.test(low)) return 'cctv 16';
+      if (/风云足球|fyzq/.test(low)) return '风云足球';
+      if (/广东体育|gdty/.test(low)) return '广东体育';
+      if (/北京体育|btv[\s\-]*6/.test(low)) return '北京体育 btv 6';
+      if (/天津体育|tjtv[\s\-]*5/.test(low)) return '天津体育';
+      return normalizeAsianChannelGroupingKey(cleaned);
+    };
+
+    // 1. Seed curated verified Mainland Chinese Sports channels first
+    for (const curated of CHINESE_FOOTBALL_CHANNELS) {
+      const key = canonicalizeChinaName(curated.name);
+      buckets.set(key, {
+        key,
+        isSports: true,
+        isCctv: /cctv/i.test(curated.name),
+        bestScore: 2000,
+        bestName: curated.name,
+        bestShortMark: curated.shortMark,
+        bestBrandTone: curated.brandTone,
+        bestNetwork: curated.network,
+        bestCategoryName: '体育 · Deportes China',
+        bestDescription: curated.description,
+        bestLogo: curated.logoUrl,
+        bestQualityLabel: curated.quality,
+        curatedId: curated.id,
+        curatedDial: curated.dial,
+        tracks: curated.channels.map((tr, idx) => ({
+          score: 1800 - idx * 20,
+          track: { ...tr },
+        })),
+      });
+    }
+
+    // 2. Hydrate from all 11 warm Xtream servers
+    for (const cat of catalogs) {
+      for (const item of cat.liveStreams) {
+        if (DIVIDER_BANNER_RE.test(item.name)) continue;
+        const hay = `${item.categoryName} ${item.name}`;
+        if (ADULT_EXCLUDE_RE.test(hay)) continue;
+        if (
+          (NON_CHINA_PREFIX_RE.test(item.name) || NON_CHINA_PREFIX_RE.test(item.categoryName)) &&
+          !EXPLICIT_CN_NAME_RE.test(item.name)
+        ) {
+          continue;
+        }
+
+        const lang = (item.langTag as string) || inferProviderTrackLang(item.categoryName, item.name);
+        if (lang === 'HK' || lang === 'TW') continue;
+        if (lang !== 'ZH' && !CHINA_CHANNEL_RE.test(hay)) continue;
+
+        const key = canonicalizeChinaName(item.name);
+        if (!key || key.length < 2) continue;
+
+        const quality = inferProviderQualityMeta(item.name, item.categoryName);
+        const isSports = CHINA_SPORTS_RE.test(hay);
+        const isCctv = /\bcctv\b|央视|央視/i.test(hay);
+        const cleanDisplayName =
+          item.name
+            .replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, '')
+            .replace(/^\s*(?:CN|CHN|CHINA)\s*[|:\-–]+\s*/i, '')
+            .trim() || item.name;
+        const score = (isSports ? 1200 : isCctv ? 800 : 400) + quality.score;
+
+        const track: TrackRecord = {
+          id: `cn-srv-${item.id}`,
+          label: `${cleanDisplayName} · ${item.providerName} · ${quality.qualityLabel}`,
+          lang: 'ZH',
+          quality: quality.qualityLabel,
+          sourceUrl: item.playbackUrl,
+          resolvedStreamUrl: item.playbackUrl,
+          resolverType: 'tdt_hls',
+        };
+
+        const existing = buckets.get(key);
+        if (!existing) {
+          const cleanMark = cleanDisplayName
+            .replace(/[^A-Za-z0-9\u4e00-\u9fff]/g, '')
+            .slice(0, 4)
+            .toUpperCase();
+          buckets.set(key, {
+            key,
+            isSports,
+            isCctv,
+            bestScore: score,
+            bestName: cleanDisplayName,
+            bestShortMark: cleanMark || 'CN',
+            bestBrandTone: isSports ? '#DC2626' : isCctv ? '#B91C1C' : '#EA580C',
+            bestNetwork: `China · ${item.providerName}`,
+            bestCategoryName: item.categoryName || 'China TV',
+            bestDescription: `China · ${item.categoryName || 'Emisión en chino'}`,
+            bestLogo: item.logo || undefined,
+            bestQualityLabel: quality.qualityLabel,
+            tracks: [{ score, track }],
+          });
+        } else {
+          existing.isSports = existing.isSports || isSports;
+          existing.isCctv = existing.isCctv || isCctv;
+          existing.tracks.push({ score, track });
+          if (!existing.curatedId && score > existing.bestScore) {
+            existing.bestScore = score;
+            existing.bestName = cleanDisplayName;
+            existing.bestNetwork = `China · ${item.providerName}`;
+            existing.bestCategoryName = item.categoryName || existing.bestCategoryName;
+            if (item.logo) existing.bestLogo = item.logo;
+            existing.bestQualityLabel = quality.qualityLabel;
+          } else if (!existing.bestLogo && item.logo) {
+            existing.bestLogo = item.logo;
+          }
+        }
+      }
+    }
+
+    // 3. Merge existing Famelack/iptv-org China public TV channels
+    for (const fCh of famelackCn) {
+      const hay = `${fCh.network || ''} ${fCh.name}`;
+      if (ADULT_EXCLUDE_RE.test(hay)) continue;
+      const key = canonicalizeChinaName(fCh.name);
+      if (!key || key.length < 2) continue;
+      const isSports = CHINA_SPORTS_RE.test(hay);
+      const isCctv = /\bcctv|cgtn\b/i.test(hay);
+      const incomingTracks = (fCh.channels || []).map((tr, i) => ({
+        score: 360 - i * 10,
+        track: { ...tr, lang: 'ZH' },
+      }));
+      if (incomingTracks.length === 0) continue;
+
+      const existing = buckets.get(key);
+      if (!existing) {
+        buckets.set(key, {
+          key,
+          isSports,
+          isCctv,
+          bestScore: isSports ? 900 : isCctv ? 650 : 350,
+          bestName: fCh.name,
+          bestShortMark: fCh.shortMark || 'CN',
+          bestBrandTone: fCh.brandTone || '#DC2626',
+          bestNetwork: fCh.network || 'China TV',
+          bestCategoryName: 'China Pública',
+          bestDescription: fCh.description || `${fCh.name} · TV Pública China`,
+          bestLogo: fCh.logoUrl,
+          bestQualityLabel: fCh.quality || 'HD',
+          tracks: incomingTracks,
+        });
+      } else {
+        existing.tracks.push(...incomingTracks);
+        if (!existing.bestLogo && fCh.logoUrl) existing.bestLogo = fCh.logoUrl;
+      }
+    }
+
+    const sortedBuckets = Array.from(buckets.values()).sort(
+      (a, b) =>
+        Number(Boolean(b.curatedId)) - Number(Boolean(a.curatedId)) ||
+        Number(b.isSports) - Number(a.isSports) ||
+        Number(b.isCctv) - Number(a.isCctv) ||
+        b.bestScore - a.bestScore ||
+        b.tracks.length - a.tracks.length
+    );
+
+    let dialCursor = 160;
+    fullList = sortedBuckets.map((bucket) => {
+      bucket.tracks.sort((a, b) => b.score - a.score);
+      const deduped: TrackRecord[] = [];
+      const seenUrls = new Set<string>();
+      for (const entry of bucket.tracks) {
+        if (!entry.track.sourceUrl || seenUrls.has(entry.track.sourceUrl)) continue;
+        seenUrls.add(entry.track.sourceUrl);
+        deduped.push(entry.track);
+        if (deduped.length >= 16) break;
+      }
+
+      const hay = `${bucket.bestCategoryName} ${bucket.bestName}`.toLowerCase();
+      let category: TdtCategory = bucket.isSports ? 'china_football' : 'entretenimiento';
+      if (!bucket.isSports) {
+        if (/\b(?:cine|movie|cinema|series)\b|电影|剧场|剧集|戏曲/.test(hay)) category = 'cine_series';
+        else if (/\b(?:docu|documentary|science|history)\b|纪录|科教|探索|地理/.test(hay)) category = 'documentales';
+        else if (/\b(?:kids|cartoon|anime)\b|少儿|卡通|动画/.test(hay)) category = 'infantil_autonomicas';
+      }
+
+      const idSlug = bucket.key.replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-').slice(0, 40);
+      return {
+        id: bucket.curatedId || `china-${idSlug || 'ch'}-${dialCursor}`,
+        dial: bucket.curatedDial ?? dialCursor++,
+        name: bucket.bestName,
+        shortMark: bucket.bestShortMark,
+        brandTone: bucket.bestBrandTone,
+        logoUrl: bucket.bestLogo,
+        network: bucket.bestNetwork,
+        category,
+        quality: bucket.bestQualityLabel,
+        description: bucket.curatedId
+          ? bucket.bestDescription
+          : `${bucket.bestDescription} · ${deduped.length} fuente${deduped.length > 1 ? 's' : ''}`,
+        countryCode: 'CN',
+        sourceHub: bucket.curatedId ? ('china' as const) : ('xtream' as const),
+        channels: deduped,
+      };
+    });
+
+    hydratedChinaCache = {
+      sig: catalogSig,
+      ts: Date.now(),
+      channels: fullList,
+    };
+  }
+
+  const q = normalizeAsianChannelGroupingKey(opts?.query || '');
+  if (!q) return fullList;
+  return fullList.filter((ch) => {
+    const hay = `${ch.name} ${ch.network || ''} ${ch.description || ''} ${ch.shortMark || ''}`.toLowerCase();
+    return hay.includes(q) || normalizeAsianChannelGroupingKey(hay).includes(q);
+  });
 }

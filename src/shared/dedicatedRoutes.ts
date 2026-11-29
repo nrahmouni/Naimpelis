@@ -648,6 +648,8 @@ export const DEDICATED_WORLD_ROUTES = new Set([
   'belix',
   'hktw',
   'hk-taiwan',
+  'china',
+  'cn',
   'atresplayer',
   'movistar-dazn',
   'dazn-movistar',
@@ -655,6 +657,8 @@ export const DEDICATED_WORLD_ROUTES = new Set([
   'multichampions',
   'musica',
   'music',
+  'servidor',
+  'servidores',
 ]);
 
 export const SYSTEM_RESERVED_SLUGS = new Set([
@@ -713,13 +717,14 @@ export type AppRouteTarget =
   | { kind: 'room'; roomId: string; gameType?: string; isTvMode?: boolean }
   | {
       kind: 'world';
-      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'atresplayer' | 'movistardazn' | 'music';
+      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server';
       cineTab?: 'movies' | 'series';
       cineCastellano?: boolean;
       cineCategory?: string;
       futbolTab?: 'matches' | 'channels';
       musicTrackParam?: string;
       musicQuery?: string;
+      serverId?: string;
       roomId?: string;
     }
   | { kind: 'movie'; idOrSlug: string; tmdbId?: number; roomId?: string }
@@ -998,6 +1003,10 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     return { kind: 'world', world: 'hktw', roomId: queryRoomId };
   }
 
+  if (seg0 === 'china' || seg0 === 'cn') {
+    return { kind: 'world', world: 'china', roomId: queryRoomId };
+  }
+
   if (seg0 === 'atresplayer') {
     return { kind: 'world', world: 'atresplayer', roomId: queryRoomId };
   }
@@ -1016,6 +1025,16 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
       world: 'music',
       musicTrackParam,
       musicQuery,
+      roomId: queryRoomId,
+    };
+  }
+
+  if (seg0 === 'servidor' || seg0 === 'servidores') {
+    const serverSlug = seg1 ? slugify(seg1) : 'shark-pro';
+    return {
+      kind: 'world',
+      world: 'server',
+      serverId: serverSlug === 'todos' ? 'all' : serverSlug || 'shark-pro',
       roomId: queryRoomId,
     };
   }
@@ -1058,7 +1077,7 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
 
 export type CanonicalLinkInput =
   | { kind: 'home' }
-  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'atresplayer' | 'movistardazn' | 'music'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels' }
+  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels'; serverId?: string }
   | { kind: 'movie'; tmdbId?: number; id?: string; title?: string }
   | { kind: 'series'; tmdbId?: number; id?: string; title?: string; season?: number; episode?: number }
   | { kind: 'channel'; id: string; name?: string }
@@ -1100,12 +1119,17 @@ export function buildCanonicalRoute(
         basePath = '/belix';
       } else if (input.world === 'hktw') {
         basePath = '/hk-taiwan';
+      } else if (input.world === 'china') {
+        basePath = '/china';
       } else if (input.world === 'atresplayer') {
         basePath = '/atresplayer';
       } else if (input.world === 'movistardazn') {
         basePath = '/movistar-dazn';
       } else if (input.world === 'music') {
         basePath = '/musica';
+      } else if (input.world === 'server') {
+        const cleanId = input.serverId ? slugify(input.serverId) : '';
+        basePath = cleanId === 'all' ? '/servidor/todos' : cleanId ? `/servidor/${cleanId}` : '/servidor';
       }
       break;
     case 'movie': {

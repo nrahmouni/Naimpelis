@@ -14,7 +14,7 @@ export function getTrackLanguageBucket(ch: Pick<StreamTrack, 'lang' | 'label'>):
   const trLang = String(ch.lang || '').toUpperCase();
   if (
     trLang === 'HK' ||
-    /\b(?:now\s*tv|now\s*sports|now\s*player|bein\s*sports\s*(?:hk|hong\s*kong)|bein\s*sports\s*connect\s*(?:hk|hong\s*kong)|hong\s*kong)\b/i.test(
+    /\b(?:now\s*tv|now\s*sports|now\s*player|bein\s*sports\s*(?:hk|hong\s*kong)|bein\s*sports\s*connect\s*(?:hk|hong\s*kong)|hong\s*kong|tvb|viutv|rthk)\b|香港|翡翠|明珠|粵語|廣東話/i.test(
       lbl
     )
   ) {
@@ -22,13 +22,20 @@ export function getTrackLanguageBucket(ch: Pick<StreamTrack, 'lang' | 'label'>):
   }
   if (
     trLang === 'TW' ||
-    /\b(?:dazn\s*(?:tw|taiwan|taiw[aá]n)|elta(?:\s*sports|\s*tv)?|hami\s*video|chunghwa|mod\b.*taiwan|taiwan|taiw[aá]n)\b/i.test(
+    /\b(?:dazn\s*(?:tw|taiwan|taiw[aá]n)|elta(?:\s*sports|\s*tv)?|hami\s*video|chunghwa|mod\b.*taiwan|taiwan|taiw[aá]n|eleven.*tw|videoland)\b|愛爾達|緯來|博斯|台灣|臺灣/i.test(
       lbl
     )
   ) {
     return 'TW';
   }
-  if (trLang === 'ZH' || /中文|cctv|风云|广东|btv/.test(lbl)) return 'ZH';
+  if (
+    trLang === 'ZH' ||
+    /中文|汉语|国语|cctv|风云|广东|btv|央视|东方|湖南|浙江|江苏|咪咕|migu|五星|体育|gdty|fyzq|tjtv/i.test(
+      lbl
+    )
+  ) {
+    return 'ZH';
+  }
   if (
     trLang === 'EN' ||
     /\(uk\)|\buk\b|sky sports|talksport|cbs sports|fifa\+|eurosport.*uk/i.test(lbl)
@@ -51,16 +58,20 @@ export function pickPreferredChannelIndex(
   const exactIdx = channels.findIndex((c) => getTrackLanguageBucket(c) === targetLang);
   if (exactIdx >= 0) return exactIdx;
 
-  // For EN fallback to ES before HK/TW/ZH; for ES/CA/RIF fallback to ES -> EN -> others
+  // For EN fallback to ES before HK/TW/ZH; for ZH fallback TW/HK -> ES -> EN; for ES/CA/RIF fallback ES -> EN
   if (targetLang === 'EN') {
     const esIdx = channels.findIndex((c) => getTrackLanguageBucket(c) === 'ES');
     if (esIdx >= 0) return esIdx;
   } else if (targetLang === 'ZH') {
-    const asiaIdx = channels.findIndex((c) => {
+    const twHkIdx = channels.findIndex((c) => {
       const b = getTrackLanguageBucket(c);
-      return b === 'HK' || b === 'TW' || b === 'ZH';
+      return b === 'TW' || b === 'HK';
     });
-    if (asiaIdx >= 0) return asiaIdx;
+    if (twHkIdx >= 0) return twHkIdx;
+    const esIdx = channels.findIndex((c) => getTrackLanguageBucket(c) === 'ES');
+    if (esIdx >= 0) return esIdx;
+    const enIdx = channels.findIndex((c) => getTrackLanguageBucket(c) === 'EN');
+    if (enIdx >= 0) return enIdx;
   } else if (targetLang === 'ES') {
     const nonZhIdx = channels.findIndex((c) => {
       const b = getTrackLanguageBucket(c);

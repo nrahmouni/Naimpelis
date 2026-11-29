@@ -448,7 +448,8 @@ export async function curlGetText(
 export async function curlGetBufferWithStatus(
   targetUrl: string,
   headers: Record<string, string> = {},
-  maxTimeSec = 7
+  maxTimeSec = 7,
+  forceIpv4 = true
 ): Promise<{ buf: Buffer; status: number }> {
   const spainProxy = getSpainProxyUrlForTarget(targetUrl);
   if (!spainProxy) {
@@ -466,7 +467,7 @@ export async function curlGetBufferWithStatus(
     new Promise((resolve, reject) => {
       const marker = Buffer.from('\n__HTTP_STATUS__:');
       const args = [
-        '-4',
+        ...(forceIpv4 ? ['-4'] : []),
         '-sS',
         '-L',
         '-k',
@@ -509,9 +510,18 @@ export async function curlGetBufferWithStatus(
       );
     });
 
-  const first = await runCurl(headers);
+  const first = await runCurl(headers).catch(() => ({ buf: Buffer.alloc(0), status: 0 }));
   if (first.buf.length > 0 && first.status >= 200 && first.status < 400) {
     return first;
+  }
+  if (first.status === 0 && forceIpv4) {
+    const dual = await curlGetBufferWithStatus(targetUrl, headers, maxTimeSec, false).catch(() => ({
+      buf: Buffer.alloc(0),
+      status: 0,
+    }));
+    if (dual.buf.length > 0 && dual.status >= 200 && dual.status < 400) {
+      return dual;
+    }
   }
 
   if (first.status === 400 || first.status === 401 || first.status === 403 || first.status === 406) {
@@ -615,7 +625,7 @@ export async function fetchTextWithCurlFallback(
     headers,
     Math.max(3, Math.ceil(timeoutMs / 1000)),
     true,
-    true
+    false
   ).catch(() => ({ text: '' }));
   return fb.text || '';
 }

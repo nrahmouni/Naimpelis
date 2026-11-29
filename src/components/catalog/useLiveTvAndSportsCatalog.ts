@@ -420,8 +420,10 @@ export function useLiveTvAndSportsCatalog({
       }
       if (lang === 'zh') {
         if (cat === 'china_football') return 0;
-        if (cat === 'dazn' || cat === 'uk_sports') return 1;
-        return 2;
+        if (cat === 'hk_tw_sports') return 1;
+        if (cat === 'dazn' || cat === 'movistar') return 2;
+        if (cat === 'uk_sports') return 3;
+        return 4;
       }
       return cat === 'dazn' ? 0 : cat === 'movistar' ? 1 : 2;
     };
@@ -543,6 +545,15 @@ export function useLiveTvAndSportsCatalog({
 
       out.push(ch);
     }
+    if (lang === 'zh' && tvRegion === 'all' && tdtCategory === 'all') {
+      const zhRegionRank = (ch: SpanishTdtChannel) => {
+        const reg = getChannelRegionMeta(ch).region;
+        if (reg === 'cn') return 0;
+        if (reg === 'hk_tw') return 1;
+        return 2;
+      };
+      out.sort((a, b) => zhRegionRank(a) - zhRegionRank(b));
+    }
     return out;
   }, [
     indexedTdtChannels,
@@ -555,6 +566,7 @@ export function useLiveTvAndSportsCatalog({
     getChannelLiveEpg,
     epgFilter,
     trimmedTdtSearch,
+    lang,
   ]);
 
   const tvCategoryCounts = useMemo(() => {

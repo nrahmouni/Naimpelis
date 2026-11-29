@@ -41,15 +41,23 @@ function isHkOrTwChannel(ch: SpanishTdtChannel): boolean {
   const cc = String(ch.countryCode || '').toUpperCase();
   if (cc === 'HK' || cc === 'TW') return true;
   if (ch.category === 'hk_tw_sports') return true;
-  if (/\b(?:now\s*sports|now\s*tv|now\s*player|elta|hami|chunghwa|tvb|viutv|rthk|hoy\s*tv|dazn\s*tw|pts|ttv|ctv|cts|ftv|setn|tvbs|hong\s*kong|taiwan|taiw[aá]n)\b/i.test(`${ch.name} ${ch.network} ${ch.description || ''}`)) {
+  if (
+    ch.id.startsWith('hktw-') ||
+    ch.id.startsWith('prov-hk-') ||
+    ch.id.startsWith('prov-tw-') ||
+    ch.id.startsWith('live-hk-') ||
+    ch.id.startsWith('live-tw-')
+  ) {
     return true;
   }
-  return false;
+  return /\b(?:now\s*sports|now\s*tv|now\s*player|bein.*hk|elta|hami|chunghwa|mod.*(?:tw|taiwan)|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv|dazn\s*tw|eleven\s*sports\s*tw|videoland|pts|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|setn|tvbs|hong\s*kong|taiwan|taiw[aá]n)\b|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|繁體/i.test(
+    `${ch.name} ${ch.network} ${ch.description || ''}`
+  );
 }
 
 function isHkTwSportsChannel(ch: SpanishTdtChannel): boolean {
   if (ch.category === 'hk_tw_sports') return true;
-  return /\b(?:sport|sports|now\s*tv|now\s*player|elta|hami|bein|dazn|premier|football|soccer|nba|f1|motor|race|champions)\b/i.test(
+  return /\b(?:sport|sports|now\s*sports|now\s*player|now\s*63\d|now\s*64\d|elta|hami|bein|dazn|eleven|fox\s*sports|espn|premier|football|soccer|nba|f1|motor|race|golf|tennis|champions)\b|體育|体育|運動|运动|緯來體育|緯來育樂|博斯|愛爾達|高爾夫|賽馬/i.test(
     `${ch.name} ${ch.network} ${ch.description || ''}`
   );
 }
@@ -57,7 +65,8 @@ function isHkTwSportsChannel(ch: SpanishTdtChannel): boolean {
 function isHongKongChannel(ch: SpanishTdtChannel): boolean {
   const cc = String(ch.countryCode || '').toUpperCase();
   if (cc === 'HK') return true;
-  return /\b(?:hk|hong\s*kong|now\s*sports|now\s*tv|now\s*player|tvb|viutv|rthk|hoy\s*tv)\b/i.test(
+  if (cc === 'TW') return false;
+  return /\b(?:hk|hong\s*kong|now\s*sports|now\s*tv|now\s*player|tvb|jade|pearl|viutv|rthk|hoy\s*tv|bein.*hk)\b|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話/i.test(
     `${ch.name} ${ch.network}`
   );
 }
@@ -194,6 +203,7 @@ export const HkTwWorldView: React.FC<HkTwWorldViewProps> = ({
                   es: 'Hong Kong y Taiwán · Directos 4K y FHD',
                   ca: 'Hong Kong i Taiwan · Directes 4K i FHD',
                   en: 'Hong Kong & Taiwan · Live 4K & FHD',
+                  zh: '香港与台湾频道 · 4K/FHD 直播专区',
                 })}
               </h2>
             </div>
@@ -202,6 +212,7 @@ export const HkTwWorldView: React.FC<HkTwWorldViewProps> = ({
                 es: 'Now Sports HK, ELTA Sports Taiwán, beIN Sports HK, Hami Video, DAZN TW y canales generales en directo.',
                 ca: 'Now Sports HK, ELTA Sports Taiwan, beIN Sports HK, Hami Video, DAZN TW i canals generals en directe.',
                 en: 'Now Sports HK, ELTA Sports Taiwan, beIN Sports HK, Hami Video, DAZN TW and live TV channels.',
+                zh: '汇聚全部服务器 Now Sports、ELTA 爱尔达体育、beIN HK、Hami Video、DAZN 台湾与翡翠台/纬来等直播频道。',
               })}
             </p>
           </div>
@@ -221,7 +232,7 @@ export const HkTwWorldView: React.FC<HkTwWorldViewProps> = ({
               <RefreshCw className="w-3.5 h-3.5 text-[#2DD4BF]" />
             )}
             <span>
-              {pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Refresh' })}
+              {pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Refresh', zh: '刷新' })}
             </span>
           </button>
         </div>
@@ -231,35 +242,35 @@ export const HkTwWorldView: React.FC<HkTwWorldViewProps> = ({
           {[
             {
               id: 'all' as const,
-              label: pickLang(lang, { es: 'Todo', ca: 'Tot', en: 'All' }),
+              label: pickLang(lang, { es: 'Todo', ca: 'Tot', en: 'All', zh: '全部' }),
               count: counts.all,
               flag: null,
               icon: Radio,
             },
             {
               id: 'sports' as const,
-              label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }),
+              label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports', zh: '体育直播' }),
               count: counts.sports,
               flag: null,
               icon: Trophy,
             },
             {
               id: 'hk' as const,
-              label: 'Hong Kong',
+              label: lang === 'zh' ? '香港' : 'Hong Kong',
               count: counts.hk,
               flag: 'hk' as const,
               icon: null,
             },
             {
               id: 'tw' as const,
-              label: 'Taiwán',
+              label: lang === 'zh' ? '台湾' : 'Taiwán',
               count: counts.tw,
               flag: 'tw' as const,
               icon: null,
             },
             {
               id: 'general' as const,
-              label: pickLang(lang, { es: 'TV General', ca: 'TV General', en: 'General TV' }),
+              label: pickLang(lang, { es: 'TV General', ca: 'TV General', en: 'General TV', zh: '综合电视' }),
               count: counts.general,
               flag: null,
               icon: Tv,

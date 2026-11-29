@@ -221,7 +221,7 @@ async function fetchVidboltServerResolve(
   }
 
   try {
-    const fb = await curlGetText(apiUrl, headers, 5);
+    const fb = await curlGetText(apiUrl, headers, 5, true, false);
     if (fb.text.trim().startsWith('{')) {
       return JSON.parse(fb.text) as VidboltApiResponse;
     }

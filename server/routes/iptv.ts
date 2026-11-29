@@ -37,9 +37,10 @@ import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
 import {
   getUnifiedBestQualityLiveChannels,
   inferProviderQualityMeta,
-  normalizeProviderSearchText,
+  normalizeAsianChannelGroupingKey,
 } from '../services/providers/xtreamMultiProviderService.ts';
-import { getHydratedHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
+import { getAllServerHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
+import { getHydratedChinaLiveChannels } from '../extractors/chineseSports.ts';
 import {
   ensureLiveDvbCleanHlsSession,
   getActiveDvbSessionPath,
@@ -130,8 +131,14 @@ export function registerIptvAndTdtRoutes(
       ...getCuratedRbtvChannels(),
     ];
 
+    const [hkTwChannels, chinaChannels] = await Promise.all([
+      getAllServerHkTwLiveChannels({ ensureWarm: false }),
+      getHydratedChinaLiveChannels({ ensureWarm: false }),
+    ]);
+
     const unifiedProviderChannels: SpanishTdtChannel[] = [
-      ...getHydratedHkTwLiveChannels(),
+      ...hkTwChannels,
+      ...chinaChannels,
       ...getUnifiedBestQualityLiveChannels({
         query: String(req.query.q || '').trim(),
         limit: 420,
@@ -140,13 +147,13 @@ export function registerIptvAndTdtRoutes(
 
     const mergedByNormName = new Map<string, number>();
     const merged: SpanishTdtChannel[] = baseMerged.map((ch, idx) => {
-      const norm = normalizeProviderSearchText(ch.name);
+      const norm = normalizeAsianChannelGroupingKey(ch.name);
       if (norm && !mergedByNormName.has(norm)) mergedByNormName.set(norm, idx);
       return { ...ch, channels: [...ch.channels] };
     });
 
     for (const pCh of unifiedProviderChannels) {
-      const norm = normalizeProviderSearchText(pCh.name);
+      const norm = normalizeAsianChannelGroupingKey(pCh.name);
       const matchIdx = norm ? mergedByNormName.get(norm) : undefined;
       if (matchIdx !== undefined) {
         const target = merged[matchIdx];

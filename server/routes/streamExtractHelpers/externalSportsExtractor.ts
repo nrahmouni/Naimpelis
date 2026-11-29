@@ -115,16 +115,6 @@ export async function handleExternalSportsExtract(params: {
     });
   }
 
-  const isKnownDirectMirror = /footunder\.online|tilinhd\.|streamxhd\./i.test(fullTargetUrl);
-  if (!resolvedSniff && resolverType === 'sports_channel' && isKnownDirectMirror) {
-    channelHealthMonitor.recordPlaybackFeedback(fullTargetUrl, { failed: true });
-    return sendJsonStatus(404, {
-      success: false,
-      canUseCloudBrowser: false,
-      error: 'Esta señal no está activa en este instante. Elige otra señal o canal.',
-    });
-  }
-
   const sniffed = resolvedSniff;
 
   if (sniffed && sniffed.streamUrl) {

@@ -1,5 +1,5 @@
 // server/mediaServer.ts
-import dns2 from "dns";
+import dns3 from "dns";
 import express2 from "express";
 import compression from "compression";
 import { createServer } from "http";
@@ -24,10 +24,10 @@ var ENV = {
   appUrl: (process.env.APP_URL || "").replace(/\/+$/, ""),
   spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
   spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
-  appVersionName: process.env.NAIM_APP_VERSION || "3.3.0",
-  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 302,
-  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 302,
-  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 302,
+  appVersionName: process.env.NAIM_APP_VERSION || "3.3.1",
+  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 303,
+  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 303,
+  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 303,
   androidMobilePkg: process.env.ANDROID_MOBILE_PKG || "com.naimcine.mobile",
   androidTvPkg: process.env.ANDROID_TV_PKG || "com.naimcine.tv",
   androidMusicPkg: process.env.ANDROID_MUSIC_PKG || "com.riffan.music",
@@ -253,6 +253,7 @@ var LruTtlCache = class {
 };
 
 // server/utils/tlsFetch.ts
+import dns2 from "dns";
 import http from "http";
 import https from "https";
 import zlib from "zlib";
@@ -820,16 +821,51 @@ function getSpainFfmpegHttpProxyArgs(targetUrl) {
 }
 
 // server/utils/tlsFetch.ts
+var DNS_TTL_MS = 6e4;
+var dnsLookupCache = new LruTtlCache(300, DNS_TTL_MS);
+function cachedDnsLookup(hostname, options, callback) {
+  const cb = typeof options === "function" ? options : callback;
+  if (!cb) return;
+  const opts = typeof options === "function" ? {} : typeof options === "number" ? { family: options } : options || {};
+  const wantAll = Boolean(opts.all);
+  const reqFamily = Number(opts.family || 4) === 6 ? 6 : 4;
+  const cacheKey = `${hostname.toLowerCase()}|${reqFamily}`;
+  const cached = dnsLookupCache.get(cacheKey);
+  if (cached && cached.length > 0) {
+    queueMicrotask(() => {
+      if (wantAll) {
+        cb(null, cached);
+      } else {
+        cb(null, cached[0].address, cached[0].family);
+      }
+    });
+    return;
+  }
+  dns2.lookup(hostname, { ...opts, all: true, family: reqFamily }, (err, addresses) => {
+    if (!err && Array.isArray(addresses) && addresses.length > 0) {
+      dnsLookupCache.set(cacheKey, addresses);
+      if (wantAll) {
+        cb(null, addresses);
+      } else {
+        cb(null, addresses[0].address, addresses[0].family);
+      }
+      return;
+    }
+    dns2.lookup(hostname, opts, cb);
+  });
+}
 var tlsRelaxedAgent = new https.Agent({
   rejectUnauthorized: false,
   keepAlive: true,
   keepAliveMsecs: 15e3,
-  maxSockets: 48
+  maxSockets: 64,
+  lookup: cachedDnsLookup
 });
 var plainHttpAgent = new http.Agent({
   keepAlive: true,
   keepAliveMsecs: 15e3,
-  maxSockets: 48
+  maxSockets: 64,
+  lookup: cachedDnsLookup
 });
 var STREAMING_TLS_RELAX_PATTERNS = [
   /(\.|^)stmify\.com$/i,
@@ -1060,6 +1096,7 @@ function relaxedHttpsRequest(targetUrl, options) {
         method: options.method || "GET",
         headers: options.headers,
         family: 4,
+        lookup: cachedDnsLookup,
         timeout: timeoutMs,
         agent: isHttps ? options.rejectUnauthorized === false ? tlsRelaxedAgent : void 0 : plainHttpAgent,
         ...isHttps && options.rejectUnauthorized === false ? { rejectUnauthorized: false } : {}
@@ -1259,8 +1296,11 @@ function markHostNeedsCurlFallback(urlStr) {
   } catch {
   }
 }
-function h2GetRaw(targetUrl, headers = {}, maxTimeSec = 6, redirectsLeft = 4) {
+function h2GetRaw(targetUrl, headers = {}, maxTimeSec = 6, redirectsLeft = 4, signal) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      return reject(new DOMException("The operation was aborted.", "AbortError"));
+    }
     let u;
     try {
       u = new URL(targetUrl);
@@ -1270,7 +1310,8 @@ function h2GetRaw(targetUrl, headers = {}, maxTimeSec = 6, redirectsLeft = 4) {
     if (u.protocol !== "https:") {
       streamingFetch(targetUrl, {
         headers,
-        timeoutMs: maxTimeSec * 1e3
+        timeoutMs: maxTimeSec * 1e3,
+        signal
       }).then(async (r) => ({
         buf: Buffer.from(await r.arrayBuffer()),
         effectiveUrl: r.url || targetUrl,
@@ -1286,6 +1327,9 @@ function h2GetRaw(targetUrl, headers = {}, maxTimeSec = 6, redirectsLeft = 4) {
         clearTimeout(overallTimer);
         overallTimer = null;
       }
+      if (signal && onAbort) {
+        signal.removeEventListener("abort", onAbort);
+      }
     };
     const finishErr = (err) => {
       if (settled) return;
@@ -1297,6 +1341,12 @@ function h2GetRaw(targetUrl, headers = {}, maxTimeSec = 6, redirectsLeft = 4) {
       }
       reject(err);
     };
+    const onAbort = () => {
+      finishErr(new DOMException("The operation was aborted.", "AbortError"));
+    };
+    if (signal) {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
     overallTimer = setTimeout(() => {
       finishErr(new Error(`HTTP/2 connect/request timeout after ${maxTimeSec}s`));
     }, maxTimeSec * 1e3);
@@ -1336,7 +1386,7 @@ function h2GetRaw(targetUrl, headers = {}, maxTimeSec = 6, redirectsLeft = 4) {
       }
       if ([301, 302, 303, 307, 308].includes(status) && locationHeader && redirectsLeft > 0) {
         const nextUrl = new URL(locationHeader, targetUrl).href;
-        h2GetRaw(nextUrl, headers, maxTimeSec, redirectsLeft - 1).then(resolve).catch(reject);
+        h2GetRaw(nextUrl, headers, maxTimeSec, redirectsLeft - 1, signal).then(resolve).catch(reject);
         return;
       }
       let rawBuf = Buffer.concat(chunks);
@@ -1368,18 +1418,27 @@ function h2GetRaw(targetUrl, headers = {}, maxTimeSec = 6, redirectsLeft = 4) {
     req.end();
   });
 }
-async function curlGetText(targetUrl, headers = {}, maxTimeSec = 6, preferCurlCli = false, forceIpv4 = true) {
+async function curlGetText(targetUrl, headers = {}, maxTimeSec = 6, preferCurlCli = false, forceIpv4 = true, signal) {
+  if (signal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
+  }
   const spainProxy = getSpainProxyUrlForTarget(targetUrl);
   if (!preferCurlCli && !spainProxy) {
     try {
-      const h2 = await h2GetRaw(targetUrl, headers, maxTimeSec);
+      const h2 = await h2GetRaw(targetUrl, headers, maxTimeSec, 4, signal);
       if (h2.buf.length > 0 && h2.status < 400) {
         return { text: h2.buf.toString("utf8"), effectiveUrl: h2.effectiveUrl };
       }
-    } catch {
+    } catch (err) {
+      if (signal?.aborted || err?.name === "AbortError") {
+        throw err;
+      }
     }
   }
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      return reject(new DOMException("The operation was aborted.", "AbortError"));
+    }
     const args = [
       ...forceIpv4 ? ["-4"] : [],
       "-sS",
@@ -1398,7 +1457,10 @@ async function curlGetText(targetUrl, headers = {}, maxTimeSec = 6, preferCurlCl
       if (v) args.push("-H", `${k}: ${v}`);
     }
     args.push(targetUrl);
-    execFile("curl", args, { maxBuffer: 15 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile("curl", args, { maxBuffer: 45 * 1024 * 1024, signal }, (err, stdout, stderr) => {
+      if (signal?.aborted || err?.name === "AbortError") {
+        return reject(new DOMException("The operation was aborted.", "AbortError"));
+      }
       if (err && !stdout) {
         return reject(new Error(stderr || err.message));
       }
@@ -1414,7 +1476,7 @@ async function curlGetText(targetUrl, headers = {}, maxTimeSec = 6, preferCurlCl
     });
   });
 }
-async function curlGetBufferWithStatus(targetUrl, headers = {}, maxTimeSec = 7) {
+async function curlGetBufferWithStatus(targetUrl, headers = {}, maxTimeSec = 7, forceIpv4 = true) {
   const spainProxy = getSpainProxyUrlForTarget(targetUrl);
   if (!spainProxy) {
     try {
@@ -1428,7 +1490,7 @@ async function curlGetBufferWithStatus(targetUrl, headers = {}, maxTimeSec = 7) 
   const runCurl = (hdrs) => new Promise((resolve, reject) => {
     const marker = Buffer.from("\n__HTTP_STATUS__:");
     const args = [
-      "-4",
+      ...forceIpv4 ? ["-4"] : [],
       "-sS",
       "-L",
       "-k",
@@ -1467,9 +1529,18 @@ async function curlGetBufferWithStatus(targetUrl, headers = {}, maxTimeSec = 7) 
       }
     );
   });
-  const first = await runCurl(headers);
+  const first = await runCurl(headers).catch(() => ({ buf: Buffer.alloc(0), status: 0 }));
   if (first.buf.length > 0 && first.status >= 200 && first.status < 400) {
     return first;
+  }
+  if (first.status === 0 && forceIpv4) {
+    const dual = await curlGetBufferWithStatus(targetUrl, headers, maxTimeSec, false).catch(() => ({
+      buf: Buffer.alloc(0),
+      status: 0
+    }));
+    if (dual.buf.length > 0 && dual.status >= 200 && dual.status < 400) {
+      return dual;
+    }
   }
   if (first.status === 400 || first.status === 401 || first.status === 403 || first.status === 406) {
     const noOriginHeaders = {};
@@ -1567,11 +1638,51 @@ var AD_DOMAIN_PATTERNS = [
   "bet365",
   "1xbet",
   "trafficjunky",
-  "adnxs"
+  "adnxs",
+  "defrostgauntlet",
+  "monetag",
+  "galaksion",
+  "juicyads",
+  "trafficstars",
+  "realsrv",
+  "histats",
+  "clckd"
 ];
 function isBlockedAdUrl(url) {
   const lower = url.toLowerCase();
   return AD_DOMAIN_PATTERNS.some((domain) => lower.includes(domain));
+}
+function getRootDomain(hostname) {
+  const clean = String(hostname || "").toLowerCase().replace(/^www\./, "");
+  const parts = clean.split(".").filter(Boolean);
+  if (parts.length <= 2) return clean;
+  return parts.slice(-2).join(".");
+}
+function isAllowedSafePlayerLibraryUrl(absUrl) {
+  try {
+    const u = new URL(absUrl);
+    const host = u.hostname.toLowerCase();
+    const path3 = u.pathname.toLowerCase();
+    if (host === "ajax.googleapis.com") {
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path3);
+    }
+    if (host === "cdnjs.cloudflare.com") {
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr|font-awesome|clappr|shaka-player|dashjs)\//i.test(
+        path3
+      );
+    }
+    if (host === "cdn.jsdelivr.net" || host === "unpkg.com") {
+      return /\/(jquery|hls\.js|video\.js|plyr|clappr|artplayer|shaka-player|dashjs)(?:@|\/)/i.test(
+        path3
+      );
+    }
+    if (host === "code.jquery.com") {
+      return /^\/jquery-/i.test(path3);
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 function sanitizeEmbedScript(rawJs, _scriptUrl = "") {
   let code = String(rawJs || "");
@@ -1612,21 +1723,40 @@ function sanitizeEmbedHtml(rawHtml, baseHref) {
     }
   }
   html = html.replace(/<base\b[^>]*>/gi, "");
-  html = html.replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, "");
-  const isEmbedHostHostname = (host) => /(^|\.)(vidfast\.[a-z.]+|vidlink\.pro|vidsrc\.(buzz|sh|to|me|cc|xyz|in|pm)|videm\.buzz|vidrock\.[a-z.]+|vidnest\.[a-z.]+|moviesapi\.[a-z.]+|vsembed\.[a-z.]+|2embed\.cc|streamsrcs\.2embed\.cc)$/i.test(
+  let baseHost = "";
+  let baseRoot = "";
+  try {
+    baseHost = new URL(resolvedBaseHref).hostname.toLowerCase();
+    baseRoot = getRootDomain(baseHost);
+  } catch {
+    baseHost = "";
+    baseRoot = "";
+  }
+  html = html.replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, "").replace(
+    /<meta[^>]+name=["']?(?:clckd|monetag|juicyads|hilltopads|push-notifications|exoclick)[^"']*["']?[^>]*>/gi,
+    ""
+  );
+  const isEmbedHostHostname = (host) => /(^|\.)(bingetrix\.sc|vidbolt\.st|ghostflix\.st|screenfetch4\.cyou|2vcdn\.skin|vidfast\.[a-z.]+|vidlink\.pro|vidsrc\.(buzz|sh|to|me|cc|xyz|in|pm)|videm\.buzz|vidrock\.[a-z.]+|vidnest\.[a-z.]+|moviesapi\.[a-z.]+|vsembed\.[a-z.]+|2embed\.cc|streamsrcs\.2embed\.cc|goodstream\.cc)$/i.test(
     host
   );
   html = html.replace(
     /<script\b([^>]*)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>([\s\S]*?)<\/script>/gi,
     (full, preAttrs, src, postAttrs, tail) => {
-      const rawSrc = String(src || "");
-      if (isBlockedAdUrl(rawSrc) || /adplox|whos\.amung\.us/i.test(rawSrc)) {
+      const rawSrc = String(src || "").trim();
+      if (!rawSrc || isBlockedAdUrl(rawSrc) || /adplox|whos\.amung\.us|disable-devtool/i.test(rawSrc)) {
         return "<!-- blocked ad script -->";
       }
       try {
         const absUrl = new URL(rawSrc, resolvedBaseHref).href;
         const parsed = new URL(absUrl);
-        if (isEmbedHostHostname(parsed.hostname) && /\/_next\/static\/chunks\/|player|embed|sandbox/i.test(parsed.pathname)) {
+        const host = parsed.hostname.toLowerCase();
+        const sameSite = Boolean(baseRoot && getRootDomain(host) === baseRoot);
+        const knownPlayerHost = isEmbedHostHostname(host);
+        const safePlayerCdn = isAllowedSafePlayerLibraryUrl(absUrl);
+        if (!sameSite && !knownPlayerHost && !safePlayerCdn) {
+          return "<!-- blocked untrusted 3p script -->";
+        }
+        if (knownPlayerHost && /\/_next\/static\/chunks\/|player|embed|sandbox/i.test(parsed.pathname)) {
           const proxiedSrc = `/api/embed-script?url=${encodeURIComponent(
             absUrl
           )}&referer=${encodeURIComponent(resolvedBaseHref)}`;
@@ -1641,7 +1771,7 @@ function sanitizeEmbedHtml(rawHtml, baseHref) {
   html = html.replace(/<script\b(?![^>]*\bsrc\s*=)([^>]*)>([\s\S]*?)<\/script>/gi, (_full, attrs, body) => {
     let code = String(body || "");
     const isLargePlayerScript = code.length > 4e3 || /\bvar\s+Q\s*=|Hls\b|playbtnx|iframesrc|api\.php|__next_f/i.test(code);
-    if (!isLargePlayerScript && /aclib|adcash|popunder|disabledevtool|unfortunatelyejectinflected|lahochat|lcban|tagivi|refcheck\.php|onclick\s*=\s*["']?window\.open/i.test(
+    if (!isLargePlayerScript && /aclib|adcash|popunder|disabledevtool|unfortunatelyejectinflected|lahochat|lcban|tagivi|defrostgauntlet|refcheck\.php|browser\s+security|potential\s+threats|onclick\s*=\s*["']?window\.open/i.test(
       code
     )) {
       return "<!-- blocked inline ad script -->";
@@ -1652,27 +1782,63 @@ function sanitizeEmbedHtml(rawHtml, baseHref) {
     );
     return `<script${attrs}>${code}</script>`;
   });
-  html = html.replace(/<div\b[^>]*id\s*=\s*["']sbxErr["'][^>]*>[\s\S]*?<\/div>\s*<\/div>/gi, "").replace(/<a\b[^>]+href\s*=\s*["']https?:\/\/adplox\.com[^"']*["'][^>]*>/gi, '<a href="javascript:void(0)">').replace(/<img\b[^>]+src\s*=\s*["']https?:\/\/whos\.amung\.us[^"']*["'][^>]*>/gi, "");
+  html = html.replace(/<div\b[^>]*id\s*=\s*["']sbxErr["'][^>]*>[\s\S]*?<\/div>\s*<\/div>/gi, "").replace(/<a\b[^>]+href\s*=\s*["']https?:\/\/adplox\.com[^"']*["'][^>]*>/gi, '<a href="javascript:void(0)">').replace(/<img\b[^>]+src\s*=\s*["']https?:\/\/whos\.amung\.us[^"']*["'][^>]*>/gi, "").replace(
+    /<iframe\b([^>]*)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>/gi,
+    (full, pre, iframeSrc, post) => {
+      const rawSrc = String(iframeSrc || "").trim();
+      if (!rawSrc || isBlockedAdUrl(rawSrc)) return "<!-- blocked ad iframe -->";
+      try {
+        const absUrl = new URL(rawSrc, resolvedBaseHref).href;
+        const parsed = new URL(absUrl);
+        const host = parsed.hostname.toLowerCase();
+        const sameSite = Boolean(baseRoot && getRootDomain(host) === baseRoot);
+        if (!sameSite && !isEmbedHostHostname(host)) {
+          return "<!-- blocked untrusted 3p iframe -->";
+        }
+        const proxiedUrl = `/api/embed-proxy?url=${encodeURIComponent(absUrl)}&referer=${encodeURIComponent(
+          resolvedBaseHref
+        )}`;
+        const cleaned = `${pre} ${post}`.replace(/\bsandbox\s*=\s*["'][^"']*["']/gi, "").trim();
+        return `<iframe ${cleaned} sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" src="${proxiedUrl}">`;
+      } catch {
+        return full;
+      }
+    }
+  );
   const toProxiedNestedEmbed = (urlVal) => {
     const extraRef = /videm\.buzz/i.test(urlVal) ? `&referer=${encodeURIComponent("https://vidsrc.buzz/")}` : "";
     return `/api/embed-proxy?url=${encodeURIComponent(urlVal)}${extraRef}`;
   };
   html = html.replace(
-    /(data-src\s*=\s*["'])(https?:\/\/(?:www\.)?(?:vidsrc\.buzz|videm\.buzz|streamsrcs\.2embed\.cc)\/[^"']+)(["'])/gi,
+    /(data-src\s*=\s*["'])(https?:\/\/(?:www\.)?(?:vidsrc\.buzz|videm\.buzz|streamsrcs\.2embed\.cc|2embed\.cc|bingetrix\.sc|vidbolt\.st)\/[^"']+)(["'])/gi,
     (_m, pre, urlVal, post) => `${pre}${toProxiedNestedEmbed(urlVal)}${post}`
   ).replace(
-    /(go\s*\(\s*['"])(https?:\/\/(?:www\.)?(?:vidsrc\.buzz|videm\.buzz|streamsrcs\.2embed\.cc)\/[^'"]+)(['"]\s*\))/gi,
+    /(go\s*\(\s*['"])(https?:\/\/(?:www\.)?(?:vidsrc\.buzz|videm\.buzz|streamsrcs\.2embed\.cc|2embed\.cc|bingetrix\.sc|vidbolt\.st)\/[^'"]+)(['"]\s*\))/gi,
     (_m, pre, urlVal, post) => `${pre}${toProxiedNestedEmbed(urlVal)}${post}`
   );
   const safeBaseLit = resolvedBaseHref.replace(/"/g, "&quot;");
   const guardScript = `<base href="${safeBaseLit}">
-<style>#sbxErr,#lhb{display:none!important;visibility:hidden!important;pointer-events:none!important;}</style>
+<style>#sbxErr,#lhb,[id*="adplox"],[class*="popunder"]{display:none!important;visibility:hidden!important;pointer-events:none!important;}</style>
 <script>(function(){
   var __BASE=${JSON.stringify(resolvedBaseHref)};
   var __PAGE=${JSON.stringify(baseHref)};
   var __BASE_ORIGIN='';
+  var __BASE_ROOT=${JSON.stringify(baseRoot)};
   try{__BASE_ORIGIN=new URL(__BASE).origin;}catch(e){}
-  var __EMBED_HOST_RE=/(^|\\.)(vidfast\\.[a-z.]+|vidlink\\.pro|vidsrc\\.(buzz|sh|to|me|cc|xyz|in|pm)|videm\\.buzz|vidrock\\.[a-z.]+|vidnest\\.[a-z.]+|moviesapi\\.[a-z.]+|vsembed\\.[a-z.]+|2embed\\.cc|goodstream\\.cc|relay\\.videm\\.buzz)$/i;
+  var __EMBED_HOST_RE=/(^|\\.)(bingetrix\\.sc|vidbolt\\.st|ghostflix\\.st|screenfetch4\\.cyou|2vcdn\\.skin|vidfast\\.[a-z.]+|vidlink\\.pro|vidsrc\\.(buzz|sh|to|me|cc|xyz|in|pm)|videm\\.buzz|vidrock\\.[a-z.]+|vidnest\\.[a-z.]+|moviesapi\\.[a-z.]+|vsembed\\.[a-z.]+|2embed\\.cc|streamsrcs\\.2embed\\.cc|goodstream\\.cc|relay\\.videm\\.buzz)$/i;
+  function __rootDom(h){var p=String(h||'').toLowerCase().replace(/^www\\./,'').split('.').filter(Boolean);return p.length<=2?p.join('.'):p.slice(-2).join('.');}
+  function __isTrustedScriptUrl(raw){
+    try{
+      if(!raw)return true;
+      var s=String(raw).trim();
+      if(!s||s.indexOf('blob:')===0||s.indexOf('data:')===0||s.indexOf('/api/')===0||s.indexOf(location.origin+'/api/')===0)return true;
+      var u=new URL(s,document.baseURI||__BASE);
+      var h=u.hostname.toLowerCase();
+      if(h===location.hostname||(__BASE_ROOT&&__rootDom(h)===__BASE_ROOT)||__EMBED_HOST_RE.test(h))return true;
+      if((h==='ajax.googleapis.com'||h==='cdnjs.cloudflare.com'||h==='cdn.jsdelivr.net'||h==='unpkg.com'||h==='code.jquery.com')&&/(jquery|hls\\.js|video\\.js|plyr|clappr|artplayer|shaka-player|dashjs)/i.test(u.pathname))return true;
+      return false;
+    }catch(e){return false;}
+  }
   function __toRelay(raw){
     try{
       if(raw===undefined||raw===null)return raw;
@@ -1695,6 +1861,7 @@ function sanitizeEmbedHtml(rawHtml, baseHref) {
       if(!raw)return raw;
       var s=String(raw);
       if(s.indexOf('blob:')===0||s.indexOf('data:')===0||s.indexOf('/api/embed-script')!==-1)return s;
+      if(!__isTrustedScriptUrl(s))return 'data:application/javascript,//blocked';
       var abs=new URL(s,document.baseURI||__BASE).href;
       var u=new URL(abs);
       if((u.origin===__BASE_ORIGIN||__EMBED_HOST_RE.test(u.hostname))&&/\\/_next\\/static\\/chunks\\/|player|embed|sandbox/i.test(u.pathname)){
@@ -1703,11 +1870,24 @@ function sanitizeEmbedHtml(rawHtml, baseHref) {
       return raw;
     }catch(e){return raw;}
   }
+  try{window.alert=function(){};window.confirm=function(){return false;};window.prompt=function(){return null;};if(navigator&&navigator.vibrate)navigator.vibrate=function(){return false;};}catch(e){}
   try{
     Object.defineProperty(Document.prototype,'domain',{configurable:true,get:function(){return location.hostname;},set:function(){}});
   }catch(e){}
   try{
     Object.defineProperty(document,'domain',{configurable:true,get:function(){return location.hostname;},set:function(){}});
+  }catch(e){}
+  try{
+    var __origAppendChild=Node.prototype.appendChild;
+    Node.prototype.appendChild=function(node){
+      if(node&&node.tagName==='SCRIPT'&&node.src&&!__isTrustedScriptUrl(node.src)){return node;}
+      return __origAppendChild.apply(this,arguments);
+    };
+    var __origInsertBefore=Node.prototype.insertBefore;
+    Node.prototype.insertBefore=function(node,ref){
+      if(node&&node.tagName==='SCRIPT'&&node.src&&!__isTrustedScriptUrl(node.src)){return node;}
+      return __origInsertBefore.apply(this,arguments);
+    };
   }catch(e){}
   try{
     var __origCreateEl=Document.prototype.createElement;
@@ -2111,11 +2291,11 @@ function buildDvbLiveFfmpegArgs(options) {
       "-pix_fmt",
       "yuv420p",
       "-crf",
-      isFastProfile ? "21" : "19",
+      isFastProfile ? "19" : "18",
       "-maxrate",
-      isFastProfile ? "2600k" : "4800k",
+      isFastProfile ? "3800k" : "6500k",
       "-bufsize",
-      isFastProfile ? "5200k" : "9600k",
+      isFastProfile ? "7600k" : "13000k",
       ...lock25Fps ? ["-r", "25", "-g", "50", "-keyint_min", "50"] : ["-g", "50", "-keyint_min", "25"],
       "-sc_threshold",
       "0",
@@ -2141,9 +2321,9 @@ function buildDvbLiveFfmpegArgs(options) {
       .../\.m3u8(\?|$)/i.test(cleanUpstream) ? ["-live_start_index", "-3"] : []
     ],
     "-analyzeduration",
-    "400000",
+    "280000",
     "-probesize",
-    "400000",
+    "280000",
     "-fflags",
     "+genpts+discardcorrupt",
     "-err_detect",
@@ -2874,10 +3054,10 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       }
     }
     if (evicted) {
-      await new Promise((r) => setTimeout(r, 180));
+      await new Promise((r) => setTimeout(r, 90));
     }
   } else if (isM3u8Input && !probe) {
-    const reachable = await probeDvbUpstreamReachable(cleanUpstream, referer, 1600);
+    const reachable = await probeDvbUpstreamReachable(cleanUpstream, referer, 1100);
     if (!reachable) {
       return null;
     }
@@ -2987,7 +3167,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     session.dead = true;
   });
   session.readyPromise = new Promise((resolve) => {
-    const deadline = Date.now() + (isXtreamLive ? 6500 : 12e3);
+    const deadline = Date.now() + (isXtreamLive ? 6e3 : 1e4);
     let inTick = false;
     const poll = setInterval(async () => {
       if (session.dead) {
@@ -3009,7 +3189,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
         if (segMatches && segMatches.length >= 1) {
           const firstSegPath = path2.join(sessionDir, segMatches[0]);
           const st = await fs2.promises.stat(firstSegPath);
-          if (st.size > 1024) {
+          if (st.size > 512) {
             clearInterval(poll);
             resolve(true);
             return;
@@ -3019,7 +3199,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       } finally {
         inTick = false;
       }
-    }, 50);
+    }, 35);
   });
   liveDvbSessions.set(sessionKey, session);
   const ready = await session.readyPromise;
@@ -3083,6 +3263,7 @@ var handleDvbLive = async (req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   } else {
     res.setHeader("Content-Type", "video/mp2t");
+    res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("Cache-Control", "public, max-age=15");
   }
   if (req.method === "HEAD") {
@@ -3731,6 +3912,86 @@ function getMediaPlaneSnapshot() {
   };
 }
 
+// server/routes/proxies/liveManifestWarmCache.ts
+var MAX_PREFETCH_SEGMENT_BYTES = 4 * 1024 * 1024;
+var warmRawManifestCache = new LruTtlCache(80, 4500);
+var warmSegmentBufferCache = new LruTtlCache(32, 6e3);
+var inFlightSegmentPrefetch = /* @__PURE__ */ new Map();
+function consumeWarmRawManifest(targetUrl) {
+  if (!targetUrl) return null;
+  const hit = warmRawManifestCache.get(targetUrl) || null;
+  if (hit) {
+    warmRawManifestCache.delete(targetUrl);
+  }
+  return hit;
+}
+function getWarmPrefetchedSegment(targetUrl) {
+  if (!targetUrl) return null;
+  const hit = warmSegmentBufferCache.get(targetUrl) || null;
+  if (hit) {
+    warmSegmentBufferCache.delete(targetUrl);
+  }
+  return hit;
+}
+async function prefetchSegmentToWarmCache(targetUrl, referer) {
+  if (!targetUrl || warmSegmentBufferCache.get(targetUrl)) return;
+  const existing = inFlightSegmentPrefetch.get(targetUrl);
+  if (existing) return existing;
+  const task = (async () => {
+    try {
+      await assertSafeProxyUrl(targetUrl);
+      const headers = {
+        "User-Agent": getPreferredUpstreamUa(targetUrl),
+        Accept: "*/*"
+      };
+      if (referer) {
+        headers["Referer"] = referer;
+        try {
+          headers["Origin"] = new URL(referer).origin;
+        } catch {
+        }
+      }
+      const res = await streamingFetch(targetUrl, {
+        headers,
+        timeoutMs: 3500
+      }).catch(() => null);
+      if (res && res.ok) {
+        const cl = Number(res.headers.get("content-length") || 0);
+        if (cl > MAX_PREFETCH_SEGMENT_BYTES) {
+          void res.body?.cancel().catch(() => {
+          });
+          return;
+        }
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > 0 && buf.length <= MAX_PREFETCH_SEGMENT_BYTES) {
+          warmSegmentBufferCache.set(targetUrl, {
+            status: res.status,
+            contentType: res.headers.get("content-type") || "video/mp2t",
+            buffer: buf
+          });
+          return;
+        }
+      }
+      const curlRes = await curlGetBufferWithStatus(targetUrl, headers, 4).catch(() => ({
+        buf: Buffer.alloc(0),
+        status: 502
+      }));
+      if (curlRes.buf.length > 0 && curlRes.buf.length <= MAX_PREFETCH_SEGMENT_BYTES && curlRes.status >= 200 && curlRes.status < 400) {
+        warmSegmentBufferCache.set(targetUrl, {
+          status: curlRes.status,
+          contentType: "video/mp2t",
+          buffer: curlRes.buf
+        });
+      }
+    } catch {
+    } finally {
+      inFlightSegmentPrefetch.delete(targetUrl);
+    }
+  })();
+  inFlightSegmentPrefetch.set(targetUrl, task);
+  return task;
+}
+
 // server/routes/proxies/hlsProxyHandler.ts
 function createHlsProxyHandler(getPublicOrigin2) {
   return async (req, res) => {
@@ -3785,7 +4046,11 @@ function createHlsProxyHandler(getPublicOrigin2) {
       }
       let baseUrl = targetUrl;
       let manifestText = "";
-      if (shouldBypassNodeFetch(targetUrl)) {
+      const warmEntry = !forceAac && req.method !== "HEAD" ? consumeWarmRawManifest(targetUrl) : null;
+      if (warmEntry) {
+        baseUrl = warmEntry.baseUrl || targetUrl;
+        manifestText = warmEntry.text;
+      } else if (shouldBypassNodeFetch(targetUrl)) {
         let fallback = await curlGetText(targetUrl, headers, 7);
         if (!fallback.text || !fallback.text.includes("#EXTM3U")) {
           const plainTxt = await curlPlainGetText(targetUrl, 7).catch(() => "");
@@ -3886,7 +4151,7 @@ function createHlsProxyHandler(getPublicOrigin2) {
           const resolvedUrl = appendEasyBroadcastToken(unwrapped.url);
           const isPlaylist = nextLineIsVariantPlaylist || /\.m3u8(\?|$)/i.test(resolvedUrl) && !/relay\.videm\.buzz\/seg/i.test(absUrl) || resolvedUrl.includes("stream_tv=");
           nextLineIsVariantPlaylist = false;
-          if (!isPlaylist && forceAac) {
+          if (!isPlaylist) {
             discoveredTsUrls.push(resolvedUrl);
           }
           return isPlaylist ? buildHlsProxyUrl(resolvedUrl, unwrapped.referer, forceAac, originPrefix) : buildTsProxyUrl(resolvedUrl, unwrapped.referer, forceAac, originPrefix);
@@ -3972,6 +4237,12 @@ function createHlsProxyHandler(getPublicOrigin2) {
       const isStaticVodManifest = manifestText.includes("#EXT-X-ENDLIST") || !manifestText.includes("#EXT-X-MEDIA-SEQUENCE") && targetUrl.includes("ibra.lat");
       if (!forceAac && isStaticVodManifest) {
         vodHlsManifestCache.set(vodCacheKey, finalManifest);
+      } else if (!forceAac && !isStaticVodManifest && discoveredTsUrls.length > 0 && req.method !== "HEAD") {
+        const latestSeg = discoveredTsUrls[discoveredTsUrls.length - 1];
+        if (latestSeg) {
+          prefetchSegmentToWarmCache(latestSeg, effectiveReferer).catch(() => {
+          });
+        }
       }
       applyProxyCorsHeaders(res, reqId);
       res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
@@ -4079,6 +4350,20 @@ async function handleTsProxy(req, res) {
     } catch {
       if (req.destroyed || res.writableEnded) return;
       res.status(502).end();
+      return;
+    }
+  }
+  if (!effectiveForceAac && !isUrlSubtitle && !isUrlMp4 && !req.headers.range) {
+    const warmSeg = getWarmPrefetchedSegment(targetUrl);
+    if (warmSeg && warmSeg.buffer.length > 0) {
+      const stripOffset = findDisguisedTsOffset(warmSeg.buffer);
+      const outBuf = stripOffset > 0 ? warmSeg.buffer.subarray(stripOffset) : warmSeg.buffer;
+      applyProxyCorsHeaders(res, reqId);
+      res.status(200);
+      res.setHeader("Content-Type", "video/mp2t");
+      res.setHeader("Accept-Ranges", "bytes");
+      res.setHeader("Content-Length", String(outBuf.length));
+      res.end(outBuf);
       return;
     }
   }
@@ -4560,7 +4845,7 @@ function createGracefulShutdownHandler(deps) {
 }
 
 // server/mediaServer.ts
-dns2.setDefaultResultOrder("ipv4first");
+dns3.setDefaultResultOrder("ipv4first");
 var MEDIA_PORT = Number(process.env.MEDIA_PORT || 3001);
 var app = express2();
 app.disable("x-powered-by");

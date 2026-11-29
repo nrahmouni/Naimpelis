@@ -103,6 +103,7 @@ export function useDeepLinkRouter({
   const requestedMovieModal = useAppStore((s) => s.requestedMovieModal);
   const requestedSeriesModal = useAppStore((s) => s.requestedSeriesModal);
   const requestedMatchSlug = useAppStore((s) => s.requestedMatchSlug);
+  const activeServerId = useAppStore((s) => s.activeServerId);
 
   const resolveAndApplyRoute = useCallback(
     async (pathname: string, search: string) => {
@@ -149,6 +150,10 @@ export function useDeepLinkRouter({
         if (target.cineTab) store.setCineTab(target.cineTab);
         if (typeof target.cineCastellano === 'boolean') store.setCineCastellano(target.cineCastellano);
         if (target.futbolTab) store.setFutbolTab(target.futbolTab);
+        if (target.world === 'server' && target.serverId) {
+          store.setActiveServerId(target.serverId);
+          store.setServerTab('overview');
+        }
         enterWorldRef.current(target.world);
         if (target.world === 'music' && (target.musicTrackParam || target.musicQuery)) {
           void Promise.all([
@@ -413,6 +418,8 @@ export function useDeepLinkRouter({
       nextRoute = '/belix';
     } else if (activeWorld === 'hktw') {
       nextRoute = '/hk-taiwan';
+    } else if (activeWorld === 'china') {
+      nextRoute = '/china';
     } else if (activeWorld === 'atresplayer') {
       nextRoute = '/atresplayer';
     } else if (activeWorld === 'movistardazn') {
@@ -421,6 +428,12 @@ export function useDeepLinkRouter({
       nextRoute = '/champions';
     } else if (activeWorld === 'music') {
       nextRoute = '/musica';
+    } else if (activeWorld === 'server') {
+      nextRoute = buildCanonicalRoute({
+        kind: 'world',
+        world: 'server',
+        serverId: activeServerId,
+      });
     } else {
       // On entry home, preserve active deep-linked channel/series path only if navigating back explicitly from home?
       // When user explicitly returns to Entry Home in Solo mode, update URL cleanly to '/'
@@ -464,6 +477,7 @@ export function useDeepLinkRouter({
     futbolSearchQuery,
     futbolDayOffset,
     futbolStatusTab,
+    activeServerId,
   ]);
 
   // Keep PWA manifest, iOS Safari apple-touch-icon, and browser theme synced with Riffan Music vs RiffanTV

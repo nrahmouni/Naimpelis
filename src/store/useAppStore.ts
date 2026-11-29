@@ -28,10 +28,13 @@ export type PrimaryWorldId =
   | 'rbtv'
   | 'belix'
   | 'hktw'
+  | 'china'
   | 'atresplayer'
   | 'movistardazn'
-  | 'music';
+  | 'music'
+  | 'server';
 export type WorldId = 'entry' | PrimaryWorldId | 'youtube';
+export type ServerPortalTab = 'overview' | 'live' | 'movies' | 'series';
 export type CineSubTab = 'movies' | 'series';
 export type FutbolSubTab = 'matches' | 'channels';
 export type HomeSearchCategoryFilter =
@@ -95,9 +98,11 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'rbtv',
   'belix',
   'hktw',
+  'china',
   'atresplayer',
   'movistardazn',
   'music',
+  'server',
 ];
 
 function loadLastUsedWorld(): PrimaryWorldId | null {
@@ -176,6 +181,8 @@ interface AppShellState {
   atresplayerCategory: 'all' | 'concursos' | 'entretenimiento' | 'series' | 'actualidad';
   movistarDaznOperator: 'all' | 'movistar' | 'dazn';
   movistarDaznCategory: 'all' | 'futbol' | 'motor' | 'deportes' | 'entretenimiento' | 'series';
+  activeServerId: string;
+  serverTab: ServerPortalTab;
   isFloatingRoomOpen: boolean;
   floatingBubbleSuppressCount: number;
   showDesignSystem: boolean;
@@ -248,6 +255,8 @@ interface AppShellState {
   setMovistarDaznCategory: (
     cat: 'all' | 'futbol' | 'motor' | 'deportes' | 'entretenimiento' | 'series'
   ) => void;
+  setActiveServerId: (serverId: string) => void;
+  setServerTab: (tab: ServerPortalTab) => void;
   setIsFloatingRoomOpen: (open: boolean) => void;
   pushBubbleSuppression: () => void;
   popBubbleSuppression: () => void;
@@ -357,6 +366,8 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   atresplayerCategory: 'all',
   movistarDaznOperator: 'all',
   movistarDaznCategory: 'all',
+  activeServerId: 'shark-pro',
+  serverTab: 'overview',
   isFloatingRoomOpen: false,
   floatingBubbleSuppressCount: 0,
   showDesignSystem:
@@ -639,6 +650,15 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   setMovistarDaznCategory: (movistarDaznCategory) => {
     if (get().movistarDaznCategory === movistarDaznCategory) return;
     set({ movistarDaznCategory });
+  },
+  setActiveServerId: (activeServerId) => {
+    const clean = String(activeServerId || 'shark-pro').trim().toLowerCase() || 'shark-pro';
+    if (get().activeServerId === clean) return;
+    set({ activeServerId: clean });
+  },
+  setServerTab: (serverTab) => {
+    if (get().serverTab === serverTab) return;
+    set({ serverTab });
   },
   setIsFloatingRoomOpen: (isFloatingRoomOpen) => {
     if (get().isFloatingRoomOpen === isFloatingRoomOpen) return;

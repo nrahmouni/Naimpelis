@@ -119,7 +119,18 @@ export function createTrackAndQueuePlaybackHandlers(
 
     const resumeAt = videoState.isLive ? 0 : resumeTimeSec;
 
-    if (targetTrack.resolvedStreamUrl) {
+    const isInstantLiveTrack =
+      videoState.isLive &&
+      Boolean(
+        targetTrack.sourceUrl &&
+          (/^\/api\/(?:providers\/stream|belix\/stream|xtream\/stream|iptv\/live|dvb-live|hls-proxy|stream\b)/i.test(
+            targetTrack.sourceUrl
+          ) ||
+            /(\.m3u8|\.mp4)(\?|$)/i.test(targetTrack.sourceUrl))
+      );
+
+    if (targetTrack.resolvedStreamUrl || isInstantLiveTrack) {
+      const chosenTrackUrl = targetTrack.resolvedStreamUrl || targetTrack.sourceUrl;
       beginMediaExtraction();
       clearExtractionSnapshot();
       isExtractingRef.current = false;
@@ -128,7 +139,7 @@ export function createTrackAndQueuePlaybackHandlers(
       const instantState: VideoState = {
         ...videoState,
         mode: nextMode,
-        url: targetTrack.resolvedStreamUrl,
+        url: chosenTrackUrl,
         rawSourceUrl: targetTrack.sourceUrl,
         subtitle: targetTrack.label,
         currentTime: resumeAt,

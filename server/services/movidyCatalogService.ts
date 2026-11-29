@@ -3,9 +3,15 @@
  * @description Scraper and parser for Movidy Spanish cinema catalog feeds.
  */
 import { logger } from '../utils/logger.ts';
+import { LruTtlCache } from '../utils/lruCache.ts';
 import { CHROME_UA, fetchTextWithCurlFallback } from '../extractors/httpHelpers.ts';
 import { MOVIDY_ORIGIN, normalizeMovidyUrl } from '../extractors/bingetrixMovidy.ts';
 import { MOVIDY_GENRE_SLUGS } from '../data/vodConstants.ts';
+
+const movidyCatalogCache = new LruTtlCache<string, { movies: any[]; hasMore: boolean }>(
+  150,
+  10 * 60 * 1000
+);
 
 export async function scrapeMovidyCatalog(opts: {
   category: string;
@@ -14,10 +20,15 @@ export async function scrapeMovidyCatalog(opts: {
 }): Promise<{ movies: any[]; hasMore: boolean }> {
   try {
     const { category, page, query } = opts;
+    const cleanQ = String(query || '').trim();
+    const cacheKey = `${category || 'all'}:${page}:${cleanQ.toLowerCase()}`;
+    const cached = movidyCatalogCache.get(cacheKey);
+    if (cached) return cached;
+
     let targetUrl = `${MOVIDY_ORIGIN}/pelis/`;
 
-    if (query) {
-      targetUrl = `${MOVIDY_ORIGIN}/?s=${encodeURIComponent(query)}`;
+    if (cleanQ) {
+      targetUrl = `${MOVIDY_ORIGIN}/?s=${encodeURIComponent(cleanQ)}`;
     } else if (MOVIDY_GENRE_SLUGS[category]) {
       const slug = MOVIDY_GENRE_SLUGS[category];
       targetUrl =
@@ -31,7 +42,7 @@ export async function scrapeMovidyCatalog(opts: {
     const html = await fetchTextWithCurlFallback(
       targetUrl,
       { 'User-Agent': CHROME_UA, Referer: `${MOVIDY_ORIGIN}/` },
-      4800
+      4500
     );
 
     if (!html) return { movies: [], hasMore: false };
@@ -77,7 +88,11 @@ export async function scrapeMovidyCatalog(opts: {
     }
 
     const hasNextPage = html.includes(`/page/${page + 1}`);
-    return { movies, hasMore: hasNextPage && movies.length > 0 };
+    const result = { movies, hasMore: hasNextPage && movies.length > 0 };
+    if (movies.length > 0) {
+      movidyCatalogCache.set(cacheKey, result);
+    }
+    return result;
   } catch (err) {
     logger.warn({ err }, 'scrapeMovidyCatalog error');
     return { movies: [], hasMore: false };

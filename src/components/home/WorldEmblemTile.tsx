@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import type { AppLanguage } from '../../types';
 
-export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'atresplayer' | 'movistardazn' | 'music';
+export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server';
 
 export interface WorldSpec {
   accent: string;
@@ -223,6 +223,27 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       zh: 'Now Sports · 爱尔达体育 · 4K 直播',
     },
   },
+  china: {
+    accent: '#EF4444',
+    secondary: '#F59E0B',
+    glowRgb: '239,68,68',
+    ambient:
+      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(220,38,38,0.24) 0%, rgba(245,158,11,0.12) 44%, rgba(6,7,12,0) 74%)',
+    title: {
+      es: 'China TV & Deportes',
+      ca: 'Xina TV & Esports',
+      en: 'China TV & Sports',
+      rif: 'China TV & Sports',
+      zh: '中国频道 · CCTV & 体育',
+    },
+    subtitle: {
+      es: 'CCTV-5 · Guangdong · Migu · 卫视 HD',
+      ca: 'CCTV-5 · Guangdong · Migu · 卫视 HD',
+      en: 'CCTV-5 · Guangdong · Migu · General HD',
+      rif: 'CCTV-5 · Guangdong · Migu · HD',
+      zh: '央视 CCTV-5 · 卫视直播 · 体育赛事',
+    },
+  },
   atresplayer: {
     accent: '#FF5E1A',
     secondary: '#F59E0B',
@@ -284,6 +305,27 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       en: 'Millions of tracks · Synced Lyrics, MVs & 24/7 Radios',
       rif: 'Izlan · Imdyaz d Radyu 24/7',
       zh: '海量曲库 · 实时歌词、MV 与全天候电台',
+    },
+  },
+  server: {
+    accent: '#8B5CF6',
+    secondary: '#38BDF8',
+    glowRgb: '139,92,246',
+    ambient:
+      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(139,92,246,0.24) 0%, rgba(56,189,248,0.12) 44%, rgba(6,7,12,0) 76%)',
+    title: {
+      es: 'Portal de Servidor',
+      ca: 'Portal de Servidor',
+      en: 'Server Portal',
+      rif: 'Portal n Usarfu',
+      zh: '专属服务器频道库',
+    },
+    subtitle: {
+      es: 'TV en Directo · Cine 4K y Series organizadas',
+      ca: 'TV en Directe · Cinema 4K i Sèries organitzades',
+      en: 'Live TV · 4K Movies & Organized Series',
+      rif: 'Talfaza · Sini 4K d Tezrarin',
+      zh: '直播电视 · 4K 电影与分类剧集',
     },
   },
 };
@@ -819,6 +861,35 @@ export const WorldEmblemTile: React.FC<{
         </g>
       )}
 
+      {kind === 'china' && (
+        <g filter={`url(#${ids.drop})`}>
+          <circle
+            cx="60"
+            cy="60"
+            r="27"
+            fill={`url(#${ids.accentSoft})`}
+            stroke={`url(#${ids.accent})`}
+            strokeWidth="2.4"
+          />
+          <circle
+            cx="60"
+            cy="60"
+            r="19.5"
+            fill="#14090B"
+            stroke={spec.secondary}
+            strokeOpacity="0.35"
+            strokeWidth="1.2"
+          />
+          <polygon
+            points="60,44 64.2,54.8 75.8,55.2 66.6,62.2 69.8,73.4 60,66.8 50.2,73.4 53.4,62.2 44.2,55.2 55.8,54.8"
+            fill={spec.secondary}
+            stroke="#FFFBEB"
+            strokeOpacity="0.35"
+            strokeWidth="0.9"
+          />
+        </g>
+      )}
+
       {kind === 'atresplayer' && (
         <g filter={`url(#${ids.drop})`}>
           <circle
@@ -974,6 +1045,46 @@ export const WorldEmblemTile: React.FC<{
           <rect x="57" y="68" width="6" height="8" rx="1.5" fill={`url(#${ids.platinum})`} />
           <rect x="49" y="76" width="22" height="5" rx="2.5" fill={`url(#${ids.accent})`} />
           <path d="M 60 44 L 62.2 49 L 67.5 49.4 L 63.4 52.9 L 64.7 58 L 60 55.2 L 55.3 58 L 56.6 52.9 L 52.5 49.4 L 57.8 49 Z" fill="#0A1224" />
+        </g>
+      )}
+
+      {kind === 'server' && (
+        <g filter={`url(#${ids.drop})`}>
+          <rect
+            x="28"
+            y="30"
+            width="64"
+            height="17"
+            rx="6"
+            fill={`url(#${ids.accentSoft})`}
+            stroke={`url(#${ids.accent})`}
+            strokeWidth="2"
+          />
+          <rect
+            x="28"
+            y="51.5"
+            width="64"
+            height="17"
+            rx="6"
+            fill="#070B13"
+            stroke={`url(#${ids.platinum})`}
+            strokeOpacity="0.82"
+            strokeWidth="1.8"
+          />
+          <rect
+            x="28"
+            y="73"
+            width="64"
+            height="17"
+            rx="6"
+            fill={`url(#${ids.accentSoft})`}
+            stroke={spec.secondary}
+            strokeWidth="2"
+          />
+          <circle cx="38" cy="38.5" r="2.6" fill={spec.secondary} />
+          <circle cx="38" cy="60" r="2.6" fill={spec.accent} />
+          <circle cx="38" cy="81.5" r="2.6" fill={`url(#${ids.platinum})`} />
+          <path d="M 48 38.5 H 82 M 48 60 H 82 M 48 81.5 H 74" stroke={`url(#${ids.platinum})`} strokeWidth="2.4" strokeLinecap="round" opacity="0.85" />
         </g>
       )}
 

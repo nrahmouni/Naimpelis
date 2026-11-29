@@ -35,13 +35,13 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
 }) => {
   const sizeClass =
     size === 'lg'
-      ? 'min-h-12 px-6 py-3 text-sm rounded-2xl'
-      : 'min-h-12 px-4 py-2.5 text-xs rounded-2xl';
+      ? 'min-h-12 px-6 py-3 text-sm rounded-xl'
+      : 'min-h-11 px-4 py-2.5 text-xs rounded-xl';
   return (
     <button
       {...props}
       disabled={disabled || loading}
-      className={`group relative overflow-hidden inline-flex items-center justify-center gap-2 font-bold text-white bg-[#7C3AED] hover:bg-[#8B5CF6] active:scale-95 transition-all duration-150 shadow-[0_6px_18px_rgba(124,58,237,0.3)] disabled:opacity-45 disabled:pointer-events-none select-none cursor-pointer ${
+      className={`group relative overflow-hidden inline-flex items-center justify-center gap-2 font-display font-bold tracking-tight rtv-cta-primary active:scale-[0.98] transition-all duration-150 disabled:opacity-45 disabled:pointer-events-none select-none cursor-pointer ${
         fullWidth ? 'w-full' : ''
       } ${sizeClass} ${className}`}
     >
@@ -71,16 +71,16 @@ export const SecondaryButton: React.FC<SecondaryButtonProps> = ({
 }) => {
   const sizeClass =
     size === 'lg'
-      ? 'min-h-12 px-6 py-3 text-sm rounded-2xl'
-      : 'min-h-12 px-4 py-2.5 text-xs rounded-2xl';
+      ? 'min-h-12 px-6 py-3 text-sm rounded-xl'
+      : 'min-h-11 px-4 py-2.5 text-xs rounded-xl';
   return (
     <button
       {...props}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 font-semibold active:scale-95 transition-all duration-150 disabled:opacity-45 disabled:pointer-events-none select-none cursor-pointer border ${
+      className={`inline-flex items-center justify-center gap-2 font-semibold active:scale-[0.98] transition-all duration-150 disabled:opacity-45 disabled:pointer-events-none select-none cursor-pointer border ${
         active
-          ? 'bg-[#7C3AED]/22 border-[#7C3AED]/60 text-white'
-          : 'bg-white/[0.06] hover:bg-white/[0.11] border-white/[0.08] hover:border-white/[0.16] text-zinc-100 hover:text-white'
+          ? 'bg-white/[0.12] border-white/30 text-white'
+          : 'bg-[#0A0A0E] hover:bg-[#14141C] border-white/[0.1] hover:border-white/[0.22] text-zinc-200 hover:text-white'
       } ${fullWidth ? 'w-full' : ''} ${sizeClass} ${className}`}
     >
       {loading ? <RiffanSpinner size={16} className="shrink-0" /> : null}
@@ -104,19 +104,19 @@ export const IconButton: React.FC<IconButtonProps> = ({
 }) => {
   const variantClasses =
     variant === 'crimson'
-      ? 'bg-[#7C3AED] hover:bg-[#8B5CF6] text-white border border-white/15'
+      ? 'rtv-cta-primary'
       : variant === 'ghost'
       ? active
-        ? 'bg-white/15 text-white'
-        : 'bg-transparent hover:bg-white/[0.09] text-zinc-300 hover:text-white'
+        ? 'bg-white/[0.12] text-white'
+        : 'bg-transparent hover:bg-white/[0.08] text-zinc-400 hover:text-white'
       : active
-      ? 'bg-[#7C3AED]/24 border border-[#7C3AED]/60 text-white'
-      : 'bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white';
+      ? 'bg-white/[0.14] border border-white/25 text-white'
+      : 'bg-[#0A0A0E] hover:bg-[#14141C] border border-white/[0.1] text-zinc-300 hover:text-white';
 
   return (
     <button
       {...props}
-      className={`min-h-11 min-w-11 rounded-2xl inline-flex items-center justify-center active:scale-95 transition-all duration-150 select-none cursor-pointer shrink-0 ${variantClasses} ${className}`}
+      className={`min-h-11 min-w-11 rounded-xl inline-flex items-center justify-center active:scale-95 transition-all duration-150 select-none cursor-pointer shrink-0 ${variantClasses} ${className}`}
     >
       {children}
     </button>
@@ -133,7 +133,7 @@ export const StandardInput = React.forwardRef<HTMLInputElement, StandardInputPro
     return (
       <div className="relative flex items-center w-full group">
         {icon && (
-          <div className="absolute left-3.5 text-zinc-400 group-focus-within:text-[#A78BFA] transition-colors pointer-events-none flex items-center justify-center">
+          <div className="absolute left-3.5 text-zinc-500 group-focus-within:text-white transition-colors pointer-events-none flex items-center justify-center">
             {icon}
           </div>
         )}
@@ -142,7 +142,7 @@ export const StandardInput = React.forwardRef<HTMLInputElement, StandardInputPro
           {...props}
           className={`w-full min-h-12 ${icon ? 'pl-10' : 'pl-4'} ${
             rightElement ? 'pr-12' : 'pr-4'
-          } py-2.5 rounded-2xl bg-white/[0.05] hover:bg-white/[0.07] focus:bg-white/[0.085] border border-white/[0.08] focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/45 text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-all duration-150 ${className}`}
+          } py-2.5 rounded-xl bg-[#0A0A0E] hover:bg-[#111116] focus:bg-[#111116] border border-white/[0.1] focus:border-white/35 text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-all duration-150 ${className}`}
         />
         {rightElement && (
           <div className="absolute right-1.5 flex items-center justify-center">
@@ -220,7 +220,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 16 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className={`w-full min-w-0 max-w-full ${maxWidth} rounded-t-3xl sm:rounded-3xl bg-[#0D0D12] border-t sm:border border-white/[0.08] shadow-[0_-24px_80px_rgba(0,0,0,0.94)] overflow-hidden flex flex-col max-h-[88dvh] outline-none`}
+            className={`w-full min-w-0 max-w-full ${maxWidth} rounded-t-2xl sm:rounded-2xl bg-[#0A0A0E] border-t sm:border border-white/[0.1] shadow-[0_-24px_80px_rgba(0,0,0,0.94)] overflow-hidden flex flex-col max-h-[88dvh] outline-none`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drag handle for mobile swipe-to-dismiss feel */}
@@ -229,10 +229,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             </div>
 
             {/* Sticky Header */}
-            <div className="shrink-0 px-4 sm:px-5 py-3 border-b border-white/[0.08] flex items-center justify-between gap-3 min-w-0 bg-[#0D0D12]">
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-b border-white/[0.09] flex items-center justify-between gap-3 min-w-0 bg-[#0A0A0E]">
               <div className="flex items-center gap-3 min-w-0">
                 {icon && (
-                  <div className="w-10 h-10 rounded-2xl bg-[#7C3AED]/18 border border-[#7C3AED]/35 flex items-center justify-center text-[#A78BFA] shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.12] flex items-center justify-center text-white shrink-0">
                     {icon}
                   </div>
                 )}
@@ -265,7 +265,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
             {/* Optional Sticky Bottom Footer */}
             {footer && (
-              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-white/[0.08] bg-[#0D0D12] pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-white/[0.09] bg-[#0A0A0E] pb-[max(0.875rem,env(safe-area-inset-bottom))]">
                 {footer}
               </div>
             )}
@@ -317,8 +317,8 @@ export function SegmentedControl<T extends string>({
       className={`${
         compact
           ? 'w-auto inline-flex p-0.5 rounded-xl gap-0.5'
-          : 'w-full min-w-0 p-1 rounded-2xl flex items-center gap-1'
-      } bg-[#0D0D12] border border-white/[0.08] items-center overflow-hidden ${className}`}
+          : 'w-full min-w-0 p-1 rounded-xl flex items-center gap-1'
+      } bg-[#0A0A0E] border border-white/[0.09] items-center overflow-hidden ${className}`}
     >
       {options.map((option) => {
         const isActive = option.id === value;
@@ -327,19 +327,17 @@ export function SegmentedControl<T extends string>({
             key={option.id}
             type="button"
             onClick={() => onChange(option.id)}
-            className={`relative flex items-center justify-center select-none cursor-pointer active:scale-95 transition-colors duration-150 ${
+            className={`relative flex items-center justify-center select-none cursor-pointer active:scale-[0.98] transition-colors duration-150 ${
               compact
                 ? 'flex-none min-h-10 px-3 py-1 rounded-lg text-xs font-semibold gap-1.5'
-                : 'flex-1 min-w-0 min-h-11 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold gap-1.5'
-            } ${isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-100'}`}
+                : 'flex-1 min-w-0 min-h-11 px-2.5 sm:px-3.5 py-2 rounded-lg text-xs font-bold gap-1.5'
+            } ${isActive ? 'text-[#050507]' : 'text-zinc-400 hover:text-white'}`}
           >
             {isActive && (
               <motion.span
                 layoutId={pillId}
                 transition={{ duration: 0.16, ease: 'easeOut' }}
-                className={`absolute inset-0 ${
-                  compact ? 'rounded-lg' : 'rounded-xl'
-                } bg-[#7C3AED] shadow-[0_4px_14px_rgba(124,58,237,0.35)]`}
+                className="absolute inset-0 rounded-lg rtv-cta-primary"
                 aria-hidden="true"
               />
             )}
@@ -348,13 +346,11 @@ export function SegmentedControl<T extends string>({
               <span className="whitespace-nowrap">{option.label}</span>
               {option.badge !== undefined && option.badge !== 0 && option.badge !== '0' && (
                 <span
-                  className={`${
-                    compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-1.5 py-0.5 text-[0.65rem]'
-                  } rounded-full font-mono font-bold leading-none tabular-nums shrink-0 ${
-                    isActive ? 'bg-black/30 text-white' : 'bg-white/10 text-zinc-200'
+                  className={`text-[10px] font-mono font-bold leading-none tabular-nums shrink-0 ${
+                    isActive ? 'opacity-75' : 'text-zinc-400'
                   }`}
                 >
-                  {option.badge}
+                  · {option.badge}
                 </span>
               )}
             </span>
@@ -456,10 +452,10 @@ export const Chip: React.FC<ChipProps> = ({
   <button
     type="button"
     {...props}
-    className={`min-h-11 px-4 rounded-2xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all duration-150 border disabled:opacity-45 disabled:pointer-events-none ${
+    className={`min-h-11 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all duration-150 border disabled:opacity-45 disabled:pointer-events-none ${
       active
-        ? 'bg-[#7C3AED] border-[#8B5CF6] text-white shadow-[0_4px_14px_rgba(124,58,237,0.3)]'
-        : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
+        ? 'rtv-cta-primary'
+        : 'bg-[#0A0A0E] hover:bg-[#14141C] border-white/[0.1] hover:border-white/[0.22] text-zinc-200 hover:text-white'
     } ${className}`}
   >
     {children}
@@ -479,8 +475,8 @@ export const Card: React.FC<CardProps> = ({
 }) => (
   <div
     {...props}
-    className={`rounded-3xl border border-white/[0.08] ${
-      elevated ? 'bg-[#14141C] shadow-[0_14px_36px_rgba(0,0,0,0.75)]' : 'bg-[#0D0D12]'
+    className={`rounded-2xl border border-white/[0.09] ${
+      elevated ? 'bg-[#111116] shadow-[0_14px_36px_rgba(0,0,0,0.75)]' : 'bg-[#0A0A0E]'
     } ${className}`}
   >
     {children}
@@ -507,7 +503,7 @@ export const Poster: React.FC<PosterProps> = ({
   className = '',
 }) => (
   <div
-    className={`group relative overflow-hidden rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#7C3AED]/60 transition-colors ${
+    className={`group relative overflow-hidden rounded-xl bg-[#0A0A0E] border border-white/[0.09] hover:border-white/30 transition-colors ${
       aspect === 'poster' ? 'aspect-[2/3]' : 'aspect-video'
     } ${className}`}
   >
@@ -515,7 +511,7 @@ export const Poster: React.FC<PosterProps> = ({
       type="button"
       onClick={onClick}
       aria-label={title}
-      className="absolute inset-0 z-0 cursor-pointer rounded-2xl"
+      className="absolute inset-0 z-0 cursor-pointer rounded-xl"
     />
     <div className="absolute inset-0 z-[1] pointer-events-none">
       <PosterImage

@@ -18,8 +18,8 @@ import { UniversalHomeSearch } from './home/UniversalHomeSearch';
 import { EntryHomeBentoGrid } from './home/EntryHomeBentoGrid';
 import { HomeHeroSpotlight } from './home/HomeHeroSpotlight';
 import { CinePosterCard } from './catalog/CinePosterCard';
-import { ChannelLogoBadge } from './ui/ChannelLogoBadge';
-import { ProvidersCatalogSection } from './providers/ProvidersCatalogSection';
+import { ChannelLogoBadge, getChannelRegionMeta } from './ui/ChannelLogoBadge';
+import { ServersPortalHub } from './providers/ServersPortalHub';
 import { BarcaMadridDirectBanner } from './home/BarcaMadridDirectBanner';
 import {
   getBarcaMadridHomeMatches,
@@ -43,6 +43,10 @@ interface EntryHomeScreenProps {
   onOpenSurpriseMe: () => void;
   onSelectWorld: (
     world: PrimaryWorldId,
+    originRect?: { left: number; top: number; width: number; height: number }
+  ) => void;
+  onOpenServerPortal?: (
+    serverId: string,
     originRect?: { left: number; top: number; width: number; height: number }
   ) => void;
   onPreloadWorld?: (world: PrimaryWorldId) => void;
@@ -80,6 +84,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   onOpenContinueWatchingAll,
   onOpenSurpriseMe,
   onSelectWorld,
+  onOpenServerPortal,
   onPreloadWorld,
   lastUsedWorld,
   liveMatchesCount,
@@ -167,6 +172,10 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     const originRect = r
       ? { left: r.left, top: r.top, width: r.width, height: r.height }
       : undefined;
+    if (worldId === 'server' && onOpenServerPortal) {
+      onOpenServerPortal('all', originRect);
+      return;
+    }
     onSelectWorld(worldId, originRect);
   };
 
@@ -175,10 +184,20 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     [movies]
   );
 
+  const recommendedTdtChannels = useMemo(() => {
+    if (lang !== 'zh' || tdtChannels.length === 0) return tdtChannels;
+    return [...tdtChannels].sort((a, b) => {
+      const ra = getChannelRegionMeta(a).region;
+      const rb = getChannelRegionMeta(b).region;
+      const rank = (region: string) => (region === 'cn' ? 0 : region === 'hk_tw' ? 1 : 2);
+      return rank(ra) - rank(rb);
+    });
+  }, [lang, tdtChannels]);
+
   const featuredChannels = useMemo(
     () =>
-      tdtChannels.length > 0
-        ? tdtChannels.slice(0, 6).map((ch) => ({
+      recommendedTdtChannels.length > 0
+        ? recommendedTdtChannels.slice(0, 6).map((ch) => ({
             id: ch.id,
             mark: ch.shortMark || ch.name.slice(0, 3),
             tone: ch.brandTone || '#38BDF8',
@@ -189,7 +208,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             { id: 't5', mark: '5', tone: '#2563EB' },
             { id: 'mov', mark: 'M+', tone: '#10B981' },
           ],
-    [tdtChannels]
+    [recommendedTdtChannels]
   );
 
   const featuredLiveMatch = useMemo(() => {
@@ -362,7 +381,20 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           onCardClick={handleCardClick}
         />
 
-        {/* 4A. STREAMVID DISCOVERY RAILS (MOVIES, SERIES & LIVE TV) */}
+        {/* 4A. DEDICATED SERVER PORTALS (OPEN MINI-APP ON CLICK) */}
+        <ServersPortalHub
+          lang={lang}
+          onPreloadServer={() => onPreloadWorld?.('server')}
+          onSelectServer={(serverId, originRect) => {
+            if (onOpenServerPortal) {
+              onOpenServerPortal(serverId, originRect);
+            } else {
+              onSelectWorld('server', originRect);
+            }
+          }}
+        />
+
+        {/* 4B. STREAMVID DISCOVERY RAILS (MOVIES, SERIES & LIVE TV) */}
         {movies.length > 0 && (
           <section className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -429,7 +461,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           </section>
         )}
 
-        {tdtChannels.length > 0 && (
+        {recommendedTdtChannels.length > 0 && (
           <section className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display font-bold text-sm sm:text-base text-white tracking-tight">
@@ -437,19 +469,32 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                   es: 'TV en Directo · Canales Destacados',
                   ca: 'TV en Directe · Canals Destacats',
                   en: 'Live TV · Featured Channels',
+                  zh: '推荐中文频道 · CCTV & 体育',
                 })}
               </h2>
-              <button
-                type="button"
-                onClick={() => handleCardClick('tv')}
-                className="min-h-10 px-2.5 rounded-xl text-xs font-semibold text-[#C4A7FF] hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                <span>{pickLang(lang, { es: 'Abrir TV en vivo', ca: 'Obrir TV en directe', en: 'Open Live TV' })}</span>
-                <RiffanChevronRightIcon size={14} animate="hover" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {lang === 'zh' && (
+                  <button
+                    type="button"
+                    onClick={(e) => handleCardClick('china', e)}
+                    className="min-h-10 px-2.5 rounded-xl text-xs font-semibold text-red-300 hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span>中国频道</span>
+                    <RiffanChevronRightIcon size={14} animate="hover" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleCardClick('tv')}
+                  className="min-h-10 px-2.5 rounded-xl text-xs font-semibold text-[#C4A7FF] hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>{pickLang(lang, { es: 'Abrir TV en vivo', ca: 'Obrir TV en directe', en: 'Open Live TV', zh: '全部直播' })}</span>
+                  <RiffanChevronRightIcon size={14} animate="hover" />
+                </button>
+              </div>
             </div>
             <div className="streamvid-rail no-scrollbar">
-              {tdtChannels.slice(0, 12).map((ch) => (
+              {recommendedTdtChannels.slice(0, 12).map((ch) => (
                 <button
                   key={`home-ch-${ch.id}`}
                   type="button"
@@ -466,7 +511,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     </p>
                     <p className="text-[11px] text-zinc-400 truncate mt-0.5">{ch.network}</p>
                     <p className="text-[10px] font-mono text-[#A78BFA] tabular-nums mt-0.5">
-                      {ch.quality || 'HD'} · EN DIRECTO
+                      {ch.quality || 'HD'} · {lang === 'zh' ? '直播中' : 'EN DIRECTO'}
                     </p>
                   </div>
                 </button>
@@ -474,12 +519,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             </div>
           </section>
         )}
-
-        {/* 4B. MATERIALIZED MULTI-PROVIDER CATALOG (AUTO-SYNCED AT STARTUP) */}
-        <ProvidersCatalogSection
-          onPlayChannel={onPlayChannel}
-          onPlayCustomUrl={onPlayCustomUrl}
-        />
 
         {/* 5. CONDITIONAL CONTINUE WATCHING RAIL */}
         {watchHistory.length > 0 && (

@@ -229,9 +229,18 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
     const readBack = await readCachedProviderCatalog('shark-pro', now);
     expect(readBack?.liveStreams[0].name).toBe('Canal Cacheado');
 
-    const mockFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const syncIds: string[] = [];
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = String(input);
+      if (urlStr.includes('/api/providers/warm-summary')) {
+        return new Response(JSON.stringify({ success: true, servers: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       const body = init?.body ? JSON.parse(String(init.body)) : {};
       const pid = String(body.providerId || 'unknown');
+      syncIds.push(pid);
       const summary = DEFAULT_PROVIDER_SUMMARIES.find((s) => s.id === pid)!;
       return new Response(
         JSON.stringify({
@@ -263,7 +272,9 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
 
     expect(results).toHaveLength(11);
     expect(resolvedIds).toHaveLength(11);
-    // shark-pro came from 6h cache, so only 10 network sync calls were needed
-    expect(mockFetch).toHaveBeenCalledTimes(10);
+    // shark-pro came from 6h cache, so only 10 network sync calls (+ 1 warm-summary call) were needed
+    expect(syncIds).toHaveLength(10);
+    expect(syncIds).not.toContain('shark-pro');
+    expect(mockFetch).toHaveBeenCalledTimes(11);
   });
 });

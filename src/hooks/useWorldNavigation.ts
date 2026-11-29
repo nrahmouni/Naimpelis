@@ -153,6 +153,8 @@ export function useWorldNavigation({
       void import('../components/belix/BelixWorldView').catch(noop);
     } else if (world === 'hktw') {
       void import('../components/hktw/HkTwWorldView').catch(noop);
+    } else if (world === 'china') {
+      void import('../components/china/ChinaWorldView').catch(noop);
     } else if (world === 'atresplayer') {
       void import('../components/atresplayer/AtresplayerWorldView').catch(noop);
     } else if (world === 'movistardazn') {
@@ -161,6 +163,8 @@ export function useWorldNavigation({
       void import('../components/champions/ChampionsWorldView').catch(noop);
     } else if (world === 'music') {
       void import('../components/music/RiffanMusicWorldView').catch(noop);
+    } else if (world === 'server') {
+      void import('../components/providers/ServerPortalAppView').catch(noop);
     }
   }, []);
 
@@ -226,10 +230,12 @@ export function useWorldNavigation({
           nextWorld === 'rbtv' ||
           nextWorld === 'belix' ||
           nextWorld === 'hktw' ||
+          nextWorld === 'china' ||
           nextWorld === 'atresplayer' ||
           nextWorld === 'movistardazn' ||
           nextWorld === 'champions' ||
-          nextWorld === 'music')
+          nextWorld === 'music' ||
+          nextWorld === 'server')
       ) {
         if (nextWorld !== 'sala') preloadWorld(nextWorld);
         playWorldPortalSound(nextWorld);

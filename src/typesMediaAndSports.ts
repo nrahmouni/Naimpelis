@@ -32,6 +32,7 @@ export interface StreamTrack {
     | 'sports_channel'
     | 'tdt_hls'
     | 'elahmad_live'
+    | 'mediaset_live'
     | 'direct_hls'
     | 'direct_mp4'
     | 'youtube'
@@ -549,7 +550,7 @@ export interface SpanishTdtChannel {
   quality: string;
   description: string;
   countryCode?: string;
-  sourceHub?: 'tdt' | 'famelack' | 'elahmad' | 'freetv' | 'iptvorg' | 'sportzfy' | 'belix' | 'rbtv' | 'xtream';
+  sourceHub?: 'tdt' | 'famelack' | 'elahmad' | 'freetv' | 'iptvorg' | 'sportzfy' | 'belix' | 'rbtv' | 'xtream' | 'china';
   channels: StreamTrack[];
   healthSummary?: ChannelHealthSummary;
 }

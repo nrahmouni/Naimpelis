@@ -13,10 +13,12 @@ import {
 } from '../server/services/providers/xtreamMultiProviderService.ts';
 import {
   findWarmAsianBroadcasterTracks,
+  getAllServerHkTwLiveChannels,
   getHydratedHkTwLiveChannels,
   HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS,
   matchAsianBroadcasterDef,
 } from '../server/services/providers/asianSportsBroadcasters.ts';
+import { getHydratedChinaLiveChannels } from '../server/extractors/chineseSports.ts';
 import { resolveOrderedCandidateTracks } from '../server/routes/streamExtractHelpers/catalogTrackResolver.ts';
 import {
   parseTrackQualityScore,
@@ -326,6 +328,79 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
     expect(matches.length).toBe(3);
     expect(matches[0].quality).toBe('4K UHD');
     expect(matches[1].quality).toBe('1080p FHD');
+  });
+
+  it('aggregates HK/TW and Mainland China channels across warm servers and orders zh match tracks ZH -> TW/HK -> ES -> EN', async () => {
+    hoistedMocks.streamingFetch.mockImplementation(async (url: string) => {
+      if (url.includes('action=get_live_categories')) {
+        return jsonRes([
+          { category_id: '81', category_name: 'Hong Kong & Taiwan' },
+          { category_id: '82', category_name: 'China Mainland' },
+        ]);
+      }
+      if (url.includes('action=get_live_streams')) {
+        return jsonRes([
+          { stream_id: 701, name: 'HK | TVB Jade FHD', category_id: '81' },
+          { stream_id: 702, name: 'TW | TTV Main HD', category_id: '81' },
+          { stream_id: 703, name: 'CN | 东方卫视 Dragon TV HD', category_id: '82' },
+          { stream_id: 704, name: 'CN | CCTV-5+ 体育赛事 4K', category_id: '82' },
+        ]);
+      }
+      return jsonRes([]);
+    });
+    hoistedMocks.curlGetText.mockResolvedValue({ text: '', effectiveUrl: '' });
+
+    await syncProviderCatalog('shark-pro', true);
+
+    const hktwAll = await getAllServerHkTwLiveChannels({ ensureWarm: false });
+    expect(hktwAll.some((ch) => /tvb jade/i.test(ch.name) && ch.countryCode === 'HK')).toBe(true);
+    expect(hktwAll.some((ch) => /ttv main/i.test(ch.name) && ch.countryCode === 'TW')).toBe(true);
+    expect(hktwAll.some((ch) => ch.category === 'hk_tw_sports')).toBe(true);
+
+    const chinaAll = await getHydratedChinaLiveChannels({ ensureWarm: false });
+    expect(chinaAll.some((ch) => /cctv-5/i.test(ch.name) && ch.category === 'china_football')).toBe(true);
+    expect(chinaAll.some((ch) => /dragon tv|东方卫视/i.test(ch.name) && ch.countryCode === 'CN')).toBe(true);
+    const chinaSerialized = JSON.stringify(chinaAll);
+    for (const p of DEFAULT_PROVIDERS) {
+      expect(chinaSerialized).not.toContain(p.baseUrl);
+    }
+
+    // Fallback order when lang === 'zh': ZH -> TW/HK -> ES -> EN
+    expect(
+      pickPreferredChannelIndex(
+        [
+          { id: 'e', label: 'Sky Sports EN', lang: 'EN', sourceUrl: '/e' },
+          { id: 's', label: 'Movistar LaLiga ES', lang: 'ES', sourceUrl: '/s' },
+          { id: 'h', label: 'Now Sports 630', lang: 'HK', sourceUrl: '/h' },
+          { id: 'c', label: 'CCTV-5 体育', lang: 'ZH', sourceUrl: '/c' },
+        ],
+        'zh',
+        true
+      )
+    ).toBe(3);
+
+    expect(
+      pickPreferredChannelIndex(
+        [
+          { id: 'e', label: 'Sky Sports EN', lang: 'EN', sourceUrl: '/e' },
+          { id: 's', label: 'Movistar LaLiga ES', lang: 'ES', sourceUrl: '/s' },
+          { id: 't', label: 'ELTA Sports 1', lang: 'TW', sourceUrl: '/t' },
+        ],
+        'zh',
+        true
+      )
+    ).toBe(2);
+
+    expect(
+      pickPreferredChannelIndex(
+        [
+          { id: 'e', label: 'Sky Sports EN', lang: 'EN', sourceUrl: '/e' },
+          { id: 's', label: 'Movistar LaLiga ES', lang: 'ES', sourceUrl: '/s' },
+        ],
+        'zh',
+        true
+      )
+    ).toBe(1);
   });
 });
 

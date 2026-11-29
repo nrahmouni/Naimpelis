@@ -146,8 +146,25 @@ export function getChannelRegionMeta(
       countryEn: 'ADRAR Europe · FR · DE · IT · TR · UK · NL · BE · RU',
     };
   }
-  if (ch.category === 'hk_tw_sports' || ch.id.startsWith('hk-') || ch.id.startsWith('tw-')) {
-    const isTw = ch.id.startsWith('tw-') || (ch.countryCode || '').toUpperCase() === 'TW';
+  const ccUpper = (ch.countryCode || '').toUpperCase();
+  if (
+    ch.category === 'hk_tw_sports' ||
+    ccUpper === 'HK' ||
+    ccUpper === 'TW' ||
+    ch.id.startsWith('hk-') ||
+    ch.id.startsWith('tw-') ||
+    ch.id.startsWith('hktw-') ||
+    ch.id.startsWith('prov-hk-') ||
+    ch.id.startsWith('prov-tw-') ||
+    ch.id.startsWith('live-hk-') ||
+    ch.id.startsWith('live-tw-')
+  ) {
+    const isTw =
+      ccUpper === 'TW' ||
+      ch.id.startsWith('tw-') ||
+      ch.id.startsWith('hktw-tw-') ||
+      ch.id.startsWith('prov-tw-') ||
+      ch.id.startsWith('live-tw-');
     return {
       region: 'hk_tw',
       flagCode: isTw ? 'tw' : 'hk',
@@ -163,7 +180,13 @@ export function getChannelRegionMeta(
         : 'Hong Kong · Now Sports · beIN SPORTS HK',
     };
   }
-  if (ch.category === 'china_football' || ch.id.startsWith('cn-')) {
+  if (
+    ch.category === 'china_football' ||
+    ccUpper === 'CN' ||
+    ch.id.startsWith('cn-') ||
+    ch.id.startsWith('china-') ||
+    ch.id.startsWith('prov-zh-')
+  ) {
     return {
       region: 'cn',
       flagCode: 'cn',
