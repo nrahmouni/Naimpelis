@@ -97,13 +97,23 @@ export const ChinaWorldView: React.FC<ChinaWorldViewProps> = ({
       ]);
 
       const mergedMap = new Map<string, SpanishTdtChannel>();
+      const normalizeNameKey = (name: string) =>
+        String(name || '')
+          .toLowerCase()
+          .normalize('NFKC')
+          .replace(/^\s*(?:\[[^\]]+\]|\|[^|]+\|)\s*/g, '')
+          .replace(/\b(?:4k|uhd|fhd|hd|sd|1080p|720p)\b/gi, ' ')
+          .replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
       const pushList = (list?: SpanishTdtChannel[]) => {
         if (!Array.isArray(list)) return;
         for (const ch of list) {
           if (!ch?.id || !isChinaChannel(ch)) continue;
-          const existing = mergedMap.get(ch.id);
+          const mergeKey = normalizeNameKey(ch.name) || ch.id;
+          const existing = mergedMap.get(mergeKey);
           if (!existing) {
-            mergedMap.set(ch.id, { ...ch, channels: [...(ch.channels || [])] });
+            mergedMap.set(mergeKey, { ...ch, channels: [...(ch.channels || [])] });
           } else if (Array.isArray(ch.channels)) {
             const seenUrls = new Set(existing.channels.map((s) => s.sourceUrl));
             for (const tr of ch.channels) {

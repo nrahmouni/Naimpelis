@@ -106,6 +106,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
         es: 'Servidores Privados',
         ca: 'Servidors Privats',
         en: 'Dedicated Servers',
+        zh: '私享服务器',
       })}
       className="space-y-3"
     >
@@ -116,12 +117,13 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
               es: 'Servidores Privados',
               ca: 'Servidors Privats',
               en: 'Dedicated Servers',
+              zh: '私享服务器',
             })}
           </h2>
           <p className="text-xs text-zinc-400 tabular-nums">
             <span>
               {readyCount}/{DEFAULT_PROVIDER_SUMMARIES.length}{' '}
-              {pickLang(lang, { es: 'activos', ca: 'actius', en: 'ready' })}
+              {pickLang(lang, { es: 'activos', ca: 'actius', en: 'ready', zh: '已就绪' })}
             </span>
             {hasAnyWarm && (
               <>
@@ -154,7 +156,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
           <RefreshCw
             className={`w-3.5 h-3.5 text-[#A78BFA] ${refreshing ? 'animate-spin' : ''}`}
           />
-          <span>{pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Refresh' })}</span>
+          <span>{pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Refresh', zh: '刷新' })}</span>
         </button>
       </div>
 

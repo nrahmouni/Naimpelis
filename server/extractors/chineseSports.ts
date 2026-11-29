@@ -284,24 +284,41 @@ export function getChineseFootballMultiplexCard() {
  */
 export function getChineseFootballMatchTracks(
   leagueSlug: string,
-  matchId: string
+  matchId: string,
+  leagueName = ''
 ): TrackRecord[] {
   const slug = String(leagueSlug || '').toLowerCase();
-  const isMajorEuropeanOrIntl =
-    slug === 'uefa.champions' ||
-    slug === 'uefa.europa' ||
-    slug === 'uefa.europa.conf' ||
+  const lname = String(leagueName || '').toLowerCase();
+  const isPremier =
+    slug === 'eng.1' || slug === 'fotmob.47' || /\bpremier\s*league\b/.test(lname);
+  const isLaLiga =
     slug === 'esp.1' ||
-    slug === 'eng.1' ||
+    slug === 'fotmob.87' ||
+    (slug.includes('laliga') && !slug.includes('hypermotion') && !slug.includes('smartbank')) ||
+    (/\bla\s*liga\b|\blaliga\b/.test(lname) && !/hypermotion|smartbank|femenin/i.test(lname));
+  const isMajorEuropeanOrIntl =
+    isPremier ||
+    isLaLiga ||
+    slug === 'uefa.champions' ||
+    slug === 'fotmob.42' ||
+    slug === 'uefa.europa' ||
+    slug === 'fotmob.73' ||
+    slug === 'uefa.europa.conf' ||
     slug === 'ita.1' ||
+    slug === 'fotmob.55' ||
     slug === 'ger.1' ||
+    slug === 'fotmob.54' ||
     slug === 'fra.1' ||
+    slug === 'fotmob.53' ||
     slug.startsWith('uefa.') ||
-    slug.startsWith('fifa.');
+    slug.startsWith('fifa.') ||
+    /\b(?:champions\s*league|europa\s*league|serie\s*a|bundesliga|ligue\s*1|nations\s*league|world\s*cup)\b/.test(
+      lname
+    );
 
   if (!isMajorEuropeanOrIntl) return [];
 
-  if (slug === 'eng.1') {
+  if (isPremier) {
     // Premier League (英超): 广东体育 (粤/中文) + CCTV 风云足球 + 北京体育 BTV-6 + CCTV-5
     return [
       {
@@ -331,7 +348,7 @@ export function getChineseFootballMatchTracks(
     ];
   }
 
-  if (slug === 'esp.1') {
+  if (isLaLiga) {
     // LaLiga (西甲): CCTV-5 + 广东体育 + 风云足球
     return [
       {
@@ -435,17 +452,19 @@ export async function fetch88KanqiuSchedule(): Promise<KanqiuMatchSummary[]> {
 }
 
 const CHINA_CHANNEL_RE =
-  /\b(?:cctv|cgtn|gdty|fyzq|migu|btv\s*\d*|tjtv|china|chinese|chn|hunan|zhejiang|jiangsu|dragon\s*tv|phoenix\s*tv|shanghai|guangdong|beijing|shenzhen|anhui|sichuan|shandong|great\s*wall)\b|(?:^|[\s|\[:(])cn(?:[\s|:\-\])]|$)|中文|汉语|国语|央视|央視|卫视|卫視|风云足球|广东体育|五星体育|北京体育|天津体育|上海体育|东方卫视|湖南卫视|浙江卫视|江苏卫视|广东|咪咕|中国/i;
+  /\b(?:cctv|cgtn|gdty|fyzq|migu|btv\s*\d+|beijing\s*tv|btv\s*sports?|tjtv|china|chinese|chn|hunan|zhejiang|jiangsu|dragon\s*tv|phoenix\s*(?:tv|chinese)|shanghai|guangdong|beijing|shenzhen|anhui|sichuan|shandong|great\s*wall)\b|(?:^|[\s|\[:(])cn\s*[|:\-\])]|中文|汉语|国语|央视|央視|卫视|卫視|风云足球|广东体育|五星体育|北京体育|天津体育|上海体育|东方卫视|湖南卫视|浙江卫视|江苏卫视|广东|咪咕|中国/i;
 
 const CHINA_SPORTS_RE =
   /\b(?:cctv\s*5|cctv5|cctv\s*16|cctv16|gdty|fyzq|migu|btv\s*6|tjtv5|sport|sports|football|soccer|tennis|golf|nba|cba)\b|体育|足球|风云|五星体育|咪咕|奥林匹克/i;
 
 const ADULT_EXCLUDE_RE = /\b(?:adult|xxx|18\+|porn|erotic|sexy)\b/i;
 const DIVIDER_BANNER_RE = /[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/;
+const PPV_EVENT_OR_FOREIGN_CN_RE =
+  /\bsky\s*sports\b|\b(?:gb|uk|ie)\s*[:|]\s*now\s*tv\b|\bcn\s*(?:english|arabic|french|turk|kids|hd|fhd)\b|cartoon\s*network|\bk\s*::?\s*cn\b|\bdazn\s*(?:ca|us|be)\b|\bp\+\s*aus\b|\btod\s*ev\b|\bprime\s*us\b|\btv4\s*play\b|\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)/i;
 const NON_CHINA_PREFIX_RE =
-  /^\s*(?:\[[A-Z]{2,3}\]|\|?(?:PL|FR|DE|IT|ES|UK|US|PT|BR|AR|RU|RUS|GR|TR|NL|BE|RO|BG|TH|AF|EG|IN|PK|MX|CO|CL)\|?[\s:|\-]|Rus:)|\b(?:GREECE|RUSSIA2?|POLAND|THAILAND|ARABIC|TURKISH|NETHERLAND|FRANCE|SPAIN|ESPANA|GERMANY|ITALY|PORTUGAL|DSTV|BRASIL)\b/i;
+  /^\s*(?:\[[A-Z]{2,3}\]|\|?(?:PL|FR|DE|IT|ES|UK|GB|IE|US|PT|BR|AR|RU|RUS|GR|TR|NL|BE|RO|BG|TH|AF|EG|IN|PK|MX|CO|CL|BD|BH|CH|CAR|CZ|SW|DK|NO|SE|FI|SG|AU|NZ|ZA|AE|SA|QA|KW|UA|HU|SK|RS|HR|AL|MK|BA|SI)\|?[\s:|\-]|Rus:)|\b(?:GREECE|RUSSIA2?|POLAND|THAILAND|ARABIC|TURKISH|NETHERLAND|FRANCE|SPAIN|ESPANA|GERMANY|ITALY|PORTUGAL|DSTV|BRASIL|BANGLADESH|SWITZERLAND|CARIBBEAN|CZECH)\b/i;
 const EXPLICIT_CN_NAME_RE =
-  /(?:^|[\s|\[:(])(?:cn|chn)(?:[\s|:\-\])]|$)|中文|汉语|国语|央视|央視|卫视|卫視|风云足球|广东体育|五星体育|北京体育|天津体育|上海体育|中国/i;
+  /(?:^|[\s|\[:(])(?:cn|chn)\s*[|:\-\])]|中文|汉语|国语|央视|央視|卫视|卫視|风云足球|广东体育|五星体育|北京体育|天津体育|上海体育|中国/i;
 
 let hydratedChinaCache: { sig: string; ts: number; channels: SpanishTdtChannel[] } | null = null;
 
@@ -494,13 +513,23 @@ export async function getHydratedChinaLiveChannels(opts?: {
 
     const canonicalizeChinaName = (raw: string): string => {
       const cleaned = String(raw || '')
+        .normalize('NFKC')
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
         .replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, '')
-        .replace(/^\s*(?:CN|CHN|CHINA)\s*[|:\-–]+\s*/i, '')
+        .replace(/^\s*(?:(?:CN|CHN|HK|TW|SG|MY|ME|AS|EU|US|UK|GB|IE|ES)\s*[|:\-–]+\s*)+/i, '')
+        .replace(/^\s*astro\s+/i, '')
         .trim();
       const low = cleaned.toLowerCase();
       if (/cctv[\s\-]*5\+|cctv5p/.test(low)) return 'cctv 5 plus';
       if (/cctv[\s\-]*5(?!\d|\+)/.test(low)) return 'cctv 5';
       if (/cctv[\s\-]*16/.test(low)) return 'cctv 16';
+      if (/cctv[\s\-]*4k/.test(low)) return 'cctv 4k';
+      if (/cctv[\s\-]*4(?!\d|k)/.test(low)) return 'cctv 4';
+      if (/cctv[\s\-]*(?:9|news)/.test(low)) return 'cctv news cgtn';
+      if (/cgtn\s*doc/.test(low)) return 'cgtn documentary';
+      if (/cgtn\s*fran/.test(low)) return 'cgtn francais';
+      if (/\bcgtn\b/.test(low)) return 'cgtn';
+      if (/phoenix\s*chinese|凤凰卫视中文/.test(low)) return 'phoenix chinese channel';
       if (/风云足球|fyzq/.test(low)) return '风云足球';
       if (/广东体育|gdty/.test(low)) return '广东体育';
       if (/北京体育|btv[\s\-]*6/.test(low)) return '北京体育 btv 6';
@@ -538,7 +567,7 @@ export async function getHydratedChinaLiveChannels(opts?: {
       for (const item of cat.liveStreams) {
         if (DIVIDER_BANNER_RE.test(item.name)) continue;
         const hay = `${item.categoryName} ${item.name}`;
-        if (ADULT_EXCLUDE_RE.test(hay)) continue;
+        if (ADULT_EXCLUDE_RE.test(hay) || PPV_EVENT_OR_FOREIGN_CN_RE.test(hay)) continue;
         if (
           (NON_CHINA_PREFIX_RE.test(item.name) || NON_CHINA_PREFIX_RE.test(item.categoryName)) &&
           !EXPLICIT_CN_NAME_RE.test(item.name)
@@ -555,11 +584,12 @@ export async function getHydratedChinaLiveChannels(opts?: {
 
         const quality = inferProviderQualityMeta(item.name, item.categoryName);
         const isSports = CHINA_SPORTS_RE.test(hay);
-        const isCctv = /\bcctv\b|央视|央視/i.test(hay);
+        const isCctv = /\bcctv|cgtn\b|央视|央視/i.test(hay);
         const cleanDisplayName =
           item.name
             .replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, '')
-            .replace(/^\s*(?:CN|CHN|CHINA)\s*[|:\-–]+\s*/i, '')
+            .replace(/^\s*(?:(?:CN|CHN|HK|TW|SG|MY|ME|AS|EU|US|UK|GB|IE|ES)\s*[|:\-–]+\s*)+/i, '')
+            .replace(/^\s*astro\s+/i, '')
             .trim() || item.name;
         const score = (isSports ? 1200 : isCctv ? 800 : 400) + quality.score;
 

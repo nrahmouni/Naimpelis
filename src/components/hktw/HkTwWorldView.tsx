@@ -38,6 +38,18 @@ async function fetchJsonSafe(
 }
 
 function isHkOrTwChannel(ch: SpanishTdtChannel): boolean {
+  const hay = `${ch.name} ${ch.network} ${ch.description || ''}`;
+  if (/\bright\s*now\s*tv\b|\bsky\s*sports\b|\bsky\s*cinema\b/i.test(hay)) {
+    return false;
+  }
+  if (
+    /^\s*(?:\[[A-Z]{2,3}\]|\|?(?:CA|PL|FR|DE|IT|ES|UK|GB|IE|US|PT|BR|AR|RU|RUS|GR|TR|NL|BE|RO|BG|TH|IN|PK|MX|CO|CL|BD|BH|CH|CZ|SE|NO|DK|FI)\|?[\s:|\-])/.test(
+      ch.name || ''
+    ) &&
+    !/\b(?:hong\s*kong|taiwan|taiw[aá]n)\b|香港|翡翠|台灣|臺灣|愛爾達|台視|中視|華視|民視|中天|三立/i.test(hay)
+  ) {
+    return false;
+  }
   const cc = String(ch.countryCode || '').toUpperCase();
   if (cc === 'HK' || cc === 'TW') return true;
   if (ch.category === 'hk_tw_sports') return true;
@@ -50,8 +62,8 @@ function isHkOrTwChannel(ch: SpanishTdtChannel): boolean {
   ) {
     return true;
   }
-  return /\b(?:now\s*sports|now\s*tv|now\s*player|bein.*hk|elta|hami|chunghwa|mod.*(?:tw|taiwan)|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv|dazn\s*tw|eleven\s*sports\s*tw|videoland|pts|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|setn|tvbs|hong\s*kong|taiwan|taiw[aá]n)\b|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|繁體/i.test(
-    `${ch.name} ${ch.network} ${ch.description || ''}`
+  return /\b(?:now\s*sports|now\s*tv\s*(?:hk|hong\s*kong|sports)|now\s*player|bein.*hk|elta|hami|chunghwa|mod.*(?:tw|taiwan)|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv|dazn\s*tw|eleven\s*sports\s*tw|videoland|formosa\s*tv|ebc|cti|set\s*tv|setn|tvbs|hong\s*kong|taiwan|taiw[aá]n)\b|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|繁體/i.test(
+    hay
   );
 }
 
@@ -66,7 +78,7 @@ function isHongKongChannel(ch: SpanishTdtChannel): boolean {
   const cc = String(ch.countryCode || '').toUpperCase();
   if (cc === 'HK') return true;
   if (cc === 'TW') return false;
-  return /\b(?:hk|hong\s*kong|now\s*sports|now\s*tv|now\s*player|tvb|jade|pearl|viutv|rthk|hoy\s*tv|bein.*hk)\b|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話/i.test(
+  return /\b(?:hk|hong\s*kong|now\s*sports|now\s*tv\s*(?:hk|hong\s*kong|sports)|now\s*player|tvb|jade|pearl|viutv|rthk|hoy\s*tv|bein.*hk)\b|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話/i.test(
     `${ch.name} ${ch.network}`
   );
 }
@@ -103,13 +115,27 @@ export const HkTwWorldView: React.FC<HkTwWorldViewProps> = ({
       ]);
 
       const mergedMap = new Map<string, SpanishTdtChannel>();
+      const normalizeHkTwMergeKey = (name: string) => {
+        const clean = String(name || '')
+          .toLowerCase()
+          .normalize('NFKC')
+          .replace(/^\s*(?:\[[^\]]+\]|\|[^|]+\|)\s*/g, '')
+          .replace(/\b(?:4k|uhd|fhd|hd|sd|1080p|720p)\b/gi, ' ')
+          .replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const eltaMatch = clean.match(/\belta(?:\s*sports?)?\s*([1-4])\b/);
+        if (eltaMatch) return `elta sports ${eltaMatch[1]}`;
+        return clean;
+      };
       const pushList = (list?: SpanishTdtChannel[]) => {
         if (!Array.isArray(list)) return;
         for (const ch of list) {
           if (!ch?.id || !isHkOrTwChannel(ch)) continue;
-          const existing = mergedMap.get(ch.id);
+          const mergeKey = normalizeHkTwMergeKey(ch.name) || ch.id;
+          const existing = mergedMap.get(mergeKey);
           if (!existing) {
-            mergedMap.set(ch.id, { ...ch, channels: [...(ch.channels || [])] });
+            mergedMap.set(mergeKey, { ...ch, channels: [...(ch.channels || [])] });
           } else if (Array.isArray(ch.channels)) {
             const seenUrls = new Set(existing.channels.map((s) => s.sourceUrl));
             for (const tr of ch.channels) {

@@ -961,7 +961,19 @@ export function normalizeAsianChannelGroupingKey(raw: string): string {
     .toLowerCase()
     .normalize('NFKC')
     .replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, '')
+    .replace(/^\s*(?:(?:hk|tw|cn|chn|hkg|twn|sg|my|us|uk|gb|ie|ca|es|fr|de|it|pt|ar|ru|gr|tr|nl|be|ro|bg|th|af|eg|in|pk|mx|co|cl|bd|bh|ch|cz|se|no|dk|fi|au|nz|me|as|eu)\s*[|:\-–]+\s*)+/i, '')
     .replace(/\b(?:hk|tw|cn|chn|twn|hkg|4k|uhd|fhd|hd|sd|1080p|720p|raw|hevc|h\.?265)\b/gi, ' ')
+    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeSportsKeywordMatchText(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .normalize('NFKC')
+    .replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, '')
+    .replace(/\b(?:4k|uhd|fhd|hd|sd|1080p|720p|raw|hevc|h\.?265)\b/gi, ' ')
     .replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -1098,46 +1110,54 @@ export interface ProviderQualityMeta {
 export function inferProviderTrackLang(categoryName: string, itemName: string): ProviderTrackLang {
   const itemHay = ` ${itemName} `.toLowerCase();
   const hay = ` ${categoryName} ${itemName} `.toLowerCase();
+  const nonAsianBroadcastLeakRe =
+    /\bsky\s*cinema\b|\bsky\s*sports\b|\b(?:gb|uk|ie)\s*[:|]\s*now\s*tv\b|\bcn\s*(?:english|arabic|french|turk|kids|hd|fhd)\b|cartoon\s*network|\bk\s*::?\s*cn\b|\btv4\s*play\b|\bprime\s*us\b|\bdazn\s*(?:ca|us|be)\b|\bp\+\s*aus\b|\btod\s*ev\b|\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)/i;
   const hkRe =
-    /\b(?:now\s*tv|now\s*sports|now\s*player|bein\s*sports\s*(?:hk|hong\s*kong)|bein.*hong\s*kong|hong\s*kong|hkg|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv|phoenix\s*hk)\b/i;
-  const hkPrefixRe = /(?:^|[\s|\[:(])hk(?:[\s|:\-\])]|$)/i;
+    /\b(?:now\s*(?:sports|player|premier|golf|63\d|64\d)|now\s*tv\s*(?:hk|hong\s*kong|sports)|bein\s*sports\s*(?:hk|hong\s*kong)|bein.*hong\s*kong|hong\s*kong|hkg|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv|phoenix\s*hk)\b/i;
+  const hkPrefixRe = /(?:^|[\s|\[:(])hk\s*(?:[|:\-\])]|$)/i;
   const hkCjkRe = /粵語|廣東話|香港|翡翠台?|明珠台?|無線|無綫|有線|鳳凰香港|港台/;
   const twRe =
     /\b(?:dazn\s*(?:tw|taiwan|taiwán)|elta(?:\s*sports|\s*tv)?|hami\s*video|chunghwa|mod.*(?:taiwan|tw)|eleven\s*sports\s*tw|videoland|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|taiwan|taiwán|twn)\b/i;
-  const twPrefixRe = /(?:^|[\s|\[:(])tw(?:[\s|:\-\])]|$)/i;
+  const twPrefixRe = /(?:^|[\s|\[:(])tw\s*(?:[|:\-\])]|$)/i;
   const twCjkRe = /愛爾達|愛爾達體育|繁體|台灣|臺灣|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|壹電視|非凡/;
   const zhRe =
-    /\b(?:cctv|cgtn|gdty|fyzq|migu|btv\s*\d*|tjtv|mandarin|china|chinese|chn|hunan|zhejiang|jiangsu|dragon\s*tv|phoenix\s*tv|shanghai|guangdong|beijing|shenzhen|anhui|sichuan|shandong|great\s*wall)\b/i;
-  const zhPrefixRe = /(?:^|[\s|\[:(])cn(?:[\s|:\-\])]|$)/i;
+    /\b(?:cctv|cgtn|gdty|fyzq|migu|btv\s*\d+|beijing\s*tv|btv\s*sports?|tjtv|mandarin|china|chinese|chn|hunan|zhejiang|jiangsu|dragon\s*tv|phoenix\s*(?:tv|chinese)|shanghai|guangdong|beijing|shenzhen|anhui|sichuan|shandong|great\s*wall)\b/i;
+  const zhPrefixRe = /(?:^|[\s|\[:(])(?:cn|chn)\s*[|:\-\])]/i;
   const zhCjkRe = /中文|汉语|漢語|國語|国语|央视|央視|卫视|衛視|风云足球|广东体育|五星体育|北京体育|天津体育|上海体育|东方|湖南|浙江|江苏|广东|咪咕|中国/;
 
   const explicitAsianItem =
-    /(?:^|[\s|\[:(])(?:hk|tw|hkg|twn|cn|chn)(?:[\s|:\-\])]|$)|\b(?:hong\s*kong|taiwan|taiwán|now\s*sports|elta\s*sports?|hami\s*video|migu)\b|[\u4e00-\u9fff]/.test(
+    /(?:^|[\s|\[:(])(?:hk|tw|hkg|twn|cn|chn)\s*[|:\-\])]/i.test(itemHay) ||
+    /\b(?:hong\s*kong|taiwan|taiwán|now\s*sports|elta\s*sports?|hami\s*video|migu|cctv|cgtn|tvb|viutv|rthk|hoy\s*tv)\b|[\u4e00-\u9fff]/.test(
       itemHay
     );
   const explicitNonAsianPrefix =
-    /^\s*(?:\[[a-z]{2,3}\]|\|?(?:ca|pl|fr|de|it|es|uk|us|pt|br|ar|ru|rus|gr|tr|nl|be|ro|bg|th|af|eg|in|pk|mx|co|cl)\|?[\s:|\-]|rus:)/i.test(
+    nonAsianBroadcastLeakRe.test(hay) ||
+    /^\s*(?:\[[a-z]{2,3}\]|\|?(?:ca|pl|fr|de|it|es|uk|gb|ie|us|usa|pt|br|ar|ru|rus|gr|tr|nl|be|ro|bg|th|af|eg|in|pk|mx|co|cl|ch|bh|bd|cz|car|sw|dk|no|se|fi|au|nz|za|ae|sa|qa|kw|ua|hu|sk|rs|hr|al|mk|ba|si)\|?[\s:|\-]|rus:)/i.test(
       itemName
     ) ||
-    /\b(?:canada|greece|russia2?|poland|thailand|turkish|netherland|dstv)\b/i.test(categoryName);
+    /\b(?:canada|greece|russia2?|poland|thailand|turkish|netherland|dstv|bangladesh|switzerland|caribbean|czech|uk:\s*now\s*tv|gb\|\s*now\s*tv)\b/i.test(
+      categoryName
+    );
 
   const isHkItem = hkRe.test(itemHay) || hkPrefixRe.test(itemHay) || hkCjkRe.test(itemHay);
   const isTwItem = twRe.test(itemHay) || twPrefixRe.test(itemHay) || twCjkRe.test(itemHay);
   const isZhItem = zhRe.test(itemHay) || zhPrefixRe.test(itemHay) || zhCjkRe.test(itemHay);
 
-  if (!explicitNonAsianPrefix || explicitAsianItem) {
+  if (!nonAsianBroadcastLeakRe.test(hay) && (!explicitNonAsianPrefix || explicitAsianItem)) {
     if (isHkItem && !isTwItem) return 'HK';
     if (isTwItem && !isHkItem) return 'TW';
     if (isZhItem && !isHkItem && !isTwItem) return 'ZH';
 
-    if (hkRe.test(hay) || hkPrefixRe.test(hay) || hkCjkRe.test(hay)) {
-      return 'HK';
-    }
-    if (twRe.test(hay) || twPrefixRe.test(hay) || twCjkRe.test(hay)) {
-      return 'TW';
-    }
-    if (zhRe.test(hay) || zhPrefixRe.test(hay) || zhCjkRe.test(hay)) {
-      return 'ZH';
+    if (!explicitNonAsianPrefix) {
+      if (hkRe.test(hay) || hkPrefixRe.test(hay) || hkCjkRe.test(hay)) {
+        return 'HK';
+      }
+      if (twRe.test(hay) || twPrefixRe.test(hay) || twCjkRe.test(hay)) {
+        return 'TW';
+      }
+      if (zhRe.test(hay) || zhPrefixRe.test(hay) || zhCjkRe.test(hay)) {
+        return 'ZH';
+      }
     }
   }
   if (/\b(?:vose|subtitul|sub\s*esp|dual\s*sub)\b/i.test(hay)) return 'VOSE';
@@ -1527,6 +1547,42 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
   return result;
 }
 
+interface IndexedWarmLiveEntry {
+  item: ProviderLiveItem;
+  hay: string;
+  lang: ProviderTrackLang;
+  quality: ProviderQualityMeta;
+}
+
+let warmLiveSportsIndexCache: {
+  sig: string;
+  entries: IndexedWarmLiveEntry[];
+  queryCache: Map<string, TrackRecord[]>;
+} | null = null;
+
+function getIndexedWarmLiveSportsEntries(catalogs: ProviderCatalogData[]): {
+  entries: IndexedWarmLiveEntry[];
+  queryCache: Map<string, TrackRecord[]>;
+} {
+  const sig = catalogs.map((c) => `${c.providerId}:${c.syncedAt || 0}:${c.liveStreams.length}`).join('|');
+  if (warmLiveSportsIndexCache && warmLiveSportsIndexCache.sig === sig) {
+    return warmLiveSportsIndexCache;
+  }
+  const entries: IndexedWarmLiveEntry[] = [];
+  for (const cat of catalogs) {
+    for (const item of cat.liveStreams) {
+      if (/[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/.test(item.name)) continue;
+      const hay = normalizeSportsKeywordMatchText(`${item.name} ${item.categoryName}`);
+      if (!hay) continue;
+      const lang = (item.langTag as ProviderTrackLang) || inferProviderTrackLang(item.categoryName, item.name);
+      const quality = inferProviderQualityMeta(item.name, item.categoryName);
+      entries.push({ item, hay, lang, quality });
+    }
+  }
+  warmLiveSportsIndexCache = { sig, entries, queryCache: new Map() };
+  return warmLiveSportsIndexCache;
+}
+
 export function findWarmSportsChannelTracks(
   keywords: string[],
   preferredLangs: string[] = ['ES'],
@@ -1535,11 +1591,21 @@ export function findWarmSportsChannelTracks(
   const catalogs = getAllWarmProviderCatalogs();
   if (catalogs.length === 0 || keywords.length === 0) return [];
   const normKeywords = keywords
-    .map((k) => normalizeAsianChannelGroupingKey(k))
+    .map((k) => normalizeSportsKeywordMatchText(k))
     .filter((k) => k.length >= 2);
   if (normKeywords.length === 0) return [];
 
-  const prefSet = new Set(preferredLangs.map((l) => l.toUpperCase()));
+  const prefList = preferredLangs.map((l) => l.toUpperCase());
+  const { entries, queryCache } = getIndexedWarmLiveSportsEntries(catalogs);
+  const queryKey = `${normKeywords.join('|')}::${prefList.join(',')}::${limit}`;
+  const memoized = queryCache.get(queryKey);
+  if (memoized) {
+    return memoized.map((t) => ({ ...t }));
+  }
+
+  const prefSet = new Set(prefList);
+  const strictAsianOnly =
+    prefSet.size > 0 && Array.from(prefSet).every((l) => l === 'HK' || l === 'TW' || l === 'ZH');
   const candidates: Array<{
     item: ProviderLiveItem;
     lang: ProviderTrackLang;
@@ -1547,28 +1613,30 @@ export function findWarmSportsChannelTracks(
     score: number;
   }> = [];
 
-  for (const cat of catalogs) {
-    for (const item of cat.liveStreams) {
-      if (/[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/.test(item.name)) continue;
-      const hay = normalizeAsianChannelGroupingKey(`${item.name} ${item.categoryName}`);
-      if (!hay) continue;
-      let keywordScore = 0;
-      for (const kw of normKeywords) {
-        if (hay === kw) keywordScore = Math.max(keywordScore, 400);
-        else if (hay.includes(kw)) keywordScore = Math.max(keywordScore, 240 + Math.min(80, kw.length * 4));
-      }
-      if (keywordScore === 0) continue;
-
-      const lang = (item.langTag as ProviderTrackLang) || inferProviderTrackLang(item.categoryName, item.name);
-      const quality = inferProviderQualityMeta(item.name, item.categoryName);
-      const langBonus = prefSet.has(lang) ? 550 : lang === 'ES' ? 420 : lang === 'HK' || lang === 'TW' ? 280 : 120;
-      candidates.push({
-        item,
-        lang,
-        quality,
-        score: keywordScore + langBonus + quality.score,
-      });
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (strictAsianOnly && !prefSet.has(entry.lang)) continue;
+    let keywordScore = 0;
+    for (let j = 0; j < normKeywords.length; j++) {
+      const kw = normKeywords[j];
+      if (entry.hay === kw) keywordScore = Math.max(keywordScore, 400);
+      else if (entry.hay.includes(kw)) keywordScore = Math.max(keywordScore, 240 + Math.min(80, kw.length * 4));
     }
+    if (keywordScore === 0) continue;
+
+    const langBonus = prefSet.has(entry.lang)
+      ? 550
+      : entry.lang === 'ES'
+      ? 420
+      : entry.lang === 'HK' || entry.lang === 'TW'
+      ? 280
+      : 120;
+    candidates.push({
+      item: entry.item,
+      lang: entry.lang,
+      quality: entry.quality,
+      score: keywordScore + langBonus + entry.quality.score,
+    });
   }
 
   candidates.sort((a, b) => b.score - a.score);
@@ -1588,7 +1656,12 @@ export function findWarmSportsChannelTracks(
     });
     if (tracks.length >= limit) break;
   }
-  return tracks;
+  if (queryCache.size >= 256) {
+    const oldest = queryCache.keys().next().value;
+    if (oldest !== undefined) queryCache.delete(oldest);
+  }
+  queryCache.set(queryKey, tracks);
+  return tracks.map((t) => ({ ...t }));
 }
 
 export async function findBestWarmProviderStreams(opts: {
@@ -2110,7 +2183,7 @@ export async function resolveProviderLiveManifest(
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
-          isTestEnv ? 2200 : 950
+          isTestEnv ? 2200 : 2400
         ).catch(() => null);
         if (loaded && loaded.text) {
           activeAccountIndexMap.set(provider.id, index);
@@ -2146,7 +2219,7 @@ export async function resolveProviderLiveManifest(
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
-          isTestEnv ? 2200 : 950
+          isTestEnv ? 2200 : 2400
         ).catch(() => null);
         if (loaded && loaded.text) {
           activeAccountIndexMap.set(provider.id, index);

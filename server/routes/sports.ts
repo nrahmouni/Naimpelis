@@ -522,16 +522,36 @@ async function fetchAndCacheFootballBoard(opts: {
             label: sanitizeScrapedChannelLabel(ch.label, cIdx + 1),
           }));
 
+          const sxSlug = fm ? `fotmob.${fm.leagueId}` : `live.${normalizeTeamToken(sx.leagueName || 'directo')}`;
+          const sxRegion = fm ? getFotmobRegionLabel(fm.ccode) : codeUpper || 'Internacional';
+          const sxLeagueName = fm?.leagueName || sx.leagueName || 'Fútbol en Vivo';
+          const sxFlag = fm?.regionFlagUrl || `https://flagcdn.com/w40/${flagIso}.png`;
+          const sxPriority = codeUpper === 'ES' || fm?.ccode === 'ESP' || fm?.ccode === 'EUR' ? 5 : 22;
+          const sxLeagueDef: SoccerLeagueFeedDef = {
+            slug: sxSlug,
+            regionName: sxRegion,
+            leagueName: sxLeagueName,
+            regionFlagUrl: sxFlag,
+            priority: sxPriority,
+            broadcasterProfile: /laliga/i.test(sxLeagueName)
+              ? 'laliga'
+              : fm?.ccode === 'ESP'
+              ? 'laliga'
+              : fm?.ccode === 'INT'
+              ? 'spain_nt'
+              : 'europe',
+          };
+
           items.push({
             id: `fb-${sxId}`,
             eventId: fm?.fotmobId || sxId,
             fotmobMatchId: fm?.fotmobId,
-            leagueSlug: fm ? `fotmob.${fm.leagueId}` : `live.${normalizeTeamToken(sx.leagueName || 'directo')}`,
-            regionName: fm ? getFotmobRegionLabel(fm.ccode) : codeUpper || 'Internacional',
-            leagueName: fm?.leagueName || sx.leagueName || 'Fútbol en Vivo',
-            groupTitle: `${codeUpper || 'En Vivo'}: ${fm?.leagueName || sx.leagueName || 'Fútbol en Directo'}`,
-            regionFlagUrl: fm?.regionFlagUrl || `https://flagcdn.com/w40/${flagIso}.png`,
-            priority: codeUpper === 'ES' || fm?.ccode === 'ESP' || fm?.ccode === 'EUR' ? 5 : 22,
+            leagueSlug: sxSlug,
+            regionName: sxRegion,
+            leagueName: sxLeagueName,
+            groupTitle: `${codeUpper || 'En Vivo'}: ${sxLeagueName}`,
+            regionFlagUrl: sxFlag,
+            priority: sxPriority,
             kickoffIso: fm?.utcTime || resolvedDateObj.toISOString(),
             kickoffTime: fm?.kickoffTime || formattedLocalTime,
             kickoffMs: resolvedKickoffMs || nowMs,
@@ -548,6 +568,8 @@ async function fetchAndCacheFootballBoard(opts: {
             homeRedCards: fm?.homeRedCards || 0,
             awayRedCards: fm?.awayRedCards || 0,
             channels: sanitizedSxChannels,
+            _leagueDef: sxLeagueDef,
+            _espnBroadcasts: [] as string[],
           });
         }
       }
@@ -648,12 +670,13 @@ async function fetchAndCacheFootballBoard(opts: {
             }
           }
           it.channels = verifiedChannels;
+          it._enriched = true;
         }),
         new Promise<void>((resolve) => setTimeout(resolve, 2600)),
       ]);
       // Ensure any unverified targets due to the soft cap still receive instant EPG/fallback channels
       for (const it of verifyTargets) {
-        if (it.channels.length === 0 && it._leagueDef) {
+        if (!it._enriched && it._leagueDef) {
           const fastSchedule = await verifySingleFixtureTvSchedule({
             homeTeam: it.homeTeam,
             awayTeam: it.awayTeam,
@@ -664,7 +687,7 @@ async function fetchAndCacheFootballBoard(opts: {
           });
           it.spanishBroadcaster = resolveVerifiedSpanishBroadcasterBadge(fastSchedule);
           it.verifiedTvGuide = buildVerifiedTvGuideSummary(fastSchedule);
-          it.channels = buildFootballMatchChannels({
+          const fallbackChannels = buildFootballMatchChannels({
             matchId: it.id,
             homeTeam: it.homeTeam,
             awayTeam: it.awayTeam,
@@ -675,6 +698,15 @@ async function fetchAndCacheFootballBoard(opts: {
             preferredLang,
             verifiedSchedule: fastSchedule,
           });
+          const seenFallback = new Set(fallbackChannels.map((c) => c.sourceUrl));
+          for (const extraCh of it.channels || []) {
+            if (extraCh?.sourceUrl && !seenFallback.has(extraCh.sourceUrl)) {
+              seenFallback.add(extraCh.sourceUrl);
+              fallbackChannels.push(extraCh);
+            }
+          }
+          it.channels = fallbackChannels;
+          it._enriched = true;
         }
       }
 
@@ -682,6 +714,7 @@ async function fetchAndCacheFootballBoard(opts: {
         const copy = { ...it };
         delete copy._leagueDef;
         delete copy._espnBroadcasts;
+        delete copy._enriched;
         return copy;
       });
 

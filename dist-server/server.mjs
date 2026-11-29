@@ -21388,7 +21388,10 @@ function normalizeProviderSearchText(raw) {
   return String(raw || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/^\[[^\]]+\]\s*/g, "").replace(/\b(?:es|lat|castellano|espanol|sub|vose|4k|uhd|hd|fhd|sd|1080p|720p)\b/g, " ").replace(/\((?:19|20)\d{2}\)/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 }
 function normalizeAsianChannelGroupingKey(raw) {
-  return String(raw || "").toLowerCase().normalize("NFKC").replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, "").replace(/\b(?:hk|tw|cn|chn|twn|hkg|4k|uhd|fhd|hd|sd|1080p|720p|raw|hevc|h\.?265)\b/gi, " ").replace(/[^a-z0-9\u4e00-\u9fff]+/g, " ").replace(/\s+/g, " ").trim();
+  return String(raw || "").toLowerCase().normalize("NFKC").replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, "").replace(/^\s*(?:(?:hk|tw|cn|chn|hkg|twn|sg|my|us|uk|gb|ie|ca|es|fr|de|it|pt|ar|ru|gr|tr|nl|be|ro|bg|th|af|eg|in|pk|mx|co|cl|bd|bh|ch|cz|se|no|dk|fi|au|nz|me|as|eu)\s*[|:\-–]+\s*)+/i, "").replace(/\b(?:hk|tw|cn|chn|twn|hkg|4k|uhd|fhd|hd|sd|1080p|720p|raw|hevc|h\.?265)\b/gi, " ").replace(/[^a-z0-9\u4e00-\u9fff]+/g, " ").replace(/\s+/g, " ").trim();
+}
+function normalizeSportsKeywordMatchText(raw) {
+  return String(raw || "").toLowerCase().normalize("NFKC").replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, "").replace(/\b(?:4k|uhd|fhd|hd|sd|1080p|720p|raw|hevc|h\.?265)\b/gi, " ").replace(/[^a-z0-9\u4e00-\u9fff]+/g, " ").replace(/\s+/g, " ").trim();
 }
 var TRAILING_TAG_WORDS_RE = /\s*(?:\b(?:4k|uhd|2160p?|1080p?|720p?|480p?|fhd|hd|sd|hevc|h\.?265|x265|x264|bluray|bdrip|brrip|webrip|web-dl|webdl|remux|hdr10?\+?|dolby\s*vision|dv|dual|multi|castellano|espanol|esp|spain|latino|lat|vose|subtitulada|sub|subs|subesp|raw|cam|ts|hdcam|extended|extendida|unrated)\b)+\s*$/gi;
 function normalizeStrictFragment(raw) {
@@ -21460,29 +21463,42 @@ function doesStrictTitleMatch(itemTitle, itemYearField, targetNormalizedHints, t
 function inferProviderTrackLang(categoryName, itemName) {
   const itemHay = ` ${itemName} `.toLowerCase();
   const hay = ` ${categoryName} ${itemName} `.toLowerCase();
-  const hkRe = /\b(?:now\s*tv|now\s*sports|now\s*player|bein\s*sports\s*(?:hk|hong\s*kong)|bein.*hong\s*kong|hong\s*kong|hkg|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv|phoenix\s*hk)\b/i;
-  const hkPrefixRe = /(?:^|[\s|\[:(])hk(?:[\s|:\-\])]|$)/i;
+  const nonAsianBroadcastLeakRe = /\bsky\s*cinema\b|\bsky\s*sports\b|\b(?:gb|uk|ie)\s*[:|]\s*now\s*tv\b|\bcn\s*(?:english|arabic|french|turk|kids|hd|fhd)\b|cartoon\s*network|\bk\s*::?\s*cn\b|\btv4\s*play\b|\bprime\s*us\b|\bdazn\s*(?:ca|us|be)\b|\bp\+\s*aus\b|\btod\s*ev\b|\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)/i;
+  const hkRe = /\b(?:now\s*(?:sports|player|premier|golf|63\d|64\d)|now\s*tv\s*(?:hk|hong\s*kong|sports)|bein\s*sports\s*(?:hk|hong\s*kong)|bein.*hong\s*kong|hong\s*kong|hkg|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv|phoenix\s*hk)\b/i;
+  const hkPrefixRe = /(?:^|[\s|\[:(])hk\s*(?:[|:\-\])]|$)/i;
   const hkCjkRe = /粵語|廣東話|香港|翡翠台?|明珠台?|無線|無綫|有線|鳳凰香港|港台/;
   const twRe = /\b(?:dazn\s*(?:tw|taiwan|taiwán)|elta(?:\s*sports|\s*tv)?|hami\s*video|chunghwa|mod.*(?:taiwan|tw)|eleven\s*sports\s*tw|videoland|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|taiwan|taiwán|twn)\b/i;
-  const twPrefixRe = /(?:^|[\s|\[:(])tw(?:[\s|:\-\])]|$)/i;
+  const twPrefixRe = /(?:^|[\s|\[:(])tw\s*(?:[|:\-\])]|$)/i;
   const twCjkRe = /愛爾達|愛爾達體育|繁體|台灣|臺灣|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|壹電視|非凡/;
-  const zhRe = /\b(?:cctv|cgtn|gdty|fyzq|migu|btv\s*\d*|tjtv|mandarin|china|chinese|chn|hunan|zhejiang|jiangsu|dragon\s*tv|phoenix\s*tv|shanghai|guangdong|beijing|shenzhen|anhui|sichuan|shandong|great\s*wall)\b/i;
-  const zhPrefixRe = /(?:^|[\s|\[:(])cn(?:[\s|:\-\])]|$)/i;
+  const zhRe = /\b(?:cctv|cgtn|gdty|fyzq|migu|btv\s*\d+|beijing\s*tv|btv\s*sports?|tjtv|mandarin|china|chinese|chn|hunan|zhejiang|jiangsu|dragon\s*tv|phoenix\s*(?:tv|chinese)|shanghai|guangdong|beijing|shenzhen|anhui|sichuan|shandong|great\s*wall)\b/i;
+  const zhPrefixRe = /(?:^|[\s|\[:(])(?:cn|chn)\s*[|:\-\])]/i;
   const zhCjkRe = /中文|汉语|漢語|國語|国语|央视|央視|卫视|衛視|风云足球|广东体育|五星体育|北京体育|天津体育|上海体育|东方|湖南|浙江|江苏|广东|咪咕|中国/;
+  const explicitAsianItem = /(?:^|[\s|\[:(])(?:hk|tw|hkg|twn|cn|chn)\s*[|:\-\])]/i.test(itemHay) || /\b(?:hong\s*kong|taiwan|taiwán|now\s*sports|elta\s*sports?|hami\s*video|migu|cctv|cgtn|tvb|viutv|rthk|hoy\s*tv)\b|[\u4e00-\u9fff]/.test(
+    itemHay
+  );
+  const explicitNonAsianPrefix = nonAsianBroadcastLeakRe.test(hay) || /^\s*(?:\[[a-z]{2,3}\]|\|?(?:ca|pl|fr|de|it|es|uk|gb|ie|us|usa|pt|br|ar|ru|rus|gr|tr|nl|be|ro|bg|th|af|eg|in|pk|mx|co|cl|ch|bh|bd|cz|car|sw|dk|no|se|fi|au|nz|za|ae|sa|qa|kw|ua|hu|sk|rs|hr|al|mk|ba|si)\|?[\s:|\-]|rus:)/i.test(
+    itemName
+  ) || /\b(?:canada|greece|russia2?|poland|thailand|turkish|netherland|dstv|bangladesh|switzerland|caribbean|czech|uk:\s*now\s*tv|gb\|\s*now\s*tv)\b/i.test(
+    categoryName
+  );
   const isHkItem = hkRe.test(itemHay) || hkPrefixRe.test(itemHay) || hkCjkRe.test(itemHay);
   const isTwItem = twRe.test(itemHay) || twPrefixRe.test(itemHay) || twCjkRe.test(itemHay);
   const isZhItem = zhRe.test(itemHay) || zhPrefixRe.test(itemHay) || zhCjkRe.test(itemHay);
-  if (isHkItem && !isTwItem) return "HK";
-  if (isTwItem && !isHkItem) return "TW";
-  if (isZhItem && !isHkItem && !isTwItem) return "ZH";
-  if (hkRe.test(hay) || hkPrefixRe.test(hay) || hkCjkRe.test(hay)) {
-    return "HK";
-  }
-  if (twRe.test(hay) || twPrefixRe.test(hay) || twCjkRe.test(hay)) {
-    return "TW";
-  }
-  if (zhRe.test(hay) || zhPrefixRe.test(hay) || zhCjkRe.test(hay)) {
-    return "ZH";
+  if (!nonAsianBroadcastLeakRe.test(hay) && (!explicitNonAsianPrefix || explicitAsianItem)) {
+    if (isHkItem && !isTwItem) return "HK";
+    if (isTwItem && !isHkItem) return "TW";
+    if (isZhItem && !isHkItem && !isTwItem) return "ZH";
+    if (!explicitNonAsianPrefix) {
+      if (hkRe.test(hay) || hkPrefixRe.test(hay) || hkCjkRe.test(hay)) {
+        return "HK";
+      }
+      if (twRe.test(hay) || twPrefixRe.test(hay) || twCjkRe.test(hay)) {
+        return "TW";
+      }
+      if (zhRe.test(hay) || zhPrefixRe.test(hay) || zhCjkRe.test(hay)) {
+        return "ZH";
+      }
+    }
   }
   if (/\b(?:vose|subtitul|sub\s*esp|dual\s*sub)\b/i.test(hay)) return "VOSE";
   if (/\b(?:cat|catala|català|tv3|324|esport3|sx3|super3)\b/i.test(hay)) return "CAT";
@@ -21769,33 +21785,58 @@ function getUnifiedBestQualityLiveChannels(opts) {
   });
   return result;
 }
+var warmLiveSportsIndexCache = null;
+function getIndexedWarmLiveSportsEntries(catalogs) {
+  const sig = catalogs.map((c) => `${c.providerId}:${c.syncedAt || 0}:${c.liveStreams.length}`).join("|");
+  if (warmLiveSportsIndexCache && warmLiveSportsIndexCache.sig === sig) {
+    return warmLiveSportsIndexCache;
+  }
+  const entries = [];
+  for (const cat of catalogs) {
+    for (const item of cat.liveStreams) {
+      if (/[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/.test(item.name)) continue;
+      const hay = normalizeSportsKeywordMatchText(`${item.name} ${item.categoryName}`);
+      if (!hay) continue;
+      const lang = item.langTag || inferProviderTrackLang(item.categoryName, item.name);
+      const quality = inferProviderQualityMeta(item.name, item.categoryName);
+      entries.push({ item, hay, lang, quality });
+    }
+  }
+  warmLiveSportsIndexCache = { sig, entries, queryCache: /* @__PURE__ */ new Map() };
+  return warmLiveSportsIndexCache;
+}
 function findWarmSportsChannelTracks(keywords, preferredLangs = ["ES"], limit = 10) {
   const catalogs = getAllWarmProviderCatalogs();
   if (catalogs.length === 0 || keywords.length === 0) return [];
-  const normKeywords = keywords.map((k) => normalizeAsianChannelGroupingKey(k)).filter((k) => k.length >= 2);
+  const normKeywords = keywords.map((k) => normalizeSportsKeywordMatchText(k)).filter((k) => k.length >= 2);
   if (normKeywords.length === 0) return [];
-  const prefSet = new Set(preferredLangs.map((l) => l.toUpperCase()));
+  const prefList = preferredLangs.map((l) => l.toUpperCase());
+  const { entries, queryCache } = getIndexedWarmLiveSportsEntries(catalogs);
+  const queryKey = `${normKeywords.join("|")}::${prefList.join(",")}::${limit}`;
+  const memoized = queryCache.get(queryKey);
+  if (memoized) {
+    return memoized.map((t) => ({ ...t }));
+  }
+  const prefSet = new Set(prefList);
+  const strictAsianOnly = prefSet.size > 0 && Array.from(prefSet).every((l) => l === "HK" || l === "TW" || l === "ZH");
   const candidates = [];
-  for (const cat of catalogs) {
-    for (const item of cat.liveStreams) {
-      const hay = normalizeAsianChannelGroupingKey(`${item.name} ${item.categoryName}`);
-      if (!hay) continue;
-      let keywordScore = 0;
-      for (const kw of normKeywords) {
-        if (hay === kw) keywordScore = Math.max(keywordScore, 400);
-        else if (hay.includes(kw)) keywordScore = Math.max(keywordScore, 240 + Math.min(80, kw.length * 4));
-      }
-      if (keywordScore === 0) continue;
-      const lang = item.langTag || inferProviderTrackLang(item.categoryName, item.name);
-      const quality = inferProviderQualityMeta(item.name, item.categoryName);
-      const langBonus = prefSet.has(lang) ? 550 : lang === "ES" ? 420 : lang === "HK" || lang === "TW" ? 280 : 120;
-      candidates.push({
-        item,
-        lang,
-        quality,
-        score: keywordScore + langBonus + quality.score
-      });
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (strictAsianOnly && !prefSet.has(entry.lang)) continue;
+    let keywordScore = 0;
+    for (let j = 0; j < normKeywords.length; j++) {
+      const kw = normKeywords[j];
+      if (entry.hay === kw) keywordScore = Math.max(keywordScore, 400);
+      else if (entry.hay.includes(kw)) keywordScore = Math.max(keywordScore, 240 + Math.min(80, kw.length * 4));
     }
+    if (keywordScore === 0) continue;
+    const langBonus = prefSet.has(entry.lang) ? 550 : entry.lang === "ES" ? 420 : entry.lang === "HK" || entry.lang === "TW" ? 280 : 120;
+    candidates.push({
+      item: entry.item,
+      lang: entry.lang,
+      quality: entry.quality,
+      score: keywordScore + langBonus + entry.quality.score
+    });
   }
   candidates.sort((a, b) => b.score - a.score);
   const seen = /* @__PURE__ */ new Set();
@@ -21814,7 +21855,12 @@ function findWarmSportsChannelTracks(keywords, preferredLangs = ["ES"], limit = 
     });
     if (tracks.length >= limit) break;
   }
-  return tracks;
+  if (queryCache.size >= 256) {
+    const oldest = queryCache.keys().next().value;
+    if (oldest !== void 0) queryCache.delete(oldest);
+  }
+  queryCache.set(queryKey, tracks);
+  return tracks.map((t) => ({ ...t }));
 }
 async function findBestWarmProviderStreams(opts) {
   let catalogs = getAllWarmProviderCatalogs();
@@ -22232,7 +22278,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
-          isTestEnv ? 2200 : 950
+          isTestEnv ? 2200 : 2400
         ).catch(() => null);
         if (loaded && loaded.text) {
           activeAccountIndexMap.set(provider.id, index);
@@ -22266,7 +22312,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
-          isTestEnv ? 2200 : 950
+          isTestEnv ? 2200 : 2400
         ).catch(() => null);
         if (loaded && loaded.text) {
           activeAccountIndexMap.set(provider.id, index);
@@ -23188,11 +23234,16 @@ function getChineseFootballMultiplexCard() {
     ]
   };
 }
-function getChineseFootballMatchTracks(leagueSlug, matchId) {
+function getChineseFootballMatchTracks(leagueSlug, matchId, leagueName = "") {
   const slug = String(leagueSlug || "").toLowerCase();
-  const isMajorEuropeanOrIntl = slug === "uefa.champions" || slug === "uefa.europa" || slug === "uefa.europa.conf" || slug === "esp.1" || slug === "eng.1" || slug === "ita.1" || slug === "ger.1" || slug === "fra.1" || slug.startsWith("uefa.") || slug.startsWith("fifa.");
+  const lname = String(leagueName || "").toLowerCase();
+  const isPremier = slug === "eng.1" || slug === "fotmob.47" || /\bpremier\s*league\b/.test(lname);
+  const isLaLiga = slug === "esp.1" || slug === "fotmob.87" || slug.includes("laliga") && !slug.includes("hypermotion") && !slug.includes("smartbank") || /\bla\s*liga\b|\blaliga\b/.test(lname) && !/hypermotion|smartbank|femenin/i.test(lname);
+  const isMajorEuropeanOrIntl = isPremier || isLaLiga || slug === "uefa.champions" || slug === "fotmob.42" || slug === "uefa.europa" || slug === "fotmob.73" || slug === "uefa.europa.conf" || slug === "ita.1" || slug === "fotmob.55" || slug === "ger.1" || slug === "fotmob.54" || slug === "fra.1" || slug === "fotmob.53" || slug.startsWith("uefa.") || slug.startsWith("fifa.") || /\b(?:champions\s*league|europa\s*league|serie\s*a|bundesliga|ligue\s*1|nations\s*league|world\s*cup)\b/.test(
+    lname
+  );
   if (!isMajorEuropeanOrIntl) return [];
-  if (slug === "eng.1") {
+  if (isPremier) {
     return [
       {
         id: `${matchId}-zh-gdty`,
@@ -23220,7 +23271,7 @@ function getChineseFootballMatchTracks(leagueSlug, matchId) {
       }
     ];
   }
-  if (slug === "esp.1") {
+  if (isLaLiga) {
     return [
       {
         id: `${matchId}-zh-cctv5`,
@@ -23275,9 +23326,13 @@ function getChineseFootballMatchTracks(leagueSlug, matchId) {
     }
   ];
 }
-var CHINA_CHANNEL_RE = /\b(?:cctv|cgtn|gdty|fyzq|migu|btv\s*\d*|tjtv|china|chinese|chn|hunan|zhejiang|jiangsu|dragon\s*tv|phoenix\s*tv|shanghai|guangdong|beijing|shenzhen|anhui|sichuan|shandong|great\s*wall)\b|(?:^|[\s|\[:(])cn(?:[\s|:\-\])]|$)|中文|汉语|国语|央视|央視|卫视|卫視|风云足球|广东体育|五星体育|北京体育|天津体育|上海体育|东方卫视|湖南卫视|浙江卫视|江苏卫视|广东|咪咕|中国/i;
+var CHINA_CHANNEL_RE = /\b(?:cctv|cgtn|gdty|fyzq|migu|btv\s*\d+|beijing\s*tv|btv\s*sports?|tjtv|china|chinese|chn|hunan|zhejiang|jiangsu|dragon\s*tv|phoenix\s*(?:tv|chinese)|shanghai|guangdong|beijing|shenzhen|anhui|sichuan|shandong|great\s*wall)\b|(?:^|[\s|\[:(])cn\s*[|:\-\])]|中文|汉语|国语|央视|央視|卫视|卫視|风云足球|广东体育|五星体育|北京体育|天津体育|上海体育|东方卫视|湖南卫视|浙江卫视|江苏卫视|广东|咪咕|中国/i;
 var CHINA_SPORTS_RE = /\b(?:cctv\s*5|cctv5|cctv\s*16|cctv16|gdty|fyzq|migu|btv\s*6|tjtv5|sport|sports|football|soccer|tennis|golf|nba|cba)\b|体育|足球|风云|五星体育|咪咕|奥林匹克/i;
 var ADULT_EXCLUDE_RE = /\b(?:adult|xxx|18\+|porn|erotic|sexy)\b/i;
+var DIVIDER_BANNER_RE = /[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/;
+var PPV_EVENT_OR_FOREIGN_CN_RE = /\bsky\s*sports\b|\b(?:gb|uk|ie)\s*[:|]\s*now\s*tv\b|\bcn\s*(?:english|arabic|french|turk|kids|hd|fhd)\b|cartoon\s*network|\bk\s*::?\s*cn\b|\bdazn\s*(?:ca|us|be)\b|\bp\+\s*aus\b|\btod\s*ev\b|\bprime\s*us\b|\btv4\s*play\b|\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)/i;
+var NON_CHINA_PREFIX_RE = /^\s*(?:\[[A-Z]{2,3}\]|\|?(?:PL|FR|DE|IT|ES|UK|GB|IE|US|PT|BR|AR|RU|RUS|GR|TR|NL|BE|RO|BG|TH|AF|EG|IN|PK|MX|CO|CL|BD|BH|CH|CAR|CZ|SW|DK|NO|SE|FI|SG|AU|NZ|ZA|AE|SA|QA|KW|UA|HU|SK|RS|HR|AL|MK|BA|SI)\|?[\s:|\-]|Rus:)|\b(?:GREECE|RUSSIA2?|POLAND|THAILAND|ARABIC|TURKISH|NETHERLAND|FRANCE|SPAIN|ESPANA|GERMANY|ITALY|PORTUGAL|DSTV|BRASIL|BANGLADESH|SWITZERLAND|CARIBBEAN|CZECH)\b/i;
+var EXPLICIT_CN_NAME_RE = /(?:^|[\s|\[:(])(?:cn|chn)\s*[|:\-\])]|中文|汉语|国语|央视|央視|卫视|卫視|风云足球|广东体育|五星体育|北京体育|天津体育|上海体育|中国/i;
 var hydratedChinaCache = null;
 async function getHydratedChinaLiveChannels(opts) {
   const catalogs = opts?.ensureWarm ? await waitForWarmCatalogs(2800) : getAllWarmProviderCatalogs();
@@ -23291,11 +23346,18 @@ async function getHydratedChinaLiveChannels(opts) {
   } else {
     const buckets = /* @__PURE__ */ new Map();
     const canonicalizeChinaName = (raw) => {
-      const cleaned = String(raw || "").replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, "").replace(/^\s*(?:CN|CHN|CHINA)\s*[|:\-–]+\s*/i, "").trim();
+      const cleaned = String(raw || "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, "").replace(/^\s*(?:(?:CN|CHN|HK|TW|SG|MY|ME|AS|EU|US|UK|GB|IE|ES)\s*[|:\-–]+\s*)+/i, "").replace(/^\s*astro\s+/i, "").trim();
       const low = cleaned.toLowerCase();
       if (/cctv[\s\-]*5\+|cctv5p/.test(low)) return "cctv 5 plus";
       if (/cctv[\s\-]*5(?!\d|\+)/.test(low)) return "cctv 5";
       if (/cctv[\s\-]*16/.test(low)) return "cctv 16";
+      if (/cctv[\s\-]*4k/.test(low)) return "cctv 4k";
+      if (/cctv[\s\-]*4(?!\d|k)/.test(low)) return "cctv 4";
+      if (/cctv[\s\-]*(?:9|news)/.test(low)) return "cctv news cgtn";
+      if (/cgtn\s*doc/.test(low)) return "cgtn documentary";
+      if (/cgtn\s*fran/.test(low)) return "cgtn francais";
+      if (/\bcgtn\b/.test(low)) return "cgtn";
+      if (/phoenix\s*chinese|凤凰卫视中文/.test(low)) return "phoenix chinese channel";
       if (/风云足球|fyzq/.test(low)) return "\u98CE\u4E91\u8DB3\u7403";
       if (/广东体育|gdty/.test(low)) return "\u5E7F\u4E1C\u4F53\u80B2";
       if (/北京体育|btv[\s\-]*6/.test(low)) return "\u5317\u4EAC\u4F53\u80B2 btv 6";
@@ -23327,8 +23389,12 @@ async function getHydratedChinaLiveChannels(opts) {
     }
     for (const cat of catalogs) {
       for (const item of cat.liveStreams) {
+        if (DIVIDER_BANNER_RE.test(item.name)) continue;
         const hay = `${item.categoryName} ${item.name}`;
-        if (ADULT_EXCLUDE_RE.test(hay)) continue;
+        if (ADULT_EXCLUDE_RE.test(hay) || PPV_EVENT_OR_FOREIGN_CN_RE.test(hay)) continue;
+        if ((NON_CHINA_PREFIX_RE.test(item.name) || NON_CHINA_PREFIX_RE.test(item.categoryName)) && !EXPLICIT_CN_NAME_RE.test(item.name)) {
+          continue;
+        }
         const lang = item.langTag || inferProviderTrackLang(item.categoryName, item.name);
         if (lang === "HK" || lang === "TW") continue;
         if (lang !== "ZH" && !CHINA_CHANNEL_RE.test(hay)) continue;
@@ -23336,8 +23402,8 @@ async function getHydratedChinaLiveChannels(opts) {
         if (!key || key.length < 2) continue;
         const quality = inferProviderQualityMeta(item.name, item.categoryName);
         const isSports = CHINA_SPORTS_RE.test(hay);
-        const isCctv = /\bcctv\b|央视|央視/i.test(hay);
-        const cleanDisplayName = item.name.replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, "").replace(/^\s*(?:CN|CHN|CHINA)\s*[|:\-–]+\s*/i, "").trim() || item.name;
+        const isCctv = /\bcctv|cgtn\b|央视|央視/i.test(hay);
+        const cleanDisplayName = item.name.replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, "").replace(/^\s*(?:(?:CN|CHN|HK|TW|SG|MY|ME|AS|EU|US|UK|GB|IE|ES)\s*[|:\-–]+\s*)+/i, "").replace(/^\s*astro\s+/i, "").trim() || item.name;
         const score = (isSports ? 1200 : isCctv ? 800 : 400) + quality.score;
         const track = {
           id: `cn-srv-${item.id}`,
@@ -24727,8 +24793,8 @@ var HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS = [
     shortMark: "NOW",
     brandTone: "#E11D48",
     rightsSummary: "LaLiga completa y Champions League v\xEDa beIN Sports \xB7 Hong Kong",
-    keywords: ["now sports", "now tv", "now630", "now 630", "now 631", "now 632", "now 633", "now 643", "now premier league"],
-    matchRegex: /\bnow\s*(?:tv|sports|premier|golf|63\d|64\d)\b/i
+    keywords: ["now sports", "now tv sports", "now tv hk", "now630", "now 630", "now 631", "now 632", "now 633", "now 643", "now premier league"],
+    matchRegex: /\bnow\s*(?:sports|premier|golf|63\d|64\d)\b|\bnow\s*tv\b.*\b(?:hk|hong\s*kong|sports)\b/i
   },
   {
     id: "hk-bein-connect",
@@ -24845,12 +24911,13 @@ var HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS = [
 function matchAsianBroadcasterDef(name) {
   const clean = String(name || "").trim();
   if (!clean) return null;
+  if (/\bsky\s*sports\b|\b(?:gb|uk|ie)\s*[:|]\s*now\s*tv\b/i.test(clean)) return null;
   for (const def of HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS) {
     if (def.matchRegex.test(clean)) return def;
   }
   const byId = (id) => HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS.find((d) => d.id === id) || null;
   const low = clean.toLowerCase();
-  if (/\bnow\b/.test(low) && /\bsports|tv|player|63\d|64\d\b/.test(low)) return byId("hk-now-sports");
+  if (/\bnow\b/.test(low) && /\bsports|player|63\d|64\d\b/.test(low)) return byId("hk-now-sports");
   if (/\bbein\b/.test(low)) return byId("hk-bein-sports");
   if (/\belta\b|愛爾達|爱尔达/.test(low)) return byId("tw-elta-1");
   if (/\bhami\b/.test(low)) return byId("tw-hami-video");
@@ -24869,14 +24936,24 @@ function findWarmAsianBroadcasterTracks(broadcasterName, matchId, regionHint) {
     label: matchedDef ? `${matchedDef.displayName} \xB7 ${tr.quality || "HD"}` : `${broadcasterName} \xB7 ${tr.quality || "HD"}`
   }));
 }
-var NORMALIZED_HK_TW_KEYWORDS = new Map(
+function escapeRegExp(raw) {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+var HK_TW_KEYWORD_REGEXES = new Map(
   HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS.map((def) => [
     def.id,
-    def.keywords.map((kw) => normalizeProviderSearchText(kw)).filter(Boolean)
+    def.keywords.map((kw) => kw.trim().toLowerCase()).filter((kw) => kw.length >= 3).map(
+      (kw) => /[\u4e00-\u9fff]/.test(kw) ? new RegExp(escapeRegExp(kw), "i") : new RegExp(`(?:^|\\b)${escapeRegExp(kw).replace(/\\s+/g, "\\s+")}(?:\\b|$)`, "i")
+    )
   ])
 );
-var HK_TW_BROADCASTER_ITEM_RE = /\b(?:now\s*(?:tv|sports|player|premier|golf|63\d|64\d)|bein.*(?:hk|hong\s*kong|now)|elta(?:\s*sports|\s*tv)?|hami\s*video|dazn.*(?:tw|taiwan)|chunghwa|mod.*(?:tw|taiwan)|eleven\s*sports.*tw|videoland|tvb|viutv|viu\s*tv|rthk|hoy\s*tv|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|hong\s*kong|taiwan|taiwán)\b|(?:^|[\s|\[:(])(?:hk|tw|hkg|twn)(?:[\s|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|繁體/i;
+var HK_TW_BROADCASTER_ITEM_RE = /\b(?:now\s*(?:sports|player|premier|golf|63\d|64\d)|now\s*tv\b.*\b(?:hk|hong\s*kong|sports)|bein.*(?:hk|hong\s*kong|now)|elta(?:\s*sports|\s*tv)?|hami\s*video|dazn.*(?:tw|taiwan)|chunghwa|mod.*(?:tw|taiwan)|eleven\s*sports.*tw|videoland|tvb|viutv|viu\s*tv|rthk|hoy\s*tv|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|hong\s*kong|taiwan|taiwán)\b|(?:^|[\s|\[:(])(?:hk|tw|hkg|twn)\s*(?:[|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|繁體/i;
 var HK_TW_SPORTS_RE = /\b(?:sport|sports|now\s*sports|now\s*player|now\s*63\d|now\s*64\d|now\s*premier|now\s*golf|elta|hami\s*video|dazn|bein|eleven|fox\s*sports|espn|nba|golf|tennis|racing|horseracing|mod.*sports)\b|體育|体育|運動|运动|緯來體育|緯來育樂|博斯|愛爾達|高爾夫|賽馬/i;
+var DIVIDER_BANNER_RE2 = /[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/;
+var PPV_EVENT_OR_FOREIGN_CHANNEL_RE = /\bsky\s*cinema\b|\bsky\s*sports\b|\b(?:gb|uk|ie)\s*[:|]\s*now\s*tv\b|\btv4\s*play\b|\bprime\s*us\b|\bdazn\s*(?:ca|us|be)\b|\bp\+\s*aus\b|\btod\s*ev\b|\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)|\b(?:vs\.?|@)\b.*\b(?:am|pm|202\d)\b|\buk:\s*now\s*tv\b/i;
+var NON_HK_TW_PREFIX_RE = /^\s*(?:\[[A-Z]{2,3}\]|\|?(?:CA|PL|FR|DE|IT|ES|UK|GB|IE|US|USA|PT|BR|AR|RU|RUS|GR|TR|NL|BE|RO|BG|TH|AF|EG|IN|PK|MX|CO|CL|CH|BH|BD|CZ|CAR|SW|DK|NO|SE|FI|AU|NZ|ZA|AE|SA|QA|KW|UA|HU|SK|RS|HR|AL|MK|BA|SI|BEIN\s*(?:AR|FR|TR|US|ES|EN))\|?[\s:|\-])|\b(?:CANADA|GREECE|RUSSIA|POLAND|THAILAND|ARABIC|TURKISH|NETHERLAND|FRANCE|SPAIN|ESPANA|GERMANY|ITALY|PORTUGAL|DSTV|BRASIL|SWITZERLAND|CARIBBEAN|BANGLADESH|CZECH)\b/i;
+var EXPLICIT_HK_TW_NAME_RE = /(?:^|[\s|\[:(])(?:hk|tw|hkg|twn)\s*[|:\-\])]/i;
+var EXPLICIT_HK_TW_BRAND_RE = /\b(?:hong\s*kong|taiwan|taiwán|now\s*sports|elta\s*sports?|hami\s*video|viutv|rthk|hoy\s*tv)\b|香港|台灣|臺灣|愛爾達|翡翠|明珠|緯來|博斯/i;
 var ADULT_EXCLUDE_RE2 = /\b(?:adult|xxx|18\+|porn|erotic|sexy)\b/i;
 var hydratedHkTwCache = null;
 var allHkTwCatalogCache = null;
@@ -24890,21 +24967,23 @@ function getHydratedHkTwLiveChannels() {
   const buckets = /* @__PURE__ */ new Map();
   for (const cat of catalogs) {
     for (const item of cat.liveStreams) {
+      if (DIVIDER_BANNER_RE2.test(item.name)) continue;
       const hay = `${item.categoryName} ${item.name}`;
-      if (ADULT_EXCLUDE_RE2.test(hay)) continue;
+      if (ADULT_EXCLUDE_RE2.test(hay) || PPV_EVENT_OR_FOREIGN_CHANNEL_RE.test(hay)) continue;
+      if ((NON_HK_TW_PREFIX_RE.test(item.name) || NON_HK_TW_PREFIX_RE.test(item.categoryName)) && !EXPLICIT_HK_TW_NAME_RE.test(item.name) && !EXPLICIT_HK_TW_BRAND_RE.test(item.name)) {
+        continue;
+      }
       const lang = item.langTag || inferProviderTrackLang(item.categoryName, item.name);
       let matchedDef = HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS.find((def) => def.matchRegex.test(hay));
-      if (!matchedDef && (lang === "HK" || lang === "TW" || /now|elta|hami|chunghwa|bein|dazn|hk|tw|taiwan|hong/i.test(hay))) {
-        const normHay = normalizeProviderSearchText(hay);
+      if (!matchedDef && (lang === "HK" || lang === "TW" || /\b(?:now|elta|hami|chunghwa|bein|dazn|hk|tw|taiwan|hong)\b/i.test(hay))) {
+        const cleanHay = hay.replace(/[|[\]():\-_]+/g, " ").replace(/\s+/g, " ").toLowerCase();
         matchedDef = HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS.find((def) => {
-          const kws = NORMALIZED_HK_TW_KEYWORDS.get(def.id) || [];
-          return kws.some((kw) => normHay.includes(kw));
+          const regexes = HK_TW_KEYWORD_REGEXES.get(def.id) || [];
+          return regexes.some((rx) => rx.test(cleanHay));
         });
       }
-      if (!matchedDef && lang !== "HK" && lang !== "TW") continue;
-      const resolvedDef = matchedDef || (HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS.find(
-        (d) => d.id === (lang === "TW" ? "tw-dazn" : "hk-now-sports")
-      ) || HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS[0]);
+      if (!matchedDef) continue;
+      const resolvedDef = matchedDef;
       const quality = inferProviderQualityMeta(item.name, item.categoryName);
       const bucket = buckets.get(resolvedDef.id) || { def: resolvedDef, tracks: [] };
       bucket.tracks.push({
@@ -24976,14 +25055,18 @@ async function getAllServerHkTwLiveChannels(opts) {
     const grouped = /* @__PURE__ */ new Map();
     for (const cat of catalogs) {
       for (const item of cat.liveStreams) {
+        if (DIVIDER_BANNER_RE2.test(item.name)) continue;
         const hay = `${item.categoryName} ${item.name}`;
-        if (ADULT_EXCLUDE_RE2.test(hay)) continue;
+        if (ADULT_EXCLUDE_RE2.test(hay) || PPV_EVENT_OR_FOREIGN_CHANNEL_RE.test(hay)) continue;
+        if ((NON_HK_TW_PREFIX_RE.test(item.name) || NON_HK_TW_PREFIX_RE.test(item.categoryName)) && !EXPLICIT_HK_TW_NAME_RE.test(item.name) && !EXPLICIT_HK_TW_BRAND_RE.test(item.name)) {
+          continue;
+        }
         const inferredLang = item.langTag || inferProviderTrackLang(item.categoryName, item.name);
         const matchesHkTw = inferredLang === "HK" || inferredLang === "TW" || HK_TW_BROADCASTER_ITEM_RE.test(hay);
         if (!matchesHkTw) continue;
         const nameHay = ` ${item.name} `;
-        const twPattern = /\b(?:taiwan|taiwán|twn|elta|hami|chunghwa|mod|videoland|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|eleven\s*sports\s*tw)\b|(?:^|[\s|\[:(])tw(?:[\s|:\-\])]|$)|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|繁體/i;
-        const hkPattern = /\b(?:hong\s*kong|hkg|now\s*tv|now\s*sports|now\s*player|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv)\b|(?:^|[\s|\[:(])hk(?:[\s|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|港台|粵語/i;
+        const twPattern = /\b(?:taiwan|taiwán|twn|elta|hami|chunghwa|mod|videoland|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|eleven\s*sports\s*tw)\b|(?:^|[\s|\[:(])tw\s*(?:[|:\-\])]|$)|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|繁體/i;
+        const hkPattern = /\b(?:hong\s*kong|hkg|now\s*sports|now\s*player|now\s*tv\b.*\b(?:hk|hong\s*kong|sports)|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv)\b|(?:^|[\s|\[:(])hk\s*(?:[|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|港台|粵語/i;
         let region;
         if (hkPattern.test(nameHay) && !twPattern.test(nameHay)) {
           region = "HK";
@@ -24996,7 +25079,7 @@ async function getAllServerHkTwLiveChannels(opts) {
         if (!normName2 || normName2.length < 2) continue;
         const quality = inferProviderQualityMeta(item.name, item.categoryName);
         const isSports = HK_TW_SPORTS_RE.test(hay);
-        const cleanDisplayName = item.name.replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, "").replace(/^\s*(?:HK|TW|HKG|TWN)\s*[|:\-–]+\s*/i, "").trim() || item.name;
+        const cleanDisplayName = item.name.replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, "").replace(/^\s*(?:(?:HK|TW|CN|CHN|HKG|TWN|SG|MY|ME|AS|EU|US|UK|GB|IE|ES)\s*[|:\-–]+\s*)+/i, "").replace(/^\s*astro\s+/i, "").trim() || item.name;
         const score = (isSports ? 1200 : 400) + quality.score;
         const bucketKey = `${region}:${normName2}`;
         const track = {
@@ -25425,7 +25508,7 @@ function sortTracksWithDaznPriority(tracks, leagueSlug, preferredLang = "ES") {
     const isDazn = /\bdazn\b/.test(lbl);
     const isMovistar = /\bmovistar\b|\bm\+/.test(lbl);
     const isRtve = /\bla 1\b|\bteledeporte\b|\brtve\b/.test(lbl);
-    const isEs = trLang === "ES" || !isZh && !isEn && !isHk && !isTw;
+    const isEs = trLang === "ES" || trLang === "CAT" || !trLang && !isZh && !isEn && !isHk && !isTw;
     const isDirectNative = tr.resolverType === "tdt_hls" || tr.resolverType === "direct_hls";
     const qualityScore = inferProviderQualityMeta(String(tr.quality || tr.label || "")).score;
     let tier = 6;
@@ -25953,7 +26036,7 @@ function buildFootballMatchChannels(params) {
   for (const zhName of verifiedSchedule?.zhBroadcasterNames || []) {
     mapConfirmedChineseBroadcasterToTracks(matchId, zhName, pushTrack);
   }
-  for (const cnTrack of getChineseFootballMatchTracks(league.slug, matchId)) {
+  for (const cnTrack of getChineseFootballMatchTracks(league.slug, matchId, league.leagueName)) {
     pushTrack(cnTrack);
   }
   for (const xt of findWarmSportsChannelTracks(
@@ -28825,16 +28908,29 @@ async function fetchAndCacheFootballBoard(opts) {
           ...ch,
           label: sanitizeScrapedChannelLabel(ch.label, cIdx + 1)
         }));
+        const sxSlug = fm ? `fotmob.${fm.leagueId}` : `live.${normalizeTeamToken(sx.leagueName || "directo")}`;
+        const sxRegion = fm ? getRegionLabelFromCcode(fm.ccode) : codeUpper || "Internacional";
+        const sxLeagueName = fm?.leagueName || sx.leagueName || "F\xFAtbol en Vivo";
+        const sxFlag = fm?.regionFlagUrl || `https://flagcdn.com/w40/${flagIso}.png`;
+        const sxPriority = codeUpper === "ES" || fm?.ccode === "ESP" || fm?.ccode === "EUR" ? 5 : 22;
+        const sxLeagueDef = {
+          slug: sxSlug,
+          regionName: sxRegion,
+          leagueName: sxLeagueName,
+          regionFlagUrl: sxFlag,
+          priority: sxPriority,
+          broadcasterProfile: /laliga/i.test(sxLeagueName) ? "laliga" : fm?.ccode === "ESP" ? "laliga" : fm?.ccode === "INT" ? "spain_nt" : "europe"
+        };
         items.push({
           id: `fb-${sxId}`,
           eventId: fm?.fotmobId || sxId,
           fotmobMatchId: fm?.fotmobId,
-          leagueSlug: fm ? `fotmob.${fm.leagueId}` : `live.${normalizeTeamToken(sx.leagueName || "directo")}`,
-          regionName: fm ? getRegionLabelFromCcode(fm.ccode) : codeUpper || "Internacional",
-          leagueName: fm?.leagueName || sx.leagueName || "F\xFAtbol en Vivo",
-          groupTitle: `${codeUpper || "En Vivo"}: ${fm?.leagueName || sx.leagueName || "F\xFAtbol en Directo"}`,
-          regionFlagUrl: fm?.regionFlagUrl || `https://flagcdn.com/w40/${flagIso}.png`,
-          priority: codeUpper === "ES" || fm?.ccode === "ESP" || fm?.ccode === "EUR" ? 5 : 22,
+          leagueSlug: sxSlug,
+          regionName: sxRegion,
+          leagueName: sxLeagueName,
+          groupTitle: `${codeUpper || "En Vivo"}: ${sxLeagueName}`,
+          regionFlagUrl: sxFlag,
+          priority: sxPriority,
           kickoffIso: fm?.utcTime || resolvedDateObj.toISOString(),
           kickoffTime: fm?.kickoffTime || formattedLocalTime,
           kickoffMs: resolvedKickoffMs || nowMs,
@@ -28850,7 +28946,9 @@ async function fetchAndCacheFootballBoard(opts) {
           awayScore: fm ? fm.awayScore : sxStatusState === "upcoming" ? "-" : "\u2022",
           homeRedCards: fm?.homeRedCards || 0,
           awayRedCards: fm?.awayRedCards || 0,
-          channels: sanitizedSxChannels
+          channels: sanitizedSxChannels,
+          _leagueDef: sxLeagueDef,
+          _espnBroadcasts: []
         });
       }
     }
@@ -28946,11 +29044,12 @@ async function fetchAndCacheFootballBoard(opts) {
           }
         }
         it.channels = verifiedChannels;
+        it._enriched = true;
       }),
       new Promise((resolve) => setTimeout(resolve, 2600))
     ]);
     for (const it of verifyTargets) {
-      if (it.channels.length === 0 && it._leagueDef) {
+      if (!it._enriched && it._leagueDef) {
         const fastSchedule = await verifySingleFixtureTvSchedule({
           homeTeam: it.homeTeam,
           awayTeam: it.awayTeam,
@@ -28961,7 +29060,7 @@ async function fetchAndCacheFootballBoard(opts) {
         });
         it.spanishBroadcaster = resolveVerifiedSpanishBroadcasterBadge(fastSchedule);
         it.verifiedTvGuide = buildVerifiedTvGuideSummary(fastSchedule);
-        it.channels = buildFootballMatchChannels({
+        const fallbackChannels = buildFootballMatchChannels({
           matchId: it.id,
           homeTeam: it.homeTeam,
           awayTeam: it.awayTeam,
@@ -28972,12 +29071,22 @@ async function fetchAndCacheFootballBoard(opts) {
           preferredLang,
           verifiedSchedule: fastSchedule
         });
+        const seenFallback = new Set(fallbackChannels.map((c) => c.sourceUrl));
+        for (const extraCh of it.channels || []) {
+          if (extraCh?.sourceUrl && !seenFallback.has(extraCh.sourceUrl)) {
+            seenFallback.add(extraCh.sourceUrl);
+            fallbackChannels.push(extraCh);
+          }
+        }
+        it.channels = fallbackChannels;
+        it._enriched = true;
       }
     }
     const cleanItems = items.map((it) => {
       const copy = { ...it };
       delete copy._leagueDef;
       delete copy._espnBroadcasts;
+      delete copy._enriched;
       return copy;
     });
     cleanItems.sort((a, b) => {

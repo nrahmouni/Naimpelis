@@ -321,7 +321,10 @@ export function sortTracksWithDaznPriority<
       const isDazn = /\bdazn\b/.test(lbl);
       const isMovistar = /\bmovistar\b|\bm\+/.test(lbl);
       const isRtve = /\bla 1\b|\bteledeporte\b|\brtve\b/.test(lbl);
-      const isEs = trLang === 'ES' || (!isZh && !isEn && !isHk && !isTw);
+      const isEs =
+        trLang === 'ES' ||
+        trLang === 'CAT' ||
+        (!trLang && !isZh && !isEn && !isHk && !isTw);
       const isDirectNative = tr.resolverType === 'tdt_hls' || tr.resolverType === 'direct_hls';
       const qualityScore = inferProviderQualityMeta(String(tr.quality || tr.label || '')).score;
 
@@ -994,7 +997,7 @@ export function buildFootballMatchChannels(params: {
   for (const zhName of verifiedSchedule?.zhBroadcasterNames || []) {
     mapConfirmedChineseBroadcasterToTracks(matchId, zhName, pushTrack);
   }
-  for (const cnTrack of getChineseFootballMatchTracks(league.slug, matchId)) {
+  for (const cnTrack of getChineseFootballMatchTracks(league.slug, matchId, league.leagueName)) {
     pushTrack(cnTrack);
   }
   for (const xt of findWarmSportsChannelTracks(

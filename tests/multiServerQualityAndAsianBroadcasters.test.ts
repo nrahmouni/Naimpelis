@@ -344,6 +344,7 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
           { stream_id: 702, name: 'TW | TTV Main HD', category_id: '81' },
           { stream_id: 703, name: 'CN | 东方卫视 Dragon TV HD', category_id: '82' },
           { stream_id: 704, name: 'CN | CCTV-5+ 体育赛事 4K', category_id: '82' },
+          { stream_id: 705, name: 'TW | 愛爾達體育1 ELTA Sports 1 HD', category_id: '81' },
         ]);
       }
       return jsonRes([]);
@@ -353,9 +354,9 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
     await syncProviderCatalog('shark-pro', true);
 
     const hktwAll = await getAllServerHkTwLiveChannels({ ensureWarm: false });
-    expect(hktwAll.some((ch) => /tvb jade/i.test(ch.name) && ch.countryCode === 'HK')).toBe(true);
-    expect(hktwAll.some((ch) => /ttv main/i.test(ch.name) && ch.countryCode === 'TW')).toBe(true);
-    expect(hktwAll.some((ch) => ch.category === 'hk_tw_sports')).toBe(true);
+    expect(hktwAll.some((ch) => /tvb jade/i.test(ch.name) && ch.countryCode === 'HK' && ch.category !== 'hk_tw_sports')).toBe(true);
+    expect(hktwAll.some((ch) => /ttv main/i.test(ch.name) && ch.countryCode === 'TW' && ch.category !== 'hk_tw_sports')).toBe(true);
+    expect(hktwAll.some((ch) => /elta sports 1/i.test(ch.name) && ch.category === 'hk_tw_sports')).toBe(true);
 
     const chinaAll = await getHydratedChinaLiveChannels({ ensureWarm: false });
     expect(chinaAll.some((ch) => /cctv-5/i.test(ch.name) && ch.category === 'china_football')).toBe(true);
