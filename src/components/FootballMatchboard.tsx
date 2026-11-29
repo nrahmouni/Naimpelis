@@ -38,6 +38,11 @@ import {
   getDeviceTimeZone,
 } from '../utils/localMatchTime';
 import { FootballMatchRow } from './sports/FootballMatchRow';
+import {
+  queryClient,
+  readCachedFootballBoardSnapshotWithMeta,
+  writeCachedFootballBoardSnapshot,
+} from '../hooks/useCatalogQueries';
 
 interface FootballMatchboardProps {
   lang: AppLanguage;
@@ -110,9 +115,90 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
   const setRequestedMatchSlug = useAppStore((s) => s.setRequestedMatchSlug);
   const handledMatchSlugRef = useRef<string | null>(null);
 
-  const [matches, setMatches] = useState<FootballMatchboardItem[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [loadedBoardKey, setLoadedBoardKey] = useState<string>('');
+  const activeDateInfo = useMemo(() => formatOffsetDateKey(dayOffset), [dayOffset]);
+  const activeDateLabel = pickLang(lang, {
+    es: activeDateInfo.labelEs,
+    ca: activeDateInfo.labelCa,
+    en: activeDateInfo.labelEn,
+  });
+
+  const calendarScope = useMemo(
+    () => resolveActiveCalendarScope(leagueFilter, searchQuery),
+    [leagueFilter, searchQuery]
+  );
+
+  const hydrateBoardMatches = useCallback(
+    (
+      dKey: string,
+      scope: string,
+      lCode: string
+    ): { matches: FootballMatchboardItem[]; isLiveScoreStale: boolean } => {
+      const snapMeta = readCachedFootballBoardSnapshotWithMeta(dKey, scope, lCode);
+      if (snapMeta.matches.length > 0) {
+        return { matches: snapMeta.matches, isLiveScoreStale: snapMeta.isLiveScoreStale };
+      }
+      if (scope === 'daily') {
+        const tz = getDeviceTimeZone();
+        const homeCached = queryClient.getQueryData<SportsMatch[]>([
+          'sports',
+          'football-board-home',
+          lCode,
+          tz,
+        ]);
+        if (Array.isArray(homeCached) && homeCached.length > 0) {
+          const queryState = queryClient.getQueryState([
+            'sports',
+            'football-board-home',
+            lCode,
+            tz,
+          ]);
+          const ageMs = queryState?.dataUpdatedAt ? Date.now() - queryState.dataUpdatedAt : 120_000;
+          return {
+            isLiveScoreStale: ageMs > 60_000,
+            matches: homeCached.map((m) => ({
+              id: m.id,
+              eventId: m.matchMeta?.eventId || m.id,
+              fotmobMatchId: m.matchMeta?.fotmobMatchId,
+              leagueSlug: m.matchMeta?.leagueSlug || '',
+              regionName: '',
+              regionFlagUrl: '',
+              leagueName: m.matchMeta?.leagueName || m.competition,
+              groupTitle: m.competition,
+              kickoffIso: m.matchMeta?.kickoffIso || '',
+              kickoffTime: m.matchMeta?.kickoffTime || m.time,
+              kickoffMs: m.matchMeta?.kickoffMs || 0,
+              statusState: m.matchMeta?.statusState || (m.isLive ? 'live' : 'upcoming'),
+              statusLabel: m.matchMeta?.statusLabel || m.time,
+              homeTeam: m.matchMeta?.homeTeam || m.title.split(' vs ')[0] || m.title,
+              awayTeam: m.matchMeta?.awayTeam || m.title.split(' vs ')[1] || '',
+              homeShort: m.matchMeta?.homeShort || '',
+              awayShort: m.matchMeta?.awayShort || '',
+              homeLogo: m.matchMeta?.homeLogo,
+              awayLogo: m.matchMeta?.awayLogo,
+              homeScore: m.matchMeta?.homeScore || '-',
+              awayScore: m.matchMeta?.awayScore || '-',
+              channels: m.channels || [],
+              spanishBroadcaster: m.matchMeta?.spanishBroadcaster,
+            })),
+          };
+        }
+      }
+      return { matches: [], isLiveScoreStale: false };
+    },
+    []
+  );
+
+  const initialHydrated = useMemo(
+    () => hydrateBoardMatches(activeDateInfo.dateKey, calendarScope || 'daily', lang),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const [matches, setMatches] = useState<FootballMatchboardItem[]>(initialHydrated.matches);
+  const [snapshotLiveScoreStale, setSnapshotLiveScoreStale] = useState<boolean>(
+    initialHydrated.isLiveScoreStale
+  );
+  const [loading, setLoading] = useState<boolean>(initialHydrated.matches.length === 0);
   const [fetchError, setFetchError] = useState<boolean>(false);
   const hasAutoSelectedTabRef = useRef<boolean>(false);
   const statusTabRef = useRef<StatusTab>(statusTab);
@@ -134,18 +220,6 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
   detailsMapRef.current = detailsMap;
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null);
 
-  const activeDateInfo = useMemo(() => formatOffsetDateKey(dayOffset), [dayOffset]);
-  const activeDateLabel = pickLang(lang, {
-    es: activeDateInfo.labelEs,
-    ca: activeDateInfo.labelCa,
-    en: activeDateInfo.labelEn,
-  });
-
-  const calendarScope = useMemo(
-    () => resolveActiveCalendarScope(leagueFilter, searchQuery),
-    [leagueFilter, searchQuery]
-  );
-  const currentBoardKey = `${activeDateInfo.dateKey}:${calendarScope || 'daily'}:${lang}`;
   const isTeamCalendarScope =
     calendarScope === 'barcelona' ||
     calendarScope === 'real_madrid' ||
@@ -162,8 +236,14 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
   const fetchBoard = useCallback(
     async (silent = false) => {
       const seq = ++boardSeqRef.current;
-      const reqKey = `${activeDateInfo.dateKey}:${calendarScope || 'daily'}:${lang}`;
-      if (!silent) {
+      const scopeKey = calendarScope || 'daily';
+      const warm = hydrateBoardMatches(activeDateInfo.dateKey, scopeKey, lang);
+      if (warm.matches.length > 0) {
+        setMatches(warm.matches);
+        setSnapshotLiveScoreStale(warm.isLiveScoreStale);
+        setLoading(false);
+        setFetchError(false);
+      } else if (!silent) {
         setLoading(true);
         setFetchError(false);
       }
@@ -203,8 +283,9 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
             });
           }
           const incoming = Array.from(dedupMap.values());
+          writeCachedFootballBoardSnapshot(activeDateInfo.dateKey, scopeKey, lang, incoming);
           setMatches(incoming);
-          setLoadedBoardKey(reqKey);
+          setSnapshotLiveScoreStale(false);
           setFetchError(false);
           if (
             !hasAutoSelectedTabRef.current &&
@@ -226,10 +307,10 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
           setFetchError(true);
         }
       } finally {
-        if (seq === boardSeqRef.current && !silent) setLoading(false);
+        if (seq === boardSeqRef.current) setLoading(false);
       }
     },
-    [activeDateInfo.dateKey, calendarScope, lang, setStatusTab]
+    [activeDateInfo.dateKey, calendarScope, lang, setStatusTab, hydrateBoardMatches]
   );
 
   useEffect(() => {
@@ -690,17 +771,17 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
           </div>
 
           {/* Full-Season Navigable Calendar Bar */}
-          <div className="px-4 py-2.5 bg-[#0D0D12] flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <div className="px-3 sm:px-4 py-2 bg-[#0D0D12] flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
             {(
               [
                 {
                   id: '',
                   label: pickLang(lang, {
-                    es: 'Hoy / Fecha',
-                    ca: 'Avui / Data',
-                    en: 'Daily / Date',
-                    zh: '今日赛程',
-                    rif: 'Assa / Azemz',
+                    es: 'Hoy',
+                    ca: 'Avui',
+                    en: 'Today',
+                    zh: '今日',
+                    rif: 'Assa',
                   }),
                 },
                 {
@@ -716,10 +797,10 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                 {
                   id: 'espana',
                   label: pickLang(lang, {
-                    es: 'Selección Española',
-                    ca: 'Selecció Espanyola',
+                    es: 'Selección',
+                    ca: 'Selecció',
                     en: 'Spain NT',
-                    zh: '西班牙国家队',
+                    zh: '西班牙队',
                     rif: 'Spanya',
                   }),
                 },
@@ -784,7 +865,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
           )}
         </section>
 
-        {loading && (matches.length === 0 || loadedBoardKey !== currentBoardKey) ? (
+        {loading && matches.length === 0 ? (
           <div className="space-y-3">
             <div className="px-4 py-3 rounded-2xl bg-[#0D0D12] border border-white/[0.08] flex items-center gap-2.5 text-xs font-semibold text-[#C4B5FD]">
               <span className="w-2 h-2 rounded-full bg-[#7C3AED] animate-pulse shrink-0" />
@@ -932,6 +1013,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                       item={item}
                       lang={lang}
                       shareRoomId={shareRoomId}
+                      isLiveScoreStale={snapshotLiveScoreStale && item.statusState === 'live'}
                       showLeagueBadge={isTeamCalendarScope}
                       showZhIndicator={langFilter === 'ZH' || brandFilter === 'china_football'}
                       activeVideoRawUrl={activeVideoRawUrl}

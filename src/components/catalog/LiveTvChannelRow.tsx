@@ -62,14 +62,16 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
         <ChannelLogoBadge channel={ch} size="md" />
 
         <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="font-display font-bold text-[15px] text-white leading-snug break-words flex items-baseline flex-wrap gap-x-1.5 gap-y-0.5">
-            <span className="break-words">{ch.name}</span>
-            <span className="text-[11px] font-mono font-semibold text-zinc-400 shrink-0 tabular-nums">
-              · {regMeta.langTag}
+          <div className="space-y-0.5">
+            <div className="font-display font-bold text-[15px] text-white leading-snug break-words">
+              {ch.name}
+            </div>
+            <div className="text-[11px] font-mono font-semibold text-zinc-400 leading-snug tabular-nums">
+              {regMeta.langTag}
               {ch.quality ? ` · ${ch.quality}` : ''}
               {ch.channels.length > 1 ? ` · ${ch.channels.length} señ.` : ''}
               {ch.dial ? ` · Dial ${ch.dial}` : ''}
-            </span>
+            </div>
           </div>
           <div className="text-xs text-zinc-400 leading-snug break-words">
             {chEpg?.now ? (

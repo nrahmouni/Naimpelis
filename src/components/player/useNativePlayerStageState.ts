@@ -115,7 +115,7 @@ export function useNativePlayerStageState({
         showControlsRef.current = false;
         setShowControls(false);
       }
-    }, 3800);
+    }, 2500);
   }, [
     controlsTimeoutRef,
     floatingChatOpen,

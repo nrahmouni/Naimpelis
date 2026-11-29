@@ -157,6 +157,13 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                   ? pickLang(lang, { es: 'Señal en directo', ca: 'Senyal en directe', en: 'Live feed' })
                   : pickLang(lang, { es: 'Proyección activa', ca: 'Projecció activa', en: 'Now playing' }))}
             </span>
+            {videoState.isLive && videoState.tracks.length >= 1 && (
+              <span className="font-mono text-[11px] text-zinc-400 tabular-nums whitespace-nowrap">
+                · {pickLang(lang, { es: 'Fuente', ca: 'Font', en: 'Source' })}{' '}
+                {Math.min(videoState.tracks.length, Math.max(1, videoState.activeTrackIndex + 1))}/
+                {videoState.tracks.length}
+              </span>
+            )}
           </div>
         )}
       </div>

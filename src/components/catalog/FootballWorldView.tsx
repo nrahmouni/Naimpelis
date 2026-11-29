@@ -17,6 +17,7 @@ import { BottomSheet, SegmentedControl } from '../ui/DesignSystem';
 import type { FootballBrandFilter } from './useLiveTvAndSportsCatalog';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useBackInterceptor } from '../../lib/backInterceptor';
+import { getPlatformMaxMultiScreens } from '../../hooks/playback/multiScreenHelpers';
 
 const FootballMatchboard = lazyWithRetry(() =>
   import('../FootballMatchboard').then((m) => ({ default: m.FootballMatchboard }))
@@ -60,6 +61,7 @@ interface FootballWorldViewProps {
     signalIndex?: number,
     liveProgramHint?: string
   ) => void;
+  onNavigateWorld?: (world: import('../../store/useAppStore').PrimaryWorldId) => void;
 }
 
 export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
@@ -89,9 +91,19 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   onPlaySportsMatch,
   onPlaySecondaryChannel,
   onPlayTdtChannel,
+  onNavigateWorld,
 }) => {
   const futbolFavOnly = useAppStore((s) => s.futbolFavOnly);
   const setFutbolFavOnly = useAppStore((s) => s.setFutbolFavOnly);
+  const [maxMultiScreens, setMaxMultiScreens] = React.useState<number>(() =>
+    getPlatformMaxMultiScreens()
+  );
+
+  React.useEffect(() => {
+    const syncCap = () => setMaxMultiScreens(getPlatformMaxMultiScreens());
+    window.addEventListener('resize', syncCap);
+    return () => window.removeEventListener('resize', syncCap);
+  }, []);
 
   const activeFilterCount =
     (futbolLeagueFilter ? 1 : 0) +
@@ -271,6 +283,37 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
           )}
         </button>
       </div>
+
+      {onNavigateWorld && (
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={() => {
+              triggerHaptic('light');
+              onNavigateWorld('champions');
+            }}
+            className="min-h-11 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-sky-400/50 text-xs font-semibold text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          >
+            {pickLang(lang, {
+              es: `MultiChampions (1–${maxMultiScreens} pantallas)`,
+              ca: `MultiChampions (1–${maxMultiScreens} pantalles)`,
+              en: `MultiChampions (1–${maxMultiScreens} screens)`,
+            })}
+          </button>
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={() => {
+              triggerHaptic('light');
+              onNavigateWorld('movistardazn');
+            }}
+            className="min-h-11 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#00A9E0]/55 text-xs font-semibold text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          >
+            DAZN & Movistar+
+          </button>
+        </div>
+      )}
 
       {effectiveFutbolTab === 'matches' ? (
         <React.Suspense

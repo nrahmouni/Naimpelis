@@ -1175,7 +1175,7 @@ async function streamingFetch(rawUrl, init = {}) {
     }
     return out;
   };
-  const allowFallback = init.allowTlsFallback !== false && parsed.protocol === "https:" && !STRICT_TLS_ONLY_HOSTS.some((rx) => rx.test(parsed.hostname));
+  const allowFallback = init.allowTlsFallback !== false && (parsed.protocol === "https:" || parsed.protocol === "http:") && !STRICT_TLS_ONLY_HOSTS.some((rx) => rx.test(parsed.hostname));
   const spainDispatcher = getSpainProxyDispatcherForTarget(parsed.toString());
   if (spainDispatcher) {
     const proxiedRes = await undiciFetch2(parsed.toString(), {
@@ -1192,7 +1192,7 @@ async function streamingFetch(rawUrl, init = {}) {
       body: typeof init.body === "string" || Buffer.isBuffer(init.body) ? init.body : void 0,
       timeoutMs,
       signal,
-      rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname)
+      rejectUnauthorized: parsed.protocol === "https:" ? !shouldRelaxStreamingTls(parsed.hostname) : void 0
     });
   }
   try {
@@ -1201,16 +1201,16 @@ async function streamingFetch(rawUrl, init = {}) {
     if (init.signal?.aborted) {
       throw err;
     }
-    if (allowFallback && (shouldRelaxStreamingTls(parsed.hostname) || isTlsCertificateError(err) || isUndiciTimeoutOrConnectError(err))) {
+    if (allowFallback && (parsed.protocol === "http:" || shouldRelaxStreamingTls(parsed.hostname) || isTlsCertificateError(err) || isUndiciTimeoutOrConnectError(err))) {
       DIRECT_IPV4_HTTPS_HOSTS.set(parsed.hostname.toLowerCase().replace(/\.$/, ""), true);
-      logger.debug({ host: parsed.hostname }, "streaming_tls_relaxed_fallback");
+      logger.debug({ host: parsed.hostname, protocol: parsed.protocol }, "streaming_tls_relaxed_fallback");
       return relaxedHttpsRequest(parsed, {
         method: init.method || "GET",
         headers: normalizeHeaders(),
         body: typeof init.body === "string" || Buffer.isBuffer(init.body) ? init.body : void 0,
         timeoutMs,
         signal,
-        rejectUnauthorized: false
+        rejectUnauthorized: parsed.protocol === "https:" ? false : void 0
       });
     }
     throw err;
@@ -2081,6 +2081,10 @@ function parseFrameRateFraction(raw) {
   const n = Number(s);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
+function parsePositiveInt(raw) {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
 function parseFfprobeStreamJson(rawJson) {
   try {
     const parsed = JSON.parse(rawJson);
@@ -2089,7 +2093,17 @@ function parseFfprobeStreamJson(rawJson) {
     if (!vStream || !vStream.codec_name) {
       return null;
     }
-    const aStream = streams.find((s) => s.codec_type === "audio");
+    const aStreams = streams.filter((s) => s.codec_type === "audio");
+    let selectedIdx = aStreams.findIndex(
+      (s) => parsePositiveInt(s.sample_rate) > 0 && parsePositiveInt(s.channels) > 0
+    );
+    if (selectedIdx === -1) {
+      selectedIdx = aStreams.findIndex((s) => parsePositiveInt(s.sample_rate) > 0);
+    }
+    if (selectedIdx === -1 && aStreams.length > 0) {
+      selectedIdx = 0;
+    }
+    const aStream = selectedIdx >= 0 ? aStreams[selectedIdx] : void 0;
     return {
       videoCodec: String(vStream.codec_name || "").toLowerCase(),
       pixFmt: String(vStream.pix_fmt || "").toLowerCase(),
@@ -2099,7 +2113,12 @@ function parseFfprobeStreamJson(rawJson) {
       fps: parseFrameRateFraction(vStream.avg_frame_rate) || parseFrameRateFraction(vStream.r_frame_rate) || 25,
       audioCodec: String(aStream?.codec_name || "").toLowerCase(),
       audioProfile: String(aStream?.profile || "").trim(),
-      hasAudio: Boolean(aStream)
+      hasAudio: Boolean(aStream),
+      ...aStream ? {
+        audioSampleRate: parsePositiveInt(aStream.sample_rate),
+        audioChannels: parsePositiveInt(aStream.channels),
+        audioStreamIndex: selectedIdx
+      } : {}
     };
   } catch {
     return null;
@@ -2120,7 +2139,7 @@ async function probeDvbStreamFromBuffer(preamble, cacheKeyUrl = "") {
       "-f",
       "mpegts",
       "-analyzeduration",
-      "450000",
+      "900000",
       "-probesize",
       String(preamble.length),
       "-show_streams",
@@ -2173,9 +2192,9 @@ async function probeDvbStreamCodec(cleanUpstream, referer = "", isXtreamLive = f
     "-rw_timeout",
     "2600000",
     "-analyzeduration",
-    "450000",
+    "900000",
     "-probesize",
-    "450000",
+    "650000",
     "-show_streams",
     "-of",
     "json",
@@ -2229,7 +2248,9 @@ function buildDvbLiveFfmpegArgs(options) {
     isXtreamLive,
     playlistPath,
     segmentPattern,
-    probe
+    probe,
+    disableAudio = false,
+    disableAudioCopy = false
   } = options;
   const actualInput = inputUrl || cleanUpstream;
   const isPipeInput = actualInput === "pipe:0";
@@ -2237,11 +2258,17 @@ function buildDvbLiveFfmpegArgs(options) {
   const isUhd4kStream = /\/stream\/6[4568]\//i.test(cleanUpstream) || (probe ? probe.width >= 3e3 || probe.height >= 1800 : false);
   const isInterlaced = Boolean(probe && /^(tt|bb|tb|bt)$/i.test(probe.fieldOrder));
   const isHighFps = Boolean(probe && probe.fps > 31);
+  const probeMissingAudioParams = Boolean(
+    probe && probe.hasAudio && (probe.audioSampleRate !== void 0 && probe.audioSampleRate <= 0 || probe.audioChannels !== void 0 && probe.audioChannels <= 0)
+  );
+  const shouldDropAudio = Boolean(
+    disableAudio || probe && !probe.hasAudio || probeMissingAudioParams
+  );
   const canCopyVideo = Boolean(
     probe && probe.videoCodec === "h264" && (!probe.pixFmt || /^yuvj?420p$/i.test(probe.pixFmt)) && !isInterlaced && !isUhd4kStream && !isFastProfile
   );
   const canCopyAudio = Boolean(
-    canCopyVideo && probe?.hasAudio && probe.audioCodec === "aac" && (!probe.audioProfile || /^(lc|main)$/i.test(probe.audioProfile))
+    !shouldDropAudio && !disableAudioCopy && canCopyVideo && probe?.hasAudio && probe.audioCodec === "aac" && (!probe.audioProfile || /^(lc|main)$/i.test(probe.audioProfile)) && (probe.audioSampleRate === void 0 || probe.audioSampleRate > 0) && (probe.audioChannels === void 0 || probe.audioChannels > 0)
   );
   const ffArgs = ["-hide_banner", "-loglevel", "error"];
   if (!isPipeInput) {
@@ -2252,13 +2279,10 @@ function buildDvbLiveFfmpegArgs(options) {
 `);
     }
   }
+  const audioCodecArgs = shouldDropAudio ? ["-an"] : canCopyAudio ? ["-c:a", "copy"] : ["-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", isFastProfile ? "128k" : "160k"];
   let codecArgs;
   if (canCopyVideo) {
-    codecArgs = [
-      "-c:v",
-      "copy",
-      ...canCopyAudio ? ["-c:a", "copy"] : ["-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "160k"]
-    ];
+    codecArgs = ["-c:v", "copy", ...audioCodecArgs];
   } else {
     const vfParts = [];
     if (isInterlaced) {
@@ -2303,16 +2327,10 @@ function buildDvbLiveFfmpegArgs(options) {
       "expr:gte(t,n_forced*2)",
       "-threads",
       "0",
-      "-c:a",
-      "aac",
-      "-ac",
-      "2",
-      "-ar",
-      "48000",
-      "-b:a",
-      isFastProfile ? "128k" : "160k"
+      ...audioCodecArgs
     ];
   }
+  const audioMapSpec = probe?.audioStreamIndex !== void 0 && probe.audioStreamIndex >= 0 ? `0:a:${probe.audioStreamIndex}?` : "0:a:0?";
   ffArgs.push(
     ...isPipeInput ? ["-f", "mpegts"] : [
       ...isXtreamLive ? [] : ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2"],
@@ -2321,9 +2339,9 @@ function buildDvbLiveFfmpegArgs(options) {
       .../\.m3u8(\?|$)/i.test(cleanUpstream) ? ["-live_start_index", "-3"] : []
     ],
     "-analyzeduration",
-    "280000",
+    "1200000",
     "-probesize",
-    "280000",
+    "1500000",
     "-fflags",
     "+genpts+discardcorrupt",
     "-err_detect",
@@ -2334,8 +2352,7 @@ function buildDvbLiveFfmpegArgs(options) {
     actualInput,
     "-map",
     "0:v:0",
-    "-map",
-    "0:a:0?",
+    ...shouldDropAudio ? [] : ["-map", audioMapSpec],
     ...codecArgs,
     "-sn",
     "-dn",
@@ -2393,7 +2410,7 @@ async function openSingleSocketMpegTsStream(options) {
     const reader = resp.body.getReader();
     const chunks = [];
     let totalBytes = 0;
-    const targetPreamble = cachedProbe ? 48e3 : 22e4;
+    const targetPreamble = cachedProbe ? 96e3 : 26e4;
     while (totalBytes < targetPreamble) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -2932,7 +2949,7 @@ async function probeDvbUpstreamReachable(cleanUpstream, referer, timeoutMs = 260
       dvbHostUpCache.set(streamKey, true);
       return true;
     }
-    if (resp.status === 404 || resp.status >= 500) {
+    if (resp.status === 401 || resp.status === 403 || resp.status === 404 || resp.status === 407 || resp.status === 429 || resp.status >= 500) {
       markDvbUpstreamDown(cleanUpstream, `HTTP ${resp.status}`, 25e3);
       return false;
     }
@@ -3044,7 +3061,7 @@ async function ensureLiveDvbCleanHlsSession(rawUpstreamUrl, profile = "hd", refe
   inflightDvbSessionStarts.set(sessionKey, runPromise);
   return runPromise;
 }
-async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream, sessionKey, profile, referer, attempt) {
+async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream, sessionKey, profile, referer, attempt, optionsOverride = {}) {
   const existing = liveDvbSessions.get(sessionKey);
   if (existing && !existing.dead) {
     existing.lastAccessAt = Date.now();
@@ -3145,7 +3162,9 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     isXtreamLive,
     playlistPath,
     segmentPattern,
-    probe
+    probe,
+    disableAudio: optionsOverride.disableAudio,
+    disableAudioCopy: optionsOverride.disableAudioCopy
   });
   const proc = spawn3(FFMPEG_BIN, ffArgs);
   const session = {
@@ -3184,6 +3203,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   }
   let stderrTail = "";
   let hadNetworkFailure = false;
+  let hadAudioInitFailure = false;
   proc.stderr?.on("data", (chunk) => {
     stderrTail = (stderrTail + chunk.toString("utf8")).slice(-400);
   });
@@ -3196,9 +3216,14 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       hadNetworkFailure = /connection timed out|connection refused|no route to host|failed to resolve|404 not found|502 bad gateway|503 service/i.test(
         stderrTail
       );
+      hadAudioInitFailure = /sample rate not set|error initializing output stream 0:1|incorrect codec parameters/i.test(
+        stderrTail
+      );
       if (hadNetworkFailure) {
         markDvbUpstreamDown(cleanUpstream, stderrTail.slice(0, 120), 45e3);
         logger.debug({ key: sessionKey, code }, "dvb_upstream_unreachable");
+      } else if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudio) {
+        logger.info({ key: sessionKey, code }, "dvb_ffmpeg_audio_header_retry");
       } else {
         logger.warn({ key: sessionKey, code, stderrTail }, "dvb_ffmpeg_exited_early");
       }
@@ -3252,6 +3277,21 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   }
   const elapsed = Date.now() - session.startedAt;
   destroyLiveDvbSession(sessionKey);
+  if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudio && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {
+    probedStreamCache.delete(cleanUpstream);
+    if (isXtreamLive) {
+      await new Promise((r) => setTimeout(r, 90));
+    }
+    return startOrReuseLiveDvbCleanHlsSession(
+      rawUpstreamUrl,
+      cleanUpstream,
+      sessionKey,
+      profile,
+      referer,
+      1,
+      { disableAudio: true, disableAudioCopy: true }
+    );
+  }
   if (!isXtreamLive && attempt === 0 && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {
     return startOrReuseLiveDvbCleanHlsSession(
       rawUpstreamUrl,

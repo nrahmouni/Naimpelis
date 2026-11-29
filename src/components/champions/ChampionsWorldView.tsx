@@ -13,7 +13,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  MAX_MULTI_SCREENS,
   type AppLanguage,
   type FavoriteChannelItem,
   type FootballMatchDetails,
@@ -23,6 +22,7 @@ import {
   type SportsMatch,
   type StreamTrack,
 } from '../../types';
+import { getPlatformMaxMultiScreens } from '../../hooks/playback/multiScreenHelpers';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { SegmentedControl } from '../ui/DesignSystem';
@@ -145,6 +145,17 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
   const [sheetTab, setSheetTab] = useState<MatchSheetTab>('signals');
   const [detailsMap, setDetailsMap] = useState<Record<string, FootballMatchDetails>>({});
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null);
+  const [maxMultiScreens, setMaxMultiScreens] = useState<number>(() => getPlatformMaxMultiScreens());
+
+  useEffect(() => {
+    const onResize = () => {
+      const nextCap = getPlatformMaxMultiScreens();
+      setMaxMultiScreens((prev) => (prev === nextCap ? prev : nextCap));
+      setSelectedSources((prev) => (prev.length > nextCap ? prev.slice(0, nextCap) : prev));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const fetchSeqRef = useRef(0);
   const hasSeededBuilderRef = useRef(false);
@@ -339,13 +350,13 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
         triggerHaptic('light');
         return prev.filter((_, i) => i !== existingIdx);
       }
-      if (prev.length >= MAX_MULTI_SCREENS) {
+      if (prev.length >= maxMultiScreens) {
         triggerHaptic('light');
         setSlotWarning(
           pickLang(lang, {
-            es: 'Máximo 4 partidos a la vez. Quita uno arriba para añadir otro.',
-            ca: 'Màxim 4 partits alhora. Treu-ne un de dalt per afegir-ne un altre.',
-            en: 'Maximum 4 matches at once. Remove one above to add another.',
+            es: `Máximo ${maxMultiScreens} partidos a la vez en esta pantalla. Quita uno arriba para añadir otro.`,
+            ca: `Màxim ${maxMultiScreens} partits alhora en aquesta pantalla. Treu-ne un de dalt per afegir-ne un altre.`,
+            en: `Maximum ${maxMultiScreens} matches at once on this screen. Remove one above to add another.`,
           })
         );
         return prev;
@@ -353,7 +364,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
       triggerHaptic('medium');
       return [...prev, src];
     });
-  }, [lang]);
+  }, [lang, maxMultiScreens]);
 
   const promoteBuilderSlotToFirst = useCallback((idx: number) => {
     if (idx <= 0) return;
@@ -435,9 +446,9 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
               </div>
               <p className="text-xs sm:text-sm text-sky-100/75 leading-snug mt-0.5">
                 {pickLang(lang, {
-                  es: 'MultiChampions en directo y modo Multi-Partido hasta 4 pantallas (~3/4 de pantalla)',
-                  ca: 'MultiChampions en directe i mode Multi-Partit fins a 4 pantalles (~3/4 de pantalla)',
-                  en: 'Live MultiChampions & up to 4-screen Multi-Match mode (~3/4 viewport)',
+                  es: `MultiChampions en directo y modo Multi-Partido hasta ${maxMultiScreens} pantallas`,
+                  ca: `MultiChampions en directe i mode Multi-Partit fins a ${maxMultiScreens} pantalles`,
+                  en: `Live MultiChampions & up to ${maxMultiScreens}-screen Multi-Match mode`,
                 })}
               </p>
             </div>
@@ -447,7 +458,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
             {activeMultiCount >= 2 && (
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/18 border border-emerald-400/40 text-xs font-bold text-emerald-200">
                 <Grid2x2 className="w-3.5 h-3.5 shrink-0" />
-                <span className="tabular-nums">{activeMultiCount}/4 activas</span>
+                <span className="tabular-nums">{activeMultiCount}/{maxMultiScreens} activas</span>
                 {onCloseAllMultiScreens && (
                   <button
                     type="button"
@@ -487,11 +498,18 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
         options={[
           {
             id: 'multichampions',
-            label: pickLang(lang, {
-              es: 'MultiChampions (Elegir 2–4)',
-              ca: 'MultiChampions (Triar 2–4)',
-              en: 'MultiChampions (Pick 2–4)',
-            }),
+            label:
+              maxMultiScreens <= 2
+                ? pickLang(lang, {
+                    es: `MultiChampions (${maxMultiScreens} pantallas)`,
+                    ca: `MultiChampions (${maxMultiScreens} pantalles)`,
+                    en: `MultiChampions (${maxMultiScreens} screens)`,
+                  })
+                : pickLang(lang, {
+                    es: `MultiChampions (Elegir 2–${maxMultiScreens})`,
+                    ca: `MultiChampions (Triar 2–${maxMultiScreens})`,
+                    en: `MultiChampions (Pick 2–${maxMultiScreens})`,
+                  }),
           },
           {
             id: 'clasificacion',
@@ -532,7 +550,8 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                     {pickLang(lang, { es: 'Paso 1 · Tus pantallas', ca: 'Pas 1 · Les teves pantalles', en: 'Step 1 · Your screens' })}
                   </span>
                   <span className="text-xs font-bold text-emerald-300 tabular-nums">
-                    {selectedSources.length}/4 {pickLang(lang, { es: 'elegidos', ca: 'triats', en: 'selected' })}
+                    {selectedSources.length}/{maxMultiScreens}{' '}
+                    {pickLang(lang, { es: 'elegidos', ca: 'triats', en: 'selected' })}
                   </span>
                 </div>
                 <h3 className="font-display font-extrabold text-base sm:text-lg text-white mt-1">
@@ -574,9 +593,9 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                   <span>
                     {selectedSources.length >= 2
                       ? pickLang(lang, {
-                          es: `Ver ${selectedSources.length} partidos ahora (3/4)`,
-                          ca: `Veure ${selectedSources.length} partits ara (3/4)`,
-                          en: `Watch ${selectedSources.length} matches now (3/4)`,
+                          es: `Ver ${selectedSources.length} partidos ahora`,
+                          ca: `Veure ${selectedSources.length} partits ara`,
+                          en: `Watch ${selectedSources.length} matches now`,
                         })
                       : pickLang(lang, {
                           es: 'Ver partido elegido',
@@ -594,25 +613,27 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                 {pickLang(lang, { es: 'Relleno rápido:', ca: 'Omplir ràpid:', en: 'Quick fill:' })}
               </span>
               {[
-                { label: '2 Dual', sources: presetDual, icon: <Columns2 className="w-3.5 h-3.5" /> },
-                { label: '3 Triple', sources: presetTriple, icon: <LayoutGrid className="w-3.5 h-3.5" /> },
-                { label: '4 Quad', sources: presetQuad, icon: <Grid2x2 className="w-3.5 h-3.5" /> },
-              ].map((quick) => (
-                <button
-                  key={quick.label}
-                  type="button"
-                  disabled={quick.sources.length < 2}
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setSlotWarning('');
-                    setSelectedSources(quick.sources);
-                  }}
-                  className="min-h-9 px-3 rounded-xl bg-white/[0.06] hover:bg-sky-500/25 border border-white/[0.1] hover:border-sky-400/50 disabled:opacity-40 text-xs font-bold text-sky-100 inline-flex items-center gap-1.5 cursor-pointer transition-all"
-                >
-                  {quick.icon}
-                  <span>{quick.label}</span>
-                </button>
-              ))}
+                { label: '2 Dual', sources: presetDual, minCap: 2, icon: <Columns2 className="w-3.5 h-3.5" /> },
+                { label: '3 Triple', sources: presetTriple, minCap: 3, icon: <LayoutGrid className="w-3.5 h-3.5" /> },
+                { label: '4 Quad', sources: presetQuad, minCap: 4, icon: <Grid2x2 className="w-3.5 h-3.5" /> },
+              ]
+                .filter((q) => maxMultiScreens >= q.minCap)
+                .map((quick) => (
+                  <button
+                    key={quick.label}
+                    type="button"
+                    disabled={quick.sources.length < 2}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setSlotWarning('');
+                      setSelectedSources(quick.sources);
+                    }}
+                    className="min-h-9 px-3 rounded-xl bg-white/[0.06] hover:bg-sky-500/25 border border-white/[0.1] hover:border-sky-400/50 disabled:opacity-40 text-xs font-bold text-sky-100 inline-flex items-center gap-1.5 cursor-pointer transition-all"
+                  >
+                    {quick.icon}
+                    <span>{quick.label}</span>
+                  </button>
+                ))}
             </div>
 
             {slotWarning && (
@@ -621,8 +642,12 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {Array.from({ length: MAX_MULTI_SCREENS }).map((_, slotIdx) => {
+            <div
+              className={`grid grid-cols-1 sm:grid-cols-2 ${
+                maxMultiScreens >= 4 ? 'lg:grid-cols-4' : ''
+              } gap-2.5`}
+            >
+              {Array.from({ length: maxMultiScreens }).map((_, slotIdx) => {
                 const item = selectedSources[slotIdx];
                 return (
                   <div
@@ -701,9 +726,9 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                 </h3>
                 <p className="text-xs text-zinc-400">
                   {pickLang(lang, {
-                    es: 'Pulsa cualquier tarjeta para seleccionarla (hasta 4). Puedes quitar o cambiar el orden arriba.',
-                    ca: 'Prem qualsevol targeta per seleccionar-la (fins a 4).',
-                    en: 'Tap any card to toggle it into your multi-screen lineup (up to 4).',
+                    es: `Pulsa cualquier tarjeta para seleccionarla (hasta ${maxMultiScreens}). Puedes quitar o cambiar el orden arriba.`,
+                    ca: `Prem qualsevol targeta per seleccionar-la (fins a ${maxMultiScreens}).`,
+                    en: `Tap any card to toggle it into your multi-screen lineup (up to ${maxMultiScreens}).`,
                   })}
                 </p>
               </div>

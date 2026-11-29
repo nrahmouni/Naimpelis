@@ -428,6 +428,8 @@ export function useDeepLinkRouter({
       nextRoute = '/champions';
     } else if (activeWorld === 'music') {
       nextRoute = '/musica';
+    } else if (activeWorld === 'mas') {
+      nextRoute = '/mas';
     } else if (activeWorld === 'server') {
       nextRoute = buildCanonicalRoute({
         kind: 'world',

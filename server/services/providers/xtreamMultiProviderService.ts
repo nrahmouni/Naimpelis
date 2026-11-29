@@ -38,6 +38,7 @@ import {
   getOrCreateRequestId,
 } from '../../routes/proxies/proxyUtils.ts';
 import { channelHealthMonitor } from '../channelHealthMonitor.ts';
+import { TRANSCODE_INACTIVITY_TTL_MS, videoTranscodeGuard } from '../videoTranscodeGuard.ts';
 import {
   buildAccountMetaKey,
   chooseLiveStreamProtocol,
@@ -2908,10 +2909,28 @@ export async function streamProviderVodOrSeries(
         continue;
       }
 
-      const videoArgs =
-        strategy === 'ffmpeg_transcode_h264'
-          ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p']
-          : ['-c:v', 'copy'];
+      const isFullVideoTranscode = strategy === 'ffmpeg_transcode_h264';
+      const transcodeSlotId = `vod:${provider.id}:${streamId}:${reqId}`;
+      const videoArgs = isFullVideoTranscode
+        ? ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p']
+        : ['-c:v', 'copy'];
+
+      let killRef: (() => void) | null = null;
+      if (isFullVideoTranscode) {
+        const acquired = videoTranscodeGuard.acquireSlot(transcodeSlotId, () => {
+          killRef?.();
+        });
+        if (!acquired) {
+          if (!res.writableEnded) {
+            res.setHeader('Retry-After', '5');
+            res.status(503).json({
+              success: false,
+              error: 'Transcodificador ocupado (máx. 2 vídeos simultáneos). Reintenta en unos segundos.',
+            });
+          }
+          return;
+        }
+      }
 
       const outcome = await new Promise<'streamed' | 'failed' | 'aborted'>((resolve) => {
         const ffArgs: string[] = [
@@ -2957,6 +2976,7 @@ export async function streamProviderVodOrSeries(
         let headersSent = false;
         let settled = false;
         let forceKillTimer: ReturnType<typeof setTimeout> | null = null;
+        let lastClientActivityAt = Date.now();
 
         const killChild = () => {
           try {
@@ -2974,20 +2994,35 @@ export async function streamProviderVodOrSeries(
             }, 500);
           }
         };
+        killRef = killChild;
+
+        const inactivitySweepTimer = isFullVideoTranscode
+          ? setInterval(() => {
+              if (Date.now() - lastClientActivityAt > TRANSCODE_INACTIVITY_TTL_MS) {
+                killChild();
+              }
+              videoTranscodeGuard.sweepStale();
+            }, 5_000)
+          : null;
 
         const startupTimer = setTimeout(() => {
           if (!headersSent && !settled) {
             settled = true;
             killChild();
+            cleanupListeners();
             resolve('failed');
           }
         }, 11_000);
 
         const cleanupListeners = () => {
           clearTimeout(startupTimer);
+          if (inactivitySweepTimer) clearInterval(inactivitySweepTimer);
           if (forceKillTimer) {
             clearTimeout(forceKillTimer);
             forceKillTimer = null;
+          }
+          if (isFullVideoTranscode) {
+            videoTranscodeGuard.releaseSlot(transcodeSlotId);
           }
           req.off('close', onClientClose);
           res.off('close', onClientClose);
@@ -3004,6 +3039,10 @@ export async function streamProviderVodOrSeries(
         };
 
         const onResDrain = () => {
+          lastClientActivityAt = Date.now();
+          if (isFullVideoTranscode) {
+            videoTranscodeGuard.touchSlot(transcodeSlotId);
+          }
           ff.stdout.resume();
         };
 
@@ -3015,6 +3054,10 @@ export async function streamProviderVodOrSeries(
           if (req.destroyed || res.writableEnded) {
             killChild();
             return;
+          }
+          lastClientActivityAt = Date.now();
+          if (isFullVideoTranscode) {
+            videoTranscodeGuard.touchSlot(transcodeSlotId);
           }
           if (!headersSent) {
             headersSent = true;

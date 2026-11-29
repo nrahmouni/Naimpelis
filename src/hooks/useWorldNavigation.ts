@@ -165,6 +165,8 @@ export function useWorldNavigation({
       void import('../components/music/RiffanMusicWorldView').catch(noop);
     } else if (world === 'server') {
       void import('../components/providers/ServerPortalAppView').catch(noop);
+    } else if (world === 'mas') {
+      void import('../components/mas/MasHubWorldView').catch(noop);
     }
   }, []);
 
@@ -235,7 +237,8 @@ export function useWorldNavigation({
           nextWorld === 'movistardazn' ||
           nextWorld === 'champions' ||
           nextWorld === 'music' ||
-          nextWorld === 'server')
+          nextWorld === 'server' ||
+          nextWorld === 'mas')
       ) {
         if (nextWorld !== 'sala') preloadWorld(nextWorld);
         playWorldPortalSound(nextWorld);

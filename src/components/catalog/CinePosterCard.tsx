@@ -89,12 +89,6 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = ({
                   {rankIndex}
                 </span>
               )}
-
-              {is4kCard && (
-                <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-black/85 backdrop-blur-md border border-amber-400/75 text-[10px] font-black tracking-wider text-amber-300 shadow">
-                  4K
-                </span>
-              )}
             </div>
           </div>
 

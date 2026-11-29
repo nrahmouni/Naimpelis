@@ -27,6 +27,7 @@ import {
   scheduleDvbTranscode,
 } from './dvbSegmentRemuxer.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
+import { videoTranscodeGuard } from '../../services/videoTranscodeGuard.ts';
 
 export {
   buildDvbLiveFfmpegArgs,
@@ -222,6 +223,7 @@ export function getActiveDvbSessionPath(
 
 export function destroyLiveDvbSession(key: string): void {
   const sess = liveDvbSessions.get(key);
+  videoTranscodeGuard.releaseSlot(`dvb:${key}`);
   if (!sess) return;
   sess.dead = true;
   liveDvbSessions.delete(key);
@@ -252,6 +254,7 @@ export function getActiveDvbSessionCount(): number {
 
 setInterval(() => {
   const now = Date.now();
+  videoTranscodeGuard.sweepStale(now);
   for (const [key, sess] of liveDvbSessions.entries()) {
     if (sess.dead || now - sess.lastAccessAt > DVB_SESSION_IDLE_MS) {
       destroyLiveDvbSession(key);
@@ -270,7 +273,7 @@ setInterval(() => {
       }
     }
   }
-}, 10_000).unref();
+}, 5_000).unref();
 
 export async function ensureLiveDvbCleanHlsSession(
   rawUpstreamUrl: string,
@@ -429,6 +432,24 @@ async function startOrReuseLiveDvbCleanHlsSession(
     disableAudio: optionsOverride.disableAudio,
     disableAudioCopy: optionsOverride.disableAudioCopy,
   });
+
+  const isFullVideoTranscode = ffArgs.includes('libx264');
+  if (isFullVideoTranscode) {
+    const slotAttempt = videoTranscodeGuard.acquireSlot(
+      `dvb:${sessionKey}`,
+      () => destroyLiveDvbSession(sessionKey),
+      { label: cleanUpstream }
+    );
+    if (!slotAttempt.granted) {
+      try {
+        mpegTsPipe?.abortController.abort();
+      } catch {
+        // ignore
+      }
+      logger.warn({ key: sessionKey }, 'dvb_transcode_guard_capacity_reached');
+      return null;
+    }
+  }
 
   const proc = spawn(FFMPEG_BIN, ffArgs);
 
@@ -659,6 +680,7 @@ export const handleDvbLive = async (
   }
 
   sess.lastAccessAt = Date.now();
+  videoTranscodeGuard.touchSlot(`dvb:${sessionKey}`, sess.lastAccessAt);
   const filePath = path.join(sess.dir, filename);
   let fileStat: fs.Stats | null = await fs.promises.stat(filePath).catch(() => null);
   if (!fileStat && filename === 'index.m3u8') {

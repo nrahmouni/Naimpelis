@@ -2,8 +2,10 @@
  * @module server/routes/sports
  * @description Live sports agenda feeds (24/7 multiplexes, StreamXHD, RojaDirecta), ESPN + FotMob scoreboards, football matchboard, and live match telemetry.
  */
+import fs from 'fs';
 import type { Express } from 'express';
 import { logger } from '../utils/logger.ts';
+import { selectDiverseLiveTracks } from '../services/liveSignalOrchestrator.ts';
 import {
   getRegionLabelFromCcode as getFotmobRegionLabel,
   doFootballTeamNamesMatch,
@@ -52,10 +54,33 @@ import { findWarmSportsChannelTracks } from '../services/providers/xtreamMultiPr
 
 const championsHubCache = new Map<string, { payload: any; ts: number }>();
 
+const FOOTBALL_BOARD_SNAPSHOT_PATH = '/tmp/riffan-football-board-v1.json';
+const FOOTBALL_DISK_HYDRATE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
 let cachedSportsSchedule: { matches: any[]; ts: number } | null = null;
 let liveScoresCache: { matches: any[]; ts: number } | null = null;
 let cachedFootballBoard: { dateKey: string; matches: any[]; ts: number } | null = null;
 const inFlightFootballBoards = new Map<string, Promise<{ dateKey: string; matches: any[] }>>();
+
+if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+  try {
+    if (fs.existsSync(FOOTBALL_BOARD_SNAPSHOT_PATH)) {
+      const rawSnap = JSON.parse(fs.readFileSync(FOOTBALL_BOARD_SNAPSHOT_PATH, 'utf8'));
+      if (
+        rawSnap &&
+        typeof rawSnap.dateKey === 'string' &&
+        Array.isArray(rawSnap.matches) &&
+        rawSnap.matches.length > 0 &&
+        typeof rawSnap.ts === 'number' &&
+        Date.now() - rawSnap.ts < FOOTBALL_DISK_HYDRATE_MAX_AGE_MS
+      ) {
+        cachedFootballBoard = { dateKey: rawSnap.dateKey, matches: rawSnap.matches, ts: rawSnap.ts };
+      }
+    }
+  } catch {
+    // ignore corrupt disk snapshot
+  }
+}
 
 export { getPermanent247SportsMatches, fetchLiveSportsAgendaFeeds };
 
@@ -75,7 +100,12 @@ function orderBoardChannels(
   const healthChecked = channelHealthMonitor.prioritizeTracks(channels || []);
   const alive = healthChecked.filter((c: any) => c.health?.status !== 'down');
   const down = healthChecked.filter((c: any) => c.health?.status === 'down');
-  return [...sortTracksWithDaznPriority(alive, leagueSlug, preferredLang), ...down];
+  const sortedAlive = sortTracksWithDaznPriority(alive, leagueSlug, preferredLang);
+  const diversifiedAlive = selectDiverseLiveTracks(sortedAlive, {
+    minDistinctProviders: 4,
+    preserveOrder: true,
+  });
+  return [...diversifiedAlive, ...down];
 }
 
 function shiftDateKey(dateKey: string, deltaDays: number): string {
@@ -185,6 +215,23 @@ export async function getFootballBoardMatches(opts?: {
       void triggerSingleFlightFetch().catch(() => undefined);
       return { dateKey, timeZone: safeTz, matches: localizeAndPrioritizeBoard(cachedEntry.matches) };
     }
+  }
+
+  // Instant SWR fallback from today's hydrated snapshot when requesting today's board cold
+  if (
+    !opts?.forceRefresh &&
+    isToday &&
+    cachedFootballBoard &&
+    cachedFootballBoard.dateKey === dateKey &&
+    cachedFootballBoard.matches.length > 0 &&
+    Date.now() - cachedFootballBoard.ts < 30 * 60 * 1000
+  ) {
+    void triggerSingleFlightFetch().catch(() => undefined);
+    return {
+      dateKey,
+      timeZone: safeTz,
+      matches: localizeAndPrioritizeBoard(cachedFootballBoard.matches),
+    };
   }
 
   const board = await triggerSingleFlightFetch();
@@ -740,6 +787,16 @@ async function fetchAndCacheFootballBoard(opts: {
       cachedFootballBoard = boardEntry;
     } else if (isToday && !cachedFootballBoard) {
       cachedFootballBoard = boardEntry;
+    }
+    if (
+      isToday &&
+      boardEntry.matches.length > 0 &&
+      process.env.NODE_ENV !== 'test' &&
+      !process.env.VITEST
+    ) {
+      void fs.promises
+        .writeFile(FOOTBALL_BOARD_SNAPSHOT_PATH, JSON.stringify(boardEntry), 'utf8')
+        .catch(() => {});
     }
     livePushHub.broadcastPublic('football-board:update', {
       dateKey,

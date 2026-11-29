@@ -141,14 +141,14 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         className={
           isMusicWorld
             ? 'relative z-30 shrink-0 px-2.5 sm:px-5 pt-1.5 pb-1 pointer-events-none'
-            : 'sticky top-0 z-30 shrink-0 bg-[#040406]/92 backdrop-blur-2xl border-b border-white/[0.09] px-4 sm:px-6'
+            : 'sticky md:static top-0 z-30 shrink-0 bg-[#040406]/92 md:bg-transparent backdrop-blur-2xl md:backdrop-blur-none border-b border-white/[0.09] md:border-b-0 px-4 sm:px-6 md:pt-3'
         }
       >
         <div
           className={
             isMusicWorld
               ? 'w-full max-w-none flex items-center justify-between gap-2'
-              : 'max-w-6xl mx-auto min-h-14 py-1.5 flex items-center justify-between gap-2.5'
+              : 'max-w-6xl mx-auto min-h-12 py-1 flex items-center justify-between gap-2.5'
           }
         >
           {searchOpen && onSearchChange ? (
@@ -216,7 +216,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                   className={
                     isMusicWorld
                       ? 'w-7 h-7 sm:w-8 sm:h-8 rounded-full hover:bg-[#3B82F6]/18 active:scale-95 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-all shrink-0'
-                      : 'min-w-11 min-h-11 rounded-xl bg-[#0A0A0E] hover:bg-[#14141C] border border-white/[0.1] active:scale-95 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-all shrink-0'
+                      : 'md:hidden min-w-11 min-h-11 rounded-xl bg-[#0A0A0E] hover:bg-[#14141C] border border-white/[0.1] active:scale-95 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-all shrink-0'
                   }
                 >
                   <RiffanBackIcon size={isMusicWorld ? 14 : 19} animate="hover" />
@@ -236,8 +236,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                     <RiffanMusicLogo variant="full" size={15} withFrame={false} animated />
                   ) : (
                     <>
-                      <NaimBrandLogo variant="mark" size={26} />
-                      <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-[-0.02em] leading-tight">
+                      <span className="md:hidden shrink-0">
+                        <NaimBrandLogo variant="mark" size={24} />
+                      </span>
+                      <h2 className="font-display font-bold text-base sm:text-xl md:text-2xl text-white tracking-[-0.02em] leading-tight">
                         {title}
                       </h2>
                     </>

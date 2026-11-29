@@ -652,7 +652,7 @@ var init_tizenWgtBuilder = __esm({
 
 // server.ts
 import dns4 from "dns";
-import fs22 from "fs";
+import fs23 from "fs";
 import express3 from "express";
 import compression from "compression";
 import { createServer } from "http";
@@ -1153,10 +1153,10 @@ var ServiceMeshRegistry = class {
 var serviceMesh = new ServiceMeshRegistry();
 function mapPathToServiceId(pathname) {
   if (pathname.startsWith("/api/catalog")) return "catalog-discovery";
-  if (pathname.startsWith("/api/extract") || pathname.startsWith("/api/hls-proxy") || pathname.startsWith("/api/ts-proxy") || pathname.startsWith("/api/subtitles") || pathname.startsWith("/api/img-proxy")) {
+  if (pathname.startsWith("/api/extract") || pathname.startsWith("/api/hls-proxy") || pathname.startsWith("/api/ts-proxy") || pathname.startsWith("/api/subtitles") || pathname.startsWith("/api/img-proxy") || pathname.startsWith("/api/embed-proxy") || pathname.startsWith("/api/embed-fetch") || pathname.startsWith("/api/dvb-live") || pathname.startsWith("/api/belix") || pathname.startsWith("/api/providers/live") || pathname.startsWith("/api/providers/sub") || pathname.startsWith("/api/providers/seg") || pathname.startsWith("/api/providers/vod") || pathname.startsWith("/api/providers/series-stream") || pathname.startsWith("/api/providers/artwork")) {
     return "stream-extractor";
   }
-  if (pathname.startsWith("/api/epg") || pathname.startsWith("/api/iptv") || pathname === "/epg.xml" || pathname === "/riffantv-epg.xml" || pathname === "/riffantv.m3u" || pathname === "/naim-cine.m3u") {
+  if (pathname.startsWith("/api/epg") || pathname.startsWith("/api/iptv") || pathname.startsWith("/api/providers") || pathname === "/epg.xml" || pathname === "/riffantv-epg.xml" || pathname === "/riffantv.m3u" || pathname === "/naim-cine.m3u") {
     return "live-media-epg";
   }
   if (pathname.startsWith("/api/sports")) return "football-matchboard";
@@ -1195,9 +1195,9 @@ function serviceMeshGatewayMiddleware(req, res, next) {
   }
   res.on("finish", () => {
     const elapsed = Date.now() - start;
-    const isExternalProxyPassThrough = fullPath.startsWith("/api/ts-proxy") || fullPath.startsWith("/api/hls-proxy") || fullPath.startsWith("/api/img-proxy") || fullPath.startsWith("/api/embed-proxy") || fullPath.startsWith("/api/embed-fetch");
+    const isExternalProxyPassThrough = fullPath.startsWith("/api/ts-proxy") || fullPath.startsWith("/api/hls-proxy") || fullPath.startsWith("/api/img-proxy") || fullPath.startsWith("/api/embed-proxy") || fullPath.startsWith("/api/embed-fetch") || fullPath.startsWith("/api/providers/live") || fullPath.startsWith("/api/providers/sub") || fullPath.startsWith("/api/providers/seg") || fullPath.startsWith("/api/providers/vod") || fullPath.startsWith("/api/providers/series-stream") || fullPath.startsWith("/api/providers/xtream/proxy") || fullPath.startsWith("/api/iptv") || fullPath.startsWith("/api/belix") || fullPath.startsWith("/api/dvb-live");
     const isExpectedUpstreamFailover = fullPath === "/api/extract/stream" && !res.getHeader("Retry-After") && (res.statusCode === 502 || res.statusCode === 503 || res.statusCode === 504);
-    if (isExternalProxyPassThrough && (res.statusCode === 502 || res.statusCode === 504) || isExpectedUpstreamFailover) {
+    if (isExternalProxyPassThrough && !res.getHeader("Retry-After") && (res.statusCode === 502 || res.statusCode === 504) || isExpectedUpstreamFailover) {
       logger.debug({ correlationId, serviceId, path: fullPath, status: res.statusCode, elapsed }, "upstream_proxy_unavailable");
       return;
     }
@@ -4837,7 +4837,7 @@ async function streamingFetch(rawUrl, init = {}) {
     }
     return out;
   };
-  const allowFallback = init.allowTlsFallback !== false && parsed.protocol === "https:" && !STRICT_TLS_ONLY_HOSTS.some((rx) => rx.test(parsed.hostname));
+  const allowFallback = init.allowTlsFallback !== false && (parsed.protocol === "https:" || parsed.protocol === "http:") && !STRICT_TLS_ONLY_HOSTS.some((rx) => rx.test(parsed.hostname));
   const spainDispatcher = getSpainProxyDispatcherForTarget(parsed.toString());
   if (spainDispatcher) {
     const proxiedRes = await undiciFetch2(parsed.toString(), {
@@ -4854,7 +4854,7 @@ async function streamingFetch(rawUrl, init = {}) {
       body: typeof init.body === "string" || Buffer.isBuffer(init.body) ? init.body : void 0,
       timeoutMs,
       signal,
-      rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname)
+      rejectUnauthorized: parsed.protocol === "https:" ? !shouldRelaxStreamingTls(parsed.hostname) : void 0
     });
   }
   try {
@@ -4863,16 +4863,16 @@ async function streamingFetch(rawUrl, init = {}) {
     if (init.signal?.aborted) {
       throw err;
     }
-    if (allowFallback && (shouldRelaxStreamingTls(parsed.hostname) || isTlsCertificateError(err) || isUndiciTimeoutOrConnectError(err))) {
+    if (allowFallback && (parsed.protocol === "http:" || shouldRelaxStreamingTls(parsed.hostname) || isTlsCertificateError(err) || isUndiciTimeoutOrConnectError(err))) {
       DIRECT_IPV4_HTTPS_HOSTS.set(parsed.hostname.toLowerCase().replace(/\.$/, ""), true);
-      logger.debug({ host: parsed.hostname }, "streaming_tls_relaxed_fallback");
+      logger.debug({ host: parsed.hostname, protocol: parsed.protocol }, "streaming_tls_relaxed_fallback");
       return relaxedHttpsRequest(parsed, {
         method: init.method || "GET",
         headers: normalizeHeaders(),
         body: typeof init.body === "string" || Buffer.isBuffer(init.body) ? init.body : void 0,
         timeoutMs,
         signal,
-        rejectUnauthorized: false
+        rejectUnauthorized: parsed.protocol === "https:" ? false : void 0
       });
     }
     throw err;
@@ -6109,6 +6109,10 @@ function parseFrameRateFraction(raw) {
   const n = Number(s);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
+function parsePositiveInt(raw) {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
 function parseFfprobeStreamJson(rawJson) {
   try {
     const parsed = JSON.parse(rawJson);
@@ -6117,7 +6121,17 @@ function parseFfprobeStreamJson(rawJson) {
     if (!vStream || !vStream.codec_name) {
       return null;
     }
-    const aStream = streams.find((s) => s.codec_type === "audio");
+    const aStreams = streams.filter((s) => s.codec_type === "audio");
+    let selectedIdx = aStreams.findIndex(
+      (s) => parsePositiveInt(s.sample_rate) > 0 && parsePositiveInt(s.channels) > 0
+    );
+    if (selectedIdx === -1) {
+      selectedIdx = aStreams.findIndex((s) => parsePositiveInt(s.sample_rate) > 0);
+    }
+    if (selectedIdx === -1 && aStreams.length > 0) {
+      selectedIdx = 0;
+    }
+    const aStream = selectedIdx >= 0 ? aStreams[selectedIdx] : void 0;
     return {
       videoCodec: String(vStream.codec_name || "").toLowerCase(),
       pixFmt: String(vStream.pix_fmt || "").toLowerCase(),
@@ -6127,7 +6141,12 @@ function parseFfprobeStreamJson(rawJson) {
       fps: parseFrameRateFraction(vStream.avg_frame_rate) || parseFrameRateFraction(vStream.r_frame_rate) || 25,
       audioCodec: String(aStream?.codec_name || "").toLowerCase(),
       audioProfile: String(aStream?.profile || "").trim(),
-      hasAudio: Boolean(aStream)
+      hasAudio: Boolean(aStream),
+      ...aStream ? {
+        audioSampleRate: parsePositiveInt(aStream.sample_rate),
+        audioChannels: parsePositiveInt(aStream.channels),
+        audioStreamIndex: selectedIdx
+      } : {}
     };
   } catch {
     return null;
@@ -6148,7 +6167,7 @@ async function probeDvbStreamFromBuffer(preamble, cacheKeyUrl = "") {
       "-f",
       "mpegts",
       "-analyzeduration",
-      "450000",
+      "900000",
       "-probesize",
       String(preamble.length),
       "-show_streams",
@@ -6201,9 +6220,9 @@ async function probeDvbStreamCodec(cleanUpstream, referer = "", isXtreamLive = f
     "-rw_timeout",
     "2600000",
     "-analyzeduration",
-    "450000",
+    "900000",
     "-probesize",
-    "450000",
+    "650000",
     "-show_streams",
     "-of",
     "json",
@@ -6257,7 +6276,9 @@ function buildDvbLiveFfmpegArgs(options) {
     isXtreamLive,
     playlistPath,
     segmentPattern,
-    probe
+    probe,
+    disableAudio = false,
+    disableAudioCopy = false
   } = options;
   const actualInput = inputUrl || cleanUpstream;
   const isPipeInput = actualInput === "pipe:0";
@@ -6265,11 +6286,17 @@ function buildDvbLiveFfmpegArgs(options) {
   const isUhd4kStream = /\/stream\/6[4568]\//i.test(cleanUpstream) || (probe ? probe.width >= 3e3 || probe.height >= 1800 : false);
   const isInterlaced = Boolean(probe && /^(tt|bb|tb|bt)$/i.test(probe.fieldOrder));
   const isHighFps = Boolean(probe && probe.fps > 31);
+  const probeMissingAudioParams = Boolean(
+    probe && probe.hasAudio && (probe.audioSampleRate !== void 0 && probe.audioSampleRate <= 0 || probe.audioChannels !== void 0 && probe.audioChannels <= 0)
+  );
+  const shouldDropAudio = Boolean(
+    disableAudio || probe && !probe.hasAudio || probeMissingAudioParams
+  );
   const canCopyVideo = Boolean(
     probe && probe.videoCodec === "h264" && (!probe.pixFmt || /^yuvj?420p$/i.test(probe.pixFmt)) && !isInterlaced && !isUhd4kStream && !isFastProfile
   );
   const canCopyAudio = Boolean(
-    canCopyVideo && probe?.hasAudio && probe.audioCodec === "aac" && (!probe.audioProfile || /^(lc|main)$/i.test(probe.audioProfile))
+    !shouldDropAudio && !disableAudioCopy && canCopyVideo && probe?.hasAudio && probe.audioCodec === "aac" && (!probe.audioProfile || /^(lc|main)$/i.test(probe.audioProfile)) && (probe.audioSampleRate === void 0 || probe.audioSampleRate > 0) && (probe.audioChannels === void 0 || probe.audioChannels > 0)
   );
   const ffArgs = ["-hide_banner", "-loglevel", "error"];
   if (!isPipeInput) {
@@ -6280,13 +6307,10 @@ function buildDvbLiveFfmpegArgs(options) {
 `);
     }
   }
+  const audioCodecArgs = shouldDropAudio ? ["-an"] : canCopyAudio ? ["-c:a", "copy"] : ["-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", isFastProfile ? "128k" : "160k"];
   let codecArgs;
   if (canCopyVideo) {
-    codecArgs = [
-      "-c:v",
-      "copy",
-      ...canCopyAudio ? ["-c:a", "copy"] : ["-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "160k"]
-    ];
+    codecArgs = ["-c:v", "copy", ...audioCodecArgs];
   } else {
     const vfParts = [];
     if (isInterlaced) {
@@ -6331,16 +6355,10 @@ function buildDvbLiveFfmpegArgs(options) {
       "expr:gte(t,n_forced*2)",
       "-threads",
       "0",
-      "-c:a",
-      "aac",
-      "-ac",
-      "2",
-      "-ar",
-      "48000",
-      "-b:a",
-      isFastProfile ? "128k" : "160k"
+      ...audioCodecArgs
     ];
   }
+  const audioMapSpec = probe?.audioStreamIndex !== void 0 && probe.audioStreamIndex >= 0 ? `0:a:${probe.audioStreamIndex}?` : "0:a:0?";
   ffArgs.push(
     ...isPipeInput ? ["-f", "mpegts"] : [
       ...isXtreamLive ? [] : ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2"],
@@ -6349,9 +6367,9 @@ function buildDvbLiveFfmpegArgs(options) {
       .../\.m3u8(\?|$)/i.test(cleanUpstream) ? ["-live_start_index", "-3"] : []
     ],
     "-analyzeduration",
-    "280000",
+    "1200000",
     "-probesize",
-    "280000",
+    "1500000",
     "-fflags",
     "+genpts+discardcorrupt",
     "-err_detect",
@@ -6362,8 +6380,7 @@ function buildDvbLiveFfmpegArgs(options) {
     actualInput,
     "-map",
     "0:v:0",
-    "-map",
-    "0:a:0?",
+    ...shouldDropAudio ? [] : ["-map", audioMapSpec],
     ...codecArgs,
     "-sn",
     "-dn",
@@ -6421,7 +6438,7 @@ async function openSingleSocketMpegTsStream(options) {
     const reader = resp.body.getReader();
     const chunks = [];
     let totalBytes = 0;
-    const targetPreamble = cachedProbe ? 48e3 : 22e4;
+    const targetPreamble = cachedProbe ? 96e3 : 26e4;
     while (totalBytes < targetPreamble) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -6960,7 +6977,7 @@ async function probeDvbUpstreamReachable(cleanUpstream, referer, timeoutMs = 260
       dvbHostUpCache.set(streamKey, true);
       return true;
     }
-    if (resp.status === 404 || resp.status >= 500) {
+    if (resp.status === 401 || resp.status === 403 || resp.status === 404 || resp.status === 407 || resp.status === 429 || resp.status >= 500) {
       markDvbUpstreamDown(cleanUpstream, `HTTP ${resp.status}`, 25e3);
       return false;
     }
@@ -7088,7 +7105,7 @@ async function ensureLiveDvbCleanHlsSession(rawUpstreamUrl, profile = "hd", refe
   inflightDvbSessionStarts.set(sessionKey, runPromise);
   return runPromise;
 }
-async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream, sessionKey, profile, referer, attempt) {
+async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream, sessionKey, profile, referer, attempt, optionsOverride = {}) {
   const existing = liveDvbSessions.get(sessionKey);
   if (existing && !existing.dead) {
     existing.lastAccessAt = Date.now();
@@ -7189,7 +7206,9 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     isXtreamLive,
     playlistPath,
     segmentPattern,
-    probe
+    probe,
+    disableAudio: optionsOverride.disableAudio,
+    disableAudioCopy: optionsOverride.disableAudioCopy
   });
   const proc = spawn3(FFMPEG_BIN, ffArgs);
   const session = {
@@ -7228,6 +7247,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   }
   let stderrTail = "";
   let hadNetworkFailure = false;
+  let hadAudioInitFailure = false;
   proc.stderr?.on("data", (chunk) => {
     stderrTail = (stderrTail + chunk.toString("utf8")).slice(-400);
   });
@@ -7240,9 +7260,14 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       hadNetworkFailure = /connection timed out|connection refused|no route to host|failed to resolve|404 not found|502 bad gateway|503 service/i.test(
         stderrTail
       );
+      hadAudioInitFailure = /sample rate not set|error initializing output stream 0:1|incorrect codec parameters/i.test(
+        stderrTail
+      );
       if (hadNetworkFailure) {
         markDvbUpstreamDown(cleanUpstream, stderrTail.slice(0, 120), 45e3);
         logger.debug({ key: sessionKey, code }, "dvb_upstream_unreachable");
+      } else if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudio) {
+        logger.info({ key: sessionKey, code }, "dvb_ffmpeg_audio_header_retry");
       } else {
         logger.warn({ key: sessionKey, code, stderrTail }, "dvb_ffmpeg_exited_early");
       }
@@ -7296,6 +7321,21 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   }
   const elapsed = Date.now() - session.startedAt;
   destroyLiveDvbSession(sessionKey);
+  if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudio && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {
+    probedStreamCache.delete(cleanUpstream);
+    if (isXtreamLive) {
+      await new Promise((r) => setTimeout(r, 90));
+    }
+    return startOrReuseLiveDvbCleanHlsSession(
+      rawUpstreamUrl,
+      cleanUpstream,
+      sessionKey,
+      profile,
+      referer,
+      1,
+      { disableAudio: true, disableAudioCopy: true }
+    );
+  }
   if (!isXtreamLive && attempt === 0 && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {
     return startOrReuseLiveDvbCleanHlsSession(
       rawUpstreamUrl,
@@ -8795,6 +8835,371 @@ async function probeChannelTrack(track, options) {
   }
 }
 
+// server/services/liveSignalOrchestrator.ts
+var DEFAULT_COOLDOWN_MS = 5 * 60 * 1e3;
+var FAILURE_THRESHOLD = 3;
+var ProviderCircuitRegistry = class {
+  circuits = /* @__PURE__ */ new Map();
+  cooldownMs;
+  failureThreshold;
+  constructor(opts) {
+    this.cooldownMs = opts?.cooldownMs ?? DEFAULT_COOLDOWN_MS;
+    this.failureThreshold = opts?.failureThreshold ?? FAILURE_THRESHOLD;
+  }
+  getOrInit(providerKey) {
+    const clean = String(providerKey || "unknown").trim().toLowerCase() || "unknown";
+    let entry = this.circuits.get(clean);
+    if (!entry) {
+      entry = {
+        providerKey: clean,
+        state: "CLOSED",
+        consecutiveFailures: 0,
+        openedAt: null,
+        cooldownUntil: 0,
+        halfOpenProbing: false,
+        lastSuccessAt: null
+      };
+      this.circuits.set(clean, entry);
+    }
+    return entry;
+  }
+  getState(providerKey, now = Date.now()) {
+    const entry = this.getOrInit(providerKey);
+    if (entry.state === "OPEN" && now >= entry.cooldownUntil) {
+      entry.state = "HALF_OPEN";
+      entry.halfOpenProbing = false;
+    }
+    return { ...entry };
+  }
+  canAttempt(providerKey, now = Date.now()) {
+    const entry = this.getOrInit(providerKey);
+    if (entry.state === "CLOSED") return true;
+    if (entry.state === "OPEN") {
+      if (now >= entry.cooldownUntil) {
+        entry.state = "HALF_OPEN";
+        entry.halfOpenProbing = true;
+        return true;
+      }
+      return false;
+    }
+    if (!entry.halfOpenProbing) {
+      entry.halfOpenProbing = true;
+      return true;
+    }
+    return false;
+  }
+  recordSuccess(providerKey, now = Date.now()) {
+    const entry = this.getOrInit(providerKey);
+    entry.state = "CLOSED";
+    entry.consecutiveFailures = 0;
+    entry.openedAt = null;
+    entry.cooldownUntil = 0;
+    entry.halfOpenProbing = false;
+    entry.lastSuccessAt = now;
+    entry.lastError = void 0;
+    return { ...entry };
+  }
+  recordFailure(providerKey, reason = "timeout", now = Date.now()) {
+    const entry = this.getOrInit(providerKey);
+    entry.consecutiveFailures += 1;
+    entry.lastError = reason;
+    if (entry.state === "HALF_OPEN" || entry.consecutiveFailures >= this.failureThreshold) {
+      entry.state = "OPEN";
+      entry.openedAt = now;
+      entry.cooldownUntil = now + this.cooldownMs;
+      entry.halfOpenProbing = false;
+    }
+    return { ...entry };
+  }
+  isOpen(providerKey, now = Date.now()) {
+    return this.getState(providerKey, now).state === "OPEN";
+  }
+  getAllSnapshots(now = Date.now()) {
+    const out = [];
+    for (const key of this.circuits.keys()) {
+      out.push(this.getState(key, now));
+    }
+    return out;
+  }
+  clear() {
+    this.circuits.clear();
+  }
+};
+var providerCircuitRegistry = new ProviderCircuitRegistry();
+function unwrapProxiedUrl(rawUrl) {
+  const clean = String(rawUrl || "").trim();
+  if (clean.startsWith("/api/hls-proxy") || clean.startsWith("/api/dvb-live")) {
+    try {
+      const inner = new URL(clean, "http://localhost").searchParams.get("url");
+      if (inner) return inner.trim();
+    } catch {
+    }
+  }
+  return clean;
+}
+function getProviderDiversityKey(track) {
+  const src = String(track.sourceUrl || "").trim();
+  const unwrapped = unwrapProxiedUrl(src);
+  const low = unwrapped.toLowerCase();
+  const xtMatch = src.match(/^\/api\/providers\/(?:live|vod|series-stream)\/([^/?#]+)/i);
+  if (xtMatch && xtMatch[1]) {
+    return `xtream:${decodeURIComponent(xtMatch[1]).toLowerCase()}`;
+  }
+  if (src.startsWith("/api/belix/")) return "belix";
+  if (low.includes("90.163.85.113:8093") || src.startsWith("/api/dvb-live/")) return "dvb-headend";
+  if (low.includes("rtvelivestream.rtve.es") || low.includes("rtve.es")) return "rtve";
+  if (low.includes("atresplayer.com") || low.includes("a3directo")) return "atresplayer";
+  if (low.includes("3catdirectes.cat") || low.includes("ccma.cat")) return "3cat";
+  if (low.includes("eitb.eus")) return "eitb";
+  if (low.includes("mediaset.es") || low.includes("mitele.es")) return "mediaset";
+  if (low.includes("ottera.tv")) return "ottera";
+  if (low.includes("rbtv") || low.includes("rojadirect") || low.includes("footunder")) return "rbtv-sports";
+  if (low.includes("stmify") || low.includes("streamxhd")) return "streamxhd";
+  try {
+    const host = new URL(unwrapped).hostname.replace(/^www\./, "").toLowerCase();
+    const parts = host.split(".");
+    if (parts.length >= 2 && !/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+      return `cdn:${parts.slice(-2).join(".")}`;
+    }
+    return `host:${host}`;
+  } catch {
+    return `src:${src.slice(0, 32).toLowerCase()}`;
+  }
+}
+function classifyTransportTier(track) {
+  const src = String(track.sourceUrl || "").trim();
+  const unwrapped = unwrapProxiedUrl(src);
+  const low = `${src} ${unwrapped}`.toLowerCase();
+  const resolver = String(track.resolverType || "").toLowerCase();
+  if (resolver === "web_embed" || resolver === "sports_channel" && !/\.m3u8(\?|$)/i.test(unwrapped) && !src.startsWith("/api/")) {
+    return 3;
+  }
+  if (unwrapped.includes("90.163.85.113:8093") || src.startsWith("/api/dvb-live/")) {
+    return 3;
+  }
+  if (/\.ts(\?|$)/i.test(unwrapped) && !/\.m3u8(\?|$)/i.test(unwrapped)) {
+    return 2;
+  }
+  if (/\.m3u8(\?|$)/i.test(low) || src.startsWith("/api/providers/live/") || src.startsWith("/api/belix/stream/") || resolver === "tdt_hls" || resolver === "direct_hls") {
+    return 1;
+  }
+  return 2;
+}
+function detectClientPlatform(uaOrHint, explicitPlatform) {
+  const exp = String(explicitPlatform || "").trim().toLowerCase();
+  if (exp === "tizen" || exp === "samsung") return "tizen";
+  if (exp === "webos" || exp === "lg") return "webos";
+  if (exp === "android_tv" || exp === "androidtv" || exp === "tv") return "android_tv";
+  if (exp === "mobile" || exp === "ios" || exp === "android") return "mobile";
+  if (exp === "web" || exp === "desktop") return "web";
+  const ua = String(uaOrHint || "");
+  if (/Tizen|SMART-TV/i.test(ua)) return "tizen";
+  if (/Web0S|webOS|NetCast/i.test(ua)) return "webos";
+  if (/AFT[A-Z]|Android TV|BRAVIA|GoogleTV|Shield|MIBOX/i.test(ua)) return "android_tv";
+  if (/iPhone|iPad|iPod|Android|Mobile/i.test(ua)) return "mobile";
+  return "web";
+}
+function isTrackHevcLikely(track) {
+  const codec = String(track.health?.videoCodec || "").toLowerCase();
+  if (/^(?:hev1|hvc1|hevc|h\.?265)/.test(codec)) return true;
+  const hay = `${track.label || ""} ${track.quality || ""} ${track.sourceUrl || ""}`.toLowerCase();
+  return /\b(?:hevc|h\.?265|x265|uhd|4k)\b/.test(hay);
+}
+function isTrackAudioIncompatibleForTvOrSafari(track) {
+  const aCodec = String(track.health?.audioCodec || "").toLowerCase();
+  if (/^(?:ac-3|ec-3|eac3|dts|truehd)/.test(aCodec)) return true;
+  const hay = `${track.label || ""} ${track.quality || ""}`.toLowerCase();
+  return /\b(?:ac3|eac3|dts|5\.1|raw)\b/.test(hay);
+}
+function adaptTrackUrlForPlatform(streamUrl, platform) {
+  const clean = String(streamUrl || "").trim();
+  if (!clean) return clean;
+  if (platform === "tizen" || platform === "webos") {
+    if (clean.startsWith("/api/hls-proxy") && !/[?&]aac=1\b/.test(clean)) {
+      return `${clean}${clean.includes("?") ? "&" : "?"}aac=1`;
+    }
+  }
+  return clean;
+}
+function selectDiverseLiveTracks(tracks, opts) {
+  if (!Array.isArray(tracks) || tracks.length === 0) return [];
+  const platform = opts?.platform ?? "web";
+  const registry = opts?.circuitRegistry ?? providerCircuitRegistry;
+  const minDistinct = Math.max(1, opts?.minDistinctProviders ?? 4);
+  const preserveOrder = Boolean(opts?.preserveOrder);
+  const now = opts?.now ?? Date.now();
+  const isStrictH264Platform = platform === "tizen" || platform === "webos" || platform === "mobile";
+  const annotated = tracks.map((track, idx) => {
+    const providerKey = getProviderDiversityKey(track);
+    const circuit = registry.getState(providerKey, now);
+    const status = track.health?.status ?? "unknown";
+    const isDown = status === "down" || circuit.state === "OPEN";
+    const transportTier = classifyTransportTier(track);
+    const hevcPenalty = isStrictH264Platform && isTrackHevcLikely(track) ? 1 : 0;
+    const audioPenalty = isStrictH264Platform && isTrackAudioIncompatibleForTvOrSafari(track) ? 1 : 0;
+    const statusRank = circuit.state === "OPEN" ? 4 : status === "up" ? 0 : status === "degraded" ? 1 : status === "unknown" ? 2 : 3;
+    const latency = track.health?.latencyMs ?? 1200;
+    return {
+      track,
+      idx,
+      providerKey,
+      isDown,
+      transportTier,
+      hevcPenalty,
+      audioPenalty,
+      statusRank,
+      latency
+    };
+  });
+  annotated.sort((a, b) => {
+    if (a.isDown !== b.isDown) return a.isDown ? 1 : -1;
+    if (preserveOrder) return a.idx - b.idx;
+    if (a.hevcPenalty !== b.hevcPenalty) return a.hevcPenalty - b.hevcPenalty;
+    if (a.audioPenalty !== b.audioPenalty) return a.audioPenalty - b.audioPenalty;
+    if (a.transportTier !== b.transportTier) return a.transportTier - b.transportTier;
+    if (a.statusRank !== b.statusRank) return a.statusRank - b.statusRank;
+    const aLatBucket = Math.floor(a.latency / 450);
+    const bLatBucket = Math.floor(b.latency / 450);
+    if (aLatBucket !== bLatBucket) return aLatBucket - bLatBucket;
+    return a.idx - b.idx;
+  });
+  const primaryDiverse = [];
+  const overflow = [];
+  const seenProviders = /* @__PURE__ */ new Set();
+  for (const item of annotated) {
+    if (!seenProviders.has(item.providerKey)) {
+      seenProviders.add(item.providerKey);
+      primaryDiverse.push(item);
+    } else {
+      overflow.push(item);
+    }
+  }
+  const ordered = [...primaryDiverse, ...overflow].map((entry) => ({
+    ...entry.track,
+    resolvedStreamUrl: entry.track.resolvedStreamUrl ? adaptTrackUrlForPlatform(entry.track.resolvedStreamUrl, platform) : entry.track.resolvedStreamUrl
+  }));
+  void minDistinct;
+  return ordered;
+}
+async function raceHedgedLiveTracks(tracks, resolveCandidate, opts) {
+  const startedAt = Date.now();
+  const ordered = selectDiverseLiveTracks(tracks, opts);
+  if (ordered.length === 0) {
+    return { winner: null, resolvedUrl: null, orderedTracks: [], elapsedMs: 0, waveUsed: 0 };
+  }
+  const registry = opts?.circuitRegistry ?? providerCircuitRegistry;
+  const wave2DelayMs = opts?.wave2DelayMs ?? 350;
+  const hardDeadlineMs = opts?.hardDeadlineMs ?? 4200;
+  const platform = opts?.platform ?? "web";
+  const raceCandidates = [];
+  const usedProv = /* @__PURE__ */ new Set();
+  for (const tr of ordered) {
+    const pKey = getProviderDiversityKey(tr);
+    if (!registry.canAttempt(pKey)) continue;
+    if (usedProv.has(pKey)) continue;
+    usedProv.add(pKey);
+    raceCandidates.push(tr);
+    if (raceCandidates.length >= 6) break;
+  }
+  if (raceCandidates.length < 4) {
+    for (const tr of ordered) {
+      if (raceCandidates.includes(tr)) continue;
+      raceCandidates.push(tr);
+      if (raceCandidates.length >= 6) break;
+    }
+  }
+  if (raceCandidates.length === 0) {
+    raceCandidates.push(...ordered.slice(0, 4));
+  }
+  const wave1 = raceCandidates.slice(0, 3);
+  const wave2 = raceCandidates.slice(3, 6);
+  return new Promise((resolve) => {
+    let settled = false;
+    let activeControllers = [];
+    let pendingCount = 0;
+    let wave2Launched = false;
+    let wave2Timer = null;
+    let deadlineTimer = null;
+    const cleanup = () => {
+      if (wave2Timer) clearTimeout(wave2Timer);
+      if (deadlineTimer) clearTimeout(deadlineTimer);
+      for (const ctrl of activeControllers) {
+        try {
+          ctrl.abort();
+        } catch {
+        }
+      }
+      activeControllers = [];
+    };
+    const finish = (winner, resolvedUrl, waveUsed) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      const adapted = resolvedUrl ? adaptTrackUrlForPlatform(resolvedUrl, platform) : null;
+      const reordered = winner && adapted ? [
+        { ...winner, resolvedStreamUrl: adapted },
+        ...ordered.filter((t) => t.id !== winner.id || t.sourceUrl !== winner.sourceUrl)
+      ] : ordered;
+      resolve({
+        winner,
+        resolvedUrl: adapted,
+        orderedTracks: reordered,
+        elapsedMs: Date.now() - startedAt,
+        waveUsed
+      });
+    };
+    const triggerWave2 = () => {
+      if (settled || wave2Launched || wave2.length === 0) return;
+      wave2Launched = true;
+      if (wave2Timer) {
+        clearTimeout(wave2Timer);
+        wave2Timer = null;
+      }
+      for (const tr of wave2) {
+        launchCandidate(tr, 2);
+      }
+    };
+    const launchCandidate = (track, waveNum) => {
+      if (settled) return;
+      const pKey = getProviderDiversityKey(track);
+      const ctrl = new AbortController();
+      activeControllers.push(ctrl);
+      pendingCount += 1;
+      void resolveCandidate(track, ctrl.signal).then((url) => {
+        if (settled) return;
+        if (url) {
+          registry.recordSuccess(pKey);
+          finish(track, url, waveNum);
+          return;
+        }
+        registry.recordFailure(pKey, "empty_manifest");
+      }).catch(() => {
+        if (!settled) {
+          registry.recordFailure(pKey, "probe_error");
+        }
+      }).finally(() => {
+        pendingCount -= 1;
+        if (settled || pendingCount > 0) return;
+        if (!wave2Launched && wave2.length > 0) {
+          triggerWave2();
+        } else {
+          finish(null, null, 0);
+        }
+      });
+    };
+    for (const tr of wave1) {
+      launchCandidate(tr, 1);
+    }
+    if (wave2.length > 0) {
+      wave2Timer = setTimeout(triggerWave2, wave2DelayMs);
+    }
+    deadlineTimer = setTimeout(() => {
+      finish(null, null, 0);
+    }, hardDeadlineMs);
+  });
+}
+var CODEC_CACHE_TTL_MS = 6 * 60 * 60 * 1e3;
+
 // server/services/channelHealthMonitor.ts
 var CHANNEL_HEALTH_SNAPSHOT_PATH = "/tmp/naimcine-channel-health-v1.json";
 var HEALTH_HYDRATE_MAX_AGE_MS = 20 * 60 * 1e3;
@@ -8880,6 +9285,12 @@ var ChannelHealthMonitor = class {
       qoeRebuffers,
       qoeFailures
     });
+    const providerKey = getProviderDiversityKey({ sourceUrl });
+    if (feedback.failed) {
+      providerCircuitRegistry.recordFailure(providerKey, "qoe_playback_failure");
+    } else {
+      providerCircuitRegistry.recordSuccess(providerKey);
+    }
     this.schedulePersist();
   }
   prioritizeTracks(tracks) {
@@ -8950,7 +9361,15 @@ var ChannelHealthMonitor = class {
       }
       return a.originalIndex - b.originalIndex;
     });
-    return indexed.map((entry) => entry.track);
+    const sorted = indexed.map((entry) => entry.track);
+    const distinctCount = new Set(sorted.map((t) => getProviderDiversityKey(t))).size;
+    if (distinctCount >= 2) {
+      return selectDiverseLiveTracks(sorted, {
+        minDistinctProviders: 4,
+        preserveOrder: true
+      });
+    }
+    return sorted;
   }
   prioritizeChannels(channels) {
     if (!Array.isArray(channels)) return [];
@@ -20736,6 +21155,9 @@ function registerYouTubeCatalogRoutes(app2) {
   });
 }
 
+// server/routes/sports.ts
+import fs11 from "fs";
+
 // server/services/providers/xtreamMultiProviderService.ts
 import { execFile as execFile3, spawn as spawn5 } from "node:child_process";
 import crypto8 from "node:crypto";
@@ -21053,6 +21475,8 @@ var serverCatalogCache = /* @__PURE__ */ new Map();
 var inFlightSyncMap = /* @__PURE__ */ new Map();
 var seriesInfoCache = new LruTtlCache(300, 15 * 60 * 1e3);
 var vodCodecProbeCache = new LruTtlCache(600, 60 * 60 * 1e3);
+var probeAliveCache = new LruTtlCache(800, 45e3);
+var EXCLUDED_NON_ASIAN_NOW_RE = /\b(?:uk|gb|ie)\s*[:|]\s*now\s*tv\b|\bsky\s*(?:cinema|sports)\b|\bnow\s*(?:cinema|entertainment|kids|atlantic|comedy|documentaries|greats|sci-fi|action|thriller|romance)\b/i;
 var activeSyncCount = 0;
 var syncWaitQueue = [];
 var MAX_CONCURRENT_PROVIDER_SYNCS = 6;
@@ -21232,7 +21656,9 @@ async function fetchXtreamJsonAction(baseUrl, account, action, extraParams, time
   let abortedOnTimeout = false;
   try {
     const res = await streamingFetch(targetUrl, { headers, timeoutMs });
-    if (res.status === 401 || res.status === 403 || res.status === 404) {
+    if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 407 || res.status === 429) {
+      void res.body?.cancel().catch(() => {
+      });
       return { ok: false, accountRejected: true };
     }
     if (res.ok) {
@@ -22138,7 +22564,7 @@ function getUnifiedBestQualityLiveChannels(opts) {
   for (const cat of catalogs) {
     for (const item of cat.liveStreams) {
       if (/\b(?:adult|xxx|18\+|porn|erotic)\b/i.test(`${item.categoryName} ${item.name}`)) continue;
-      if (/\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i.test(`${item.categoryName} ${item.name}`)) continue;
+      if (EXCLUDED_NON_ASIAN_NOW_RE.test(`${item.categoryName} ${item.name}`)) continue;
       const normName2 = normalizeAsianChannelGroupingKey(item.name);
       if (!normName2 || normName2.length < 2) continue;
       if (cleanQ && !normName2.includes(cleanQ) && !item.categoryName.toLowerCase().includes(cleanQ)) {
@@ -22236,7 +22662,7 @@ function getIndexedWarmLiveSportsEntries(catalogs) {
   for (const cat of catalogs) {
     for (const item of cat.liveStreams) {
       if (/[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/.test(item.name)) continue;
-      if (/\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i.test(`${item.categoryName} ${item.name}`)) continue;
+      if (EXCLUDED_NON_ASIAN_NOW_RE.test(`${item.categoryName} ${item.name}`)) continue;
       const hay = normalizeSportsKeywordMatchText(`${item.name} ${item.categoryName}`);
       if (!hay) continue;
       const lang = item.langTag || inferProviderTrackLang(item.categoryName, item.name);
@@ -22517,6 +22943,31 @@ function injectPriorityXtreamTracksIntoChannels(channels) {
     };
   });
 }
+async function readUpstreamHeadChunkValid(upstream, timeoutMs = 2200) {
+  if (!upstream.body) return false;
+  const reader = upstream.body.getReader();
+  try {
+    const first = await Promise.race([
+      reader.read(),
+      new Promise(
+        (resolve) => setTimeout(() => resolve({ done: true, value: void 0 }), timeoutMs)
+      )
+    ]);
+    if (first.done || !first.value || first.value.byteLength < 16) {
+      return false;
+    }
+    const sample = Buffer.from(first.value.subarray(0, Math.min(96, first.value.byteLength))).toString("utf8").trimStart().toLowerCase();
+    if (sample.startsWith("<!doc") || sample.startsWith("<html") || sample.startsWith('{"') || sample.startsWith("404 ") || sample.startsWith("error")) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    void reader.cancel().catch(() => {
+    });
+  }
+}
 async function probeProviderStreamAlive(playbackUrl) {
   const m = String(playbackUrl || "").trim().match(/^\/api\/providers\/(vod|series-stream|live)\/([^/]+)\/([a-zA-Z0-9_-]+)(?:\.([a-z0-9]+))?/i);
   if (!m) return true;
@@ -22524,11 +22975,16 @@ async function probeProviderStreamAlive(playbackUrl) {
   const providerId = decodeURIComponent(m[2]);
   const streamId = decodeURIComponent(m[3]);
   const ext = sanitizeExt(m[4], routeKind === "live" ? "m3u8" : "mp4");
+  const cacheKey = `${routeKind}:${providerId}:${streamId}.${ext}`;
+  const cachedAlive = probeAliveCache.get(cacheKey);
+  if (typeof cachedAlive === "boolean") return cachedAlive;
   const provider = getDefaultProviderById(providerId);
   if (!provider) return false;
   if (routeKind === "live") {
     const manifest = await resolveProviderLiveManifest(providerId, streamId).catch(() => null);
-    return Boolean(manifest);
+    const ok = Boolean(manifest);
+    probeAliveCache.set(cacheKey, ok);
+    return ok;
   }
   const upstreamKind = routeKind === "vod" ? "movie" : "series";
   const cleanOrigin = provider.baseUrl.replace(/\/+$/, "");
@@ -22544,6 +23000,7 @@ async function probeProviderStreamAlive(playbackUrl) {
         if (loaded && loaded.text) {
           activeAccountIndexMap.set(provider.id, index);
           recordAccountSuccessMeta(provider.id, account);
+          probeAliveCache.set(cacheKey, true);
           return true;
         }
         if (loaded?.rejectedAuth) {
@@ -22561,23 +23018,33 @@ async function probeProviderStreamAlive(playbackUrl) {
         },
         timeoutMs: 2600
       });
-      if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404) {
+      if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404 || upstream.status === 407 || upstream.status === 429) {
         void upstream.body?.cancel().catch(() => {
         });
-        markAccountCooldown(provider.id, account);
+        markAccountCooldown(
+          provider.id,
+          account,
+          upstream.status === 407 || upstream.status === 429 ? 45e3 : ACCOUNT_COOLDOWN_MS
+        );
         continue;
       }
       const ct = String(upstream.headers.get("content-type") || "").toLowerCase();
-      void upstream.body?.cancel().catch(() => {
-      });
-      if ((upstream.ok || upstream.status === 206) && !ct.includes("text/html") && !ct.includes("application/json")) {
+      if (!upstream.ok && upstream.status !== 206 || ct.includes("text/html") || ct.includes("application/json")) {
+        void upstream.body?.cancel().catch(() => {
+        });
+        continue;
+      }
+      const hasValidBytes = await readUpstreamHeadChunkValid(upstream, 2200);
+      if (hasValidBytes) {
         activeAccountIndexMap.set(provider.id, index);
         recordAccountSuccessMeta(provider.id, account);
+        probeAliveCache.set(cacheKey, true);
         return true;
       }
     } catch {
     }
   }
+  probeAliveCache.set(cacheKey, false);
   return false;
 }
 async function fetchProviderSeriesInfo(providerId, seriesId) {
@@ -22754,10 +23221,10 @@ async function fetchProviderPlaylistText(targetUrl, referer, timeoutMs = 2400) {
   };
   try {
     const res = await streamingFetch(targetUrl, { headers, timeoutMs });
-    if (res.status === 401 || res.status === 403 || res.status === 404) {
+    if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 407 || res.status === 429) {
       void res.body?.cancel().catch(() => {
       });
-      return { text: "", baseUrl: targetUrl, rejectedAuth: true };
+      return { text: "", baseUrl: targetUrl, rejectedAuth: true, status: res.status };
     }
     if (res.ok) {
       const text2 = await res.text();
@@ -22810,6 +23277,13 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       }
       return manifest;
     };
+    const applyRejectedCooldown = (account, status) => {
+      markAccountCooldown(
+        provider.id,
+        account,
+        status === 407 || status === 429 ? 45e3 : ACCOUNT_COOLDOWN_MS
+      );
+    };
     for (const { account, index } of getRotatedAccountOrder(provider).slice(0, 2)) {
       if (Date.now() > resolveDeadline) break;
       const u = encodeURIComponent(account.username);
@@ -22826,12 +23300,14 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
           return recordSuccess(warmManifest);
         }
       }
-      if (preferredProto === "m3u8") {
-        const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
+      const accMeta = accountMetaMap.get(buildAccountMetaKey(provider.id, account));
+      const accountIsCooling = Boolean(accMeta?.cooldownUntil && accMeta.cooldownUntil > Date.now());
+      const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
+      if (preferredProto === "m3u8" || accountIsCooling) {
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
-          isTestEnv ? 2200 : 2400
+          isTestEnv ? 1800 : accountIsCooling ? 1400 : 2400
         ).catch(() => null);
         if (loaded && loaded.text) {
           activeAccountIndexMap.set(provider.id, index);
@@ -22848,7 +23324,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
           return recordSuccess(rewritten);
         }
         if (loaded?.rejectedAuth) {
-          markAccountCooldown(provider.id, account);
+          applyRejectedCooldown(account, loaded.status);
           continue;
         }
       }
@@ -22865,8 +23341,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
           }
         }
       }
-      if (preferredProto === "ts" && Date.now() <= resolveDeadline) {
-        const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
+      if (preferredProto === "ts" && !accountIsCooling && Date.now() <= resolveDeadline) {
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
@@ -22887,7 +23362,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
           return recordSuccess(rewritten);
         }
         if (loaded?.rejectedAuth) {
-          markAccountCooldown(provider.id, account);
+          applyRejectedCooldown(account, loaded.status);
         }
       }
     }
@@ -22966,10 +23441,10 @@ async function fetchProviderOpaqueSegment(tokenWithExt, rangeHeader) {
 async function probeVodCodecCached(cacheKey, targetUrl, referer) {
   const cached = vodCodecProbeCache.get(cacheKey);
   if (cached) return cached;
-  if (process.env.NODE_ENV === "test" || Boolean(process.env.VITEST)) return null;
+  if (process.env.NODE_ENV === "test" || Boolean(process.env.VITEST) || !FFPROBE_BIN) return null;
   try {
     const { stdout } = await execFileAsync(
-      "/usr/bin/ffprobe",
+      FFPROBE_BIN,
       [
         "-v",
         "quiet",
@@ -23037,7 +23512,11 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
         return;
       }
       if (loaded?.rejectedAuth) {
-        markAccountCooldown(provider.id, account);
+        markAccountCooldown(
+          provider.id,
+          account,
+          loaded.status === 407 || loaded.status === 429 ? 45e3 : ACCOUNT_COOLDOWN_MS
+        );
       }
     }
     res.status(502).json({ success: false, error: "Stream no disponible temporalmente" });
@@ -23067,6 +23546,35 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
   if (strategy !== "direct_range" && req.method !== "HEAD" && req.query.raw !== "1") {
     const rawSeek = Number(req.query.t);
     const seekSec = Number.isFinite(rawSeek) && rawSeek > 0 && rawSeek <= 43200 ? Math.floor(rawSeek) : 0;
+    const preflightReachableAccount = async (targetUrl) => {
+      try {
+        const up = await streamingFetch(targetUrl, {
+          method: "GET",
+          headers: {
+            "User-Agent": "IPTVSmartersPlayer",
+            Accept: "*/*",
+            Referer: referer,
+            Range: "bytes=0-65535"
+          },
+          timeoutMs: 2200
+        });
+        if (up.status === 401 || up.status === 403 || up.status === 404 || up.status === 407 || up.status === 429) {
+          void up.body?.cancel().catch(() => {
+          });
+          return "auth_fail";
+        }
+        const ct = String(up.headers.get("content-type") || "").toLowerCase();
+        if (!up.ok && up.status !== 206 || ct.includes("text/html") || ct.includes("application/json")) {
+          void up.body?.cancel().catch(() => {
+          });
+          return "bad";
+        }
+        const validBytes = await readUpstreamHeadChunkValid(up, 2e3);
+        return validBytes ? "ok" : "bad";
+      } catch {
+        return "bad";
+      }
+    };
     for (const { account, index } of getRotatedAccountOrder(provider)) {
       if (req.destroyed || res.writableEnded) return;
       const u = encodeURIComponent(account.username);
@@ -23075,6 +23583,14 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
       try {
         await assertSafeProxyUrl(targetUrl);
       } catch {
+        continue;
+      }
+      const preflight = await preflightReachableAccount(targetUrl);
+      if (preflight === "auth_fail") {
+        markAccountCooldown(provider.id, account, 45e3);
+        continue;
+      }
+      if (preflight !== "ok") {
         continue;
       }
       const videoArgs = strategy === "ffmpeg_transcode_h264" ? ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p"] : ["-c:v", "copy"];
@@ -23114,7 +23630,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
           "mp4",
           "pipe:1"
         ];
-        const ff = spawn5("/usr/bin/ffmpeg", ffArgs, {
+        const ff = spawn5(FFMPEG_BIN || "ffmpeg", ffArgs, {
           shell: false,
           stdio: ["ignore", "pipe", "pipe"]
         });
@@ -23242,10 +23758,14 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
         signal: controller.signal,
         timeoutMs: 12e3
       });
-      if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404) {
+      if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404 || upstream.status === 407 || upstream.status === 429) {
         void upstream.body?.cancel().catch(() => {
         });
-        markAccountCooldown(provider.id, account);
+        markAccountCooldown(
+          provider.id,
+          account,
+          upstream.status === 407 || upstream.status === 429 ? 45e3 : ACCOUNT_COOLDOWN_MS
+        );
         continue;
       }
       const upstreamCt = String(upstream.headers.get("content-type") || "").toLowerCase();
@@ -25326,9 +25846,50 @@ function registerEpgRoutes(app2) {
 }
 
 // server/services/providers/asianSportsBroadcasters.ts
-var EXCLUDED_NOW_TV_RE = /\bnow\s*(?:tv|sports|player|premier|golf|63\d|64\d)\b/i;
+var EXCLUDED_NON_ASIAN_NOW_RE2 = /\b(?:uk|gb|ie)\s*[:|]\s*now\s*tv\b|\bsky\s*(?:cinema|sports)\b|\bnow\s*(?:cinema|entertainment|kids|atlantic|comedy|documentaries|greats|sci-fi|action|thriller|romance)\b/i;
 var HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS = [
   // Hong Kong
+  {
+    id: "hk-now-sports",
+    region: "HK",
+    lang: "HK",
+    displayName: "Now TV (Now Sports)",
+    shortMark: "NOWSP",
+    brandTone: "#EA580C",
+    rightsSummary: "Derechos completos de LaLiga e incluye se\xF1al beIN Sports para Champions League \xB7 Hong Kong",
+    keywords: [
+      "now sports",
+      "now sports 1",
+      "now sports 2",
+      "now sports 3",
+      "now sports 4",
+      "now sports 5",
+      "now sports 6",
+      "now sports premier",
+      "now tv hk",
+      "now 620",
+      "now 621",
+      "now 630",
+      "now 631",
+      "now 632",
+      "now 633",
+      "now 634",
+      "now 635"
+    ],
+    matchRegex: /\bnow\s*(?:sports?|premier|epl|football|tv\s*\(?\s*now\s*sports|tv\s*hk|62\d|63[0-79])\b|\bhk\b.*\bnow\s*(?:tv|sports?|62\d|63\d)\b/i
+  },
+  {
+    id: "hk-now-player",
+    region: "HK",
+    lang: "HK",
+    displayName: "Now Player",
+    shortMark: "NOWPL",
+    brandTone: "#F97316",
+    rightsSummary: "Plataforma streaming oficial (web y app) de Now TV para directo y diferido \xB7 Hong Kong",
+    keywords: ["now player", "now player hk", "now sports", "now tv hk"],
+    matchRegex: /\bnow\s*player\b/i,
+    carriageFallbackIds: ["hk-now-sports"]
+  },
   {
     id: "hk-bein-connect",
     region: "HK",
@@ -25336,9 +25897,10 @@ var HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS = [
     displayName: "beIN SPORTS CONNECT Hong Kong",
     shortMark: "BEINC",
     brandTone: "#6D28D9",
-    rightsSummary: "Streaming online UEFA Champions League en directo \xB7 Hong Kong",
+    rightsSummary: "Plataforma streaming online UEFA Champions League en directo \xB7 Hong Kong",
     keywords: ["bein sports connect hk", "bein connect hk", "bein sports connect hong kong", "bein hk"],
-    matchRegex: /\bbein\s*sports?\s*connect\b.*\b(?:hk|hong\s*kong)\b/i
+    matchRegex: /\bbein\s*sports?\s*connect\b.*\b(?:hk|hong\s*kong)\b/i,
+    carriageFallbackIds: ["hk-bein-sports"]
   },
   {
     id: "hk-bein-sports",
@@ -25347,9 +25909,9 @@ var HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS = [
     displayName: "beIN SPORTS Hong Kong",
     shortMark: "BEIN",
     brandTone: "#7C3AED",
-    rightsSummary: "Derechos UEFA Champions League en Hong Kong",
+    rightsSummary: "Cadena deportiva propietaria de los derechos de la UEFA Champions League \xB7 Hong Kong",
     keywords: ["bein sports hk", "bein sports hong kong", "bein hk", "bein sports 1 hk", "bein sports 2 hk", "now 638"],
-    matchRegex: /\bbein\s*sports\b(?!\s*connect).*\b(?:hk|hong\s*kong|now)\b|\bnow\s*638\b/i
+    matchRegex: /\bbein\s*sports?\b(?!\s*connect).*\b(?:hk|hong\s*kong|now)\b|\bnow\s*638\b/i
   },
   // Taiwán
   {
@@ -25416,7 +25978,8 @@ var HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS = [
     brandTone: "#0369A1",
     rightsSummary: "Plataforma streaming oficial (web y app) de ELTA Sports \xB7 Taiw\xE1n",
     keywords: ["elta tv", "elta sports", "\u611B\u723E\u9054"],
-    matchRegex: /\belta\s*tv\b|\belta\s*sports?\b|愛爾達/i
+    matchRegex: /\belta\s*tv\b|\belta\s*sports?\b|愛爾達/i,
+    carriageFallbackIds: ["tw-elta-1", "tw-elta-2", "tw-elta-3", "tw-elta-4"]
   },
   {
     id: "tw-hami-video",
@@ -25427,7 +25990,8 @@ var HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS = [
     brandTone: "#0EA5E9",
     rightsSummary: "Chunghwa Telecom streaming retransmitiendo ELTA Sports (LaLiga y Champions)",
     keywords: ["hami video", "hamivideo", "hami", "elta sports"],
-    matchRegex: /\bhami\s*video\b/i
+    matchRegex: /\bhami\s*video\b/i,
+    carriageFallbackIds: ["tw-elta-1", "tw-elta-2", "tw-elta-3", "tw-elta-4"]
   },
   {
     id: "tw-chunghwa-mod",
@@ -25438,31 +26002,34 @@ var HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS = [
     brandTone: "#06B6D4",
     rightsSummary: "IPTV Chunghwa Telecom con canales ELTA Sports (LaLiga y Champions)",
     keywords: ["chunghwa mod", "mod taiwan", "multimedia on demand", "elta sports"],
-    matchRegex: /\bmod\b.*\b(?:tw|taiwan|chunghwa|elta)\b|\bmultimedia\s*on\s*demand\b/i
+    matchRegex: /\bmod\b.*\b(?:tw|taiwan|chunghwa|elta)\b|\bmultimedia\s*on\s*demand\b/i,
+    carriageFallbackIds: ["tw-elta-1", "tw-elta-2", "tw-elta-3", "tw-elta-4"]
   }
 ];
 function matchAsianBroadcasterDef(name) {
   const clean = String(name || "").trim();
   if (!clean) return null;
-  if (EXCLUDED_NOW_TV_RE.test(clean)) return null;
-  if (/\bsky\s*sports\b|\b(?:gb|uk|ie)\s*[:|]\s*now\s*tv\b/i.test(clean)) return null;
+  if (EXCLUDED_NON_ASIAN_NOW_RE2.test(clean)) return null;
   for (const def of HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS) {
     if (def.matchRegex.test(clean)) return def;
   }
   const byId = (id) => HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS.find((d) => d.id === id) || null;
   const low = clean.toLowerCase();
+  if (/\bnow\s*player\b/.test(low)) return byId("hk-now-player");
+  if (/\bnow\b/.test(low)) return byId("hk-now-sports");
   if (/\bbein\b/.test(low)) return byId("hk-bein-sports");
+  if (/\bdazn\b/.test(low)) return byId("tw-dazn");
   if (/\belta\b|愛爾達|爱尔达/.test(low)) return byId("tw-elta-1");
   if (/\bhami\b/.test(low)) return byId("tw-hami-video");
   if (/\bmod\b/.test(low)) return byId("tw-chunghwa-mod");
   return null;
 }
 function findWarmAsianBroadcasterTracks(broadcasterName, matchId, regionHint) {
-  if (EXCLUDED_NOW_TV_RE.test(broadcasterName)) return [];
+  if (EXCLUDED_NON_ASIAN_NOW_RE2.test(broadcasterName)) return [];
   const matchedDef = matchAsianBroadcasterDef(broadcasterName);
   const keywords = matchedDef ? matchedDef.keywords : [broadcasterName.trim()].filter((k) => k.length >= 2);
   const region = matchedDef?.region || regionHint || "HK";
-  const rawTracks = findWarmSportsChannelTracks(keywords, [region, "HK", "TW"], 4);
+  const rawTracks = findWarmSportsChannelTracks(keywords, [region, "HK", "TW"], 6);
   return rawTracks.map((tr, idx) => ({
     ...tr,
     id: `${matchId}-${region.toLowerCase()}-${matchedDef?.id || "asian"}-${idx}`,
@@ -25481,13 +26048,13 @@ var HK_TW_KEYWORD_REGEXES = new Map(
     )
   ])
 );
-var HK_TW_BROADCASTER_ITEM_RE = /\b(?:bein.*(?:hk|hong\s*kong)|elta(?:\s*sports|\s*tv)?|hami\s*video|dazn.*(?:tw|taiwan)|chunghwa|mod.*(?:tw|taiwan)|eleven\s*sports.*tw|videoland|tvb|viutv|viu\s*tv|rthk|hoy\s*tv|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|hong\s*kong|taiwan|taiwán)\b|(?:^|[\s|\[:(])(?:hk|tw|hkg|twn)\s*(?:[|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|繁體/i;
-var HK_TW_SPORTS_RE = /\b(?:sport|sports|elta|hami\s*video|dazn|bein|eleven|fox\s*sports|espn|nba|golf|tennis|racing|horseracing|mod.*sports)\b|體育|体育|運動|运动|緯來體育|緯來育樂|博斯|愛爾達|高爾夫|賽馬/i;
+var HK_TW_BROADCASTER_ITEM_RE = /\b(?:now\s*(?:sports?|player|premier|62\d|63\d)|bein.*(?:hk|hong\s*kong)|elta(?:\s*sports|\s*tv)?|hami\s*video|dazn.*(?:tw|taiwan)|chunghwa|mod.*(?:tw|taiwan)|eleven\s*sports.*tw|videoland|tvb|viutv|viu\s*tv|rthk|hoy\s*tv|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|hong\s*kong|taiwan|taiwán)\b|(?:^|[\s|\[:(])(?:hk|tw|hkg|twn)\s*(?:[|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|繁體/i;
+var HK_TW_SPORTS_RE = /\b(?:sport|sports|now\s*(?:sports?|player|premier|62\d|63\d)|elta|hami\s*video|dazn|bein|eleven|fox\s*sports|espn|nba|golf|tennis|racing|horseracing|mod.*sports)\b|體育|体育|運動|运动|緯來體育|緯來育樂|博斯|愛爾達|高爾夫|賽馬/i;
 var DIVIDER_BANNER_RE2 = /[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/;
 var PPV_EVENT_OR_FOREIGN_CHANNEL_RE = /\bsky\s*cinema\b|\bsky\s*sports\b|\b(?:gb|uk|ie)\s*[:|]\s*now\s*tv\b|\btv4\s*play\b|\bprime\s*us\b|\bdazn\s*(?:ca|us|be)\b|\bp\+\s*aus\b|\btod\s*ev\b|\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)|\b(?:vs\.?|@)\b.*\b(?:am|pm|202\d)\b|\buk:\s*now\s*tv\b/i;
 var NON_HK_TW_PREFIX_RE = /^\s*(?:\[[A-Z]{2,3}\]|\|?(?:CA|PL|FR|DE|IT|ES|UK|GB|IE|US|USA|PT|BR|AR|RU|RUS|GR|TR|NL|BE|RO|BG|TH|AF|EG|IN|PK|MX|CO|CL|CH|BH|BD|CZ|CAR|SW|DK|NO|SE|FI|AU|NZ|ZA|AE|SA|QA|KW|UA|HU|SK|RS|HR|AL|MK|BA|SI|BEIN\s*(?:AR|FR|TR|US|ES|EN))\|?[\s:|\-])|\b(?:CANADA|GREECE|RUSSIA|POLAND|THAILAND|ARABIC|TURKISH|NETHERLAND|FRANCE|SPAIN|ESPANA|GERMANY|ITALY|PORTUGAL|DSTV|BRASIL|SWITZERLAND|CARIBBEAN|BANGLADESH|CZECH)\b/i;
 var EXPLICIT_HK_TW_NAME_RE = /(?:^|[\s|\[:(])(?:hk|tw|hkg|twn)\s*[|:\-\])]/i;
-var EXPLICIT_HK_TW_BRAND_RE = /\b(?:hong\s*kong|taiwan|taiwán|elta\s*sports?|hami\s*video|viutv|rthk|hoy\s*tv)\b|香港|台灣|臺灣|愛爾達|翡翠|明珠|緯來|博斯/i;
+var EXPLICIT_HK_TW_BRAND_RE = /\b(?:hong\s*kong|taiwan|taiwán|now\s*sports?|now\s*player|elta\s*sports?|hami\s*video|viutv|rthk|hoy\s*tv)\b|香港|台灣|臺灣|愛爾達|翡翠|明珠|緯來|博斯/i;
 var ADULT_EXCLUDE_RE2 = /\b(?:adult|xxx|18\+|porn|erotic|sexy)\b/i;
 var hydratedHkTwCache = null;
 var allHkTwCatalogCache = null;
@@ -25503,7 +26070,7 @@ function getHydratedHkTwLiveChannels() {
     for (const item of cat.liveStreams) {
       if (DIVIDER_BANNER_RE2.test(item.name)) continue;
       const hay = `${item.categoryName} ${item.name}`;
-      if (ADULT_EXCLUDE_RE2.test(hay) || PPV_EVENT_OR_FOREIGN_CHANNEL_RE.test(hay) || EXCLUDED_NOW_TV_RE.test(hay)) continue;
+      if (ADULT_EXCLUDE_RE2.test(hay) || PPV_EVENT_OR_FOREIGN_CHANNEL_RE.test(hay) || EXCLUDED_NON_ASIAN_NOW_RE2.test(hay)) continue;
       if ((NON_HK_TW_PREFIX_RE.test(item.name) || NON_HK_TW_PREFIX_RE.test(item.categoryName)) && !EXPLICIT_HK_TW_NAME_RE.test(item.name) && !EXPLICIT_HK_TW_BRAND_RE.test(item.name)) {
         continue;
       }
@@ -25591,7 +26158,7 @@ async function getAllServerHkTwLiveChannels(opts) {
       for (const item of cat.liveStreams) {
         if (DIVIDER_BANNER_RE2.test(item.name)) continue;
         const hay = `${item.categoryName} ${item.name}`;
-        if (ADULT_EXCLUDE_RE2.test(hay) || PPV_EVENT_OR_FOREIGN_CHANNEL_RE.test(hay) || EXCLUDED_NOW_TV_RE.test(hay)) continue;
+        if (ADULT_EXCLUDE_RE2.test(hay) || PPV_EVENT_OR_FOREIGN_CHANNEL_RE.test(hay) || EXCLUDED_NON_ASIAN_NOW_RE2.test(hay)) continue;
         if ((NON_HK_TW_PREFIX_RE.test(item.name) || NON_HK_TW_PREFIX_RE.test(item.categoryName)) && !EXPLICIT_HK_TW_NAME_RE.test(item.name) && !EXPLICIT_HK_TW_BRAND_RE.test(item.name)) {
           continue;
         }
@@ -25599,8 +26166,8 @@ async function getAllServerHkTwLiveChannels(opts) {
         const matchesHkTw = inferredLang === "HK" || inferredLang === "TW" || HK_TW_BROADCASTER_ITEM_RE.test(hay);
         if (!matchesHkTw) continue;
         const nameHay = ` ${item.name} `;
-        const twPattern = /\b(?:taiwan|taiwán|twn|elta|hami|chunghwa|mod|videoland|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|eleven\s*sports\s*tw)\b|(?:^|[\s|\[:(])tw\s*(?:[|:\-\])]|$)|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|繁體/i;
-        const hkPattern = /\b(?:hong\s*kong|hkg|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv)\b|(?:^|[\s|\[:(])hk\s*(?:[|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|港台|粵語/i;
+        const twPattern = /\b(?:taiwan|taiwán|twn|elta|hami|chunghwa|mod|videoland|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|eleven\s*sports\s*tw|dazn\s*tw)\b|(?:^|[\s|\[:(])tw\s*(?:[|:\-\])]|$)|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|繁體/i;
+        const hkPattern = /\b(?:hong\s*kong|hkg|now\s*(?:sports?|player|premier|tv|62\d|63\d)|bein.*(?:hk|now)|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv)\b|(?:^|[\s|\[:(])hk\s*(?:[|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|港台|粵語/i;
         let region;
         if (hkPattern.test(nameHay) && !twPattern.test(nameHay)) {
           region = "HK";
@@ -25707,6 +26274,108 @@ async function getAllServerHkTwLiveChannels(opts) {
     const hay = `${ch.name} ${ch.network || ""} ${ch.description || ""} ${ch.shortMark || ""}`.toLowerCase();
     return hay.includes(q) || normalizeAsianChannelGroupingKey(hay).includes(q);
   });
+}
+async function getUnifiedChinaSportChannels(opts) {
+  const ensureWarm = opts?.ensureWarm !== false;
+  const [allHkTw, allChina] = await Promise.all([
+    getAllServerHkTwLiveChannels({ ensureWarm }).catch(() => []),
+    getHydratedChinaLiveChannels({ ensureWarm }).catch(() => [])
+  ]);
+  const byId = /* @__PURE__ */ new Map();
+  for (const ch of allHkTw) {
+    byId.set(ch.id, ch);
+  }
+  const flagshipChannels = [];
+  let flagshipDial = 870;
+  for (const def of HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS) {
+    const liveId = `live-${def.id}`;
+    const direct = byId.get(liveId);
+    if (direct && direct.channels.length > 0) {
+      flagshipChannels.push(direct);
+      continue;
+    }
+    const carriageTracks = [];
+    if (Array.isArray(def.carriageFallbackIds)) {
+      for (const fallbackDefId of def.carriageFallbackIds) {
+        const fbCh = byId.get(`live-${fallbackDefId}`);
+        if (fbCh?.channels?.length) {
+          for (const tr of fbCh.channels) {
+            carriageTracks.push({
+              ...tr,
+              id: `${def.id}-${tr.id}`,
+              label: `${def.displayName} \xB7 ${tr.label}`
+            });
+          }
+        }
+      }
+    }
+    const dedupedTracks = [];
+    const seenUrls = /* @__PURE__ */ new Set();
+    for (const tr of carriageTracks) {
+      if (!tr.sourceUrl || seenUrls.has(tr.sourceUrl)) continue;
+      seenUrls.add(tr.sourceUrl);
+      dedupedTracks.push(tr);
+      if (dedupedTracks.length >= 12) break;
+    }
+    flagshipChannels.push({
+      id: liveId,
+      dial: direct?.dial || flagshipDial++,
+      name: def.displayName,
+      shortMark: def.shortMark,
+      brandTone: def.brandTone,
+      logoUrl: direct?.logoUrl,
+      network: `${def.region === "HK" ? "Hong Kong" : "Taiw\xE1n"} \xB7 ${dedupedTracks.length > 0 ? dedupedTracks[0].quality || "HD" : "Oficial"}`,
+      category: "hk_tw_sports",
+      quality: dedupedTracks[0]?.quality || "HD",
+      description: def.rightsSummary,
+      countryCode: def.region,
+      sourceHub: "xtream",
+      channels: dedupedTracks
+    });
+  }
+  const flagshipIds = new Set(flagshipChannels.map((c) => c.id));
+  const extraHkTwSports = allHkTw.filter(
+    (ch) => !flagshipIds.has(ch.id) && (ch.category === "hk_tw_sports" || HK_TW_SPORTS_RE.test(`${ch.name} ${ch.description || ""}`))
+  );
+  const hkChannels = [
+    ...flagshipChannels.filter((c) => c.countryCode === "HK"),
+    ...extraHkTwSports.filter((c) => c.countryCode === "HK")
+  ];
+  const twChannels = [
+    ...flagshipChannels.filter((c) => c.countryCode === "TW"),
+    ...extraHkTwSports.filter((c) => c.countryCode === "TW")
+  ];
+  const cnSportsAndMain = allChina.filter(
+    (ch) => ch.category === "china_football" || /\bcctv[-\s]*5|\bcctv[-\s]*16|风云足球|广东体育|btv|天津体育|五星体育|劲爆体育|sport|体育|足球/i.test(
+      `${ch.name} ${ch.network || ""} ${ch.description || ""}`
+    )
+  );
+  const cnFallback = cnSportsAndMain.length > 0 ? cnSportsAndMain : allChina.slice(0, 48);
+  const filterByQuery = (list) => {
+    const q = normalizeAsianChannelGroupingKey(opts?.query || "");
+    if (!q) return list;
+    return list.filter((ch) => {
+      const hay = `${ch.name} ${ch.network || ""} ${ch.description || ""} ${ch.shortMark || ""}`.toLowerCase();
+      return hay.includes(q) || normalizeAsianChannelGroupingKey(hay).includes(q);
+    });
+  };
+  const hk = filterByQuery(hkChannels);
+  const tw = filterByQuery(twChannels);
+  const cn = filterByQuery(cnFallback);
+  const reg = (opts?.region || "ALL").toUpperCase();
+  const combined = reg === "HK" ? hk : reg === "TW" ? tw : reg === "CN" ? cn : [...hk, ...tw, ...cn];
+  return {
+    channels: combined,
+    hk,
+    tw,
+    cn,
+    counts: {
+      all: hk.length + tw.length + cn.length,
+      hk: hk.length,
+      tw: tw.length,
+      cn: cn.length
+    }
+  };
 }
 
 // server/routes/sportsHelpers/footballTeamMatcher.ts
@@ -29108,10 +29777,23 @@ async function sniffStreamWithHeadless(rawUrl) {
 
 // server/routes/sports.ts
 var championsHubCache = /* @__PURE__ */ new Map();
+var FOOTBALL_BOARD_SNAPSHOT_PATH = "/tmp/riffan-football-board-v1.json";
+var FOOTBALL_DISK_HYDRATE_MAX_AGE_MS = 12 * 60 * 60 * 1e3;
 var cachedSportsSchedule = null;
 var liveScoresCache = null;
 var cachedFootballBoard = null;
 var inFlightFootballBoards = /* @__PURE__ */ new Map();
+if (process.env.NODE_ENV !== "test" && !process.env.VITEST) {
+  try {
+    if (fs11.existsSync(FOOTBALL_BOARD_SNAPSHOT_PATH)) {
+      const rawSnap = JSON.parse(fs11.readFileSync(FOOTBALL_BOARD_SNAPSHOT_PATH, "utf8"));
+      if (rawSnap && typeof rawSnap.dateKey === "string" && Array.isArray(rawSnap.matches) && rawSnap.matches.length > 0 && typeof rawSnap.ts === "number" && Date.now() - rawSnap.ts < FOOTBALL_DISK_HYDRATE_MAX_AGE_MS) {
+        cachedFootballBoard = { dateKey: rawSnap.dateKey, matches: rawSnap.matches, ts: rawSnap.ts };
+      }
+    }
+  } catch {
+  }
+}
 function getCachedSportsMatches() {
   return cachedSportsSchedule?.matches || [];
 }
@@ -29122,7 +29804,12 @@ function orderBoardChannels(channels, leagueSlug, preferredLang = "ES") {
   const healthChecked = channelHealthMonitor.prioritizeTracks(channels || []);
   const alive = healthChecked.filter((c) => c.health?.status !== "down");
   const down = healthChecked.filter((c) => c.health?.status === "down");
-  return [...sortTracksWithDaznPriority(alive, leagueSlug, preferredLang), ...down];
+  const sortedAlive = sortTracksWithDaznPriority(alive, leagueSlug, preferredLang);
+  const diversifiedAlive = selectDiverseLiveTracks(sortedAlive, {
+    minDistinctProviders: 4,
+    preserveOrder: true
+  });
+  return [...diversifiedAlive, ...down];
 }
 function shiftDateKey(dateKey, deltaDays) {
   const y = Number(dateKey.slice(0, 4));
@@ -29211,6 +29898,14 @@ async function getFootballBoardMatches(opts) {
       void triggerSingleFlightFetch().catch(() => void 0);
       return { dateKey, timeZone: safeTz, matches: localizeAndPrioritizeBoard(cachedEntry.matches) };
     }
+  }
+  if (!opts?.forceRefresh && isToday && cachedFootballBoard && cachedFootballBoard.dateKey === dateKey && cachedFootballBoard.matches.length > 0 && Date.now() - cachedFootballBoard.ts < 30 * 60 * 1e3) {
+    void triggerSingleFlightFetch().catch(() => void 0);
+    return {
+      dateKey,
+      timeZone: safeTz,
+      matches: localizeAndPrioritizeBoard(cachedFootballBoard.matches)
+    };
   }
   const board = await triggerSingleFlightFetch();
   return { dateKey: board.dateKey, timeZone: safeTz, matches: localizeAndPrioritizeBoard(board.matches) };
@@ -29638,6 +30333,10 @@ async function fetchAndCacheFootballBoard(opts) {
       cachedFootballBoard = boardEntry;
     } else if (isToday && !cachedFootballBoard) {
       cachedFootballBoard = boardEntry;
+    }
+    if (isToday && boardEntry.matches.length > 0 && process.env.NODE_ENV !== "test" && !process.env.VITEST) {
+      void fs11.promises.writeFile(FOOTBALL_BOARD_SNAPSHOT_PATH, JSON.stringify(boardEntry), "utf8").catch(() => {
+      });
     }
     livePushHub.broadcastPublic("football-board:update", {
       dateKey,
@@ -37806,7 +38505,8 @@ var DEDICATED_WORLD_ROUTES = /* @__PURE__ */ new Set([
   "musica",
   "music",
   "servidor",
-  "servidores"
+  "servidores",
+  "mas"
 ]);
 var SYSTEM_RESERVED_SLUGS = /* @__PURE__ */ new Set([
   "api",
@@ -38098,6 +38798,9 @@ function parseAppRoute(pathname, search = "") {
       roomId: queryRoomId
     };
   }
+  if (seg0 === "mas") {
+    return { kind: "world", world: "mas", roomId: queryRoomId };
+  }
   if (seg0 === "servidor" || seg0 === "servidores") {
     const serverSlug = seg1 ? slugify(seg1) : "shark-pro";
     return {
@@ -38175,6 +38878,8 @@ function buildCanonicalRoute(input, opts) {
         basePath = "/movistar-dazn";
       } else if (input.world === "music") {
         basePath = "/musica";
+      } else if (input.world === "mas") {
+        basePath = "/mas";
       } else if (input.world === "server") {
         const cleanId = input.serverId ? slugify(input.serverId) : "";
         basePath = cleanId === "all" ? "/servidor/todos" : cleanId ? `/servidor/${cleanId}` : "/servidor";
@@ -38716,7 +39421,8 @@ async function resolveDeepLinkTarget(pathOrUrl, origin = PUBLIC_PRODUCTION_ORIGI
         atresplayer: "Atresmedia \u2014 Directos 1080p, Pasapalabra, Programas y Series",
         movistardazn: "DAZN & Movistar+ \u2014 F\xFAtbol, F1, MotoGP, Deportes HD y Series Originales",
         music: "Riffan Music \u2014 Canciones, Letras Sincronizadas, Videoclips HD y Radios 24/7",
-        server: "Servidores y Cat\xE1logo Total \u2014 Xtream Multi-Proveedor HD/4K"
+        server: "Servidores y Cat\xE1logo Total \u2014 Xtream Multi-Proveedor HD/4K",
+        mas: "Salas y M\xE1s \u2014 Watch Party, Riffan Music, Juegos y Servidores"
       };
       const title = `${worldLabels[target.world] || "RiffanTV"} \u2014 RiffanTV`;
       result = {
@@ -39787,7 +40493,6 @@ function getLiveVoiceChannels() {
 var iptvChannelResolveCache = new LruTtlCache(150, 20 * 60 * 1e3);
 var epgXmlResponseCache = new LruTtlCache(6, 5 * 60 * 1e3);
 var tdtCatalogResponseCache = new LruTtlCache(8, 120 * 1e3);
-var EXCLUDED_NOW_TV_LIVE_RE = /\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i;
 async function resolveDvbIptvPlaylistText(cleanUrl, referer, publicOrigin) {
   const sessionPath = await ensureLiveDvbCleanHlsSession(cleanUrl, "hd", referer).catch(() => null);
   if (!sessionPath) return null;
@@ -39819,7 +40524,11 @@ function registerIptvAndTdtRoutes(app2, deps) {
     const belixSessionKey = String(req.headers["x-belix-session"] || "").trim() || (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : "") || "default";
     const belixActive = isAnyBelixConnected(belixSessionKey);
     const searchQuery = String(req.query.q || "").trim();
-    const cacheKey = `${belixActive ? belixSessionKey : "anon"}::${searchQuery.toLowerCase()}`;
+    const clientPlatform = detectClientPlatform(
+      req.headers["user-agent"],
+      typeof req.query.platform === "string" ? req.query.platform : void 0
+    );
+    const cacheKey = `${belixActive ? belixSessionKey : "anon"}::${clientPlatform}::${searchQuery.toLowerCase()}`;
     if (!forceRefresh) {
       const cachedPayload = tdtCatalogResponseCache.get(cacheKey);
       if (cachedPayload) {
@@ -39882,12 +40591,17 @@ function registerIptvAndTdtRoutes(app2, deps) {
       if (norm) mergedByNormName.set(norm, merged.length);
       merged.push(pCh);
     }
-    const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged).filter((ch) => !EXCLUDED_NOW_TV_LIVE_RE.test(String(ch.name || "")));
+    const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged).filter((ch) => !EXCLUDED_NON_ASIAN_NOW_RE2.test(String(ch.name || "")));
     const payload = {
       success: true,
       iptvMeta: getIptvSyncMeta(),
       channels: channelHealthMonitor.prioritizeChannels(withPriorityXtream).map((ch) => ({
         ...ch,
+        channels: selectDiverseLiveTracks(ch.channels || [], {
+          platform: clientPlatform,
+          minDistinctProviders: 4,
+          preserveOrder: clientPlatform === "web" || clientPlatform === "android_tv"
+        }),
         logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || void 0
       }))
     };
@@ -40137,8 +40851,15 @@ function registerIptvAndTdtRoutes(app2, deps) {
         checkedAt: Date.now()
       });
     };
+    const clientPlatform = detectClientPlatform(
+      req.headers["user-agent"],
+      typeof req.query.platform === "string" ? req.query.platform : void 0
+    );
     const rawTracks = Array.isArray(channel.channels) ? channel.channels : [];
-    const tracks = channelHealthMonitor.prioritizeTracks(rawTracks);
+    const tracks = selectDiverseLiveTracks(channelHealthMonitor.prioritizeTracks(rawTracks), {
+      platform: clientPlatform,
+      minDistinctProviders: 4
+    });
     const triedDvbUrls = /* @__PURE__ */ new Set();
     const belixSidMatch = String(req.headers.cookie || "").match(/(?:^|;\s*)belix_sid=([^;]+)/);
     const belixSessionKey = String(req.headers["x-belix-session"] || "").trim() || (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : "") || "default";
@@ -40327,8 +41048,41 @@ function registerIptvAndTdtRoutes(app2, deps) {
         return null;
       }
     };
-    for (let i = 0; i < tracks.length; i += 3) {
-      const batch = tracks.slice(i, i + 3);
+    const resolvedPayloads = /* @__PURE__ */ new Map();
+    const raceOutcome = await raceHedgedLiveTracks(
+      tracks,
+      async (tr, signal) => {
+        if (signal.aborted) return null;
+        const resolved = await resolveSingleIptvTrack(tr);
+        if (!resolved || !resolved.rewritten || signal.aborted) {
+          providerCircuitRegistry.recordFailure(getProviderDiversityKey(tr), "iptv_probe_failed");
+          return null;
+        }
+        const key = `${tr.id}|${tr.sourceUrl}`;
+        resolvedPayloads.set(key, resolved);
+        providerCircuitRegistry.recordSuccess(getProviderDiversityKey(tr));
+        return key;
+      },
+      {
+        platform: clientPlatform,
+        wave2DelayMs: 350,
+        hardDeadlineMs: 4200
+      }
+    );
+    if (raceOutcome.winner && raceOutcome.resolvedUrl) {
+      const winnerKey = `${raceOutcome.winner.id}|${raceOutcome.winner.sourceUrl}`;
+      const hit = resolvedPayloads.get(winnerKey);
+      if (hit?.rewritten) {
+        if (hit.cacheEntry) {
+          iptvChannelResolveCache.set(channel.id, hit.cacheEntry);
+        }
+        return sendIptvM3u8Response(res, hit.rewritten);
+      }
+    }
+    const testedSet = new Set(raceOutcome.orderedTracks.slice(0, 6).map((t) => t.sourceUrl));
+    const tailTracks = tracks.filter((t) => !testedSet.has(t.sourceUrl)).slice(0, 6);
+    for (let i = 0; i < tailTracks.length; i += 2) {
+      const batch = tailTracks.slice(i, i + 2);
       const settled = await Promise.all(batch.map((tr) => resolveSingleIptvTrack(tr)));
       const hit = settled.find((item) => Boolean(item?.rewritten));
       if (hit) {
@@ -40439,12 +41193,11 @@ function registerWorldTvRoutes(app2) {
     } else {
       void refreshFamelackAndWorldCatalog(false).catch(() => void 0);
     }
-    const EXCLUDED_NOW_TV_RE2 = /\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i;
     let filtered = [
       ...worldChannels,
       ...getBelixLiveChannels({ includeAll: true }),
       ...getCuratedRbtvChannels()
-    ].filter((c) => !EXCLUDED_NOW_TV_RE2.test(String(c.name || "")));
+    ].filter((c) => !EXCLUDED_NON_ASIAN_NOW_RE2.test(String(c.name || "")));
     if (countryFilter) {
       filtered = filtered.filter((c) => (c.countryCode || "").toLowerCase() === countryFilter);
     }
@@ -42609,276 +43362,6 @@ async function extractEmbed69SpanishTracks(opts) {
   }
 }
 
-// server/extractors/bingetrixHelpers/vidBuzzAndRockExtractors.ts
-import crypto13 from "crypto";
-var vidsrcBuzzEmptyCache = new LruTtlCache(300, 15 * 60 * 1e3);
-var vidRockKey = Buffer.from(
-  "7f3e9c2a8b5d1f4e6a9c3b7d2e5f8a1c4b6d9e2f5a8c1b4d7e9f2a5c8b1d4e7f",
-  "hex"
-);
-function decryptVidRockToken(token) {
-  try {
-    const raw = Buffer.from(token, "base64url");
-    if (raw.length <= 28) return null;
-    const iv = raw.subarray(0, 12);
-    const tag = raw.subarray(raw.length - 16);
-    const ciphertext = raw.subarray(12, raw.length - 16);
-    const decipher = crypto13.createDecipheriv("aes-256-gcm", vidRockKey, iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
-  } catch {
-    return null;
-  }
-}
-async function probeVidsrcBuzzHasContent(opts) {
-  const cleanId = String(opts.tmdbId || "").replace(/\D/g, "");
-  const cleanImdb = String(opts.imdbId || "").trim();
-  const id = cleanId || cleanImdb;
-  if (!id) return false;
-  const mType = opts.mediaType === "tv" ? "tv" : "movie";
-  const s = Math.max(1, Number(opts.season || 1));
-  const e = Math.max(1, Number(opts.episode || 1));
-  const key = `${mType}:${id}:${s}:${e}`;
-  if (vidsrcBuzzEmptyCache.has(key)) {
-    return vidsrcBuzzEmptyCache.get(key) === true;
-  }
-  try {
-    const testUrl = mType === "tv" ? `https://vidsrc.buzz/embed/tv/${encodeURIComponent(id)}/${s}/${e}` : `https://vidsrc.buzz/embed/movie/${encodeURIComponent(id)}`;
-    const page = await curlGetText(testUrl, { "User-Agent": CHROME_UA, Referer: "https://vidsrc.buzz/" }, 4, true);
-    const html = page.text || "";
-    if (!html || /No content available/i.test(html) || /"ssr"\s*:\s*null/i.test(html)) {
-      vidsrcBuzzEmptyCache.set(key, false);
-      return false;
-    }
-    vidsrcBuzzEmptyCache.set(key, true);
-    return true;
-  } catch {
-    return false;
-  }
-}
-async function extractVidRockHlsTracks(opts) {
-  const cleanId = String(opts.tmdbId || "").replace(/\D/g, "");
-  if (!cleanId) return [];
-  const mType = opts.mediaType === "tv" ? "tv" : "movie";
-  const s = Math.max(1, Number(opts.season || 1));
-  const e = Math.max(1, Number(opts.episode || 1));
-  const apiUrl = mType === "tv" ? `https://vidrock.net/api/tv/${cleanId}/${s}/${e}` : `https://vidrock.net/api/movie/${cleanId}`;
-  try {
-    const resp = await streamingFetch(apiUrl, {
-      headers: {
-        "User-Agent": CHROME_UA,
-        Referer: "https://vidrock.net/",
-        Accept: "application/json, text/plain, */*"
-      },
-      timeoutMs: 4500
-    }).catch(() => null);
-    let rawJson = null;
-    if (resp && resp.ok) {
-      rawJson = await resp.json().catch(() => null);
-    }
-    if (!rawJson) {
-      const fb = await curlGetText(apiUrl, { "User-Agent": CHROME_UA, Referer: "https://vidrock.net/" }, 5, true, false).catch(
-        () => ({ text: "" })
-      );
-      if (fb.text) {
-        try {
-          rawJson = JSON.parse(fb.text);
-        } catch {
-          rawJson = null;
-        }
-      }
-    }
-    const rawEntries = [];
-    if (Array.isArray(rawJson)) {
-      for (const entry of rawJson) {
-        const name = String(entry?.name || "Server").trim();
-        const rawToken = String(entry?.url || "").trim();
-        if (rawToken) rawEntries.push({ name, url: rawToken, rawLang: entry?.language });
-      }
-    } else if (rawJson && typeof rawJson === "object") {
-      for (const [srvName, val] of Object.entries(rawJson)) {
-        if (val && typeof val === "object") {
-          const rawToken = String(val?.url || "").trim();
-          if (rawToken) {
-            rawEntries.push({
-              name: srvName,
-              url: rawToken,
-              rawLang: val?.language
-            });
-          }
-        }
-      }
-    }
-    if (rawEntries.length === 0) return [];
-    const candidates = rawEntries.map((entry) => {
-      const decrypted = entry.url.startsWith("http") ? entry.url : decryptVidRockToken(entry.url);
-      if (!decrypted || !decrypted.startsWith("http")) return null;
-      let lang = "EN";
-      const rl = String(entry.rawLang || "").toLowerCase();
-      if (rl.includes("spanish") || rl.includes("espa\xF1ol")) {
-        lang = rl.includes("latino") ? "LAT" : "ES";
-      } else if (rl.includes("japanese") || rl.includes("jap\xF3n") || rl.includes("anime")) {
-        lang = "VOSE";
-      }
-      return { name: entry.name, url: decrypted, lang };
-    }).filter((c) => Boolean(c));
-    if (candidates.length === 0) return [];
-    const verified = await Promise.all(
-      candidates.slice(0, 5).map(async (item, idx) => {
-        const isHealthy = await probeHlsSegmentHealth(item.url, "https://vidrock.net/");
-        if (!isHealthy) return null;
-        const proxyUrl = buildHlsProxyUrl(item.url, "https://vidrock.net/");
-        const trackId = `vidrock-${mType}-${cleanId}-${s}-${e}-${idx + 1}`;
-        const langLabel = item.lang === "VOSE" ? "VOSE Sub" : item.lang === "ES" ? "Castellano" : item.lang === "LAT" ? "Latino" : "English";
-        return {
-          id: trackId,
-          label: `${langLabel} 1080p \xB7 ${item.name}`,
-          lang: item.lang,
-          quality: "1080p HLS",
-          sourceUrl: item.url,
-          referer: "https://vidrock.net/",
-          resolverType: "direct_hls",
-          resolvedStreamUrl: proxyUrl
-        };
-      })
-    );
-    return verified.filter((t) => Boolean(t));
-  } catch (err) {
-    logger.warn({ err }, "extractVidRockHlsTracks error");
-    return [];
-  }
-}
-
-// server/extractors/bingetrixHelpers/englishStreamExtractors.ts
-var wasmModuleCache = new LruTtlCache(16, 60 * 60 * 1e3);
-async function has2EmbedEnglishStreamFast(opts) {
-  try {
-    const cleanId = String(opts.tmdbId || "").replace(/\D/g, "");
-    const cleanImdb = String(opts.imdbId || "").trim();
-    if (!cleanId && !cleanImdb) return false;
-    const mType = opts.mediaType === "tv" ? "tv" : "movie";
-    const primaryId = cleanId || cleanImdb;
-    const embedUrl = mType === "tv" && opts.season && opts.episode ? `https://www.2embed.cc/embedtv/${primaryId}&s=${opts.season}&e=${opts.episode}` : `https://www.2embed.cc/embed/${primaryId}`;
-    const html = (await curlGetText(
-      embedUrl,
-      { Referer: "https://www.2embed.cc/", "User-Agent": CHROME_UA },
-      3,
-      true
-    ).catch(() => ({ text: "" }))).text;
-    if (html) {
-      if (/https:\/\/streamsrcs\.2embed\.cc\/(?:swish|vcr)\?id=[a-zA-Z0-9_-]+/i.test(html) || /vidsrc\.buzz|videm\.buzz/i.test(html)) {
-        return true;
-      }
-      if (mType === "tv") {
-        const titleTag = (html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || "").trim();
-        if (titleTag && !/^2Embed\.cc\s*-?\s*Player$/i.test(titleTag)) {
-          return true;
-        }
-      }
-      if (mType === "movie") {
-        const imdbEmbedMatch = html.match(/https:\/\/www\.2embed\.cc\/embed\/(tt\d+)/i);
-        if (imdbEmbedMatch) {
-          const innerHtml = (await curlGetText(
-            imdbEmbedMatch[0],
-            { Referer: embedUrl, "User-Agent": CHROME_UA },
-            3,
-            true
-          ).catch(() => ({ text: "" }))).text;
-          if (innerHtml && /https:\/\/streamsrcs\.2embed\.cc\/swish\?id=[a-zA-Z0-9_-]+/i.test(innerHtml)) {
-            return true;
-          }
-        }
-      }
-    }
-    if (cleanImdb && cleanImdb !== primaryId) {
-      const imdbUrl = mType === "tv" && opts.season && opts.episode ? `https://www.2embed.cc/embedtv/${cleanImdb}&s=${opts.season}&e=${opts.episode}` : `https://www.2embed.cc/embed/${cleanImdb}`;
-      const imdbHtml = (await curlGetText(
-        imdbUrl,
-        { Referer: "https://www.2embed.cc/", "User-Agent": CHROME_UA },
-        3,
-        true
-      ).catch(() => ({ text: "" }))).text;
-      if (imdbHtml && /https:\/\/streamsrcs\.2embed\.cc\/swish\?id=[a-zA-Z0-9_-]+/i.test(imdbHtml)) {
-        return true;
-      }
-      if (mType === "tv" && imdbHtml) {
-        const titleTag = (imdbHtml.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || "").trim();
-        if (titleTag && !/^2Embed\.cc\s*-?\s*Player$/i.test(titleTag)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-async function hasBingetrixEnglishStreamFast(opts) {
-  try {
-    const cleanId = String(opts.tmdbId).replace(/\D/g, "");
-    if (!cleanId) return false;
-    const mType = opts.mediaType === "tv" ? "tv" : "movie";
-    const vsQuery = mType === "tv" && opts.season && opts.episode ? `type=tv&id=${cleanId}&season=${opts.season}&episode=${opts.episode}` : `type=movie&id=${cleanId}`;
-    const vsRaw = await curlGetText(
-      `https://screenfetch4.cyou/vs_src.php?${vsQuery}`,
-      {
-        Referer: `https://screenfetch4.cyou/embed/${mType}?tmdb=${cleanId}&o=https%3A%2F%2Fbingetrix.sc`,
-        "User-Agent": CHROME_UA
-      },
-      3
-    );
-    if (!vsRaw.text) return await probeVidsrcBuzzHasContent(opts);
-    const vsJson = JSON.parse(vsRaw.text);
-    if (!vsJson?.src) return await probeVidsrcBuzzHasContent(opts);
-    const playerOrigin = new URL(vsJson.src).origin;
-    const { text: landingHtml } = await curlGetText(
-      vsJson.src,
-      { Referer: "https://screenfetch4.cyou/", "User-Agent": CHROME_UA },
-      3
-    );
-    const cfgMatch = landingHtml.match(/window\.CFG\s*=\s*(\{[^;]+\});/);
-    if (!cfgMatch) return await probeVidsrcBuzzHasContent(opts);
-    const cfg = JSON.parse(cfgMatch[1]);
-    if (!cfg?.playerUrl) return await probeVidsrcBuzzHasContent(opts);
-    const { text: playerHtml } = await curlGetText(
-      `${playerOrigin}${cfg.playerUrl}`,
-      { Referer: vsJson.src, "User-Agent": CHROME_UA },
-      3
-    );
-    const pCfgMatch = playerHtml.match(/window\.CONFIG\s*=\s*(\{[^;]+\});/);
-    if (!pCfgMatch) return await probeVidsrcBuzzHasContent(opts);
-    const pCfg = JSON.parse(pCfgMatch[1]);
-    if (!pCfg?.apiToken || pCfg?.turnstile && !String(pCfg.apiToken).trim()) {
-      return await probeVidsrcBuzzHasContent(opts);
-    }
-    const baseMetaApi = pCfg.metaApi || cfg.metaApi || "";
-    const baseStreamApi = pCfg.api || (baseMetaApi ? `${baseMetaApi}&stream_urls` : "");
-    if (!baseStreamApi) return await probeVidsrcBuzzHasContent(opts);
-    const streamApiUrl = `${baseStreamApi}${baseStreamApi.includes("?") ? "&" : "?"}api_token=${encodeURIComponent(pCfg.apiToken)}`;
-    const { text: apiText } = await curlGetText(
-      streamApiUrl,
-      {
-        Referer: `${playerOrigin}/`,
-        Origin: playerOrigin,
-        Accept: "application/json",
-        "User-Agent": CHROME_UA
-      },
-      4
-    );
-    if (!apiText) return await probeVidsrcBuzzHasContent(opts);
-    const apiJson = JSON.parse(apiText);
-    if (Array.isArray(apiJson?.data?.stream_urls) && apiJson.data.stream_urls.length > 0) {
-      return true;
-    }
-    if (apiJson?.vs && typeof apiJson?.data?.stream_urls === "string" && apiJson.data.stream_urls.length > 16) {
-      return true;
-    }
-    return await probeVidsrcBuzzHasContent(opts);
-  } catch {
-    return await probeVidsrcBuzzHasContent(opts).catch(() => false);
-  }
-}
-
 // server/extractors/bingetrixHelpers/movidyScraper.ts
 var movidyPageMetaCache = new LruTtlCache(350, 15 * 60 * 1e3);
 var movidyUrlLookupCache = new LruTtlCache(
@@ -43340,135 +43823,279 @@ async function findMovidyUrlByTitle(title, expectedYear, opts) {
   }
 }
 
+// server/extractors/bingetrixHelpers/vidBuzzAndRockExtractors.ts
+import crypto13 from "crypto";
+var vidsrcBuzzEmptyCache = new LruTtlCache(300, 15 * 60 * 1e3);
+var vidRockKey = Buffer.from(
+  "7f3e9c2a8b5d1f4e6a9c3b7d2e5f8a1c4b6d9e2f5a8c1b4d7e9f2a5c8b1d4e7f",
+  "hex"
+);
+function decryptVidRockToken(token) {
+  try {
+    const raw = Buffer.from(token, "base64url");
+    if (raw.length <= 28) return null;
+    const iv = raw.subarray(0, 12);
+    const tag = raw.subarray(raw.length - 16);
+    const ciphertext = raw.subarray(12, raw.length - 16);
+    const decipher = crypto13.createDecipheriv("aes-256-gcm", vidRockKey, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+}
+async function probeVidsrcBuzzHasContent(opts) {
+  const cleanId = String(opts.tmdbId || "").replace(/\D/g, "");
+  const cleanImdb = String(opts.imdbId || "").trim();
+  const id = cleanId || cleanImdb;
+  if (!id) return false;
+  const mType = opts.mediaType === "tv" ? "tv" : "movie";
+  const s = Math.max(1, Number(opts.season || 1));
+  const e = Math.max(1, Number(opts.episode || 1));
+  const key = `${mType}:${id}:${s}:${e}`;
+  if (vidsrcBuzzEmptyCache.has(key)) {
+    return vidsrcBuzzEmptyCache.get(key) === true;
+  }
+  try {
+    const testUrl = mType === "tv" ? `https://vidsrc.buzz/embed/tv/${encodeURIComponent(id)}/${s}/${e}` : `https://vidsrc.buzz/embed/movie/${encodeURIComponent(id)}`;
+    const page = await curlGetText(testUrl, { "User-Agent": CHROME_UA, Referer: "https://vidsrc.buzz/" }, 4, true);
+    const html = page.text || "";
+    if (!html || /No content available/i.test(html) || /"ssr"\s*:\s*null/i.test(html)) {
+      vidsrcBuzzEmptyCache.set(key, false);
+      return false;
+    }
+    vidsrcBuzzEmptyCache.set(key, true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function extractVidRockHlsTracks(opts) {
+  const cleanId = String(opts.tmdbId || "").replace(/\D/g, "");
+  if (!cleanId) return [];
+  const mType = opts.mediaType === "tv" ? "tv" : "movie";
+  const s = Math.max(1, Number(opts.season || 1));
+  const e = Math.max(1, Number(opts.episode || 1));
+  const apiUrl = mType === "tv" ? `https://vidrock.net/api/tv/${cleanId}/${s}/${e}` : `https://vidrock.net/api/movie/${cleanId}`;
+  try {
+    const resp = await streamingFetch(apiUrl, {
+      headers: {
+        "User-Agent": CHROME_UA,
+        Referer: "https://vidrock.net/",
+        Accept: "application/json, text/plain, */*"
+      },
+      timeoutMs: 4500
+    }).catch(() => null);
+    let rawJson = null;
+    if (resp && resp.ok) {
+      rawJson = await resp.json().catch(() => null);
+    }
+    if (!rawJson) {
+      const fb = await curlGetText(apiUrl, { "User-Agent": CHROME_UA, Referer: "https://vidrock.net/" }, 5, true, false).catch(
+        () => ({ text: "" })
+      );
+      if (fb.text) {
+        try {
+          rawJson = JSON.parse(fb.text);
+        } catch {
+          rawJson = null;
+        }
+      }
+    }
+    const rawEntries = [];
+    if (Array.isArray(rawJson)) {
+      for (const entry of rawJson) {
+        const name = String(entry?.name || "Server").trim();
+        const rawToken = String(entry?.url || "").trim();
+        if (rawToken) rawEntries.push({ name, url: rawToken, rawLang: entry?.language });
+      }
+    } else if (rawJson && typeof rawJson === "object") {
+      for (const [srvName, val] of Object.entries(rawJson)) {
+        if (val && typeof val === "object") {
+          const rawToken = String(val?.url || "").trim();
+          if (rawToken) {
+            rawEntries.push({
+              name: srvName,
+              url: rawToken,
+              rawLang: val?.language
+            });
+          }
+        }
+      }
+    }
+    if (rawEntries.length === 0) return [];
+    const candidates = rawEntries.map((entry) => {
+      const decrypted = entry.url.startsWith("http") ? entry.url : decryptVidRockToken(entry.url);
+      if (!decrypted || !decrypted.startsWith("http")) return null;
+      let lang = "EN";
+      const rl = String(entry.rawLang || "").toLowerCase();
+      if (rl.includes("spanish") || rl.includes("espa\xF1ol")) {
+        lang = rl.includes("latino") ? "LAT" : "ES";
+      } else if (rl.includes("japanese") || rl.includes("jap\xF3n") || rl.includes("anime")) {
+        lang = "VOSE";
+      }
+      return { name: entry.name, url: decrypted, lang };
+    }).filter((c) => Boolean(c));
+    if (candidates.length === 0) return [];
+    const verified = await Promise.all(
+      candidates.slice(0, 5).map(async (item, idx) => {
+        const isHealthy = await probeHlsSegmentHealth(item.url, "https://vidrock.net/");
+        if (!isHealthy) return null;
+        const proxyUrl = buildHlsProxyUrl(item.url, "https://vidrock.net/");
+        const trackId = `vidrock-${mType}-${cleanId}-${s}-${e}-${idx + 1}`;
+        const langLabel = item.lang === "VOSE" ? "VOSE Sub" : item.lang === "ES" ? "Castellano" : item.lang === "LAT" ? "Latino" : "English";
+        return {
+          id: trackId,
+          label: `${langLabel} 1080p \xB7 ${item.name}`,
+          lang: item.lang,
+          quality: "1080p HLS",
+          sourceUrl: item.url,
+          referer: "https://vidrock.net/",
+          resolverType: "direct_hls",
+          resolvedStreamUrl: proxyUrl
+        };
+      })
+    );
+    return verified.filter((t) => Boolean(t));
+  } catch (err) {
+    logger.warn({ err }, "extractVidRockHlsTracks error");
+    return [];
+  }
+}
+
+// server/extractors/bingetrixHelpers/englishStreamExtractors.ts
+var wasmModuleCache = new LruTtlCache(16, 60 * 60 * 1e3);
+async function has2EmbedEnglishStreamFast(opts) {
+  try {
+    const cleanId = String(opts.tmdbId || "").replace(/\D/g, "");
+    const cleanImdb = String(opts.imdbId || "").trim();
+    if (!cleanId && !cleanImdb) return false;
+    const mType = opts.mediaType === "tv" ? "tv" : "movie";
+    const primaryId = cleanId || cleanImdb;
+    const embedUrl = mType === "tv" && opts.season && opts.episode ? `https://www.2embed.cc/embedtv/${primaryId}&s=${opts.season}&e=${opts.episode}` : `https://www.2embed.cc/embed/${primaryId}`;
+    const html = (await curlGetText(
+      embedUrl,
+      { Referer: "https://www.2embed.cc/", "User-Agent": CHROME_UA },
+      3,
+      true
+    ).catch(() => ({ text: "" }))).text;
+    if (html) {
+      if (/https:\/\/streamsrcs\.2embed\.cc\/(?:swish|vcr)\?id=[a-zA-Z0-9_-]+/i.test(html) || /vidsrc\.buzz|videm\.buzz/i.test(html)) {
+        return true;
+      }
+      if (mType === "tv") {
+        const titleTag = (html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || "").trim();
+        if (titleTag && !/^2Embed\.cc\s*-?\s*Player$/i.test(titleTag)) {
+          return true;
+        }
+      }
+      if (mType === "movie") {
+        const imdbEmbedMatch = html.match(/https:\/\/www\.2embed\.cc\/embed\/(tt\d+)/i);
+        if (imdbEmbedMatch) {
+          const innerHtml = (await curlGetText(
+            imdbEmbedMatch[0],
+            { Referer: embedUrl, "User-Agent": CHROME_UA },
+            3,
+            true
+          ).catch(() => ({ text: "" }))).text;
+          if (innerHtml && /https:\/\/streamsrcs\.2embed\.cc\/swish\?id=[a-zA-Z0-9_-]+/i.test(innerHtml)) {
+            return true;
+          }
+        }
+      }
+    }
+    if (cleanImdb && cleanImdb !== primaryId) {
+      const imdbUrl = mType === "tv" && opts.season && opts.episode ? `https://www.2embed.cc/embedtv/${cleanImdb}&s=${opts.season}&e=${opts.episode}` : `https://www.2embed.cc/embed/${cleanImdb}`;
+      const imdbHtml = (await curlGetText(
+        imdbUrl,
+        { Referer: "https://www.2embed.cc/", "User-Agent": CHROME_UA },
+        3,
+        true
+      ).catch(() => ({ text: "" }))).text;
+      if (imdbHtml && /https:\/\/streamsrcs\.2embed\.cc\/swish\?id=[a-zA-Z0-9_-]+/i.test(imdbHtml)) {
+        return true;
+      }
+      if (mType === "tv" && imdbHtml) {
+        const titleTag = (imdbHtml.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || "").trim();
+        if (titleTag && !/^2Embed\.cc\s*-?\s*Player$/i.test(titleTag)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+async function hasBingetrixEnglishStreamFast(opts) {
+  try {
+    const cleanId = String(opts.tmdbId).replace(/\D/g, "");
+    if (!cleanId) return false;
+    const mType = opts.mediaType === "tv" ? "tv" : "movie";
+    const vsQuery = mType === "tv" && opts.season && opts.episode ? `type=tv&id=${cleanId}&season=${opts.season}&episode=${opts.episode}` : `type=movie&id=${cleanId}`;
+    const vsRaw = await curlGetText(
+      `https://screenfetch4.cyou/vs_src.php?${vsQuery}`,
+      {
+        Referer: `https://screenfetch4.cyou/embed/${mType}?tmdb=${cleanId}&o=https%3A%2F%2Fbingetrix.sc`,
+        "User-Agent": CHROME_UA
+      },
+      3
+    );
+    if (!vsRaw.text) return await probeVidsrcBuzzHasContent(opts);
+    const vsJson = JSON.parse(vsRaw.text);
+    if (!vsJson?.src) return await probeVidsrcBuzzHasContent(opts);
+    const playerOrigin = new URL(vsJson.src).origin;
+    const { text: landingHtml } = await curlGetText(
+      vsJson.src,
+      { Referer: "https://screenfetch4.cyou/", "User-Agent": CHROME_UA },
+      3
+    );
+    const cfgMatch = landingHtml.match(/window\.CFG\s*=\s*(\{[^;]+\});/);
+    if (!cfgMatch) return await probeVidsrcBuzzHasContent(opts);
+    const cfg = JSON.parse(cfgMatch[1]);
+    if (!cfg?.playerUrl) return await probeVidsrcBuzzHasContent(opts);
+    const { text: playerHtml } = await curlGetText(
+      `${playerOrigin}${cfg.playerUrl}`,
+      { Referer: vsJson.src, "User-Agent": CHROME_UA },
+      3
+    );
+    const pCfgMatch = playerHtml.match(/window\.CONFIG\s*=\s*(\{[^;]+\});/);
+    if (!pCfgMatch) return await probeVidsrcBuzzHasContent(opts);
+    const pCfg = JSON.parse(pCfgMatch[1]);
+    if (!pCfg?.apiToken || pCfg?.turnstile && !String(pCfg.apiToken).trim()) {
+      return await probeVidsrcBuzzHasContent(opts);
+    }
+    const baseMetaApi = pCfg.metaApi || cfg.metaApi || "";
+    const baseStreamApi = pCfg.api || (baseMetaApi ? `${baseMetaApi}&stream_urls` : "");
+    if (!baseStreamApi) return await probeVidsrcBuzzHasContent(opts);
+    const streamApiUrl = `${baseStreamApi}${baseStreamApi.includes("?") ? "&" : "?"}api_token=${encodeURIComponent(pCfg.apiToken)}`;
+    const { text: apiText } = await curlGetText(
+      streamApiUrl,
+      {
+        Referer: `${playerOrigin}/`,
+        Origin: playerOrigin,
+        Accept: "application/json",
+        "User-Agent": CHROME_UA
+      },
+      4
+    );
+    if (!apiText) return await probeVidsrcBuzzHasContent(opts);
+    const apiJson = JSON.parse(apiText);
+    if (Array.isArray(apiJson?.data?.stream_urls) && apiJson.data.stream_urls.length > 0) {
+      return true;
+    }
+    if (apiJson?.vs && typeof apiJson?.data?.stream_urls === "string" && apiJson.data.stream_urls.length > 16) {
+      return true;
+    }
+    return await probeVidsrcBuzzHasContent(opts);
+  } catch {
+    return await probeVidsrcBuzzHasContent(opts).catch(() => false);
+  }
+}
+
 // server/extractors/bingetrixHelpers/ghostflixVidboltExtractor.ts
-var VIDBOLT_REFERER = "https://vidbolt.st/";
 var vidboltExtractCache = new LruTtlCache(300, 12 * 60 * 1e3);
 var vidboltFastProbeCache = new LruTtlCache(400, 15 * 60 * 1e3);
-function parseVidboltMasterManifest(masterText, baseUrl) {
-  const audioLangsSet = /* @__PURE__ */ new Set();
-  const audioSummary = [];
-  const subtitles = [];
-  const seenSubKeys = /* @__PURE__ */ new Set();
-  const lines = String(masterText || "").split(/\r?\n/);
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line.startsWith("#EXT-X-MEDIA:")) continue;
-    const typeMatch = line.match(/TYPE=([A-Z]+)/i);
-    const mediaType = typeMatch?.[1]?.toUpperCase();
-    const nameMatch = line.match(/NAME="([^"]*)"/i);
-    const langMatch = line.match(/LANGUAGE="([^"]*)"/i);
-    const uriMatch = line.match(/URI="([^"]*)"/i);
-    const name = String(nameMatch?.[1] || "").trim();
-    const langRaw = String(langMatch?.[1] || "").trim().toLowerCase();
-    const uri = String(uriMatch?.[1] || "").trim();
-    if (mediaType === "AUDIO") {
-      const labelToken = name || langRaw.toUpperCase() || "Audio";
-      if (labelToken && !audioSummary.includes(labelToken)) {
-        audioSummary.push(labelToken);
-      }
-      if (/^(es|es-es|spa)$/i.test(langRaw) || /castellano|european spanish|\bspanish\b/i.test(name)) {
-        audioLangsSet.add("ES");
-      } else if (/^(es-419|es-mx|es-la|lat)$/i.test(langRaw) || /latino|latin spanish/i.test(name)) {
-        audioLangsSet.add("LAT");
-      } else if (/^(en|eng|en-us|en-gb)$/i.test(langRaw) || /\benglish\b/i.test(name)) {
-        audioLangsSet.add("EN");
-      }
-    } else if (mediaType === "SUBTITLES" && uri) {
-      let absUri = "";
-      try {
-        absUri = new URL(uri, baseUrl).href;
-      } catch {
-        continue;
-      }
-      const normSubLang = /^es/i.test(langRaw) || /spanish|español|castellano/i.test(name) ? "es" : /^en/i.test(langRaw) || /english/i.test(name) ? "en" : /^ar/i.test(langRaw) ? "ar" : /^fr/i.test(langRaw) ? "fr" : /^de/i.test(langRaw) ? "de" : /^pt/i.test(langRaw) ? "pt" : /^it/i.test(langRaw) ? "it" : langRaw.slice(0, 6) || "sub";
-      const subKey = `${normSubLang}|${name.toLowerCase()}`;
-      if (seenSubKeys.has(subKey)) continue;
-      seenSubKeys.add(subKey);
-      const isSpanish = normSubLang === "es";
-      const isEnglish = normSubLang === "en";
-      if (isSpanish || isEnglish || subtitles.length < 8) {
-        const cleanLabel = isSpanish ? /european/i.test(name) ? "Espa\xF1ol (Espa\xF1a)" : "Espa\xF1ol" : name || normSubLang.toUpperCase();
-        subtitles.push({
-          id: `vidbolt-sub-${subtitles.length}`,
-          label: cleanLabel,
-          lang: normSubLang,
-          url: buildHlsProxyUrl(absUri, VIDBOLT_REFERER)
-        });
-      }
-    }
-  }
-  if (audioLangsSet.size === 0) {
-    audioLangsSet.add("EN");
-  }
-  if (subtitles.some((s) => s.lang === "es")) {
-    audioLangsSet.add("VOSE");
-  }
-  return {
-    audioLangs: Array.from(audioLangsSet),
-    audioSummary,
-    subtitles: subtitles.sort((a, b) => {
-      if (a.lang === "es" && b.lang !== "es") return -1;
-      if (b.lang === "es" && a.lang !== "es") return 1;
-      if (a.lang === "en" && b.lang !== "en") return -1;
-      if (b.lang === "en" && a.lang !== "en") return 1;
-      return 0;
-    })
-  };
-}
-async function fetchVidboltServerResolve(server, opts) {
-  const cleanId = String(opts.tmdbId || "").replace(/\D/g, "");
-  if (!cleanId) return null;
-  const qs = opts.mediaType === "tv" ? `type=tv&id=${encodeURIComponent(cleanId)}&season=${opts.season}&episode=${opts.episode}&prefer=${server}` : `type=movie&id=${encodeURIComponent(cleanId)}&prefer=${server}`;
-  const apiUrl = `https://vidbolt.st/api/resolve?${qs}`;
-  const embedReferer = opts.mediaType === "tv" ? `https://vidbolt.st/embed/tv/${cleanId}/${opts.season}/${opts.episode}` : `https://vidbolt.st/embed/movie/${cleanId}`;
-  const headers = {
-    "User-Agent": CHROME_UA,
-    Referer: embedReferer,
-    Origin: "https://vidbolt.st",
-    Accept: "application/json, text/plain, */*"
-  };
-  try {
-    const res = await streamingFetch(apiUrl, { headers, timeoutMs: 4200 });
-    if (res.ok) {
-      const text2 = await res.text();
-      if (text2.trim().startsWith("{")) {
-        return JSON.parse(text2);
-      }
-    }
-  } catch {
-  }
-  try {
-    const fb = await curlGetText(apiUrl, headers, 5, true, false);
-    if (fb.text.trim().startsWith("{")) {
-      return JSON.parse(fb.text);
-    }
-  } catch {
-  }
-  return null;
-}
-async function hasGhostflixVidboltStreamFast(opts) {
-  const cleanId = String(opts.tmdbId || "").replace(/\D/g, "");
-  if (!cleanId) return { ok: false, langs: [] };
-  const season = opts.mediaType === "tv" ? Math.max(1, opts.season || 1) : 0;
-  const episode = opts.mediaType === "tv" ? Math.max(1, opts.episode || 1) : 0;
-  const cacheKey = `${opts.mediaType}|${cleanId}|${season}|${episode}`;
-  const cached = vidboltFastProbeCache.get(cacheKey);
-  if (cached) return cached;
-  const data = await fetchVidboltServerResolve("orion", {
-    tmdbId: cleanId,
-    mediaType: opts.mediaType,
-    season: Math.max(1, season),
-    episode: Math.max(1, episode)
-  });
-  const src = data?.stream?.sources?.[0];
-  if (!src?.url) {
-    return { ok: false, langs: [] };
-  }
-  const parsed = src.master ? parseVidboltMasterManifest(src.master, src.url) : { audioLangs: ["EN"], audioSummary: [], subtitles: [] };
-  const probe = { ok: true, langs: parsed.audioLangs };
-  vidboltFastProbeCache.set(cacheKey, probe);
-  return probe;
-}
 
 // server/extractors/bingetrixMovidy.ts
 var availableLangsCache = new LruTtlCache(
@@ -43563,100 +44190,29 @@ async function probeAvailableLanguages(opts) {
     force: opts.force,
     skipGnula: true
   }) : Promise.resolve([]);
-  const hasVidRockFast = async () => {
-    if (!cleanId) return false;
-    const apiUrl = opts.mediaType === "tv" ? `https://vidrock.net/api/tv/${cleanId}/${Math.max(1, season)}/${Math.max(1, episode)}` : `https://vidrock.net/api/movie/${cleanId}`;
-    try {
-      const resp = await streamingFetch(apiUrl, {
-        headers: { "User-Agent": CHROME_UA, Referer: "https://vidrock.net/", Accept: "application/json" },
-        timeoutMs: 2400
-      }).catch(() => null);
-      if (resp?.ok) {
-        const txt = await resp.text();
-        return /"url"\s*:\s*"/i.test(txt);
-      }
-    } catch {
-    }
-    return false;
-  };
-  const checkAnyEnglishStream = async () => {
-    if (!cleanId && !opts.imdbId) return false;
-    const probes = [
-      has2EmbedEnglishStreamFast({
-        tmdbId: cleanId || "0",
-        imdbId: opts.imdbId,
-        mediaType: opts.mediaType,
-        season: season || void 0,
-        episode: episode || void 0
-      }),
-      probeVidsrcBuzzHasContent({
-        tmdbId: cleanId || void 0,
-        imdbId: opts.imdbId,
-        mediaType: opts.mediaType,
-        season: season || void 0,
-        episode: episode || void 0
-      })
-    ];
-    if (cleanId) {
-      probes.push(
-        hasVidRockFast(),
-        hasBingetrixEnglishStreamFast({
-          tmdbId: cleanId,
-          mediaType: opts.mediaType,
-          season: season || void 0,
-          episode: episode || void 0
-        })
-      );
-    }
-    return new Promise((resolve) => {
-      let pending = probes.length;
-      for (const p of probes) {
-        p.then((ok) => {
-          if (ok) {
-            resolve(true);
-            return;
-          }
-          pending -= 1;
-          if (pending <= 0) resolve(false);
-        }).catch(() => {
-          pending -= 1;
-          if (pending <= 0) resolve(false);
-        });
-      }
-    });
-  };
+  const providerPromise = hints.length > 0 ? findBestWarmProviderStreams({
+    titleHints: hints,
+    year: opts.yearHint,
+    mediaType: opts.mediaType,
+    season: opts.mediaType === "tv" ? season : void 0,
+    episode: opts.mediaType === "tv" ? episode : void 0,
+    preferLang: "ES",
+    limit: 12
+  }).catch(() => []) : Promise.resolve([]);
   const withProbeTimeout = (p, ms, fallback) => Promise.race([
     p.catch(() => fallback),
     new Promise((resolve) => setTimeout(() => resolve(fallback), ms))
   ]);
-  const [mvTracks, gnTracks, esTracks, hasEn, vidboltProbe] = await Promise.all([
+  const [mvTracks, gnTracks, esTracks, warmProvTracks] = await Promise.all([
     withProbeTimeout(movidyPromise, 5500, []),
     withProbeTimeout(gnulaPromise, 5500, []),
-    withProbeTimeout(embedPromise, opts.force ? 8500 : 6500, []),
-    withProbeTimeout(checkAnyEnglishStream(), 4500, false),
-    cleanId ? withProbeTimeout(
-      hasGhostflixVidboltStreamFast({
-        tmdbId: cleanId,
-        mediaType: opts.mediaType,
-        season: season || void 0,
-        episode: episode || void 0
-      }),
-      3600,
-      { ok: false, langs: [] }
-    ) : Promise.resolve({ ok: false, langs: [] })
+    withProbeTimeout(embedPromise, opts.force ? 7500 : 5200, []),
+    withProbeTimeout(providerPromise, 1500, [])
   ]);
   const foundSet = /* @__PURE__ */ new Set();
-  for (const t of [...mvTracks, ...gnTracks, ...esTracks]) {
+  for (const t of [...mvTracks, ...gnTracks, ...esTracks, ...warmProvTracks]) {
     const code = String(t.lang || "").toUpperCase();
     if (code === "ES" || code === "LAT" || code === "VOSE" || code === "EN") {
-      foundSet.add(code);
-    }
-  }
-  if (hasEn) {
-    foundSet.add("EN");
-  }
-  if (vidboltProbe.ok) {
-    for (const code of vidboltProbe.langs) {
       foundSet.add(code);
     }
   }
@@ -46281,7 +46837,7 @@ function registerDetailsAndSubtitlesRoutes(app2, deps) {
 }
 
 // server/routes/catalog/apkDownloadHelper.ts
-import fs11 from "fs";
+import fs12 from "fs";
 import path9 from "path";
 function sendApkPackageResponse(req, res, opts) {
   const candidates = [];
@@ -46289,7 +46845,7 @@ function sendApkPackageResponse(req, res, opts) {
     candidates.push(path9.resolve(opts.rootDir, "public", name));
     candidates.push(path9.resolve(opts.rootDir, "dist", name));
   }
-  const target = candidates.find((p) => fs11.existsSync(p));
+  const target = candidates.find((p) => fs12.existsSync(p));
   res.setHeader("Content-Type", "application/vnd.android.package-archive");
   res.setHeader("Content-Disposition", `attachment; filename="${opts.filename}"`);
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -49483,20 +50039,27 @@ async function handleCatalogMediaExtract(params) {
   let esTracks = [];
   const vestExtractedHolder = { value: null };
   let bestFastDirectScore = 0;
+  let movidySettled = false;
   let fastDirectReadyResolve = null;
   let fastDirectReadyFired = false;
   const fastDirectReadyPromise = new Promise((resolve) => {
     fastDirectReadyResolve = resolve;
   });
-  const signalFastDirectEsIfReady = (tracks) => {
+  const signalFastDirectEsIfReady = (tracks, sourceKind = "other") => {
     if (!Array.isArray(tracks) || tracks.length === 0) return;
+    if (sourceKind === "provider" && !directPlaybackUrlParam) {
+      if (effectiveMediaType === "movie" && !movidySettled) {
+        return;
+      }
+    }
     for (const t of tracks) {
-      if (t.resolverType !== "direct_hls" && t.resolverType !== "direct_mp4" || !t.resolvedStreamUrl || FORBIDDEN_EMBED_OR_VID_RE.test(String(t.resolvedStreamUrl || t.sourceUrl || ""))) {
+      const isMovidyTrack = sourceKind === "movidy" && t.resolverType === "movidy_embed";
+      if (!isMovidyTrack && (t.resolverType !== "direct_hls" && t.resolverType !== "direct_mp4" || !t.resolvedStreamUrl || FORBIDDEN_EMBED_OR_VID_RE.test(String(t.resolvedStreamUrl || t.sourceUrl || "")))) {
         continue;
       }
       const langUp = String(t.lang || "").toUpperCase();
       const qRaw = `${t.quality || ""} ${t.label || ""}`.toUpperCase();
-      const qScore = /4K|2160|UHD/.test(qRaw) ? 400 : /1080|FHD/.test(qRaw) ? 300 : /720/.test(qRaw) ? 200 : 160;
+      const qScore = isMovidyTrack ? 380 : /4K|2160|UHD/.test(qRaw) ? 400 : /1080|FHD/.test(qRaw) ? 300 : /720/.test(qRaw) ? 200 : 160;
       const isPreferredLang = langUp === preferLang || preferLang === "ES" && langUp === "ES";
       if (isPreferredLang && qScore >= 300) {
         bestFastDirectScore = Math.max(bestFastDirectScore, qScore);
@@ -49510,7 +50073,7 @@ async function handleCatalogMediaExtract(params) {
         bestFastDirectScore = Math.max(bestFastDirectScore, isPreferredLang ? qScore : qScore - 50);
       }
     }
-    if (bestFastDirectScore >= 200 && !fastDirectReadyFired) {
+    if (bestFastDirectScore >= 200 && !fastDirectReadyFired && sourceKind !== "provider") {
       fastDirectReadyFired = true;
       fastDirectReadyResolve?.();
     }
@@ -49529,7 +50092,11 @@ async function handleCatalogMediaExtract(params) {
     []
   ).then((res) => {
     movidyTracks = res;
-    signalFastDirectEsIfReady(res);
+    movidySettled = true;
+    signalFastDirectEsIfReady(res, "movidy");
+    if (res.length === 0 && providerTracks.length > 0) {
+      signalFastDirectEsIfReady(providerTracks, "other");
+    }
   });
   const gnulaP = withExtractTimeout2(
     resolveGnulaTracksForCatalog({
@@ -49547,7 +50114,7 @@ async function handleCatalogMediaExtract(params) {
     []
   ).then((res) => {
     gnulaTracks = res;
-    signalFastDirectEsIfReady(res);
+    signalFastDirectEsIfReady(res, "gnula");
   });
   const providerP = combinedTitleHints.length > 0 ? withExtractTimeout2(
     findBestWarmProviderStreams({
@@ -49563,7 +50130,7 @@ async function handleCatalogMediaExtract(params) {
     []
   ).then((res) => {
     providerTracks = res;
-    signalFastDirectEsIfReady(res);
+    signalFastDirectEsIfReady(res, "provider");
   }) : Promise.resolve();
   const dmP = effectiveMediaType === "tv" && combinedTitleHints.length > 0 ? withExtractTimeout2(
     extractDailymotionSeriesTracks({
@@ -49684,8 +50251,13 @@ async function handleCatalogMediaExtract(params) {
     await Promise.race([
       primaryAllPromise,
       fastDirectReadyPromise.then(
-        () => bestFastDirectScore >= 300 ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, isSpanishNativePreferred ? 250 : 350))
-      )
+        () => bestFastDirectScore >= 300 ? new Promise(
+          (resolve) => setTimeout(resolve, isSpanishNativePreferred ? 220 : 120)
+        ) : new Promise(
+          (resolve) => setTimeout(resolve, isSpanishNativePreferred ? 350 : 280)
+        )
+      ),
+      new Promise((resolve) => setTimeout(resolve, 2600))
     ]);
   }
   const clickedProviderTracks = /^\/api\/providers\/(?:vod|series-stream)\//i.test(directPlaybackUrlParam) && !FORBIDDEN_EMBED_OR_VID_RE.test(directPlaybackUrlParam) ? [
@@ -49969,7 +50541,21 @@ function hashExtractKey(cacheKey) {
 }
 var inFlightExtractMap = /* @__PURE__ */ new Map();
 function registerStreamExtractRoute(app2, deps) {
-  const formatResp = (req, payload) => formatExtractResponseForClient(req, payload, deps.getPublicOrigin);
+  const formatResp = (req, payload) => {
+    const platform = detectClientPlatform(
+      req.headers["user-agent"],
+      typeof req.query.platform === "string" ? req.query.platform : void 0
+    );
+    const formatted = formatExtractResponseForClient(req, payload, deps.getPublicOrigin);
+    return {
+      ...formatted,
+      streamUrl: adaptTrackUrlForPlatform(formatted.streamUrl, platform),
+      tracks: Array.isArray(formatted.tracks) ? formatted.tracks.map((tr) => ({
+        ...tr,
+        resolvedStreamUrl: tr.resolvedStreamUrl ? adaptTrackUrlForPlatform(tr.resolvedStreamUrl, platform) : tr.resolvedStreamUrl
+      })) : formatted.tracks
+    };
+  };
   app2.get("/api/extract/stream", async (req, res) => {
     const rawInput = String(req.query.url || "").trim();
     const movidyUrlParam = String(req.query.movidyUrl || "").trim();
@@ -50125,7 +50711,16 @@ function registerStreamExtractRoute(app2, deps) {
     try {
       const finalOutcome = await extractPromise;
       if (finalOutcome.ok) {
+        if (rawInput) {
+          providerCircuitRegistry.recordSuccess(getProviderDiversityKey({ sourceUrl: rawInput, resolverType }));
+        }
         return res.json(formatResp(req, finalOutcome.payload));
+      }
+      if (rawInput && finalOutcome.status >= 500) {
+        providerCircuitRegistry.recordFailure(
+          getProviderDiversityKey({ sourceUrl: rawInput, resolverType }),
+          `extract_${finalOutcome.status}`
+        );
       }
       return res.status(finalOutcome.status).json(finalOutcome.body);
     } finally {
@@ -50137,7 +50732,7 @@ function registerStreamExtractRoute(app2, deps) {
 }
 
 // server/services/clipbox/clipboxParser.ts
-import fs12 from "fs";
+import fs13 from "fs";
 import path10 from "path";
 
 // server/services/clipbox/clipboxRawData.ts
@@ -50764,7 +51359,7 @@ function resolveClipboxTextFile() {
     path10.resolve(process.cwd(), "rutas_clipbox_e2495d5e.txt")
   ];
   for (const p of candidates) {
-    if (fs12.existsSync(p)) return p;
+    if (fs13.existsSync(p)) return p;
   }
   return candidates[0];
 }
@@ -51001,7 +51596,7 @@ var cachedInventory = null;
 function parseClipboxInventory(forceReload = false) {
   if (cachedInventory && !forceReload) return cachedInventory;
   const filePath = resolveClipboxTextFile();
-  const raw = fs12.existsSync(filePath) ? fs12.readFileSync(filePath, "utf8") : CLIPBOX_EMBEDDED_RAW_TEXT;
+  const raw = fs13.existsSync(filePath) ? fs13.readFileSync(filePath, "utf8") : CLIPBOX_EMBEDDED_RAW_TEXT;
   const lines = raw.split(/\r?\n/);
   let declaredSummary = { literalUrls: 574, hosts: 440, routePatterns: 954 };
   const hostGroups = [];
@@ -51981,7 +52576,7 @@ function registerClipboxRoutes(app2) {
 }
 
 // server/services/rbtv/rbtvParser.ts
-import fs13 from "fs";
+import fs14 from "fs";
 import path11 from "path";
 
 // server/services/rbtv/rbtvRawData.ts
@@ -52425,7 +53020,7 @@ function resolveRbtvTextFile() {
     path11.resolve(process.cwd(), "rutas_RBTV_c34416da.txt")
   ];
   for (const p of candidates) {
-    if (fs13.existsSync(p)) return p;
+    if (fs14.existsSync(p)) return p;
   }
   return candidates[0];
 }
@@ -52483,7 +53078,7 @@ var cachedRbtvInventory = null;
 function parseRbtvInventory(forceReload = false) {
   if (cachedRbtvInventory && !forceReload) return cachedRbtvInventory;
   const filePath = resolveRbtvTextFile();
-  const raw = fs13.existsSync(filePath) ? fs13.readFileSync(filePath, "utf8") : RBTV_EMBEDDED_RAW_TEXT;
+  const raw = fs14.existsSync(filePath) ? fs14.readFileSync(filePath, "utf8") : RBTV_EMBEDDED_RAW_TEXT;
   const normalizedRaw = raw.split(/\r?\n/).length <= 3 && raw.includes("\\n") ? raw.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n") : raw;
   const lines = normalizedRaw.split(/\r?\n/);
   let archiveName = "RBTV+ (1).apk_Decompiler.com.zip";
@@ -53061,7 +53656,7 @@ function registerRbtvRoutes(app2) {
 import crypto15 from "crypto";
 
 // server/services/belix/belixParser.ts
-import fs14 from "fs";
+import fs15 from "fs";
 import path12 from "path";
 
 // server/services/belix/belixRawData.ts
@@ -53303,7 +53898,7 @@ function resolveBelixTextFile() {
     path12.resolve(process.cwd(), "rutas_Belix_TV_6fb3f038.txt")
   ];
   for (const p of candidates) {
-    if (fs14.existsSync(p)) return p;
+    if (fs15.existsSync(p)) return p;
   }
   return candidates[0];
 }
@@ -53418,7 +54013,7 @@ var cachedBelixInventory = null;
 function parseBelixInventory(forceReload = false) {
   if (cachedBelixInventory && !forceReload) return cachedBelixInventory;
   const filePath = resolveBelixTextFile();
-  const raw = fs14.existsSync(filePath) ? fs14.readFileSync(filePath, "utf8") : BELIX_EMBEDDED_RAW_TEXT;
+  const raw = fs15.existsSync(filePath) ? fs15.readFileSync(filePath, "utf8") : BELIX_EMBEDDED_RAW_TEXT;
   const normalizedRaw = raw.split(/\r?\n/).length <= 3 && raw.includes("\\n") ? raw.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n") : raw;
   const lines = normalizedRaw.split(/\r?\n/);
   let archiveName = "Belix TV (com.shadeed.belixtv) \xB7 Fork IBO Pro Ultra / RTX";
@@ -54538,6 +55133,24 @@ function registerProvidersRoutes(app2, opts) {
       success: true,
       total: channels.length,
       channels
+    });
+  });
+  app2.get("/api/providers/china-sport", async (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId);
+    res.setHeader("Cache-Control", "private, max-age=60");
+    const q = String(req.query.q || "").trim();
+    const rawRegion = String(req.query.region || "ALL").trim().toUpperCase();
+    const region = rawRegion === "HK" || rawRegion === "TW" || rawRegion === "CN" ? rawRegion : "ALL";
+    const data = await getUnifiedChinaSportChannels({ query: q, region, ensureWarm: true });
+    res.json({
+      success: true,
+      total: data.channels.length,
+      counts: data.counts,
+      channels: data.channels,
+      hk: data.hk,
+      tw: data.tw,
+      cn: data.cn
     });
   });
   app2.get("/api/providers/server-overview/:providerId", async (req, res) => {
@@ -57886,7 +58499,7 @@ function registerMovistarDaznRoutes(app2) {
 // server/routes/musicRoutes.ts
 import { Readable as Readable4 } from "node:stream";
 import { spawn as spawn6, spawnSync } from "node:child_process";
-import fs15 from "node:fs/promises";
+import fs16 from "node:fs/promises";
 import os2 from "node:os";
 import path13 from "node:path";
 import ffmpegInstaller from "@ffmpeg-installer/ffmpeg";
@@ -59199,7 +59812,7 @@ function registerMusicRoutes(app2) {
       if (coverTmpPath) {
         const p = coverTmpPath;
         coverTmpPath = null;
-        await fs15.unlink(p).catch(() => {
+        await fs16.unlink(p).catch(() => {
         });
       }
     };
@@ -59259,7 +59872,7 @@ function registerMusicRoutes(app2) {
               os2.tmpdir(),
               `riffan-cov-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
             );
-            await fs15.writeFile(tmpFile, buf);
+            await fs16.writeFile(tmpFile, buf);
             return tmpFile;
           } catch {
             return null;
@@ -67427,7 +68040,7 @@ import { WebSocket as WebSocket4 } from "ws";
 
 // server/services/firebaseAuthVerify.ts
 import crypto17 from "crypto";
-import fs16 from "fs";
+import fs17 from "fs";
 import path14 from "path";
 var GOOGLE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 var certsCache = new LruTtlCache(4, 36e5);
@@ -67437,8 +68050,8 @@ function getFirebaseProjectId() {
   if (cachedProjectId) return cachedProjectId;
   try {
     const cfgPath = path14.join(ROOT_DIR, "firebase-applet-config.json");
-    if (fs16.existsSync(cfgPath)) {
-      const parsed = JSON.parse(fs16.readFileSync(cfgPath, "utf8"));
+    if (fs17.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs17.readFileSync(cfgPath, "utf8"));
       if (parsed.projectId) {
         cachedProjectId = parsed.projectId;
         return cachedProjectId;
@@ -72202,18 +72815,18 @@ function rankCandidateTracks({
     const rt = tr.resolverType;
     if (isVestLink && rt === "vest_hls") return 0;
     if (isRemuxContainer(tr)) return 3;
-    if (rt === "direct_mp4" && (tr.id.startsWith("cm-lqsa-") || tr.id.startsWith("ia-") || tr.id.startsWith("archive-") || tr.id.startsWith("provider-"))) {
+    if (rt === "direct_mp4" && (tr.id.startsWith("cm-lqsa-") || tr.id.startsWith("ia-") || tr.id.startsWith("archive-") || tr.id.startsWith("provider-clicked-"))) {
       return 1;
     }
     if (rt === "direct_hls" && qualityRank(tr.quality) >= 3) {
       return 2;
     }
-    if (rt === "vest_hls" || rt === "direct_hls" || rt === "vidhide_hls" || rt === "movidy_embed" || rt === "bingetrix_en") {
+    if (rt === "vest_hls" || rt === "direct_hls" || rt === "vidhide_hls" || rt === "movidy_embed") {
       return 1;
     }
     if (rt === "direct_mp4") return 2;
     if (rt === "embed_sniff") return 3;
-    if (rt === "web_embed") return 4;
+    if (rt === "web_embed" || rt === "bingetrix_en") return 4;
     return 5;
   };
   const sourcePriority = (tr) => {
@@ -72222,10 +72835,10 @@ function rankCandidateTracks({
     if (!hasExplicitMovidyUrl && hasExplicitGnulaUrl && tr.id.startsWith("gnula-")) return 0;
     if (tr.id.startsWith("cm-lqsa-") && tr.resolverType === "direct_mp4") return 0;
     if (tr.id.startsWith("movidy-") || tr.resolverType === "movidy_embed") return 1;
-    if (tr.id.startsWith("provider-")) return 2;
     if (tr.id.startsWith("gnula-")) return 2;
     if (tr.id.startsWith("ia-")) return 2;
     if (tr.id.startsWith("dm-") || tr.id.startsWith("seriesmetro-")) return 2;
+    if (tr.id.startsWith("provider-")) return 3;
     if (tr.id.startsWith("archive-")) return 3;
     if (tr.id.startsWith("cm-lqsa-")) return 3;
     return 4;
@@ -72267,10 +72880,6 @@ function rankCandidateTracks({
     if (rDiff !== 0) return rDiff;
     const sA = sourcePriority(a);
     const sB = sourcePriority(b);
-    if (sA <= 2 && sB <= 2) {
-      const qDiff2 = qualityRank(a.quality) - qualityRank(b.quality);
-      if (qDiff2 !== 0) return qDiff2;
-    }
     const sDiff = sA - sB;
     if (sDiff !== 0) return sDiff;
     const qDiff = qualityRank(a.quality) - qualityRank(b.quality);
@@ -72281,7 +72890,7 @@ function rankCandidateTracks({
 }
 
 // server/routes/spaFrontendMount.ts
-import fs17 from "fs";
+import fs18 from "fs";
 import path15 from "path";
 import express2 from "express";
 function mountSpaFrontend(app2, deps) {
@@ -72325,7 +72934,7 @@ function mountSpaFrontend(app2, deps) {
         try {
           const indexHtmlPath = path15.resolve(rootDir, "index.html");
           const [rawHtml, ogMeta] = await Promise.all([
-            fs17.promises.readFile(indexHtmlPath, "utf8"),
+            fs18.promises.readFile(indexHtmlPath, "utf8"),
             shouldInjectDeepLinkOg(req.path) ? resolveOpenGraphMetaForRequest(req.originalUrl, getPublicOrigin2(req)) : Promise.resolve(null)
           ]);
           const transformed = await viteInstance.transformIndexHtml(req.originalUrl, rawHtml);
@@ -72363,7 +72972,7 @@ function mountSpaFrontend(app2, deps) {
   const distDir = path15.resolve(rootDir, "dist");
   const distIndex = path15.join(distDir, "index.html");
   let cachedDistIndexHtml = null;
-  if (fs17.existsSync(distDir)) {
+  if (fs18.existsSync(distDir)) {
     app2.use(
       express2.static(distDir, {
         maxAge: "30d",
@@ -72387,13 +72996,18 @@ function mountSpaFrontend(app2, deps) {
     if (req.path === "/tv" || req.path === "/tv/") {
       return sendSmartTvReceiverHtml2(res);
     }
+    if (req.path.startsWith("/assets/") || req.path.startsWith("/src/") || /\.(?:js|mjs|cjs|css|ts|tsx|map|wasm|json|png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(
+      req.path
+    )) {
+      return res.status(404).setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0").type("text/plain").send("Asset not found");
+    }
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
-    if (fs17.existsSync(distIndex)) {
+    if (fs18.existsSync(distIndex)) {
       const isMusicReq = isMusicAppPath(req.path);
       if (isMusicReq || shouldInjectDeepLinkOg(req.path)) {
         try {
           if (cachedDistIndexHtml === null) {
-            cachedDistIndexHtml = await fs17.promises.readFile(distIndex, "utf8");
+            cachedDistIndexHtml = await fs18.promises.readFile(distIndex, "utf8");
           }
           const ogMeta = shouldInjectDeepLinkOg(req.path) ? await resolveOpenGraphMetaForRequest(req.originalUrl, getPublicOrigin2(req)) : null;
           let finalHtml = ogMeta ? injectDynamicOgMeta(cachedDistIndexHtml, ogMeta) : cachedDistIndexHtml;
@@ -72597,7 +73211,7 @@ function getImprovementsSummary() {
 }
 
 // server/services/workerBridge.ts
-import fs18 from "fs";
+import fs19 from "fs";
 import path16 from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 import { Worker } from "worker_threads";
@@ -72610,7 +73224,7 @@ var BackgroundWorkerBridge = class {
   start() {
     if (process.env.NODE_ENV === "test" || this.worker) return;
     const tsPath = path16.resolve(__dirname2, "../workers/backgroundWorker.ts");
-    if (!fs18.existsSync(tsPath)) {
+    if (!fs19.existsSync(tsPath)) {
       runtimeMetrics.updateWorkerStatus({ mode: "in-process", healthy: true });
       return;
     }
@@ -72682,7 +73296,7 @@ var workerBridge = new BackgroundWorkerBridge();
 
 // server/services/adminAuthService.ts
 import crypto22 from "crypto";
-import fs19 from "fs";
+import fs20 from "fs";
 import { getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 
@@ -72728,8 +73342,8 @@ async function loadClaimedAdminRecord() {
   if (!claimLoadedFromStore) {
     claimLoadedFromStore = true;
     try {
-      if (fs19.existsSync(CLAIMED_ADMIN_PATH)) {
-        const raw = await fs19.promises.readFile(CLAIMED_ADMIN_PATH, "utf8");
+      if (fs20.existsSync(CLAIMED_ADMIN_PATH)) {
+        const raw = await fs20.promises.readFile(CLAIMED_ADMIN_PATH, "utf8");
         const parsed = JSON.parse(raw);
         if (parsed?.salt && parsed?.hash) {
           inMemoryClaim = {
@@ -72796,7 +73410,7 @@ async function claimInitialAdminPasscode(passcode, label = "admin") {
   };
   inMemoryClaim = record;
   try {
-    await fs19.promises.writeFile(CLAIMED_ADMIN_PATH, JSON.stringify(record), "utf8");
+    await fs20.promises.writeFile(CLAIMED_ADMIN_PATH, JSON.stringify(record), "utf8");
   } catch {
   }
   if (isDistributedStoreEnabled()) {
@@ -73241,7 +73855,7 @@ function registerAdminRoutes(app2, deps) {
 }
 
 // server/routes/tizenRoutes.ts
-import fs20 from "fs";
+import fs21 from "fs";
 import path17 from "path";
 init_tizenConfigGenerator();
 var MAX_MANIFEST_FILES = 400;
@@ -73251,7 +73865,7 @@ function walkSafeDistFiles(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES) return;
   let entries = [];
   try {
-    entries = fs20.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs21.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
@@ -73276,7 +73890,7 @@ function registerTizenRoutes(app2, rootDir) {
     const distDir = path17.resolve(rootDir, "dist");
     const distIndex = path17.join(distDir, "index.html");
     const files = [];
-    if (fs20.existsSync(distIndex)) {
+    if (fs21.existsSync(distIndex)) {
       walkSafeDistFiles(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -73323,7 +73937,7 @@ function registerTizenRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs20.existsSync(path17.join(publicDir, rel))) {
+      if (fs21.existsSync(path17.join(publicDir, rel))) {
         files.push(rel);
       }
     }
@@ -73388,26 +74002,26 @@ function registerTizenRoutes(app2, rootDir) {
       const publicDir = path17.resolve(rootDir, "public");
       const iconPath512 = path17.join(publicDir, "pwa-512x512.png");
       const iconPath192 = path17.join(publicDir, "pwa-192x192.png");
-      if (fs20.existsSync(iconPath512)) {
-        zip.file("icon.png", fs20.readFileSync(iconPath512));
-      } else if (fs20.existsSync(iconPath192)) {
-        zip.file("icon.png", fs20.readFileSync(iconPath192));
+      if (fs21.existsSync(iconPath512)) {
+        zip.file("icon.png", fs21.readFileSync(iconPath512));
+      } else if (fs21.existsSync(iconPath192)) {
+        zip.file("icon.png", fs21.readFileSync(iconPath192));
       }
       const distDir = path17.resolve(rootDir, "dist");
       const distIndex = path17.join(distDir, "index.html");
-      if (fs20.existsSync(distIndex) && req.query.mode === "bundle") {
+      if (fs21.existsSync(distIndex) && req.query.mode === "bundle") {
         const files = [];
         walkSafeDistFiles(distDir, distDir, files);
         for (const rel of files) {
           const fullPath = path17.join(distDir, rel);
           if (rel === "index.html") {
-            let html = fs20.readFileSync(fullPath, "utf8");
+            let html = fs21.readFileSync(fullPath, "utf8");
             html = html.replace(/(href|src)="\/assets\//g, '$1="./assets/').replace(/(href|src)="\/tv\//g, '$1="./tv/').replace(/(href|src)="\/vendor\//g, '$1="./vendor/').replace(/(href|src)="\/(favicon[^"]*|apple-touch-icon\.png|icon\.svg|pwa-[^"]*|music-[^"]*|logo-[^"]*|manifest\.webmanifest)"/g, '$1="./$2"').replace(/<script[^>]*src=["\x27]\.?\/registerSW\.js["\x27][^>]*><\/script>/gi, "");
             const { buildTizenRuntimeShimScript: buildTizenRuntimeShimScript2 } = await Promise.resolve().then(() => (init_tizenWgtBuilder(), tizenWgtBuilder_exports));
             html = html.replace("<head>", "<head>\n" + buildTizenRuntimeShimScript2(targetOrigin));
             zip.file("index.html", html);
-          } else if (fs20.existsSync(fullPath)) {
-            zip.file(rel, fs20.readFileSync(fullPath));
+          } else if (fs21.existsSync(fullPath)) {
+            zip.file(rel, fs21.readFileSync(fullPath));
           }
         }
       } else {
@@ -73432,7 +74046,7 @@ function registerTizenRoutes(app2, rootDir) {
   });
   app2.get("/api/tv/tizen-workflow.yml", (_req, res) => {
     const workflowPath = path17.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
-    if (!fs20.existsSync(workflowPath)) {
+    if (!fs21.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -73442,7 +74056,7 @@ function registerTizenRoutes(app2, rootDir) {
 }
 
 // server/routes/webosRoutes.ts
-import fs21 from "fs";
+import fs22 from "fs";
 import path18 from "path";
 
 // src/utils/webosConfigGenerator.ts
@@ -74012,7 +74626,7 @@ function walkSafeDistFiles2(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES2) return;
   let entries = [];
   try {
-    entries = fs21.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs22.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
@@ -74043,7 +74657,7 @@ function registerWebOsRoutes(app2, rootDir) {
     const distDir = path18.resolve(rootDir, "dist");
     const distIndex = path18.join(distDir, "index.html");
     const files = [];
-    if (fs21.existsSync(distIndex)) {
+    if (fs22.existsSync(distIndex)) {
       walkSafeDistFiles2(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -74090,7 +74704,7 @@ function registerWebOsRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs21.existsSync(path18.join(publicDir, rel))) {
+      if (fs22.existsSync(path18.join(publicDir, rel))) {
         files.push(rel);
       }
     }
@@ -74156,23 +74770,23 @@ function registerWebOsRoutes(app2, rootDir) {
       const publicDir = path18.resolve(rootDir, "public");
       const iconPath192 = path18.join(publicDir, "pwa-192x192.png");
       const iconPath512 = path18.join(publicDir, "pwa-512x512.png");
-      if (fs21.existsSync(iconPath192)) {
-        files.push({ relPath: "icon.png", bytes: fs21.readFileSync(iconPath192) });
+      if (fs22.existsSync(iconPath192)) {
+        files.push({ relPath: "icon.png", bytes: fs22.readFileSync(iconPath192) });
       }
-      if (fs21.existsSync(iconPath512)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs21.readFileSync(iconPath512) });
-      } else if (fs21.existsSync(iconPath192)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs21.readFileSync(iconPath192) });
+      if (fs22.existsSync(iconPath512)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs22.readFileSync(iconPath512) });
+      } else if (fs22.existsSync(iconPath192)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs22.readFileSync(iconPath192) });
       }
       const distDir = path18.resolve(rootDir, "dist");
       const distIndex = path18.join(distDir, "index.html");
-      if (fs21.existsSync(distIndex) && req.query.mode === "bundle") {
+      if (fs22.existsSync(distIndex) && req.query.mode === "bundle") {
         const distFiles = [];
         walkSafeDistFiles2(distDir, distDir, distFiles);
         for (const rel of distFiles) {
           const fullPath = path18.join(distDir, rel);
           if (rel === "index.html") {
-            const rawHtml = fs21.readFileSync(fullPath, "utf8");
+            const rawHtml = fs22.readFileSync(fullPath, "utf8");
             files.push({
               relPath: "index.html",
               bytes: Buffer.from(
@@ -74180,8 +74794,8 @@ function registerWebOsRoutes(app2, rootDir) {
                 "utf8"
               )
             });
-          } else if (fs21.existsSync(fullPath)) {
-            files.push({ relPath: rel, bytes: fs21.readFileSync(fullPath) });
+          } else if (fs22.existsSync(fullPath)) {
+            files.push({ relPath: rel, bytes: fs22.readFileSync(fullPath) });
           }
         }
       } else {
@@ -74230,7 +74844,7 @@ function registerWebOsRoutes(app2, rootDir) {
   });
   app2.get("/api/tv/webos-workflow.yml", (_req, res) => {
     const workflowPath = path18.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
-    if (!fs21.existsSync(workflowPath)) {
+    if (!fs22.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -74440,8 +75054,8 @@ app.get("/music-manifest.webmanifest", (_req, res) => {
   res.setHeader("Cache-Control", "no-cache, must-revalidate");
   const publicPath = path19.resolve(__dirname3, "public", "music-manifest.webmanifest");
   const distPath = path19.resolve(__dirname3, "dist", "music-manifest.webmanifest");
-  const target = fs22.existsSync(publicPath) ? publicPath : distPath;
-  if (fs22.existsSync(target)) {
+  const target = fs23.existsSync(publicPath) ? publicPath : distPath;
+  if (fs23.existsSync(target)) {
     return res.sendFile(target);
   }
   return res.status(404).json({ error: "Music manifest not found" });
@@ -74455,15 +75069,15 @@ function sendSmartTvReceiverHtml(res) {
   res.setHeader("Surrogate-Control", "no-store");
   const publicPath = path19.resolve(__dirname3, "public", "tv-receiver.html");
   const distPath = path19.resolve(__dirname3, "dist", "tv-receiver.html");
-  const target = fs22.existsSync(publicPath) ? publicPath : distPath;
-  if (!fs22.existsSync(target)) {
+  const target = fs23.existsSync(publicPath) ? publicPath : distPath;
+  if (!fs23.existsSync(target)) {
     res.status(404).type("text/plain").send("TV receiver not found");
     return;
   }
   try {
     const sig = getTvBuildSignature(__dirname3);
     if (!cachedTvHtmlBody || cachedTvHtmlSig !== sig) {
-      const raw = fs22.readFileSync(target, "utf8");
+      const raw = fs23.readFileSync(target, "utf8");
       const buildMetaTag = `<script>window.__RIFFAN_TV_BUILD__=${JSON.stringify(sig)};window.__RIFFAN_TV_AUTO_UPDATE__=true;</script>`;
       cachedTvHtmlBody = raw.replace("<head>", `<head>
     ${buildMetaTag}`).replace(/((?:href|src)=["'])(\/tv\/[^"'?]+\.(?:css|js))(["'])/gi, `$1$2?v=${sig}$3`).replace(/((?:href|src)=["'])(\/vendor\/[^"'?]+\.js)(["'])/gi, `$1$2?v=${sig}$3`);
@@ -74542,7 +75156,7 @@ registerTizenRoutes(app, __dirname3);
 registerWebOsRoutes(app, __dirname3);
 app.get("/api/audit/100-points", (_req, res) => {
   const auditPath = path19.resolve(__dirname3, "auditoria-riffantv-100-puntos.md");
-  if (!fs22.existsSync(auditPath)) {
+  if (!fs23.existsSync(auditPath)) {
     return res.status(404).json({ error: "Audit report not found" });
   }
   res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -74552,7 +75166,7 @@ app.get("/api/audit/100-points", (_req, res) => {
 });
 app.get("/api/audit/100-improvements", (_req, res) => {
   const auditPath = path19.resolve(__dirname3, "auditoria-100-mejoras-f1-f11.md");
-  if (!fs22.existsSync(auditPath)) {
+  if (!fs23.existsSync(auditPath)) {
     return res.status(404).json({ error: "100 improvements report not found" });
   }
   res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -74570,7 +75184,7 @@ app.get("/api/gyro/active-room", (_req, res) => {
 });
 app.get(["/sw.js", "/service-worker.js"], (_req, res) => {
   const distSw = path19.resolve(__dirname3, "dist", "sw.js");
-  if (ENV.isProd && fs22.existsSync(distSw)) {
+  if (ENV.isProd && fs23.existsSync(distSw)) {
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
     return res.sendFile(distSw);

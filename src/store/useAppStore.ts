@@ -32,7 +32,8 @@ export type PrimaryWorldId =
   | 'atresplayer'
   | 'movistardazn'
   | 'music'
-  | 'server';
+  | 'server'
+  | 'mas';
 export type WorldId = 'entry' | PrimaryWorldId | 'youtube';
 export type ServerPortalTab = 'overview' | 'live' | 'movies' | 'series' | 'china_sport';
 export type CineSubTab = 'movies' | 'series';
@@ -103,6 +104,7 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'movistardazn',
   'music',
   'server',
+  'mas',
 ];
 
 function loadLastUsedWorld(): PrimaryWorldId | null {

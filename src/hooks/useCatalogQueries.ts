@@ -24,6 +24,134 @@ export const queryClient = new QueryClient({
   },
 });
 
+const FOOTBALL_BOARD_CACHE_PREFIX = 'riffan_football_board_v2:';
+const LIVE_SCORES_CACHE_KEY = 'riffan_live_scores_v2';
+const SNAPSHOT_TTL_MS = 12 * 60 * 60 * 1000;
+export const LIVE_SCORE_FRESHNESS_MS = 60_000;
+
+export function readCachedFootballBoardSnapshotWithMeta(
+  dateKey: string,
+  scope: string,
+  lang: string
+): { matches: FootballMatchboardItem[]; ts: number; isLiveScoreStale: boolean } {
+  if (typeof localStorage === 'undefined') {
+    return { matches: [], ts: 0, isLiveScoreStale: false };
+  }
+  const now = Date.now();
+  try {
+    const exactKey = `${FOOTBALL_BOARD_CACHE_PREFIX}${dateKey}:${scope}:${lang}`;
+    const raw = localStorage.getItem(exactKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (
+        parsed &&
+        Array.isArray(parsed.matches) &&
+        typeof parsed.ts === 'number' &&
+        now - parsed.ts < SNAPSHOT_TTL_MS
+      ) {
+        return {
+          matches: parsed.matches,
+          ts: parsed.ts,
+          isLiveScoreStale: now - parsed.ts > LIVE_SCORE_FRESHNESS_MS,
+        };
+      }
+    }
+    if (scope === 'daily') {
+      const fallbackRaw = localStorage.getItem(`${FOOTBALL_BOARD_CACHE_PREFIX}latest:${lang}`);
+      if (fallbackRaw) {
+        const parsed = JSON.parse(fallbackRaw);
+        if (
+          parsed &&
+          Array.isArray(parsed.matches) &&
+          typeof parsed.ts === 'number' &&
+          now - parsed.ts < SNAPSHOT_TTL_MS
+        ) {
+          return {
+            matches: parsed.matches,
+            ts: parsed.ts,
+            isLiveScoreStale: now - parsed.ts > LIVE_SCORE_FRESHNESS_MS,
+          };
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+  return { matches: [], ts: 0, isLiveScoreStale: false };
+}
+
+export function readCachedFootballBoardSnapshot(
+  dateKey: string,
+  scope: string,
+  lang: string
+): FootballMatchboardItem[] {
+  return readCachedFootballBoardSnapshotWithMeta(dateKey, scope, lang).matches;
+}
+
+export function writeCachedFootballBoardSnapshot(
+  dateKey: string,
+  scope: string,
+  lang: string,
+  matches: FootballMatchboardItem[]
+): void {
+  if (typeof localStorage === 'undefined' || !Array.isArray(matches)) return;
+  try {
+    const payload = JSON.stringify({ ts: Date.now(), dateKey, matches: matches.slice(0, 90) });
+    localStorage.setItem(`${FOOTBALL_BOARD_CACHE_PREFIX}${dateKey}:${scope}:${lang}`, payload);
+    if (scope === 'daily' && matches.length > 0) {
+      localStorage.setItem(`${FOOTBALL_BOARD_CACHE_PREFIX}latest:${lang}`, payload);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function mapRawBoardToSportsMatches(
+  rawItems: FootballMatchboardItem[],
+  tz: string
+): SportsMatch[] {
+  return rawItems.map((item) => {
+    const localKickoffTime = formatLocalKickoffTime(
+      (item.kickoffMs ?? 0) > 0 ? item.kickoffMs : item.kickoffIso,
+      item.kickoffTime,
+      tz
+    );
+    return {
+      id: item.id,
+      title: `${item.homeTeam} vs ${item.awayTeam}`,
+      competition: item.groupTitle,
+      sport: 'soccer',
+      time:
+        item.statusState === 'live'
+          ? item.statusLabel || 'EN VIVO'
+          : localKickoffTime,
+      isLive: item.statusState === 'live',
+      is247Channel: false,
+      channels: item.channels || [],
+      matchMeta: {
+        eventId: item.eventId,
+        fotmobMatchId: item.fotmobMatchId,
+        leagueSlug: item.leagueSlug,
+        leagueName: item.leagueName,
+        homeTeam: item.homeTeam,
+        awayTeam: item.awayTeam,
+        homeShort: item.homeShort,
+        awayShort: item.awayShort,
+        homeLogo: item.homeLogo,
+        awayLogo: item.awayLogo,
+        homeScore: item.homeScore,
+        awayScore: item.awayScore,
+        statusState: item.statusState,
+        statusLabel: item.statusLabel,
+        kickoffMs: item.kickoffMs,
+        kickoffIso: item.kickoffIso,
+        kickoffTime: localKickoffTime,
+        spanishBroadcaster: item.spanishBroadcaster,
+      },
+    };
+  });
+}
+
 let sharedPushSource: EventSource | null = null;
 let sharedPushSubscribers = 0;
 let sharedPushConnected = false;
@@ -68,10 +196,27 @@ function useLiveCatalogPush(enabled: boolean) {
 
 export function useLiveScoresQuery(enabled = true) {
   useLiveCatalogPush(enabled);
+  const initialScores = (() => {
+    if (typeof localStorage === 'undefined') return undefined;
+    try {
+      const raw = localStorage.getItem(LIVE_SCORES_CACHE_KEY);
+      if (!raw) return undefined;
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.scores) && Date.now() - Number(parsed.ts || 0) < 30 * 60_000) {
+        return parsed.scores as LiveScoreMatch[];
+      }
+    } catch {
+      // ignore
+    }
+    return undefined;
+  })();
+
   return useQuery<LiveScoreMatch[]>({
     queryKey: ['sports', 'live-scores'],
     enabled,
-    staleTime: 30_000,
+    staleTime: 45_000,
+    initialData: initialScores,
+    placeholderData: (prev) => prev,
     refetchInterval: () => {
       if (!enabled) return false;
       return sharedPushConnected ? 120_000 : 45_000;
@@ -80,7 +225,15 @@ export function useLiveScoresQuery(enabled = true) {
       const res = await fetch('/api/sports/scores');
       if (!res.ok) throw new Error('Failed to load scores');
       const data = await res.json();
-      return Array.isArray(data?.scores) ? data.scores : [];
+      const scores = Array.isArray(data?.scores) ? data.scores : [];
+      if (typeof localStorage !== 'undefined' && scores.length > 0) {
+        try {
+          localStorage.setItem(LIVE_SCORES_CACHE_KEY, JSON.stringify({ ts: Date.now(), scores }));
+        } catch {
+          // ignore
+        }
+      }
+      return scores;
     },
   });
 }
@@ -88,10 +241,17 @@ export function useLiveScoresQuery(enabled = true) {
 export function useFootballBoardQuery(enabled = true, lang = 'es') {
   useLiveCatalogPush(enabled);
   const deviceTz = getDeviceTimeZone();
+  const todayKey = formatLocalDateKey(new Date(), deviceTz);
+  const cachedSnapshot = readCachedFootballBoardSnapshot(todayKey, 'daily', lang);
+  const initialBoard =
+    cachedSnapshot.length > 0 ? mapRawBoardToSportsMatches(cachedSnapshot, deviceTz) : undefined;
+
   return useQuery<SportsMatch[]>({
     queryKey: ['sports', 'football-board-home', lang, deviceTz],
     enabled,
-    staleTime: 30_000,
+    staleTime: 45_000,
+    initialData: initialBoard,
+    placeholderData: (prev) => prev,
     refetchInterval: (query) => {
       if (!enabled) return false;
       const matches = query.state.data;
@@ -116,46 +276,8 @@ export function useFootballBoardQuery(enabled = true, lang = 'es') {
       if (!res.ok) throw new Error('Failed to load football board');
       const data = await res.json();
       const rawItems: FootballMatchboardItem[] = Array.isArray(data?.matches) ? data.matches : [];
-      return rawItems.map((item) => {
-        const localKickoffTime = formatLocalKickoffTime(
-          (item.kickoffMs ?? 0) > 0 ? item.kickoffMs : item.kickoffIso,
-          item.kickoffTime,
-          tz
-        );
-        return {
-          id: item.id,
-          title: `${item.homeTeam} vs ${item.awayTeam}`,
-          competition: item.groupTitle,
-          sport: 'soccer',
-          time:
-            item.statusState === 'live'
-              ? item.statusLabel || 'EN VIVO'
-              : localKickoffTime,
-          isLive: item.statusState === 'live',
-          is247Channel: false,
-          channels: item.channels || [],
-          matchMeta: {
-            eventId: item.eventId,
-            fotmobMatchId: item.fotmobMatchId,
-            leagueSlug: item.leagueSlug,
-            leagueName: item.leagueName,
-            homeTeam: item.homeTeam,
-            awayTeam: item.awayTeam,
-            homeShort: item.homeShort,
-            awayShort: item.awayShort,
-            homeLogo: item.homeLogo,
-            awayLogo: item.awayLogo,
-            homeScore: item.homeScore,
-            awayScore: item.awayScore,
-            statusState: item.statusState,
-            statusLabel: item.statusLabel,
-            kickoffMs: item.kickoffMs,
-            kickoffIso: item.kickoffIso,
-            kickoffTime: localKickoffTime,
-            spanishBroadcaster: item.spanishBroadcaster,
-          },
-        };
-      });
+      writeCachedFootballBoardSnapshot(dateKey, 'daily', lang, rawItems);
+      return mapRawBoardToSportsMatches(rawItems, tz);
     },
   });
 }

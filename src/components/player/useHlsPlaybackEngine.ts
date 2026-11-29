@@ -8,6 +8,9 @@ import {
   isAndroidChromeBrowser,
 } from './hlsHealthWatchdog';
 
+const FIRST_FRAME_WATCHDOG_MS = 3_500;
+const MAX_GLOBAL_LIVE_CONNECT_MS = 15_000;
+
 interface UseHlsPlaybackEngineOptions {
   lang: AppLanguage;
   videoState: VideoState;
@@ -83,6 +86,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
   const prevSyncOffsetMsRef = useRef<number>(syncOffsetMs);
   const playbackSpeedRef = useRef<number>(playbackSpeed);
   playbackSpeedRef.current = playbackSpeed;
+  const liveConnectClockRef = useRef<{ channelKey: string; startedAt: number; hadFrame: boolean }>({
+    channelKey: '',
+    startedAt: 0,
+    hadFrame: false,
+  });
 
   // Pause local phone decoding when Battery Saver Remote Mode is enabled
   useEffect(() => {
@@ -137,6 +145,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
     let cancelled = false;
     let videoWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+    let firstFrameWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
     let frameHealthInterval: ReturnType<typeof setInterval> | null = null;
     let liveAutoReconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let didTriggerBackupSwitch = false;
@@ -148,13 +157,64 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         ? Math.floor(videoState.currentTime)
         : 0;
 
+    const liveChannelKey = String(videoState.rawSourceUrl || videoState.title || videoState.url || '');
+    const nowInit = Date.now();
+    if (
+      !videoState.isLive ||
+      liveConnectClockRef.current.channelKey !== liveChannelKey ||
+      liveConnectClockRef.current.hadFrame ||
+      nowInit - liveConnectClockRef.current.startedAt > MAX_GLOBAL_LIVE_CONNECT_MS + 3_000
+    ) {
+      liveConnectClockRef.current = {
+        channelKey: liveChannelKey,
+        startedAt: nowInit,
+        hadFrame: false,
+      };
+    }
+
+    const getLiveTimeoutMessage = () =>
+      pickLang(lang, {
+        es: 'No se pudo recibir vídeo de ninguna fuente en 15s. Pulsa Reintentar o elige otra señal.',
+        ca: 'No s’ha pogut rebre vídeo de cap font en 15s. Prem Reintentar o tria un altre senyal.',
+        en: 'No live signal responded within 15s. Press Retry or pick another feed.',
+      });
+
+    const clearFirstFrameWatchdog = () => {
+      if (firstFrameWatchdogTimer) {
+        clearTimeout(firstFrameWatchdogTimer);
+        firstFrameWatchdogTimer = null;
+      }
+    };
+
+    const markFirstFrameRendered = () => {
+      if (video.videoWidth > 0 || video.readyState >= 2) {
+        clearFirstFrameWatchdog();
+        liveConnectClockRef.current.hadFrame = true;
+        clearBufferingIndicator();
+        setStreamRefreshPhase('idle');
+        setStreamError(null);
+      }
+    };
+
     const triggerBackupSwitch = (reason: string, onExhausted?: () => void) => {
       const now = Date.now();
+      if (
+        videoState.isLive &&
+        !liveConnectClockRef.current.hadFrame &&
+        now - liveConnectClockRef.current.startedAt >= MAX_GLOBAL_LIVE_CONNECT_MS
+      ) {
+        clearFirstFrameWatchdog();
+        setIsBuffering(false);
+        setStreamRefreshPhase('idle');
+        setStreamError(getLiveTimeoutMessage());
+        onExhausted?.();
+        return false;
+      }
       if (
         cancelled ||
         !onAutoSwitchBackupTrack ||
         (videoState.tracks?.length || 0) <= 1 ||
-        (didTriggerBackupSwitch && now - lastBackupSwitchAt < 10_000)
+        (didTriggerBackupSwitch && now - lastBackupSwitchAt < 3_000)
       ) {
         return false;
       }
@@ -190,6 +250,37 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
       return true;
     };
+
+    if (videoState.isLive) {
+      video.addEventListener('loadeddata', markFirstFrameRendered);
+      video.addEventListener('playing', markFirstFrameRendered);
+      firstFrameWatchdogTimer = setTimeout(() => {
+        if (cancelled || !video) return;
+        const hasRenderedFrame = video.videoWidth > 0 && (video.readyState >= 2 || video.currentTime > 0.05);
+        if (hasRenderedFrame) {
+          markFirstFrameRendered();
+          return;
+        }
+        const elapsedGlobal = Date.now() - liveConnectClockRef.current.startedAt;
+        if (elapsedGlobal >= MAX_GLOBAL_LIVE_CONNECT_MS) {
+          setIsBuffering(false);
+          setStreamRefreshPhase('idle');
+          setStreamError(getLiveTimeoutMessage());
+          return;
+        }
+        const switched = triggerBackupSwitch('first_frame_3_5s_timeout', () => {
+          if (Date.now() - liveConnectClockRef.current.startedAt >= MAX_GLOBAL_LIVE_CONNECT_MS) {
+            setStreamError(getLiveTimeoutMessage());
+          }
+        });
+        if (!switched && elapsedGlobal >= MAX_GLOBAL_LIVE_CONNECT_MS) {
+          setIsBuffering(false);
+          setStreamRefreshPhase('idle');
+          setStreamError(getLiveTimeoutMessage());
+        }
+      }, FIRST_FRAME_WATCHDOG_MS);
+    }
+
     streamLoadStartRef.current = Date.now();
     rebufferCountRef.current = 0;
     qoeStartupSentForUrlRef.current = '';
@@ -756,6 +847,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     return () => {
       cancelled = true;
       cleanupDirectListeners?.();
+      clearFirstFrameWatchdog();
+      video.removeEventListener('loadeddata', markFirstFrameRendered);
+      video.removeEventListener('playing', markFirstFrameRendered);
       if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
       if (frameHealthInterval) clearInterval(frameHealthInterval);
       if (liveAutoReconnectTimer) clearTimeout(liveAutoReconnectTimer);

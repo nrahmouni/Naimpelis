@@ -18,6 +18,11 @@ import {
   type TrackHealthInfo,
   unwrapProxyTargetUrl,
 } from './channelHealthProbe.ts';
+import {
+  getProviderDiversityKey,
+  providerCircuitRegistry,
+  selectDiverseLiveTracks,
+} from './liveSignalOrchestrator.ts';
 
 export {
   type ChannelHealthStatus,
@@ -136,6 +141,12 @@ export class ChannelHealthMonitor {
       qoeRebuffers,
       qoeFailures,
     });
+    const providerKey = getProviderDiversityKey({ sourceUrl });
+    if (feedback.failed) {
+      providerCircuitRegistry.recordFailure(providerKey, 'qoe_playback_failure');
+    } else {
+      providerCircuitRegistry.recordSuccess(providerKey);
+    }
     this.schedulePersist();
   }
 
@@ -209,14 +220,14 @@ export class ChannelHealthMonitor {
       if (a.status !== 'down' && b.status !== 'down' && a.isWebEmbed !== b.isWebEmbed) {
         return a.isWebEmbed ? 1 : -1;
       }
+      if (a.status !== 'down' && b.status !== 'down' && a.isResidentialDvb !== b.isResidentialDvb) {
+        return a.isResidentialDvb ? 1 : -1;
+      }
       const rankDiff = STATUS_RANK[a.status] - STATUS_RANK[b.status];
       if (rankDiff !== 0) return rankDiff;
       if (a.status === 'up' && b.status === 'up') {
         if (a.isHttpsCdn !== b.isHttpsCdn) {
           return a.isHttpsCdn ? -1 : 1;
-        }
-        if (a.isResidentialDvb !== b.isResidentialDvb) {
-          return a.isResidentialDvb ? -1 : 1;
         }
       }
       if (a.isBelix && b.isBelix && a.status === b.status) {
@@ -229,7 +240,14 @@ export class ChannelHealthMonitor {
       return a.originalIndex - b.originalIndex;
     });
 
-    return indexed.map((entry) => entry.track);
+    const sorted = indexed.map((entry) => entry.track);
+    const distinctCount = new Set(sorted.map((t) => getProviderDiversityKey(t))).size;
+    if (distinctCount >= 2) {
+      return selectDiverseLiveTracks(sorted, {
+        minDistinctProviders: 4,
+      });
+    }
+    return sorted;
   }
 
   prioritizeChannels<C extends HealthProbeChannel>(channels: C[]): C[] {

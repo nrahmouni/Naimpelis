@@ -24,8 +24,9 @@ import {
 } from '../../utils/playbackFailureState';
 import {
   extractLiveStreamWithFallbacks,
+  getMaxSecondaryStreams,
+  getPlatformMaxMultiScreens,
   inferResolverType,
-  MAX_SECONDARY_STREAMS,
   removeSecondaryStreamAt,
   upsertSecondaryStreamList,
 } from './multiScreenHelpers';
@@ -699,6 +700,7 @@ export function createTrackAndQueuePlaybackHandlers(
         const { list } = upsertSecondaryStreamList(prev, nextItem, {
           preferredSlotIndex: optsArg.preferredSlotIndex,
           activeAudioSlot,
+          maxTotalScreens: getPlatformMaxMultiScreens(),
         });
         return list;
       });
@@ -718,9 +720,10 @@ export function createTrackAndQueuePlaybackHandlers(
   };
 
   const handleLaunchMultiMatchPreset = async (sources: MultiScreenSourceInput[]) => {
+    const platformMaxScreens = getPlatformMaxMultiScreens();
     const cleanSources = (sources || [])
       .filter((s) => Boolean(s?.sourceUrl?.trim()))
-      .slice(0, MAX_SECONDARY_STREAMS + 1);
+      .slice(0, platformMaxScreens);
     if (cleanSources.length === 0) return;
 
     if (!canChangeMedia) {
@@ -855,7 +858,7 @@ export function createTrackAndQueuePlaybackHandlers(
       setActiveMovieContext(null);
       videoStateUrlRef.current = nextMainState.url;
       setVideoState(nextMainState);
-      setSecondaryStreams(nextSecondary.slice(0, MAX_SECONDARY_STREAMS));
+      setSecondaryStreams(nextSecondary.slice(0, getMaxSecondaryStreams(platformMaxScreens)));
       setActiveAudioSlot(0);
       commitVideoStateSync('change_url', nextMainState);
       playCinemaSound('play');

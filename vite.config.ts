@@ -130,13 +130,27 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /^\/api\/catalog\/football-board(\?.*)?$/i,
+              urlPattern: /^\/api\/(?:sports|catalog)\/football-board(\?.*)?$/i,
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'football-board-swr-cache',
                 expiration: {
-                  maxEntries: 20,
-                  maxAgeSeconds: 60 * 5,
+                  maxEntries: 24,
+                  maxAgeSeconds: 60 * 10,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^\/api\/catalog\/(?:tdt|movies|series|anime|catala|providers\/featured)(\?.*)?$/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'riffan-catalog-swr-cache',
+                expiration: {
+                  maxEntries: 40,
+                  maxAgeSeconds: 60 * 15,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
@@ -312,9 +326,18 @@ export default defineConfig(() => {
       include: [
         'react',
         'react-dom',
+        'react-dom/client',
         'react/jsx-runtime',
         'react/jsx-dev-runtime',
         '@tanstack/react-query',
+        '@tanstack/react-virtual',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+        'gsap',
+        'hls.js',
+        'jszip',
+        'modern-screenshot',
         'motion/react',
         'lucide-react',
         'zustand',

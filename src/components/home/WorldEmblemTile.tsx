@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import type { AppLanguage } from '../../types';
 
-export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server';
+export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas';
 
 export interface WorldSpec {
   accent: string;
@@ -326,6 +326,27 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       en: 'Live TV · 4K Movies & Organized Series',
       rif: 'Talfaza · Sini 4K d Tezrarin',
       zh: '直播电视 · 4K 电影与分类剧集',
+    },
+  },
+  mas: {
+    accent: '#7C3AED',
+    secondary: '#38BDF8',
+    glowRgb: '124,58,237',
+    ambient:
+      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(124,58,237,0.22) 0%, rgba(56,189,248,0.10) 44%, rgba(6,7,12,0) 76%)',
+    title: {
+      es: 'Salas y Más',
+      ca: 'Sales i Més',
+      en: 'Rooms & More',
+      rif: 'Tazqa d Wiyaḍ',
+      zh: '房间与更多',
+    },
+    subtitle: {
+      es: 'Watch Party · Música Hi-Fi · Juegos · Smart TV',
+      ca: 'Watch Party · Música Hi-Fi · Jocs · Smart TV',
+      en: 'Watch Party · Hi-Fi Music · Games · Smart TV',
+      rif: 'Watch Party · Müzik · Uraren · Smart TV',
+      zh: '好友观影 · 音乐 · 游戏 · 智能电视',
     },
   },
 };
@@ -1085,6 +1106,53 @@ export const WorldEmblemTile: React.FC<{
           <circle cx="38" cy="60" r="2.6" fill={spec.accent} />
           <circle cx="38" cy="81.5" r="2.6" fill={`url(#${ids.platinum})`} />
           <path d="M 48 38.5 H 82 M 48 60 H 82 M 48 81.5 H 74" stroke={`url(#${ids.platinum})`} strokeWidth="2.4" strokeLinecap="round" opacity="0.85" />
+        </g>
+      )}
+
+      {kind === 'mas' && (
+        <g filter={`url(#${ids.drop})`}>
+          <rect
+            x="30"
+            y="30"
+            width="25"
+            height="25"
+            rx="8"
+            fill={`url(#${ids.accentSoft})`}
+            stroke={`url(#${ids.accent})`}
+            strokeWidth="2"
+          />
+          <rect
+            x="65"
+            y="30"
+            width="25"
+            height="25"
+            rx="8"
+            fill="#0B0C12"
+            stroke={`url(#${ids.platinum})`}
+            strokeOpacity="0.85"
+            strokeWidth="1.8"
+          />
+          <rect
+            x="30"
+            y="65"
+            width="25"
+            height="25"
+            rx="8"
+            fill="#0B0C12"
+            stroke={`url(#${ids.platinum})`}
+            strokeOpacity="0.85"
+            strokeWidth="1.8"
+          />
+          <rect
+            x="65"
+            y="65"
+            width="25"
+            height="25"
+            rx="8"
+            fill={`url(#${ids.accentSoft})`}
+            stroke={spec.secondary}
+            strokeWidth="2"
+          />
         </g>
       )}
 

@@ -29,6 +29,13 @@ function isDirectCorsPublicStream(urlStr) {
   return /^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus)\//i.test(String(urlStr || ''));
 }
 
+function getSmartTvPlatformSuffix() {
+  if (typeof isTizenDevice !== 'undefined' && isTizenDevice) return '&platform=tizen';
+  if (typeof isWebOsDevice !== 'undefined' && isWebOsDevice) return '&platform=webos';
+  if (typeof isSmartTvUa !== 'undefined' && isSmartTvUa) return '&platform=android_tv';
+  return '';
+}
+
 function prewarmTdtChannelOnTv(ch, trackIndex) {
   if (!ch || !ch.channels || !ch.channels.length) return;
   var idx = typeof trackIndex === 'number' ? trackIndex : 0;
@@ -47,7 +54,8 @@ function prewarmTdtChannelOnTv(ch, trackIndex) {
   var q =
     'resolverType=' + encodeURIComponent(rType) +
     '&url=' + encodeURIComponent(streamUrl) +
-    '&title=' + encodeURIComponent(ch.name || 'Live TV');
+    '&title=' + encodeURIComponent(ch.name || 'Live TV') +
+    getSmartTvPlatformSuffix();
 
   xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
     delete tvPrewarmInFlight[k];
@@ -438,7 +446,8 @@ function switchToLocalTrack(trackIdx, resumeSec) {
     'resolverType=' + encodeURIComponent(nextTr.resolverType || '') +
     '&url=' + encodeURIComponent(rawSource) +
     '&preferLang=' + encodeURIComponent(nextTr.lang || 'ES') +
-    '&title=' + encodeURIComponent(hudTitle.textContent || '');
+    '&title=' + encodeURIComponent(hudTitle.textContent || '') +
+    getSmartTvPlatformSuffix();
   xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
     if (!isLocalPlayback) return;
     if (err || !data || !data.success || !data.streamUrl) {
@@ -482,7 +491,9 @@ function playLocalStream(itemTitle, itemSub, extractQueryUrl) {
   syncPlayerDockMode(false);
   revealHud();
 
-  xhrJson('GET', '/api/extract/stream?' + extractQueryUrl, null, function (err, data) {
+  var platSuffix = getSmartTvPlatformSuffix();
+  var extractFinal = platSuffix && extractQueryUrl.indexOf('platform=') === -1 ? (extractQueryUrl + platSuffix) : extractQueryUrl;
+  xhrJson('GET', '/api/extract/stream?' + extractFinal, null, function (err, data) {
     if (!isLocalPlayback) return;
     if (err || !data || !data.success || !data.streamUrl) {
       showStandbyError(itemTitle, (data && data.error) || tvT('pickAnotherSource'));
@@ -622,7 +633,8 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   var q =
     'resolverType=' + encodeURIComponent(rType) +
     '&url=' + encodeURIComponent(streamUrl) +
-    '&title=' + encodeURIComponent(ch.name || 'Live TV');
+    '&title=' + encodeURIComponent(ch.name || 'Live TV') +
+    getSmartTvPlatformSuffix();
 
   xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
     if (!isLocalPlayback || activeLiveChannel !== ch) return;

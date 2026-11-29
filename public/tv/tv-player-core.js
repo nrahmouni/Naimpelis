@@ -506,7 +506,7 @@ function applyVideoState(vs, forceReload) {
     return;
   }
 
-  // Mode 3 & 4: Native MP4 (`direct`) or HLS (`hls`)
+  // Mode 3 & 4: Native MP4 (direct) or HLS (hls)
   if (ytPlayer && ytPlayer.stopVideo) {
     try { ytPlayer.stopVideo(); } catch (e) {}
   }

@@ -338,31 +338,46 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         touchStartXRef.current = null;
         setPaused(false);
       }}
-      className="group relative w-full min-h-[270px] sm:min-h-[340px] lg:min-h-[380px] rounded-3xl overflow-hidden bg-[#0A0C14] border border-white/[0.1] shadow-[0_24px_60px_rgba(0,0,0,0.75)] flex items-stretch"
+      className="group relative w-full min-h-[270px] sm:min-h-[340px] lg:min-h-[380px] rounded-3xl overflow-hidden bg-[#0D0D12] border border-white/[0.08] shadow-[0_24px_60px_rgba(0,0,0,0.8)] flex items-stretch"
     >
-      {/* Absolute Background Artwork Layer (never disrupts foreground flex flow) */}
+      {/* Absolute Background Artwork + Subtle Radial Ambient Glow (never disrupts foreground flow) */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {activeSlide.kind === 'match' ? (
-          <div className="w-full h-full bg-[radial-gradient(ellipse_at_top_right,rgba(124,58,237,0.34),rgba(7,8,12,0.98)_65%)]" />
+          <>
+            <div
+              aria-hidden="true"
+              className="absolute -right-12 -top-12 w-80 h-80 rounded-full bg-[#7C3AED] opacity-[0.14] blur-[80px]"
+            />
+            <div className="w-full h-full bg-[radial-gradient(ellipse_at_top_right,rgba(124,58,237,0.28),rgba(0,0,0,0.98)_65%)]" />
+          </>
         ) : activeSlide.backdrop ? (
-          <img
-            src={activeSlide.backdrop}
-            alt=""
-            aria-hidden="true"
-            referrerPolicy="no-referrer"
-            className={`w-full h-full object-cover object-center transition-transform duration-700 ${
-              activeSlide.hasTrueBackdrop
-                ? 'opacity-85 sm:group-hover:scale-[1.03]'
-                : 'opacity-35 blur-md scale-110'
-            }`}
-          />
+          <>
+            <img
+              src={activeSlide.backdrop}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="absolute -inset-6 w-[112%] h-[112%] object-cover object-center opacity-[0.14] blur-[80px] scale-110"
+            />
+            <img
+              src={activeSlide.backdrop}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className={`relative w-full h-full object-cover object-center transition-transform duration-700 ${
+                activeSlide.hasTrueBackdrop
+                  ? 'opacity-85 sm:group-hover:scale-[1.03]'
+                  : 'opacity-35 blur-md scale-110'
+              }`}
+            />
+          </>
         ) : (
-          <div className="w-full h-full bg-[radial-gradient(ellipse_at_top_right,rgba(124,58,237,0.28),rgba(7,8,12,0.98)_68%)]" />
+          <div className="w-full h-full bg-[radial-gradient(ellipse_at_top_right,rgba(124,58,237,0.24),rgba(0,0,0,0.98)_68%)]" />
         )}
 
         {/* Dual Cinematic Scrims for razor-sharp text legibility */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#07080C] via-[#07080C]/60 to-[#07080C]/25" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#07080C]/95 via-[#07080C]/75 to-[#07080C]/30" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/60 to-[#000000]/20" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#000000]/95 via-[#000000]/72 to-[#000000]/25" />
       </div>
 
       {/* Desktop prev / next controls */}
@@ -390,51 +405,41 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       {/* Foreground Content + Sharp Framed Visual Card */}
       <div className="relative z-10 w-full p-4 sm:p-8 lg:px-12 flex items-end sm:items-center justify-between gap-5">
         <div className="flex-1 min-w-0 flex flex-col justify-end gap-2.5 max-w-2xl">
-          {/* Top Eyebrow + Metadata Pills */}
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider">
+          {/* Clean Typographic Eyebrow + Inline Metadata */}
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-bold uppercase tracking-widest">
             {activeSlide.kind === 'match' && activeSlide.isLive ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EB0400]/20 border border-[#EB0400]/45 text-[#FF6B6B]">
-                <Radio className="w-3 h-3 animate-pulse" />
+              <span className="inline-flex items-center gap-1.5 text-[#FF6B6B]">
+                <Radio className="w-3 h-3 animate-pulse shrink-0" />
                 <span>{activeSlide.eyebrow}</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#7C3AED]/25 border border-[#8B5CF6]/45 text-[#C4B5FD]">
-                {activeSlide.kind !== 'match' && <Film className="w-3 h-3" />}
+              <span className="inline-flex items-center gap-1.5 text-[#C4B5FD]">
+                {activeSlide.kind !== 'match' && <Film className="w-3 h-3 shrink-0" />}
                 <span>{activeSlide.eyebrow}</span>
               </span>
             )}
 
             {activeSlide.kind !== 'match' ? (
-              <>
+              <span className="text-zinc-300 font-medium normal-case tracking-normal flex items-center gap-2">
                 {activeSlide.rating && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 font-mono">
+                  <span className="inline-flex items-center gap-1 text-amber-300 font-mono font-semibold">
                     <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
                     {activeSlide.rating}
                   </span>
                 )}
-                {activeSlide.year && (
-                  <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-zinc-200 font-mono">
-                    {activeSlide.year}
-                  </span>
-                )}
-                {activeSlide.extraMeta && (
-                  <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-zinc-200">
-                    {activeSlide.extraMeta}
-                  </span>
-                )}
-              </>
+                {activeSlide.year && <span className="font-mono text-zinc-400">· {activeSlide.year}</span>}
+                {activeSlide.extraMeta && <span className="text-zinc-400">· {activeSlide.extraMeta}</span>}
+              </span>
             ) : (
-              <>
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-zinc-100">
-                  {activeSlide.competition}
-                </span>
+              <span className="text-zinc-300 font-semibold normal-case tracking-normal flex items-center gap-2">
+                <span className="text-zinc-400">· {activeSlide.competition}</span>
                 {activeSlide.timeLabel && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.08] text-zinc-200 font-mono">
-                    <CalendarClock className="w-3 h-3 text-[#A78BFA]" />
+                  <span className="inline-flex items-center gap-1 text-zinc-200 font-mono">
+                    · <CalendarClock className="w-3 h-3 text-[#A78BFA]" />
                     {activeSlide.timeLabel}
                   </span>
                 )}
-              </>
+              </span>
             )}
           </div>
 
@@ -443,32 +448,18 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             {activeSlide.title}
           </h2>
 
-          {/* Genres / Verified Broadcasters Row */}
+          {/* Clean Inline Genres / Broadcasters Line (Zero Pill Clutter) */}
           {activeSlide.kind !== 'match' && activeSlide.genres.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-zinc-300">
-              {activeSlide.genres.map((g) => (
-                <span
-                  key={g}
-                  className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/[0.08] text-[11px]"
-                >
-                  {g}
-                </span>
-              ))}
-            </div>
+            <p className="text-xs font-medium text-zinc-400">
+              {activeSlide.genres.join(' · ')}
+            </p>
           )}
 
           {activeSlide.kind === 'match' && activeSlide.verifiedChannels.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
-              {activeSlide.verifiedChannels.map((chLabel) => (
-                <span
-                  key={chLabel}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[11px]"
-                >
-                  <Tv className="w-3 h-3 shrink-0" />
-                  <span>{chLabel}</span>
-                </span>
-              ))}
-            </div>
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 truncate">
+              <Tv className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{activeSlide.verifiedChannels.join(' · ')}</span>
+            </p>
           )}
 
           {/* Informative Synopsis (visible on both mobile & desktop) */}
@@ -570,7 +561,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                   {activeSlide.scoreLabel}
                 </span>
                 {activeSlide.timeLabel && (
-                  <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-mono text-zinc-200">
+                  <span className="text-[11px] font-mono tabular-nums text-zinc-300">
                     {activeSlide.timeLabel}
                   </span>
                 )}

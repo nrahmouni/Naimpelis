@@ -121,6 +121,7 @@ interface MediaCatalogHubProps {
   onFutbolTabChange?: (tab: 'matches' | 'channels') => void;
   sessionMode?: 'solo' | 'party';
   roomId?: string;
+  onNavigateWorld?: (world: import('../store/useAppStore').PrimaryWorldId, opts?: { serverId?: string }) => void;
 }
 
 export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
@@ -157,6 +158,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
   onFutbolTabChange,
   sessionMode = 'party',
   roomId,
+  onNavigateWorld,
 }) => {
   const shareRoomId = sessionMode !== 'solo' && roomId ? roomId : undefined;
   const [internalWatchlistOnly, setInternalWatchlistOnly] = useState(false);
@@ -459,6 +461,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
           onOpenCloudBrowser={onOpenCloudBrowser}
           onSearchWithAi={onSearchWithAi}
           onOpenSurpriseMe={onOpenSurpriseMe}
+          onNavigateWorld={onNavigateWorld}
         />
       )}
 
@@ -498,6 +501,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
             onPlaySportsMatch={onPlaySportsMatch}
             onPlaySecondaryChannel={onPlaySecondaryChannel}
             onPlayTdtChannel={onPlayTdtChannel}
+            onNavigateWorld={onNavigateWorld}
           />
         </React.Suspense>
       )}
@@ -541,6 +545,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
             onRetryTdtCatalog={() => {
               void liveTv.fetchTdtCatalog();
             }}
+            onNavigateWorld={onNavigateWorld}
           />
         </React.Suspense>
       )}

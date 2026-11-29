@@ -15,6 +15,12 @@ import {
   formatExtractResponseForClient,
   handleExternalSportsExtract,
 } from './streamExtractHelpers/externalSportsExtractor.ts';
+import {
+  adaptTrackUrlForPlatform,
+  detectClientPlatform,
+  getProviderDiversityKey,
+  providerCircuitRegistry,
+} from '../services/liveSignalOrchestrator.ts';
 
 const extractionCache = new LruTtlCache<string, ExtractedStreamResult>(400, 15 * 60 * 1000);
 
@@ -53,8 +59,25 @@ export function registerStreamExtractRoute(
     rankCandidateTracks: RankCandidateTracksFn;
   }
 ) {
-  const formatResp = (req: express.Request, payload: ExtractedStreamResult) =>
-    formatExtractResponseForClient(req, payload, deps.getPublicOrigin);
+  const formatResp = (req: express.Request, payload: ExtractedStreamResult) => {
+    const platform = detectClientPlatform(
+      req.headers['user-agent'],
+      typeof req.query.platform === 'string' ? req.query.platform : undefined
+    );
+    const formatted = formatExtractResponseForClient(req, payload, deps.getPublicOrigin);
+    return {
+      ...formatted,
+      streamUrl: adaptTrackUrlForPlatform(formatted.streamUrl, platform),
+      tracks: Array.isArray(formatted.tracks)
+        ? formatted.tracks.map((tr) => ({
+            ...tr,
+            resolvedStreamUrl: tr.resolvedStreamUrl
+              ? adaptTrackUrlForPlatform(tr.resolvedStreamUrl, platform)
+              : tr.resolvedStreamUrl,
+          }))
+        : formatted.tracks,
+    };
+  };
 
   app.get('/api/extract/stream', async (req, res) => {
     const rawInput = String(req.query.url || '').trim();
@@ -237,7 +260,16 @@ export function registerStreamExtractRoute(
     try {
       const finalOutcome = await extractPromise;
       if (finalOutcome.ok) {
+        if (rawInput) {
+          providerCircuitRegistry.recordSuccess(getProviderDiversityKey({ sourceUrl: rawInput, resolverType }));
+        }
         return res.json(formatResp(req, finalOutcome.payload));
+      }
+      if (rawInput && finalOutcome.status >= 500) {
+        providerCircuitRegistry.recordFailure(
+          getProviderDiversityKey({ sourceUrl: rawInput, resolverType }),
+          `extract_${finalOutcome.status}`
+        );
       }
       return res.status(finalOutcome.status).json(finalOutcome.body);
     } finally {

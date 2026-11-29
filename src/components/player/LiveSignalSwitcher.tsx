@@ -189,6 +189,11 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         )}
       </div>
 
+      <span className="font-mono text-[11px] font-semibold text-zinc-400 tabular-nums px-1 whitespace-nowrap">
+        {pickLang(lang, { es: 'Fuente', ca: 'Font', en: 'Source' })}{' '}
+        {Math.min(tracks.length, Math.max(1, activeTrackIndex + 1))}/{tracks.length}
+      </span>
+
       {drawerOpen &&
         typeof document !== 'undefined' &&
         createPortal(

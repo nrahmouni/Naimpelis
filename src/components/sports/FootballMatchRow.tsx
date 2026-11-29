@@ -31,6 +31,7 @@ interface FootballMatchRowProps {
   item: FootballMatchboardItem;
   lang: AppLanguage;
   shareRoomId?: string;
+  isLiveScoreStale?: boolean;
   showLeagueBadge?: boolean;
   showZhIndicator?: boolean;
   activeVideoRawUrl?: string;
@@ -46,6 +47,7 @@ interface FootballMatchRowProps {
 export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
   item,
   lang,
+  isLiveScoreStale = false,
   showLeagueBadge = false,
   showZhIndicator = false,
   activeVideoRawUrl,
@@ -298,11 +300,18 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
               </span>
             )}
           </div>
-          {showNumericScore && (
-            <span className="text-base font-extrabold tabular-nums text-white shrink-0">
+          {isLiveScoreStale && item.statusState === 'live' ? (
+            <span
+              aria-label={pickLang(lang, { es: 'Actualizando marcador', ca: 'Actualitzant marcador', en: 'Updating score' })}
+              className="font-mono text-base font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0"
+            >
+              ·
+            </span>
+          ) : showNumericScore ? (
+            <span className="font-mono text-base font-extrabold tabular-nums text-white shrink-0">
               {item.homeScore}
             </span>
-          )}
+          ) : null}
         </div>
 
         <div className="flex items-center justify-between gap-3 w-full">
@@ -316,11 +325,18 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
               {item.awayTeam}
             </span>
           </div>
-          {showNumericScore && (
-            <span className="text-base font-extrabold tabular-nums text-white shrink-0">
+          {isLiveScoreStale && item.statusState === 'live' ? (
+            <span
+              aria-hidden="true"
+              className="font-mono text-base font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0"
+            >
+              ·
+            </span>
+          ) : showNumericScore ? (
+            <span className="font-mono text-base font-extrabold tabular-nums text-white shrink-0">
               {item.awayScore}
             </span>
-          )}
+          ) : null}
         </div>
       </div>
 

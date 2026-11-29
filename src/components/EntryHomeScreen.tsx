@@ -19,7 +19,6 @@ import { EntryHomeBentoGrid } from './home/EntryHomeBentoGrid';
 import { HomeHeroSpotlight } from './home/HomeHeroSpotlight';
 import { CinePosterCard } from './catalog/CinePosterCard';
 import { ChannelLogoBadge, getChannelRegionMeta } from './ui/ChannelLogoBadge';
-import { ServersPortalHub } from './providers/ServersPortalHub';
 import { BarcaMadridDirectBanner } from './home/BarcaMadridDirectBanner';
 import {
   getBarcaMadridHomeMatches,
@@ -379,19 +378,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           roomParticipantsCount={roomParticipantsCount}
           onPreloadWorld={onPreloadWorld}
           onCardClick={handleCardClick}
-        />
-
-        {/* 4A. DEDICATED SERVER PORTALS (OPEN MINI-APP ON CLICK) */}
-        <ServersPortalHub
-          lang={lang}
-          onPreloadServer={() => onPreloadWorld?.('server')}
-          onSelectServer={(serverId, originRect) => {
-            if (onOpenServerPortal) {
-              onOpenServerPortal(serverId, originRect);
-            } else {
-              onSelectWorld('server', originRect);
-            }
-          }}
         />
 
         {/* 4B. STREAMVID DISCOVERY RAILS (MOVIES, SERIES & LIVE TV) */}

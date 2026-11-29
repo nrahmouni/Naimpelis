@@ -104,6 +104,7 @@ export interface CineWorldViewProps {
   onOpenCloudBrowser: (url: string) => void;
   onSearchWithAi?: (query: string, mediaType?: 'all' | 'movie' | 'tv') => void;
   onOpenSurpriseMe?: () => void;
+  onNavigateWorld?: (world: import('../../store/useAppStore').PrimaryWorldId, opts?: { serverId?: string }) => void;
 }
 
 export const CineWorldView: React.FC<CineWorldViewProps> = ({
@@ -166,6 +167,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
   onOpenCloudBrowser,
   onSearchWithAi,
   onOpenSurpriseMe,
+  onNavigateWorld,
 }) => {
   const t = UI_COPY[lang];
 
@@ -403,6 +405,37 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
             </button>
           </div>
         </div>
+
+        {onNavigateWorld && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            <button
+              type="button"
+              data-tv-focusable="true"
+              onClick={() => {
+                triggerHaptic('light');
+                onNavigateWorld('clipbox');
+              }}
+              className="min-h-11 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-cyan-400/50 text-xs font-semibold text-zinc-200 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              ClipBox Vault
+            </button>
+            <button
+              type="button"
+              data-tv-focusable="true"
+              onClick={() => {
+                triggerHaptic('light');
+                onNavigateWorld('server', { serverId: 'all' });
+              }}
+              className="min-h-11 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#7C3AED]/55 text-xs font-semibold text-zinc-200 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              {pickLang(lang, {
+                es: 'Multi-Servidor VOD (11 fuentes)',
+                ca: 'Multi-Servidor VOD (11 fonts)',
+                en: 'Multi-Server VOD (11 sources)',
+              })}
+            </button>
+          </div>
+        )}
 
         {/* Single calm active-filter summary & reset */}
         {activeFilterCount > 0 && (

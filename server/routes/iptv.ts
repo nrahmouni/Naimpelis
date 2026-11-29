@@ -22,6 +22,13 @@ import {
   refreshLiveIptvRegistry,
 } from '../services/iptvPlaylistService.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
+import {
+  detectClientPlatform,
+  getProviderDiversityKey,
+  providerCircuitRegistry,
+  raceHedgedLiveTracks,
+  selectDiverseLiveTracks,
+} from '../services/liveSignalOrchestrator.ts';
 import { loadSpanishEpgSchedule } from '../services/epgService.ts';
 import { getAllIptvChannels, getIptvChannelById, invalidateIptvChannelCache } from './iptvHelpers/iptvChannelRegistry.ts';
 import {
@@ -133,7 +140,11 @@ export function registerIptvAndTdtRoutes(
       'default';
     const belixActive = isAnyBelixConnected(belixSessionKey);
     const searchQuery = String(req.query.q || '').trim();
-    const cacheKey = `${belixActive ? belixSessionKey : 'anon'}::${searchQuery.toLowerCase()}`;
+    const clientPlatform = detectClientPlatform(
+      req.headers['user-agent'],
+      typeof req.query.platform === 'string' ? req.query.platform : undefined
+    );
+    const cacheKey = `${belixActive ? belixSessionKey : 'anon'}::${clientPlatform}::${searchQuery.toLowerCase()}`;
     if (!forceRefresh) {
       const cachedPayload = tdtCatalogResponseCache.get(cacheKey);
       if (cachedPayload) {
@@ -209,6 +220,11 @@ export function registerIptvAndTdtRoutes(
       iptvMeta: getIptvSyncMeta(),
       channels: channelHealthMonitor.prioritizeChannels(withPriorityXtream).map((ch) => ({
         ...ch,
+        channels: selectDiverseLiveTracks(ch.channels || [], {
+          platform: clientPlatform,
+          minDistinctProviders: 4,
+          preserveOrder: false,
+        }),
         logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
       })),
     };
@@ -486,8 +502,15 @@ export function registerIptvAndTdtRoutes(
       });
     };
 
+    const clientPlatform = detectClientPlatform(
+      req.headers['user-agent'],
+      typeof req.query.platform === 'string' ? req.query.platform : undefined
+    );
     const rawTracks: TrackRecord[] = Array.isArray(channel.channels) ? channel.channels : [];
-    const tracks = channelHealthMonitor.prioritizeTracks(rawTracks);
+    const tracks = selectDiverseLiveTracks(channelHealthMonitor.prioritizeTracks(rawTracks), {
+      platform: clientPlatform,
+      minDistinctProviders: 4,
+    });
     const triedDvbUrls = new Set<string>();
     const belixSidMatch = String(req.headers.cookie || '').match(/(?:^|;\s*)belix_sid=([^;]+)/);
     const belixSessionKey =
@@ -711,8 +734,58 @@ export function registerIptvAndTdtRoutes(
       }
     };
 
-    for (let i = 0; i < tracks.length; i += 3) {
-      const batch = tracks.slice(i, i + 3);
+    const resolvedPayloads = new Map<
+      string,
+      {
+        rewritten: string;
+        cacheEntry?: {
+          rawM3u8Url: string;
+          referer: string;
+          forceAac: boolean;
+          isPublicCorsCdn: boolean;
+          isDvb: boolean;
+          ts: number;
+        };
+      }
+    >();
+
+    const raceOutcome = await raceHedgedLiveTracks(
+      tracks,
+      async (tr, signal) => {
+        if (signal.aborted) return null;
+        const resolved = await resolveSingleIptvTrack(tr);
+        if (!resolved || !resolved.rewritten || signal.aborted) {
+          providerCircuitRegistry.recordFailure(getProviderDiversityKey(tr), 'iptv_probe_failed');
+          return null;
+        }
+        const key = `${tr.id}|${tr.sourceUrl}`;
+        resolvedPayloads.set(key, resolved);
+        providerCircuitRegistry.recordSuccess(getProviderDiversityKey(tr));
+        return key;
+      },
+      {
+        platform: clientPlatform,
+        wave2DelayMs: 350,
+        hardDeadlineMs: 4200,
+      }
+    );
+
+    if (raceOutcome.winner && raceOutcome.resolvedUrl) {
+      const winnerKey = `${raceOutcome.winner.id}|${raceOutcome.winner.sourceUrl}`;
+      const hit = resolvedPayloads.get(winnerKey);
+      if (hit?.rewritten) {
+        if (hit.cacheEntry) {
+          iptvChannelResolveCache.set(channel.id, hit.cacheEntry);
+        }
+        return sendIptvM3u8Response(res, hit.rewritten);
+      }
+    }
+
+    // Sequential fallback for any remaining tail tracks beyond the top 6 hedged candidates
+    const testedSet = new Set(raceOutcome.orderedTracks.slice(0, 6).map((t) => t.sourceUrl));
+    const tailTracks = tracks.filter((t) => !testedSet.has(t.sourceUrl)).slice(0, 6);
+    for (let i = 0; i < tailTracks.length; i += 2) {
+      const batch = tailTracks.slice(i, i + 2);
       const settled = await Promise.all(batch.map((tr) => resolveSingleIptvTrack(tr)));
       const hit = settled.find((item): item is NonNullable<typeof item> => Boolean(item?.rewritten));
       if (hit) {

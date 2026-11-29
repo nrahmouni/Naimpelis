@@ -62,6 +62,11 @@ const ServerPortalAppView = lazyWithRetry(() =>
     default: m.ServerPortalAppView,
   }))
 );
+const MasHubWorldView = lazyWithRetry(() =>
+  import('./mas/MasHubWorldView').then((m) => ({
+    default: m.MasHubWorldView,
+  }))
+);
 
 interface AppWorldsContentProps {
   controller: ReturnType<typeof useAppController>;
@@ -124,6 +129,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     isPlayerActive,
     isDockedMini,
     sessionMode,
+    setSmartTvModalOpen,
+    setSettingsSheetOpen,
+    setIsControllerPage,
   } = c;
 
   const requestedMovieModal = useAppStore((s) => s.requestedMovieModal);
@@ -265,6 +273,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'music') {
       target = { kind: 'world', world: 'music' };
       title = 'Riffan Music · Toda la música y radios 24/7';
+    } else if (activeWorld === 'mas') {
+      target = { kind: 'world', world: 'mas' };
+      title = 'RiffanTV · Salas, Música, Juegos y Dispositivos';
     } else if (activeWorld === 'champions') {
       target = { kind: 'world', world: 'champions' };
       title = 'RiffanTV · Champions League & Multi-Partido';
@@ -325,7 +336,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
                 world === 'movistardazn' ||
                 world === 'music' ||
                 world === 'champions' ||
-                world === 'server',
+                world === 'server' ||
+                world === 'mas',
               originRect,
             })
           }
@@ -815,6 +827,62 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     );
   }
 
+  if (activeWorld === 'mas') {
+    return (
+      <WorldShell
+        world="mas"
+        title={pickLang(lang, {
+          es: 'Salas y Más',
+          ca: 'Sales i Més',
+          en: 'Rooms & More',
+          zh: '房间与更多',
+        })}
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <MasHubWorldView
+          lang={lang}
+          sessionMode={sessionMode}
+          roomParticipantsCount={roomState.participants.length}
+          hasConnectedSmartTv={hasConnectedSmartTv}
+          onPreloadWorld={preloadWorld}
+          onSelectWorld={(world, originRect) =>
+            enterWorld(world, {
+              withPortal: world !== 'entry' && world !== 'youtube',
+              originRect,
+            })
+          }
+          onOpenServerPortal={(serverId, originRect) => {
+            if (serverId === 'china_sport') {
+              setActiveServerId('all');
+              setServerTab('china_sport');
+            } else {
+              setActiveServerId(serverId);
+              setServerTab('overview');
+            }
+            enterWorld('server', { withPortal: true, originRect });
+          }}
+          onOpenSmartTvModal={() => setSmartTvModalOpen(true)}
+          onOpenInstallModal={() => window.dispatchEvent(new CustomEvent('riffan:open-install'))}
+          onOpenSettingsModal={() => setSettingsSheetOpen(true)}
+          onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+          onOpenControllerPage={() => {
+            setIsControllerPage(true);
+            if (typeof window !== 'undefined') window.history.pushState({}, '', '/volante');
+          }}
+        />
+      </WorldShell>
+    );
+  }
+
   if (activeWorld === 'champions') {
     return (
       <WorldShell
@@ -1037,6 +1105,13 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           else if (sec === 'games') enterWorld('juegos');
           else if (sec === 'direct') enterWorld('sala');
           else roomState.setCatalogSection(sec);
+        }}
+        onNavigateWorld={(targetWorld, opts) => {
+          if (opts?.serverId) {
+            setActiveServerId(opts.serverId);
+            setServerTab('overview');
+          }
+          enterWorld(targetWorld, { withPortal: true });
         }}
         lang={lang}
         userName={currentUser.name}
