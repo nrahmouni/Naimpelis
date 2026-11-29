@@ -15,6 +15,7 @@ import {
   findWarmAsianBroadcasterTracks,
   getAllServerHkTwLiveChannels,
   getHydratedHkTwLiveChannels,
+  getUnifiedChinaSportChannels,
   HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS,
   matchAsianBroadcasterDef,
 } from '../server/services/providers/asianSportsBroadcasters.ts';
@@ -101,8 +102,10 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
     expect(parseTrackQualityScore('SD', '480p')).toBe(100);
   });
 
-  it('registers remaining Hong Kong & Taiwan broadcasters, excludes broken NowTV, and hydrates real Xtream streams without leaking credentials', async () => {
+  it('registers all requested Hong Kong & Taiwan broadcasters including Now Sports/Player, excludes UK NowTV, and hydrates real Xtream streams without leaking credentials', async () => {
     const requiredNames = [
+      'Now TV (Now Sports)',
+      'Now Player',
       'beIN SPORTS Hong Kong',
       'beIN SPORTS CONNECT Hong Kong',
       'DAZN Taiwán',
@@ -121,8 +124,10 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
       ).toBe(true);
     }
 
-    expect(matchAsianBroadcasterDef('Now Sports 630')).toBeNull();
-    expect(matchAsianBroadcasterDef('Now Player')).toBeNull();
+    expect(matchAsianBroadcasterDef('UK: NOW TV')).toBeNull();
+    expect(matchAsianBroadcasterDef('Sky Cinema Now')).toBeNull();
+    expect(matchAsianBroadcasterDef('Now Sports 630')?.id).toBe('hk-now-sports');
+    expect(matchAsianBroadcasterDef('Now Player')?.id).toBe('hk-now-player');
     expect(matchAsianBroadcasterDef('beIN SPORTS Hong Kong')?.id).toBe('hk-bein-sports');
     expect(matchAsianBroadcasterDef('beIN SPORTS CONNECT Hong Kong')?.id).toBe('hk-bein-connect');
     expect(matchAsianBroadcasterDef('DAZN Taiwan')?.id).toBe('tw-dazn');
@@ -145,6 +150,7 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
           { stream_id: 102, name: 'ES | Movistar LaLiga SD', category_id: '1' },
           { stream_id: 201, name: 'HK | Now TV Now Sports 630 FHD', category_id: '2' },
           { stream_id: 202, name: 'HK | beIN SPORTS Hong Kong HD', category_id: '2' },
+          { stream_id: 203, name: 'UK: NOW TV Sky Cinema', category_id: '2' },
           { stream_id: 301, name: 'TW | ELTA Sports 1 1080p', category_id: '3' },
           { stream_id: 302, name: 'TW | Hami Video ELTA 2 HD', category_id: '3' },
         ]);
@@ -180,14 +186,18 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
     const synced = await syncProviderCatalog('shark-pro', true);
     expect(synced?.status).toBe('ready');
 
-    // Hydrated HK/TW Live TV channels (excluding Now TV / Now Sports)
+    // Hydrated HK/TW Live TV channels (including Now Sports HK, excluding UK Now TV)
     const hkTwChannels = getHydratedHkTwLiveChannels();
-    expect(hkTwChannels.length).toBeGreaterThanOrEqual(2);
+    expect(hkTwChannels.length).toBeGreaterThanOrEqual(3);
     expect(hkTwChannels.every((ch) => ch.category === 'hk_tw_sports')).toBe(true);
-    expect(hkTwChannels.some((ch) => /now\s*(?:tv|sports|player)/i.test(ch.name))).toBe(false);
+    expect(hkTwChannels.some((ch) => ch.name === 'Now TV (Now Sports)')).toBe(true);
+    expect(hkTwChannels.some((ch) => /sky cinema|uk:\s*now tv/i.test(ch.name))).toBe(false);
 
-    // Match broadcaster track lookup (NowTV returns [], beIN HK / ELTA return tracks)
-    expect(findWarmAsianBroadcasterTracks('Now TV (Now Sports)', 'match-1', 'HK')).toEqual([]);
+    // Match broadcaster track lookup (Now TV HK, beIN HK, ELTA TW all hydrate)
+    const nowTracks = findWarmAsianBroadcasterTracks('Now TV (Now Sports)', 'match-1', 'HK');
+    expect(nowTracks.length).toBeGreaterThanOrEqual(1);
+    expect(nowTracks[0].lang).toBe('HK');
+
     const beinHkTracks = findWarmAsianBroadcasterTracks('beIN SPORTS Hong Kong', 'match-1', 'HK');
     expect(beinHkTracks.length).toBeGreaterThanOrEqual(1);
     expect(beinHkTracks[0].lang).toBe('HK');
@@ -195,6 +205,15 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
     const eltaTracks = findWarmAsianBroadcasterTracks('ELTA Sports 1', 'match-1', 'TW');
     expect(eltaTracks.length).toBeGreaterThanOrEqual(1);
     expect(eltaTracks[0].lang).toBe('TW');
+
+    // Unified CHINA SPORT aggregator exposes HK + TW + CN with zero credential leaks
+    const chinaSport = await getUnifiedChinaSportChannels({ region: 'ALL', ensureWarm: false });
+    expect(chinaSport.hk.some((c) => c.name === 'Now TV (Now Sports)' && c.channels.length > 0)).toBe(true);
+    expect(chinaSport.hk.some((c) => c.name === 'Now Player' && c.channels.length > 0)).toBe(true);
+    expect(chinaSport.tw.some((c) => c.name === 'ELTA Sports 1' && c.channels.length > 0)).toBe(true);
+    expect(chinaSport.tw.some((c) => c.name === 'Hami Video' && c.channels.length > 0)).toBe(true);
+    expect(chinaSport.tw.some((c) => c.name === 'MOD (Multimedia on Demand)' && c.channels.length > 0)).toBe(true);
+    expect(chinaSport.cn.length).toBeGreaterThanOrEqual(1);
 
     // Castellano 4K wins over Latino 720p for VOD movies
     const movieTracks = await findBestWarmProviderStreams({
@@ -213,7 +232,15 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
     expect(liveUnified[0].quality).toBe('4K UHD');
 
     // Zero credential / raw host leak check
-    const combinedDump = JSON.stringify({ hkTwChannels, beinHkTracks, eltaTracks, movieTracks, liveUnified });
+    const combinedDump = JSON.stringify({
+      hkTwChannels,
+      nowTracks,
+      beinHkTracks,
+      eltaTracks,
+      chinaSport,
+      movieTracks,
+      liveUnified,
+    });
     for (const provider of DEFAULT_PROVIDERS) {
       expect(combinedDump).not.toContain(provider.baseUrl);
       for (const acc of provider.accounts) {

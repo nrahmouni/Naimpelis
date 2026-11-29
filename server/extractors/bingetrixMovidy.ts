@@ -1,11 +1,9 @@
 import { LruTtlCache } from '../utils/lruCache.ts';
-import { streamingFetch } from '../utils/tlsFetch.ts';
 import {
   findVestSeedForMedia,
   isVestMirrorUrl,
 } from '../services/vestMirrorService.ts';
 import {
-  CHROME_UA,
   type TrackRecord,
   generateSpanishTitleHints,
 } from './httpHelpers.ts';
@@ -17,11 +15,6 @@ import {
   normalizeGnulaUrl,
 } from './gnulaHdExtractor.ts';
 import {
-  has2EmbedEnglishStreamFast,
-  hasBingetrixEnglishStreamFast,
-  probeVidsrcBuzzHasContent,
-} from './bingetrixHelpers/englishStreamExtractors.ts';
-import {
   extractMovidyPageTracks,
   fetchMovidyPageMetadata,
   findMovidyUrlByTitle,
@@ -29,9 +22,7 @@ import {
   normalizeMovidyUrl,
   verifyMovidyMetaMatch,
 } from './bingetrixHelpers/movidyScraper.ts';
-import {
-  hasGhostflixVidboltStreamFast,
-} from './bingetrixHelpers/ghostflixVidboltExtractor.ts';
+import { findBestWarmProviderStreams } from '../services/providers/xtreamMultiProviderService.ts';
 
 export * from './bingetrixHelpers/englishStreamExtractors.ts';
 export * from './bingetrixHelpers/movidyScraper.ts';
@@ -162,74 +153,19 @@ export async function probeAvailableLanguages(opts: {
         })
       : Promise.resolve([] as TrackRecord[]);
 
-  // 3. Bingetrix & English HLS sources
-  const hasVidRockFast = async (): Promise<boolean> => {
-    if (!cleanId) return false;
-    const apiUrl =
-      opts.mediaType === 'tv'
-        ? `https://vidrock.net/api/tv/${cleanId}/${Math.max(1, season)}/${Math.max(1, episode)}`
-        : `https://vidrock.net/api/movie/${cleanId}`;
-    try {
-      const resp = await streamingFetch(apiUrl, {
-        headers: { 'User-Agent': CHROME_UA, Referer: 'https://vidrock.net/', Accept: 'application/json' },
-        timeoutMs: 2400,
-      }).catch(() => null);
-      if (resp?.ok) {
-        const txt = await resp.text();
-        return /"url"\s*:\s*"/i.test(txt);
-      }
-    } catch {
-      // ignore
-    }
-    return false;
-  };
-
-  const checkAnyEnglishStream = async (): Promise<boolean> => {
-    if (!cleanId && !opts.imdbId) return false;
-    const probes: Promise<boolean>[] = [
-      has2EmbedEnglishStreamFast({
-        tmdbId: cleanId || '0',
-        imdbId: opts.imdbId,
-        mediaType: opts.mediaType,
-        season: season || undefined,
-        episode: episode || undefined,
-      }),
-      probeVidsrcBuzzHasContent({
-        tmdbId: cleanId || undefined,
-        imdbId: opts.imdbId,
-        mediaType: opts.mediaType,
-        season: season || undefined,
-        episode: episode || undefined,
-      }),
-    ];
-    if (cleanId) {
-      probes.push(
-        hasVidRockFast(),
-        hasBingetrixEnglishStreamFast({
-          tmdbId: cleanId,
+  // 3. Connected Xtream multi-server tracks (ES / LAT / VOSE / EN)
+  const providerPromise =
+    hints.length > 0
+      ? findBestWarmProviderStreams({
+          titleHints: hints,
+          year: opts.yearHint,
           mediaType: opts.mediaType,
-          season: season || undefined,
-          episode: episode || undefined,
-        })
-      );
-    }
-    return new Promise<boolean>((resolve) => {
-      let pending = probes.length;
-      for (const p of probes) {
-        p.then((ok) => {
-          if (ok) {
-            resolve(true);
-            return;
-          }
-          pending -= 1;
-          if (pending <= 0) resolve(false);
-        }).catch(() => {
-          pending -= 1;
-          if (pending <= 0) resolve(false);
-        });
-      }
-    });
-  };
+          season: opts.mediaType === 'tv' ? season : undefined,
+          episode: opts.mediaType === 'tv' ? episode : undefined,
+          preferLang: 'ES',
+          limit: 12,
+        }).catch(() => [] as TrackRecord[])
+      : Promise.resolve([] as TrackRecord[]);
 
   const withProbeTimeout = <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
     Promise.race([
@@ -237,37 +173,17 @@ export async function probeAvailableLanguages(opts: {
       new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
     ]);
 
-  const [mvTracks, gnTracks, esTracks, hasEn, vidboltProbe] = await Promise.all([
+  const [mvTracks, gnTracks, esTracks, warmProvTracks] = await Promise.all([
     withProbeTimeout(movidyPromise, 5500, [] as TrackRecord[]),
     withProbeTimeout(gnulaPromise, 5500, [] as TrackRecord[]),
-    withProbeTimeout(embedPromise, opts.force ? 8500 : 6500, [] as TrackRecord[]),
-    withProbeTimeout(checkAnyEnglishStream(), 4500, false),
-    cleanId
-      ? withProbeTimeout(
-          hasGhostflixVidboltStreamFast({
-            tmdbId: cleanId,
-            mediaType: opts.mediaType,
-            season: season || undefined,
-            episode: episode || undefined,
-          }),
-          3600,
-          { ok: false, langs: [] as ('ES' | 'LAT' | 'VOSE' | 'EN')[] }
-        )
-      : Promise.resolve({ ok: false, langs: [] as ('ES' | 'LAT' | 'VOSE' | 'EN')[] }),
+    withProbeTimeout(embedPromise, opts.force ? 7500 : 5200, [] as TrackRecord[]),
+    withProbeTimeout(providerPromise, 1500, [] as TrackRecord[]),
   ]);
   const foundSet = new Set<'ES' | 'LAT' | 'VOSE' | 'EN'>();
 
-  for (const t of [...mvTracks, ...gnTracks, ...esTracks]) {
+  for (const t of [...mvTracks, ...gnTracks, ...esTracks, ...warmProvTracks]) {
     const code = String(t.lang || '').toUpperCase();
     if (code === 'ES' || code === 'LAT' || code === 'VOSE' || code === 'EN') {
-      foundSet.add(code);
-    }
-  }
-  if (hasEn) {
-    foundSet.add('EN');
-  }
-  if (vidboltProbe.ok) {
-    for (const code of vidboltProbe.langs) {
       foundSet.add(code);
     }
   }

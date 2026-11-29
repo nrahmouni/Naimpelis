@@ -8,11 +8,14 @@ import {
   RefreshCw,
   Search,
   Server,
+  Trophy,
   Tv,
   X,
 } from 'lucide-react';
 import type { SpanishTdtChannel } from '../../types';
 import type {
+  ChinaSportCatalogResponse,
+  ChinaSportRegionFilter,
   ProviderCategoryItem,
   ProviderLiveItem,
   ProviderMediaTab,
@@ -24,6 +27,17 @@ import { useXtreamProvidersCatalog } from '../../hooks/useXtreamProvidersCatalog
 import { triggerHaptic } from '../../utils/haptics';
 import { PosterImage } from '../ui/PosterImage';
 import { ProviderSeriesModal } from './ProviderSeriesModal';
+import {
+  filterChinaSportChannels,
+  getCardLangLabel,
+  getChinaSportRegionLabel,
+  getProviderQualityTag,
+  inferProviderLangBucket,
+  scoreProviderQuality,
+  sortByQualityOrCastellano,
+  type ProviderLangFilter,
+  type ProviderSortMode,
+} from './providerDirectoryUtils';
 
 const BATCH_SIZE = 48;
 const SEARCH_DEBOUNCE_MS = 250;
@@ -34,65 +48,6 @@ interface ProvidersCatalogSectionProps {
     rawUrl: string,
     meta?: { title?: string; subtitle?: string; poster?: string }
   ) => void;
-}
-
-type ProviderLangFilter = 'ALL' | 'ES' | 'VOSE' | 'LAT' | 'EN' | 'HK_TW';
-type ProviderSortMode = 'quality' | 'castellano';
-
-function scoreProviderQuality(name: string, categoryName: string): number {
-  const hay = `${name} ${categoryName}`.toLowerCase();
-  if (/\b(?:4k|uhd|2160p?|ultra\s*hd)\b/.test(hay)) return 400;
-  if (/\b(?:1080p?|fhd|full\s*hd|hevc|bluray)\b/.test(hay)) return 300;
-  if (/\b(?:720p?|hd\+)\b/.test(hay)) return 200;
-  if (/\bhd\b/.test(hay)) return 160;
-  if (/\b(?:sd|480p?|360p?)\b/.test(hay)) return 100;
-  return 160;
-}
-
-function getProviderQualityTag(score: number): string {
-  if (score >= 400) return '4K UHD';
-  if (score >= 300) return '1080p';
-  if (score >= 200) return '720p';
-  if (score <= 100) return 'SD';
-  return 'HD';
-}
-
-function inferProviderLangBucket(name: string, categoryName: string): Exclude<ProviderLangFilter, 'ALL'> {
-  const hay = `${name} ${categoryName}`.toLowerCase();
-  if (/\b(?:vose|subtitul|sub\s*esp|dual\s*sub)\b/.test(hay)) return 'VOSE';
-  if (/\b(?:hk|hong\s*kong|now\s*sports|tw|taiwan|taiwán|elta|hami|mod)\b/.test(hay)) return 'HK_TW';
-  if (/\b(?:lat|latino|latin|mexico|méxico|argentina|colombia)\b/.test(hay)) return 'LAT';
-  if (/\b(?:en|eng|english|uk|usa|us|sky\s*sports|tnt\s*sports|premier)\b/.test(hay)) return 'EN';
-  return 'ES';
-}
-
-function getCardLangLabel(name: string, categoryName: string, langTag?: string): string {
-  if (langTag) {
-    const up = langTag.toUpperCase();
-    if (up === 'ES' || up === 'CAT' || up === 'LAT' || up === 'VOSE' || up === 'EN' || up === 'HK' || up === 'TW' || up === 'ZH') {
-      return up;
-    }
-  }
-  const bucket = inferProviderLangBucket(name, categoryName);
-  return bucket === 'HK_TW' ? 'HK/TW' : bucket;
-}
-
-function sortByQualityOrCastellano<T extends { name: string; categoryName: string }>(
-  items: T[],
-  mode: ProviderSortMode
-): T[] {
-  return [...items].sort((a, b) => {
-    const qA = scoreProviderQuality(a.name, a.categoryName);
-    const qB = scoreProviderQuality(b.name, b.categoryName);
-    const esA = inferProviderLangBucket(a.name, a.categoryName) === 'ES' ? 1 : 0;
-    const esB = inferProviderLangBucket(b.name, b.categoryName) === 'ES' ? 1 : 0;
-    if (mode === 'castellano') {
-      if (esB !== esA) return esB - esA;
-      return qB - qA;
-    }
-    if (qB !== qA) return qB - qA;
-    return esB - esA;
-  });
 }
 
 export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = ({
@@ -111,6 +66,16 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
   const [debouncedQuery, setDebouncedQuery] = useState<string>('');
   const [visibleLimit, setVisibleLimit] = useState<number>(BATCH_SIZE);
   const [activeSeriesModal, setActiveSeriesModal] = useState<ProviderSeriesItem | null>(null);
+  const [chinaSportRegion, setChinaSportRegion] = useState<ChinaSportRegionFilter>('ALL');
+  const [chinaSportState, setChinaSportState] = useState<{
+    channels: SpanishTdtChannel[];
+    counts: { all: number; hk: number; tw: number; cn: number };
+    loading: boolean;
+  }>({
+    channels: [],
+    counts: { all: 0, hk: 0, tw: 0, cn: 0 },
+    loading: false,
+  });
   const [serverBrowse, setServerBrowse] = useState<{
     items: Array<ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem>;
     total: number;
@@ -139,13 +104,35 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
 
   useEffect(() => {
     setVisibleLimit(BATCH_SIZE);
-  }, [selectedScope, mediaTab, selectedCategoryId, langFilter, sortMode, debouncedQuery]);
+  }, [selectedScope, mediaTab, selectedCategoryId, langFilter, sortMode, debouncedQuery, chinaSportRegion]);
 
   useEffect(() => {
     setSelectedCategoryId('all');
   }, [selectedScope, mediaTab]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    setChinaSportState((prev) => ({ ...prev, loading: true }));
+    fetch('/api/providers/china-sport', { signal: controller.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<ChinaSportCatalogResponse>) : null))
+      .then((json) => {
+        if (!json?.success || controller.signal.aborted) return;
+        setChinaSportState({
+          channels: Array.isArray(json.channels) ? json.channels : [],
+          counts: json.counts || { all: 0, hk: 0, tw: 0, cn: 0 },
+          loading: false,
+        });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setChinaSportState((prev) => ({ ...prev, loading: false }));
+        }
+      });
+    return () => controller.abort();
+  }, [totals.readyCount]);
+
+  useEffect(() => {
+    if (mediaTab === 'china_sport') return;
     const controller = new AbortController();
     const browseKey = `${selectedScope}|${mediaTab}|${selectedCategoryId}|${langFilter}|${sortMode}|${debouncedQuery}|${totals.readyCount}`;
     const sameQueryKey = lastBrowseKeyRef.current === browseKey;
@@ -384,6 +371,16 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
     return sortByQualityOrCastellano(out, sortMode);
   }, [activeSlots, mediaTab, selectedCategoryId, langFilter, debouncedQuery, sortMode]);
 
+  const filteredChinaSport = useMemo<SpanishTdtChannel[]>(() => {
+    if (mediaTab !== 'china_sport') return [];
+    return filterChinaSportChannels(chinaSportState.channels, chinaSportRegion, debouncedQuery);
+  }, [mediaTab, chinaSportState.channels, chinaSportRegion, debouncedQuery]);
+
+  const displayedChinaSport = useMemo(
+    () => filteredChinaSport.slice(0, visibleLimit),
+    [filteredChinaSport, visibleLimit]
+  );
+
   const useServerBrowse = serverBrowse.warmServers > 0;
   const displayedLive: ProviderLiveItem[] =
     mediaTab === 'live'
@@ -404,13 +401,16 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         : filteredSeries.slice(0, visibleLimit)
       : [];
 
-  const totalMatchesCount = useServerBrowse
-    ? serverBrowse.total
-    : mediaTab === 'live'
-    ? filteredLive.length
-    : mediaTab === 'movies'
-    ? filteredMovies.length
-    : filteredSeries.length;
+  const totalMatchesCount =
+    mediaTab === 'china_sport'
+      ? filteredChinaSport.length
+      : useServerBrowse
+      ? serverBrowse.total
+      : mediaTab === 'live'
+      ? filteredLive.length
+      : mediaTab === 'movies'
+      ? filteredMovies.length
+      : filteredSeries.length;
 
   useEffect(() => {
     const el = sentinelRef.current;
@@ -661,6 +661,23 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
               ({scopedCounts.series.toLocaleString('es-ES')})
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setMediaTab('china_sport')}
+            data-testid="tab-china-sport"
+            className={`min-h-10 px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+              mediaTab === 'china_sport'
+                ? 'bg-[#DC2626] text-white'
+                : 'text-amber-300 hover:text-white'
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            <span>CHINA SPORT</span>
+            <span className="font-mono text-[11px] opacity-85 tabular-nums">
+              ({chinaSportState.counts.all})
+            </span>
+          </button>
         </div>
 
         <div className="relative flex-1 min-w-0">
@@ -669,7 +686,11 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
             type="search"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Buscar canal, película, serie o categoría..."
+            placeholder={
+              mediaTab === 'china_sport'
+                ? 'Buscar Now Sports, Now Player, beIN HK, DAZN TW, ELTA, Hami, MOD, CCTV-5...'
+                : 'Buscar canal, película, serie o categoría...'
+            }
             aria-label="Buscar en catálogo de servidores"
             className="w-full min-h-11 pl-10 pr-9 rounded-2xl bg-black border border-white/[0.08] focus:border-[#7C3AED] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
           />
@@ -685,7 +706,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
           )}
         </div>
 
-        {availableCategories.length > 0 && (
+        {mediaTab !== 'china_sport' && availableCategories.length > 0 && (
           <select
             value={selectedCategoryId}
             onChange={(e) => setSelectedCategoryId(e.target.value)}
@@ -702,59 +723,90 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         )}
       </div>
 
-      {/* LANGUAGE + QUALITY PRIORITY TOOLBAR */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {(
-            [
-              { id: 'ALL', label: 'Todos idiomas' },
-              { id: 'ES', label: 'Castellano (ES)' },
-              { id: 'VOSE', label: 'VOSE' },
-              { id: 'LAT', label: 'Latino' },
-              { id: 'EN', label: 'English' },
-              { id: 'HK_TW', label: 'HK / Taiwán' },
-            ] as const
-          ).map((lf) => (
+      {mediaTab === 'china_sport' ? (
+        <div className="flex flex-wrap items-center justify-between gap-2" data-testid="china-sport-region-bar">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {(
+              [
+                { id: 'ALL' as const, label: `Todo CHINA SPORT (${chinaSportState.counts.all})` },
+                { id: 'HK' as const, label: `Hong Kong (${chinaSportState.counts.hk})` },
+                { id: 'TW' as const, label: `Taiwán (${chinaSportState.counts.tw})` },
+                { id: 'CN' as const, label: `China · 中文 (${chinaSportState.counts.cn})` },
+              ] as const
+            ).map((rg) => (
+              <button
+                key={rg.id}
+                type="button"
+                onClick={() => setChinaSportRegion(rg.id)}
+                className={`min-h-9 px-3 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                  chinaSportRegion === rg.id
+                    ? 'bg-[#DC2626] text-white'
+                    : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
+                }`}
+              >
+                {rg.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] text-zinc-400">
+            Now Sports · Now Player · beIN HK · DAZN Taiwán · ELTA 1–4 · Hami · MOD · CCTV-5
+          </span>
+        </div>
+      ) : (
+        /* LANGUAGE + QUALITY PRIORITY TOOLBAR */
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {(
+              [
+                { id: 'ALL', label: 'Todos idiomas' },
+                { id: 'ES', label: 'Castellano (ES)' },
+                { id: 'VOSE', label: 'VOSE' },
+                { id: 'LAT', label: 'Latino' },
+                { id: 'EN', label: 'English' },
+                { id: 'HK_TW', label: 'HK / Taiwán' },
+              ] as const
+            ).map((lf) => (
+              <button
+                key={lf.id}
+                type="button"
+                onClick={() => setLangFilter(lf.id)}
+                className={`min-h-9 px-3 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                  langFilter === lf.id
+                    ? 'bg-[#7C3AED] text-white'
+                    : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
+                }`}
+              >
+                {lf.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-black border border-white/[0.08] shrink-0">
             <button
-              key={lf.id}
               type="button"
-              onClick={() => setLangFilter(lf.id)}
-              className={`min-h-9 px-3 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                langFilter === lf.id
-                  ? 'bg-[#7C3AED] text-white'
-                  : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
+              onClick={() => setSortMode('quality')}
+              className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                sortMode === 'quality'
+                  ? 'bg-amber-400/20 text-amber-300'
+                  : 'text-zinc-400 hover:text-white'
               }`}
             >
-              {lf.label}
+              4K / Mejor calidad
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setSortMode('castellano')}
+              className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                sortMode === 'castellano'
+                  ? 'bg-[#7C3AED]/30 text-[#DDD6FE]'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              Castellano primero
+            </button>
+          </div>
         </div>
-
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-black border border-white/[0.08] shrink-0">
-          <button
-            type="button"
-            onClick={() => setSortMode('quality')}
-            className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-              sortMode === 'quality'
-                ? 'bg-amber-400/20 text-amber-300'
-                : 'text-zinc-400 hover:text-white'
-            }`}
-          >
-            4K / Mejor calidad
-          </button>
-          <button
-            type="button"
-            onClick={() => setSortMode('castellano')}
-            className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-              sortMode === 'castellano'
-                ? 'bg-[#7C3AED]/30 text-[#DDD6FE]'
-                : 'text-zinc-400 hover:text-white'
-            }`}
-          >
-            Castellano primero
-          </button>
-        </div>
-      </div>
+      )}
 
       {/* STATUS LINE */}
       <div className="flex items-center justify-between text-xs text-zinc-400 tabular-nums">
@@ -888,6 +940,88 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
             </div>
           )}
 
+          {mediaTab === 'china_sport' && (
+            <div
+              data-testid="china-sport-grid"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
+            >
+              {displayedChinaSport.map((ch) => {
+                const regionLabel = getChinaSportRegionLabel(ch.countryCode);
+                const signalCount = Array.isArray(ch.channels) ? ch.channels.length : 0;
+                const hasStreams = signalCount > 0;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    disabled={!hasStreams}
+                    onClick={() => {
+                      if (!hasStreams) return;
+                      triggerHaptic('medium');
+                      onPlayChannel(ch);
+                    }}
+                    className={`rounded-2xl bg-[#111118] border p-3.5 text-left transition-all flex items-center justify-between gap-3 ${
+                      hasStreams
+                        ? 'border-white/[0.08] hover:border-[#DC2626]/70 cursor-pointer active:scale-[0.98] group'
+                        : 'border-white/[0.05] opacity-75 cursor-not-allowed'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 font-mono text-[11px] font-extrabold text-white border border-white/10 overflow-hidden"
+                        style={{ backgroundColor: ch.brandTone || '#DC2626' }}
+                      >
+                        {ch.logoUrl ? (
+                          <img
+                            src={ch.logoUrl}
+                            alt={ch.name}
+                            className="w-full h-full object-contain p-1 bg-black/40"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span>{ch.shortMark}</span>
+                        )}
+                      </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                            {regionLabel}
+                          </span>
+                          <span className="text-zinc-600" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="text-[10px] font-mono text-zinc-400">
+                            {ch.quality || 'HD'}
+                          </span>
+                        </div>
+                        <p className="text-sm font-bold text-white truncate">{ch.name}</p>
+                        <p className="text-[11px] text-zinc-400 line-clamp-1">
+                          {ch.description || ch.network}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 flex flex-col items-end gap-1">
+                      {hasStreams ? (
+                        <>
+                          <span className="w-9 h-9 rounded-full bg-white/[0.08] group-hover:bg-[#DC2626] flex items-center justify-center text-white transition-colors">
+                            <Play className="w-4 h-4 fill-current ml-0.5" />
+                          </span>
+                          <span className="text-[10px] font-mono text-emerald-400 tabular-nums">
+                            {signalCount} {signalCount === 1 ? 'señal' : 'señales'}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[10px] font-mono text-zinc-500 whitespace-nowrap">
+                          Sin señal activa
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {visibleLimit < totalMatchesCount && (
             <div ref={sentinelRef} className="py-3 flex justify-center">
               <button
@@ -904,7 +1038,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         </div>
       ) : (
         <div className="py-10 text-center text-xs text-zinc-400 flex flex-col items-center gap-2">
-          {isSyncingAny || serverBrowse.loading ? (
+          {isSyncingAny || serverBrowse.loading || (mediaTab === 'china_sport' && chinaSportState.loading) ? (
             <>
               <Loader2 className="w-5 h-5 animate-spin text-[#A78BFA]" />
               <span>Conectando servidores y materializando catálogo...</span>

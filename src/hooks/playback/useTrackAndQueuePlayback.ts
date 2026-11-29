@@ -18,6 +18,11 @@ import type { PlaybackCoreContext } from './playbackTypes';
 import { pickBestCleanSatelliteTrackIndex } from '../../components/player/hlsHealthWatchdog';
 import { extractTrackHostKey } from '../../utils/customTdtSources';
 import {
+  getFailureStreamKey,
+  normalizeFailureTrackUrl,
+  pickNextVodBackupTrackIndex,
+} from '../../utils/playbackFailureState';
+import {
   extractLiveStreamWithFallbacks,
   inferResolverType,
   MAX_SECONDARY_STREAMS,
@@ -291,12 +296,20 @@ export function createTrackAndQueuePlaybackHandlers(
     }
   };
 
-  const handleAutoSwitchBackupTrack = async (reason = 'h264_recovery', atSec?: number) => {
-    if (!canChangeMedia || videoState.tracks.length <= 1) return;
+  const handleAutoSwitchBackupTrack = async (
+    reason = 'h264_recovery',
+    atSec?: number
+  ): Promise<boolean> => {
+    if (!canChangeMedia || videoState.tracks.length <= 1) return false;
 
-    const streamKey = videoState.isLive
-      ? videoState.title || 'live-stream'
-      : videoState.rawSourceUrl || videoState.title || 'vod-stream';
+    const streamKey = getFailureStreamKey({
+      isLive: videoState.isLive,
+      title: videoState.title,
+      season: videoState.seriesMeta?.season,
+      episode: videoState.seriesMeta?.episode,
+      tracks: videoState.tracks,
+      rawSourceUrl: videoState.rawSourceUrl,
+    });
     let failedMap = failedRuntimeUrlsByStream.get(streamKey);
     if (!failedMap) {
       failedMap = new Map<string, number>();
@@ -313,14 +326,21 @@ export function createTrackAndQueuePlaybackHandlers(
     }
 
     const currentTrack = videoState.tracks[videoState.activeTrackIndex];
-    const currentRawUrl = currentTrack?.sourceUrl || videoState.rawSourceUrl;
+    const currentRawUrl = normalizeFailureTrackUrl(
+      currentTrack?.sourceUrl || videoState.rawSourceUrl
+    );
+    const currentResolvedUrl = normalizeFailureTrackUrl(currentTrack?.resolvedStreamUrl);
     if (currentRawUrl) {
       failedMap.set(currentRawUrl, nowMs);
+      if (currentResolvedUrl) {
+        failedMap.set(currentResolvedUrl, nowMs);
+      }
       const deadHostKey = extractTrackHostKey(currentRawUrl);
       if (deadHostKey) {
         for (const tr of videoState.tracks) {
-          if (tr.sourceUrl && extractTrackHostKey(tr.sourceUrl) === deadHostKey) {
-            failedMap.set(tr.sourceUrl, nowMs);
+          const normTrackUrl = normalizeFailureTrackUrl(tr.sourceUrl);
+          if (normTrackUrl && extractTrackHostKey(normTrackUrl) === deadHostKey) {
+            failedMap.set(normTrackUrl, nowMs);
           }
         }
       }
@@ -348,7 +368,7 @@ export function createTrackAndQueuePlaybackHandlers(
           .map((tr, idx) => ({
             tr,
             idx,
-            failedAt: failedMap!.get(tr.sourceUrl) || 0,
+            failedAt: failedMap!.get(normalizeFailureTrackUrl(tr.sourceUrl)) || 0,
           }))
           .filter(
             ({ tr, idx }) =>
@@ -358,44 +378,33 @@ export function createTrackAndQueuePlaybackHandlers(
           )
           .sort((a, b) => a.failedAt - b.failedAt)[0];
         if (oldestBackup) {
-          failedMap.delete(oldestBackup.tr.sourceUrl);
+          failedMap.delete(normalizeFailureTrackUrl(oldestBackup.tr.sourceUrl));
           nextIdx = oldestBackup.idx;
         }
       }
     } else {
-      const currentLang = String(currentTrack?.lang || '').toUpperCase();
-      const isNonNative = (tr: StreamTrack) =>
-        tr.resolverType === 'web_embed' ||
-        tr.resolverType === 'youtube' ||
-        tr.resolverType === 'cloud_browser';
-      const isUnfailed = (tr: StreamTrack, idx: number) =>
-        idx !== videoState.activeTrackIndex &&
-        !failedSet.has(tr.sourceUrl) &&
-        !failedSet.has(tr.resolvedStreamUrl || '');
-
-      const candidateIndices = videoState.tracks
-        .map((tr, idx) => ({ tr, idx }))
-        .filter(({ tr, idx }) => isUnfailed(tr, idx));
-
-      const preferred =
-        candidateIndices.find(
-          ({ tr }) =>
-            !isNonNative(tr) &&
-            tr.resolverType !== 'direct_mp4' &&
-            String(tr.lang || '').toUpperCase() === currentLang
-        ) ||
-        candidateIndices.find(
-          ({ tr }) => !isNonNative(tr) && tr.resolverType !== 'direct_mp4'
-        ) ||
-        candidateIndices.find(
-          ({ tr }) => !isNonNative(tr) && String(tr.lang || '').toUpperCase() === currentLang
-        ) ||
-        candidateIndices.find(({ tr }) => !isNonNative(tr));
-
-      nextIdx = preferred ? preferred.idx : -1;
+      nextIdx = pickNextVodBackupTrackIndex(
+        videoState.tracks,
+        videoState.activeTrackIndex,
+        failedSet
+      );
     }
 
-    if (nextIdx === -1) return;
+    if (nextIdx === -1) {
+      if (!videoState.isLive) {
+        setIsExtracting(false);
+        isExtractingRef.current = false;
+        setExtractionError(
+          'Ninguno de los servidores disponibles respondió para este título. Prueba otra versión o título.'
+        );
+        showLanguageNotice({
+          type: 'error',
+          title: '⚠️ Sin servidores operativos',
+          subtitle: 'Se probaron todas las fuentes disponibles sin respuesta válida.',
+        });
+      }
+      return false;
+    }
 
     const backupTrack = videoState.tracks[nextIdx];
     const resumeSec = videoState.isLive
@@ -409,10 +418,11 @@ export function createTrackAndQueuePlaybackHandlers(
         : '⚡ Servidor alternativo activado',
       subtitle: videoState.isLive
         ? `Conmutando a ${backupTrack.label} para evitar cortes H.264.`
-        : `Reintentando automáticamente con ${backupTrack.label}.`,
+        : `Probando automáticamente ${backupTrack.label}.`,
     });
 
     await handleSelectTrack(nextIdx, resumeSec);
+    return true;
   };
 
   const handlePlayCustomUrl = async (

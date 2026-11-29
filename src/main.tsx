@@ -7,7 +7,28 @@ import { queryClient } from './hooks/useCatalogQueries';
 import { useAppStore } from './store/useAppStore';
 import { useThemeStore } from './store/useThemeStore';
 import { installForceOfflineNetworkGuard } from './utils/offlineModeManager';
+import { canAttemptSilentChunkReload } from './utils/lazyWithRetry';
+import { clearStaleCachesAndReload } from './utils/versionSync';
 import './index.css';
+
+// Clean temporary cache-buster param injected during post-deploy chunk recovery
+try {
+  const bootUrl = new URL(window.location.href);
+  if (bootUrl.searchParams.has('_rtv')) {
+    bootUrl.searchParams.delete('_rtv');
+    window.history.replaceState(window.history.state, '', bootUrl.toString());
+  }
+} catch {
+  // ignore
+}
+
+// Vite emits vite:preloadError in production when a dynamic chunk hash was purged by a new deploy
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault();
+  if (canAttemptSilentChunkReload()) {
+    void clearStaleCachesAndReload({ force: true, unregisterSw: true, bypassCooldown: true });
+  }
+});
 
 // Enforce persisted Force Offline mode & sync initial theme/layout DOM attributes immediately on boot
 try {

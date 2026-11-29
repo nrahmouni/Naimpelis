@@ -31,7 +31,12 @@ import {
   getActiveDvbSessionPath,
   readLiveDvbPlaylistForIptv,
 } from '../../routes/proxies/dvbTranscoder.ts';
-import { applyProxyCorsHeaders, getOrCreateRequestId } from '../../routes/proxies/proxyUtils.ts';
+import {
+  applyProxyCorsHeaders,
+  FFMPEG_BIN,
+  FFPROBE_BIN,
+  getOrCreateRequestId,
+} from '../../routes/proxies/proxyUtils.ts';
 import { channelHealthMonitor } from '../channelHealthMonitor.ts';
 import {
   buildAccountMetaKey,
@@ -67,6 +72,9 @@ const serverCatalogCache = new Map<string, { data: ProviderCatalogData; expiresA
 const inFlightSyncMap = new Map<string, Promise<ProviderCatalogData>>();
 const seriesInfoCache = new LruTtlCache<string, ProviderSeriesInfoResult>(300, 15 * 60 * 1000);
 const vodCodecProbeCache = new LruTtlCache<string, ProbedVodCodec>(600, 60 * 60 * 1000);
+const probeAliveCache = new LruTtlCache<string, boolean>(800, 45_000);
+const EXCLUDED_NON_ASIAN_NOW_RE =
+  /\b(?:uk|gb|ie)\s*[:|]\s*now\s*tv\b|\bsky\s*(?:cinema|sports)\b|\bnow\s*(?:cinema|entertainment|kids|atlantic|comedy|documentaries|greats|sci-fi|action|thriller|romance)\b/i;
 
 let activeSyncCount = 0;
 const syncWaitQueue: Array<() => void> = [];
@@ -1597,7 +1605,7 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
   for (const cat of catalogs) {
     for (const item of cat.liveStreams) {
       if (/\b(?:adult|xxx|18\+|porn|erotic)\b/i.test(`${item.categoryName} ${item.name}`)) continue;
-      if (/\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i.test(`${item.categoryName} ${item.name}`)) continue;
+      if (EXCLUDED_NON_ASIAN_NOW_RE.test(`${item.categoryName} ${item.name}`)) continue;
       const normName = normalizeAsianChannelGroupingKey(item.name);
       if (!normName || normName.length < 2) continue;
       if (cleanQ && !normName.includes(cleanQ) && !item.categoryName.toLowerCase().includes(cleanQ)) {
@@ -1734,7 +1742,7 @@ function getIndexedWarmLiveSportsEntries(catalogs: ProviderCatalogData[]): {
   for (const cat of catalogs) {
     for (const item of cat.liveStreams) {
       if (/[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/.test(item.name)) continue;
-      if (/\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i.test(`${item.categoryName} ${item.name}`)) continue;
+      if (EXCLUDED_NON_ASIAN_NOW_RE.test(`${item.categoryName} ${item.name}`)) continue;
       const hay = normalizeSportsKeywordMatchText(`${item.name} ${item.categoryName}`);
       if (!hay) continue;
       const lang = (item.langTag as ProviderTrackLang) || inferProviderTrackLang(item.categoryName, item.name);
@@ -2113,6 +2121,40 @@ export function injectPriorityXtreamTracksIntoChannels(
   });
 }
 
+async function readUpstreamHeadChunkValid(upstream: Response, timeoutMs = 2_200): Promise<boolean> {
+  if (!upstream.body) return false;
+  const reader = upstream.body.getReader();
+  try {
+    const first = await Promise.race([
+      reader.read(),
+      new Promise<{ done: true; value: undefined }>((resolve) =>
+        setTimeout(() => resolve({ done: true, value: undefined }), timeoutMs)
+      ),
+    ]);
+    if (first.done || !first.value || first.value.byteLength < 16) {
+      return false;
+    }
+    const sample = Buffer.from(first.value.subarray(0, Math.min(96, first.value.byteLength)))
+      .toString('utf8')
+      .trimStart()
+      .toLowerCase();
+    if (
+      sample.startsWith('<!doc') ||
+      sample.startsWith('<html') ||
+      sample.startsWith('{"') ||
+      sample.startsWith('404 ') ||
+      sample.startsWith('error')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}
+
 export async function probeProviderStreamAlive(playbackUrl: string): Promise<boolean> {
   const m = String(playbackUrl || '')
     .trim()
@@ -2123,12 +2165,18 @@ export async function probeProviderStreamAlive(playbackUrl: string): Promise<boo
   const providerId = decodeURIComponent(m[2]);
   const streamId = decodeURIComponent(m[3]);
   const ext = sanitizeExt(m[4], routeKind === 'live' ? 'm3u8' : 'mp4');
+  const cacheKey = `${routeKind}:${providerId}:${streamId}.${ext}`;
+  const cachedAlive = probeAliveCache.get(cacheKey);
+  if (typeof cachedAlive === 'boolean') return cachedAlive;
+
   const provider = getDefaultProviderById(providerId);
   if (!provider) return false;
 
   if (routeKind === 'live') {
     const manifest = await resolveProviderLiveManifest(providerId, streamId).catch(() => null);
-    return Boolean(manifest);
+    const ok = Boolean(manifest);
+    probeAliveCache.set(cacheKey, ok);
+    return ok;
   }
 
   const upstreamKind = routeKind === 'vod' ? 'movie' : 'series';
@@ -2146,6 +2194,7 @@ export async function probeProviderStreamAlive(playbackUrl: string): Promise<boo
         if (loaded && loaded.text) {
           activeAccountIndexMap.set(provider.id, index);
           recordAccountSuccessMeta(provider.id, account);
+          probeAliveCache.set(cacheKey, true);
           return true;
         }
         if (loaded?.rejectedAuth) {
@@ -2180,10 +2229,15 @@ export async function probeProviderStreamAlive(playbackUrl: string): Promise<boo
         continue;
       }
       const ct = String(upstream.headers.get('content-type') || '').toLowerCase();
-      void upstream.body?.cancel().catch(() => {});
-      if ((upstream.ok || upstream.status === 206) && !ct.includes('text/html') && !ct.includes('application/json')) {
+      if ((!upstream.ok && upstream.status !== 206) || ct.includes('text/html') || ct.includes('application/json')) {
+        void upstream.body?.cancel().catch(() => {});
+        continue;
+      }
+      const hasValidBytes = await readUpstreamHeadChunkValid(upstream, 2_200);
+      if (hasValidBytes) {
         activeAccountIndexMap.set(provider.id, index);
         recordAccountSuccessMeta(provider.id, account);
+        probeAliveCache.set(cacheKey, true);
         return true;
       }
     } catch {
@@ -2191,6 +2245,7 @@ export async function probeProviderStreamAlive(playbackUrl: string): Promise<boo
     }
   }
 
+  probeAliveCache.set(cacheKey, false);
   return false;
 }
 
@@ -2670,10 +2725,10 @@ async function probeVodCodecCached(
 ): Promise<ProbedVodCodec | null> {
   const cached = vodCodecProbeCache.get(cacheKey);
   if (cached) return cached;
-  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return null;
+  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST) || !FFPROBE_BIN) return null;
   try {
     const { stdout } = await execFileAsync(
-      '/usr/bin/ffprobe',
+      FFPROBE_BIN,
       [
         '-v',
         'quiet',
@@ -2805,6 +2860,34 @@ export async function streamProviderVodOrSeries(
     const rawSeek = Number(req.query.t);
     const seekSec = Number.isFinite(rawSeek) && rawSeek > 0 && rawSeek <= 43200 ? Math.floor(rawSeek) : 0;
 
+    const preflightReachableAccount = async (targetUrl: string): Promise<'ok' | 'auth_fail' | 'bad'> => {
+      try {
+        const up = await streamingFetch(targetUrl, {
+          method: 'GET',
+          headers: {
+            'User-Agent': 'IPTVSmartersPlayer',
+            Accept: '*/*',
+            Referer: referer,
+            Range: 'bytes=0-65535',
+          },
+          timeoutMs: 2_200,
+        });
+        if (up.status === 401 || up.status === 403 || up.status === 404 || up.status === 407 || up.status === 429) {
+          void up.body?.cancel().catch(() => {});
+          return 'auth_fail';
+        }
+        const ct = String(up.headers.get('content-type') || '').toLowerCase();
+        if ((!up.ok && up.status !== 206) || ct.includes('text/html') || ct.includes('application/json')) {
+          void up.body?.cancel().catch(() => {});
+          return 'bad';
+        }
+        const validBytes = await readUpstreamHeadChunkValid(up, 2_000);
+        return validBytes ? 'ok' : 'bad';
+      } catch {
+        return 'bad';
+      }
+    };
+
     for (const { account, index } of getRotatedAccountOrder(provider)) {
       if (req.destroyed || res.writableEnded) return;
       const u = encodeURIComponent(account.username);
@@ -2813,6 +2896,15 @@ export async function streamProviderVodOrSeries(
       try {
         await assertSafeProxyUrl(targetUrl);
       } catch {
+        continue;
+      }
+
+      const preflight = await preflightReachableAccount(targetUrl);
+      if (preflight === 'auth_fail') {
+        markAccountCooldown(provider.id, account, 45_000);
+        continue;
+      }
+      if (preflight !== 'ok') {
         continue;
       }
 
@@ -2857,7 +2949,7 @@ export async function streamProviderVodOrSeries(
           'pipe:1',
         ];
 
-        const ff = spawn('/usr/bin/ffmpeg', ffArgs, {
+        const ff = spawn(FFMPEG_BIN || 'ffmpeg', ffArgs, {
           shell: false,
           stdio: ['ignore', 'pipe', 'pipe'],
         });

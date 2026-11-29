@@ -555,6 +555,24 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
               type="button"
               onClick={() => {
                 triggerHaptic('light');
+                onTvFavOnlyChange(false);
+                onTvRegionChange('hk_tw');
+                onTdtCategoryChange('all');
+                onAdrarCountryFilterChange?.('all');
+              }}
+              className={`min-h-10 px-3.5 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                tvRegion === 'hk_tw' || tvRegion === 'cn'
+                  ? 'bg-red-500/20 border-red-400/60 text-white'
+                  : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.1] text-amber-300'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5 shrink-0" />
+              <span>CHINA SPORT (HK · TW)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
                 window.dispatchEvent(new CustomEvent('riffan:open-vpn-gateway'));
               }}
               className="min-h-10 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-white/[0.08] border border-white/[0.1] text-xs font-bold text-emerald-300 whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"

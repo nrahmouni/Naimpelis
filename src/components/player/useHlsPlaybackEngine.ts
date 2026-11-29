@@ -41,7 +41,7 @@ interface UseHlsPlaybackEngineOptions {
   setLocalPlaying: (playing: boolean) => void;
   scheduleHideControls: () => void;
   showTransientToast: (msg: string) => void;
-  onAutoSwitchBackupTrack?: (reason?: string, atSec?: number) => void;
+  onAutoSwitchBackupTrack?: (reason?: string, atSec?: number) => void | boolean | Promise<boolean>;
 }
 
 export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
@@ -148,7 +148,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         ? Math.floor(videoState.currentTime)
         : 0;
 
-    const triggerBackupSwitch = (reason: string) => {
+    const triggerBackupSwitch = (reason: string, onExhausted?: () => void) => {
       const now = Date.now();
       if (
         cancelled ||
@@ -165,7 +165,29 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       const liveOrCurrentSec = videoState.isLive
         ? 0
         : Math.max(targetResumeSec, Math.floor(video.currentTime || 0));
-      onAutoSwitchBackupTrack(reason, liveOrCurrentSec);
+      const res = onAutoSwitchBackupTrack(reason, liveOrCurrentSec);
+      if (res && typeof (res as Promise<boolean>).then === 'function') {
+        void (res as Promise<boolean>)
+          .then((switched) => {
+            if (!cancelled && switched === false) {
+              setIsBuffering(false);
+              setStreamRefreshPhase('idle');
+              onExhausted?.();
+            }
+          })
+          .catch(() => {
+            if (!cancelled) {
+              setIsBuffering(false);
+              setStreamRefreshPhase('idle');
+              onExhausted?.();
+            }
+          });
+      } else if (res === false) {
+        setIsBuffering(false);
+        setStreamRefreshPhase('idle');
+        onExhausted?.();
+        return false;
+      }
       return true;
     };
     streamLoadStartRef.current = Date.now();
@@ -519,7 +541,19 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           setStreamRefreshPhase('recovering');
           setIsBuffering(true);
           hls.recoverMediaError();
-        } else if (triggerBackupSwitch(`fatal_${data.type}_${data.details || 'error'}`)) {
+        } else if (
+          triggerBackupSwitch(`fatal_${data.type}_${data.details || 'error'}`, () => {
+            if (!videoState.isLive) {
+              setStreamError(
+                pickLang(lang, {
+                  es: 'Esta señal no responde ahora mismo. Pulsa Reintentar o elige tú otra señal debajo del reproductor.',
+                  ca: 'Aquest senyal no respon ara mateix. Prem Reintentar o tria un altre senyal sota el reproductor.',
+                  en: 'This stream is not responding right now. Press Retry or choose another signal below.',
+                })
+              );
+            }
+          })
+        ) {
           setIsBuffering(true);
         } else if (isRealAppleHls) {
           const preservedTimeSec = video.currentTime > 3 ? Math.floor(video.currentTime) : targetResumeSec;
@@ -627,27 +661,48 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
     } else if (videoState.mode === 'direct') {
       const isMatroskaOrAvi = /\.(?:mkv|avi)(?:$|[?#])/i.test(videoState.url);
+      const isProviderDirectUrl = /\/api\/providers\/(?:vod|series-stream)\//i.test(videoState.url);
       const canUpgradeToRemux =
-        isMatroskaOrAvi &&
-        !/[?&]remux=1\b/i.test(videoState.url) &&
-        videoState.url.includes('/api/providers/vod-stream');
+        isProviderDirectUrl && !/[?&]remux=1\b/i.test(videoState.url);
       let remuxRetryAttempted = false;
-      const stallMs = isMatroskaOrAvi ? 6_000 : 8_000;
+      const stallMs = isMatroskaOrAvi ? 10_500 : isProviderDirectUrl ? 10_000 : 8_500;
+      let directStalledTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const clearDirectTimer = () => {
+        if (directStalledTimer) {
+          clearTimeout(directStalledTimer);
+          directStalledTimer = null;
+        }
+      };
+
+      const directUnavailableMsg = pickLang(lang, {
+        es: 'Esta señal directa no responde o usa un formato incompatible. Pulsa Reintentar o elige otro servidor.',
+        ca: 'Aquest senyal directe no respon o fa servir un format incompatible. Prem Reintentar o tria un altre servidor.',
+        en: 'This direct stream failed to start or uses an unsupported codec. Press Retry or choose another server.',
+      });
+
+      const armDirectStallTimer = (ms: number, stallReason: string) => {
+        clearDirectTimer();
+        directStalledTimer = setTimeout(() => {
+          if (cancelled) return;
+          if (video.readyState < 2 && video.currentTime <= 0.1) {
+            handleDirectFailure(stallReason);
+          }
+        }, ms);
+      };
 
       const handleDirectFailure = (reason: string) => {
         if (cancelled) return;
-        if (triggerBackupSwitch(reason)) {
-          setIsBuffering(true);
-          return;
-        }
         if (canUpgradeToRemux && !remuxRetryAttempted) {
           remuxRetryAttempted = true;
           const sep = videoState.url.includes('?') ? '&' : '?';
+          const seekParam = targetResumeSec > 3 ? `&t=${targetResumeSec}` : '';
           setStreamError(null);
           setStreamRefreshPhase('recovering');
           setIsBuffering(true);
+          armDirectStallTimer(11_500, 'direct_remux_stall');
           try {
-            video.src = `${videoState.url}${sep}remux=1`;
+            video.src = `${videoState.url}${sep}remux=1${seekParam}`;
             video.load();
             video.play().catch(() => {});
           } catch {
@@ -655,35 +710,29 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           }
           return;
         }
-        setIsBuffering(false);
-        setStreamError(
-          pickLang(lang, {
-            es: 'Esta señal directa no responde o usa un formato incompatible. Pulsa Reintentar o elige otro servidor.',
-            ca: 'Aquest senyal directe no respon o fa servir un format incompatible. Prem Reintentar o tria un altre servidor.',
-            en: 'This direct stream failed to start or uses an unsupported codec. Press Retry or choose another server.',
+        if (
+          triggerBackupSwitch(reason, () => {
+            setStreamError(directUnavailableMsg);
           })
-        );
+        ) {
+          setIsBuffering(true);
+          return;
+        }
+        setStreamRefreshPhase('idle');
+        setIsBuffering(false);
+        setStreamError(directUnavailableMsg);
       };
 
-      let directStalledTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-        if (cancelled) return;
-        if (video.readyState < 2 && video.currentTime <= 0.1) {
-          handleDirectFailure(isMatroskaOrAvi ? 'direct_mkv_stall' : 'direct_mp4_stall');
-        }
-      }, stallMs);
-      const clearDirectTimer = () => {
-        if (directStalledTimer) {
-          clearTimeout(directStalledTimer);
-          directStalledTimer = null;
-        }
-      };
+      armDirectStallTimer(stallMs, isMatroskaOrAvi ? 'direct_mkv_stall' : 'direct_mp4_stall');
       const onDirectLoaded = () => {
         clearDirectTimer();
+        setStreamRefreshPhase('idle');
         setIsBuffering(false);
         startPlaybackSafely();
       };
       const onDirectPlaying = () => {
         clearDirectTimer();
+        setStreamRefreshPhase('idle');
         setIsBuffering(false);
       };
       const onDirectError = () => {

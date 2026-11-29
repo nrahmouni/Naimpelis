@@ -108,9 +108,11 @@ export default defineConfig(() => {
             /^\/ws/,
             /^\/tv(\/|$)/,
             /^\/vendor\//,
+            /^\/assets\//,
+            /^\/src\//,
             /^\/\.well-known\//,
             /^\/music-manifest\.webmanifest$/i,
-            /\.apk(\?|$)/i,
+            /\.(?:js|mjs|cjs|css|ts|tsx|map|wasm|apk)(\?|$)/i,
           ],
           runtimeCaching: [
             {
@@ -283,7 +285,12 @@ export default defineConfig(() => {
             if (id.includes('/src/components/music/') || id.includes('/src/store/useMusicStore')) {
               return 'feature-music';
             }
-            if (id.includes('/src/components/liveMatch/') || id.includes('FootballWorldView')) {
+            if (
+              id.includes('/src/components/liveMatch/') ||
+              id.includes('/src/components/LiveMatchCenter') ||
+              id.includes('/src/components/sports/') ||
+              id.includes('FootballWorldView')
+            ) {
               return 'feature-sports';
             }
             if (

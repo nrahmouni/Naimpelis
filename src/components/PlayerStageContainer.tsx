@@ -118,7 +118,7 @@ interface PlayerStageContainerProps {
   onOpenCatalogSection: (sec: CatalogSection) => void;
   onSyncAction: (type: any, patch: any) => void;
   onSelectTrack: (idx: number, seekSec?: number) => void;
-  onAutoSwitchBackupTrack?: (reason?: string) => void;
+  onAutoSwitchBackupTrack?: (reason?: string, atSec?: number) => void | boolean | Promise<boolean>;
   onPromoteCloudStreamToNative: (rawUrl: string) => void;
   onPrevEpisode: () => void;
   onNextEpisode: () => void;

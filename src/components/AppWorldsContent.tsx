@@ -330,8 +330,13 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             })
           }
           onOpenServerPortal={(serverId, originRect) => {
-            setActiveServerId(serverId);
-            setServerTab('overview');
+            if (serverId === 'china_sport') {
+              setActiveServerId('all');
+              setServerTab('china_sport');
+            } else {
+              setActiveServerId(serverId);
+              setServerTab('overview');
+            }
             enterWorld('server', { withPortal: true, originRect });
           }}
           onPreloadWorld={preloadWorld}

@@ -613,9 +613,9 @@ export function App() {
                 onSelectTrack={(idx, seekSec) => {
                   void playback.handleSelectTrack(idx, seekSec || 0);
                 }}
-                onAutoSwitchBackupTrack={(reason) => {
-                  void playback.handleAutoSwitchBackupTrack(reason);
-                }}
+                onAutoSwitchBackupTrack={(reason, atSec) =>
+                  playback.handleAutoSwitchBackupTrack(reason, atSec)
+                }
                 onPromoteCloudStreamToNative={playback.handlePromoteCloudStreamToNative}
                 onPrevEpisode={playback.handlePrevEpisode}
                 onNextEpisode={playback.handleNextEpisode}

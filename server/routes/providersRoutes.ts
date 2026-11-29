@@ -20,7 +20,10 @@ import {
   streamProviderVodOrSeries,
   syncProviderCatalog,
 } from '../services/providers/xtreamMultiProviderService.ts';
-import { getAllServerHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
+import {
+  getAllServerHkTwLiveChannels,
+  getUnifiedChinaSportChannels,
+} from '../services/providers/asianSportsBroadcasters.ts';
 import { getHydratedChinaLiveChannels } from '../extractors/chineseSports.ts';
 
 const ALLOWED_PROXY_ACTIONS = new Set([
@@ -107,6 +110,26 @@ export function registerProvidersRoutes(
       success: true,
       total: channels.length,
       channels,
+    });
+  });
+
+  app.get('/api/providers/china-sport', async (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId);
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    const q = String(req.query.q || '').trim();
+    const rawRegion = String(req.query.region || 'ALL').trim().toUpperCase();
+    const region = rawRegion === 'HK' || rawRegion === 'TW' || rawRegion === 'CN' ? rawRegion : 'ALL';
+
+    const data = await getUnifiedChinaSportChannels({ query: q, region, ensureWarm: true });
+    res.json({
+      success: true,
+      total: data.channels.length,
+      counts: data.counts,
+      channels: data.channels,
+      hk: data.hk,
+      tw: data.tw,
+      cn: data.cn,
     });
   });
 

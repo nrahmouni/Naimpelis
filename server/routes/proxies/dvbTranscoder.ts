@@ -309,7 +309,8 @@ async function startOrReuseLiveDvbCleanHlsSession(
   sessionKey: string,
   profile: 'hd' | 'fast' | 'iptv',
   referer: string,
-  attempt: number
+  attempt: number,
+  optionsOverride: { disableAudio?: boolean; disableAudioCopy?: boolean } = {}
 ): Promise<string | null> {
   const existing = liveDvbSessions.get(sessionKey);
   if (existing && !existing.dead) {
@@ -425,6 +426,8 @@ async function startOrReuseLiveDvbCleanHlsSession(
     playlistPath,
     segmentPattern,
     probe,
+    disableAudio: optionsOverride.disableAudio,
+    disableAudioCopy: optionsOverride.disableAudioCopy,
   });
 
   const proc = spawn(FFMPEG_BIN, ffArgs);
@@ -468,6 +471,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
 
   let stderrTail = '';
   let hadNetworkFailure = false;
+  let hadAudioInitFailure = false;
   proc.stderr?.on('data', (chunk: Buffer) => {
     stderrTail = (stderrTail + chunk.toString('utf8')).slice(-400);
   });
@@ -482,9 +486,15 @@ async function startOrReuseLiveDvbCleanHlsSession(
         /connection timed out|connection refused|no route to host|failed to resolve|404 not found|502 bad gateway|503 service/i.test(
           stderrTail
         );
+      hadAudioInitFailure =
+        /sample rate not set|error initializing output stream 0:1|incorrect codec parameters/i.test(
+          stderrTail
+        );
       if (hadNetworkFailure) {
         markDvbUpstreamDown(cleanUpstream, stderrTail.slice(0, 120), 45_000);
         logger.debug({ key: sessionKey, code }, 'dvb_upstream_unreachable');
+      } else if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudio) {
+        logger.info({ key: sessionKey, code }, 'dvb_ffmpeg_audio_header_retry');
       } else {
         logger.warn({ key: sessionKey, code, stderrTail }, 'dvb_ffmpeg_exited_early');
       }
@@ -541,6 +551,28 @@ async function startOrReuseLiveDvbCleanHlsSession(
   }
   const elapsed = Date.now() - session.startedAt;
   destroyLiveDvbSession(sessionKey);
+  if (
+    hadAudioInitFailure &&
+    attempt === 0 &&
+    !optionsOverride.disableAudio &&
+    !hadNetworkFailure &&
+    !isDvbUpstreamCoolingDown(cleanUpstream) &&
+    elapsed < 7_000
+  ) {
+    probedStreamCache.delete(cleanUpstream);
+    if (isXtreamLive) {
+      await new Promise((r) => setTimeout(r, 90));
+    }
+    return startOrReuseLiveDvbCleanHlsSession(
+      rawUpstreamUrl,
+      cleanUpstream,
+      sessionKey,
+      profile,
+      referer,
+      1,
+      { disableAudio: true, disableAudioCopy: true }
+    );
+  }
   if (
     !isXtreamLive &&
     attempt === 0 &&

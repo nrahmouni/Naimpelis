@@ -68,7 +68,7 @@ interface UseCinemaEnginesBundleArgs {
   scheduleHideControls: () => void;
   showTransientToast: (msg: string) => void;
   onSelectTrack: (trackIndex: number, currentTimeSec: number) => void;
-  onAutoSwitchBackupTrack?: (reason?: string, atSec?: number) => void;
+  onAutoSwitchBackupTrack?: (reason?: string, atSec?: number) => void | boolean | Promise<boolean>;
   onExitTvMode?: () => void;
   onNextEpisode?: () => void;
   onSyncAction: NativeCinemaPlayerProps['onSyncAction'];

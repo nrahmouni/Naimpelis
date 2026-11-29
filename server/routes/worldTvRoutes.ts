@@ -14,6 +14,7 @@ import { fetchElahmadCategoryDirectory } from '../extractors/elahmadExtractor.ts
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
 import { getBelixLiveChannels } from '../services/belix/belixXtreamClient.ts';
 import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
+import { EXCLUDED_NON_ASIAN_NOW_RE } from '../services/providers/asianSportsBroadcasters.ts';
 
 export function registerWorldTvRoutes(app: Express): void {
   app.get('/api/catalog/world-tv', async (req, res) => {
@@ -33,12 +34,11 @@ export function registerWorldTvRoutes(app: Express): void {
       void refreshFamelackAndWorldCatalog(false).catch(() => undefined);
     }
 
-    const EXCLUDED_NOW_TV_RE = /\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i;
     let filtered = [
       ...worldChannels,
       ...getBelixLiveChannels({ includeAll: true }),
       ...getCuratedRbtvChannels(),
-    ].filter((c) => !EXCLUDED_NOW_TV_RE.test(String(c.name || '')));
+    ].filter((c) => !EXCLUDED_NON_ASIAN_NOW_RE.test(String(c.name || '')));
     if (countryFilter) {
       filtered = filtered.filter((c) => (c.countryCode || '').toLowerCase() === countryFilter);
     }

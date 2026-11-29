@@ -1,7 +1,11 @@
 import React from 'react';
-import { Check, Copy, RefreshCw } from 'lucide-react';
+import { Check, Copy, Loader2, RefreshCw } from 'lucide-react';
 import { pickLang } from '../utils/i18n';
-import { isChunkOrModuleLoadError } from '../utils/lazyWithRetry';
+import {
+  computeErrorCode,
+  isChunkOrModuleLoadError,
+  sanitizeErrorDiagnostics,
+} from '../utils/errorSanitizer';
 import { clearStaleCachesAndReload } from '../utils/versionSync';
 import type { AppLanguage } from '../types';
 
@@ -10,18 +14,10 @@ interface State {
   message: string;
   copied: boolean;
   diagCode: string;
+  isRecoveringChunk: boolean;
 }
 
 const CHUNK_RELOAD_GUARD_KEY = 'naim_chunk_reload_at';
-
-function computeErrorCode(msg: string): string {
-  let hash = 2166136261;
-  for (let i = 0; i < msg.length; i++) {
-    hash ^= msg.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `RTV-${(hash >>> 0).toString(16).toUpperCase().padStart(6, '0').slice(0, 6)}`;
-}
 
 function getBoundaryLang(): AppLanguage {
   try {
@@ -44,19 +40,49 @@ export class AppErrorBoundary extends React.Component<
   AppErrorBoundaryProps,
   State
 > {
+  private recoveryTimer: number | null = null;
+
   constructor(props: AppErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, message: '', copied: false, diagCode: 'RTV-000000' };
+    this.state = {
+      hasError: false,
+      message: '',
+      copied: false,
+      diagCode: 'RTV-000000',
+      isRecoveringChunk: false,
+    };
   }
 
   static getDerivedStateFromError(error: unknown): Partial<State> {
     const raw = error instanceof Error ? error.message : String(error);
-    return { hasError: true, message: raw, copied: false, diagCode: computeErrorCode(raw) };
+    return {
+      hasError: true,
+      message: raw,
+      copied: false,
+      diagCode: computeErrorCode(raw),
+      isRecoveringChunk: false,
+    };
   }
 
   componentDidUpdate(prevProps: AppErrorBoundaryProps) {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false, message: '', copied: false });
+      if (this.recoveryTimer) {
+        window.clearTimeout(this.recoveryTimer);
+        this.recoveryTimer = null;
+      }
+      this.setState({
+        hasError: false,
+        message: '',
+        copied: false,
+        isRecoveringChunk: false,
+      });
+    }
+  }
+
+  componentWillUnmount() {
+    if (this.recoveryTimer) {
+      window.clearTimeout(this.recoveryTimer);
+      this.recoveryTimer = null;
     }
   }
 
@@ -67,7 +93,11 @@ export class AppErrorBoundary extends React.Component<
       const now = Date.now();
       if (!Number.isFinite(lastReloadAt) || now - lastReloadAt > 15_000) {
         sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, String(now));
-        void clearStaleCachesAndReload();
+        this.setState({ isRecoveringChunk: true });
+        void clearStaleCachesAndReload({ force: true, unregisterSw: true, bypassCooldown: true });
+        this.recoveryTimer = window.setTimeout(() => {
+          this.setState({ isRecoveringChunk: false });
+        }, 2600);
       }
     } catch {
       // ignore sessionStorage blocks in restricted WebViews
@@ -75,7 +105,8 @@ export class AppErrorBoundary extends React.Component<
   }
 
   private handleCopyDiagnostics = async () => {
-    const payload = `[${this.state.diagCode}] ${this.state.message.slice(0, 240)}`;
+    const { safeDetail } = sanitizeErrorDiagnostics(this.state.message);
+    const payload = `[${this.state.diagCode}] ${safeDetail || 'Interrupción temporal'}`;
     try {
       await navigator.clipboard.writeText(payload);
       this.setState({ copied: true });
@@ -93,6 +124,36 @@ export class AppErrorBoundary extends React.Component<
     const isQuota = this.state.message.toLowerCase().includes('quota exceeded');
     const isChunk = isChunkOrModuleLoadError(this.state.message);
     const lang = getBoundaryLang();
+    const { safeDetail } = sanitizeErrorDiagnostics(this.state.message);
+
+    if (isChunk && this.state.isRecoveringChunk) {
+      return (
+        <div
+          role="status"
+          aria-live="polite"
+          className="min-h-full w-full bg-[#000000] text-[#F4F5F8] flex items-center justify-center p-6"
+        >
+          <div className="max-w-sm w-full rounded-3xl bg-[#0D0D12] border border-white/[0.08] p-6 text-center space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.9)]">
+            <Loader2 className="w-7 h-7 text-[#8B5CF6] animate-spin mx-auto" />
+            <h2 className="font-display font-bold text-base text-white">
+              {pickLang(lang, {
+                es: 'Actualizando RiffanTV...',
+                ca: 'Actualitzant RiffanTV...',
+                en: 'Updating RiffanTV...',
+                rif: 'La yettbeddal RiffanTV...',
+              })}
+            </h2>
+            <p className="text-xs text-[#A9AEBE]">
+              {pickLang(lang, {
+                es: 'Cargando la versión más reciente para continuar sin cortes.',
+                ca: 'Carregant la versió més recent per continuar sense talls.',
+                en: 'Loading the latest version to continue smoothly.',
+              })}
+            </p>
+          </div>
+        </div>
+      );
+    }
 
     return (
       <div
@@ -114,10 +175,10 @@ export class AppErrorBoundary extends React.Component<
                 })
               : isChunk
                 ? pickLang(lang, {
-                    es: 'Actualizando módulos de RiffanTV',
-                    ca: 'Actualitzant mòduls de RiffanTV',
-                    en: 'Updating RiffanTV modules',
-                    rif: 'La yettbeddal RiffanTV',
+                    es: 'Nueva versión disponible de RiffanTV',
+                    ca: 'Nova versió disponible de RiffanTV',
+                    en: 'New version of RiffanTV available',
+                    rif: 'Yella lqem amaynut n RiffanTV',
                   })
                 : pickLang(lang, {
                     es: 'Se produjo una interrupción temporal',
@@ -134,22 +195,40 @@ export class AppErrorBoundary extends React.Component<
                   en: 'The free daily cloud quota will reset tomorrow. Live rooms and playback continue working normally.',
                   rif: 'Lḥedd n wass ad yekkes tiwecca. Tixxamin n direkt d lvidyu xeddmen mliḥ.',
                 })
-              : pickLang(lang, {
-                  es: 'Recarga la sala para continuar viendo contenido con normalidad.',
-                  ca: 'Recarrega la sala per continuar veient contingut amb normalitat.',
-                  en: 'Reload the room to continue watching normally.',
-                  rif: 'Ɛawed cɛel taxxamt bac ad tkemmleḍ ad texzreḍ.',
-                })}
+              : isChunk
+                ? pickLang(lang, {
+                    es: 'Hemos actualizado la plataforma. Pulsa recargar para sincronizar los módulos nuevos.',
+                    ca: 'Hem actualitzat la plataforma. Prem recarregar per sincronitzar els mòduls nous.',
+                    en: 'We updated the platform. Tap reload to sync the latest modules.',
+                    rif: 'Nbeddel lplatforma. Tekki bac ad tɛawdeḍ ad tseɣleḍ.',
+                  })
+                : pickLang(lang, {
+                    es: 'Recarga la sala para continuar viendo contenido con normalidad.',
+                    ca: 'Recarrega la sala per continuar veient contingut amb normalitat.',
+                    en: 'Reload the room to continue watching normally.',
+                    rif: 'Ɛawed cɛel taxxamt bac ad tkemmleḍ ad texzreḍ.',
+                  })}
           </p>
-          {this.state.message && (
+          {safeDetail && (
             <p className="text-[11px] font-mono text-zinc-400 bg-black/50 border border-white/[0.08] rounded-xl px-3 py-2 break-words">
-              {this.state.message.slice(0, 180)}
+              {safeDetail}
             </p>
           )}
           <div className="flex items-center justify-center gap-2.5 flex-wrap">
             <button
               type="button"
-              onClick={() => this.setState({ hasError: false, message: '', copied: false })}
+              onClick={() => {
+                if (isChunk) {
+                  this.setState({ isRecoveringChunk: true });
+                  void clearStaleCachesAndReload({
+                    force: true,
+                    unregisterSw: true,
+                    bypassCooldown: true,
+                  });
+                  return;
+                }
+                this.setState({ hasError: false, message: '', copied: false });
+              }}
               className="min-h-[44px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs sm:text-sm font-semibold text-zinc-200 inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-transform"
             >
               <span>
@@ -175,7 +254,13 @@ export class AppErrorBoundary extends React.Component<
             </button>
             <button
               type="button"
-              onClick={() => void clearStaleCachesAndReload({ force: true })}
+              onClick={() =>
+                void clearStaleCachesAndReload({
+                  force: true,
+                  unregisterSw: true,
+                  bypassCooldown: true,
+                })
+              }
               className="min-h-[44px] px-5 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-transform"
             >
               <RefreshCw className="w-4 h-4" />

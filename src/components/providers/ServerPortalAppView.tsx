@@ -4,6 +4,7 @@ import {
   Clapperboard,
   Film,
   FolderOpen,
+  Globe,
   LayoutGrid,
   Loader2,
   Play,
@@ -20,6 +21,8 @@ import {
 import { useAppStore, type ServerPortalTab } from '../../store/useAppStore';
 import type { AppLanguage, SpanishTdtChannel } from '../../types';
 import type {
+  ChinaSportCatalogResponse,
+  ChinaSportRegionFilter,
   ProviderCategoryItem,
   ProviderLiveItem,
   ProviderMovieItem,
@@ -30,6 +33,10 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { PosterImage } from '../ui/PosterImage';
 import { ProviderSeriesModal } from './ProviderSeriesModal';
+import {
+  filterChinaSportChannels,
+  getChinaSportRegionLabel,
+} from './providerDirectoryUtils';
 
 const BATCH_SIZE = 48;
 const SEARCH_DEBOUNCE_MS = 240;
@@ -135,8 +142,25 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
     loading: false,
   });
 
+  const [chinaSportRegion, setChinaSportRegion] = useState<ChinaSportRegionFilter>('ALL');
+  const [chinaSportState, setChinaSportState] = useState<{
+    channels: SpanishTdtChannel[];
+    counts: { all: number; hk: number; tw: number; cn: number };
+    loading: boolean;
+  }>({
+    channels: [],
+    counts: { all: 0, hk: 0, tw: 0, cn: 0 },
+    loading: false,
+  });
+
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const lastBrowseKeyRef = useRef<string>('');
+  const tabListRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const activeBtn = tabListRef.current?.querySelector('[aria-selected="true"]') as HTMLElement | null;
+    activeBtn?.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [serverTab]);
 
   const serverMeta = useMemo(() => {
     if (serverId === 'all') {
@@ -233,9 +257,41 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
     return () => ctrl.abort();
   }, [serverId, refreshSeq, lang]);
 
+  // Load CHINA SPORT unified catalog (Hong Kong, Taiwán & China) when on china_sport tab
+  useEffect(() => {
+    if (serverTab !== 'china_sport' && chinaSportState.channels.length > 0 && refreshSeq === 0) {
+      return;
+    }
+    const ctrl = new AbortController();
+    if (serverTab === 'china_sport') {
+      setChinaSportState((prev) => ({ ...prev, loading: true }));
+    }
+    fetch('/api/providers/china-sport', { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: ChinaSportCatalogResponse | null) => {
+        if (ctrl.signal.aborted || !json?.success) return;
+        setChinaSportState({
+          channels: Array.isArray(json.channels) ? json.channels : [],
+          counts: json.counts || {
+            all: Array.isArray(json.channels) ? json.channels.length : 0,
+            hk: 0,
+            tw: 0,
+            cn: 0,
+          },
+          loading: false,
+        });
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) {
+          setChinaSportState((prev) => ({ ...prev, loading: false }));
+        }
+      });
+    return () => ctrl.abort();
+  }, [serverTab, refreshSeq]);
+
   // Browse full sorted/filtered items whenever viewing live / movies / series
   useEffect(() => {
-    if (serverTab === 'overview') return;
+    if (serverTab === 'overview' || serverTab === 'china_sport') return;
 
     const ctrl = new AbortController();
     const browseKey = `${serverId}|${serverTab}|${selectedCategoryId}|${langFilter}|${sortMode}|${debouncedQuery}|${refreshSeq}`;
@@ -307,7 +363,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
 
   // Infinite scroll sentinel inside catalog tabs
   useEffect(() => {
-    if (serverTab === 'overview') return;
+    if (serverTab === 'overview' || serverTab === 'china_sport') return;
     const el = sentinelRef.current;
     if (!el || visibleLimit >= browseState.total) return;
     if (typeof IntersectionObserver === 'undefined') return;
@@ -378,7 +434,10 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
     [onPlayCustomUrl]
   );
 
-  const jumpToCategory = (tab: Exclude<ServerPortalTab, 'overview'>, categoryId: string) => {
+  const jumpToCategory = (
+    tab: Exclude<ServerPortalTab, 'overview' | 'china_sport'>,
+    categoryId: string
+  ) => {
     triggerHaptic('light');
     setSelectedCategoryId(categoryId);
     setServerTab(tab);
@@ -390,6 +449,11 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
     setSelectedCategoryId('all');
     setServerTab(nextTab);
   };
+
+  const filteredChinaSport = useMemo(
+    () => filterChinaSportChannels(chinaSportState.channels, chinaSportRegion, debouncedQuery),
+    [chinaSportState.channels, chinaSportRegion, debouncedQuery]
+  );
 
   const counts = overview?.counts || { live: 0, movies: 0, series: 0 };
   const activeTabCategories = useMemo(() => {
@@ -517,6 +581,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
 
         {/* APP SECTION TABS */}
         <div
+          ref={tabListRef}
           role="tablist"
           aria-label="Secciones del servidor"
           className="flex items-center gap-1 p-1 rounded-xl bg-black border border-white/[0.08] overflow-x-auto no-scrollbar"
@@ -588,6 +653,27 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
             <span className="font-mono text-[11px] opacity-80 tabular-nums">
               {counts.series.toLocaleString('es-ES')}
             </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-testid="tab-china-sport"
+            aria-selected={serverTab === 'china_sport'}
+            onClick={() => handleTabSwitch('china_sport')}
+            className={`min-h-10 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              serverTab === 'china_sport'
+                ? 'bg-red-600 text-white'
+                : 'text-red-300 hover:text-white'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>CHINA SPORT</span>
+            {chinaSportState.counts.all > 0 && (
+              <span className="font-mono text-[11px] opacity-85 tabular-nums">
+                {chinaSportState.counts.all}
+              </span>
+            )}
           </button>
         </div>
       </section>
@@ -862,8 +948,134 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
         </div>
       )}
 
+      {/* DEDICATED CHINA SPORT VIEW (HONG KONG · TAIWÁN · CHINA) */}
+      {serverTab === 'china_sport' && (
+        <section className="space-y-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <h2 className="font-display font-bold text-base text-white flex items-center gap-2">
+                <Globe className="w-4 h-4 text-red-400" />
+                <span>CHINA SPORT · Hong Kong, Taiwán y China</span>
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Now TV (Now Sports), Now Player, beIN SPORTS HK, DAZN Taiwán, ELTA Sports 1–4, ELTA TV, Hami Video, MOD y canales chinos.
+              </p>
+            </div>
+
+            <div className="relative w-full md:w-72">
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={localSearch}
+                onChange={(e) => setLocalSearch(e.target.value)}
+                placeholder="Buscar Now Sports, ELTA, Hami, CCTV..."
+                aria-label="Buscar en CHINA SPORT"
+                className="w-full min-h-11 pl-10 pr-9 rounded-xl bg-black border border-white/[0.08] focus:border-red-500 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+              />
+              {localSearch && (
+                <button
+                  type="button"
+                  onClick={() => setLocalSearch('')}
+                  aria-label="Limpiar búsqueda"
+                  className="w-8 h-8 rounded-lg text-zinc-400 hover:text-white flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'ALL' as const, label: `Todo CHINA SPORT (${chinaSportState.counts.all})` },
+                { id: 'HK' as const, label: `Hong Kong (${chinaSportState.counts.hk})` },
+                { id: 'TW' as const, label: `Taiwán (${chinaSportState.counts.tw})` },
+                { id: 'CN' as const, label: `China · 中文 (${chinaSportState.counts.cn})` },
+              ] as const
+            ).map((rg) => (
+              <button
+                key={rg.id}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setChinaSportRegion(rg.id);
+                }}
+                className={`min-h-9 px-3.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  chinaSportRegion === rg.id
+                    ? 'bg-red-600 text-white'
+                    : 'bg-black border border-white/[0.08] text-zinc-300 hover:text-white'
+                }`}
+              >
+                {rg.label}
+              </button>
+            ))}
+          </div>
+
+          {chinaSportState.loading && filteredChinaSport.length === 0 ? (
+            <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-zinc-400">
+              <Loader2 className="w-5 h-5 animate-spin text-red-400" />
+              <span>Cargando canales de Hong Kong, Taiwán y China...</span>
+            </div>
+          ) : filteredChinaSport.length > 0 ? (
+            <div
+              data-testid="china-sport-grid"
+              className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3"
+            >
+              {filteredChinaSport.map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    onPlayChannel(ch);
+                  }}
+                  className="rounded-2xl bg-black border border-white/[0.08] hover:border-red-500/60 p-3 text-left group cursor-pointer active:scale-[0.98] transition-all flex items-center gap-3"
+                >
+                  <div
+                    className="w-12 h-12 rounded-xl border border-white/[0.08] flex items-center justify-center shrink-0 overflow-hidden font-mono font-bold text-[11px] text-white"
+                    style={{ backgroundColor: `${ch.brandTone || '#DC2626'}22` }}
+                  >
+                    {ch.logoUrl ? (
+                      <img
+                        src={ch.logoUrl}
+                        alt={ch.name}
+                        className="w-full h-full object-contain p-1"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span>{ch.shortMark || 'CS'}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="text-xs sm:text-[13px] font-bold text-white truncate">{ch.name}</p>
+                    <p className="text-[11px] text-zinc-400 truncate">
+                      <span className="text-red-300 font-semibold">
+                        {getChinaSportRegionLabel(ch.countryCode)}
+                      </span>{' '}
+                      · {ch.quality || 'HD'} ·{' '}
+                      {ch.channels.length > 0
+                        ? `${ch.channels.length} ${ch.channels.length === 1 ? 'señal' : 'señales'}`
+                        : 'Sin señal activa'}
+                    </p>
+                    <p className="text-[10px] text-zinc-500 truncate">{ch.description}</p>
+                  </div>
+                  <span className="w-8 h-8 rounded-full bg-white/[0.06] group-hover:bg-red-600 text-zinc-300 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="py-10 text-center text-xs text-zinc-400">
+              No hay canales de CHINA SPORT que coincidan con «{debouncedQuery || chinaSportRegion}».
+            </div>
+          )}
+        </section>
+      )}
+
       {/* FULL ORGANIZED CATALOG VIEW (LIVE / MOVIES / SERIES) */}
-      {serverTab !== 'overview' && (
+      {serverTab !== 'overview' && serverTab !== 'china_sport' && (
         <section className="space-y-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5">
           {/* SEARCH + CATEGORY SELECT */}
           <div className="flex flex-col md:flex-row md:items-center gap-2.5">

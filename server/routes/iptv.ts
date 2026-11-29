@@ -40,7 +40,10 @@ import {
   injectPriorityXtreamTracksIntoChannels,
   normalizeAsianChannelGroupingKey,
 } from '../services/providers/xtreamMultiProviderService.ts';
-import { getAllServerHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
+import {
+  EXCLUDED_NON_ASIAN_NOW_RE,
+  getAllServerHkTwLiveChannels,
+} from '../services/providers/asianSportsBroadcasters.ts';
 import { getHydratedChinaLiveChannels } from '../extractors/chineseSports.ts';
 import {
   ensureLiveDvbCleanHlsSession,
@@ -84,7 +87,6 @@ const iptvChannelResolveCache = new LruTtlCache<
 
 const epgXmlResponseCache = new LruTtlCache<string, string>(6, 5 * 60 * 1000);
 const tdtCatalogResponseCache = new LruTtlCache<string, { success: boolean; iptvMeta: unknown; channels: SpanishTdtChannel[] }>(8, 120 * 1000);
-const EXCLUDED_NOW_TV_LIVE_RE = /\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i;
 
 async function resolveDvbIptvPlaylistText(
   cleanUrl: string,
@@ -200,7 +202,7 @@ export function registerIptvAndTdtRoutes(
     }
 
     const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged)
-      .filter((ch) => !EXCLUDED_NOW_TV_LIVE_RE.test(String(ch.name || '')));
+      .filter((ch) => !EXCLUDED_NON_ASIAN_NOW_RE.test(String(ch.name || '')));
 
     const payload = {
       success: true,

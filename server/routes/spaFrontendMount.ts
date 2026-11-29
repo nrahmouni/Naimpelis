@@ -144,6 +144,19 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
     if (req.path === '/tv' || req.path === '/tv/') {
       return sendSmartTvReceiverHtml(res);
     }
+    if (
+      req.path.startsWith('/assets/') ||
+      req.path.startsWith('/src/') ||
+      /\.(?:js|mjs|cjs|css|ts|tsx|map|wasm|json|png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(
+        req.path
+      )
+    ) {
+      return res
+        .status(404)
+        .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+        .type('text/plain')
+        .send('Asset not found');
+    }
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     if (fs.existsSync(distIndex)) {
       const isMusicReq = isMusicAppPath(req.path);

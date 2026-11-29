@@ -107,13 +107,17 @@ export function detectNativeApkContext(): {
   };
 }
 
-export async function clearStaleCachesAndReload(opts?: { force?: boolean }): Promise<void> {
-  if (typeof window === 'undefined') return;
+export async function clearStaleCachesAndReload(opts?: {
+  force?: boolean;
+  unregisterSw?: boolean;
+  bypassCooldown?: boolean;
+}): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
   try {
-    if (!opts?.force) {
+    if (!opts?.force && !opts?.bypassCooldown) {
       const lastReload = Number(sessionStorage.getItem(AUTO_RELOAD_GUARD_KEY) || '0');
       if (Date.now() - lastReload < 60_000) {
-        return;
+        return false;
       }
     }
     sessionStorage.setItem(AUTO_RELOAD_GUARD_KEY, String(Date.now()));
@@ -132,19 +136,31 @@ export async function clearStaleCachesAndReload(opts?: { force?: boolean }): Pro
 
   try {
     if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg?.waiting) {
-        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      if (opts?.unregisterSw) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+      } else {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg?.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+        await reg?.update().catch(() => {});
       }
-      await reg?.update().catch(() => {});
     }
   } catch {
     // ignore
   }
 
   window.setTimeout(() => {
-    window.location.reload();
-  }, 220);
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('_rtv', String(Date.now()));
+      window.location.replace(nextUrl.toString());
+    } catch {
+      window.location.reload();
+    }
+  }, 180);
+  return true;
 }
 
 export interface CheckRemoteVersionOptions {

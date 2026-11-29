@@ -10,7 +10,8 @@ import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
 import { shareDedicatedLink } from '../../utils/shareDedicatedLink';
 import { BottomSheet, SegmentedControl } from '../ui/DesignSystem';
-import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { AppErrorBoundary } from '../AppErrorBoundary';
+import { LiveMatchCenter } from '../LiveMatchCenter';
 import {
   formatLocalDateKey,
   formatLocalIsoDate,
@@ -21,10 +22,6 @@ import {
   getTrackLanguageBucket,
   resolveRecommendedSportsLang,
 } from './FootballMatchboardHelpers';
-
-const LiveMatchCenter = lazyWithRetry(() =>
-  import('../LiveMatchCenter').then((m) => ({ default: m.LiveMatchCenter }))
-);
 
 export type MatchSheetTab = 'signals' | 'stats';
 
@@ -603,9 +600,7 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
               )}
             </div>
         ) : (
-          <React.Suspense
-            fallback={<div className="py-8 text-center text-xs text-zinc-400">Cargando...</div>}
-          >
+          <AppErrorBoundary resetKey={selectedMatchObj.id}>
             <LiveMatchCenter
               lang={lang}
               details={selectedMatchDetails}
@@ -625,7 +620,7 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
               defaultTab="lineups"
               onRefresh={() => onLoadDetails(selectedMatchObj, true)}
             />
-          </React.Suspense>
+          </AppErrorBoundary>
         )}
       </div>
     )}

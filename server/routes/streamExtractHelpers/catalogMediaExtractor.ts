@@ -226,24 +226,38 @@ export async function handleCatalogMediaExtract(
   } = { value: null };
 
   let bestFastDirectScore = 0;
+  let movidySettled = false;
   let fastDirectReadyResolve: (() => void) | null = null;
   let fastDirectReadyFired = false;
   const fastDirectReadyPromise = new Promise<void>((resolve) => {
     fastDirectReadyResolve = resolve;
   });
-  const signalFastDirectEsIfReady = (tracks: TrackRecord[]) => {
+  const signalFastDirectEsIfReady = (
+    tracks: TrackRecord[],
+    sourceKind: 'movidy' | 'gnula' | 'provider' | 'other' = 'other'
+  ) => {
     if (!Array.isArray(tracks) || tracks.length === 0) return;
+    // Never let instant Xtream RAM cache preempt Movidy (movies) or Gnula Spanish HLS before they finish
+    if (sourceKind === 'provider' && !directPlaybackUrlParam) {
+      if (effectiveMediaType === 'movie' && !movidySettled) {
+        return;
+      }
+    }
     for (const t of tracks) {
+      const isMovidyTrack = sourceKind === 'movidy' && t.resolverType === 'movidy_embed';
       if (
-        (t.resolverType !== 'direct_hls' && t.resolverType !== 'direct_mp4') ||
-        !t.resolvedStreamUrl ||
-        FORBIDDEN_EMBED_OR_VID_RE.test(String(t.resolvedStreamUrl || t.sourceUrl || ''))
+        !isMovidyTrack &&
+        ((t.resolverType !== 'direct_hls' && t.resolverType !== 'direct_mp4') ||
+          !t.resolvedStreamUrl ||
+          FORBIDDEN_EMBED_OR_VID_RE.test(String(t.resolvedStreamUrl || t.sourceUrl || '')))
       ) {
         continue;
       }
       const langUp = String(t.lang || '').toUpperCase();
       const qRaw = `${t.quality || ''} ${t.label || ''}`.toUpperCase();
-      const qScore = /4K|2160|UHD/.test(qRaw)
+      const qScore = isMovidyTrack
+        ? 380
+        : /4K|2160|UHD/.test(qRaw)
         ? 400
         : /1080|FHD/.test(qRaw)
         ? 300
@@ -263,7 +277,7 @@ export async function handleCatalogMediaExtract(
         bestFastDirectScore = Math.max(bestFastDirectScore, isPreferredLang ? qScore : qScore - 50);
       }
     }
-    if (bestFastDirectScore >= 200 && !fastDirectReadyFired) {
+    if (bestFastDirectScore >= 200 && !fastDirectReadyFired && sourceKind !== 'provider') {
       fastDirectReadyFired = true;
       fastDirectReadyResolve?.();
     }
@@ -283,7 +297,11 @@ export async function handleCatalogMediaExtract(
     [] as TrackRecord[]
   ).then((res) => {
     movidyTracks = res;
-    signalFastDirectEsIfReady(res);
+    movidySettled = true;
+    signalFastDirectEsIfReady(res, 'movidy');
+    if (res.length === 0 && providerTracks.length > 0) {
+      signalFastDirectEsIfReady(providerTracks, 'other');
+    }
   });
   const gnulaP = withExtractTimeout(
     resolveGnulaTracksForCatalog({
@@ -301,7 +319,7 @@ export async function handleCatalogMediaExtract(
     [] as TrackRecord[]
   ).then((res) => {
     gnulaTracks = res;
-    signalFastDirectEsIfReady(res);
+    signalFastDirectEsIfReady(res, 'gnula');
   });
   const providerP =
     combinedTitleHints.length > 0
@@ -319,7 +337,7 @@ export async function handleCatalogMediaExtract(
           [] as TrackRecord[]
         ).then((res) => {
           providerTracks = res;
-          signalFastDirectEsIfReady(res);
+          signalFastDirectEsIfReady(res, 'provider');
         })
       : Promise.resolve();
   const dmP =
@@ -464,14 +482,19 @@ export async function handleCatalogMediaExtract(
       new Promise<void>((resolve) => setTimeout(resolve, 280)),
     ]);
   } else {
-    // Instant return (0ms extra wait) on verified preferred 4K/FHD direct signal; max 350ms grace otherwise
+    // Allow Movidy (movies) & Gnula/Spanish HLS (series) up to 2.2s grace if warm Xtream finished early
     await Promise.race([
       primaryAllPromise,
       fastDirectReadyPromise.then(() =>
         bestFastDirectScore >= 300
-          ? Promise.resolve()
-          : new Promise<void>((resolve) => setTimeout(resolve, isSpanishNativePreferred ? 250 : 350))
+          ? new Promise<void>((resolve) =>
+              setTimeout(resolve, isSpanishNativePreferred ? 220 : 120)
+            )
+          : new Promise<void>((resolve) =>
+              setTimeout(resolve, isSpanishNativePreferred ? 350 : 280)
+            )
       ),
+      new Promise<void>((resolve) => setTimeout(resolve, 2600)),
     ]);
   }
 

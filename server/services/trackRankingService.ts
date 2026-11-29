@@ -81,7 +81,7 @@ export function rankCandidateTracks({
       (tr.id.startsWith('cm-lqsa-') ||
         tr.id.startsWith('ia-') ||
         tr.id.startsWith('archive-') ||
-        tr.id.startsWith('provider-'))
+        tr.id.startsWith('provider-clicked-'))
     ) {
       return 1;
     }
@@ -92,14 +92,13 @@ export function rankCandidateTracks({
       rt === 'vest_hls' ||
       rt === 'direct_hls' ||
       rt === 'vidhide_hls' ||
-      rt === 'movidy_embed' ||
-      rt === 'bingetrix_en'
+      rt === 'movidy_embed'
     ) {
       return 1;
     }
     if (rt === 'direct_mp4') return 2;
     if (rt === 'embed_sniff') return 3;
-    if (rt === 'web_embed') return 4;
+    if (rt === 'web_embed' || rt === 'bingetrix_en') return 4;
     return 5;
   };
 
@@ -109,10 +108,10 @@ export function rankCandidateTracks({
     if (!hasExplicitMovidyUrl && hasExplicitGnulaUrl && tr.id.startsWith('gnula-')) return 0;
     if (tr.id.startsWith('cm-lqsa-') && tr.resolverType === 'direct_mp4') return 0;
     if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 1;
-    if (tr.id.startsWith('provider-')) return 2;
     if (tr.id.startsWith('gnula-')) return 2;
     if (tr.id.startsWith('ia-')) return 2;
     if (tr.id.startsWith('dm-') || tr.id.startsWith('seriesmetro-')) return 2;
+    if (tr.id.startsWith('provider-')) return 3;
     if (tr.id.startsWith('archive-')) return 3;
     if (tr.id.startsWith('cm-lqsa-')) return 3;
     return 4;
@@ -161,11 +160,6 @@ export function rankCandidateTracks({
     if (rDiff !== 0) return rDiff;
     const sA = sourcePriority(a);
     const sB = sourcePriority(b);
-    // Among verified primary Spanish/server sources (Movidy, direct servers, Gnula), let 4K/1080p beat 720p/480p
-    if (sA <= 2 && sB <= 2) {
-      const qDiff = qualityRank(a.quality) - qualityRank(b.quality);
-      if (qDiff !== 0) return qDiff;
-    }
     const sDiff = sA - sB;
     if (sDiff !== 0) return sDiff;
     const qDiff = qualityRank(a.quality) - qualityRank(b.quality);

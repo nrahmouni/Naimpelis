@@ -1,4 +1,22 @@
-export type ProviderMediaTab = 'live' | 'movies' | 'series';
+import type { SpanishTdtChannel } from '../typesMediaAndSports';
+
+export type ProviderMediaTab = 'live' | 'movies' | 'series' | 'china_sport';
+export type ChinaSportRegionFilter = 'ALL' | 'HK' | 'TW' | 'CN';
+
+export interface ChinaSportCatalogResponse {
+  success: boolean;
+  total: number;
+  counts: {
+    all: number;
+    hk: number;
+    tw: number;
+    cn: number;
+  };
+  channels: SpanishTdtChannel[];
+  hk: SpanishTdtChannel[];
+  tw: SpanishTdtChannel[];
+  cn: SpanishTdtChannel[];
+}
 
 export interface ProviderCategoryItem {
   id: string;

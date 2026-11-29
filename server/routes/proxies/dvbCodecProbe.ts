@@ -18,6 +18,9 @@ export interface ProbedStreamCodecInfo {
   audioCodec: string;
   audioProfile: string;
   hasAudio: boolean;
+  audioSampleRate?: number;
+  audioChannels?: number;
+  audioStreamIndex?: number;
 }
 
 export const probedStreamCache = new LruTtlCache<string, ProbedStreamCodecInfo>(
@@ -38,6 +41,11 @@ function parseFrameRateFraction(raw: string | undefined): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+function parsePositiveInt(raw: string | number | undefined): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
 export function parseFfprobeStreamJson(rawJson: string): ProbedStreamCodecInfo | null {
   try {
     const parsed = JSON.parse(rawJson) as {
@@ -51,6 +59,8 @@ export function parseFfprobeStreamJson(rawJson: string): ProbedStreamCodecInfo |
         height?: number;
         avg_frame_rate?: string;
         r_frame_rate?: string;
+        sample_rate?: string | number;
+        channels?: number;
       }>;
     };
     const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
@@ -58,7 +68,17 @@ export function parseFfprobeStreamJson(rawJson: string): ProbedStreamCodecInfo |
     if (!vStream || !vStream.codec_name) {
       return null;
     }
-    const aStream = streams.find((s) => s.codec_type === 'audio');
+    const aStreams = streams.filter((s) => s.codec_type === 'audio');
+    let selectedIdx = aStreams.findIndex(
+      (s) => parsePositiveInt(s.sample_rate) > 0 && parsePositiveInt(s.channels) > 0
+    );
+    if (selectedIdx === -1) {
+      selectedIdx = aStreams.findIndex((s) => parsePositiveInt(s.sample_rate) > 0);
+    }
+    if (selectedIdx === -1 && aStreams.length > 0) {
+      selectedIdx = 0;
+    }
+    const aStream = selectedIdx >= 0 ? aStreams[selectedIdx] : undefined;
     return {
       videoCodec: String(vStream.codec_name || '').toLowerCase(),
       pixFmt: String(vStream.pix_fmt || '').toLowerCase(),
@@ -72,6 +92,13 @@ export function parseFfprobeStreamJson(rawJson: string): ProbedStreamCodecInfo |
       audioCodec: String(aStream?.codec_name || '').toLowerCase(),
       audioProfile: String(aStream?.profile || '').trim(),
       hasAudio: Boolean(aStream),
+      ...(aStream
+        ? {
+            audioSampleRate: parsePositiveInt(aStream.sample_rate),
+            audioChannels: parsePositiveInt(aStream.channels),
+            audioStreamIndex: selectedIdx,
+          }
+        : {}),
     };
   } catch {
     return null;
@@ -97,7 +124,7 @@ export async function probeDvbStreamFromBuffer(
       '-f',
       'mpegts',
       '-analyzeduration',
-      '450000',
+      '900000',
       '-probesize',
       String(preamble.length),
       '-show_streams',
@@ -159,9 +186,9 @@ export async function probeDvbStreamCodec(
     '-rw_timeout',
     '2600000',
     '-analyzeduration',
-    '450000',
+    '900000',
     '-probesize',
-    '450000',
+    '650000',
     '-show_streams',
     '-of',
     'json',
@@ -221,6 +248,8 @@ export function buildDvbLiveFfmpegArgs(options: {
   playlistPath: string;
   segmentPattern: string;
   probe: ProbedStreamCodecInfo | null;
+  disableAudio?: boolean;
+  disableAudioCopy?: boolean;
 }): string[] {
   const {
     cleanUpstream,
@@ -231,6 +260,8 @@ export function buildDvbLiveFfmpegArgs(options: {
     playlistPath,
     segmentPattern,
     probe,
+    disableAudio = false,
+    disableAudioCopy = false,
   } = options;
 
   const actualInput = inputUrl || cleanUpstream;
@@ -242,6 +273,16 @@ export function buildDvbLiveFfmpegArgs(options: {
     (probe ? probe.width >= 3000 || probe.height >= 1800 : false);
   const isInterlaced = Boolean(probe && /^(tt|bb|tb|bt)$/i.test(probe.fieldOrder));
   const isHighFps = Boolean(probe && probe.fps > 31);
+
+  const probeMissingAudioParams = Boolean(
+    probe &&
+      probe.hasAudio &&
+      ((probe.audioSampleRate !== undefined && probe.audioSampleRate <= 0) ||
+        (probe.audioChannels !== undefined && probe.audioChannels <= 0))
+  );
+  const shouldDropAudio = Boolean(
+    disableAudio || (probe && !probe.hasAudio) || probeMissingAudioParams
+  );
 
   // Progressive H.264 8-bit 4:2:0 streams (e.g. Antena 3 720p50, laSexta 1080p50, La 1 1080p25)
   // are already Smart TV / MSE compatible. Remuxing via -c:v copy prevents yadif double-ticker
@@ -255,10 +296,14 @@ export function buildDvbLiveFfmpegArgs(options: {
       !isFastProfile
   );
   const canCopyAudio = Boolean(
-    canCopyVideo &&
+    !shouldDropAudio &&
+      !disableAudioCopy &&
+      canCopyVideo &&
       probe?.hasAudio &&
       probe.audioCodec === 'aac' &&
-      (!probe.audioProfile || /^(lc|main)$/i.test(probe.audioProfile))
+      (!probe.audioProfile || /^(lc|main)$/i.test(probe.audioProfile)) &&
+      (probe.audioSampleRate === undefined || probe.audioSampleRate > 0) &&
+      (probe.audioChannels === undefined || probe.audioChannels > 0)
   );
 
   const ffArgs: string[] = ['-hide_banner', '-loglevel', 'error'];
@@ -270,15 +315,15 @@ export function buildDvbLiveFfmpegArgs(options: {
     }
   }
 
+  const audioCodecArgs = shouldDropAudio
+    ? ['-an']
+    : canCopyAudio
+      ? ['-c:a', 'copy']
+      : ['-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', isFastProfile ? '128k' : '160k'];
+
   let codecArgs: string[];
   if (canCopyVideo) {
-    codecArgs = [
-      '-c:v',
-      'copy',
-      ...(canCopyAudio
-        ? ['-c:a', 'copy']
-        : ['-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', '160k']),
-    ];
+    codecArgs = ['-c:v', 'copy', ...audioCodecArgs];
   } else {
     const vfParts: string[] = [];
     if (isInterlaced) {
@@ -326,16 +371,14 @@ export function buildDvbLiveFfmpegArgs(options: {
       'expr:gte(t,n_forced*2)',
       '-threads',
       '0',
-      '-c:a',
-      'aac',
-      '-ac',
-      '2',
-      '-ar',
-      '48000',
-      '-b:a',
-      isFastProfile ? '128k' : '160k',
+      ...audioCodecArgs,
     ];
   }
+
+  const audioMapSpec =
+    probe?.audioStreamIndex !== undefined && probe.audioStreamIndex >= 0
+      ? `0:a:${probe.audioStreamIndex}?`
+      : '0:a:0?';
 
   ffArgs.push(
     ...(isPipeInput
@@ -349,9 +392,9 @@ export function buildDvbLiveFfmpegArgs(options: {
           ...(/\.m3u8(\?|$)/i.test(cleanUpstream) ? ['-live_start_index', '-3'] : []),
         ]),
     '-analyzeduration',
-    '280000',
+    '1200000',
     '-probesize',
-    '280000',
+    '1500000',
     '-fflags',
     '+genpts+discardcorrupt',
     '-err_detect',
@@ -362,8 +405,7 @@ export function buildDvbLiveFfmpegArgs(options: {
     actualInput,
     '-map',
     '0:v:0',
-    '-map',
-    '0:a:0?',
+    ...(shouldDropAudio ? [] : ['-map', audioMapSpec]),
     ...codecArgs,
     '-sn',
     '-dn',
@@ -440,7 +482,7 @@ export async function openSingleSocketMpegTsStream(options: {
     const reader = resp.body.getReader();
     const chunks: Buffer[] = [];
     let totalBytes = 0;
-    const targetPreamble = cachedProbe ? 48_000 : 220_000;
+    const targetPreamble = cachedProbe ? 96_000 : 260_000;
     while (totalBytes < targetPreamble) {
       const { done, value } = await reader.read();
       if (done) break;

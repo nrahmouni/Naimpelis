@@ -34,7 +34,7 @@ export type PrimaryWorldId =
   | 'music'
   | 'server';
 export type WorldId = 'entry' | PrimaryWorldId | 'youtube';
-export type ServerPortalTab = 'overview' | 'live' | 'movies' | 'series';
+export type ServerPortalTab = 'overview' | 'live' | 'movies' | 'series' | 'china_sport';
 export type CineSubTab = 'movies' | 'series';
 export type FutbolSubTab = 'matches' | 'channels';
 export type HomeSearchCategoryFilter =
