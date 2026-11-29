@@ -333,14 +333,19 @@ async function startOrReuseLiveDvbCleanHlsSession(
   const isM3u8Input = /\.m3u8(\?|$)/i.test(cleanUpstream);
   let probe: ProbedStreamCodecInfo | null = probedStreamCache.get(cleanUpstream) || null;
 
-  // Xtream portals often enforce strict max_connections (e.g. 2 slots):
-  // 1) Destroy any previous active Xtream FFmpeg relay on the same origin before opening a new one.
+  // Xtream portals often enforce strict max_connections per account:
+  // 1) Evict previous active Xtream FFmpeg relay only when BOTH host and username match.
   // 2) Skip duplicate pre-probe GET so only 1 upstream socket is opened.
   if (isXtreamLive) {
-    const targetHost = getDvbHostKey(cleanUpstream);
+    const getXtreamSlotKey = (urlStr: string): string => {
+      const host = getDvbHostKey(urlStr);
+      const m = urlStr.match(/\/live\/([^/]+)\//i);
+      return m ? `${host}:${m[1].toLowerCase()}` : host;
+    };
+    const targetSlotKey = getXtreamSlotKey(cleanUpstream);
     let evicted = false;
     for (const [k, s] of liveDvbSessions.entries()) {
-      if (k !== sessionKey && getDvbHostKey(s.upstreamUrl) === targetHost) {
+      if (k !== sessionKey && getXtreamSlotKey(s.upstreamUrl) === targetSlotKey) {
         destroyLiveDvbSession(k);
         evicted = true;
       }
@@ -435,6 +440,18 @@ async function startOrReuseLiveDvbCleanHlsSession(
       pipe: mpegTsPipe,
       stdin: proc.stdin,
       isDead: () => session.dead,
+      reconnectFactory: () =>
+        openSingleSocketMpegTsStream({
+          cleanUpstream,
+          referer,
+          isXtreamLive,
+          cachedProbe: probe,
+        }).then((nextPipe) => {
+          if (nextPipe) {
+            session.abortController = nextPipe.abortController;
+          }
+          return nextPipe;
+        }),
       onStall: () => {
         markDvbUpstreamDown(cleanUpstream, 'Upstream TS stream stalled', 25_000);
         destroyLiveDvbSession(sessionKey);

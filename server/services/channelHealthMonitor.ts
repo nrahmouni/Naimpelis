@@ -160,11 +160,17 @@ export class ChannelHealthMonitor {
         : rawHealth;
       const src = String(track.sourceUrl || '');
       const q = String(track.quality || '').toLowerCase();
+      const resolver = String(track.resolverType || '').toLowerCase();
       const isUhdHevc = /90\.163\.85\.113:8093\/stream\/6[4568]\//i.test(unwrapped);
       const isResidentialDvb = unwrapped.includes('90.163.85.113:8093');
-      const isHttpsCdn = /^https:\/\//i.test(unwrapped) && !isResidentialDvb;
-      const isPreferredEdge2 = /\/api\/belix\/stream\/531071(?:\.m3u8|\b)/i.test(src);
+      const isProvidersLive = src.startsWith('/api/providers/live/');
       const isBelix = src.startsWith('/api/belix/stream/');
+      const isWebEmbed =
+        (resolver === 'web_embed' || resolver === 'sports_channel') &&
+        !/\.m3u8(\?|$)/i.test(unwrapped) &&
+        !isProvidersLive &&
+        !isBelix;
+      const isHttpsCdn = /^https:\/\//i.test(unwrapped) && !isResidentialDvb && !isWebEmbed;
       const qualityTier = isUhdHevc
         ? 4
         : /576p|480p|360p/.test(q) || /azotosolutions\.com/i.test(src)
@@ -174,10 +180,8 @@ export class ChannelHealthMonitor {
         : 0;
       const transportPenalty = /interactvty\.pro/i.test(src)
         ? 1500
-        : isPreferredEdge2
-        ? 0
-        : isBelix
-        ? 350
+        : isWebEmbed
+        ? 2500
         : 0;
       const penaltyMs = (health?.qoeFailures || 0) * 1500 + (health?.qoeRebuffers || 0) * 250 + transportPenalty;
       const effectiveLatency = Math.max(
@@ -190,7 +194,7 @@ export class ChannelHealthMonitor {
         isUhdHevc,
         isResidentialDvb,
         isHttpsCdn,
-        isPreferredEdge2,
+        isWebEmbed,
         isBelix,
         status: health?.status ?? ('unknown' as ChannelHealthStatus),
         qualityTier,
@@ -202,9 +206,8 @@ export class ChannelHealthMonitor {
       if (a.status !== 'down' && b.status !== 'down' && a.isUhdHevc !== b.isUhdHevc) {
         return a.isUhdHevc ? 1 : -1;
       }
-      if (a.isPreferredEdge2 !== b.isPreferredEdge2) {
-        if (a.isPreferredEdge2 && a.status !== 'down') return -1;
-        if (b.isPreferredEdge2 && b.status !== 'down') return 1;
+      if (a.status !== 'down' && b.status !== 'down' && a.isWebEmbed !== b.isWebEmbed) {
+        return a.isWebEmbed ? 1 : -1;
       }
       const rankDiff = STATUS_RANK[a.status] - STATUS_RANK[b.status];
       if (rankDiff !== 0) return rankDiff;

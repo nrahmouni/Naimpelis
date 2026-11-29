@@ -91,81 +91,54 @@ export function useAppNavigationHistory(params: {
     });
   }, []);
 
-  const hasSubLayer =
-    overlayCount > 0 ||
-    inRoom ||
-    hasEnteredApp ||
-    activeWorld !== 'entry' ||
-    (hasActivePlayer && !isPlayerMinimized) ||
-    isFullscreen;
-  const hasSubLayerRef = useRef(hasSubLayer);
-  hasSubLayerRef.current = hasSubLayer;
-  const guardResyncTimerRef = useRef<number | null>(null);
+  const layerDepth =
+    (overlayCount > 0 ? 1 : 0) +
+    (isFullscreen ? 1 : 0) +
+    (hasActivePlayer && !isPlayerMinimized ? 1 : 0) +
+    (activeWorld !== 'entry' ? 1 : 0) +
+    (inRoom ? 1 : 0);
+  const hasSubLayer = layerDepth > 0;
+  const layerDepthRef = useRef(layerDepth);
+  layerDepthRef.current = layerDepth;
 
-  const pushGuard = useCallback((kind: 'root' | 'layer') => {
+  const getGuardDepth = (state: unknown): number => {
+    if (!state || typeof state !== 'object') return -1;
+    const g = (state as GuardHistoryState & { __depth?: number }).__riffanGuard;
+    if (g === 'root') return 0;
+    if (g === 'layer') return typeof (state as { __depth?: number }).__depth === 'number' ? (state as { __depth: number }).__depth : 1;
+    return -1;
+  };
+
+  const syncHistoryDepth = useCallback((targetDepth: number) => {
     if (typeof window === 'undefined') return;
-    const currentKind = getGuardType(window.history.state);
-    if (currentKind === kind) return;
-    if (kind === 'layer' && currentKind === 'root') {
+    let curDepth = getGuardDepth(window.history.state);
+    if (curDepth < 0) {
       window.history.pushState(
-        { ...(window.history.state || {}), __riffanGuard: 'layer' },
+        { ...(window.history.state || {}), __riffanGuard: 'root', __depth: 0 },
         '',
         window.location.href
       );
-      return;
+      curDepth = 0;
     }
-    if (kind === 'root' && !currentKind) {
+    const clampedTarget = Math.min(4, Math.max(0, targetDepth));
+    while (curDepth < clampedTarget) {
+      curDepth += 1;
       window.history.pushState(
-        { ...(window.history.state || {}), __riffanGuard: 'root' },
-        '',
-        window.location.href
-      );
-      return;
-    }
-    if (kind === 'layer' && !currentKind) {
-      window.history.pushState(
-        { ...(window.history.state || {}), __riffanGuard: 'root' },
-        '',
-        window.location.href
-      );
-      window.history.pushState(
-        { ...(window.history.state || {}), __riffanGuard: 'layer' },
+        { ...(window.history.state || {}), __riffanGuard: 'layer', __depth: curDepth },
         '',
         window.location.href
       );
     }
   }, []);
 
-  const scheduleGuardResync = useCallback(() => {
-    if (typeof window === 'undefined') return;
-    if (guardResyncTimerRef.current) {
-      window.clearTimeout(guardResyncTimerRef.current);
-    }
-    guardResyncTimerRef.current = window.setTimeout(() => {
-      guardResyncTimerRef.current = null;
-      if (!latestRef.current.enabled || readyToExitRef.current) return;
-      const currentKind = getGuardType(window.history.state);
-      if (!currentKind) {
-        pushGuard(hasSubLayerRef.current ? 'layer' : 'root');
-      } else if (hasSubLayerRef.current && currentKind === 'root') {
-        pushGuard('layer');
-      }
-    }, 32);
-  }, [pushGuard]);
-
-  // Ensure initial root sentinel + layer sentinel exist whenever interactive layers or inside-app session are active
+  // Sync guard depth synchronously when navigating forward or on user activation
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
-    if (readyToExitRef.current && !hasSubLayer) return;
+    if (readyToExitRef.current && layerDepth === 0) return;
 
     const syncNow = () => {
       if (!latestRef.current.enabled || readyToExitRef.current) return;
-      const currentKind = getGuardType(window.history.state);
-      if (!currentKind) {
-        pushGuard(hasSubLayerRef.current ? 'layer' : 'root');
-      } else if (hasSubLayerRef.current && currentKind === 'root') {
-        pushGuard('layer');
-      }
+      syncHistoryDepth(layerDepthRef.current);
     };
 
     syncNow();
@@ -175,7 +148,7 @@ export function useAppNavigationHistory(params: {
       window.removeEventListener('pointerdown', syncNow);
       window.removeEventListener('keydown', syncNow);
     };
-  }, [enabled, hasSubLayer, overlayCount, activeWorld, inRoom, hasEnteredApp, pushGuard]);
+  }, [enabled, layerDepth, hasSubLayer, overlayCount, activeWorld, inRoom, syncHistoryDepth]);
 
   const armExitWindow = useCallback(() => {
     readyToExitRef.current = true;
@@ -183,17 +156,14 @@ export function useAppNavigationHistory(params: {
     if (exitWindowTimerRef.current) {
       window.clearTimeout(exitWindowTimerRef.current);
     }
-    // Wait 2.2s without re-pushing sentinel so a 2nd Back press exits PWA/APK cleanly!
-    // If user doesn't press Back again within 2.2s, re-arm the sentinel.
+    // Leave history entry un-rearmed for 2.2s so a 2nd Back press exits PWA/APK cleanly.
+    // On timeout without 2nd Back, pointerdown/keydown or next interaction re-arms root cleanly.
     exitWindowTimerRef.current = window.setTimeout(() => {
       exitWindowTimerRef.current = null;
       readyToExitRef.current = false;
       setExitToastVisible(false);
-      if (latestRef.current.enabled) {
-        pushGuard(hasSubLayerRef.current ? 'layer' : 'root');
-      }
     }, 2200);
-  }, [pushGuard]);
+  }, []);
 
   const disarmExitWindow = useCallback(() => {
     if (exitWindowTimerRef.current) {
@@ -219,10 +189,6 @@ export function useAppNavigationHistory(params: {
       if (tryConsumeBackInterceptor()) {
         markBackPopHandled();
         disarmExitWindow();
-        if (!getGuardType(window.history.state)) {
-          pushGuard('root');
-        }
-        scheduleGuardResync();
         return;
       }
 
@@ -231,8 +197,6 @@ export function useAppNavigationHistory(params: {
         markBackPopHandled();
         disarmExitWindow();
         cur.onExitFullscreen();
-        if (!getGuardType(window.history.state)) pushGuard('root');
-        scheduleGuardResync();
         return;
       }
 
@@ -241,8 +205,6 @@ export function useAppNavigationHistory(params: {
         markBackPopHandled();
         disarmExitWindow();
         cur.onMinimizePlayer();
-        if (!getGuardType(window.history.state)) pushGuard('root');
-        scheduleGuardResync();
         return;
       }
 
@@ -251,8 +213,6 @@ export function useAppNavigationHistory(params: {
         markBackPopHandled();
         disarmExitWindow();
         cur.onReturnToEntry();
-        if (!getGuardType(window.history.state)) pushGuard('root');
-        scheduleGuardResync();
         return;
       }
 
@@ -263,7 +223,7 @@ export function useAppNavigationHistory(params: {
         cur.onReturnToLogin?.();
         if (!getGuardType(window.history.state)) {
           window.history.replaceState(
-            { ...(window.history.state || {}), __riffanGuard: 'root' },
+            { ...(window.history.state || {}), __riffanGuard: 'root', __depth: 0 },
             '',
             window.location.href
           );
@@ -287,15 +247,12 @@ export function useAppNavigationHistory(params: {
     return () => {
       window.removeEventListener('popstate', handlePopState, true);
     };
-  }, [armExitWindow, disarmExitWindow, pushGuard, scheduleGuardResync, enabled]);
+  }, [armExitWindow, disarmExitWindow, enabled]);
 
   useEffect(() => {
     return () => {
       if (exitWindowTimerRef.current) {
         window.clearTimeout(exitWindowTimerRef.current);
-      }
-      if (guardResyncTimerRef.current) {
-        window.clearTimeout(guardResyncTimerRef.current);
       }
     };
   }, []);

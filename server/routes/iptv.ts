@@ -37,6 +37,7 @@ import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
 import {
   getUnifiedBestQualityLiveChannels,
   inferProviderQualityMeta,
+  injectPriorityXtreamTracksIntoChannels,
   normalizeAsianChannelGroupingKey,
 } from '../services/providers/xtreamMultiProviderService.ts';
 import { getAllServerHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
@@ -132,8 +133,14 @@ export function registerIptvAndTdtRoutes(
     ];
 
     const [hkTwChannels, chinaChannels] = await Promise.all([
-      getAllServerHkTwLiveChannels({ ensureWarm: false }),
-      getHydratedChinaLiveChannels({ ensureWarm: false }),
+      Promise.race([
+        getAllServerHkTwLiveChannels({ ensureWarm: false }).catch(() => []),
+        new Promise<SpanishTdtChannel[]>((resolve) => setTimeout(() => resolve([]), 300)),
+      ]),
+      Promise.race([
+        getHydratedChinaLiveChannels({ ensureWarm: false }).catch(() => []),
+        new Promise<SpanishTdtChannel[]>((resolve) => setTimeout(() => resolve([]), 300)),
+      ]),
     ]);
 
     const unifiedProviderChannels: SpanishTdtChannel[] = [
@@ -179,10 +186,12 @@ export function registerIptvAndTdtRoutes(
       merged.push(pCh);
     }
 
+    const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged);
+
     res.json({
       success: true,
       iptvMeta: getIptvSyncMeta(),
-      channels: channelHealthMonitor.prioritizeChannels(merged).map((ch) => ({
+      channels: channelHealthMonitor.prioritizeChannels(withPriorityXtream).map((ch) => ({
         ...ch,
         logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
       })),

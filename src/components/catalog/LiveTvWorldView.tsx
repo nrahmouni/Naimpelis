@@ -652,9 +652,16 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         </section>
       )}
 
-      {loadingTdt && searchScopedChannels.length === 0 ? (
-        <div className="py-10 flex justify-center">
+      {(loadingTdt && (searchScopedChannels.length === 0 || tdtChannels.length === 0)) ? (
+        <div className="py-12 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] flex flex-col items-center justify-center gap-3 text-center">
           <Loader2 className="w-6 h-6 animate-spin text-[#7C3AED]" />
+          <p className="text-xs text-zinc-400">
+            {pickLang(lang, {
+              es: 'Cargando canales en directo...',
+              ca: 'Carregant canals en directe...',
+              en: 'Loading live channels...',
+            })}
+          </p>
         </div>
       ) : searchScopedChannels.length === 0 ? (
         <div className="py-10 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center space-y-3">

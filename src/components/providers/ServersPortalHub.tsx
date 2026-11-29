@@ -68,8 +68,13 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
 
   useEffect(() => {
     if (readyCount >= DEFAULT_PROVIDER_SUMMARIES.length) return;
+    let attempts = 0;
     const id = window.setInterval(() => {
+      attempts += 1;
       void loadWarmSummary(undefined, false);
+      if (attempts >= 5) {
+        window.clearInterval(id);
+      }
     }, POLL_INTERVAL_MS);
     return () => window.clearInterval(id);
   }, [readyCount, loadWarmSummary]);

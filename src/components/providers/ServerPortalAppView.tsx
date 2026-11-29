@@ -34,7 +34,7 @@ import { ProviderSeriesModal } from './ProviderSeriesModal';
 const BATCH_SIZE = 48;
 const SEARCH_DEBOUNCE_MS = 240;
 
-type ProviderLangFilter = 'ALL' | 'ES' | 'LAT' | 'EN' | 'HK_TW';
+type ProviderLangFilter = 'ALL' | 'ES' | 'VOSE' | 'LAT' | 'EN' | 'HK_TW';
 type ProviderSortMode = 'quality' | 'castellano';
 
 interface ServerOverviewData {
@@ -83,6 +83,20 @@ function getProviderQualityTag(score: number): string {
   if (score >= 200) return '720p';
   if (score <= 100) return 'SD';
   return 'HD';
+}
+
+function getCardLangLabel(name: string, categoryName: string, langTag?: string): string {
+  if (langTag) {
+    const up = langTag.toUpperCase();
+    if (up === 'HK' || up === 'TW') return up;
+    if (up === 'ES' || up === 'CAT' || up === 'VOSE' || up === 'LAT' || up === 'EN' || up === 'ZH') return up;
+  }
+  const hay = `${name} ${categoryName}`.toLowerCase();
+  if (/\b(?:vose|subtitul|sub\s*esp|dual\s*sub)\b/.test(hay)) return 'VOSE';
+  if (/\b(?:hk|hong\s*kong|now\s*sports|tw|taiwan|taiwán|elta|hami|mod)\b/.test(hay)) return 'HK/TW';
+  if (/\b(?:lat|latino|latin|mexico|méxico|argentina|colombia)\b/.test(hay)) return 'LAT';
+  if (/\b(?:en|eng|english|uk|usa|us|sky\s*sports|tnt\s*sports|premier)\b/.test(hay)) return 'EN';
+  return 'ES';
 }
 
 export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
@@ -724,9 +738,10 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                         <div className="p-2.5 space-y-0.5 min-w-0">
                           <p className="text-xs font-semibold text-white truncate">{item.name}</p>
                           <p className="text-[11px] text-zinc-400 truncate tabular-nums">
-                            {getProviderQualityTag(
-                              scoreProviderQuality(item.name, item.categoryName)
-                            )}{' '}
+                            <span className="text-amber-300 font-semibold">
+                              {item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))}
+                            </span>{' '}
+                            · <span className="text-[#C4A7FF] font-semibold">{getCardLangLabel(item.name, item.categoryName, item.langTag)}</span>{' '}
                             · {item.categoryName}
                           </p>
                         </div>
@@ -775,9 +790,10 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                         <div className="p-2.5 space-y-0.5 min-w-0">
                           <p className="text-xs font-semibold text-white truncate">{item.name}</p>
                           <p className="text-[11px] text-zinc-400 truncate tabular-nums">
-                            {getProviderQualityTag(
-                              scoreProviderQuality(item.name, item.categoryName)
-                            )}{' '}
+                            <span className="text-amber-300 font-semibold">
+                              {item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))}
+                            </span>{' '}
+                            · <span className="text-[#C4A7FF] font-semibold">{getCardLangLabel(item.name, item.categoryName, item.langTag)}</span>{' '}
                             · {item.categoryName}
                           </p>
                         </div>
@@ -829,7 +845,11 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                         <div className="p-2.5 space-y-0.5 min-w-0">
                           <p className="text-xs font-semibold text-white truncate">{item.name}</p>
                           <p className="text-[11px] text-zinc-400 truncate tabular-nums">
-                            {item.categoryName}
+                            <span className="text-amber-300 font-semibold">
+                              {item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))}
+                            </span>{' '}
+                            · <span className="text-[#C4A7FF] font-semibold">{getCardLangLabel(item.name, item.categoryName, item.langTag)}</span>{' '}
+                            · {item.categoryName}
                           </p>
                         </div>
                       </button>
@@ -928,6 +948,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                 [
                   { id: 'ALL', label: 'Todos idiomas' },
                   { id: 'ES', label: 'Castellano (ES)' },
+                  { id: 'VOSE', label: 'VOSE' },
                   { id: 'LAT', label: 'Latino' },
                   { id: 'EN', label: 'English' },
                   { id: 'HK_TW', label: 'HK / Taiwán' },
@@ -1006,9 +1027,10 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                       <div className="p-2.5 space-y-0.5 min-w-0">
                         <p className="text-xs font-semibold text-white truncate">{item.name}</p>
                         <p className="text-[11px] text-zinc-400 truncate tabular-nums">
-                          {getProviderQualityTag(
-                            scoreProviderQuality(item.name, item.categoryName)
-                          )}{' '}
+                          <span className="text-amber-300 font-semibold">
+                            {item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))}
+                          </span>{' '}
+                          · <span className="text-[#C4A7FF] font-semibold">{getCardLangLabel(item.name, item.categoryName, item.langTag)}</span>{' '}
                           · {item.categoryName}
                         </p>
                       </div>
@@ -1041,9 +1063,10 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                       <div className="p-2.5 space-y-0.5 min-w-0">
                         <p className="text-xs font-semibold text-white truncate">{item.name}</p>
                         <p className="text-[11px] text-zinc-400 truncate tabular-nums">
-                          {getProviderQualityTag(
-                            scoreProviderQuality(item.name, item.categoryName)
-                          )}{' '}
+                          <span className="text-amber-300 font-semibold">
+                            {item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))}
+                          </span>{' '}
+                          · <span className="text-[#C4A7FF] font-semibold">{getCardLangLabel(item.name, item.categoryName, item.langTag)}</span>{' '}
                           · {item.categoryName}
                         </p>
                       </div>
@@ -1079,9 +1102,10 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                       <div className="p-2.5 space-y-0.5 min-w-0">
                         <p className="text-xs font-semibold text-white truncate">{item.name}</p>
                         <p className="text-[11px] text-zinc-400 truncate tabular-nums">
-                          {getProviderQualityTag(
-                            scoreProviderQuality(item.name, item.categoryName)
-                          )}{' '}
+                          <span className="text-amber-300 font-semibold">
+                            {item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))}
+                          </span>{' '}
+                          · <span className="text-[#C4A7FF] font-semibold">{getCardLangLabel(item.name, item.categoryName, item.langTag)}</span>{' '}
                           · {item.categoryName}
                         </p>
                       </div>

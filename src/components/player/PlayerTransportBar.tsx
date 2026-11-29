@@ -103,8 +103,8 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
       ? subtitleTracks.find((s) => s.id === activeSubId)
       : undefined;
   const menuHeightClass = shouldRotate90
-    ? 'max-h-[min(180px,48vw)]'
-    : 'max-h-[min(230px,calc(100vh-8rem))]';
+    ? 'max-h-[min(165px,44vw)]'
+    : 'max-h-[min(172px,calc(100dvh-9.5rem))]';
 
   return (
     <div

@@ -1,5 +1,8 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
 import type express from 'express';
 import { Readable } from 'node:stream';
 import {
@@ -29,9 +32,25 @@ import {
   readLiveDvbPlaylistForIptv,
 } from '../../routes/proxies/dvbTranscoder.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from '../../routes/proxies/proxyUtils.ts';
+import { channelHealthMonitor } from '../channelHealthMonitor.ts';
+import {
+  buildAccountMetaKey,
+  chooseLiveStreamProtocol,
+  decideVodPlaybackStrategy,
+  getProviderReliabilityScore,
+  matchPrioritySpanishChannelKey,
+  rankProviderAccounts,
+  scorePriorityLiveTrack,
+  type AccountRuntimeMeta,
+  type ProbedVodCodec,
+} from './xtreamSignalSelector.ts';
 
 import type { TrackRecord } from '../../extractors/httpHelpers.ts';
 
+const execFileAsync = promisify(execFile);
+const XTREAM_DISK_CACHE_DIR = '/tmp/riffan-xtream-cache';
+const XTREAM_DISK_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const ACCOUNT_COOLDOWN_MS = 15 * 60 * 1000;
 const SERVER_SYNC_TTL_MS = 20 * 60 * 1000;
 const XTREAM_PROBE_TIMEOUT_MS = 2_400;
 const XTREAM_BULK_TIMEOUT_MS = 18_000;
@@ -42,9 +61,12 @@ const ARTWORK_SEAL_KEY = crypto
   .digest();
 
 const activeAccountIndexMap = new Map<string, number>();
+const accountMetaMap = new Map<string, AccountRuntimeMeta>();
+const providerCooldownMap = new Map<string, number>();
 const serverCatalogCache = new Map<string, { data: ProviderCatalogData; expiresAt: number }>();
 const inFlightSyncMap = new Map<string, Promise<ProviderCatalogData>>();
 const seriesInfoCache = new LruTtlCache<string, ProviderSeriesInfoResult>(300, 15 * 60 * 1000);
+const vodCodecProbeCache = new LruTtlCache<string, ProbedVodCodec>(600, 60 * 60 * 1000);
 
 let activeSyncCount = 0;
 const syncWaitQueue: Array<() => void> = [];
@@ -93,7 +115,7 @@ interface OpaqueProxyEntry {
 
 const opaqueSubPlaylistCache = new LruTtlCache<string, OpaqueProxyEntry>(2500, 15 * 60 * 1000);
 const opaqueSegmentCache = new LruTtlCache<string, OpaqueProxyEntry>(8000, 8 * 60 * 1000);
-const liveManifestResponseCache = new LruTtlCache<string, string>(400, 2_500);
+const liveManifestResponseCache = new LruTtlCache<string, string>(400, 5_500);
 const inFlightLiveManifestMap = new Map<string, Promise<string | null>>();
 const providerLiveProtoPreference = new Map<string, 'm3u8' | 'ts'>();
 const prefetchedProviderSegmentCache = new LruTtlCache<
@@ -160,28 +182,105 @@ export function sanitizeProviderArtworkUrl(rawValue: unknown): string {
   }
 }
 
+function markAccountCooldown(providerId: string, account: XtreamAccountCredential, durationMs = ACCOUNT_COOLDOWN_MS): void {
+  const key = buildAccountMetaKey(providerId, account);
+  const prev = accountMetaMap.get(key) || {};
+  accountMetaMap.set(key, {
+    ...prev,
+    cooldownUntil: Date.now() + durationMs,
+    failCount: (prev.failCount || 0) + 1,
+  });
+}
+
+function recordAccountSuccessMeta(
+  providerId: string,
+  account: XtreamAccountCredential,
+  userInfo?: { active_cons?: unknown; max_connections?: unknown }
+): void {
+  const key = buildAccountMetaKey(providerId, account);
+  const prev = accountMetaMap.get(key) || {};
+  const activeCons = userInfo?.active_cons !== undefined ? Number(userInfo.active_cons) : prev.activeCons;
+  const maxConnections =
+    userInfo?.max_connections !== undefined ? Number(userInfo.max_connections) : prev.maxConnections;
+  accountMetaMap.set(key, {
+    activeCons: Number.isFinite(activeCons) ? activeCons : prev.activeCons,
+    maxConnections: Number.isFinite(maxConnections) && (maxConnections as number) > 0 ? maxConnections : prev.maxConnections,
+    cooldownUntil: 0,
+    lastSuccessAt: Date.now(),
+    failCount: 0,
+  });
+}
+
 export function getRotatedAccountOrder(provider: DefaultProviderConfig): Array<{
   account: XtreamAccountCredential;
   index: number;
 }> {
-  const count = provider.accounts.length;
-  if (count === 0) return [];
-  const startIdx = activeAccountIndexMap.get(provider.id) ?? 0;
-  const order: Array<{ account: XtreamAccountCredential; index: number }> = [];
-  for (let offset = 0; offset < count; offset++) {
-    const index = (startIdx + offset) % count;
-    order.push({ account: provider.accounts[index], index });
-  }
-  return order;
+  const preferred = activeAccountIndexMap.get(provider.id) ?? 0;
+  return rankProviderAccounts(provider.id, provider.accounts, accountMetaMap, preferred).map(
+    ({ account, index }) => ({ account, index })
+  );
 }
 
 export function clearProviderRuntimeStateForTest(): void {
   activeAccountIndexMap.clear();
+  accountMetaMap.clear();
+  providerCooldownMap.clear();
   serverCatalogCache.clear();
   inFlightSyncMap.clear();
   seriesInfoCache.clear();
+  vodCodecProbeCache.clear();
   opaqueSubPlaylistCache.clear();
   opaqueSegmentCache.clear();
+}
+
+export function hydrateWarmProviderCachesFromDiskSync(): number {
+  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return 0;
+  let hydrated = 0;
+  try {
+    if (!fs.existsSync(XTREAM_DISK_CACHE_DIR)) return 0;
+    const now = Date.now();
+    for (const provider of DEFAULT_PROVIDERS) {
+      const filePath = path.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
+      if (!fs.existsSync(filePath)) continue;
+      try {
+        const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as ProviderCatalogData;
+        if (
+          !raw ||
+          raw.providerId !== provider.id ||
+          raw.status !== 'ready' ||
+          now - Number(raw.syncedAt || 0) > XTREAM_DISK_CACHE_MAX_AGE_MS
+        ) {
+          continue;
+        }
+        serverCatalogCache.set(provider.id, {
+          data: raw,
+          expiresAt: Math.min(now + SERVER_SYNC_TTL_MS, Number(raw.syncedAt || now) + SERVER_SYNC_TTL_MS),
+        });
+        hydrated += 1;
+      } catch {
+        // ignore corrupt cache file
+      }
+    }
+  } catch {
+    // ignore fs errors
+  }
+  return hydrated;
+}
+
+function persistWarmProviderCatalogToDisk(catalog: ProviderCatalogData): void {
+  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return;
+  if (catalog.status !== 'ready') return;
+  void (async () => {
+    try {
+      await fs.promises.mkdir(XTREAM_DISK_CACHE_DIR, { recursive: true });
+      const targetPath = path.join(XTREAM_DISK_CACHE_DIR, `${catalog.providerId}.json`);
+      const tmpPath = `${targetPath}.${process.pid}.tmp`;
+      await fs.promises.writeFile(tmpPath, JSON.stringify(catalog), 'utf8');
+      await fs.promises.rename(tmpPath, targetPath);
+    } catch {
+      // non-fatal disk persistence
+    }
+  })();
 }
 
 function isAccountRejectedPayload(data: unknown): boolean {
@@ -405,15 +504,32 @@ function normalizeSeriesList(
 async function fetchFullCatalogForAccount(
   provider: DefaultProviderConfig,
   account: XtreamAccountCredential
-): Promise<ProviderCatalogData | null> {
-  const probe = await fetchXtreamJsonAction(
-    provider.baseUrl,
-    account,
-    'get_live_categories',
-    undefined,
-    XTREAM_PROBE_TIMEOUT_MS
-  );
-  if (!probe.ok) return null;
+): Promise<{ catalog: ProviderCatalogData | null; accountRejected: boolean }> {
+  const [infoRes, probe] = await Promise.all([
+    fetchXtreamJsonAction(provider.baseUrl, account, undefined, undefined, 2_000).catch(() => ({
+      ok: false as const,
+      accountRejected: false,
+    })),
+    fetchXtreamJsonAction(
+      provider.baseUrl,
+      account,
+      'get_live_categories',
+      undefined,
+      XTREAM_PROBE_TIMEOUT_MS
+    ),
+  ]);
+
+  if ((infoRes && !infoRes.ok && infoRes.accountRejected) || (!probe.ok && probe.accountRejected)) {
+    markAccountCooldown(provider.id, account);
+    return { catalog: null, accountRejected: true };
+  }
+  if (!probe.ok) return { catalog: null, accountRejected: false };
+
+  const userInfo =
+    infoRes.ok && infoRes.data && typeof infoRes.data === 'object' && !Array.isArray(infoRes.data)
+      ? (infoRes.data as { user_info?: { active_cons?: unknown; max_connections?: unknown } }).user_info
+      : undefined;
+  recordAccountSuccessMeta(provider.id, account, userInfo);
 
   const actions = [
     { action: 'get_vod_categories', timeoutMs: XTREAM_PROBE_TIMEOUT_MS },
@@ -466,25 +582,28 @@ async function fetchFullCatalogForAccount(
   );
 
   if (liveStreams.length === 0 && vodStreams.length === 0 && seriesList.length === 0) {
-    return null;
+    return { catalog: null, accountRejected: false };
   }
 
   return {
-    providerId: provider.id,
-    providerName: provider.name,
-    syncedAt: Date.now(),
-    status: 'ready',
-    counts: {
-      live: liveStreams.length,
-      movies: vodStreams.length,
-      series: seriesList.length,
+    accountRejected: false,
+    catalog: {
+      providerId: provider.id,
+      providerName: provider.name,
+      syncedAt: Date.now(),
+      status: 'ready',
+      counts: {
+        live: liveStreams.length,
+        movies: vodStreams.length,
+        series: seriesList.length,
+      },
+      liveCategories,
+      vodCategories,
+      seriesCategories,
+      liveStreams,
+      vodStreams,
+      seriesList,
     },
-    liveCategories,
-    vodCategories,
-    seriesCategories,
-    liveStreams,
-    vodStreams,
-    seriesList,
   };
 }
 
@@ -500,6 +619,25 @@ export async function syncProviderCatalog(
     return cached.data;
   }
 
+  const cooldownUntil = providerCooldownMap.get(providerId) || 0;
+  if (!forceRefresh && cooldownUntil > Date.now()) {
+    if (cached && cached.data.status === 'ready') return cached.data;
+    return {
+      providerId: provider.id,
+      providerName: provider.name,
+      syncedAt: Date.now(),
+      status: 'error',
+      errorMessage: 'Sin conexión temporalmente',
+      counts: { live: 0, movies: 0, series: 0 },
+      liveCategories: [],
+      vodCategories: [],
+      seriesCategories: [],
+      liveStreams: [],
+      vodStreams: [],
+      seriesList: [],
+    };
+  }
+
   const existingFlight = inFlightSyncMap.get(providerId);
   if (existingFlight && !forceRefresh) {
     return existingFlight;
@@ -509,14 +647,16 @@ export async function syncProviderCatalog(
     const orderedAccounts = getRotatedAccountOrder(provider);
     for (const { account, index } of orderedAccounts) {
       try {
-        const result = await fetchFullCatalogForAccount(provider, account);
-        if (result) {
+        const res = await fetchFullCatalogForAccount(provider, account);
+        if (res.catalog) {
+          providerCooldownMap.delete(provider.id);
           activeAccountIndexMap.set(provider.id, index);
           serverCatalogCache.set(provider.id, {
-            data: result,
+            data: res.catalog,
             expiresAt: Date.now() + SERVER_SYNC_TTL_MS,
           });
-          return result;
+          persistWarmProviderCatalogToDisk(res.catalog);
+          return res.catalog;
         }
       } catch {
         // Rotate to next configured account silently
@@ -528,6 +668,7 @@ export async function syncProviderCatalog(
       return cached.data;
     }
 
+    providerCooldownMap.set(provider.id, Date.now() + ACCOUNT_COOLDOWN_MS);
     return {
       providerId: provider.id,
       providerName: provider.name,
@@ -1456,7 +1597,8 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
         );
       const rank =
         (lang === 'ES' ? 650 : lang === 'HK' || lang === 'TW' || lang === 'ZH' ? 420 : isSportsOrEs ? 300 : 0) +
-        quality.score;
+        quality.score +
+        getProviderReliabilityScore(cat.providerId);
       const bucketKey = `${lang}:${normName}`;
 
       const existing = buckets.get(bucketKey);
@@ -1613,9 +1755,15 @@ export function findWarmSportsChannelTracks(
     score: number;
   }> = [];
 
+  const asksMotorSports = normKeywords.some((kw) => /\b(?:f1|formula\s*1|moto\s*gp|motogp|moto2|moto3)\b/i.test(kw));
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     if (strictAsianOnly && !prefSet.has(entry.lang)) continue;
+    if (!asksMotorSports && /\b(?:f1|formula\s*1|moto\s*gp|motogp|moto2|moto3)\b/i.test(entry.item.name)) {
+      continue;
+    }
+    const knownHealth = channelHealthMonitor.getTrackHealth(entry.item.playbackUrl);
+    if (knownHealth?.status === 'down') continue;
     let keywordScore = 0;
     for (let j = 0; j < normKeywords.length; j++) {
       const kw = normKeywords[j];
@@ -1631,11 +1779,12 @@ export function findWarmSportsChannelTracks(
       : entry.lang === 'HK' || entry.lang === 'TW'
       ? 280
       : 120;
+    const providerBonus = getProviderReliabilityScore(entry.item.providerId);
     candidates.push({
       item: entry.item,
       lang: entry.lang,
       quality: entry.quality,
-      score: keywordScore + langBonus + entry.quality.score,
+      score: keywordScore + langBonus + entry.quality.score + providerBonus,
     });
   }
 
@@ -1836,6 +1985,98 @@ export async function findBestWarmProviderStreams(opts: {
   return tracks;
 }
 
+export function injectPriorityXtreamTracksIntoChannels(
+  channels: SpanishTdtChannel[]
+): SpanishTdtChannel[] {
+  const catalogs = getAllWarmProviderCatalogs();
+  if (catalogs.length === 0 || !Array.isArray(channels) || channels.length === 0) {
+    return channels;
+  }
+
+  const byChannelId = new Map<string, Array<{ score: number; track: TrackRecord }>>();
+
+  for (const cat of catalogs) {
+    const cfg = getDefaultProviderById(cat.providerId);
+    const rankedAcc = cfg ? getRotatedAccountOrder(cfg)[0] : undefined;
+    const accMeta = rankedAcc
+      ? accountMetaMap.get(buildAccountMetaKey(cat.providerId, rankedAcc.account))
+      : undefined;
+    const freeSlots = accMeta
+      ? Math.max(0, (accMeta.maxConnections || 1) - (accMeta.activeCons || 0))
+      : 1;
+
+    for (const item of cat.liveStreams) {
+      const targetId = matchPrioritySpanishChannelKey(item.name, item.categoryName);
+      if (!targetId) continue;
+
+      const lang =
+        (item.langTag as ProviderTrackLang) ||
+        inferProviderTrackLang(item.categoryName, item.name);
+      const qMeta = inferProviderQualityMeta(item.name, item.categoryName);
+      const knownHealth = channelHealthMonitor.getTrackHealth(item.playbackUrl);
+      if (knownHealth?.status === 'down') continue;
+      const score = scorePriorityLiveTrack({
+        name: item.name,
+        categoryName: item.categoryName,
+        langTag: lang,
+        qualityLabel: qMeta.qualityLabel,
+        providerScore: getProviderReliabilityScore(cat.providerId),
+        freeSlots,
+        latencyMs: knownHealth?.latencyMs,
+      });
+
+      const list = byChannelId.get(targetId) || [];
+      list.push({
+        score,
+        track: {
+          id: `xt-prio-${item.id}`,
+          label: `${item.providerName} · ${qMeta.qualityLabel}`,
+          lang,
+          quality: qMeta.qualityLabel,
+          sourceUrl: item.playbackUrl,
+          resolvedStreamUrl: item.playbackUrl,
+          resolverType: 'tdt_hls',
+        },
+      });
+      byChannelId.set(targetId, list);
+    }
+  }
+
+  if (byChannelId.size === 0) return channels;
+
+  return channels.map((ch) => {
+    const extra = byChannelId.get(ch.id);
+    if (!extra || extra.length === 0) return ch;
+    const sortedExtra = [...extra].sort((a, b) => b.score - a.score).slice(0, 6);
+    const existingUrls = new Set(ch.channels.map((tr) => tr.sourceUrl));
+    const uniqueExtras = sortedExtra
+      .map((e) => e.track)
+      .filter((tr) => !existingUrls.has(tr.sourceUrl));
+    if (uniqueExtras.length === 0) return ch;
+    const isPriorityDirect =
+      ch.id.startsWith('dazn-') ||
+      ch.id.startsWith('mplus-') ||
+      ch.id === 'tdt-antena3' ||
+      ch.id === 'tdt-lasexta';
+    if (!isPriorityDirect) {
+      return {
+        ...ch,
+        channels: [...ch.channels, ...uniqueExtras],
+      };
+    }
+    const fastNativeExisting = ch.channels.filter(
+      (tr) => tr.resolverType !== 'web_embed' && tr.resolverType !== 'sports_channel'
+    );
+    const webEmbedExisting = ch.channels.filter(
+      (tr) => tr.resolverType === 'web_embed' || tr.resolverType === 'sports_channel'
+    );
+    return {
+      ...ch,
+      channels: [...fastNativeExisting, ...uniqueExtras, ...webEmbedExisting],
+    };
+  });
+}
+
 export async function probeProviderStreamAlive(playbackUrl: string): Promise<boolean> {
   const m = String(playbackUrl || '')
     .trim()
@@ -1865,10 +2106,14 @@ export async function probeProviderStreamAlive(playbackUrl: string): Promise<boo
     try {
       await assertSafeProxyUrl(targetUrl);
       if (ext === 'm3u8') {
-        const loaded = await fetchProviderPlaylistText(targetUrl, referer, 1800).catch(() => null);
-        if (loaded) {
+        const loaded = await fetchProviderPlaylistText(targetUrl, referer, 2200).catch(() => null);
+        if (loaded && loaded.text) {
           activeAccountIndexMap.set(provider.id, index);
+          recordAccountSuccessMeta(provider.id, account);
           return true;
+        }
+        if (loaded?.rejectedAuth) {
+          markAccountCooldown(provider.id, account);
         }
         continue;
       }
@@ -1881,12 +2126,18 @@ export async function probeProviderStreamAlive(playbackUrl: string): Promise<boo
           Referer: referer,
           Range: 'bytes=0-65535',
         },
-        timeoutMs: 1800,
+        timeoutMs: 2600,
       });
+      if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404) {
+        void upstream.body?.cancel().catch(() => {});
+        markAccountCooldown(provider.id, account);
+        continue;
+      }
       const ct = String(upstream.headers.get('content-type') || '').toLowerCase();
       void upstream.body?.cancel().catch(() => {});
       if ((upstream.ok || upstream.status === 206) && !ct.includes('text/html') && !ct.includes('application/json')) {
         activeAccountIndexMap.set(provider.id, index);
+        recordAccountSuccessMeta(provider.id, account);
         return true;
       }
     } catch {
@@ -2156,13 +2407,30 @@ export async function resolveProviderLiveManifest(
   if (existingInFlight) return existingInFlight;
 
   const task = (async (): Promise<string | null> => {
+    const startedAt = Date.now();
+    const resolveDeadline = startedAt + 5_200;
+    const feedbackTrackUrl = `/api/providers/live/${provider.id}/${cleanId}.m3u8`;
     const cleanOrigin = provider.baseUrl.replace(/\/+$/, '');
     const referer = `${cleanOrigin}/`;
     const idEnc = encodeURIComponent(cleanId);
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-    const preferredProto = providerLiveProtoPreference.get(provider.id) || 'm3u8';
+    const preferredProto = chooseLiveStreamProtocol(
+      provider.id,
+      providerLiveProtoPreference.get(provider.id)
+    );
 
-    for (const { account, index } of getRotatedAccountOrder(provider)) {
+    const recordSuccess = (manifest: string) => {
+      if (!isTestEnv) {
+        channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, {
+          startupMs: Math.max(1, Date.now() - startedAt),
+          failed: false,
+        });
+      }
+      return manifest;
+    };
+
+    for (const { account, index } of getRotatedAccountOrder(provider).slice(0, 2)) {
+      if (Date.now() > resolveDeadline) break;
       const u = encodeURIComponent(account.username);
       const p = encodeURIComponent(account.password);
       const tsUrl = `${cleanOrigin}/live/${u}/${p}/${idEnc}.ts`;
@@ -2173,8 +2441,9 @@ export async function resolveProviderLiveManifest(
         const warmManifest = readLiveDvbPlaylistForIptv(warmPath, originPrefix);
         if (warmManifest) {
           activeAccountIndexMap.set(provider.id, index);
+          recordAccountSuccessMeta(provider.id, account);
           liveManifestResponseCache.set(cacheKey, warmManifest);
-          return warmManifest;
+          return recordSuccess(warmManifest);
         }
       }
 
@@ -2187,6 +2456,7 @@ export async function resolveProviderLiveManifest(
         ).catch(() => null);
         if (loaded && loaded.text) {
           activeAccountIndexMap.set(provider.id, index);
+          recordAccountSuccessMeta(provider.id, account);
           providerLiveProtoPreference.set(provider.id, 'm3u8');
           const rewritten = rewriteProviderPlaylist(
             loaded.text,
@@ -2196,9 +2466,12 @@ export async function resolveProviderLiveManifest(
             !isTestEnv && !loaded.text.includes('#EXT-X-STREAM-INF')
           );
           liveManifestResponseCache.set(cacheKey, rewritten);
-          return rewritten;
+          return recordSuccess(rewritten);
         }
-        if (loaded?.rejectedAuth) continue;
+        if (loaded?.rejectedAuth) {
+          markAccountCooldown(provider.id, account);
+          continue;
+        }
       }
 
       if (!isTestEnv) {
@@ -2207,14 +2480,15 @@ export async function resolveProviderLiveManifest(
           const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
           if (tsManifest) {
             activeAccountIndexMap.set(provider.id, index);
+            recordAccountSuccessMeta(provider.id, account);
             providerLiveProtoPreference.set(provider.id, 'ts');
             liveManifestResponseCache.set(cacheKey, tsManifest);
-            return tsManifest;
+            return recordSuccess(tsManifest);
           }
         }
       }
 
-      if (preferredProto === 'ts') {
+      if (preferredProto === 'ts' && Date.now() <= resolveDeadline) {
         const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
@@ -2223,6 +2497,7 @@ export async function resolveProviderLiveManifest(
         ).catch(() => null);
         if (loaded && loaded.text) {
           activeAccountIndexMap.set(provider.id, index);
+          recordAccountSuccessMeta(provider.id, account);
           providerLiveProtoPreference.set(provider.id, 'm3u8');
           const rewritten = rewriteProviderPlaylist(
             loaded.text,
@@ -2232,11 +2507,17 @@ export async function resolveProviderLiveManifest(
             !isTestEnv && !loaded.text.includes('#EXT-X-STREAM-INF')
           );
           liveManifestResponseCache.set(cacheKey, rewritten);
-          return rewritten;
+          return recordSuccess(rewritten);
+        }
+        if (loaded?.rejectedAuth) {
+          markAccountCooldown(provider.id, account);
         }
       }
     }
 
+    if (!isTestEnv) {
+      channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, { failed: true });
+    }
     return null;
   })();
 
@@ -2320,6 +2601,54 @@ export async function fetchProviderOpaqueSegment(
   return null;
 }
 
+async function probeVodCodecCached(
+  cacheKey: string,
+  targetUrl: string,
+  referer: string
+): Promise<ProbedVodCodec | null> {
+  const cached = vodCodecProbeCache.get(cacheKey);
+  if (cached) return cached;
+  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return null;
+  try {
+    const { stdout } = await execFileAsync(
+      '/usr/bin/ffprobe',
+      [
+        '-v',
+        'quiet',
+        '-print_format',
+        'json',
+        '-show_streams',
+        '-user_agent',
+        'IPTVSmartersPlayer',
+        '-headers',
+        `Referer: ${referer}\r\n`,
+        targetUrl,
+      ],
+      { timeout: 2_300, maxBuffer: 256 * 1024 }
+    );
+    const parsed = JSON.parse(stdout) as { streams?: Array<{ codec_type?: string; codec_name?: string }> };
+    const streams = Array.isArray(parsed?.streams) ? parsed.streams : [];
+    const videoStream = streams.find((s) => s.codec_type === 'video');
+    const audioStream = streams.find((s) => s.codec_type === 'audio');
+    const videoCodec = String(videoStream?.codec_name || '').toLowerCase();
+    const audioCodec = String(audioStream?.codec_name || '').toLowerCase();
+    const strategy = decideVodPlaybackStrategy('mp4', {
+      videoCodec,
+      audioCodec,
+      compatibleDirect: false,
+    });
+    const info: ProbedVodCodec = {
+      videoCodec,
+      audioCodec,
+      compatibleDirect: strategy === 'direct_range',
+    };
+    vodCodecProbeCache.set(cacheKey, info);
+    return info;
+  } catch {
+    return null;
+  }
+}
+
 export async function streamProviderVodOrSeries(
   req: express.Request,
   res: express.Response,
@@ -2350,12 +2679,16 @@ export async function streamProviderVodOrSeries(
       const loaded = await fetchProviderPlaylistText(targetUrl, referer, 3500).catch(() => null);
       if (loaded && loaded.text) {
         activeAccountIndexMap.set(provider.id, index);
+        recordAccountSuccessMeta(provider.id, account);
         const manifest = rewriteProviderPlaylist(loaded.text, loaded.baseUrl, referer, originPrefix, false);
         applyProxyCorsHeaders(res, reqId);
         res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');
         res.status(200).send(manifest);
         return;
+      }
+      if (loaded?.rejectedAuth) {
+        markAccountCooldown(provider.id, account);
       }
     }
     res.status(502).json({ success: false, error: 'Stream no disponible temporalmente' });
@@ -2372,7 +2705,33 @@ export async function streamProviderVodOrSeries(
       ? 'video/mp2t'
       : 'video/mp4';
 
-  if ((ext === 'mkv' || ext === 'avi') && req.method !== 'HEAD' && req.query.raw !== '1') {
+  const probeCacheKey = `${providerId}:${kind}:${streamId}.${ext}`;
+  let strategy = decideVodPlaybackStrategy(ext, vodCodecProbeCache.get(probeCacheKey) || null);
+
+  if (
+    req.method !== 'HEAD' &&
+    req.query.raw !== '1' &&
+    (ext === 'mp4' || ext === 'mkv' || ext === 'avi') &&
+    !vodCodecProbeCache.get(probeCacheKey)
+  ) {
+    const firstAcc = getRotatedAccountOrder(provider)[0];
+    if (firstAcc) {
+      const probeTarget = `${cleanOrigin}/${kind}/${encodeURIComponent(
+        firstAcc.account.username
+      )}/${encodeURIComponent(firstAcc.account.password)}/${encodeURIComponent(streamId)}.${ext}`;
+      try {
+        await assertSafeProxyUrl(probeTarget);
+        const probed = await probeVodCodecCached(probeCacheKey, probeTarget, referer);
+        if (probed) {
+          strategy = decideVodPlaybackStrategy(ext, probed);
+        }
+      } catch {
+        // fallback cleanly to default strategy
+      }
+    }
+  }
+
+  if (strategy !== 'direct_range' && req.method !== 'HEAD' && req.query.raw !== '1') {
     const rawSeek = Number(req.query.t);
     const seekSec = Number.isFinite(rawSeek) && rawSeek > 0 && rawSeek <= 43200 ? Math.floor(rawSeek) : 0;
 
@@ -2386,6 +2745,11 @@ export async function streamProviderVodOrSeries(
       } catch {
         continue;
       }
+
+      const videoArgs =
+        strategy === 'ffmpeg_transcode_h264'
+          ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p']
+          : ['-c:v', 'copy'];
 
       const outcome = await new Promise<'streamed' | 'failed' | 'aborted'>((resolve) => {
         const ffArgs: string[] = [
@@ -2409,8 +2773,7 @@ export async function streamProviderVodOrSeries(
           '0:v:0',
           '-map',
           '0:a:0?',
-          '-c:v',
-          'copy',
+          ...videoArgs,
           '-c:a',
           'aac',
           '-ac',
@@ -2495,6 +2858,7 @@ export async function streamProviderVodOrSeries(
             headersSent = true;
             clearTimeout(startupTimer);
             activeAccountIndexMap.set(provider.id, index);
+            recordAccountSuccessMeta(provider.id, account);
             applyProxyCorsHeaders(res, reqId);
             res.setHeader('Content-Type', 'video/mp4');
             res.setHeader('Cache-Control', 'no-store');
@@ -2537,7 +2901,7 @@ export async function streamProviderVodOrSeries(
     }
 
     if (!res.writableEnded) {
-      res.status(502).json({ success: false, error: 'Stream MKV no disponible temporalmente' });
+      res.status(502).json({ success: false, error: 'Stream VOD no disponible temporalmente' });
     }
     return;
   }
@@ -2564,12 +2928,24 @@ export async function streamProviderVodOrSeries(
         timeoutMs: 12_000,
       });
 
-      if (!upstream.ok && upstream.status !== 206) {
+      if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404) {
+        void upstream.body?.cancel().catch(() => {});
+        markAccountCooldown(provider.id, account);
+        continue;
+      }
+
+      const upstreamCt = String(upstream.headers.get('content-type') || '').toLowerCase();
+      if (
+        (!upstream.ok && upstream.status !== 206) ||
+        upstreamCt.includes('text/html') ||
+        upstreamCt.includes('application/json')
+      ) {
         void upstream.body?.cancel().catch(() => {});
         continue;
       }
 
       activeAccountIndexMap.set(provider.id, index);
+      recordAccountSuccessMeta(provider.id, account);
       applyProxyCorsHeaders(res, reqId);
       res.status(upstream.status);
       res.setHeader(

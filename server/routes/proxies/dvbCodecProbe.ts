@@ -477,9 +477,10 @@ export function pumpMpegTsPipeToFfmpeg(options: {
   stdin: NodeJS.WritableStream;
   isDead: () => boolean;
   onStall?: () => void;
+  reconnectFactory?: () => Promise<OpenedMpegTsPipe | null>;
   readIdleTimeoutMs?: number;
 }): void {
-  const { pipe, stdin, isDead, onStall, readIdleTimeoutMs = 6_500 } = options;
+  const { pipe, stdin, isDead, onStall, reconnectFactory, readIdleTimeoutMs = 6_500 } = options;
   stdin.on('error', () => {});
   const waitStdinReady = () =>
     new Promise<boolean>((resDrain) => {
@@ -495,16 +496,15 @@ export function pumpMpegTsPipeToFfmpeg(options: {
       stdin.once('close', onClose);
     });
 
-  const readChunkWithTimeout = async () => {
+  const readChunkWithTimeout = async (activePipe: OpenedMpegTsPipe) => {
     let stallTimer: ReturnType<typeof setTimeout> | null = null;
     try {
       return await Promise.race([
-        pipe.reader.read(),
+        activePipe.reader.read(),
         new Promise<never>((_resolve, reject) => {
           stallTimer = setTimeout(() => {
-            onStall?.();
             try {
-              pipe.abortController.abort();
+              activePipe.abortController.abort();
             } catch {
               // ignore
             }
@@ -518,15 +518,47 @@ export function pumpMpegTsPipeToFfmpeg(options: {
   };
 
   void (async () => {
+    let activePipe = pipe;
+    let reconnectAttempts = 0;
     try {
-      if (!stdin.write(pipe.preamble)) {
+      if (!stdin.write(activePipe.preamble)) {
         if (!(await waitStdinReady())) return;
       }
       while (!isDead()) {
-        const { done, value } = await readChunkWithTimeout();
-        if (done || isDead()) break;
-        if (value && value.byteLength > 0) {
-          if (!stdin.write(Buffer.from(value))) {
+        let readResult: { done: boolean; value?: Uint8Array } | null = null;
+        try {
+          readResult = await readChunkWithTimeout(activePipe);
+        } catch {
+          readResult = { done: true };
+        }
+
+        if (isDead()) break;
+
+        if (!readResult || readResult.done) {
+          if (reconnectAttempts < 1 && reconnectFactory && !isDead()) {
+            reconnectAttempts += 1;
+            try {
+              activePipe.abortController.abort();
+            } catch {
+              // ignore
+            }
+            const nextPipe = await reconnectFactory().catch(() => null);
+            if (nextPipe && !isDead()) {
+              activePipe = nextPipe;
+              if (!stdin.write(activePipe.preamble)) {
+                if (!(await waitStdinReady())) break;
+              }
+              continue;
+            }
+          }
+          if (!isDead()) {
+            onStall?.();
+          }
+          break;
+        }
+
+        if (readResult.value && readResult.value.byteLength > 0) {
+          if (!stdin.write(Buffer.from(readResult.value))) {
             if (!(await waitStdinReady())) break;
           }
         }
@@ -535,7 +567,7 @@ export function pumpMpegTsPipeToFfmpeg(options: {
       // upstream aborted, stalled, or closed
     } finally {
       try {
-        pipe.abortController.abort();
+        activePipe.abortController.abort();
       } catch {
         // ignore
       }

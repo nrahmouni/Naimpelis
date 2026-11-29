@@ -60,8 +60,16 @@ export function useLiveTvAndSportsCatalog({
   favoriteChannels,
   onResetWatchlistOnly,
 }: UseLiveTvAndSportsCatalogArgs) {
+  const initialNeedsTdt =
+    worldMode === 'tv' ||
+    worldMode === 'futbol' ||
+    activeSection === 'home' ||
+    activeSection === 'tdt' ||
+    activeSection === 'sports';
   const [tdtChannels, setTdtChannels] = useState<SpanishTdtChannel[]>(() => cachedLiveTvChannels);
-  const [loadingTdt, setLoadingTdt] = useState(false);
+  const [loadingTdt, setLoadingTdt] = useState(
+    () => cachedLiveTvChannels.length === 0 && initialNeedsTdt
+  );
   const tdtCategory = useAppStore((s) => s.tdtCategory) as 'all' | 'tdt_all' | TdtCategory;
   const setTdtCategory = useAppStore((s) => s.setTdtCategory) as (
     cat: 'all' | 'tdt_all' | TdtCategory
@@ -196,21 +204,24 @@ export function useLiveTvAndSportsCatalog({
         // Keep cached channels
       } finally {
         fetchTdtInFlightRef.current = null;
-        setLoadingTdt(false);
-        if (
+        const shouldRetry =
           resolvedCount === 0 &&
           cachedLiveTvChannels.length === 0 &&
           needsTdtRef.current &&
-          tdtRetryCountRef.current < 3
-        ) {
-          const delayMs = 2000 * Math.pow(2, tdtRetryCountRef.current);
+          tdtRetryCountRef.current < 3;
+        if (shouldRetry) {
+          const delayMs = 1500 * Math.pow(2, tdtRetryCountRef.current);
           tdtRetryCountRef.current += 1;
           tdtRetryTimerRef.current = setTimeout(() => {
             tdtRetryTimerRef.current = null;
             if (needsTdtRef.current) {
               void fetchTdtCatalog();
+            } else {
+              setLoadingTdt(false);
             }
           }, delayMs);
+        } else {
+          setLoadingTdt(false);
         }
       }
     })();

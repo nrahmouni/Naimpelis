@@ -120,20 +120,20 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'El Hormiguero, Pasapalabra, Antena 3 Noticias y series estelares',
     channels: [
       {
-        id: 'a3-belix-intl',
-        label: 'Señal Principal FHD · Edge 2 (Antena 3)',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: '/api/belix/stream/531071.m3u8',
-        resolverType: 'direct_hls',
-      },
-      {
         id: 'a3-dvb-hd',
         label: 'Señal Directa España 1080p HD (Antena 3)',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: 'http://90.163.85.113:8093/stream/20/index.m3u8',
         resolverType: 'tdt_hls',
+      },
+      {
+        id: 'a3-uhd',
+        label: 'Señal Respaldo Belix FHD AAC (Antena 3)',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/belix/stream/743023.m3u8',
+        resolverType: 'direct_hls',
       },
       {
         id: 'a3-belix-hd',
@@ -144,11 +144,11 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         resolverType: 'direct_hls',
       },
       {
-        id: 'a3-uhd',
-        label: 'Señal Respaldo Belix FHD AAC (Antena 3)',
+        id: 'a3-belix-intl',
+        label: 'Señal Respaldo Edge 2 (Antena 3)',
         lang: 'ES',
         quality: '1080p',
-        sourceUrl: '/api/belix/stream/743023.m3u8',
+        sourceUrl: '/api/belix/stream/531071.m3u8',
         resolverType: 'direct_hls',
       },
       {

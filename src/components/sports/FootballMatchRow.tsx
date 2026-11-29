@@ -1,11 +1,10 @@
 import React from 'react';
-import { Check, ChevronRight, Columns2, Loader2, Play, Star } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Columns2, Loader2, Play, Star, Tv } from 'lucide-react';
 import type {
   AppLanguage,
   FavoriteChannelItem,
   FootballMatchboardItem,
   MultiScreenSourceInput,
-  StreamTrack,
 } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
@@ -21,6 +20,12 @@ import {
   pickPreferredChannelIndex,
   resolveRecommendedSportsLang,
 } from './FootballMatchboardHelpers';
+import {
+  buildFormattedFootballSignals,
+  formatFootballSignalInfo,
+  getSignalLangTabs,
+  type SignalFilterTab,
+} from './footballSignalFormatter';
 
 interface FootballMatchRowProps {
   item: FootballMatchboardItem;
@@ -36,43 +41,6 @@ interface FootballMatchRowProps {
   onOpenMatchSheet: (item: FootballMatchboardItem) => void;
   onQuickWatch: (e: React.MouseEvent, item: FootballMatchboardItem, channelIndex: number) => void;
   onAddToMultiScreen?: (source: MultiScreenSourceInput) => void;
-}
-
-function formatQuickChannelLabel(ch: StreamTrack, lang: AppLanguage): string {
-  const raw = String(ch.label || '').trim();
-  if (!raw) {
-    return pickLang(lang, {
-      es: 'Ver señal',
-      ca: 'Veure senyal',
-      en: 'Watch feed',
-      zh: '观看直播',
-      rif: 'Wali lqanat',
-    });
-  }
-  const cleaned = raw
-    .replace(/\b(disney\s*\+|star\s*\+|vix\s*\+|paramount\s*\+|peacock)\b/gi, 'Directo')
-    .replace(/\s*\(Español\)/gi, '')
-    .replace(/\s*\(English\)/gi, '')
-    .replace(/\s*\(UK\)/gi, '')
-    .replace(/\s*\(UK\s*1080p\)/gi, '')
-    .replace(/\s*\(Oficial\s*España\)/gi, '')
-    .replace(/\s*\(Oficial\)/gi, '')
-    .replace(/\s*·\s*(Champions|Premier League|Nations League|Selecciones)/gi, '')
-    .replace(/\s*\(Oficial\s*·\s*Guía\s*TV\)/gi, '')
-    .replace(/\s*Señal\s*\d*/gi, '')
-    .replace(/\s*1080p|\s*720p|\s*HD/gi, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!cleaned || /^(disney|star|vix|paramount)\+?$/i.test(cleaned)) {
-    return pickLang(lang, {
-      es: 'Directo HD',
-      ca: 'Directe HD',
-      en: 'Live HD',
-      zh: '高清直播',
-      rif: 'Srid HD',
-    });
-  }
-  return cleaned;
 }
 
 export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
@@ -140,7 +108,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
         return { name: item.spanishBroadcaster.name, color: item.spanishBroadcaster.badgeColor };
       }
       if (primaryCh) {
-        return { name: formatQuickChannelLabel(primaryCh, lang), color: '#94A3B8' };
+        return { name: formatFootballSignalInfo(primaryCh, lang).title, color: '#94A3B8' };
       }
       return null;
     }
@@ -155,7 +123,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
         return { name: item.spanishBroadcaster.name, color: item.spanishBroadcaster.badgeColor };
       }
       if (primaryCh) {
-        return { name: formatQuickChannelLabel(primaryCh, lang), color: '#94A3B8' };
+        return { name: formatFootballSignalInfo(primaryCh, lang).title, color: '#94A3B8' };
       }
       return null;
     }
@@ -172,7 +140,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
       return { name: hkTwGuide.slice(0, 2).join(' · '), color: '#FB7185' };
     }
     if (primaryCh) {
-      return { name: formatQuickChannelLabel(primaryCh, lang), color: '#94A3B8' };
+      return { name: formatFootballSignalInfo(primaryCh, lang).title, color: '#94A3B8' };
     }
     return null;
   }, [recommendedSportsLang, item.verifiedTvGuide, item.spanishBroadcaster, primaryCh, lang]);
@@ -187,6 +155,39 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
     }
     return entries;
   }, [item.channels, preferredIdx]);
+
+  const formattedSignals = React.useMemo(
+    () => buildFormattedFootballSignals(orderedFeedEntries, lang),
+    [orderedFeedEntries, lang]
+  );
+  const availableLangTabs = React.useMemo(
+    () => getSignalLangTabs(formattedSignals),
+    [formattedSignals]
+  );
+  const [signalsOpen, setSignalsOpen] = React.useState(false);
+  const [signalLangFilter, setSignalLangFilter] = React.useState<SignalFilterTab>('ALL');
+
+  React.useEffect(() => {
+    setSignalsOpen(false);
+    setSignalLangFilter('ALL');
+  }, [item.id]);
+
+  React.useEffect(() => {
+    if (!signalsOpen) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setSignalsOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [signalsOpen]);
+
+  const visibleDropdownSignals = React.useMemo(() => {
+    if (signalLangFilter === 'ALL') return formattedSignals;
+    const filtered = formattedSignals.filter((entry) => entry.info.filterGroup === signalLangFilter);
+    return filtered.length > 0 ? filtered : formattedSignals;
+  }, [formattedSignals, signalLangFilter]);
+
+  const primaryEntry = formattedSignals[0];
 
   const kickoffSource = item.kickoffMs || item.kickoffIso;
   const localKickoffTime = formatLocalKickoffTime(kickoffSource, item.kickoffTime);
@@ -323,94 +324,216 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
         </div>
       </div>
 
-      {/* NIVEL 3: Pie de Señales (píldoras táctiles >= 38px con flex-wrap, cero recorte) */}
-      <div className="relative z-10 pt-1 flex flex-wrap items-center justify-between gap-2">
-        {orderedFeedEntries.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {orderedFeedEntries.map(({ ch, idx }) => {
-              const langBucket = getTrackLanguageBucket(ch);
-              const isFeedPlaying = Boolean(activeVideoRawUrl && ch.sourceUrl === activeVideoRawUrl);
-              const isPrimarySlot = idx === (preferredIdx >= 0 ? preferredIdx : 0);
-              return (
-                <button
-                  key={`${item.id}-feed-${ch.id || idx}-${idx}`}
-                  type="button"
-                  disabled={Boolean(loadingItemId)}
-                  onClick={(e) => onQuickWatch(e, item, idx)}
-                  className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 border ${
-                    isFeedPlaying
-                      ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_4px_16px_rgba(124,58,237,0.42)]'
-                      : isPrimarySlot && langBucket === 'ES'
-                      ? 'bg-[#7C3AED]/18 hover:bg-[#7C3AED] border-[#7C3AED]/45 hover:border-[#7C3AED] text-[#E9D5FF] hover:text-white'
-                      : isPrimarySlot && langBucket === 'EN'
-                      ? 'bg-sky-500/[0.14] hover:bg-sky-600 border-sky-500/40 text-sky-200 hover:text-white'
-                      : 'bg-white/[0.06] hover:bg-[#7C3AED] border-white/[0.1] hover:border-[#7C3AED] text-zinc-100 hover:text-white'
-                  }`}
-                >
-                  {isExtracting && isPrimarySlot ? (
+      {/* NIVEL 3: Pie Compacto (Señal principal + Desplegable de señales + Multi + Detalles) */}
+      <div className="relative z-10 pt-1.5 space-y-2.5">
+        {primaryEntry ? (
+          <>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <button
+                type="button"
+                disabled={Boolean(loadingItemId)}
+                onClick={(e) => onQuickWatch(e, item, primaryEntry.idx)}
+                className={`min-h-[44px] w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl text-xs sm:text-[13px] font-semibold inline-flex items-center justify-between gap-2.5 cursor-pointer transition-colors active:scale-[0.99] border ${
+                  activeVideoRawUrl && primaryEntry.ch.sourceUrl === activeVideoRawUrl
+                    ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_6px_20px_rgba(124,58,237,0.38)]'
+                    : 'bg-[#7C3AED]/90 hover:bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_4px_14px_rgba(124,58,237,0.24)]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  {isExtracting ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                   ) : (
                     <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                   )}
-                  <span>{formatQuickChannelLabel(ch, lang)}</span>
-                </button>
-              );
-            })}
-
-            {onAddToMultiScreen && primaryCh?.sourceUrl && (
-              <button
-                type="button"
-                disabled={Boolean(loadingItemId)}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  triggerHaptic('light');
-                  const fallbackUrls = orderedFeedEntries
-                    .map(({ ch }) => ch.sourceUrl)
-                    .filter((u): u is string => Boolean(u && u !== primaryCh.sourceUrl));
-                  onAddToMultiScreen({
-                    sourceUrl: primaryCh.sourceUrl,
-                    fallbackUrls,
-                    title: `${item.homeTeam} vs ${item.awayTeam}`,
-                    subtitle: item.leagueName || item.groupTitle || 'Multi-Partido HD',
-                    matchId: item.id,
-                  });
-                }}
-                aria-label={pickLang(lang, {
-                  es: 'Añadir a Multi-Partido',
-                  ca: 'Afegir a Multi-Partit',
-                  en: 'Add to Multi-View',
-                })}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 border whitespace-nowrap shrink-0 ${
-                  isInMultiScreen
-                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                    : 'bg-sky-500/[0.12] hover:bg-sky-500/25 border-sky-400/35 text-sky-200 hover:text-white'
-                }`}
-              >
-                {isInMultiScreen ? (
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <Columns2 className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
-                  {isInMultiScreen
-                    ? pickLang(lang, { es: 'En Multi', ca: 'En Multi', en: 'In Multi' })
-                    : '+ Multi'}
+                  <span className="truncate">{primaryEntry.displayTitle}</span>
+                </span>
+                <span className="text-[11px] font-medium text-white/85 whitespace-nowrap shrink-0 tabular-nums">
+                  {primaryEntry.info.badgeText}
                 </span>
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenMatchSheet(item);
-              }}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-300 hover:text-white transition-all active:scale-95"
-            >
-              <span>{pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}</span>
-              <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
-            </button>
-          </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {formattedSignals.length > 1 && (
+                  <button
+                    type="button"
+                    aria-expanded={signalsOpen}
+                    aria-controls={`${item.id}-signals-menu`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerHaptic('light');
+                      setSignalsOpen((prev) => !prev);
+                    }}
+                    className={`min-h-[42px] flex-1 sm:flex-initial px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors border whitespace-nowrap shrink-0 ${
+                      signalsOpen
+                        ? 'bg-white/[0.12] border-white/25 text-white'
+                        : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.09] text-zinc-200 hover:text-white'
+                    }`}
+                  >
+                    <Tv className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                    <span className="tabular-nums">
+                      {pickLang(lang, {
+                        es: `Señales (${formattedSignals.length})`,
+                        ca: `Senyals (${formattedSignals.length})`,
+                        en: `Feeds (${formattedSignals.length})`,
+                        zh: `信号 (${formattedSignals.length})`,
+                        rif: `Lqanawat (${formattedSignals.length})`,
+                      })}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-150 shrink-0 ${
+                        signalsOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                )}
+
+                {onAddToMultiScreen && primaryCh?.sourceUrl && (
+                  <button
+                    type="button"
+                    disabled={Boolean(loadingItemId)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerHaptic('light');
+                      const fallbackUrls = orderedFeedEntries
+                        .map(({ ch }) => ch.sourceUrl)
+                        .filter((u): u is string => Boolean(u && u !== primaryCh.sourceUrl));
+                      onAddToMultiScreen({
+                        sourceUrl: primaryCh.sourceUrl,
+                        fallbackUrls,
+                        title: `${item.homeTeam} vs ${item.awayTeam}`,
+                        subtitle: item.leagueName || item.groupTitle || 'Multi-Partido HD',
+                        matchId: item.id,
+                      });
+                    }}
+                    aria-label={pickLang(lang, {
+                      es: 'Añadir a Multi-Partido',
+                      ca: 'Afegir a Multi-Partit',
+                      en: 'Add to Multi-View',
+                    })}
+                    className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors active:scale-95 border whitespace-nowrap shrink-0 ${
+                      isInMultiScreen
+                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                        : 'bg-sky-500/[0.12] hover:bg-sky-500/25 border-sky-400/35 text-sky-200 hover:text-white'
+                    }`}
+                  >
+                    {isInMultiScreen ? (
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Columns2 className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>
+                      {isInMultiScreen
+                        ? pickLang(lang, { es: 'En Multi', ca: 'En Multi', en: 'In Multi' })
+                        : '+ Multi'}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenMatchSheet(item);
+                  }}
+                  className="min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-300 hover:text-white transition-colors active:scale-95 whitespace-nowrap shrink-0"
+                >
+                  <span>{pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}</span>
+                  <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                </button>
+              </div>
+            </div>
+
+            {signalsOpen && formattedSignals.length > 1 && (
+              <div
+                id={`${item.id}-signals-menu`}
+                onClick={(e) => e.stopPropagation()}
+                className="relative z-20 rounded-xl bg-[#13131C] border border-white/[0.1] overflow-hidden"
+              >
+                {availableLangTabs.length > 1 && (
+                  <div className="flex items-center gap-1 px-2.5 py-2 border-b border-white/[0.07] overflow-x-auto no-scrollbar">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSignalLangFilter('ALL');
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        signalLangFilter === 'ALL'
+                          ? 'bg-[#7C3AED] text-white'
+                          : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      {pickLang(lang, { es: 'Todas', ca: 'Totes', en: 'All', zh: '全部' })} ({formattedSignals.length})
+                    </button>
+                    {availableLangTabs.map((tabGroup) => {
+                      const label =
+                        tabGroup === 'ES'
+                          ? 'Español'
+                          : tabGroup === 'EN'
+                          ? 'English'
+                          : tabGroup === 'HK_TW'
+                          ? 'HK / TW'
+                          : '中文';
+                      const count = formattedSignals.filter((s) => s.info.filterGroup === tabGroup).length;
+                      return (
+                        <button
+                          key={tabGroup}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSignalLangFilter(tabGroup);
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                            signalLangFilter === tabGroup
+                              ? 'bg-[#7C3AED] text-white'
+                              : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          {label} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="max-h-[264px] overflow-y-auto divide-y divide-white/[0.06]">
+                  {visibleDropdownSignals.map((entry) => {
+                    const isFeedPlaying = Boolean(
+                      activeVideoRawUrl && entry.ch.sourceUrl === activeVideoRawUrl
+                    );
+                    return (
+                      <button
+                        key={`${item.id}-dd-${entry.ch.id || entry.idx}-${entry.idx}`}
+                        type="button"
+                        disabled={Boolean(loadingItemId)}
+                        onClick={(e) => {
+                          setSignalsOpen(false);
+                          onQuickWatch(e, item, entry.idx);
+                        }}
+                        className={`w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${
+                          isFeedPlaying
+                            ? 'bg-[#7C3AED]/18 text-white'
+                            : 'hover:bg-white/[0.06] text-zinc-100'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2.5 min-w-0">
+                          {isFeedPlaying ? (
+                            <Check className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 text-[#A78BFA] fill-current shrink-0" />
+                          )}
+                          <span className="text-xs font-semibold truncate">{entry.displayTitle}</span>
+                        </span>
+                        <span className="text-[11px] font-medium text-zinc-400 whitespace-nowrap shrink-0 tabular-nums">
+                          {entry.info.meta}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </>
         ) : (
           <div className="w-full flex flex-wrap items-center justify-between gap-2">
             {broadcasterHint ? (

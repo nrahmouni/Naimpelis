@@ -436,7 +436,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     if (!video) return;
 
     const isActuallyUnloaded =
-      video.readyState < 1 && video.paused && !localPlaying && currentTime <= 0;
+      !videoState.url && !video.currentSrc && !video.src && !localPlaying && currentTime <= 0;
 
     try {
       if (document.pictureInPictureElement) {

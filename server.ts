@@ -57,7 +57,10 @@ import { registerMusicRoutes } from './server/routes/musicRoutes.ts';
 import { registerVpnGatewayRoutes } from './server/routes/vpnGatewayRoutes.ts';
 import { getMovistarDaznHome } from './server/services/movistarDaznCatalogService.ts';
 import { initBelixFromEnv } from './server/services/belix/belixXtreamClient.ts';
-import { prewarmAllDefaultProviders } from './server/services/providers/xtreamMultiProviderService.ts';
+import {
+  hydrateWarmProviderCachesFromDiskSync,
+  prewarmAllDefaultProviders,
+} from './server/services/providers/xtreamMultiProviderService.ts';
 import { SPANISH_TDT_CHANNELS } from './server/data/tdtChannels.ts';
 import { CATALA_LIVE_CHANNELS } from './server/data/catalaRegistry.ts';
 import {
@@ -547,6 +550,13 @@ async function startServer() {
   httpServer.on('error', (err) => {
     logger.error({ err, port: PORT }, 'http_server_listen_error');
   });
+
+  if (ENV.nodeEnv !== 'test') {
+    const hydratedProviders = hydrateWarmProviderCachesFromDiskSync();
+    if (hydratedProviders > 0) {
+      logger.info({ hydratedProviders }, 'xtream_disk_cache_hydrated');
+    }
+  }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     logger.info({ port: PORT, env: ENV.nodeEnv }, 'naim_cine_engine_started');

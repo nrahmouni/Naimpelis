@@ -95,11 +95,12 @@ export function useXtreamProvidersCatalog(enabled = true) {
       const next: Record<string, ProviderSlotState> = {};
       for (const summary of DEFAULT_PROVIDER_SUMMARIES) {
         const existing = prev[summary.id];
+        const keepReady = !forceRefresh && existing?.data?.status === 'ready';
         next[summary.id] = {
           providerId: summary.id,
           providerName: summary.name,
           accentColor: summary.accentColor,
-          loading: true,
+          loading: !keepReady,
           data: forceRefresh ? null : existing?.data ?? null,
         };
       }
@@ -117,16 +118,28 @@ export function useXtreamProvidersCatalog(enabled = true) {
         },
         onProviderResolved: (catalog) => {
           if (ctrl.signal.aborted) return;
-          setSlots((prev) => ({
-            ...prev,
-            [catalog.providerId]: {
-              providerId: catalog.providerId,
-              providerName: catalog.providerName,
-              accentColor: prev[catalog.providerId]?.accentColor || '#7C3AED',
-              loading: false,
-              data: catalog,
-            },
-          }));
+          setSlots((prev) => {
+            const existing = prev[catalog.providerId];
+            if (!forceRefresh && existing?.data?.status === 'ready' && catalog.status === 'error') {
+              return {
+                ...prev,
+                [catalog.providerId]: {
+                  ...existing,
+                  loading: false,
+                },
+              };
+            }
+            return {
+              ...prev,
+              [catalog.providerId]: {
+                providerId: catalog.providerId,
+                providerName: catalog.providerName,
+                accentColor: existing?.accentColor || '#7C3AED',
+                loading: false,
+                data: catalog,
+              },
+            };
+          });
         },
       });
     } finally {

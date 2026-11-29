@@ -36,7 +36,7 @@ interface ProvidersCatalogSectionProps {
   ) => void;
 }
 
-type ProviderLangFilter = 'ALL' | 'ES' | 'LAT' | 'EN' | 'HK_TW';
+type ProviderLangFilter = 'ALL' | 'ES' | 'VOSE' | 'LAT' | 'EN' | 'HK_TW';
 type ProviderSortMode = 'quality' | 'castellano';
 
 function scoreProviderQuality(name: string, categoryName: string): number {
@@ -59,10 +59,22 @@ function getProviderQualityTag(score: number): string {
 
 function inferProviderLangBucket(name: string, categoryName: string): Exclude<ProviderLangFilter, 'ALL'> {
   const hay = `${name} ${categoryName}`.toLowerCase();
-  if (/\b(?:hk|hong\s*kong|now\s*sports|tw|taiwan|elta|hami|mod)\b/.test(hay)) return 'HK_TW';
-  if (/\b(?:lat|latino|latin|mexico|argentina|colombia)\b/.test(hay)) return 'LAT';
+  if (/\b(?:vose|subtitul|sub\s*esp|dual\s*sub)\b/.test(hay)) return 'VOSE';
+  if (/\b(?:hk|hong\s*kong|now\s*sports|tw|taiwan|taiwán|elta|hami|mod)\b/.test(hay)) return 'HK_TW';
+  if (/\b(?:lat|latino|latin|mexico|méxico|argentina|colombia)\b/.test(hay)) return 'LAT';
   if (/\b(?:en|eng|english|uk|usa|us|sky\s*sports|tnt\s*sports|premier)\b/.test(hay)) return 'EN';
   return 'ES';
+}
+
+function getCardLangLabel(name: string, categoryName: string, langTag?: string): string {
+  if (langTag) {
+    const up = langTag.toUpperCase();
+    if (up === 'ES' || up === 'CAT' || up === 'LAT' || up === 'VOSE' || up === 'EN' || up === 'HK' || up === 'TW' || up === 'ZH') {
+      return up;
+    }
+  }
+  const bucket = inferProviderLangBucket(name, categoryName);
+  return bucket === 'HK_TW' ? 'HK/TW' : bucket;
 }
 
 function sortByQualityOrCastellano<T extends { name: string; categoryName: string }>(
@@ -104,12 +116,14 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
     total: number;
     categories: ProviderCategoryItem[];
     warmServers: number;
+    warmTotals: { live: number; movies: number; series: number; readyCount: number } | null;
     loading: boolean;
   }>({
     items: [],
     total: 0,
     categories: [],
     warmServers: 0,
+    warmTotals: null,
     loading: false,
   });
 
@@ -163,6 +177,15 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         const incomingCats: ProviderCategoryItem[] = Array.isArray(json.categories) ? json.categories : [];
         const total = Number(json.total || 0);
         const warmServers = Number(json.warmServers || 0);
+        const warmTotals =
+          json.warmTotals && typeof json.warmTotals === 'object'
+            ? {
+                live: Number(json.warmTotals.live || 0),
+                movies: Number(json.warmTotals.movies || 0),
+                series: Number(json.warmTotals.series || 0),
+                readyCount: Number(json.warmTotals.readyCount || warmServers || 0),
+              }
+            : null;
         if (Array.isArray(json.warmServerSummaries) && json.warmServerSummaries.length > 0) {
           applyWarmServerSummaries(json.warmServerSummaries);
         }
@@ -175,6 +198,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
               total,
               categories: incomingCats.length > 0 ? incomingCats : prev.categories,
               warmServers,
+              warmTotals: warmTotals || prev.warmTotals,
               loading: false,
             };
           }
@@ -183,6 +207,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
             total,
             categories: incomingCats,
             warmServers,
+            warmTotals: warmTotals || prev.warmTotals,
             loading: false,
           };
         });
@@ -211,6 +236,17 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
     return orderedSlots.filter((s) => s.providerId === selectedScope);
   }, [orderedSlots, selectedScope]);
 
+  const effectiveTotals = useMemo(() => {
+    const wt = serverBrowse.warmTotals;
+    return {
+      readyCount: Math.max(totals.readyCount, wt?.readyCount ?? 0, serverBrowse.warmServers),
+      totalProviders: totals.totalProviders,
+      totalLive: Math.max(totals.totalLive, wt?.live ?? 0),
+      totalMovies: Math.max(totals.totalMovies, wt?.movies ?? 0),
+      totalSeries: Math.max(totals.totalSeries, wt?.series ?? 0),
+    };
+  }, [totals, serverBrowse.warmTotals, serverBrowse.warmServers]);
+
   const scopedCounts = useMemo(() => {
     let live = 0;
     let movies = 0;
@@ -222,8 +258,13 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         series += slot.data.counts.series;
       }
     }
+    if (selectedScope === 'all') {
+      live = Math.max(live, effectiveTotals.totalLive);
+      movies = Math.max(movies, effectiveTotals.totalMovies);
+      series = Math.max(series, effectiveTotals.totalSeries);
+    }
     return { live, movies, series };
-  }, [activeSlots]);
+  }, [activeSlots, selectedScope, effectiveTotals]);
 
   const availableCategories = useMemo<ProviderCategoryItem[]>(() => {
     const map = new Map<string, string>();
@@ -460,15 +501,15 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
               {activeScopeName}
             </h2>
             <span className="text-xs font-mono text-zinc-400 tabular-nums">
-              {totals.readyCount}/{totals.totalProviders} servidores
-              {isSyncingAny ? ' · sincronizando...' : ''}
+              {effectiveTotals.readyCount}/{effectiveTotals.totalProviders} servidores
+              {isSyncingAny && effectiveTotals.readyCount < effectiveTotals.totalProviders ? ' · sincronizando...' : ''}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-300 tabular-nums">
             <span>
               <strong className="text-white font-semibold">
-                {totals.totalLive.toLocaleString('es-ES')}
+                {effectiveTotals.totalLive.toLocaleString('es-ES')}
               </strong>{' '}
               TV en Vivo
             </span>
@@ -477,7 +518,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
             </span>
             <span>
               <strong className="text-white font-semibold">
-                {totals.totalMovies.toLocaleString('es-ES')}
+                {effectiveTotals.totalMovies.toLocaleString('es-ES')}
               </strong>{' '}
               Películas
             </span>
@@ -486,7 +527,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
             </span>
             <span>
               <strong className="text-white font-semibold">
-                {totals.totalSeries.toLocaleString('es-ES')}
+                {effectiveTotals.totalSeries.toLocaleString('es-ES')}
               </strong>{' '}
               Series
             </span>
@@ -527,7 +568,9 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
             <span>Catálogo Total</span>
           </div>
           <div className="text-[11px] font-mono text-zinc-400 tabular-nums mt-0.5">
-            {totals.totalLive} TV · {totals.totalMovies} Cine · {totals.totalSeries} Series
+            {effectiveTotals.totalLive.toLocaleString('es-ES')} TV ·{' '}
+            {effectiveTotals.totalMovies.toLocaleString('es-ES')} Cine ·{' '}
+            {effectiveTotals.totalSeries.toLocaleString('es-ES')} Series
           </div>
         </button>
 
@@ -666,6 +709,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
             [
               { id: 'ALL', label: 'Todos idiomas' },
               { id: 'ES', label: 'Castellano (ES)' },
+              { id: 'VOSE', label: 'VOSE' },
               { id: 'LAT', label: 'Latino' },
               { id: 'EN', label: 'English' },
               { id: 'HK_TW', label: 'HK / Taiwán' },
@@ -725,107 +769,122 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         <div className="space-y-4">
           {mediaTab === 'live' && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-              {displayedLive.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleLiveClick(item)}
-                  className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
-                >
-                  <div className="relative w-full aspect-video bg-black">
-                    <PosterImage
-                      src={item.logo}
-                      alt={item.name}
-                      aspect="video"
-                      imgClassName="object-contain p-2 bg-[#09090E]"
-                      fallbackTitle={item.name}
-                      fallbackIcon={<Tv className="w-4 h-4" />}
-                    />
-                    <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                    </span>
-                  </div>
-                  <div className="p-2.5 space-y-0.5 min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">
-                      {item.name}
-                    </p>
-                    <p className="text-[11px] text-zinc-400 truncate tabular-nums">
-                      {getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))} · {item.categoryName} · {item.providerName}
-                    </p>
-                  </div>
-                </button>
-              ))}
+              {displayedLive.map((item) => {
+                const qTag = item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName));
+                const lTag = getCardLangLabel(item.name, item.categoryName, item.langTag);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleLiveClick(item)}
+                    className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                  >
+                    <div className="relative w-full aspect-video bg-black">
+                      <PosterImage
+                        src={item.logo}
+                        alt={item.name}
+                        aspect="video"
+                        imgClassName="object-contain p-2 bg-[#09090E]"
+                        fallbackTitle={item.name}
+                        fallbackIcon={<Tv className="w-4 h-4" />}
+                      />
+                      <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                      </span>
+                    </div>
+                    <div className="p-2.5 space-y-0.5 min-w-0">
+                      <p className="text-xs font-semibold text-white truncate">
+                        {item.name}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                        <span className="text-amber-300 font-semibold">{qTag}</span> ·{' '}
+                        <span className="text-[#C4A7FF] font-semibold">{lTag}</span> · {item.providerName}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
 
           {mediaTab === 'movies' && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-              {displayedMovies.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleMovieClick(item)}
-                  className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
-                >
-                  <div className="relative w-full">
-                    <PosterImage
-                      src={item.poster}
-                      alt={item.name}
-                      aspect="poster"
-                      fallbackTitle={item.name}
-                      fallbackIcon={<Film className="w-4 h-4" />}
-                    />
-                    <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                    </span>
-                  </div>
-                  <div className="p-2.5 space-y-0.5 min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">
-                      {item.name}
-                    </p>
-                    <p className="text-[11px] text-zinc-400 truncate tabular-nums">
-                      {getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))} · {item.categoryName} · {item.providerName}
-                    </p>
-                  </div>
-                </button>
-              ))}
+              {displayedMovies.map((item) => {
+                const qTag = item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName));
+                const lTag = getCardLangLabel(item.name, item.categoryName, item.langTag);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleMovieClick(item)}
+                    className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                  >
+                    <div className="relative w-full">
+                      <PosterImage
+                        src={item.poster}
+                        alt={item.name}
+                        aspect="poster"
+                        fallbackTitle={item.name}
+                        fallbackIcon={<Film className="w-4 h-4" />}
+                      />
+                      <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                      </span>
+                    </div>
+                    <div className="p-2.5 space-y-0.5 min-w-0">
+                      <p className="text-xs font-semibold text-white truncate">
+                        {item.name}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                        <span className="text-amber-300 font-semibold">{qTag}</span> ·{' '}
+                        <span className="text-[#C4A7FF] font-semibold">{lTag}</span> · {item.providerName}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
 
           {mediaTab === 'series' && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-              {displayedSeries.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setActiveSeriesModal(item);
-                  }}
-                  className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
-                >
-                  <div className="relative w-full">
-                    <PosterImage
-                      src={item.poster}
-                      alt={item.name}
-                      aspect="poster"
-                      fallbackTitle={item.name}
-                      fallbackIcon={<Clapperboard className="w-4 h-4" />}
-                    />
-                    <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                    </span>
-                  </div>
-                  <div className="p-2.5 space-y-0.5 min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">
-                      {item.name}
-                    </p>
-                    <p className="text-[11px] text-zinc-400 truncate tabular-nums">
-                      {getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))} · {item.categoryName} · {item.providerName}
-                    </p>
-                  </div>
-                </button>
-              ))}
+              {displayedSeries.map((item) => {
+                const qTag = item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName));
+                const lTag = getCardLangLabel(item.name, item.categoryName, item.langTag);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setActiveSeriesModal(item);
+                    }}
+                    className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                  >
+                    <div className="relative w-full">
+                      <PosterImage
+                        src={item.poster}
+                        alt={item.name}
+                        aspect="poster"
+                        fallbackTitle={item.name}
+                        fallbackIcon={<Clapperboard className="w-4 h-4" />}
+                      />
+                      <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                      </span>
+                    </div>
+                    <div className="p-2.5 space-y-0.5 min-w-0">
+                      <p className="text-xs font-semibold text-white truncate">
+                        {item.name}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                        <span className="text-amber-300 font-semibold">{qTag}</span> ·{' '}
+                        <span className="text-[#C4A7FF] font-semibold">{lTag}</span> · {item.providerName}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
 
