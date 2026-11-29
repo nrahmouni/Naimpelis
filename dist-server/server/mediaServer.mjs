@@ -24,10 +24,10 @@ var ENV = {
   appUrl: (process.env.APP_URL || "").replace(/\/+$/, ""),
   spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
   spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
-  appVersionName: process.env.NAIM_APP_VERSION || "3.3.1",
-  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 303,
-  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 303,
-  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 303,
+  appVersionName: process.env.NAIM_APP_VERSION || "3.3.3",
+  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 305,
+  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 305,
+  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 305,
   androidMobilePkg: process.env.ANDROID_MOBILE_PKG || "com.naimcine.mobile",
   androidTvPkg: process.env.ANDROID_TV_PKG || "com.naimcine.tv",
   androidMusicPkg: process.env.ANDROID_MUSIC_PKG || "com.riffan.music",
@@ -2422,7 +2422,7 @@ async function openSingleSocketMpegTsStream(options) {
   }
 }
 function pumpMpegTsPipeToFfmpeg(options) {
-  const { pipe, stdin, isDead, onStall, readIdleTimeoutMs = 6500 } = options;
+  const { pipe, stdin, isDead, onStall, reconnectFactory, readIdleTimeoutMs = 6500 } = options;
   stdin.on("error", () => {
   });
   const waitStdinReady = () => new Promise((resDrain) => {
@@ -2437,16 +2437,15 @@ function pumpMpegTsPipeToFfmpeg(options) {
     stdin.once("drain", onDrain);
     stdin.once("close", onClose);
   });
-  const readChunkWithTimeout = async () => {
+  const readChunkWithTimeout = async (activePipe) => {
     let stallTimer = null;
     try {
       return await Promise.race([
-        pipe.reader.read(),
+        activePipe.reader.read(),
         new Promise((_resolve, reject) => {
           stallTimer = setTimeout(() => {
-            onStall?.();
             try {
-              pipe.abortController.abort();
+              activePipe.abortController.abort();
             } catch {
             }
             reject(new Error("MPEG-TS upstream read stall timeout"));
@@ -2458,15 +2457,43 @@ function pumpMpegTsPipeToFfmpeg(options) {
     }
   };
   void (async () => {
+    let activePipe = pipe;
+    let reconnectAttempts = 0;
     try {
-      if (!stdin.write(pipe.preamble)) {
+      if (!stdin.write(activePipe.preamble)) {
         if (!await waitStdinReady()) return;
       }
       while (!isDead()) {
-        const { done, value } = await readChunkWithTimeout();
-        if (done || isDead()) break;
-        if (value && value.byteLength > 0) {
-          if (!stdin.write(Buffer.from(value))) {
+        let readResult = null;
+        try {
+          readResult = await readChunkWithTimeout(activePipe);
+        } catch {
+          readResult = { done: true };
+        }
+        if (isDead()) break;
+        if (!readResult || readResult.done) {
+          if (reconnectAttempts < 1 && reconnectFactory && !isDead()) {
+            reconnectAttempts += 1;
+            try {
+              activePipe.abortController.abort();
+            } catch {
+            }
+            const nextPipe = await reconnectFactory().catch(() => null);
+            if (nextPipe && !isDead()) {
+              activePipe = nextPipe;
+              if (!stdin.write(activePipe.preamble)) {
+                if (!await waitStdinReady()) break;
+              }
+              continue;
+            }
+          }
+          if (!isDead()) {
+            onStall?.();
+          }
+          break;
+        }
+        if (readResult.value && readResult.value.byteLength > 0) {
+          if (!stdin.write(Buffer.from(readResult.value))) {
             if (!await waitStdinReady()) break;
           }
         }
@@ -2474,7 +2501,7 @@ function pumpMpegTsPipeToFfmpeg(options) {
     } catch {
     } finally {
       try {
-        pipe.abortController.abort();
+        activePipe.abortController.abort();
       } catch {
       }
       try {
@@ -3045,10 +3072,15 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   const isM3u8Input = /\.m3u8(\?|$)/i.test(cleanUpstream);
   let probe = probedStreamCache.get(cleanUpstream) || null;
   if (isXtreamLive) {
-    const targetHost = getDvbHostKey(cleanUpstream);
+    const getXtreamSlotKey = (urlStr) => {
+      const host = getDvbHostKey(urlStr);
+      const m = urlStr.match(/\/live\/([^/]+)\//i);
+      return m ? `${host}:${m[1].toLowerCase()}` : host;
+    };
+    const targetSlotKey = getXtreamSlotKey(cleanUpstream);
     let evicted = false;
     for (const [k, s] of liveDvbSessions.entries()) {
-      if (k !== sessionKey && getDvbHostKey(s.upstreamUrl) === targetHost) {
+      if (k !== sessionKey && getXtreamSlotKey(s.upstreamUrl) === targetSlotKey) {
         destroyLiveDvbSession(k);
         evicted = true;
       }
@@ -3133,6 +3165,17 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       pipe: mpegTsPipe,
       stdin: proc.stdin,
       isDead: () => session.dead,
+      reconnectFactory: () => openSingleSocketMpegTsStream({
+        cleanUpstream,
+        referer,
+        isXtreamLive,
+        cachedProbe: probe
+      }).then((nextPipe) => {
+        if (nextPipe) {
+          session.abortController = nextPipe.abortController;
+        }
+        return nextPipe;
+      }),
       onStall: () => {
         markDvbUpstreamDown(cleanUpstream, "Upstream TS stream stalled", 25e3);
         destroyLiveDvbSession(sessionKey);

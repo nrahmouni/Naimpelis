@@ -281,16 +281,16 @@ export const TV_FILTER_GROUPS: TvFilterGroup[] = [
     flagCode: 'hk',
     name: { es: 'Hong Kong & Taiwán', ca: 'Hong Kong i Taiwan', en: 'Hong Kong & Taiwan' },
     sub: {
-      es: 'Now Sports, Now Player, beIN HK, DAZN Taiwán, ELTA Sports 1–4, Hami Video & MOD',
-      ca: 'Now Sports, Now Player, beIN HK, DAZN Taiwan, ELTA Sports 1–4, Hami Video i MOD',
-      en: 'Now Sports, Now Player, beIN HK, DAZN Taiwan, ELTA Sports 1–4, Hami Video & MOD',
+      es: 'beIN HK, DAZN Taiwán, ELTA Sports 1–4, Hami Video & MOD',
+      ca: 'beIN HK, DAZN Taiwan, ELTA Sports 1–4, Hami Video i MOD',
+      en: 'beIN HK, DAZN Taiwan, ELTA Sports 1–4, Hami Video & MOD',
     },
     categories: [
       {
         id: 'hk_tw_sports',
-        es: 'Now Sports · beIN HK · DAZN TW · ELTA 1–4 · Hami · MOD',
-        ca: 'Now Sports · beIN HK · DAZN TW · ELTA 1–4 · Hami · MOD',
-        en: 'Now Sports · beIN HK · DAZN TW · ELTA 1–4 · Hami · MOD',
+        es: 'beIN HK · DAZN TW · ELTA 1–4 · Hami · MOD',
+        ca: 'beIN HK · DAZN TW · ELTA 1–4 · Hami · MOD',
+        en: 'beIN HK · DAZN TW · ELTA 1–4 · Hami · MOD',
       },
     ],
   },

@@ -1,7 +1,8 @@
+import http from 'http';
 import { describe, expect, it, vi } from 'vitest';
 import { PassThrough } from 'stream';
 import zlib from 'zlib';
-import { createDecompressedWebStream } from '../server/utils/tlsFetch';
+import { createDecompressedWebStream, streamingFetch } from '../server/utils/tlsFetch';
 import { buildTelemetryMatchInsights } from '../server/routes/aiStudio/matchAnalyticsFallback';
 import {
   clearAiModelCooldowns,
@@ -62,6 +63,33 @@ describe('tlsFetch createDecompressedWebStream ERR_INVALID_STATE guard', () => {
 
     upstream.emit('close');
     await expect(reader.read()).rejects.toThrow(/prematurely/i);
+  });
+
+  it('falls back to Node http.request on HTTP 407 instead of rethrowing undici fetch failed', async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(407, 'Proxy Authentication Required', { 'Content-Type': 'text/plain' });
+      res.end('max connections reached');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+
+    try {
+      const res = await streamingFetch(`http://127.0.0.1:${port}/live/u/p/736389.m3u8`, {
+        timeoutMs: 3000,
+      });
+      expect(res.status).toBe(407);
+      const body = await res.text();
+      expect(body).toContain('max connections reached');
+    } finally {
+      globalThis.fetch = origFetch;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
 

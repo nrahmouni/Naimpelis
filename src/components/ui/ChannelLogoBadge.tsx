@@ -171,13 +171,13 @@ export function getChannelRegionMeta(
       langTag: isTw ? 'TW' : 'HK',
       countryEs: isTw
         ? 'Taiwán · DAZN TW · ELTA Sports · Hami Video · MOD'
-        : 'Hong Kong · Now Sports · beIN SPORTS HK',
+        : 'Hong Kong · beIN SPORTS HK · TVB',
       countryCa: isTw
         ? 'Taiwan · DAZN TW · ELTA Sports · Hami Video · MOD'
-        : 'Hong Kong · Now Sports · beIN SPORTS HK',
+        : 'Hong Kong · beIN SPORTS HK · TVB',
       countryEn: isTw
         ? 'Taiwan · DAZN TW · ELTA Sports · Hami Video · MOD'
-        : 'Hong Kong · Now Sports · beIN SPORTS HK',
+        : 'Hong Kong · beIN SPORTS HK · TVB',
     };
   }
   if (

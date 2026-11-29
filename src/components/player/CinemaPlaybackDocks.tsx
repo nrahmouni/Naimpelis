@@ -198,7 +198,9 @@ export const CinemaPlaybackDocks: React.FC<CinemaPlaybackDocksProps> = ({
                 title: videoState.title,
                 fallbackLang: activeMovieContext?.preferLang,
               });
-              return resolved === 'HK' || resolved === 'TW' || resolved === 'ZH' ? 'ES' : resolved;
+              return resolved === 'HK' || resolved === 'TW' || resolved === 'ZH' || resolved === 'OTHER'
+                ? 'ES'
+                : resolved;
             })()}
             loadingItemId={loadingItemId}
             onSelectMovie={(movieItem, pLang) => {

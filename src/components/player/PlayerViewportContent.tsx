@@ -478,6 +478,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         hasConnectedSmartTv={p.hasConnectedSmartTv}
         castDeviceName={p.castDeviceName}
         showControls={p.showControls}
+        hudMenuOpen={p.activeHudMenu !== null}
         localPlaying={p.localPlaying}
         currentTime={p.currentTime}
         activeSubId={p.activeSubId}

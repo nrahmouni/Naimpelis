@@ -101,10 +101,8 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
     expect(parseTrackQualityScore('SD', '480p')).toBe(100);
   });
 
-  it('registers all Hong Kong & Taiwan broadcasters and hydrates real Xtream streams without leaking credentials', async () => {
+  it('registers remaining Hong Kong & Taiwan broadcasters, excludes broken NowTV, and hydrates real Xtream streams without leaking credentials', async () => {
     const requiredNames = [
-      'Now TV (Now Sports)',
-      'Now Player',
       'beIN SPORTS Hong Kong',
       'beIN SPORTS CONNECT Hong Kong',
       'DAZN Taiwán',
@@ -123,8 +121,8 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
       ).toBe(true);
     }
 
-    expect(matchAsianBroadcasterDef('Now Sports 630')?.region).toBe('HK');
-    expect(matchAsianBroadcasterDef('Now Player')?.id).toBe('hk-now-player');
+    expect(matchAsianBroadcasterDef('Now Sports 630')).toBeNull();
+    expect(matchAsianBroadcasterDef('Now Player')).toBeNull();
     expect(matchAsianBroadcasterDef('beIN SPORTS Hong Kong')?.id).toBe('hk-bein-sports');
     expect(matchAsianBroadcasterDef('beIN SPORTS CONNECT Hong Kong')?.id).toBe('hk-bein-connect');
     expect(matchAsianBroadcasterDef('DAZN Taiwan')?.id).toBe('tw-dazn');
@@ -182,15 +180,17 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
     const synced = await syncProviderCatalog('shark-pro', true);
     expect(synced?.status).toBe('ready');
 
-    // Hydrated HK/TW Live TV channels
+    // Hydrated HK/TW Live TV channels (excluding Now TV / Now Sports)
     const hkTwChannels = getHydratedHkTwLiveChannels();
-    expect(hkTwChannels.length).toBeGreaterThanOrEqual(3);
+    expect(hkTwChannels.length).toBeGreaterThanOrEqual(2);
     expect(hkTwChannels.every((ch) => ch.category === 'hk_tw_sports')).toBe(true);
+    expect(hkTwChannels.some((ch) => /now\s*(?:tv|sports|player)/i.test(ch.name))).toBe(false);
 
-    // Match broadcaster track lookup
-    const nowTracks = findWarmAsianBroadcasterTracks('Now TV (Now Sports)', 'match-1', 'HK');
-    expect(nowTracks.length).toBeGreaterThanOrEqual(1);
-    expect(nowTracks[0].lang).toBe('HK');
+    // Match broadcaster track lookup (NowTV returns [], beIN HK / ELTA return tracks)
+    expect(findWarmAsianBroadcasterTracks('Now TV (Now Sports)', 'match-1', 'HK')).toEqual([]);
+    const beinHkTracks = findWarmAsianBroadcasterTracks('beIN SPORTS Hong Kong', 'match-1', 'HK');
+    expect(beinHkTracks.length).toBeGreaterThanOrEqual(1);
+    expect(beinHkTracks[0].lang).toBe('HK');
 
     const eltaTracks = findWarmAsianBroadcasterTracks('ELTA Sports 1', 'match-1', 'TW');
     expect(eltaTracks.length).toBeGreaterThanOrEqual(1);
@@ -213,7 +213,7 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
     expect(liveUnified[0].quality).toBe('4K UHD');
 
     // Zero credential / raw host leak check
-    const combinedDump = JSON.stringify({ hkTwChannels, nowTracks, eltaTracks, movieTracks, liveUnified });
+    const combinedDump = JSON.stringify({ hkTwChannels, beinHkTracks, eltaTracks, movieTracks, liveUnified });
     for (const provider of DEFAULT_PROVIDERS) {
       expect(combinedDump).not.toContain(provider.baseUrl);
       for (const acc of provider.accounts) {
@@ -267,15 +267,17 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
     expect(res!.validTracks.some((t) => t.resolverType === 'bingetrix_en')).toBe(false);
   });
 
-  it('detects HK/TW sports track languages cleanly and keeps Spanish default priority', () => {
-    expect(resolveTrackLang({ id: '1', label: 'Now Sports 630 FHD', sourceUrl: '/x' })).toBe('HK');
+  it('detects HK/TW sports and OTHER foreign VOD languages cleanly while keeping Spanish priority', () => {
+    expect(resolveTrackLang({ id: '1', label: 'beIN SPORTS CONNECT Hong Kong', sourceUrl: '/x' })).toBe('HK');
     expect(resolveTrackLang({ id: '2', label: 'ELTA Sports 2 1080p', sourceUrl: '/x' })).toBe('TW');
+    expect(resolveTrackLang({ id: '3', label: 'NO | Hermanastras (2025) · MKV', sourceUrl: '/x' })).toBe('OTHER');
     expect(inferProviderTrackLang('HK Sports', 'beIN SPORTS CONNECT Hong Kong')).toBe('HK');
     expect(inferProviderTrackLang('TW Sports', 'Hami Video ELTA 1')).toBe('TW');
+    expect(inferProviderTrackLang('NO Movies', 'NO | Hermanastras')).toBe('OTHER');
     expect(inferProviderTrackLang('ES Deportes', 'Movistar LaLiga UHD')).toBe('ES');
 
     const tracks = [
-      { id: 't1', label: 'Now TV (Now Sports)', lang: 'HK', sourceUrl: '/a' },
+      { id: 't1', label: 'beIN SPORTS Hong Kong', lang: 'HK', sourceUrl: '/a' },
       { id: 't2', label: 'ELTA Sports 1', lang: 'TW', sourceUrl: '/b' },
       { id: 't3', label: 'Movistar LaLiga 4K', lang: 'ES', sourceUrl: '/c' },
     ];
@@ -283,6 +285,50 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
     expect(getTrackLanguageBucket(tracks[1])).toBe('TW');
     expect(pickPreferredChannelIndex(tracks, 'es')).toBe(2);
     expect(pickPreferredChannelIndex(tracks, 'zh', true)).toBe(0);
+  });
+
+  it('deprioritizes unlabeled foreign MKV ahead of playable Castellano MP4 in warm VOD matching', async () => {
+    hoistedMocks.streamingFetch.mockImplementation(async (url: string) => {
+      if (url.includes('action=get_vod_categories')) {
+        return jsonRes([
+          { category_id: '20', category_name: 'NO | Nordic Cinema' },
+          { category_id: '21', category_name: 'ES | Cine Castellano' },
+        ]);
+      }
+      if (url.includes('action=get_vod_streams')) {
+        return jsonRes([
+          {
+            stream_id: 901,
+            name: 'NO | Hermanastras (2025)',
+            category_id: '20',
+            container_extension: 'mkv',
+            releasedate: '2025-01-01',
+          },
+          {
+            stream_id: 902,
+            name: 'Hermanastras Castellano (2025) 1080p',
+            category_id: '21',
+            container_extension: 'mp4',
+            releasedate: '2025-01-01',
+          },
+        ]);
+      }
+      return jsonRes([]);
+    });
+    hoistedMocks.curlGetText.mockResolvedValue({ text: '', effectiveUrl: '' });
+
+    await syncProviderCatalog('shark-pro', true);
+    const vodTracks = await findBestWarmProviderStreams({
+      titleHints: ['Hermanastras'],
+      year: '2025',
+      mediaType: 'movie',
+      preferLang: 'ES',
+    });
+    expect(vodTracks.length).toBe(2);
+    expect(vodTracks[0].lang).toBe('ES');
+    expect(vodTracks[0].sourceUrl).toContain('.mp4');
+    expect(vodTracks[1].lang).toBe('OTHER');
+    expect(vodTracks[1].label).toContain('MKV');
   });
 
   it('prevents iPhone Safari half-screen clipping by disabling overflow-hidden and enforcing 100dvw x 100dvh fixed stage', () => {
@@ -372,7 +418,7 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
         [
           { id: 'e', label: 'Sky Sports EN', lang: 'EN', sourceUrl: '/e' },
           { id: 's', label: 'Movistar LaLiga ES', lang: 'ES', sourceUrl: '/s' },
-          { id: 'h', label: 'Now Sports 630', lang: 'HK', sourceUrl: '/h' },
+          { id: 'h', label: 'beIN SPORTS CONNECT Hong Kong', lang: 'HK', sourceUrl: '/h' },
           { id: 'c', label: 'CCTV-5 体育', lang: 'ZH', sourceUrl: '/c' },
         ],
         'zh',

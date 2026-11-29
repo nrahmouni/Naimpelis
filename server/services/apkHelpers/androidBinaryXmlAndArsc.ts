@@ -349,7 +349,14 @@ export function buildBinaryAndroidManifest(flavor: ApkFlavor): Buffer {
             name: 'configChanges',
             resourceId: 0x0101001f,
             type: 'int_hex',
-            value: 0x0fb0,
+            value: 0x0ff0,
+          },
+          {
+            ns: ANDROID_NS,
+            name: 'resizeableActivity',
+            resourceId: 0x010104f6,
+            type: 'bool',
+            value: true,
           },
           {
             ns: ANDROID_NS,

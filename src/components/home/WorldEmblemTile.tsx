@@ -216,11 +216,11 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       zh: '香港 · 台湾体育频道',
     },
     subtitle: {
-      es: 'Now Sports HK · ELTA TW · beIN HK · 4K/FHD',
-      ca: 'Now Sports HK · ELTA TW · beIN HK · 4K/FHD',
-      en: 'Now Sports HK · ELTA TW · beIN HK · 4K/FHD',
-      rif: 'Now Sports HK · ELTA TW · beIN HK · 4K/FHD',
-      zh: 'Now Sports · 爱尔达体育 · 4K 直播',
+      es: 'beIN HK · ELTA TW · Hami · 4K/FHD',
+      ca: 'beIN HK · ELTA TW · Hami · 4K/FHD',
+      en: 'beIN HK · ELTA TW · Hami · 4K/FHD',
+      rif: 'beIN HK · ELTA TW · Hami · 4K/FHD',
+      zh: 'beIN HK · 爱尔达体育 · 4K 直播',
     },
   },
   china: {

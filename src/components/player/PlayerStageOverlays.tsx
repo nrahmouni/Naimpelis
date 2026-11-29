@@ -48,6 +48,7 @@ export interface PlayerStageOverlaysProps {
   hasConnectedSmartTv: boolean;
   castDeviceName?: string | null;
   showControls: boolean;
+  hudMenuOpen?: boolean;
   localPlaying: boolean;
   currentTime: number;
   activeSubId: string;
@@ -99,6 +100,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   hasConnectedSmartTv,
   castDeviceName,
   showControls,
+  hudMenuOpen = false,
   localPlaying,
   currentTime,
   activeSubId,
@@ -316,6 +318,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 
       {!isMinimized &&
         isStageFullscreen &&
+        !hudMenuOpen &&
         activeSubId !== 'off' &&
         parsedCues.length > 0 &&
         (() => {
@@ -418,6 +421,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 
       {!isMinimized &&
         !isTouchLocked &&
+        !hudMenuOpen &&
         (videoState.mode === 'hls' || videoState.mode === 'direct') &&
         !isExtracting &&
         !streamError && (

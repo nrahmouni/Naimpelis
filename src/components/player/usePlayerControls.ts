@@ -2,6 +2,7 @@ import React, { useEffect, type MutableRefObject } from 'react';
 import Hls from 'hls.js';
 import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
+import { detectNativeApkContext } from '../../utils/versionSync';
 import { resolveTrackLang } from './trackLabelUtils';
 import type { AppLanguage, LanguageNoticePopup, VideoState } from '../../types';
 import type {
@@ -433,10 +434,42 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     e?.stopPropagation();
     triggerHaptic('medium');
     const video = videoRef.current as WebKitVideoElement | null;
-    if (!video) return;
 
-    const isActuallyUnloaded =
-      !videoState.url && !video.currentSrc && !video.src && !localPlaying && currentTime <= 0;
+    const hasLoadedSource =
+      Boolean(videoState.url) ||
+      Boolean(video?.currentSrc) ||
+      Boolean(video?.src) ||
+      localPlaying ||
+      currentTime > 0 ||
+      Boolean(video && video.readyState >= 1);
+    const isActuallyUnloaded = videoState.mode === 'idle' || !hasLoadedSource;
+
+    if (isActuallyUnloaded) {
+      showTransientToast(
+        pickLang(lang, {
+          es: 'Inicia la reproducción un segundo antes de activar pantalla flotante',
+          ca: 'Inicia la reproducció un segon abans d’activar la pantalla flotant',
+          en: 'Play the video first to enable floating PiP window',
+        })
+      );
+      return;
+    }
+
+    const nativeCtx = detectNativeApkContext();
+    if (
+      (nativeCtx.isAndroidMobileApk || nativeCtx.isGoogleTvApk) &&
+      typeof window !== 'undefined'
+    ) {
+      try {
+        const ack = window.prompt('__riffan_pip__');
+        if (ack === 'ok') {
+          setIsInPiP(true);
+          return;
+        }
+      } catch {
+        // Fall through cleanly to browser/mini-player fallback
+      }
+    }
 
     try {
       if (document.pictureInPictureElement) {
@@ -444,22 +477,15 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
         setIsInPiP(false);
         return;
       }
-      if (isActuallyUnloaded) {
-        showTransientToast(
-          pickLang(lang, {
-            es: 'Inicia la reproducción un segundo antes de activar pantalla flotante',
-            ca: 'Inicia la reproducció un segon abans d’activar la pantalla flotant',
-            en: 'Play the video first to enable floating PiP window',
-          })
-        );
-        return;
-      }
-      if (video.requestPictureInPicture) {
+      if (video?.requestPictureInPicture) {
         await video.requestPictureInPicture();
         setIsInPiP(true);
         return;
       }
-      if (video.webkitSupportsPresentationMode?.('picture-in-picture') && video.webkitSetPresentationMode) {
+      if (
+        video?.webkitSupportsPresentationMode?.('picture-in-picture') &&
+        video?.webkitSetPresentationMode
+      ) {
         const nextMode =
           video.webkitPresentationMode === 'picture-in-picture'
             ? 'inline'
@@ -471,17 +497,6 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     } catch {
       // Android WebView & some mobile browsers throw NotSupportedError / InvalidStateError on native PiP
       // even while actively playing; fall through cleanly to our in-app floating mini-player dock.
-    }
-
-    if (isActuallyUnloaded) {
-      showTransientToast(
-        pickLang(lang, {
-          es: 'Inicia la reproducción un segundo antes de activar pantalla flotante',
-          ca: 'Inicia la reproducció un segon abans d’activar la pantalla flotant',
-          en: 'Play the video first to enable floating PiP window',
-        })
-      );
-      return;
     }
 
     if (!isMinimized && onToggleMinimize) {

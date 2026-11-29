@@ -67,9 +67,15 @@ export function rankCandidateTracks({
     return 2;
   };
 
+  const isRemuxContainer = (tr: TrackRecord): boolean => {
+    const raw = `${tr.resolvedStreamUrl || ''} ${tr.sourceUrl || ''} ${tr.label || ''}`.toLowerCase();
+    return /\.(?:mkv|avi)(?:$|[?#])|\b(?:mkv|avi)\b/i.test(raw);
+  };
+
   const resolverPriority = (tr: TrackRecord): number => {
     const rt = tr.resolverType;
     if (isVestLink && rt === 'vest_hls') return 0;
+    if (isRemuxContainer(tr)) return 3;
     if (
       rt === 'direct_mp4' &&
       (tr.id.startsWith('cm-lqsa-') ||

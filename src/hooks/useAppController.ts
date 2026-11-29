@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
-import type { NativeApkUpdateAvailable } from '../utils/versionSync';
+import { detectNativeApkContext, type NativeApkUpdateAvailable } from '../utils/versionSync';
 import {
   AppLanguage,
   CatalogMovie,
@@ -981,6 +981,18 @@ export function useAppController() {
   const handleExitRoomOrApp = useCallback(() => {
     if (inRoom && sessionMode !== 'solo') {
       lifecycle.handleLeaveRoom();
+      return;
+    }
+    const nativeCtx = detectNativeApkContext();
+    if (
+      (nativeCtx.isAndroidMobileApk || nativeCtx.isGoogleTvApk || nativeCtx.isMusicApk) &&
+      typeof window !== 'undefined'
+    ) {
+      try {
+        window.prompt('__riffan_exit__');
+      } catch {
+        // ignore
+      }
     }
   }, [inRoom, sessionMode, lifecycle]);
 
@@ -1005,6 +1017,24 @@ export function useAppController() {
     onMinimizePlayer: handleMinimizePlayer,
     onExitRoomOrApp: handleExitRoomOrApp,
   });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const win = window as Window & { __riffanAndroidBackPress?: () => boolean };
+    win.__riffanAndroidBackPress = () => {
+      try {
+        triggerBackStep();
+      } catch {
+        // ignore
+      }
+      return true;
+    };
+    return () => {
+      if (win.__riffanAndroidBackPress) {
+        delete win.__riffanAndroidBackPress;
+      }
+    };
+  }, [triggerBackStep]);
 
   return {
     sessionMode, setSessionMode, hasEnteredApp, setHasEnteredApp, shareToast, deepLinkResolving,

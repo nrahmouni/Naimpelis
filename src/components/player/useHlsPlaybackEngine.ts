@@ -626,23 +626,51 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         }
       }
     } else if (videoState.mode === 'direct') {
+      const isMatroskaOrAvi = /\.(?:mkv|avi)(?:$|[?#])/i.test(videoState.url);
+      const canUpgradeToRemux =
+        isMatroskaOrAvi &&
+        !/[?&]remux=1\b/i.test(videoState.url) &&
+        videoState.url.includes('/api/providers/vod-stream');
+      let remuxRetryAttempted = false;
+      const stallMs = isMatroskaOrAvi ? 6_000 : 8_000;
+
+      const handleDirectFailure = (reason: string) => {
+        if (cancelled) return;
+        if (triggerBackupSwitch(reason)) {
+          setIsBuffering(true);
+          return;
+        }
+        if (canUpgradeToRemux && !remuxRetryAttempted) {
+          remuxRetryAttempted = true;
+          const sep = videoState.url.includes('?') ? '&' : '?';
+          setStreamError(null);
+          setStreamRefreshPhase('recovering');
+          setIsBuffering(true);
+          try {
+            video.src = `${videoState.url}${sep}remux=1`;
+            video.load();
+            video.play().catch(() => {});
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        setIsBuffering(false);
+        setStreamError(
+          pickLang(lang, {
+            es: 'Esta señal directa no responde o usa un formato incompatible. Pulsa Reintentar o elige otro servidor.',
+            ca: 'Aquest senyal directe no respon o fa servir un format incompatible. Prem Reintentar o tria un altre servidor.',
+            en: 'This direct stream failed to start or uses an unsupported codec. Press Retry or choose another server.',
+          })
+        );
+      };
+
       let directStalledTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
         if (cancelled) return;
         if (video.readyState < 2 && video.currentTime <= 0.1) {
-          if (triggerBackupSwitch('direct_mp4_stall')) {
-            setIsBuffering(true);
-            return;
-          }
-          setIsBuffering(false);
-          setStreamError(
-            pickLang(lang, {
-              es: 'Esta señal directa tarda demasiado en responder. Pulsa Reintentar o elige otro servidor.',
-              ca: 'Aquest senyal directe triga massa a respondre. Prem Reintentar o tria un altre servidor.',
-              en: 'This direct stream is taking too long to start. Press Retry or choose another server.',
-            })
-          );
+          handleDirectFailure(isMatroskaOrAvi ? 'direct_mkv_stall' : 'direct_mp4_stall');
         }
-      }, 12_000);
+      }, stallMs);
       const clearDirectTimer = () => {
         if (directStalledTimer) {
           clearTimeout(directStalledTimer);
@@ -660,19 +688,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       };
       const onDirectError = () => {
         clearDirectTimer();
-        if (cancelled) return;
-        if (triggerBackupSwitch('direct_mp4_error')) {
-          setIsBuffering(true);
-          return;
-        }
-        setIsBuffering(false);
-        setStreamError(
-          pickLang(lang, {
-            es: 'Esta señal directa no responde ahora mismo. Pulsa Reintentar o elige otro servidor.',
-            ca: 'Aquest senyal directe no respon ara mateix. Prem Reintentar o tria un altre servidor.',
-            en: 'This direct stream failed to load. Press Retry or choose another server.',
-          })
-        );
+        handleDirectFailure(isMatroskaOrAvi ? 'direct_mkv_error' : 'direct_mp4_error');
       };
       cleanupDirectListeners = () => {
         clearDirectTimer();

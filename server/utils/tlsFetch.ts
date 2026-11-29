@@ -464,7 +464,7 @@ export async function streamingFetch(
 
   const allowFallback =
     init.allowTlsFallback !== false &&
-    parsed.protocol === 'https:' &&
+    (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
     !STRICT_TLS_ONLY_HOSTS.some((rx) => rx.test(parsed.hostname));
 
   const spainDispatcher = getSpainProxyDispatcherForTarget(parsed.toString());
@@ -485,7 +485,7 @@ export async function streamingFetch(
       body: typeof init.body === 'string' || Buffer.isBuffer(init.body) ? init.body : undefined,
       timeoutMs,
       signal,
-      rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname),
+      rejectUnauthorized: parsed.protocol === 'https:' ? !shouldRelaxStreamingTls(parsed.hostname) : undefined,
     });
   }
 
@@ -497,19 +497,20 @@ export async function streamingFetch(
     }
     if (
       allowFallback &&
-      (shouldRelaxStreamingTls(parsed.hostname) ||
+      (parsed.protocol === 'http:' ||
+        shouldRelaxStreamingTls(parsed.hostname) ||
         isTlsCertificateError(err) ||
         isUndiciTimeoutOrConnectError(err))
     ) {
       DIRECT_IPV4_HTTPS_HOSTS.set(parsed.hostname.toLowerCase().replace(/\.$/, ''), true);
-      logger.debug({ host: parsed.hostname }, 'streaming_tls_relaxed_fallback');
+      logger.debug({ host: parsed.hostname, protocol: parsed.protocol }, 'streaming_tls_relaxed_fallback');
       return relaxedHttpsRequest(parsed, {
         method: init.method || 'GET',
         headers: normalizeHeaders(),
         body: typeof init.body === 'string' || Buffer.isBuffer(init.body) ? init.body : undefined,
         timeoutMs,
         signal,
-        rejectUnauthorized: false,
+        rejectUnauthorized: parsed.protocol === 'https:' ? false : undefined,
       });
     }
     throw err;

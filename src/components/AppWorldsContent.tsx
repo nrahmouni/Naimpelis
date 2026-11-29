@@ -615,9 +615,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
         searchPlaceholder={pickLang(lang, {
-          es: 'Buscar Now Sports, ELTA, beIN HK, TVB o Taiwán...',
-          ca: 'Cercar Now Sports, ELTA, beIN HK, TVB o Taiwan...',
-          en: 'Search Now Sports, ELTA, beIN HK, TVB or Taiwan...',
+          es: 'Buscar ELTA, beIN HK, TVB o Taiwán...',
+          ca: 'Cercar ELTA, beIN HK, TVB o Taiwan...',
+          en: 'Search ELTA, beIN HK, TVB or Taiwan...',
         })}
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >

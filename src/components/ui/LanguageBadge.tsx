@@ -1,10 +1,11 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Check } from 'lucide-react';
 import { RiffanSpinner } from './RiffanIcons';
 import { FlagBadgeSvg, type FlagCode } from './FlagSvgLibrary';
 
 export { FlagBadgeSvg, type FlagCode };
-export type UnifiedLanguageCode = 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT' | 'HK' | 'TW' | 'ZH';
+export type UnifiedLanguageCode = 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT' | 'HK' | 'TW' | 'ZH' | 'OTHER';
 
 interface LanguageBadgeProps {
   code: string;
@@ -18,12 +19,13 @@ interface LanguageBadgeProps {
 export function normalizeLangCode(raw?: string): UnifiedLanguageCode {
   if (!raw) return 'ES';
   const up = String(raw).trim().toUpperCase();
-  if (up === 'HK' || up.includes('HONG KONG') || up.includes('NOW TV') || up.includes('NOW SPORTS')) return 'HK';
+  if (up === 'HK' || up.includes('HONG KONG')) return 'HK';
   if (up === 'TW' || up.includes('TAIW') || up.includes('ELTA') || up.includes('HAMI')) return 'TW';
   if (up === 'ZH' || up === 'CN' || up.includes('CHINA') || up.includes('MANDAR') || up.includes('中文')) return 'ZH';
   if (up === 'CAT' || up === 'CA' || up.includes('CATAL') || up.includes('VALENCI')) return 'CAT';
   if (up === 'LAT' || up.includes('LATINO') || up.includes('LATIN')) return 'LAT';
   if (up === 'VOSE' || up.includes('SUB') || up.includes('ORIGINAL')) return 'VOSE';
+  if (up === 'OTHER' || up === 'OTRO' || up.includes('OTRO IDIOMA')) return 'OTHER';
   if (up === 'EN' || up.includes('ENG') || up.includes('INGLES') || up.includes('INGLÉS')) return 'EN';
   return 'ES';
 }
@@ -37,6 +39,7 @@ export const LANGUAGE_LABELS: Record<UnifiedLanguageCode, { short: string; title
   HK: { short: 'HK', title: 'Hong Kong', flag: 'hk' },
   TW: { short: 'TW', title: 'Taiwán', flag: 'tw' },
   ZH: { short: 'ZH', title: '中文 (China)', flag: 'cn' },
+  OTHER: { short: 'OTRO', title: 'Otro idioma', flag: 'all' },
 };
 
 export const LanguageBadge: React.FC<LanguageBadgeProps> = ({
@@ -116,7 +119,9 @@ export const MediaLanguageSelector: React.FC<MediaLanguageSelectorProps> = ({
   triggerClassName = '',
 }) => {
   const [open, setOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; openAbove: boolean } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   // Normalize candidate options
   const rawList: (string | MediaLanguageOptionItem)[] =
@@ -154,26 +159,50 @@ export const MediaLanguageSelector: React.FC<MediaLanguageSelectorProps> = ({
     flag: activeMeta.flag,
   };
 
-  // Close on outside click
+  const syncMenuCoords = useCallback(() => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect || typeof window === 'undefined') return;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openAbove = spaceBelow < 220 && rect.top > spaceBelow;
+    const maxLeft = Math.max(8, window.innerWidth - 268);
+    const rawLeft = align === 'right' ? rect.right - 250 : rect.left;
+    const left = Math.max(8, Math.min(maxLeft, rawLeft));
+    setMenuPos({
+      top: openAbove ? rect.top - 8 : rect.bottom + 8,
+      left,
+      openAbove,
+    });
+  }, [align]);
+
+  // Close on outside click + keep floating coords synced
   useEffect(() => {
     if (!open) return;
+    syncMenuCoords();
     const handleClickOutside = (e: MouseEvent | TouchEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        !containerRef.current?.contains(target) &&
+        !menuRef.current?.contains(target)
+      ) {
         setOpen(false);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
+    window.addEventListener('resize', syncMenuCoords);
+    window.addEventListener('scroll', syncMenuCoords, true);
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('touchstart', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
+      window.removeEventListener('resize', syncMenuCoords);
+      window.removeEventListener('scroll', syncMenuCoords, true);
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('touchstart', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open]);
+  }, [open, syncMenuCoords]);
 
   const heightClass = size === 'sm' ? 'min-h-[34px] text-xs' : 'min-h-[42px] text-xs sm:text-sm';
   const flagClass = size === 'sm' ? 'w-4 h-2.5' : 'w-5 h-3.5';
@@ -206,52 +235,60 @@ export const MediaLanguageSelector: React.FC<MediaLanguageSelectorProps> = ({
         )}
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          className={`absolute ${
-            align === 'right' ? 'right-0' : 'left-0'
-          } mt-2 z-[250] min-w-[220px] sm:min-w-[260px] rounded-2xl bg-[#0F111E]/95 backdrop-blur-2xl border border-white/15 p-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.85)] animate-in fade-in zoom-in-95 duration-150`}
-        >
-          <div className="px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-zinc-400 border-b border-white/[0.08] mb-1 flex items-center justify-between">
-            <span>{labelPrefix} Audio disponible</span>
-            {probing && <span className="text-[9px] text-[#BF94FF] normal-case">Comprobando...</span>}
-          </div>
-          <div className="space-y-0.5 max-h-60 overflow-y-auto no-scrollbar">
-            {options.map((opt) => {
-              const isSelected = opt.code === activeOption.code;
-              return (
-                <button
-                  key={opt.code}
-                  type="button"
-                  role="option"
-                  aria-selected={isSelected}
-                  onClick={() => {
-                    onSelectLang(opt.code);
-                    setOpen(false);
-                  }}
-                  className={`w-full min-h-[38px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left text-xs font-semibold cursor-pointer transition-all ${
-                    isSelected
-                      ? 'bg-[#9146FF]/25 text-[#E9D5FF] font-bold border border-[#9146FF]/40 shadow-sm'
-                      : 'text-zinc-200 hover:bg-white/[0.08] hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <FlagBadgeSvg code={opt.flag} className="w-5 h-3.5 shrink-0" />
-                    <span className="truncate">{opt.label}</span>
-                  </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-[10px] font-mono font-bold text-zinc-400 bg-black/40 px-1.5 py-0.5 rounded-md">
-                      {opt.code}
+      {open &&
+        menuPos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            style={{
+              top: menuPos.top,
+              left: menuPos.left,
+              transform: menuPos.openAbove ? 'translateY(-100%)' : undefined,
+            }}
+            className="fixed z-[10050] min-w-[220px] sm:min-w-[260px] max-w-[calc(100vw-1rem)] rounded-2xl bg-[#0F111E]/98 backdrop-blur-2xl border border-white/15 p-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.9)] animate-in fade-in zoom-in-95 duration-150"
+          >
+            <div className="px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-zinc-400 border-b border-white/[0.08] mb-1 flex items-center justify-between">
+              <span>{labelPrefix} Audio disponible</span>
+              {probing && <span className="text-[9px] text-[#BF94FF] normal-case">Comprobando...</span>}
+            </div>
+            <div className="space-y-0.5 max-h-60 overflow-y-auto no-scrollbar">
+              {options.map((opt) => {
+                const isSelected = opt.code === activeOption.code;
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      onSelectLang(opt.code);
+                      setOpen(false);
+                    }}
+                    className={`w-full min-h-[38px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left text-xs font-semibold cursor-pointer transition-all ${
+                      isSelected
+                        ? 'bg-[#9146FF]/25 text-[#E9D5FF] font-bold border border-[#9146FF]/40 shadow-sm'
+                        : 'text-zinc-200 hover:bg-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <FlagBadgeSvg code={opt.flag} className="w-5 h-3.5 shrink-0" />
+                      <span className="truncate">{opt.label}</span>
                     </span>
-                    {isSelected && <Check className="w-4 h-4 text-[#BF94FF] shrink-0" />}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[10px] font-mono font-bold text-zinc-400 bg-black/40 px-1.5 py-0.5 rounded-md">
+                        {opt.code}
+                      </span>
+                      {isSelected && <Check className="w-4 h-4 text-[#BF94FF] shrink-0" />}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

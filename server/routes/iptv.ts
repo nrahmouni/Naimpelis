@@ -83,6 +83,8 @@ const iptvChannelResolveCache = new LruTtlCache<
 >(150, 20 * 60 * 1000);
 
 const epgXmlResponseCache = new LruTtlCache<string, string>(6, 5 * 60 * 1000);
+const tdtCatalogResponseCache = new LruTtlCache<string, { success: boolean; iptvMeta: unknown; channels: SpanishTdtChannel[] }>(8, 120 * 1000);
+const EXCLUDED_NOW_TV_LIVE_RE = /\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i;
 
 async function resolveDvbIptvPlaylistText(
   cleanUrl: string,
@@ -114,9 +116,11 @@ export function registerIptvAndTdtRoutes(
   const { getPublicOrigin } = deps;
 
   app.get('/api/catalog/tdt', async (req, res) => {
-    if (req.query.refresh === '1') {
+    const forceRefresh = req.query.refresh === '1';
+    if (forceRefresh) {
       await refreshLiveIptvRegistry(true).catch(() => undefined);
       invalidateIptvChannelCache();
+      tdtCatalogResponseCache.clear();
     } else {
       void refreshLiveIptvRegistry(false).catch(() => undefined);
     }
@@ -126,6 +130,15 @@ export function registerIptvAndTdtRoutes(
       (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : '') ||
       'default';
     const belixActive = isAnyBelixConnected(belixSessionKey);
+    const searchQuery = String(req.query.q || '').trim();
+    const cacheKey = `${belixActive ? belixSessionKey : 'anon'}::${searchQuery.toLowerCase()}`;
+    if (!forceRefresh) {
+      const cachedPayload = tdtCatalogResponseCache.get(cacheKey);
+      if (cachedPayload) {
+        res.setHeader('Cache-Control', 'public, max-age=60');
+        return res.json(cachedPayload);
+      }
+    }
     const baseMerged: SpanishTdtChannel[] = [
       ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS, belixActive),
       ...getBelixLiveChannels({ sessionKey: belixSessionKey }),
@@ -186,16 +199,20 @@ export function registerIptvAndTdtRoutes(
       merged.push(pCh);
     }
 
-    const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged);
+    const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged)
+      .filter((ch) => !EXCLUDED_NOW_TV_LIVE_RE.test(String(ch.name || '')));
 
-    res.json({
+    const payload = {
       success: true,
       iptvMeta: getIptvSyncMeta(),
       channels: channelHealthMonitor.prioritizeChannels(withPriorityXtream).map((ch) => ({
         ...ch,
         logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
       })),
-    });
+    };
+    tdtCatalogResponseCache.set(cacheKey, payload);
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.json(payload);
   });
 
   app.get(

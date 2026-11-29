@@ -832,7 +832,7 @@ export function registerSportsRoutes(app: Express): void {
       const kws = m.id.includes('laliga')
         ? ['laliga', 'movistar laliga', 'dazn laliga']
         : m.id.includes('champions')
-        ? ['liga de campeones', 'bein sports', 'elta sports', 'now sports']
+        ? ['liga de campeones', 'bein sports', 'elta sports']
         : m.id.includes('f1')
         ? ['dazn f1', 'sky sports f1', 'movistar f1']
         : ['dazn', 'movistar', 'sky sports', 'espn'];

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AudioLines, Check, PictureInPicture2, RotateCcw, RotateCw, Settings2, Subtitles, Upload } from 'lucide-react';
+import { AudioLines, Check, RotateCw, Settings2, Subtitles, Upload } from 'lucide-react';
 import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -85,11 +85,9 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   onVolumeSlider,
   onSelectHlsAudioTrack,
   onChangeQuality,
-  onTogglePiP,
   onToggleLandscapeRotation,
   onToggleFullscreen,
   isTouchLocked = false,
-  onSeekRelative,
   subtitleTracks = [],
   activeSubId = 'off',
   onSelectSubtitleTrack,
@@ -103,12 +101,14 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
       ? subtitleTracks.find((s) => s.id === activeSubId)
       : undefined;
   const menuHeightClass = shouldRotate90
-    ? 'max-h-[min(165px,44vw)]'
-    : 'max-h-[min(172px,calc(100dvh-9.5rem))]';
+    ? 'max-h-[min(190px,46vw)]'
+    : 'max-h-[min(220px,calc(100dvh-6.25rem))]';
 
   return (
     <div
-      className={`pointer-events-none absolute bottom-0 inset-x-0 z-30 pt-4 bg-gradient-to-t from-black/95 via-black/75 to-transparent transition-opacity duration-300 ${
+      className={`pointer-events-none absolute bottom-0 inset-x-0 ${
+        activeHudMenu ? 'z-50' : 'z-30'
+      } pt-4 bg-gradient-to-t from-black/95 via-black/75 to-transparent transition-opacity duration-300 ${
         shouldRotate90
           ? 'px-4 pb-2.5'
           : 'px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3'
@@ -168,16 +168,16 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
 
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`flex items-center justify-between gap-1 sm:gap-1.5 ${
+        className={`flex items-center justify-between gap-1.5 min-w-0 ${
           controlsActive ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
       >
-        {/* Left Cluster: Play/Pause + Quick Seek + Mute/Volume + Timecode */}
+        {/* Left Cluster: Play/Pause (desktop) + Mute/Volume + Timecode */}
         <div className="flex items-center gap-0.5 sm:gap-1 min-w-0 shrink-0">
           <button
             type="button"
             onClick={onTogglePlay}
-            className="min-h-[38px] sm:min-h-[42px] min-w-[34px] sm:min-w-[44px] rounded-2xl hover:bg-white/12 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
+            className="hidden sm:flex min-h-[42px] min-w-[42px] rounded-2xl hover:bg-white/12 items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
             aria-label={
               localPlaying
                 ? pickLang(lang, { es: 'Pausar', ca: 'Pausar', en: 'Pause' })
@@ -190,29 +190,6 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               <RiffanPlayIcon size={20} tone="current" />
             )}
           </button>
-
-          {!isLive && onSeekRelative && (
-            <div className="flex items-center gap-0.5 shrink-0">
-              <button
-                type="button"
-                onClick={(e) => onSeekRelative(-10, e)}
-                aria-label="Retroceder 10 segundos"
-                title="-10s"
-                className="min-h-[38px] min-w-[32px] sm:min-w-[38px] rounded-xl hover:bg-white/12 flex items-center justify-center text-zinc-200 hover:text-white active:scale-90 transition-all cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => onSeekRelative(10, e)}
-                aria-label="Avanzar 10 segundos"
-                title="+10s"
-                className="min-h-[38px] min-w-[32px] sm:min-w-[38px] rounded-xl hover:bg-white/12 flex items-center justify-center text-zinc-200 hover:text-white active:scale-90 transition-all cursor-pointer"
-              >
-                <RotateCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </button>
-            </div>
-          )}
 
           <div className="flex items-center gap-1 shrink-0">
             <button
@@ -293,7 +270,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 <div
                   role="menu"
                   aria-label={pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' })}
-                  className={`absolute bottom-full right-0 mb-2 w-60 max-w-[calc(100vw-2rem)] ${menuHeightClass} flex flex-col rounded-2xl bg-[#141418]/98 backdrop-blur-2xl border border-white/15 shadow-[0_18px_45px_rgba(0,0,0,0.9)] z-50 overflow-hidden`}
+                  className={`absolute bottom-full right-0 mb-2 w-64 max-w-[calc(100vw-2rem)] ${menuHeightClass} flex flex-col rounded-2xl bg-[#0E0F16] border border-white/20 shadow-[0_18px_45px_rgba(0,0,0,0.94)] z-50 overflow-hidden`}
                 >
                   <div className="shrink-0 p-1.5 border-b border-white/[0.08]">
                     <button
@@ -542,52 +519,34 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
             </div>
           )}
 
-          {canUseNativePiPOrCast && (
+          {isStageFullscreen && (
             <button
               type="button"
-              onClick={onTogglePiP}
-              className={`min-h-[38px] sm:min-h-[42px] min-w-[34px] sm:min-w-[42px] rounded-2xl flex items-center justify-center transition-all active:scale-90 cursor-pointer ${
-                isInPiP
-                  ? 'bg-[#9146FF]/30 text-[#BF94FF] border border-[#9146FF]/50'
+              onClick={onToggleLandscapeRotation}
+              className={`min-h-[38px] sm:min-h-[42px] min-w-[36px] sm:min-w-[42px] rounded-2xl flex items-center justify-center transition-all active:scale-90 cursor-pointer ${
+                forceLandscapeRotation
+                  ? 'bg-[#9146FF]/25 text-[#BF94FF] border border-[#9146FF]/50'
                   : 'hover:bg-white/12 text-white'
               }`}
               title={pickLang(lang, {
-                es: 'Pantalla en imagen (PiP)',
-                ca: 'Pantalla en imatge (PiP)',
-                en: 'Picture-in-Picture (PiP)',
+                es: 'Girar pantalla en horizontal (16:9)',
+                ca: 'Girar pantalla en horitzontal (16:9)',
+                en: 'Rotate landscape (16:9)',
               })}
-              aria-label="Picture-in-Picture"
+              aria-label={pickLang(lang, {
+                es: 'Girar en horizontal',
+                ca: 'Girar en horitzontal',
+                en: 'Rotate landscape',
+              })}
             >
-              <PictureInPicture2 className="w-4 h-4 text-sky-400" />
+              <RotateCw className="w-4 h-4" />
             </button>
           )}
 
           <button
             type="button"
-            onClick={onToggleLandscapeRotation}
-            className={`min-h-[38px] sm:min-h-[42px] min-w-[34px] sm:min-w-[42px] rounded-2xl flex items-center justify-center transition-all active:scale-90 cursor-pointer ${
-              (isFullscreen || isHorizontalFullscreen) && forceLandscapeRotation
-                ? 'bg-[#9146FF]/25 text-[#BF94FF] border border-[#9146FF]/50'
-                : 'hover:bg-white/12 text-white'
-            }`}
-            title={pickLang(lang, {
-              es: 'Girar pantalla en horizontal (16:9)',
-              ca: 'Girar pantalla en horitzontal (16:9)',
-              en: 'Rotate landscape (16:9)',
-            })}
-            aria-label={pickLang(lang, {
-              es: 'Girar en horizontal',
-              ca: 'Girar en horitzontal',
-              en: 'Rotate landscape',
-            })}
-          >
-            <RotateCw className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
             onClick={onToggleFullscreen}
-            className="min-h-[38px] sm:min-h-[42px] min-w-[34px] sm:min-w-[42px] rounded-2xl hover:bg-white/12 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer"
+            className="min-h-[38px] sm:min-h-[42px] min-w-[36px] sm:min-w-[42px] rounded-2xl hover:bg-white/12 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
             title={pickLang(lang, {
               es: 'Pantalla completa horizontal',
               ca: 'Pantalla completa horitzontal',

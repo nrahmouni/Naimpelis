@@ -1,8 +1,8 @@
 /**
  * @module server/services/providers/asianSportsBroadcasters
- * @description Official Hong Kong & Taiwan football broadcaster registry (Now TV/Now Sports,
- * Now Player, beIN SPORTS Hong Kong, beIN SPORTS CONNECT HK, DAZN Taiwán, ELTA Sports 1-4,
- * ELTA TV, Hami Video, Chunghwa MOD) hydrated exclusively with real streams from connected servers.
+ * @description Official Hong Kong & Taiwan football broadcaster registry (beIN SPORTS Hong Kong,
+ * beIN SPORTS CONNECT HK, DAZN Taiwán, ELTA Sports 1-4, ELTA TV, Hami Video, Chunghwa MOD)
+ * hydrated exclusively with real streams from connected servers.
  */
 import type { TrackRecord } from '../../extractors/httpHelpers.ts';
 import type { SpanishTdtChannel, TdtCategory } from '../../../src/typesMediaAndSports.ts';
@@ -27,30 +27,10 @@ export interface AsianBroadcasterDef {
   matchRegex: RegExp;
 }
 
+const EXCLUDED_NOW_TV_RE = /\bnow\s*(?:tv|sports|player|premier|golf|63\d|64\d)\b/i;
+
 export const HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS: AsianBroadcasterDef[] = [
   // Hong Kong
-  {
-    id: 'hk-now-player',
-    region: 'HK',
-    lang: 'HK',
-    displayName: 'Now Player',
-    shortMark: 'NOWP',
-    brandTone: '#BE123C',
-    rightsSummary: 'Plataforma streaming oficial (web y app) de Now TV · Directo y diferido',
-    keywords: ['now player', 'nowtv player', 'now sports'],
-    matchRegex: /\bnow\s*(?:tv\s*)?player\b/i,
-  },
-  {
-    id: 'hk-now-sports',
-    region: 'HK',
-    lang: 'HK',
-    displayName: 'Now TV (Now Sports)',
-    shortMark: 'NOW',
-    brandTone: '#E11D48',
-    rightsSummary: 'LaLiga completa y Champions League vía beIN Sports · Hong Kong',
-    keywords: ['now sports', 'now tv sports', 'now tv hk', 'now630', 'now 630', 'now 631', 'now 632', 'now 633', 'now 643', 'now premier league'],
-    matchRegex: /\bnow\s*(?:sports|premier|golf|63\d|64\d)\b|\bnow\s*tv\b.*\b(?:hk|hong\s*kong|sports)\b/i,
-  },
   {
     id: 'hk-bein-connect',
     region: 'HK',
@@ -168,6 +148,7 @@ export const HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS: AsianBroadcasterDef[] = [
 export function matchAsianBroadcasterDef(name: string): AsianBroadcasterDef | null {
   const clean = String(name || '').trim();
   if (!clean) return null;
+  if (EXCLUDED_NOW_TV_RE.test(clean)) return null;
   if (/\bsky\s*sports\b|\b(?:gb|uk|ie)\s*[:|]\s*now\s*tv\b/i.test(clean)) return null;
   for (const def of HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS) {
     if (def.matchRegex.test(clean)) return def;
@@ -175,7 +156,6 @@ export function matchAsianBroadcasterDef(name: string): AsianBroadcasterDef | nu
   const byId = (id: string) =>
     HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS.find((d) => d.id === id) || null;
   const low = clean.toLowerCase();
-  if (/\bnow\b/.test(low) && /\bsports|player|63\d|64\d\b/.test(low)) return byId('hk-now-sports');
   if (/\bbein\b/.test(low)) return byId('hk-bein-sports');
   if (/\belta\b|愛爾達|爱尔达/.test(low)) return byId('tw-elta-1');
   if (/\bhami\b/.test(low)) return byId('tw-hami-video');
@@ -188,6 +168,7 @@ export function findWarmAsianBroadcasterTracks(
   matchId: string,
   regionHint?: 'HK' | 'TW'
 ): TrackRecord[] {
+  if (EXCLUDED_NOW_TV_RE.test(broadcasterName)) return [];
   const matchedDef = matchAsianBroadcasterDef(broadcasterName);
   const keywords = matchedDef
     ? matchedDef.keywords
@@ -224,10 +205,10 @@ const HK_TW_KEYWORD_REGEXES = new Map<string, RegExp[]>(
 );
 
 const HK_TW_BROADCASTER_ITEM_RE =
-  /\b(?:now\s*(?:sports|player|premier|golf|63\d|64\d)|now\s*tv\b.*\b(?:hk|hong\s*kong|sports)|bein.*(?:hk|hong\s*kong|now)|elta(?:\s*sports|\s*tv)?|hami\s*video|dazn.*(?:tw|taiwan)|chunghwa|mod.*(?:tw|taiwan)|eleven\s*sports.*tw|videoland|tvb|viutv|viu\s*tv|rthk|hoy\s*tv|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|hong\s*kong|taiwan|taiwán)\b|(?:^|[\s|\[:(])(?:hk|tw|hkg|twn)\s*(?:[|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|繁體/i;
+  /\b(?:bein.*(?:hk|hong\s*kong)|elta(?:\s*sports|\s*tv)?|hami\s*video|dazn.*(?:tw|taiwan)|chunghwa|mod.*(?:tw|taiwan)|eleven\s*sports.*tw|videoland|tvb|viutv|viu\s*tv|rthk|hoy\s*tv|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|hong\s*kong|taiwan|taiwán)\b|(?:^|[\s|\[:(])(?:hk|tw|hkg|twn)\s*(?:[|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|繁體/i;
 
 const HK_TW_SPORTS_RE =
-  /\b(?:sport|sports|now\s*sports|now\s*player|now\s*63\d|now\s*64\d|now\s*premier|now\s*golf|elta|hami\s*video|dazn|bein|eleven|fox\s*sports|espn|nba|golf|tennis|racing|horseracing|mod.*sports)\b|體育|体育|運動|运动|緯來體育|緯來育樂|博斯|愛爾達|高爾夫|賽馬/i;
+  /\b(?:sport|sports|elta|hami\s*video|dazn|bein|eleven|fox\s*sports|espn|nba|golf|tennis|racing|horseracing|mod.*sports)\b|體育|体育|運動|运动|緯來體育|緯來育樂|博斯|愛爾達|高爾夫|賽馬/i;
 
 const DIVIDER_BANNER_RE = /[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/;
 const PPV_EVENT_OR_FOREIGN_CHANNEL_RE =
@@ -237,7 +218,7 @@ const NON_HK_TW_PREFIX_RE =
 const EXPLICIT_HK_TW_NAME_RE =
   /(?:^|[\s|\[:(])(?:hk|tw|hkg|twn)\s*[|:\-\])]/i;
 const EXPLICIT_HK_TW_BRAND_RE =
-  /\b(?:hong\s*kong|taiwan|taiwán|now\s*sports|elta\s*sports?|hami\s*video|viutv|rthk|hoy\s*tv)\b|香港|台灣|臺灣|愛爾達|翡翠|明珠|緯來|博斯/i;
+  /\b(?:hong\s*kong|taiwan|taiwán|elta\s*sports?|hami\s*video|viutv|rthk|hoy\s*tv)\b|香港|台灣|臺灣|愛爾達|翡翠|明珠|緯來|博斯/i;
 
 const ADULT_EXCLUDE_RE = /\b(?:adult|xxx|18\+|porn|erotic|sexy)\b/i;
 
@@ -267,7 +248,7 @@ export function getHydratedHkTwLiveChannels(): SpanishTdtChannel[] {
     for (const item of cat.liveStreams) {
       if (DIVIDER_BANNER_RE.test(item.name)) continue;
       const hay = `${item.categoryName} ${item.name}`;
-      if (ADULT_EXCLUDE_RE.test(hay) || PPV_EVENT_OR_FOREIGN_CHANNEL_RE.test(hay)) continue;
+      if (ADULT_EXCLUDE_RE.test(hay) || PPV_EVENT_OR_FOREIGN_CHANNEL_RE.test(hay) || EXCLUDED_NOW_TV_RE.test(hay)) continue;
       if (
         (NON_HK_TW_PREFIX_RE.test(item.name) || NON_HK_TW_PREFIX_RE.test(item.categoryName)) &&
         !EXPLICIT_HK_TW_NAME_RE.test(item.name) &&
@@ -393,7 +374,7 @@ export async function getAllServerHkTwLiveChannels(opts?: {
       for (const item of cat.liveStreams) {
         if (DIVIDER_BANNER_RE.test(item.name)) continue;
         const hay = `${item.categoryName} ${item.name}`;
-        if (ADULT_EXCLUDE_RE.test(hay) || PPV_EVENT_OR_FOREIGN_CHANNEL_RE.test(hay)) continue;
+        if (ADULT_EXCLUDE_RE.test(hay) || PPV_EVENT_OR_FOREIGN_CHANNEL_RE.test(hay) || EXCLUDED_NOW_TV_RE.test(hay)) continue;
         if (
           (NON_HK_TW_PREFIX_RE.test(item.name) || NON_HK_TW_PREFIX_RE.test(item.categoryName)) &&
           !EXPLICIT_HK_TW_NAME_RE.test(item.name) &&
@@ -414,7 +395,7 @@ export async function getAllServerHkTwLiveChannels(opts?: {
         const twPattern =
           /\b(?:taiwan|taiwán|twn|elta|hami|chunghwa|mod|videoland|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|eleven\s*sports\s*tw)\b|(?:^|[\s|\[:(])tw\s*(?:[|:\-\])]|$)|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|繁體/i;
         const hkPattern =
-          /\b(?:hong\s*kong|hkg|now\s*sports|now\s*player|now\s*tv\b.*\b(?:hk|hong\s*kong|sports)|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv)\b|(?:^|[\s|\[:(])hk\s*(?:[|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|港台|粵語/i;
+          /\b(?:hong\s*kong|hkg|tvb|jade|pearl|viutv|viu\s*tv|rthk|hoy\s*tv)\b|(?:^|[\s|\[:(])hk\s*(?:[|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|港台|粵語/i;
 
         let region: 'HK' | 'TW';
         if (hkPattern.test(nameHay) && !twPattern.test(nameHay)) {

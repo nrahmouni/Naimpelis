@@ -177,6 +177,16 @@ export function useAppNavigationHistory(params: {
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return undefined;
 
+    const ensureRootGuard = () => {
+      if (!getGuardType(window.history.state)) {
+        window.history.replaceState(
+          { ...(window.history.state || {}), __riffanGuard: 'root', __depth: 0 },
+          '',
+          window.location.href
+        );
+      }
+    };
+
     const handlePopState = () => {
       if (suppressNextPopRef.current) {
         suppressNextPopRef.current = false;
@@ -189,6 +199,7 @@ export function useAppNavigationHistory(params: {
       if (tryConsumeBackInterceptor()) {
         markBackPopHandled();
         disarmExitWindow();
+        ensureRootGuard();
         return;
       }
 
@@ -197,6 +208,7 @@ export function useAppNavigationHistory(params: {
         markBackPopHandled();
         disarmExitWindow();
         cur.onExitFullscreen();
+        ensureRootGuard();
         return;
       }
 
@@ -205,6 +217,7 @@ export function useAppNavigationHistory(params: {
         markBackPopHandled();
         disarmExitWindow();
         cur.onMinimizePlayer();
+        ensureRootGuard();
         return;
       }
 
@@ -213,6 +226,7 @@ export function useAppNavigationHistory(params: {
         markBackPopHandled();
         disarmExitWindow();
         cur.onReturnToEntry();
+        ensureRootGuard();
         return;
       }
 
@@ -221,13 +235,7 @@ export function useAppNavigationHistory(params: {
         markBackPopHandled();
         disarmExitWindow();
         cur.onReturnToLogin?.();
-        if (!getGuardType(window.history.state)) {
-          window.history.replaceState(
-            { ...(window.history.state || {}), __riffanGuard: 'root', __depth: 0 },
-            '',
-            window.location.href
-          );
-        }
+        ensureRootGuard();
         return;
       }
 

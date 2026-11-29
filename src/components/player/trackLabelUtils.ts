@@ -100,7 +100,7 @@ export function formatUniqueTrackChipLabels(
   });
 }
 
-export type CanonicalTrackLang = 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT' | 'HK' | 'TW' | 'ZH';
+export type CanonicalTrackLang = 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT' | 'HK' | 'TW' | 'ZH' | 'OTHER';
 
 export function resolveTrackLang(
   tr?: StreamTrack | null,
@@ -108,11 +108,12 @@ export function resolveTrackLang(
 ): CanonicalTrackLang {
   const raw = String(tr?.lang || contextMeta?.fallbackLang || '').toUpperCase();
   if (!tr && !raw && !contextMeta?.subtitle && !contextMeta?.title) return 'ES';
-  const label = `${tr?.label || ''} ${contextMeta?.subtitle || ''} ${contextMeta?.title || ''}`.toLowerCase();
+  const trackLabelOnly = String(tr?.label || '');
+  const label = `${trackLabelOnly} ${contextMeta?.subtitle || ''} ${contextMeta?.title || ''}`.toLowerCase();
 
   if (
     raw === 'HK' ||
-    /\b(?:now\s*tv|now\s*sports|now\s*player|bein\s*sports\s*(?:hk|hong\s*kong)|bein\s*sports\s*connect\s*(?:hk|hong\s*kong)|hong\s*kong)\b/i.test(
+    /\b(?:bein\s*sports\s*(?:hk|hong\s*kong)|bein\s*sports\s*connect\s*(?:hk|hong\s*kong)|hong\s*kong)\b/i.test(
       label
     ) ||
     /粵語|廣東話/.test(label)
@@ -156,6 +157,19 @@ export function resolveTrackLang(
   }
   if (raw === 'VOSE' || raw.includes('SUB') || label.includes('vose') || label.includes('subtitul')) {
     return 'VOSE';
+  }
+  if (
+    raw === 'OTHER' ||
+    raw === 'OT' ||
+    raw === 'UND' ||
+    /^\s*(?:NO|NOR|SWE|SV|DK|DA|FI|FIN|NL|NLD|PL|POL|RU|RUS|TR|TUR|HU|HUN|RO|RON|CS|CES|EL|GRE|HI|HIN|FR|FRE|DE|GER|IT|ITA|PT|POR|AR|ARA|MULTI-SUB)\s*[|:\-]/i.test(
+      trackLabelOnly
+    ) ||
+    /\((?:NO|NOR|SWE|NL|PL|RU|TR|HU|RO|CS|EL|HI|FR|DE|IT|PT|HIN)\)|\[(?:NO|NOR|SWE|NL|PL|RU|TR|HU|RO|CS|EL|HI|FR|DE|IT|PT|HIN)\]|\b(?:NORWEGIAN|SWEDISH|DANISH|FINNISH|DUTCH|POLISH|RUSSIAN|TURKISH|HINDI|FRENCH|GERMAN|ITALIAN|PORTUGUESE|ARABIC)\b/i.test(
+      trackLabelOnly
+    )
+  ) {
+    return 'OTHER';
   }
   if (
     raw === 'EN' ||

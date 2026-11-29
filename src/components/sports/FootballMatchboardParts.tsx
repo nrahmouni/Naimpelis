@@ -406,7 +406,6 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                       const isSky = /sky sports/i.test(ch.label || '');
                       const isTnt = /tnt sports/i.test(ch.label || '');
                       const isFifa = /fifa\+/i.test(ch.label || '');
-                      const isNowHk = /now\s*(?:tv|sports|player)/i.test(ch.label || '');
                       const isBeinHk = /bein.*hk|hong\s*kong/i.test(ch.label || '');
                       const isEltaTw = /elta|hami|mod\b/i.test(ch.label || '');
 
@@ -447,9 +446,7 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                                       ? 'Movistar Plus+ · Guía TV'
                                       : 'Español · Guía TV'
                                     : isHk
-                                    ? isNowHk
-                                      ? 'Now TV (Now Sports / Player) · Hong Kong'
-                                      : isBeinHk
+                                    ? isBeinHk
                                       ? 'beIN SPORTS Hong Kong · Champions League'
                                       : 'Hong Kong · Guía TV Oficial'
                                     : isTw

@@ -1,11 +1,12 @@
 /**
  * @module HomeHeroSpotlight
- * @description StreamVid-inspired full-bleed Hero Showcase Carousel on RiffanTV Home.
- * Highlights live sports matches (when active) plus top 4K/Castellano movies & series
- * with edge-to-edge artwork, dual scrims, swipe gestures, and 1-tap play.
+ * @description Informative, crisp Hero Showcase Carousel on RiffanTV Home.
+ * Renders full-bleed HD backdrops (`absolute inset-0`) with high-contrast scrims,
+ * framed vertical posters + ratings/genres/synopsis for Cinema & Series,
+ * and dual-crest verified TV-guide cards for Live/Upcoming Football.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Info, Play, Radio } from 'lucide-react';
+import { CalendarClock, Film, Info, Play, Radio, Star, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SportsMatch } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -21,15 +22,32 @@ interface HomeHeroSpotlightProps {
   onPlayMatch: (match: SportsMatch) => void;
 }
 
+function upgradeHeroArtworkUrl(url: string | undefined, variant: 'backdrop' | 'poster'): string | undefined {
+  if (!url || typeof url !== 'string') return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  if (/image\.tmdb\.org\/t\/p\//i.test(trimmed)) {
+    const targetSize = variant === 'backdrop' ? 'w1280' : 'w780';
+    return trimmed.replace(/\/t\/p\/(?:w\d+|original)\//i, `/t/p/${targetSize}/`);
+  }
+  return trimmed;
+}
+
 type HeroSlide =
   | {
       kind: 'match';
       id: string;
       eyebrow: string;
       title: string;
-      meta: string;
+      competition: string;
+      scoreLabel: string;
+      timeLabel: string;
+      verifiedChannels: string[];
       synopsis: string;
-      backdrop?: string;
+      homeTeam: string;
+      awayTeam: string;
+      homeLogo?: string;
+      awayLogo?: string;
       isLive: boolean;
       match: SportsMatch;
     }
@@ -38,10 +56,15 @@ type HeroSlide =
       id: string;
       eyebrow: string;
       title: string;
-      meta: string;
+      year: string;
+      rating: string;
+      qualityBadge: string;
+      genres: string[];
+      extraMeta: string;
       synopsis: string;
       backdrop?: string;
       poster?: string;
+      hasTrueBackdrop: boolean;
       item: CatalogMovie;
     };
 
@@ -67,7 +90,6 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       }
       if (m.matchMeta?.statusState === 'finished') return false;
       const hay = `${m.matchMeta?.leagueSlug || ''} ${m.matchMeta?.leagueName || ''} ${m.competition || ''} ${m.title || ''}`.toLowerCase();
-      // Never mistake Barcelona SC (Ecuador / LigaPro) or youth/women's reserves for FC Barcelona (Spain)
       if (/\b(?:ecuador|ecu\.|liga\s*pro|ecua|aucas|guayaquil|barcelona\s*sc|conmebol)\b/i.test(hay)) {
         return false;
       }
@@ -95,19 +117,43 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       eligibleMatches.find((m) => m.isLive || m.matchMeta?.statusState === 'live') ||
       eligibleMatches.find((m) => isEuropeanOrFeaturedMatch(m)) ||
       eligibleMatches[0];
+
     if (activeMatch) {
       const isLiveNow = Boolean(activeMatch.isLive || activeMatch.matchMeta?.statusState === 'live');
-      const home = activeMatch.matchMeta?.homeTeam;
-      const away = activeMatch.matchMeta?.awayTeam;
+      const home = activeMatch.matchMeta?.homeTeam || activeMatch.title.split(/\s+vs\s+/i)[0] || '';
+      const away = activeMatch.matchMeta?.awayTeam || activeMatch.title.split(/\s+vs\s+/i)[1] || '';
       const title = home && away ? `${home} vs ${away}` : activeMatch.title;
-      const score =
+      const scoreLabel =
         isLiveNow &&
         activeMatch.matchMeta?.homeScore !== undefined &&
         activeMatch.matchMeta?.awayScore !== undefined &&
         /^\d+$/.test(String(activeMatch.matchMeta.homeScore)) &&
         /^\d+$/.test(String(activeMatch.matchMeta.awayScore))
-          ? `${activeMatch.matchMeta.homeScore}–${activeMatch.matchMeta.awayScore}`
-          : '';
+          ? `${activeMatch.matchMeta.homeScore} – ${activeMatch.matchMeta.awayScore}`
+          : 'VS';
+      const verifiedChannels = Array.from(
+        new Set(
+          (activeMatch.channels || [])
+            .map((ch) =>
+              String(ch.label || '')
+                .replace(/\s*\([^)]*·[^)]*\)/g, '')
+                .replace(/\s*\([^)]*$/g, '')
+                .split('·')[0]
+                .replace(/\b(?:Oficial|Gu[ií]a\s*TV)\b/gi, '')
+                .replace(/\|[A-Z]{2,4}\|\s*/g, '')
+                .replace(/\s{2,}/g, ' ')
+                .trim()
+            )
+            .filter((name) => name && !/now\s*(?:tv|sports|player)/i.test(name))
+        )
+      ).slice(0, 3);
+      const timeLabel =
+        (isLiveNow ? activeMatch.matchMeta?.statusLabel : '') ||
+        activeMatch.matchMeta?.kickoffTime ||
+        activeMatch.time ||
+        activeMatch.matchMeta?.statusLabel ||
+        '';
+
       out.push({
         kind: 'match',
         id: `hero-match-${activeMatch.id}`,
@@ -115,73 +161,130 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           ? pickLang(lang, { es: 'EN DIRECTO · FÚTBOL', ca: 'EN DIRECTE · FUTBOL', en: 'LIVE · FOOTBALL' })
           : pickLang(lang, { es: 'PRÓXIMO PARTIDO', ca: 'PROPER PARTIT', en: 'UPCOMING MATCH' }),
         title,
-        meta: [
-          activeMatch.competition || 'Fútbol HD',
-          score,
-          activeMatch.matchMeta?.kickoffTime || activeMatch.time || '',
-        ]
-          .filter(Boolean)
-          .join(' · '),
-        synopsis: pickLang(lang, {
-          es: 'Multiseñal deportiva en alta definición y cambio instantáneo de idioma o servidor.',
-          ca: 'Multisenyal esportiva en alta definició i canvi instantani d’idioma o servidor.',
-          en: 'Multi-signal sports coverage in HD with instant language and feed switching.',
-        }),
-        backdrop: activeMatch.matchMeta?.homeLogo || undefined,
+        competition: activeMatch.matchMeta?.leagueName || activeMatch.competition || 'Fútbol HD',
+        scoreLabel,
+        timeLabel,
+        verifiedChannels,
+        synopsis:
+          verifiedChannels.length > 0
+            ? pickLang(lang, {
+                es: `Retransmisión verificada en ${verifiedChannels.join(' · ')} con cambio rápido de señal.`,
+                ca: `Retransmissió verificada a ${verifiedChannels.join(' · ')} amb canvi ràpid de senyal.`,
+                en: `Verified broadcast on ${verifiedChannels.join(' · ')} with instant feed switching.`,
+              })
+            : pickLang(lang, {
+                es: 'Multiseñal deportiva en alta definición con verificación de guía oficial.',
+                ca: 'Multisenyal esportiva en alta definició amb verificació de guia oficial.',
+                en: 'Multi-signal sports broadcast verified against official TV schedule.',
+              }),
+        homeTeam: home,
+        awayTeam: away,
+        homeLogo: activeMatch.matchMeta?.homeLogo,
+        awayLogo: activeMatch.matchMeta?.awayLogo,
         isLive: isLiveNow,
         match: activeMatch,
       });
     }
 
-    const featuredMovies = movies.filter((m) => m.backdrop || m.poster).slice(0, 4);
+    const cleanHeroSynopsis = (raw: string | undefined, fallback: string): string => {
+      const txt = String(raw || '').trim();
+      if (!txt || /reproducci[oó]n\s+directa\s+hls|v[ií]a\s+(?:movidy|embed|stream)|embed69/i.test(txt)) {
+        return fallback;
+      }
+      return txt;
+    };
+
+    const scoreVodHeroCandidate = (v: CatalogMovie): number => {
+      const upBg = upgradeHeroArtworkUrl(v.backdrop, 'backdrop');
+      const upPoster = upgradeHeroArtworkUrl(v.poster, 'poster');
+      const hasDistinctBackdrop = Boolean(upBg && upPoster && upBg !== upPoster);
+      const hasRealSynopsis = Boolean(
+        v.overview &&
+          v.overview.trim().length > 40 &&
+          !/reproducci[oó]n\s+directa\s+hls|v[ií]a\s+(?:movidy|embed)|embed69/i.test(v.overview)
+      );
+      return (
+        (hasDistinctBackdrop ? 12 : upBg ? 3 : 0) +
+        (hasRealSynopsis ? 6 : 0) +
+        (v.rating ? 4 : 0) +
+        (v.year ? 3 : 0) +
+        ((v.genres || []).length > 0 ? 3 : 0) +
+        (v.is4k ? 2 : 0)
+      );
+    };
+
+    const featuredMovies = [...movies]
+      .filter((m) => m.backdrop || m.poster)
+      .sort((a, b) => scoreVodHeroCandidate(b) - scoreVodHeroCandidate(a))
+      .slice(0, 4);
+
     for (const m of featuredMovies) {
+      const upgradedBackdrop = upgradeHeroArtworkUrl(m.backdrop, 'backdrop');
+      const upgradedPoster = upgradeHeroArtworkUrl(m.poster, 'poster');
+      const hasTrueBackdrop = Boolean(upgradedBackdrop && upgradedBackdrop !== upgradedPoster);
       out.push({
         kind: 'movie',
         id: `hero-mov-${m.id}`,
         eyebrow: m.is4k
-          ? pickLang(lang, { es: 'DESTACADA · 4K UHD', ca: 'DESTACADA · 4K UHD', en: 'FEATURED · 4K UHD' })
-          : pickLang(lang, { es: 'CINE EN CARTELERA', ca: 'CINEMA DESTACAT', en: 'FEATURED MOVIE' }),
+          ? pickLang(lang, { es: 'ESTRENO · 4K UHD', ca: 'ESTRENA · 4K UHD', en: 'FEATURED · 4K UHD' })
+          : pickLang(lang, { es: 'CINE DESTACADO', ca: 'CINEMA DESTACAT', en: 'FEATURED MOVIE' }),
         title: m.title,
-        meta: [m.year, m.rating ? `★ ${m.rating}` : '', ...(m.genres || []).slice(0, 2), m.is4k ? '4K UHD' : '1080p']
-          .filter(Boolean)
-          .join(' · '),
-        synopsis:
-          m.overview ||
+        year: m.year ? String(m.year) : '',
+        rating: m.rating ? String(m.rating) : '',
+        qualityBadge: m.is4k ? '4K UHD' : '1080p HD',
+        genres: (m.genres || []).slice(0, 3),
+        extraMeta: m.platform
+          ? String(m.platform)
+          : (m.languages || []).includes('CASTELLANO')
+          ? 'Castellano'
+          : '',
+        synopsis: cleanHeroSynopsis(
+          m.overview,
           pickLang(lang, {
-            es: 'Reproducción directa en la mejor calidad disponible y audio en Castellano.',
-            ca: 'Reproducció directa en la millor qualitat disponible.',
-            en: 'Instant playback in highest available quality.',
-          }),
-        backdrop: m.backdrop || m.poster,
-        poster: m.poster,
+            es: 'Disponible para reproducir al instante con selección de servidor, idioma y subtítulos.',
+            ca: 'Disponible per reproduir a l’instant amb selecció de servidor, idioma i subtítols.',
+            en: 'Ready for instant streaming with server, language, and subtitle selection.',
+          })
+        ),
+        backdrop: upgradedBackdrop || upgradedPoster,
+        poster: upgradedPoster || upgradedBackdrop,
+        hasTrueBackdrop,
         item: { ...m, mediaType: 'movie' },
       });
     }
 
-    const featuredSeries = series.filter((s) => s.backdrop || s.poster).slice(0, 2);
+    const featuredSeries = [...series]
+      .filter((s) => s.backdrop || s.poster)
+      .sort((a, b) => scoreVodHeroCandidate(b) - scoreVodHeroCandidate(a))
+      .slice(0, 2);
+
     for (const s of featuredSeries) {
+      const upgradedBackdrop = upgradeHeroArtworkUrl(s.backdrop, 'backdrop');
+      const upgradedPoster = upgradeHeroArtworkUrl(s.poster, 'poster');
+      const hasTrueBackdrop = Boolean(upgradedBackdrop && upgradedBackdrop !== upgradedPoster);
       out.push({
         kind: 'series',
         id: `hero-ser-${s.id}`,
-        eyebrow: pickLang(lang, { es: 'SERIE DEL MOMENTO', ca: 'SÈRIE DEL MOMENT', en: 'TRENDING SERIES' }),
+        eyebrow: pickLang(lang, { es: 'SERIE DESTACADA', ca: 'SÈRIE DESTACADA', en: 'FEATURED SERIES' }),
         title: s.title,
-        meta: [
-          s.year,
-          s.rating ? `★ ${s.rating}` : '',
-          s.seasonsCount ? `${s.seasonsCount} Temp.` : '',
-          s.is4k ? '4K' : 'FHD',
-        ]
-          .filter(Boolean)
-          .join(' · '),
-        synopsis:
-          s.overview ||
+        year: s.year ? String(s.year) : '',
+        rating: s.rating ? String(s.rating) : '',
+        qualityBadge: s.is4k ? '4K UHD' : 'FHD',
+        genres: (s.genres || []).slice(0, 3),
+        extraMeta: s.seasonsCount
+          ? `${s.seasonsCount} ${pickLang(lang, { es: 'Temp.', ca: 'Temp.', en: 'Seasons' })}`
+          : '',
+        synopsis: cleanHeroSynopsis(
+          s.overview,
           pickLang(lang, {
-            es: 'Todos los episodios disponibles listos para ver al instante.',
-            ca: 'Tots els episodis disponibles a punt per veure a l’instant.',
-            en: 'All episodes ready for instant streaming.',
-          }),
-        backdrop: s.backdrop || s.poster,
-        poster: s.poster,
+            es: 'Temporadas y episodios completos listos con audio multi-idioma y subtítulos.',
+            ca: 'Temporades i episodis complets a punt amb àudio multi-idioma i subtítols.',
+            en: 'Full seasons and episodes ready with multi-audio and subtitles.',
+          })
+        ),
+        backdrop: upgradedBackdrop || upgradedPoster,
+        poster: upgradedPoster || upgradedBackdrop,
+        hasTrueBackdrop,
         item: { ...s, mediaType: 'tv' },
       });
     }
@@ -193,7 +296,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
     if (slides.length <= 1 || paused) return;
     const timer = window.setInterval(() => {
       setSlideIndex((prev) => (prev + 1) % slides.length);
-    }, 6500);
+    }, 9000);
     return () => window.clearInterval(timer);
   }, [slides.length, paused]);
 
@@ -219,52 +322,57 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onTouchStart={(e) => {
+        setPaused(true);
         touchStartXRef.current = e.touches[0]?.clientX ?? null;
       }}
       onTouchEnd={(e) => {
-        if (touchStartXRef.current === null || slides.length <= 1) return;
-        const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
-        const dx = endX - touchStartXRef.current;
-        touchStartXRef.current = null;
-        if (Math.abs(dx) > 40) {
-          setSlideIndex((prev) =>
-            dx < 0 ? (prev + 1) % slides.length : (prev - 1 + slides.length) % slides.length
-          );
+        if (touchStartXRef.current !== null && slides.length > 1) {
+          const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+          const dx = endX - touchStartXRef.current;
+          if (Math.abs(dx) > 40) {
+            setSlideIndex((prev) =>
+              dx < 0 ? (prev + 1) % slides.length : (prev - 1 + slides.length) % slides.length
+            );
+          }
         }
+        touchStartXRef.current = null;
+        setPaused(false);
       }}
-      className="group relative w-full min-h-[250px] sm:min-h-[320px] aspect-[16/10] sm:aspect-[21/9] rounded-3xl overflow-hidden bg-[#0D0F17] border border-white/[0.09] shadow-[0_24px_60px_rgba(0,0,0,0.72)]"
+      className="group relative w-full min-h-[270px] sm:min-h-[340px] lg:min-h-[380px] rounded-3xl overflow-hidden bg-[#0A0C14] border border-white/[0.1] shadow-[0_24px_60px_rgba(0,0,0,0.75)] flex items-stretch"
     >
-      {activeSlide.kind === 'match' ? (
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(124,58,237,0.34),rgba(7,8,12,0.96)_62%)] flex items-center justify-end pr-8 sm:pr-16 pointer-events-none">
-          {activeSlide.backdrop && (
-            <img
-              src={activeSlide.backdrop}
-              alt={activeSlide.title}
-              referrerPolicy="no-referrer"
-              className="w-36 h-36 sm:w-52 sm:h-52 object-contain opacity-25 blur-[1px]"
-            />
-          )}
-        </div>
-      ) : (
-        <img
-          src={activeSlide.backdrop || activeSlide.poster}
-          alt={activeSlide.title}
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-center sm:group-hover:scale-[1.03] transition-transform duration-700"
-        />
-      )}
+      {/* Absolute Background Artwork Layer (never disrupts foreground flex flow) */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+        {activeSlide.kind === 'match' ? (
+          <div className="w-full h-full bg-[radial-gradient(ellipse_at_top_right,rgba(124,58,237,0.34),rgba(7,8,12,0.98)_65%)]" />
+        ) : activeSlide.backdrop ? (
+          <img
+            src={activeSlide.backdrop}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className={`w-full h-full object-cover object-center transition-transform duration-700 ${
+              activeSlide.hasTrueBackdrop
+                ? 'opacity-85 sm:group-hover:scale-[1.03]'
+                : 'opacity-35 blur-md scale-110'
+            }`}
+          />
+        ) : (
+          <div className="w-full h-full bg-[radial-gradient(ellipse_at_top_right,rgba(124,58,237,0.28),rgba(7,8,12,0.98)_68%)]" />
+        )}
 
-      {/* StreamVid Dual Scrims for crystal legibility */}
-      <div className="absolute inset-0 bg-gradient-to-t from-[#07080C] via-[#07080C]/55 to-transparent" />
-      <div className="absolute inset-0 bg-gradient-to-r from-[#07080C]/92 via-[#07080C]/45 to-transparent" />
+        {/* Dual Cinematic Scrims for razor-sharp text legibility */}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#07080C] via-[#07080C]/60 to-[#07080C]/25" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#07080C]/95 via-[#07080C]/75 to-[#07080C]/30" />
+      </div>
 
+      {/* Desktop prev / next controls */}
       {slides.length > 1 && (
         <>
           <button
             type="button"
             aria-label="Anterior"
             onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
-            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/55 hover:bg-[#7C3AED] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20"
+            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/65 hover:bg-[#7C3AED] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20"
           >
             <RiffanChevronLeftIcon size={18} tone="current" animate="none" />
           </button>
@@ -272,89 +380,222 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             type="button"
             aria-label="Siguiente"
             onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
-            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/55 hover:bg-[#7C3AED] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20"
+            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/65 hover:bg-[#7C3AED] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20"
           >
             <RiffanChevronRightIcon size={18} tone="current" animate="none" />
           </button>
         </>
       )}
 
-      <div className="relative z-10 h-full p-4 sm:p-8 flex flex-col justify-end gap-2.5 max-w-2xl">
-        <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-widest">
-          {activeSlide.kind === 'match' && activeSlide.isLive ? (
-            <span className="inline-flex items-center gap-1.5 text-[#EB0400]">
-              <Radio className="w-3.5 h-3.5 animate-pulse" />
-              <span>{activeSlide.eyebrow}</span>
-            </span>
-          ) : (
-            <span className="text-[#A78BFA]">{activeSlide.eyebrow}</span>
-          )}
-        </div>
-
-        <h2 className="font-display font-black text-fluid-hero text-white leading-tight text-balance">
-          {activeSlide.title}
-        </h2>
-
-        {activeSlide.meta && (
-          <p className="text-xs sm:text-sm font-medium text-zinc-200 tabular-nums">
-            {activeSlide.meta}
-          </p>
-        )}
-
-        <p className="hidden sm:block text-xs sm:text-sm text-zinc-300 line-clamp-2 max-w-xl leading-relaxed">
-          {activeSlide.synopsis}
-        </p>
-
-        <div className="flex items-center justify-between gap-3 pt-1">
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handlePrimaryAction}
-              className="min-h-11 px-5 sm:px-6 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs sm:text-sm font-bold text-white inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all shadow-[0_10px_28px_rgba(124,58,237,0.45)]"
-            >
-              <Play className="w-4 h-4 fill-current shrink-0" />
-              <span>
-                {activeSlide.kind === 'series'
-                  ? pickLang(lang, { es: 'Ver episodios', ca: 'Veure episodis', en: 'Watch episodes' })
-                  : pickLang(lang, { es: 'Reproducir ahora', ca: 'Reproduir ara', en: 'Watch now' })}
+      {/* Foreground Content + Sharp Framed Visual Card */}
+      <div className="relative z-10 w-full p-4 sm:p-8 lg:px-12 flex items-end sm:items-center justify-between gap-5">
+        <div className="flex-1 min-w-0 flex flex-col justify-end gap-2.5 max-w-2xl">
+          {/* Top Eyebrow + Metadata Pills */}
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider">
+            {activeSlide.kind === 'match' && activeSlide.isLive ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EB0400]/20 border border-[#EB0400]/45 text-[#FF6B6B]">
+                <Radio className="w-3 h-3 animate-pulse" />
+                <span>{activeSlide.eyebrow}</span>
               </span>
-            </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#7C3AED]/25 border border-[#8B5CF6]/45 text-[#C4B5FD]">
+                {activeSlide.kind !== 'match' && <Film className="w-3 h-3" />}
+                <span>{activeSlide.eyebrow}</span>
+              </span>
+            )}
 
-            {activeSlide.kind !== 'match' && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  if (activeSlide.kind === 'series') onOpenSeries(activeSlide.item);
-                  else onPlayMovie(activeSlide.item);
-                }}
-                className="min-h-11 px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
-              >
-                <Info className="w-4 h-4 shrink-0" />
-                <span>{pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}</span>
-              </button>
+            {activeSlide.kind !== 'match' ? (
+              <>
+                {activeSlide.rating && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 font-mono">
+                    <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                    {activeSlide.rating}
+                  </span>
+                )}
+                {activeSlide.year && (
+                  <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-zinc-200 font-mono">
+                    {activeSlide.year}
+                  </span>
+                )}
+                {activeSlide.extraMeta && (
+                  <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-zinc-200">
+                    {activeSlide.extraMeta}
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-zinc-100">
+                  {activeSlide.competition}
+                </span>
+                {activeSlide.timeLabel && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.08] text-zinc-200 font-mono">
+                    <CalendarClock className="w-3 h-3 text-[#A78BFA]" />
+                    {activeSlide.timeLabel}
+                  </span>
+                )}
+              </>
             )}
           </div>
 
-          {slides.length > 1 && (
-            <div className="flex items-center gap-1.5 shrink-0">
-              {slides.map((s, idx) => {
-                const active = idx === activeIdx;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setSlideIndex(idx)}
-                    aria-label={`Highlight ${idx + 1}`}
-                    className={`h-2 rounded-full transition-all cursor-pointer ${
-                      active ? 'w-6 bg-[#8B5CF6]' : 'w-2 bg-white/35 hover:bg-white/60'
-                    }`}
-                  />
-                );
-              })}
+          {/* Slide Title */}
+          <h2 className="font-display font-black text-xl sm:text-3xl lg:text-4xl text-white leading-tight line-clamp-2 text-balance drop-shadow-md">
+            {activeSlide.title}
+          </h2>
+
+          {/* Genres / Verified Broadcasters Row */}
+          {activeSlide.kind !== 'match' && activeSlide.genres.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-zinc-300">
+              {activeSlide.genres.map((g) => (
+                <span
+                  key={g}
+                  className="px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/[0.08] text-[11px]"
+                >
+                  {g}
+                </span>
+              ))}
             </div>
           )}
+
+          {activeSlide.kind === 'match' && activeSlide.verifiedChannels.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+              {activeSlide.verifiedChannels.map((chLabel) => (
+                <span
+                  key={chLabel}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[11px]"
+                >
+                  <Tv className="w-3 h-3 shrink-0" />
+                  <span>{chLabel}</span>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Informative Synopsis (visible on both mobile & desktop) */}
+          <p className="text-xs sm:text-sm text-zinc-200/95 line-clamp-2 max-w-xl leading-relaxed">
+            {activeSlide.synopsis}
+          </p>
+
+          {/* Action Row + Slide Indicators */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handlePrimaryAction}
+                className="min-h-10 sm:min-h-11 px-4 sm:px-6 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs sm:text-sm font-bold text-white inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all shadow-[0_10px_28px_rgba(124,58,237,0.45)]"
+              >
+                <Play className="w-4 h-4 fill-current shrink-0" />
+                <span>
+                  {activeSlide.kind === 'series'
+                    ? pickLang(lang, { es: 'Ver episodios', ca: 'Veure episodis', en: 'Watch episodes' })
+                    : pickLang(lang, { es: 'Reproducir ahora', ca: 'Reproduir ara', en: 'Watch now' })}
+                </span>
+              </button>
+
+              {activeSlide.kind !== 'match' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    if (activeSlide.kind === 'series') onOpenSeries(activeSlide.item);
+                    else onPlayMovie(activeSlide.item);
+                  }}
+                  className="min-h-10 sm:min-h-11 px-3.5 sm:px-4 rounded-2xl bg-white/[0.1] hover:bg-white/[0.18] border border-white/15 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                >
+                  <Info className="w-4 h-4 shrink-0" />
+                  <span>{pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}</span>
+                </button>
+              )}
+            </div>
+
+            {slides.length > 1 && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {slides.map((s, idx) => {
+                  const active = idx === activeIdx;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setSlideIndex(idx)}
+                      aria-label={`Highlight ${idx + 1}`}
+                      className={`h-2 rounded-full transition-all cursor-pointer ${
+                        active ? 'w-6 bg-[#8B5CF6]' : 'w-2 bg-white/35 hover:bg-white/60'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
+
+        {/* Crisp Framed Right Visual Card */}
+        {activeSlide.kind !== 'match' && activeSlide.poster && (
+          <div className="hidden sm:block shrink-0 w-28 md:w-36 lg:w-40 aspect-[2/3] rounded-2xl overflow-hidden border border-white/20 bg-zinc-900 shadow-[0_20px_48px_rgba(0,0,0,0.85)]">
+            <img
+              src={activeSlide.poster}
+              alt={activeSlide.title}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+          </div>
+        )}
+
+        {activeSlide.kind === 'match' && (
+          <div className="hidden md:flex shrink-0 w-72 rounded-2xl bg-black/55 backdrop-blur-xl border border-white/15 p-4 flex-col items-center gap-3 shadow-[0_20px_48px_rgba(0,0,0,0.85)]">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 text-center">
+              {activeSlide.competition}
+            </div>
+            <div className="w-full flex items-center justify-between gap-3">
+              <div className="flex-1 flex flex-col items-center gap-1.5 min-w-0">
+                {activeSlide.homeLogo ? (
+                  <img
+                    src={activeSlide.homeLogo}
+                    alt={activeSlide.homeTeam}
+                    referrerPolicy="no-referrer"
+                    className="w-14 h-14 object-contain drop-shadow-md"
+                  />
+                ) : (
+                  <div className="w-14 h-14 rounded-full bg-white/10 flex items-center justify-center text-sm font-bold text-white">
+                    {activeSlide.homeTeam.slice(0, 3).toUpperCase()}
+                  </div>
+                )}
+                <span className="text-xs font-bold text-white text-center line-clamp-1">
+                  {activeSlide.homeTeam}
+                </span>
+              </div>
+
+              <div className="shrink-0 flex flex-col items-center gap-1">
+                <span className="font-mono font-black text-xl text-white tabular-nums">
+                  {activeSlide.scoreLabel}
+                </span>
+                {activeSlide.timeLabel && (
+                  <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-mono text-zinc-200">
+                    {activeSlide.timeLabel}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex-1 flex flex-col items-center gap-1.5 min-w-0">
+                {activeSlide.awayLogo ? (
+                  <img
+                    src={activeSlide.awayLogo}
+                    alt={activeSlide.awayTeam}
+                    referrerPolicy="no-referrer"
+                    className="w-14 h-14 object-contain drop-shadow-md"
+                  />
+                ) : (
+                  <div className="w-14 h-14 rounded-full bg-white/10 flex items-center justify-center text-sm font-bold text-white">
+                    {activeSlide.awayTeam.slice(0, 3).toUpperCase()}
+                  </div>
+                )}
+                <span className="text-xs font-bold text-white text-center line-clamp-1">
+                  {activeSlide.awayTeam}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

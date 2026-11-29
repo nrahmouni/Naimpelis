@@ -100,6 +100,11 @@ describe('Signed Android APK Builder Service', () => {
     expect(dexText).toContain('https://naimcine.example.app/?platform=android&web=1');
     expect(dexText).toContain('NaimWebChromeClient');
     expect(dexText).toContain('onPermissionRequest');
+    expect(dexText).toContain('onJsPrompt');
+    expect(dexText).toContain('__riffan_pip__');
+    expect(dexText).toContain('__riffan_exit__');
+    expect(dexText).toContain('__riffanAndroidBackPress');
+    expect(dexText).toContain('enterPictureInPictureMode');
     expect(dexText).toContain('requestPermissions');
     expect(dexText).toContain('android.permission.RECORD_AUDIO');
 

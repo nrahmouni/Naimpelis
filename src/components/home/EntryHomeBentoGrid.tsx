@@ -289,9 +289,9 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
       id: 'hktw',
       title: 'Hong Kong · Taiwán',
       subtitle: pickLang(lang, {
-        es: 'Now Sports, ELTA y TV HK/TW',
-        ca: 'Now Sports, ELTA i TV HK/TW',
-        en: 'Now Sports, ELTA & HK/TW TV',
+        es: 'ELTA Sports, beIN HK y TV HK/TW',
+        ca: 'ELTA Sports, beIN HK i TV HK/TW',
+        en: 'ELTA Sports, beIN HK & HK/TW TV',
         zh: '香港 · 台湾体育及综合',
       }),
       icon: (

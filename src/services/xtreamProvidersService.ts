@@ -59,6 +59,14 @@ export async function syncSingleProviderCatalog(
     }
   }
 
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 16_000) : null;
+  const onOuterAbort = () => controller?.abort();
+  if (options.signal && controller) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener('abort', onOuterAbort, { once: true });
+  }
+
   try {
     const res = await fetch('/api/providers/xtream/sync', {
       method: 'POST',
@@ -68,7 +76,7 @@ export async function syncSingleProviderCatalog(
         forceRefresh: Boolean(options.forceRefresh),
         lite: true,
       }),
-      signal: options.signal,
+      signal: controller?.signal ?? options.signal,
     });
 
     if (!res.ok) {
@@ -92,6 +100,9 @@ export async function syncSingleProviderCatalog(
     return catalog;
   } catch {
     return createEmptyErrorCatalog(summary);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+    if (options.signal) options.signal.removeEventListener('abort', onOuterAbort);
   }
 }
 
@@ -166,9 +177,9 @@ export async function syncAllDefaultProvidersProgressively(
     return aWarm - bWarm || a - b;
   });
 
-  // Phase 2: Sync remaining servers with bounded concurrency (max 4 simultaneous)
+  // Phase 2: Sync remaining servers with bounded concurrency (max 5 simultaneous)
   let cursor = 0;
-  const workerCount = Math.min(4, queueIndices.length);
+  const workerCount = Math.min(5, queueIndices.length);
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
       while (cursor < queueIndices.length) {

@@ -136,13 +136,24 @@ export function mapPathToServiceId(pathname: string): MicroserviceId {
     pathname.startsWith('/api/hls-proxy') ||
     pathname.startsWith('/api/ts-proxy') ||
     pathname.startsWith('/api/subtitles') ||
-    pathname.startsWith('/api/img-proxy')
+    pathname.startsWith('/api/img-proxy') ||
+    pathname.startsWith('/api/embed-proxy') ||
+    pathname.startsWith('/api/embed-fetch') ||
+    pathname.startsWith('/api/dvb-live') ||
+    pathname.startsWith('/api/belix') ||
+    pathname.startsWith('/api/providers/live') ||
+    pathname.startsWith('/api/providers/sub') ||
+    pathname.startsWith('/api/providers/seg') ||
+    pathname.startsWith('/api/providers/vod') ||
+    pathname.startsWith('/api/providers/series-stream') ||
+    pathname.startsWith('/api/providers/artwork')
   ) {
     return 'stream-extractor';
   }
   if (
     pathname.startsWith('/api/epg') ||
     pathname.startsWith('/api/iptv') ||
+    pathname.startsWith('/api/providers') ||
     pathname === '/epg.xml' ||
     pathname === '/riffantv-epg.xml' ||
     pathname === '/riffantv.m3u' ||
@@ -200,14 +211,28 @@ export function serviceMeshGatewayMiddleware(
       fullPath.startsWith('/api/hls-proxy') ||
       fullPath.startsWith('/api/img-proxy') ||
       fullPath.startsWith('/api/embed-proxy') ||
-      fullPath.startsWith('/api/embed-fetch');
+      fullPath.startsWith('/api/embed-fetch') ||
+      fullPath.startsWith('/api/providers/live') ||
+      fullPath.startsWith('/api/providers/sub') ||
+      fullPath.startsWith('/api/providers/seg') ||
+      fullPath.startsWith('/api/providers/vod') ||
+      fullPath.startsWith('/api/providers/series-stream') ||
+      fullPath.startsWith('/api/providers/xtream/proxy') ||
+      fullPath.startsWith('/api/iptv') ||
+      fullPath.startsWith('/api/belix') ||
+      fullPath.startsWith('/api/dvb-live');
 
     const isExpectedUpstreamFailover =
       fullPath === '/api/extract/stream' &&
       !res.getHeader('Retry-After') &&
       (res.statusCode === 502 || res.statusCode === 503 || res.statusCode === 504);
 
-    if ((isExternalProxyPassThrough && (res.statusCode === 502 || res.statusCode === 504)) || isExpectedUpstreamFailover) {
+    if (
+      (isExternalProxyPassThrough &&
+        !res.getHeader('Retry-After') &&
+        (res.statusCode === 502 || res.statusCode === 504)) ||
+      isExpectedUpstreamFailover
+    ) {
       logger.debug({ correlationId, serviceId, path: fullPath, status: res.statusCode, elapsed }, 'upstream_proxy_unavailable');
       return;
     }

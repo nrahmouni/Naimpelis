@@ -235,10 +235,10 @@ export const HkTwWorldView: React.FC<HkTwWorldViewProps> = ({
             </div>
             <p className="text-xs text-zinc-400">
               {pickLang(lang, {
-                es: 'Now Sports HK, ELTA Sports Taiwán, beIN Sports HK, Hami Video, DAZN TW y canales generales en directo.',
-                ca: 'Now Sports HK, ELTA Sports Taiwan, beIN Sports HK, Hami Video, DAZN TW i canals generals en directe.',
-                en: 'Now Sports HK, ELTA Sports Taiwan, beIN Sports HK, Hami Video, DAZN TW and live TV channels.',
-                zh: '汇聚全部服务器 Now Sports、ELTA 爱尔达体育、beIN HK、Hami Video、DAZN 台湾与翡翠台/纬来等直播频道。',
+                es: 'ELTA Sports Taiwán, beIN Sports HK, Hami Video, DAZN TW y canales generales en directo.',
+                ca: 'ELTA Sports Taiwan, beIN Sports HK, Hami Video, DAZN TW i canals generals en directe.',
+                en: 'ELTA Sports Taiwan, beIN Sports HK, Hami Video, DAZN TW and live TV channels.',
+                zh: '汇聚全部服务器 ELTA 爱尔达体育、beIN HK、Hami Video、DAZN 台湾与翡翠台/纬来等直播频道。',
               })}
             </p>
           </div>
@@ -335,9 +335,9 @@ export const HkTwWorldView: React.FC<HkTwWorldViewProps> = ({
             value={localQuery}
             onChange={(e) => setLocalQuery(e.target.value)}
             placeholder={pickLang(lang, {
-              es: 'Buscar Now Sports, ELTA, beIN HK, TVB, ViuTV, DAZN Taiwán...',
-              ca: 'Cercar Now Sports, ELTA, beIN HK, TVB, ViuTV, DAZN Taiwan...',
-              en: 'Search Now Sports, ELTA, beIN HK, TVB, ViuTV, DAZN Taiwan...',
+              es: 'Buscar ELTA, beIN HK, TVB, ViuTV, DAZN Taiwán...',
+              ca: 'Cercar ELTA, beIN HK, TVB, ViuTV, DAZN Taiwan...',
+              en: 'Search ELTA, beIN HK, TVB, ViuTV, DAZN Taiwan...',
             })}
             className="w-full min-h-11 pl-10 pr-10 rounded-2xl bg-[#0D0D12] border border-white/[0.08] focus:border-[#14B8A6] text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
           />

@@ -11,7 +11,7 @@ import { useBackInterceptor } from '../../lib/backInterceptor';
 import type { AppLanguage, StreamTrack } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
-import { FlagBadgeSvg, LANGUAGE_LABELS } from '../ui/LanguageBadge';
+import { FlagBadgeSvg, LANGUAGE_LABELS, type UnifiedLanguageCode } from '../ui/LanguageBadge';
 import { parseTrackQualityScore, resolveTrackLang } from './trackLabelUtils';
 
 interface LiveSignalSwitcherProps {
@@ -117,11 +117,12 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
   if (tracks.length === 0) return null;
 
   return (
-    <div ref={containerRef} className="relative flex items-center gap-1.5 min-w-0">
-      <div className="flex items-center gap-1 bg-white/[0.04] p-1 rounded-2xl border border-white/[0.08] shrink-0">
-        {quickSlots.map(({ tr, idx, resLabel, langCode }) => {
+    <div ref={containerRef} className="relative flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+      <div className="flex flex-wrap items-center gap-1 bg-white/[0.04] p-1 rounded-2xl border border-white/[0.08] max-w-full">
+        {quickSlots.map(({ tr, idx, resLabel, langCode }, slotIdx) => {
           const isActive = idx === activeTrackIndex;
-          const langInfo = LANGUAGE_LABELS[langCode] || LANGUAGE_LABELS.ES;
+          const langInfo =
+            LANGUAGE_LABELS[langCode as UnifiedLanguageCode] || LANGUAGE_LABELS.OTHER;
           return (
             <button
               key={`${tr.id || 'live'}-${idx}`}
@@ -131,7 +132,9 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                 triggerHaptic('light');
                 onSelectTrack(idx, 0);
               }}
-              className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5 ${
+              className={`min-h-[36px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap cursor-pointer active:scale-95 transition-all ${
+                slotIdx > 0 && tracks.length > 2 ? 'hidden sm:inline-flex' : 'inline-flex'
+              } items-center gap-1.5 ${
                 isActive
                   ? 'bg-[#7C3AED] text-white shadow-[0_4px_14px_rgba(124,58,237,0.4)]'
                   : 'text-zinc-200 hover:bg-white/10'
@@ -165,7 +168,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
             }}
             aria-expanded={drawerOpen}
             aria-haspopup="dialog"
-            className={`min-h-[38px] px-3 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5 ${
+            className={`min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5 ${
               drawerOpen
                 ? 'bg-white/[0.14] text-white'
                 : 'text-[#C4B5FD] hover:bg-white/10 hover:text-white'
@@ -193,7 +196,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
             <div
               aria-hidden="true"
               onClick={() => setDrawerOpen(false)}
-              className="fixed inset-0 z-[299] bg-black/60 backdrop-blur-[2px]"
+              className="fixed inset-0 z-[10049] bg-black/65 backdrop-blur-[2px]"
             />
             <div
               ref={drawerRef}
@@ -203,7 +206,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                 ca: 'Tots els senyals disponibles',
                 en: 'All available live feeds',
               })}
-              className="fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-md sm:w-[440px] max-h-[78dvh] flex flex-col rounded-2xl bg-[#0D0F17]/98 backdrop-blur-2xl border border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden z-[300] animate-fade-in"
+              className="fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-md sm:w-[440px] max-h-[78dvh] flex flex-col rounded-2xl bg-[#0D0F17]/98 backdrop-blur-2xl border border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden z-[10050] animate-fade-in"
             >
           <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">

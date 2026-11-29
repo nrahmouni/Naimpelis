@@ -355,7 +355,9 @@ export async function verifySingleFixtureTvSchedule(params: {
 
   const esSet = new Set<string>(fotmobEs);
   const enSet = new Set<string>(fotmobEn);
-  const hkSet = new Set<string>(fotmobHk);
+  const hkSet = new Set<string>(
+    fotmobHk.filter((name) => !/\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i.test(name))
+  );
   const twSet = new Set<string>(fotmobTw);
 
   for (const epg of epgMatches) {
@@ -366,9 +368,10 @@ export async function verifySingleFixtureTvSchedule(params: {
     }
   }
 
-  // Filter ESPN broadcasts into ES, EN, HK, or TW if unambiguous
+  // Filter ESPN broadcasts into ES, EN, HK, or TW if unambiguous (excluding broken NowTV)
   for (const eb of espnBroadcasts) {
-    if (/now\s*(?:tv|sports|player)|bein\s*sports.*(?:hk|hong\s*kong)|bein\s*sports\s*connect.*(?:hk|hong\s*kong)/i.test(eb)) {
+    if (/\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i.test(eb)) continue;
+    if (/bein\s*sports.*(?:hk|hong\s*kong)|bein\s*sports\s*connect.*(?:hk|hong\s*kong)/i.test(eb)) {
       hkSet.add(eb);
     } else if (/dazn\s*(?:tw|taiwan|taiw[aá]n)|elta(?:\s*sports|\s*tv)?|hami\s*video|\bmod\b.*taiwan/i.test(eb)) {
       twSet.add(eb);

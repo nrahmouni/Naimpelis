@@ -95,7 +95,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'riffantv-studio-v1',
+          cacheId: 'riffantv-studio-v2',
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,

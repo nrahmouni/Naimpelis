@@ -24,12 +24,21 @@ export function registerWorldTvRoutes(app: Express): void {
 
     let worldChannels = getCachedFamelackWorldChannels();
     if (force || worldChannels.length === 0) {
-      worldChannels = await refreshFamelackAndWorldCatalog(force).catch(() => worldChannels);
+      const refreshTask = refreshFamelackAndWorldCatalog(force).catch(() => worldChannels);
+      worldChannels = await Promise.race([
+        refreshTask,
+        new Promise<typeof worldChannels>((resolve) => setTimeout(() => resolve(worldChannels), 2200)),
+      ]);
     } else {
       void refreshFamelackAndWorldCatalog(false).catch(() => undefined);
     }
 
-    let filtered = [...worldChannels, ...getBelixLiveChannels({ includeAll: true }), ...getCuratedRbtvChannels()];
+    const EXCLUDED_NOW_TV_RE = /\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i;
+    let filtered = [
+      ...worldChannels,
+      ...getBelixLiveChannels({ includeAll: true }),
+      ...getCuratedRbtvChannels(),
+    ].filter((c) => !EXCLUDED_NOW_TV_RE.test(String(c.name || '')));
     if (countryFilter) {
       filtered = filtered.filter((c) => (c.countryCode || '').toLowerCase() === countryFilter);
     }

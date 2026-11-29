@@ -629,6 +629,9 @@ describe('Live stream stall watchdog & AI match broadcast insights', () => {
       'utf8'
     );
     expect(transportSrc).not.toContain('Táctica IA');
+    expect(transportSrc).not.toContain('PictureInPicture2');
+    expect(transportSrc).not.toContain('Retroceder 10 segundos');
+    expect(transportSrc).toContain('isStageFullscreen && (');
   });
 });
 

@@ -112,7 +112,14 @@ async function probeDvbUpstreamReachable(
       dvbHostUpCache.set(streamKey, true);
       return true;
     }
-    if (resp.status === 404 || resp.status >= 500) {
+    if (
+      resp.status === 401 ||
+      resp.status === 403 ||
+      resp.status === 404 ||
+      resp.status === 407 ||
+      resp.status === 429 ||
+      resp.status >= 500
+    ) {
       markDvbUpstreamDown(cleanUpstream, `HTTP ${resp.status}`, 25_000);
       return false;
     }

@@ -1,5 +1,5 @@
-export const CLIENT_APP_VERSION = '3.3.0';
-export const CLIENT_APK_VERSION_CODE = 302;
+export const CLIENT_APP_VERSION = '3.3.3';
+export const CLIENT_APK_VERSION_CODE = 305;
 
 const VERSION_STORAGE_KEY = 'naim_cine_client_version_v1';
 const BUILD_STORAGE_KEY = 'naim_cine_web_build_v1';

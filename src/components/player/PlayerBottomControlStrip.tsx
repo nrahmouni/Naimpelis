@@ -9,12 +9,11 @@ import {
   RiffanPlayIcon,
   RiffanSlidersIcon,
 } from '../ui/RiffanIcons';
-import { MediaLanguageSelector } from '../ui/LanguageBadge';
 import { LiveSignalSwitcher } from './LiveSignalSwitcher';
-import { resolveTrackLang } from './trackLabelUtils';
+import { VodSignalSwitcher } from './VodSignalSwitcher';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
-import type { AppLanguage, VideoState } from '../../types';
+import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 
 interface PlayerBottomControlStripProps {
   lang: AppLanguage;
@@ -31,9 +30,13 @@ interface PlayerBottomControlStripProps {
   isCastingToTv: boolean;
   voiceSlot?: React.ReactNode;
   sessionMode?: 'solo' | 'party';
+  subtitleTracks?: SubtitleTrackItem[];
+  activeSubId?: string;
+  onSelectSubtitleTrack?: (id: string) => void;
+  subtitleFileInputRef?: React.RefObject<HTMLInputElement | null>;
   onUpgradeSoloToParty?: () => void;
   onShareCurrentMedia?: () => void;
-  onQuickLanguageSwitch: (code: 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT') => void;
+  onQuickLanguageSwitch?: (code: 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT') => void;
   onSelectTrack: (trackIndex: number, currentTimeSec: number) => void;
   onSelectExternalServer: (trackIndex: number) => void;
   onOpenControlledExternalWindow: () => void;
@@ -61,9 +64,12 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   isCastingToTv,
   voiceSlot,
   sessionMode = 'party',
+  subtitleTracks = [],
+  activeSubId = 'off',
+  onSelectSubtitleTrack,
+  subtitleFileInputRef,
   onUpgradeSoloToParty,
   onShareCurrentMedia,
-  onQuickLanguageSwitch,
   onSelectTrack,
   onSelectExternalServer,
   onOpenControlledExternalWindow,
@@ -110,79 +116,25 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   return (
     <div className="bg-[#000000]/96 backdrop-blur-2xl border-t border-white/[0.08] px-3 sm:px-4 py-2 space-y-2">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-      {/* Left: Quick Language Switcher (VOD) or Signal Selector */}
-      <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
+      {/* Left: Channel-style Signal/Server Dropdown Selector for VOD or Live TV */}
+      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
         {!videoState.isLive && (videoState.tracks || []).length > 0 ? (
-          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-            {(() => {
-              const availableTrackLangs = Array.from(
-                new Set(
-                  (videoState.tracks || [])
-                    .map((tr) =>
-                      resolveTrackLang(tr, {
-                        subtitle: videoState.subtitle,
-                        title: videoState.title,
-                      })
-                    )
-                    .filter((c) => ['ES', 'CAT', 'LAT', 'VOSE', 'EN'].includes(c))
-                )
-              );
-              if (availableTrackLangs.length === 0) return null;
-              return (
-                <MediaLanguageSelector
-                  labelPrefix={pickLang(lang, { es: 'Idioma:', ca: 'Idioma:', en: 'Language:' })}
-                  selectedLang={activeTrackLangCode || availableTrackLangs[0]}
-                  availableLangs={availableTrackLangs}
-                  onSelectLang={(code) => {
-                    onQuickLanguageSwitch(code as 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT');
-                  }}
-                  size="sm"
-                />
-              );
-            })()}
-
-            {(() => {
-              const sameLangTracks = (videoState.tracks || [])
-                .map((tr, idx) => ({ tr, idx }))
-                .filter(
-                  ({ tr }) =>
-                    resolveTrackLang(tr, {
-                      subtitle: videoState.subtitle,
-                      title: videoState.title,
-                    }) === activeTrackLangCode
-                );
-              if (sameLangTracks.length <= 1) return null;
-              return (
-                <div className="flex items-center gap-1 bg-white/[0.04] p-1 rounded-2xl border border-white/[0.08] shrink-0">
-                  {sameLangTracks.map(({ tr, idx }, srvIdx) => {
-                    const active = idx === videoState.activeTrackIndex;
-                    return (
-                      <button
-                        key={`${tr.id || 'vod'}-${idx}`}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          if (externalWinState === 'open') {
-                            onSelectExternalServer(idx);
-                          } else {
-                            onSelectTrack(idx, currentTime);
-                          }
-                        }}
-                        title={tr.label}
-                        className={`min-h-[38px] px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
-                          active
-                            ? 'bg-[#7C3AED] text-white shadow-[0_4px_14px_rgba(124,58,237,0.4)]'
-                            : 'text-zinc-300 hover:bg-white/10'
-                        }`}
-                      >
-                        {pickLang(lang, { es: 'Servidor', ca: 'Servidor', en: 'Server' })} {srvIdx + 1}
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })()}
-          </div>
+          <VodSignalSwitcher
+            lang={lang}
+            tracks={videoState.tracks}
+            activeTrackIndex={videoState.activeTrackIndex}
+            mediaTitle={videoState.title}
+            mediaSubtitle={videoState.subtitle}
+            currentTime={currentTime}
+            externalWinState={externalWinState}
+            subtitleTracks={subtitleTracks}
+            activeSubId={activeSubId}
+            onSelectSubtitleTrack={onSelectSubtitleTrack}
+            subtitleFileInputRef={subtitleFileInputRef}
+            onSelectTrack={onSelectTrack}
+            onSelectExternalServer={onSelectExternalServer}
+            onOpenProMenu={onOpenProMenu}
+          />
         ) : videoState.isLive && videoState.tracks.length > 1 ? (
           <LiveSignalSwitcher
             lang={lang}
@@ -263,12 +215,12 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                 <div
                   aria-hidden="true"
                   onClick={() => setMoreOpen(false)}
-                  className="fixed inset-0 z-[299] bg-black/55 backdrop-blur-[2px]"
+                  className="fixed inset-0 z-[10049] bg-black/55 backdrop-blur-[2px]"
                 />
                 <div
                   ref={moreMenuRef}
                   role="menu"
-                  className="fixed inset-x-4 bottom-6 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-xs sm:w-72 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-2xl bg-[#0D0D12]/98 backdrop-blur-2xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.9)] p-1.5 space-y-1 z-[300] animate-fade-in"
+                  className="fixed inset-x-4 bottom-6 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-xs sm:w-72 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-2xl bg-[#0D0D12]/98 backdrop-blur-2xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.9)] p-1.5 space-y-1 z-[10050] animate-fade-in"
                 >
               <button
                 type="button"

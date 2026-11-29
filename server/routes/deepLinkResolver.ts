@@ -615,7 +615,7 @@ export async function resolveDeepLinkTarget(
         clipbox: 'ClipBox Vault — Motores, Búsqueda y Descifrado',
         rbtv: 'RBTV+ — Cluster Deportivo, DoH y Arquitectura P2P',
         belix: 'Belix TV — Motor Xtream Codes y Rutas com.ibopro.ultra',
-        hktw: 'Hong Kong y Taiwán — Now Sports HK, ELTA Sports, beIN HK y TV en Directo',
+        hktw: 'Hong Kong y Taiwán — ELTA Sports, beIN HK, TVB y TV en Directo',
         china: 'China TV & Deportes — CCTV-5, Guangdong Sports, Migu y TV China en Directo',
         atresplayer: 'Atresmedia — Directos 1080p, Pasapalabra, Programas y Series',
         movistardazn: 'DAZN & Movistar+ — Fútbol, F1, MotoGP, Deportes HD y Series Originales',

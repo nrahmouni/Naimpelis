@@ -38,7 +38,7 @@ interface UseLiveTvAndSportsCatalogArgs {
 
 let cachedLiveTvChannels: SpanishTdtChannel[] = [];
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 15000): Promise<{ channels?: SpanishTdtChannel[] } | null> {
+async function fetchJsonWithTimeout(url: string, timeoutMs = 7000): Promise<{ channels?: SpanishTdtChannel[] } | null> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
@@ -187,7 +187,7 @@ export function useLiveTvAndSportsCatalog({
 
       try {
         const fetchBucket = (url: string, key: keyof typeof buckets) =>
-          fetchJsonWithTimeout(url, 15000).then((json) => {
+          fetchJsonWithTimeout(url, 7000).then((json) => {
             if (Array.isArray(json?.channels) && json.channels.length > 0) {
               buckets[key] = json.channels;
               emitMerged();
@@ -393,7 +393,7 @@ export function useLiveTvAndSportsCatalog({
     const normQuery = trimmedSearch ? normalizeForSearch(trimmedSearch) : '';
     const useQueryFilter =
       Boolean(normQuery) &&
-      /chiringuito|inside|mega|now sports|now player|elta|hami|chunghwa|taiwan|hong kong|cctv|china|chino|zh|guangdong|fengyun|xinshijue|tianjin|sky|uk|premier|eurosport|mutv|talksport|fifa|bein|arab|arabe|arryadia|maroc|marruecos|fox|espn|dsport|directv|tnt|space|movistar|dazn|laliga|campeones|vamos|f1|motor|fight|cricket|willow|sony|star sport|bahrain|rta|iraqia|aci|ekol|famelack|sportzfy/i.test(
+      /chiringuito|inside|mega|elta|hami|chunghwa|taiwan|hong kong|cctv|china|chino|zh|guangdong|fengyun|xinshijue|tianjin|sky|uk|premier|eurosport|mutv|talksport|fifa|bein|arab|arabe|arryadia|maroc|marruecos|fox|espn|dsport|directv|tnt|space|movistar|dazn|laliga|campeones|vamos|f1|motor|fight|cricket|willow|sony|star sport|bahrain|rta|iraqia|aci|ekol|famelack|sportzfy/i.test(
         normQuery
       );
 

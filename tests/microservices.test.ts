@@ -1,5 +1,10 @@
+import { EventEmitter } from 'events';
 import { describe, expect, it } from 'vitest';
-import { mapPathToServiceId, serviceMesh } from '../server/gateway/serviceMesh';
+import {
+  mapPathToServiceId,
+  serviceMesh,
+  serviceMeshGatewayMiddleware,
+} from '../server/gateway/serviceMesh';
 import {
   EXPANDED_GENRES,
   FAST_THEMATIC_CHANNELS,
@@ -12,6 +17,10 @@ describe('Microservice Gateway & Service Mesh', () => {
     expect(mapPathToServiceId('/api/catalog/discover')).toBe('catalog-discovery');
     expect(mapPathToServiceId('/api/extract/stream')).toBe('stream-extractor');
     expect(mapPathToServiceId('/api/hls-proxy')).toBe('stream-extractor');
+    expect(mapPathToServiceId('/api/providers/live/ultra-vip/736389.m3u8')).toBe('stream-extractor');
+    expect(mapPathToServiceId('/api/providers/vod/ultra-vip/123.mp4')).toBe('stream-extractor');
+    expect(mapPathToServiceId('/api/dvb-live/abc/index.m3u8')).toBe('stream-extractor');
+    expect(mapPathToServiceId('/api/providers/browse')).toBe('live-media-epg');
     expect(mapPathToServiceId('/api/epg/now')).toBe('live-media-epg');
     expect(mapPathToServiceId('/api/sports/live')).toBe('football-matchboard');
     expect(mapPathToServiceId('/api/tv/pair/create')).toBe('smart-tv-pairing');
@@ -29,6 +38,56 @@ describe('Microservice Gateway & Service Mesh', () => {
     expect(catalogNode?.status).toBe('healthy');
     expect(catalogNode?.requestsTotal).toBeGreaterThanOrEqual(2);
     expect(catalogNode?.avgLatencyMs).toBeGreaterThan(0);
+  });
+
+  it('exempts external IPTV provider 502 pass-throughs from error accounting and circuit breakers', () => {
+    serviceMesh.resetCircuit();
+    const beforeGateway = serviceMesh.getAllStatuses().find((s) => s.id === 'api-gateway')!;
+    const beforeExtractor = serviceMesh.getAllStatuses().find((s) => s.id === 'stream-extractor')!;
+    const initialGatewayErrors = beforeGateway.errorsTotal;
+    const initialExtractorErrors = beforeExtractor.errorsTotal;
+
+    for (let i = 0; i < 6; i++) {
+      const headers: Record<string, string> = {};
+      const res = new EventEmitter() as EventEmitter & {
+        statusCode: number;
+        setHeader: (k: string, v: string) => void;
+        getHeader: (k: string) => string | undefined;
+        status: (code: number) => typeof res;
+        json: () => void;
+      };
+      res.statusCode = 502;
+      res.setHeader = (k, v) => {
+        headers[k.toLowerCase()] = v;
+      };
+      res.getHeader = (k) => headers[k.toLowerCase()];
+      res.status = (code) => {
+        res.statusCode = code;
+        return res;
+      };
+      res.json = () => {};
+
+      const req = {
+        headers: {},
+        originalUrl: '/api/providers/live/ultra-vip/736389.m3u8',
+        path: '/api/providers/live/ultra-vip/736389.m3u8',
+      };
+
+      let nextCalled = false;
+      serviceMeshGatewayMiddleware(req as never, res as never, () => {
+        nextCalled = true;
+      });
+      expect(nextCalled).toBe(true);
+      expect(headers['x-service-node']).toBe('stream-extractor');
+      res.emit('finish');
+    }
+
+    const afterGateway = serviceMesh.getAllStatuses().find((s) => s.id === 'api-gateway')!;
+    const afterExtractor = serviceMesh.getAllStatuses().find((s) => s.id === 'stream-extractor')!;
+    expect(afterGateway.errorsTotal).toBe(initialGatewayErrors);
+    expect(afterExtractor.errorsTotal).toBe(initialExtractorErrors);
+    expect(afterExtractor.status).toBe('healthy');
+    expect(afterGateway.status).toBe('healthy');
   });
 });
 

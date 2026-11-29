@@ -715,6 +715,10 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           unreadChatCount={unreadChatCount} hasConnectedSmartTv={hasConnectedSmartTv}
           batterySaverTvMode={batterySaverTvMode} isCastingToTv={isCastingToTv}
           voiceSlot={sessionMode === 'solo' ? null : stripVoiceSlot} sessionMode={sessionMode}
+          subtitleTracks={subtitleTracks}
+          activeSubId={activeSubId}
+          onSelectSubtitleTrack={handleSelectSubtitleTrack}
+          subtitleFileInputRef={subtitleFileInputRef}
           onUpgradeSoloToParty={onUpgradeSoloToParty} onShareCurrentMedia={onShareCurrentMedia}
           onQuickLanguageSwitch={handleQuickLanguageSwitch} onSelectTrack={onSelectTrack}
           onSelectExternalServer={handleSelectExternalServer}
