@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import {
   ChevronRight,
   Database,
+  Globe,
   Pause,
   Play,
   Radio,
@@ -283,6 +284,21 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
         </span>
       ),
       accentBorder: 'hover:border-rose-400/55',
+    },
+    {
+      id: 'hktw',
+      title: 'Hong Kong · Taiwán',
+      subtitle: pickLang(lang, {
+        es: 'Now Sports, ELTA y TV HK/TW',
+        ca: 'Now Sports, ELTA i TV HK/TW',
+        en: 'Now Sports, ELTA & HK/TW TV',
+      }),
+      icon: (
+        <span className="w-10 h-10 rounded-xl bg-teal-500/15 border border-teal-400/30 flex items-center justify-center text-teal-300 shrink-0">
+          <Globe className="w-4.5 h-4.5" />
+        </span>
+      ),
+      accentBorder: 'hover:border-teal-400/55',
     },
   ];
 

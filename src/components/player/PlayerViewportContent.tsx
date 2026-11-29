@@ -9,6 +9,7 @@ import type {
   LanguageNoticePopup,
   SecondaryStreamState,
   SubtitleStyleSettings,
+  SubtitleTrackItem,
   VideoState,
 } from '../../types';
 import type { ParsedSubtitleCue } from '../../utils/subtitles';
@@ -78,6 +79,8 @@ export interface PlayerViewportContentProps {
   secondaryStreams?: SecondaryStreamState[];
   activeAudioSlot?: number;
   activeSubId: string;
+  subtitleTracks?: SubtitleTrackItem[];
+  onSelectSubtitleTrack?: (id: string) => void;
   parsedCues: ParsedSubtitleCue[];
   subtitleOffsetSec: number;
   subtitleSize: 'sm' | 'md' | 'lg';
@@ -106,8 +109,8 @@ export interface PlayerViewportContentProps {
   qualityLevels: { index: number; height: number; bitrate?: number }[];
   selectedQuality: number;
   autoActiveHeight: number | null;
-  activeHudMenu: 'quality' | 'audio' | null;
-  setActiveHudMenu: React.Dispatch<React.SetStateAction<'quality' | 'audio' | null>>;
+  activeHudMenu: 'quality' | 'audio' | 'cc' | null;
+  setActiveHudMenu: React.Dispatch<React.SetStateAction<'quality' | 'audio' | 'cc' | null>>;
   voiceSlot: React.ReactNode;
   setDuration: (d: number) => void;
   clearBufferingIndicator: () => void;
@@ -264,6 +267,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         onClosePlayer={p.onClosePlayer}
         isTouchLocked={p.isTouchLocked}
         onToggleTouchLock={p.onToggleTouchLock}
+        shouldRotate90={p.shouldRotate90}
       />
 
       {p.videoState.mode === 'idle' && !p.isExtracting && !p.isMinimized && (
@@ -602,6 +606,10 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
           onSeekRelative={p.handleSeekRelative}
           tacticalVisionEnabled={p.tacticalVisionEnabled}
           onToggleTacticalVision={p.onToggleTacticalVision}
+          subtitleTracks={p.subtitleTracks}
+          activeSubId={p.activeSubId}
+          onSelectSubtitleTrack={p.onSelectSubtitleTrack}
+          subtitleFileInputRef={p.subtitleFileInputRef}
         />
       )}
 

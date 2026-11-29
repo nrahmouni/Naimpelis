@@ -27,6 +27,7 @@ export type PrimaryWorldId =
   | 'clipbox'
   | 'rbtv'
   | 'belix'
+  | 'hktw'
   | 'atresplayer'
   | 'movistardazn'
   | 'music';
@@ -93,6 +94,7 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'clipbox',
   'rbtv',
   'belix',
+  'hktw',
   'atresplayer',
   'movistardazn',
   'music',
@@ -190,8 +192,11 @@ interface AppShellState {
   swUpdate: SwUpdateRegistration | null;
   deferredAppUpdateVersion: string | null;
   authNotice: string | null;
+  isPlayerFullscreenStage: boolean;
+  playerFullscreenExitFn: (() => void) | null;
   setSessionMode: (mode: SessionMode) => void;
   setHasEnteredApp: (entered: boolean) => void;
+  setPlayerFullscreenStage: (active: boolean, exitFn?: (() => void) | null) => void;
   setShareToast: (msg: string | null) => void;
   setTvRegion: (region: string) => void;
   setTdtCategory: (category: string) => void;
@@ -370,6 +375,22 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   swUpdate: null,
   deferredAppUpdateVersion: null,
   authNotice: null,
+  isPlayerFullscreenStage: false,
+  playerFullscreenExitFn: null,
+
+  setPlayerFullscreenStage: (isPlayerFullscreenStage, exitFn = null) => {
+    const cur = get();
+    if (
+      cur.isPlayerFullscreenStage === isPlayerFullscreenStage &&
+      cur.playerFullscreenExitFn === (isPlayerFullscreenStage ? exitFn : null)
+    ) {
+      return;
+    }
+    set({
+      isPlayerFullscreenStage,
+      playerFullscreenExitFn: isPlayerFullscreenStage ? exitFn : null,
+    });
+  },
 
   setSessionMode: (sessionMode) => {
     if (get().sessionMode === sessionMode) return;

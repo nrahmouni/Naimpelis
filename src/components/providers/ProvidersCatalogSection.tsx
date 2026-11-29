@@ -87,7 +87,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
   onPlayChannel,
   onPlayCustomUrl,
 }) => {
-  const { orderedSlots, totals, isSyncingAny, refreshAllProviders } =
+  const { orderedSlots, totals, isSyncingAny, applyWarmServerSummaries, refreshAllProviders } =
     useXtreamProvidersCatalog(true);
 
   const [selectedScope, setSelectedScope] = useState<'all' | string>('all');
@@ -99,8 +99,22 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
   const [debouncedQuery, setDebouncedQuery] = useState<string>('');
   const [visibleLimit, setVisibleLimit] = useState<number>(BATCH_SIZE);
   const [activeSeriesModal, setActiveSeriesModal] = useState<ProviderSeriesItem | null>(null);
+  const [serverBrowse, setServerBrowse] = useState<{
+    items: Array<ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem>;
+    total: number;
+    categories: ProviderCategoryItem[];
+    warmServers: number;
+    loading: boolean;
+  }>({
+    items: [],
+    total: 0,
+    categories: [],
+    warmServers: 0,
+    loading: false,
+  });
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const lastBrowseKeyRef = useRef<string>('');
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -111,11 +125,86 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
 
   useEffect(() => {
     setVisibleLimit(BATCH_SIZE);
-  }, [selectedScope, mediaTab, selectedCategoryId, debouncedQuery]);
+  }, [selectedScope, mediaTab, selectedCategoryId, langFilter, sortMode, debouncedQuery]);
 
   useEffect(() => {
     setSelectedCategoryId('all');
   }, [selectedScope, mediaTab]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const browseKey = `${selectedScope}|${mediaTab}|${selectedCategoryId}|${langFilter}|${sortMode}|${debouncedQuery}|${totals.readyCount}`;
+    const sameQueryKey = lastBrowseKeyRef.current === browseKey;
+    lastBrowseKeyRef.current = browseKey;
+    const isAppend = sameQueryKey && visibleLimit > 120;
+    const offset = isAppend ? Math.max(0, visibleLimit - BATCH_SIZE) : 0;
+    const requestLimit = isAppend ? BATCH_SIZE : Math.min(120, Math.max(BATCH_SIZE, visibleLimit));
+
+    setServerBrowse((prev) => ({ ...prev, loading: true }));
+
+    const params = new URLSearchParams({
+      scope: selectedScope,
+      tab: mediaTab,
+      q: debouncedQuery,
+      category: selectedCategoryId,
+      lang: langFilter,
+      sort: sortMode,
+      offset: String(offset),
+      limit: String(requestLimit),
+    });
+
+    fetch(`/api/providers/browse?${params.toString()}`, { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!json?.success || controller.signal.aborted) return;
+        const incoming: Array<ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem> = Array.isArray(json.items)
+          ? json.items
+          : [];
+        const incomingCats: ProviderCategoryItem[] = Array.isArray(json.categories) ? json.categories : [];
+        const total = Number(json.total || 0);
+        const warmServers = Number(json.warmServers || 0);
+        if (Array.isArray(json.warmServerSummaries) && json.warmServerSummaries.length > 0) {
+          applyWarmServerSummaries(json.warmServerSummaries);
+        }
+        setServerBrowse((prev) => {
+          if (isAppend && prev.items.length > 0) {
+            const seen = new Set(prev.items.map((it) => it.id));
+            const merged = [...prev.items, ...incoming.filter((it) => !seen.has(it.id))];
+            return {
+              items: merged,
+              total,
+              categories: incomingCats.length > 0 ? incomingCats : prev.categories,
+              warmServers,
+              loading: false,
+            };
+          }
+          return {
+            items: incoming,
+            total,
+            categories: incomingCats,
+            warmServers,
+            loading: false,
+          };
+        });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setServerBrowse((prev) => ({ ...prev, loading: false }));
+        }
+      });
+
+    return () => controller.abort();
+  }, [
+    selectedScope,
+    mediaTab,
+    selectedCategoryId,
+    langFilter,
+    sortMode,
+    debouncedQuery,
+    visibleLimit,
+    totals.readyCount,
+    applyWarmServerSummaries,
+  ]);
 
   const activeSlots = useMemo(() => {
     if (selectedScope === 'all') return orderedSlots;
@@ -138,6 +227,10 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
 
   const availableCategories = useMemo<ProviderCategoryItem[]>(() => {
     const map = new Map<string, string>();
+    for (const c of serverBrowse.categories) {
+      const key = c.name.trim().toLowerCase();
+      if (key && !map.has(key)) map.set(key, c.name.trim());
+    }
     for (const slot of activeSlots) {
       if (!slot.data) continue;
       const list =
@@ -154,8 +247,8 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
     }
     return Array.from(map.entries())
       .map(([id, name]) => ({ id, name }))
-      .slice(0, 80);
-  }, [activeSlots, mediaTab]);
+      .slice(0, 120);
+  }, [activeSlots, mediaTab, serverBrowse.categories]);
 
   const filteredLive = useMemo<ProviderLiveItem[]>(() => {
     if (mediaTab !== 'live') return [];
@@ -250,12 +343,33 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
     return sortByQualityOrCastellano(out, sortMode);
   }, [activeSlots, mediaTab, selectedCategoryId, langFilter, debouncedQuery, sortMode]);
 
-  const totalMatchesCount =
+  const useServerBrowse = serverBrowse.warmServers > 0;
+  const displayedLive: ProviderLiveItem[] =
     mediaTab === 'live'
-      ? filteredLive.length
-      : mediaTab === 'movies'
-      ? filteredMovies.length
-      : filteredSeries.length;
+      ? useServerBrowse
+        ? (serverBrowse.items as ProviderLiveItem[])
+        : filteredLive.slice(0, visibleLimit)
+      : [];
+  const displayedMovies: ProviderMovieItem[] =
+    mediaTab === 'movies'
+      ? useServerBrowse
+        ? (serverBrowse.items as ProviderMovieItem[])
+        : filteredMovies.slice(0, visibleLimit)
+      : [];
+  const displayedSeries: ProviderSeriesItem[] =
+    mediaTab === 'series'
+      ? useServerBrowse
+        ? (serverBrowse.items as ProviderSeriesItem[])
+        : filteredSeries.slice(0, visibleLimit)
+      : [];
+
+  const totalMatchesCount = useServerBrowse
+    ? serverBrowse.total
+    : mediaTab === 'live'
+    ? filteredLive.length
+    : mediaTab === 'movies'
+    ? filteredMovies.length
+    : filteredSeries.length;
 
   useEffect(() => {
     const el = sentinelRef.current;
@@ -611,7 +725,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         <div className="space-y-4">
           {mediaTab === 'live' && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-              {filteredLive.slice(0, visibleLimit).map((item) => (
+              {displayedLive.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -646,7 +760,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
 
           {mediaTab === 'movies' && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-              {filteredMovies.slice(0, visibleLimit).map((item) => (
+              {displayedMovies.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -680,7 +794,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
 
           {mediaTab === 'series' && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-              {filteredSeries.slice(0, visibleLimit).map((item) => (
+              {displayedSeries.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -731,7 +845,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         </div>
       ) : (
         <div className="py-10 text-center text-xs text-zinc-400 flex flex-col items-center gap-2">
-          {isSyncingAny ? (
+          {isSyncingAny || serverBrowse.loading ? (
             <>
               <Loader2 className="w-5 h-5 animate-spin text-[#A78BFA]" />
               <span>Conectando servidores y materializando catálogo...</span>

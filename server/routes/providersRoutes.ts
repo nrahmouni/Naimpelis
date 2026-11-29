@@ -13,11 +13,13 @@ import {
   getAllWarmProviderCatalogs,
   getRotatedAccountOrder,
   getUnifiedBestQualityLiveChannels,
+  getWarmProviderServerSummaries,
   resolveProviderLiveManifest,
   resolveProviderSubPlaylist,
   streamProviderVodOrSeries,
   syncProviderCatalog,
 } from '../services/providers/xtreamMultiProviderService.ts';
+import { getHydratedHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
 
 const ALLOWED_PROXY_ACTIONS = new Set([
   'get_live_categories',
@@ -57,6 +59,45 @@ export function registerProvidersRoutes(
     res.json({
       success: true,
       catalog: lite ? buildLiteProviderCatalogSnapshot(catalog, 80) : catalog,
+    });
+  });
+
+  app.get('/api/providers/warm-summary', (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId);
+    res.setHeader('Cache-Control', 'no-store');
+    const summary = getWarmProviderServerSummaries();
+    res.json({
+      success: true,
+      ...summary,
+    });
+  });
+
+  app.get('/api/providers/hktw-live', (req, res) => {
+    const reqId = getOrCreateRequestId(req);
+    applyProxyCorsHeaders(res, reqId);
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    const q = String(req.query.q || '').trim();
+    const regionFilter = String(req.query.region || 'ALL').trim().toUpperCase();
+
+    const broadcasters = getHydratedHkTwLiveChannels();
+    const hk = getUnifiedBestQualityLiveChannels({ query: q, langFilter: 'HK', limit: 220 });
+    const tw = getUnifiedBestQualityLiveChannels({ query: q, langFilter: 'TW', limit: 220 });
+
+    const combined = [...broadcasters, ...hk, ...tw];
+    const seen = new Set<string>();
+    const channels = combined.filter((ch) => {
+      if (!ch?.id || seen.has(ch.id)) return false;
+      seen.add(ch.id);
+      if (regionFilter === 'HK' && (ch.countryCode || '').toUpperCase() !== 'HK') return false;
+      if (regionFilter === 'TW' && (ch.countryCode || '').toUpperCase() !== 'TW') return false;
+      return true;
+    });
+
+    res.json({
+      success: true,
+      total: channels.length,
+      channels,
     });
   });
 

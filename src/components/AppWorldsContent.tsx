@@ -32,6 +32,9 @@ const RbtvWorldView = lazyWithRetry(() =>
 const BelixWorldView = lazyWithRetry(() =>
   import('./belix/BelixWorldView').then((m) => ({ default: m.BelixWorldView }))
 );
+const HkTwWorldView = lazyWithRetry(() =>
+  import('./hktw/HkTwWorldView').then((m) => ({ default: m.HkTwWorldView }))
+);
 const AtresplayerWorldView = lazyWithRetry(() =>
   import('./atresplayer/AtresplayerWorldView').then((m) => ({ default: m.AtresplayerWorldView }))
 );
@@ -235,6 +238,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'belix') {
       target = { kind: 'world', world: 'belix' };
       title = 'RiffanTV · Belix TV Xtream';
+    } else if (activeWorld === 'hktw') {
+      target = { kind: 'world', world: 'hktw' };
+      title = 'RiffanTV · Hong Kong & Taiwán';
     } else if (activeWorld === 'atresplayer') {
       target = { kind: 'world', world: 'atresplayer' };
       title = 'RiffanTV · Atresmedia en Directo y Programas';
@@ -291,6 +297,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
                 world === 'clipbox' ||
                 world === 'rbtv' ||
                 world === 'belix' ||
+                world === 'hktw' ||
                 world === 'atresplayer' ||
                 world === 'movistardazn' ||
                 world === 'music' ||
@@ -557,6 +564,43 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             void playback.handlePlayTdtChannel(ch, idx);
           }}
           onPlayCustomUrl={playback.handlePlayCustomUrl}
+        />
+      </WorldShell>
+    );
+  }
+
+  if (activeWorld === 'hktw') {
+    return (
+      <WorldShell
+        world="hktw"
+        title="Hong Kong · Taiwán"
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        searchValue={worldSearchQuery}
+        onSearchChange={setWorldSearchQuery}
+        searchPlaceholder={pickLang(lang, {
+          es: 'Buscar Now Sports, ELTA, beIN HK, TVB o Taiwán...',
+          ca: 'Cercar Now Sports, ELTA, beIN HK, TVB o Taiwan...',
+          en: 'Search Now Sports, ELTA, beIN HK, TVB or Taiwan...',
+        })}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <HkTwWorldView
+          lang={lang}
+          externalSearchQuery={worldSearchQuery}
+          activeVideoRawUrl={roomState.videoState.rawSourceUrl}
+          isChannelFavorited={isChannelFavorited}
+          onToggleChannelFavorite={socialActions.handleToggleChannelFavorite}
+          onPlayTdtChannel={(ch, idx, liveHint) => {
+            void playback.handlePlayTdtChannel(ch, idx, liveHint);
+          }}
         />
       </WorldShell>
     );

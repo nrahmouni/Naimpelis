@@ -47,6 +47,7 @@ interface PlayerTopHudBarProps {
   onClosePlayer?: () => void;
   isTouchLocked?: boolean;
   onToggleTouchLock?: () => void;
+  shouldRotate90?: boolean;
 }
 
 export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
@@ -80,6 +81,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
   onClosePlayer,
   isTouchLocked = false,
   onToggleTouchLock,
+  shouldRotate90 = false,
 }) => {
   return (
     <>
@@ -87,22 +89,32 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
         (!isCompressed || isStageFullscreen) &&
         (videoState.mode === 'hls' || videoState.mode === 'direct') && (
           <div
-            className={`pointer-events-none absolute top-0 inset-x-0 z-30 px-3 sm:px-5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-10 bg-gradient-to-b from-black/90 via-black/45 to-transparent flex items-start justify-between gap-3 transition-opacity duration-300 ${
-              showControls ? 'opacity-100' : 'opacity-0'
-            }`}
+            className={`pointer-events-none absolute top-0 inset-x-0 z-30 flex items-center justify-between gap-2.5 bg-gradient-to-b from-black/90 via-black/45 to-transparent transition-opacity duration-300 ${
+              shouldRotate90
+                ? 'px-4 pt-2.5 pb-6'
+                : 'px-3 sm:px-5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-10 items-start gap-3'
+            } ${showControls ? 'opacity-100' : 'opacity-0'}`}
           >
-            <div className={`min-w-0 pt-1 transition-opacity ${isTouchLocked ? 'opacity-0' : 'opacity-100'}`}>
-              <h2 className="font-display font-bold text-sm sm:text-base text-white leading-tight break-words line-clamp-2 drop-shadow">
+            <div className={`min-w-0 flex-1 ${shouldRotate90 ? 'pt-0' : 'pt-1'} transition-opacity ${isTouchLocked ? 'opacity-0' : 'opacity-100'}`}>
+              <h2
+                className={`font-display font-bold text-white leading-tight drop-shadow ${
+                  shouldRotate90 ? 'text-xs sm:text-sm truncate' : 'text-sm sm:text-base break-words line-clamp-2'
+                }`}
+              >
                 {videoState.title}
               </h2>
-              <div className="flex items-center gap-2 flex-wrap mt-0.5">
+              <div className={`flex items-center gap-2 mt-0.5 ${shouldRotate90 ? 'flex-nowrap min-w-0' : 'flex-wrap'}`}>
                 {videoState.subtitle && (
-                  <p className="text-[11px] sm:text-xs text-zinc-300 leading-snug break-words line-clamp-2">
+                  <p
+                    className={`text-zinc-300 leading-snug ${
+                      shouldRotate90 ? 'text-[11px] truncate' : 'text-[11px] sm:text-xs break-words line-clamp-2'
+                    }`}
+                  >
                     {videoState.subtitle}
                   </p>
                 )}
                 {!localPlaying && !videoState.isLive && duration > 60 && duration > currentTime && (
-                  <span className="px-2 py-0.5 rounded-full bg-white/12 backdrop-blur-md text-[10px] font-mono font-semibold text-zinc-200">
+                  <span className="px-2 py-0.5 rounded-full bg-white/12 backdrop-blur-md text-[10px] font-mono font-semibold text-zinc-200 whitespace-nowrap shrink-0">
                     Termina a las{' '}
                     {new Date(
                       Date.now() + ((duration - currentTime) / (playbackSpeed || 1)) * 1000
@@ -112,7 +124,11 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
               </div>
             </div>
 
-            <div className="pointer-events-auto flex items-center flex-wrap justify-end gap-1 sm:gap-2 shrink-0 max-w-[68%] sm:max-w-none">
+            <div
+              className={`pointer-events-auto flex items-center justify-end shrink-0 ${
+                shouldRotate90 ? 'flex-nowrap gap-1.5 max-w-none' : 'flex-wrap gap-1 sm:gap-2 max-w-[68%] sm:max-w-none'
+              }`}
+            >
               {!isTvMode && (isFullscreen || isHorizontalFullscreen) && onToggleTouchLock && (
                 <button
                   type="button"
@@ -123,7 +139,9 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   }}
                   title={isTouchLocked ? 'Desbloquear controles táctiles' : 'Bloquear pantalla (evita toques)'}
                   aria-label={isTouchLocked ? 'Desbloquear pantalla' : 'Bloquear pantalla'}
-                  className={`min-h-[44px] min-w-[44px] px-3 rounded-2xl backdrop-blur-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                  className={`${
+                    shouldRotate90 ? 'min-h-[38px] min-w-[38px] px-2.5' : 'min-h-[44px] min-w-[44px] px-3'
+                  } rounded-2xl backdrop-blur-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                     isTouchLocked
                       ? 'bg-[#7C3AED] border-[#8B5CF6] text-white shadow-[0_8px_24px_rgba(124,58,237,0.45)]'
                       : 'bg-[#0D0D12]/80 hover:bg-[#0D0D12]/95 border-white/15 text-white'
@@ -140,7 +158,9 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   onClick={onDirectCastToTv}
                   title="Enviar señal directa a TV (Chromecast / AirPlay 2 / Smart TV)"
                   aria-label="Cast Directo a TV"
-                  className={`min-h-[44px] min-w-[44px] px-3 rounded-2xl backdrop-blur-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                  className={`${
+                    shouldRotate90 ? 'min-h-[38px] min-w-[38px] px-2.5' : 'min-h-[44px] min-w-[44px] px-3'
+                  } rounded-2xl backdrop-blur-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                     isCastingToTv || hasConnectedSmartTv
                       ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100 shadow-[0_8px_20px_rgba(16,185,129,0.35)]'
                       : 'bg-[#0D0D12]/80 hover:bg-[#7C3AED] border-white/20 text-white'
@@ -166,7 +186,9 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   title="Ajustes de Reproducción: Subtítulos, Modo Cine, PiP, Audio y Calidad"
                   aria-label="Abrir Ajustes de Reproducción"
                   aria-expanded={showProMenu}
-                  className={`min-h-[44px] min-w-[44px] px-3 rounded-2xl backdrop-blur-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all tv-focus-ring ${
+                  className={`${
+                    shouldRotate90 ? 'min-h-[38px] min-w-[38px] px-2.5' : 'min-h-[44px] min-w-[44px] px-3'
+                  } rounded-2xl backdrop-blur-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all tv-focus-ring ${
                     showProMenu ||
                     isCinemaMode ||
                     isInPiP ||
@@ -187,7 +209,9 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   onClick={onTogglePiP}
                   title={isInPiP ? 'Salir de Picture-in-Picture' : 'Ventana flotante (PiP)'}
                   aria-label={isInPiP ? 'Salir de Picture-in-Picture' : 'Activar Picture-in-Picture'}
-                  className={`min-h-[44px] min-w-[44px] rounded-2xl backdrop-blur-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+                  className={`${
+                    shouldRotate90 ? 'min-h-[38px] min-w-[38px]' : 'min-h-[44px] min-w-[44px]'
+                  } rounded-2xl backdrop-blur-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
                     isInPiP
                       ? 'bg-[#7C3AED]/30 border-[#8B5CF6] text-white shadow-[0_0_16px_rgba(124,58,237,0.4)]'
                       : 'bg-[#0D0D12]/75 hover:bg-[#0D0D12]/95 border-white/15 text-zinc-100'
@@ -256,7 +280,9 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                   onClick={onToggleFullscreen}
                   title="Salir de pantalla completa"
                   aria-label="Salir de pantalla completa"
-                  className="min-h-[44px] px-3.5 rounded-2xl bg-black/70 hover:bg-rose-600/90 backdrop-blur-xl border border-white/20 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                  className={`${
+                    shouldRotate90 ? 'min-h-[38px] px-3' : 'min-h-[44px] px-3.5'
+                  } rounded-2xl bg-black/70 hover:bg-rose-600/90 backdrop-blur-xl border border-white/20 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all`}
                 >
                   <RiffanExitFullscreenIcon size={16} tone="current" />
                   <span>Salir</span>

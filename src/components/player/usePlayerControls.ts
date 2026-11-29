@@ -42,7 +42,7 @@ interface UsePlayerControlsOptions {
   setSelectedQuality: (idx: number) => void;
   hlsAudioTracks: { id: number; name: string; lang: string; default?: boolean }[];
   setSelectedHlsAudioTrack: (id: number) => void;
-  setActiveHudMenu: (menu: 'quality' | 'audio' | null) => void;
+  setActiveHudMenu: (menu: 'quality' | 'audio' | 'cc' | null) => void;
   setStreamError: (err: string | null) => void;
   setPlaybackSpeed: (rate: number) => void;
   setSeekRipple: (side: 'left' | 'right' | null) => void;
@@ -59,6 +59,7 @@ interface UsePlayerControlsOptions {
   ) => void;
   onSelectTrack: (trackIndex: number, currentTimeSec: number) => void;
   onToggleCinemaMode?: () => void;
+  onToggleMinimize?: () => void;
 }
 
 export function usePlayerControls(opts: UsePlayerControlsOptions) {
@@ -108,6 +109,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     onSyncAction,
     onSelectTrack,
     onToggleCinemaMode,
+    onToggleMinimize,
   } = opts;
 
   const handleSelectSpeed = (rate: number) => {
@@ -433,10 +435,23 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     const video = videoRef.current as WebKitVideoElement | null;
     if (!video) return;
 
+    const isActuallyUnloaded =
+      video.readyState < 1 && video.paused && !localPlaying && currentTime <= 0;
+
     try {
       if (document.pictureInPictureElement) {
         await document.exitPictureInPicture();
         setIsInPiP(false);
+        return;
+      }
+      if (isActuallyUnloaded) {
+        showTransientToast(
+          pickLang(lang, {
+            es: 'Inicia la reproducción un segundo antes de activar pantalla flotante',
+            ca: 'Inicia la reproducció un segon abans d’activar la pantalla flotant',
+            en: 'Play the video first to enable floating PiP window',
+          })
+        );
         return;
       }
       if (video.requestPictureInPicture) {
@@ -453,14 +468,12 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
         setIsInPiP(nextMode === 'picture-in-picture');
         return;
       }
-      showTransientToast(
-        pickLang(lang, {
-          es: 'Tu navegador actual no soporta ventana superpuesta en este formato',
-          ca: 'El teu navegador actual no admet finestra flotant en aquest format',
-          en: 'Floating window is not supported for this stream format',
-        })
-      );
     } catch {
+      // Android WebView & some mobile browsers throw NotSupportedError / InvalidStateError on native PiP
+      // even while actively playing; fall through cleanly to our in-app floating mini-player dock.
+    }
+
+    if (isActuallyUnloaded) {
       showTransientToast(
         pickLang(lang, {
           es: 'Inicia la reproducción un segundo antes de activar pantalla flotante',
@@ -468,7 +481,31 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
           en: 'Play the video first to enable floating PiP window',
         })
       );
+      return;
     }
+
+    if (!isMinimized && onToggleMinimize) {
+      if (isHorizontalFullscreen || isFullscreen) {
+        await handleToggleFullscreen(undefined, false);
+      }
+      onToggleMinimize();
+      showTransientToast(
+        pickLang(lang, {
+          es: 'Mini-reproductor flotante activado',
+          ca: 'Mini-reproductor flotant activat',
+          en: 'Floating mini-player enabled',
+        })
+      );
+      return;
+    }
+
+    showTransientToast(
+      pickLang(lang, {
+        es: 'Tu visor actual no permite PiP del sistema; usa el mini-reproductor de la app',
+        ca: 'El visor actual no admet PiP del sistema; fes servir el mini-reproductor de l’app',
+        en: 'System PiP is not available here; use the in-app mini-player',
+      })
+    );
   };
 
   const handleChangeQuality = (levelIndex: number) => {

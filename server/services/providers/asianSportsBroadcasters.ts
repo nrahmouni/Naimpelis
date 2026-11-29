@@ -203,9 +203,25 @@ export function findWarmAsianBroadcasterTracks(
   }));
 }
 
+const NORMALIZED_HK_TW_KEYWORDS = new Map<string, string[]>(
+  HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS.map((def) => [
+    def.id,
+    def.keywords.map((kw) => normalizeProviderSearchText(kw)).filter(Boolean),
+  ])
+);
+
+let hydratedHkTwCache: { sig: string; ts: number; channels: SpanishTdtChannel[] } | null = null;
+
 export function getHydratedHkTwLiveChannels(): SpanishTdtChannel[] {
   const catalogs = getAllWarmProviderCatalogs();
   if (catalogs.length === 0) return [];
+
+  const catalogSig = catalogs
+    .map((c) => `${c.providerId}:${c.syncedAt || 0}:${c.liveStreams.length}`)
+    .join('|');
+  if (hydratedHkTwCache && hydratedHkTwCache.sig === catalogSig && Date.now() - hydratedHkTwCache.ts < 3 * 60 * 1000) {
+    return hydratedHkTwCache.channels;
+  }
 
   const buckets = new Map<
     string,
@@ -219,11 +235,14 @@ export function getHydratedHkTwLiveChannels(): SpanishTdtChannel[] {
     for (const item of cat.liveStreams) {
       const hay = `${item.categoryName} ${item.name}`;
       const lang = (item.langTag as string) || inferProviderTrackLang(item.categoryName, item.name);
-      const matchedDef = HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS.find((def) => {
-        if (def.matchRegex.test(hay)) return true;
+      let matchedDef = HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS.find((def) => def.matchRegex.test(hay));
+      if (!matchedDef && (lang === 'HK' || lang === 'TW' || /now|elta|hami|chunghwa|bein|dazn|hk|tw|taiwan|hong/i.test(hay))) {
         const normHay = normalizeProviderSearchText(hay);
-        return def.keywords.some((kw) => normHay.includes(normalizeProviderSearchText(kw)));
-      });
+        matchedDef = HONG_KONG_AND_TAIWAN_BROADCASTER_DEFS.find((def) => {
+          const kws = NORMALIZED_HK_TW_KEYWORDS.get(def.id) || [];
+          return kws.some((kw) => normHay.includes(kw));
+        });
+      }
       if (!matchedDef && lang !== 'HK' && lang !== 'TW') continue;
 
       const resolvedDef: AsianBroadcasterDef =
@@ -283,5 +302,10 @@ export function getHydratedHkTwLiveChannels(): SpanishTdtChannel[] {
     });
   }
 
+  hydratedHkTwCache = {
+    sig: catalogSig,
+    ts: Date.now(),
+    channels: out,
+  };
   return out;
 }

@@ -216,6 +216,9 @@ export function formatSpanishMatchdayLabel(rawRound: unknown, _leagueSlug?: stri
 
 export function translateFootballStatusLabel(rawStatus: string, state: 'live' | 'upcoming' | 'finished'): string {
   const s = String(rawStatus || '').trim();
+  if (/postponed|\bpst\b/i.test(s)) return 'Aplazado';
+  if (/cancel|\bcan\b/i.test(s)) return 'Cancelado';
+  if (/suspend|abandon/i.test(s)) return 'Suspendido';
   if (state === 'live') {
     if (/^(ht|half-time|half time)$/i.test(s)) return 'Descanso';
     return s || 'EN VIVO';
@@ -225,9 +228,6 @@ export function translateFootballStatusLabel(rawStatus: string, state: 'live' | 
     if (/aet/i.test(s)) return 'Prórroga';
     return 'Final';
   }
-  if (/postponed/i.test(s)) return 'Aplazado';
-  if (/cancel/i.test(s)) return 'Cancelado';
-  if (/suspend|abandon/i.test(s)) return 'Suspendido';
   if (/tbd/i.test(s)) return 'Por confirmar';
   return 'Por empezar';
 }

@@ -280,7 +280,7 @@ function playNaimcineIntroSound(): boolean {
 
 export const playRiffanIntroSound = playNaimcineIntroSound;
 
-export function playWorldPortalSound(portal: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'atresplayer' | 'movistardazn' | 'music') {
+export function playWorldPortalSound(portal: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'atresplayer' | 'movistardazn' | 'music') {
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
@@ -400,7 +400,7 @@ export function playWorldPortalSound(portal: 'cine' | 'futbol' | 'champions' | '
         osc.start(at);
         osc.stop(at + 0.36);
       });
-    } else if (portal === 'belix') {
+    } else if (portal === 'belix' || portal === 'hktw') {
       // Xtream carrier harmonic chord (D4 -> F#4 -> A4 -> D5)
       [293.66, 369.99, 440.0, 587.33].forEach((freq, idx) => {
         const osc = ctx.createOscillator();

@@ -376,7 +376,19 @@ export async function fetchFotmobDayIndex(dateKeyInput?: string): Promise<Fotmob
           }
         } else if (statusState === 'finished') {
           const raw = String(st?.reason?.short || 'FT').trim();
-          statusLabel = /^(ft|full-time|full time|finished)$/i.test(raw) ? 'Final' : raw;
+          if (cancelled || /^can(cel.*)?$/i.test(raw)) {
+            statusLabel = 'Cancelado';
+          } else if (/^(ppd|pst|postponed)$/i.test(raw)) {
+            statusLabel = 'Aplazado';
+          } else if (/^(susp|suspended|abd|abandoned)$/i.test(raw)) {
+            statusLabel = 'Suspendido';
+          } else if (/pen/i.test(raw)) {
+            statusLabel = 'Penaltis';
+          } else if (/aet/i.test(raw)) {
+            statusLabel = 'Prórroga';
+          } else {
+            statusLabel = /^(ft|full-time|full time|finished)$/i.test(raw) ? 'Final' : raw;
+          }
         } else {
           statusLabel = 'Por empezar';
         }

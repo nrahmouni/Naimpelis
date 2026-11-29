@@ -626,11 +626,40 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         }
       }
     } else if (videoState.mode === 'direct') {
+      let directStalledTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+        if (cancelled) return;
+        if (video.readyState < 2 && video.currentTime <= 0.1) {
+          if (triggerBackupSwitch('direct_mp4_stall')) {
+            setIsBuffering(true);
+            return;
+          }
+          setIsBuffering(false);
+          setStreamError(
+            pickLang(lang, {
+              es: 'Esta señal directa tarda demasiado en responder. Pulsa Reintentar o elige otro servidor.',
+              ca: 'Aquest senyal directe triga massa a respondre. Prem Reintentar o tria un altre servidor.',
+              en: 'This direct stream is taking too long to start. Press Retry or choose another server.',
+            })
+          );
+        }
+      }, 12_000);
+      const clearDirectTimer = () => {
+        if (directStalledTimer) {
+          clearTimeout(directStalledTimer);
+          directStalledTimer = null;
+        }
+      };
       const onDirectLoaded = () => {
+        clearDirectTimer();
         setIsBuffering(false);
         startPlaybackSafely();
       };
+      const onDirectPlaying = () => {
+        clearDirectTimer();
+        setIsBuffering(false);
+      };
       const onDirectError = () => {
+        clearDirectTimer();
         if (cancelled) return;
         if (triggerBackupSwitch('direct_mp4_error')) {
           setIsBuffering(true);
@@ -639,17 +668,22 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         setIsBuffering(false);
         setStreamError(
           pickLang(lang, {
-            es: 'Esta señal MP4 directa no responde ahora mismo. Pulsa Reintentar o elige otro servidor debajo.',
-            ca: 'Aquest senyal MP4 directe no respon ara mateix. Prem Reintentar o tria un altre servidor a sota.',
-            en: 'This direct MP4 stream failed to load. Press Retry or choose another server below.',
+            es: 'Esta señal directa no responde ahora mismo. Pulsa Reintentar o elige otro servidor.',
+            ca: 'Aquest senyal directe no respon ara mateix. Prem Reintentar o tria un altre servidor.',
+            en: 'This direct stream failed to load. Press Retry or choose another server.',
           })
         );
       };
       cleanupDirectListeners = () => {
+        clearDirectTimer();
         video.removeEventListener('loadedmetadata', onDirectLoaded);
+        video.removeEventListener('playing', onDirectPlaying);
+        video.removeEventListener('canplay', onDirectPlaying);
         video.removeEventListener('error', onDirectError);
       };
       video.addEventListener('loadedmetadata', onDirectLoaded, { once: true });
+      video.addEventListener('playing', onDirectPlaying, { once: true });
+      video.addEventListener('canplay', onDirectPlaying, { once: true });
       video.addEventListener('error', onDirectError, { once: true });
       video.src = videoState.url;
     }

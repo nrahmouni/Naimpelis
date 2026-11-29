@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import type express from 'express';
 import { Readable } from 'node:stream';
@@ -564,6 +565,37 @@ export function getAllWarmProviderCatalogs(): ProviderCatalogData[] {
   return ready;
 }
 
+export interface WarmProviderServerSummary {
+  providerId: string;
+  providerName: string;
+  syncedAt: number;
+  status: 'ready';
+  counts: { live: number; movies: number; series: number };
+}
+
+export function getWarmProviderServerSummaries(): {
+  servers: WarmProviderServerSummary[];
+  totals: { live: number; movies: number; series: number; readyCount: number };
+} {
+  const warm = getAllWarmProviderCatalogs();
+  const servers: WarmProviderServerSummary[] = [];
+  const totals = { live: 0, movies: 0, series: 0, readyCount: 0 };
+  for (const cat of warm) {
+    servers.push({
+      providerId: cat.providerId,
+      providerName: cat.providerName,
+      syncedAt: cat.syncedAt,
+      status: 'ready',
+      counts: { ...cat.counts },
+    });
+    totals.live += cat.counts.live;
+    totals.movies += cat.counts.movies;
+    totals.series += cat.counts.series;
+    totals.readyCount += 1;
+  }
+  return { servers, totals };
+}
+
 let prewarmRunningPromise: Promise<void> | null = null;
 export async function prewarmAllDefaultProviders(): Promise<void> {
   if (prewarmRunningPromise) return prewarmRunningPromise;
@@ -655,8 +687,11 @@ export function browseWarmProviderCatalog(opts: BrowseWarmProviderCatalogOptions
   total: number;
   categories: ProviderCategoryItem[];
   warmServers: number;
+  warmServerSummaries: WarmProviderServerSummary[];
+  warmTotals: { live: number; movies: number; series: number; readyCount: number };
 } {
   const allWarm = getAllWarmProviderCatalogs();
+  const { servers: warmServerSummaries, totals: warmTotals } = getWarmProviderServerSummaries();
   const scope = String(opts.scope || 'all').trim();
   const scopedCatalogs =
     scope === 'all' ? allWarm : allWarm.filter((c) => c.providerId === scope);
@@ -748,6 +783,8 @@ export function browseWarmProviderCatalog(opts: BrowseWarmProviderCatalogOptions
       .map(([id, name]) => ({ id, name }))
       .slice(0, 120),
     warmServers: allWarm.length,
+    warmServerSummaries,
+    warmTotals,
   };
 }
 
@@ -1141,6 +1178,11 @@ export function getCuratedWarmProviderLiveChannels(limit = 36): ProviderLiveItem
   return preferred;
 }
 
+const unifiedBestQualityLiveCache = new Map<
+  string,
+  { sig: string; ts: number; channels: SpanishTdtChannel[] }
+>();
+
 export function getUnifiedBestQualityLiveChannels(opts?: {
   query?: string;
   limit?: number;
@@ -1152,6 +1194,14 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
   const cleanQ = normalizeProviderSearchText(opts?.query || '');
   const limit = opts?.limit ?? 400;
   const langFilter = String(opts?.langFilter || '').trim().toUpperCase();
+  const catalogSig = catalogs
+    .map((c) => `${c.providerId}:${c.syncedAt || 0}:${c.liveStreams.length}`)
+    .join('|');
+  const cacheKey = `${cleanQ}::${limit}::${langFilter}`;
+  const cached = unifiedBestQualityLiveCache.get(cacheKey);
+  if (cached && cached.sig === catalogSig && Date.now() - cached.ts < 3 * 60 * 1000) {
+    return cached.channels;
+  }
 
   interface GroupedChannelBucket {
     normKey: string;
@@ -1213,7 +1263,7 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
     .sort((a, b) => b.bestScore - a.bestScore || b.variants.length - a.variants.length)
     .slice(0, limit);
 
-  return sortedBuckets.map((bucket, idx) => {
+  const result = sortedBuckets.map((bucket, idx) => {
     const dedupedVariants: typeof bucket.variants = [];
     const seenVariantKey = new Set<string>();
     for (const v of [...bucket.variants].sort((a, b) => b.rank - a.rank)) {
@@ -1261,6 +1311,18 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
       })),
     };
   });
+
+  if (unifiedBestQualityLiveCache.size >= 24) {
+    const oldestKey = unifiedBestQualityLiveCache.keys().next().value;
+    if (oldestKey !== undefined) unifiedBestQualityLiveCache.delete(oldestKey);
+  }
+  unifiedBestQualityLiveCache.set(cacheKey, {
+    sig: catalogSig,
+    ts: Date.now(),
+    channels: result,
+  });
+
+  return result;
 }
 
 export function findWarmSportsChannelTracks(
@@ -2033,6 +2095,176 @@ export async function streamProviderVodOrSeries(
       : ext === 'ts'
       ? 'video/mp2t'
       : 'video/mp4';
+
+  if ((ext === 'mkv' || ext === 'avi') && req.method !== 'HEAD' && req.query.raw !== '1') {
+    const rawSeek = Number(req.query.t);
+    const seekSec = Number.isFinite(rawSeek) && rawSeek > 0 && rawSeek <= 43200 ? Math.floor(rawSeek) : 0;
+
+    for (const { account, index } of getRotatedAccountOrder(provider)) {
+      if (req.destroyed || res.writableEnded) return;
+      const u = encodeURIComponent(account.username);
+      const p = encodeURIComponent(account.password);
+      const targetUrl = `${cleanOrigin}/${kind}/${u}/${p}/${encodeURIComponent(streamId)}.${ext}`;
+      try {
+        await assertSafeProxyUrl(targetUrl);
+      } catch {
+        continue;
+      }
+
+      const outcome = await new Promise<'streamed' | 'failed' | 'aborted'>((resolve) => {
+        const ffArgs: string[] = [
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-user_agent',
+          'IPTVSmartersPlayer',
+          '-headers',
+          `Referer: ${referer}\r\n`,
+          '-reconnect',
+          '1',
+          '-reconnect_streamed',
+          '1',
+          '-reconnect_delay_max',
+          '4',
+          ...(seekSec > 0 ? ['-ss', String(seekSec)] : []),
+          '-i',
+          targetUrl,
+          '-map',
+          '0:v:0',
+          '-map',
+          '0:a:0?',
+          '-c:v',
+          'copy',
+          '-c:a',
+          'aac',
+          '-ac',
+          '2',
+          '-b:a',
+          '160k',
+          '-movflags',
+          'frag_keyframe+empty_moov+default_base_moof',
+          '-f',
+          'mp4',
+          'pipe:1',
+        ];
+
+        const ff = spawn('/usr/bin/ffmpeg', ffArgs, {
+          shell: false,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+
+        let headersSent = false;
+        let settled = false;
+        let forceKillTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const killChild = () => {
+          try {
+            if (!ff.killed) ff.kill('SIGTERM');
+          } catch {
+            // ignore
+          }
+          if (!forceKillTimer) {
+            forceKillTimer = setTimeout(() => {
+              try {
+                if (!ff.killed) ff.kill('SIGKILL');
+              } catch {
+                // ignore
+              }
+            }, 500);
+          }
+        };
+
+        const startupTimer = setTimeout(() => {
+          if (!headersSent && !settled) {
+            settled = true;
+            killChild();
+            resolve('failed');
+          }
+        }, 11_000);
+
+        const cleanupListeners = () => {
+          clearTimeout(startupTimer);
+          if (forceKillTimer) {
+            clearTimeout(forceKillTimer);
+            forceKillTimer = null;
+          }
+          req.off('close', onClientClose);
+          res.off('close', onClientClose);
+          res.off('drain', onResDrain);
+        };
+
+        const onClientClose = () => {
+          killChild();
+          if (!settled) {
+            settled = true;
+            cleanupListeners();
+            resolve('aborted');
+          }
+        };
+
+        const onResDrain = () => {
+          ff.stdout.resume();
+        };
+
+        req.on('close', onClientClose);
+        res.on('close', onClientClose);
+        res.on('drain', onResDrain);
+
+        ff.stdout.on('data', (chunk: Buffer) => {
+          if (req.destroyed || res.writableEnded) {
+            killChild();
+            return;
+          }
+          if (!headersSent) {
+            headersSent = true;
+            clearTimeout(startupTimer);
+            activeAccountIndexMap.set(provider.id, index);
+            applyProxyCorsHeaders(res, reqId);
+            res.setHeader('Content-Type', 'video/mp4');
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(200);
+          }
+          if (!res.write(chunk)) {
+            ff.stdout.pause();
+          }
+        });
+
+        ff.stdout.on('end', () => {
+          if (headersSent && !res.writableEnded) {
+            res.end();
+          }
+        });
+
+        ff.on('error', () => {
+          if (!settled) {
+            settled = true;
+            cleanupListeners();
+            resolve(headersSent ? 'streamed' : 'failed');
+          }
+        });
+
+        ff.on('close', () => {
+          if (headersSent && !res.writableEnded) {
+            res.end();
+          }
+          if (!settled) {
+            settled = true;
+            cleanupListeners();
+            resolve(headersSent ? 'streamed' : 'failed');
+          }
+        });
+      });
+
+      if (outcome === 'streamed' || outcome === 'aborted') {
+        return;
+      }
+    }
+
+    if (!res.writableEnded) {
+      res.status(502).json({ success: false, error: 'Stream MKV no disponible temporalmente' });
+    }
+    return;
+  }
 
   for (const { account, index } of getRotatedAccountOrder(provider)) {
     const u = encodeURIComponent(account.username);

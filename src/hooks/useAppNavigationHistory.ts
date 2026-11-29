@@ -158,12 +158,23 @@ export function useAppNavigationHistory(params: {
     if (!enabled || typeof window === 'undefined') return;
     if (readyToExitRef.current && !hasSubLayer) return;
 
-    const currentKind = getGuardType(window.history.state);
-    if (!currentKind) {
-      pushGuard(hasSubLayer ? 'layer' : 'root');
-    } else if (hasSubLayer && currentKind === 'root') {
-      pushGuard('layer');
-    }
+    const syncNow = () => {
+      if (!latestRef.current.enabled || readyToExitRef.current) return;
+      const currentKind = getGuardType(window.history.state);
+      if (!currentKind) {
+        pushGuard(hasSubLayerRef.current ? 'layer' : 'root');
+      } else if (hasSubLayerRef.current && currentKind === 'root') {
+        pushGuard('layer');
+      }
+    };
+
+    syncNow();
+    window.addEventListener('pointerdown', syncNow, { passive: true });
+    window.addEventListener('keydown', syncNow, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', syncNow);
+      window.removeEventListener('keydown', syncNow);
+    };
   }, [enabled, hasSubLayer, overlayCount, activeWorld, inRoom, hasEnteredApp, pushGuard]);
 
   const armExitWindow = useCallback(() => {

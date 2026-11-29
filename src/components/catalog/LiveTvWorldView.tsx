@@ -68,6 +68,7 @@ interface LiveTvWorldViewProps {
   onTdtCategoryChange: (cat: 'all' | 'tdt_all' | TdtCategory) => void;
   onEpgFilterChange: (filter: 'all' | 'sports_now' | 'cinema_now') => void;
   onAdrarCountryFilterChange?: (country: string) => void;
+  onRetryTdtCatalog?: () => void;
 }
 
 export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
@@ -96,6 +97,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   onTdtCategoryChange,
   onEpgFilterChange,
   onAdrarCountryFilterChange,
+  onRetryTdtCatalog,
 }) => {
   const [inlineQuery, setInlineQuery] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(CHANNELS_BATCH_SIZE);
@@ -237,6 +239,9 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
     onTdtCategoryChange('all');
     onEpgFilterChange('all');
     onAdrarCountryFilterChange?.('all');
+    if (tdtChannels.length === 0) {
+      onRetryTdtCatalog?.();
+    }
   };
 
   useBackInterceptor(
@@ -660,6 +665,12 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                   ca: 'Encara no tens canals favorits desats.',
                   en: 'You have no favorite channels saved yet.',
                 })
+              : tdtChannels.length === 0
+              ? pickLang(lang, {
+                  es: 'No se pudo cargar la guía de canales en este momento.',
+                  ca: 'No s’ha pogut carregar la guia de canals en aquest moment.',
+                  en: 'Could not load the live channel guide right now.',
+                })
               : pickLang(lang, {
                   es: 'No hay canales con este filtro o búsqueda.',
                   ca: 'No hi ha canals amb aquest filtre o cerca.',
@@ -668,14 +679,23 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
           </p>
           <button
             type="button"
-            onClick={resetAllFilters}
+            onClick={tdtChannels.length === 0 && !tvFavOnly ? () => {
+              triggerHaptic('light');
+              onRetryTdtCatalog?.();
+            } : resetAllFilters}
             className="min-h-11 px-4 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all"
           >
-            {pickLang(lang, {
-              es: 'Ver todos los canales',
-              ca: 'Veure tots els canals',
-              en: 'Show all channels',
-            })}
+            {tdtChannels.length === 0 && !tvFavOnly
+              ? pickLang(lang, {
+                  es: 'Reintentar cargar canales',
+                  ca: 'Reintentar carregar canals',
+                  en: 'Retry loading channels',
+                })
+              : pickLang(lang, {
+                  es: 'Ver todos los canales',
+                  ca: 'Veure tots els canals',
+                  en: 'Show all channels',
+                })}
           </button>
         </div>
       ) : (

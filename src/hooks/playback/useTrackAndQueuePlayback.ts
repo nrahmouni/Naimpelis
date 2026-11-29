@@ -141,14 +141,14 @@ export function createTrackAndQueuePlaybackHandlers(
       setVideoState(instantState);
       commitVideoStateSync('change_url', instantState);
       showLanguageNotice({
-        type: 'success',
-        title: `✓ Fuente activa: ${targetTrack.label}`,
+        type: 'connecting',
+        title: `⏳ Conectando fuente: ${targetTrack.label}`,
         subtitle:
           resumeAt > 3 && (nextMode === 'hls' || nextMode === 'direct')
-            ? `Sincronizado en el segundo exacto (${Math.floor(resumeAt / 60)}:${String(
+            ? `Sincronizando en el segundo (${Math.floor(resumeAt / 60)}:${String(
                 Math.floor(resumeAt % 60)
-              ).padStart(2, '0')})`
-            : 'Reproduciendo señal HD sincronizada',
+              ).padStart(2, '0')})...`
+            : 'Cargando señal HD...',
       });
       return;
     }
@@ -163,7 +163,7 @@ export function createTrackAndQueuePlaybackHandlers(
         : `Cambiando idioma a ${targetTrack.label}...`
     );
     showLanguageNotice({
-      type: 'success',
+      type: 'connecting',
       title: videoState.isLive
         ? `⏳ Conectando señal: ${targetTrack.label}...`
         : `⏳ Cargando idioma: ${targetTrack.label}...`,
@@ -256,11 +256,11 @@ export function createTrackAndQueuePlaybackHandlers(
       setVideoState(nextState);
       commitVideoStateSync('change_url', nextState);
       showLanguageNotice({
-        type: 'success',
-        title: `✓ Fuente activa: ${targetTrack.label}`,
+        type: 'connecting',
+        title: `⏳ Conectando fuente: ${targetTrack.label}`,
         subtitle: videoState.isLive
-          ? 'Señal en directo actualizada'
-          : 'Audio actualizado correctamente en la sala',
+          ? 'Abriendo señal en directo...'
+          : 'Cargando audio en la sala...',
       });
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;

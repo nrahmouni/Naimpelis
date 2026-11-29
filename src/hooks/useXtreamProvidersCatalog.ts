@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_PROVIDER_SUMMARIES } from '../config/defaultProviders';
 import type { ProviderCatalogData } from '../types/providers';
-import { syncAllDefaultProvidersProgressively } from '../services/xtreamProvidersService';
+import {
+  syncAllDefaultProvidersProgressively,
+  type WarmProviderServerSummary,
+} from '../services/xtreamProvidersService';
 
 export interface ProviderSlotState {
   providerId: string;
@@ -29,6 +32,52 @@ export function useXtreamProvidersCatalog(enabled = true) {
   const [isSyncingAny, setIsSyncingAny] = useState<boolean>(false);
   const abortRef = useRef<AbortController | null>(null);
   const startedOnceRef = useRef<boolean>(false);
+
+  const applyWarmServerSummaries = useCallback((summaries: WarmProviderServerSummary[]) => {
+    if (!Array.isArray(summaries) || summaries.length === 0) return;
+    setSlots((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const s of summaries) {
+        const cur = next[s.providerId];
+        if (!cur) continue;
+        if (
+          cur.data?.status === 'ready' &&
+          cur.data.counts.live === s.counts.live &&
+          cur.data.counts.movies === s.counts.movies &&
+          cur.data.counts.series === s.counts.series &&
+          !cur.loading
+        ) {
+          continue;
+        }
+        changed = true;
+        next[s.providerId] = {
+          ...cur,
+          loading: false,
+          data: cur.data?.status === 'ready'
+            ? {
+                ...cur.data,
+                syncedAt: s.syncedAt || cur.data.syncedAt,
+                counts: { ...s.counts },
+              }
+            : {
+                providerId: s.providerId,
+                providerName: s.providerName || cur.providerName,
+                syncedAt: s.syncedAt || Date.now(),
+                status: 'ready',
+                counts: { ...s.counts },
+                liveCategories: [],
+                vodCategories: [],
+                seriesCategories: [],
+                liveStreams: [],
+                vodStreams: [],
+                seriesList: [],
+              },
+        };
+      }
+      return changed ? next : prev;
+    });
+  }, []);
 
   const runSync = useCallback(async (forceRefresh = false) => {
     if (abortRef.current) {
@@ -61,6 +110,11 @@ export function useXtreamProvidersCatalog(enabled = true) {
       await syncAllDefaultProvidersProgressively({
         forceRefresh,
         signal: ctrl.signal,
+        onWarmSummaries: (summaries) => {
+          if (!ctrl.signal.aborted) {
+            applyWarmServerSummaries(summaries);
+          }
+        },
         onProviderResolved: (catalog) => {
           if (ctrl.signal.aborted) return;
           setSlots((prev) => ({
@@ -80,7 +134,7 @@ export function useXtreamProvidersCatalog(enabled = true) {
         setIsSyncingAny(false);
       }
     }
-  }, []);
+  }, [applyWarmServerSummaries]);
 
   useEffect(() => {
     if (!enabled || startedOnceRef.current) return;
@@ -138,6 +192,7 @@ export function useXtreamProvidersCatalog(enabled = true) {
     orderedSlots,
     totals,
     isSyncingAny,
+    applyWarmServerSummaries,
     refreshAllProviders: () => void runSync(true),
   };
 }

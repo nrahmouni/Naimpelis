@@ -646,6 +646,8 @@ export const DEDICATED_WORLD_ROUTES = new Set([
   'clipbox',
   'rbtv',
   'belix',
+  'hktw',
+  'hk-taiwan',
   'atresplayer',
   'movistar-dazn',
   'dazn-movistar',
@@ -711,7 +713,7 @@ export type AppRouteTarget =
   | { kind: 'room'; roomId: string; gameType?: string; isTvMode?: boolean }
   | {
       kind: 'world';
-      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'atresplayer' | 'movistardazn' | 'music';
+      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'atresplayer' | 'movistardazn' | 'music';
       cineTab?: 'movies' | 'series';
       cineCastellano?: boolean;
       cineCategory?: string;
@@ -992,6 +994,10 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     return { kind: 'world', world: 'belix', roomId: queryRoomId };
   }
 
+  if (seg0 === 'hktw' || seg0 === 'hk-taiwan') {
+    return { kind: 'world', world: 'hktw', roomId: queryRoomId };
+  }
+
   if (seg0 === 'atresplayer') {
     return { kind: 'world', world: 'atresplayer', roomId: queryRoomId };
   }
@@ -1052,7 +1058,7 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
 
 export type CanonicalLinkInput =
   | { kind: 'home' }
-  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'atresplayer' | 'movistardazn' | 'music'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels' }
+  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'atresplayer' | 'movistardazn' | 'music'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels' }
   | { kind: 'movie'; tmdbId?: number; id?: string; title?: string }
   | { kind: 'series'; tmdbId?: number; id?: string; title?: string; season?: number; episode?: number }
   | { kind: 'channel'; id: string; name?: string }
@@ -1092,6 +1098,8 @@ export function buildCanonicalRoute(
         basePath = '/rbtv';
       } else if (input.world === 'belix') {
         basePath = '/belix';
+      } else if (input.world === 'hktw') {
+        basePath = '/hk-taiwan';
       } else if (input.world === 'atresplayer') {
         basePath = '/atresplayer';
       } else if (input.world === 'movistardazn') {

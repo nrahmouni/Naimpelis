@@ -1,6 +1,6 @@
 import React from 'react';
-import { AudioLines, PictureInPicture2, RotateCcw, RotateCw, Settings2 } from 'lucide-react';
-import type { AppLanguage, VideoState } from '../../types';
+import { AudioLines, Check, PictureInPicture2, RotateCcw, RotateCw, Settings2, Subtitles, Upload } from 'lucide-react';
+import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { formatTimecode } from './playerTypes';
@@ -28,8 +28,8 @@ interface PlayerTransportBarProps {
   qualityLevels: { index: number; height: number; bitrate?: number }[];
   selectedQuality: number;
   autoActiveHeight: number | null;
-  activeHudMenu: 'quality' | 'audio' | null;
-  setActiveHudMenu: React.Dispatch<React.SetStateAction<'quality' | 'audio' | null>>;
+  activeHudMenu: 'quality' | 'audio' | 'cc' | null;
+  setActiveHudMenu: React.Dispatch<React.SetStateAction<'quality' | 'audio' | 'cc' | null>>;
   canUseNativePiPOrCast: boolean;
   isInPiP: boolean;
   isFullscreen: boolean;
@@ -49,6 +49,10 @@ interface PlayerTransportBarProps {
   onSeekRelative?: (delta: number, e?: React.MouseEvent) => void;
   tacticalVisionEnabled?: boolean;
   onToggleTacticalVision?: () => void;
+  subtitleTracks?: SubtitleTrackItem[];
+  activeSubId?: string;
+  onSelectSubtitleTrack?: (trackId: string) => void;
+  subtitleFileInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
 export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
@@ -86,15 +90,29 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   onToggleFullscreen,
   isTouchLocked = false,
   onSeekRelative,
+  subtitleTracks = [],
+  activeSubId = 'off',
+  onSelectSubtitleTrack,
+  subtitleFileInputRef,
 }) => {
   const t = UI_COPY[lang];
   const controlsActive = showControls && !isTouchLocked;
+  const isStageFullscreen = isFullscreen || isHorizontalFullscreen;
+  const activeSubTrack =
+    activeSubId && activeSubId !== 'off'
+      ? subtitleTracks.find((s) => s.id === activeSubId)
+      : undefined;
+  const menuHeightClass = shouldRotate90
+    ? 'max-h-[min(180px,48vw)]'
+    : 'max-h-[min(230px,calc(100vh-8rem))]';
 
   return (
     <div
-      className={`pointer-events-none absolute bottom-0 inset-x-0 z-30 px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3 pt-4 bg-gradient-to-t from-black/95 via-black/75 to-transparent transition-opacity duration-300 ${
-        controlsActive ? 'opacity-100' : 'opacity-0'
-      }`}
+      className={`pointer-events-none absolute bottom-0 inset-x-0 z-30 pt-4 bg-gradient-to-t from-black/95 via-black/75 to-transparent transition-opacity duration-300 ${
+        shouldRotate90
+          ? 'px-4 pb-2.5'
+          : 'px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3'
+      } ${controlsActive ? 'opacity-100' : 'opacity-0'}`}
     >
       {/* Protected Legible Timeline Scrubber (Rotation-aware for 90deg Landscape) */}
       {!isLive && duration > 0 && (
@@ -244,8 +262,135 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
           )}
         </div>
 
-        {/* Right Cluster: HUD Audio Track + Video Quality + PiP + Orientation Rotate + Fullscreen */}
+        {/* Right Cluster: Fullscreen CC + HUD Audio Track + Video Quality + PiP + Orientation Rotate + Fullscreen */}
         <div className="relative flex items-center gap-1 shrink-0">
+          {isStageFullscreen && !isLive && onSelectSubtitleTrack && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  revealControls();
+                  setActiveHudMenu((prev) => (prev === 'cc' ? null : 'cc'));
+                }}
+                aria-label={pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' })}
+                aria-expanded={activeHudMenu === 'cc'}
+                className={`min-h-[38px] sm:min-h-[40px] px-2 sm:px-2.5 rounded-2xl text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                  activeHudMenu === 'cc' || activeSubTrack
+                    ? 'bg-[#9146FF] text-white'
+                    : 'bg-white/10 hover:bg-white/18 text-zinc-100'
+                }`}
+              >
+                <Subtitles className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {activeSubTrack
+                    ? `CC · ${String(activeSubTrack.lang || 'SUB').toUpperCase()}`
+                    : 'CC'}
+                </span>
+              </button>
+
+              {activeHudMenu === 'cc' && (
+                <div
+                  role="menu"
+                  aria-label={pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' })}
+                  className={`absolute bottom-full right-0 mb-2 w-60 max-w-[calc(100vw-2rem)] ${menuHeightClass} flex flex-col rounded-2xl bg-[#141418]/98 backdrop-blur-2xl border border-white/15 shadow-[0_18px_45px_rgba(0,0,0,0.9)] z-50 overflow-hidden`}
+                >
+                  <div className="shrink-0 p-1.5 border-b border-white/[0.08]">
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={activeSubId === 'off'}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onSelectSubtitleTrack('off');
+                        setActiveHudMenu(null);
+                      }}
+                      className={`w-full min-h-[36px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+                        activeSubId === 'off'
+                          ? 'bg-[#9146FF] text-white'
+                          : 'text-zinc-200 hover:bg-white/10'
+                      }`}
+                    >
+                      <span>
+                        {pickLang(lang, {
+                          es: 'Desactivar subtítulos',
+                          ca: 'Desactivar subtítols',
+                          en: 'Subtitles off',
+                        })}
+                      </span>
+                      {activeSubId === 'off' && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  </div>
+
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-1.5 space-y-0.5">
+                    {subtitleTracks.length === 0 ? (
+                      <div className="px-2.5 py-2 text-[11px] text-zinc-400">
+                        {pickLang(lang, {
+                          es: 'Sin subtítulos remotos detectados',
+                          ca: 'Sense subtítols remots detectats',
+                          en: 'No remote subtitles found',
+                        })}
+                      </div>
+                    ) : (
+                      subtitleTracks.map((st) => {
+                        const isSelected = activeSubId === st.id;
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={isSelected}
+                            onClick={() => {
+                              triggerHaptic('light');
+                              onSelectSubtitleTrack(st.id);
+                              setActiveHudMenu(null);
+                            }}
+                            className={`w-full min-h-[36px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+                              isSelected
+                                ? 'bg-[#9146FF] text-white'
+                                : 'text-zinc-200 hover:bg-white/10'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono font-bold shrink-0">
+                                {String(st.lang || 'SUB').toUpperCase()}
+                              </span>
+                              <span className="truncate">{st.label}</span>
+                            </div>
+                            {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {subtitleFileInputRef && (
+                    <div className="shrink-0 p-1.5 border-t border-white/[0.08]">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setActiveHudMenu(null);
+                          subtitleFileInputRef.current?.click();
+                        }}
+                        className="w-full min-h-[36px] px-2.5 rounded-xl hover:bg-white/10 text-left text-xs font-semibold text-sky-300 flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          {pickLang(lang, {
+                            es: 'Cargar .SRT / .VTT local',
+                            ca: 'Carregar .SRT / .VTT local',
+                            en: 'Load local .SRT / .VTT',
+                          })}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {mode === 'hls' && hlsAudioTracks.length > 1 && (
             <div className="relative">
               <button
@@ -275,7 +420,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 <div
                   role="menu"
                   aria-label={t.audioTrackLabel}
-                  className="absolute bottom-full right-0 mb-2 w-48 max-h-[min(220px,calc(100vh-7rem))] overflow-y-auto overscroll-contain custom-scrollbar p-1.5 rounded-2xl bg-[#141418]/96 backdrop-blur-2xl border border-white/15 shadow-[0_18px_45px_rgba(0,0,0,0.85)] z-50 space-y-0.5"
+                  className={`absolute bottom-full right-0 mb-2 w-48 ${menuHeightClass} overflow-y-auto overscroll-contain custom-scrollbar p-1.5 rounded-2xl bg-[#141418]/98 backdrop-blur-2xl border border-white/15 shadow-[0_18px_45px_rgba(0,0,0,0.85)] z-50 space-y-0.5`}
                 >
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                     {t.audioTrackEmbedded}
@@ -347,7 +492,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 <div
                   role="menu"
                   aria-label={t.qualityLabel}
-                  className="absolute bottom-full right-0 mb-2 w-44 max-h-[min(220px,calc(100vh-7rem))] overflow-y-auto overscroll-contain custom-scrollbar p-1.5 rounded-2xl bg-[#141418]/96 backdrop-blur-2xl border border-white/15 shadow-[0_18px_45px_rgba(0,0,0,0.85)] z-50 space-y-0.5"
+                  className={`absolute bottom-full right-0 mb-2 w-44 ${menuHeightClass} overflow-y-auto overscroll-contain custom-scrollbar p-1.5 rounded-2xl bg-[#141418]/98 backdrop-blur-2xl border border-white/15 shadow-[0_18px_45px_rgba(0,0,0,0.85)] z-50 space-y-0.5`}
                 >
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                     {t.qualityLabel}

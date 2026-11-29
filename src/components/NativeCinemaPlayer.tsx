@@ -117,7 +117,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   const [autoActiveHeight, setAutoActiveHeight] = useState<number | null>(null);
   const [hlsAudioTracks, setHlsAudioTracks] = useState<{ id: number; name: string; lang: string; default?: boolean }[]>([]);
   const [selectedHlsAudioTrack, setSelectedHlsAudioTrack] = useState<number>(-1);
-  const [activeHudMenu, setActiveHudMenu] = useState<'quality' | 'audio' | null>(null);
+  const [activeHudMenu, setActiveHudMenu] = useState<'quality' | 'audio' | 'cc' | null>(null);
   const [cloudUrlInput, setCloudUrlInput] = useState('');
   const [seekRipple, setSeekRipple] = useState<'left' | 'right' | null>(null);
   const [embedRescueDismissedUrl, setEmbedRescueDismissedUrl] = useState<string>('');
@@ -400,7 +400,23 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     onSyncAction,
     onSelectTrack,
     onToggleCinemaMode,
+    onToggleMinimize,
   });
+
+  const fullscreenExitRef = useRef<(() => void) | null>(null);
+  fullscreenExitRef.current = () => {
+    void handleToggleFullscreen();
+  };
+
+  useEffect(() => {
+    useAppStore.getState().setPlayerFullscreenStage(
+      isFullscreenLike && !isTvMode && !isMinimized,
+      () => fullscreenExitRef.current?.()
+    );
+    return () => {
+      useAppStore.getState().setPlayerFullscreenStage(false, null);
+    };
+  }, [isFullscreenLike, isTvMode, isMinimized]);
 
   useBackInterceptor(
     showProMenu,
@@ -461,6 +477,29 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     canControlRoom,
     onProgressUpdate,
   });
+
+  const wrappedVideoCallbacks = {
+    ...videoCallbacks,
+    onPlaying: (e: React.SyntheticEvent<HTMLVideoElement>) => {
+      videoCallbacks.onPlaying(e);
+      if (localLangPopup?.type === 'connecting') {
+        triggerLocalLanguagePopup({
+          type: 'success',
+          title: localLangPopup.title.replace(/^⏳\s*/, '✓ '),
+          subtitle: localLangPopup.subtitle,
+        });
+      } else if (languageNotice?.type === 'connecting') {
+        const confirmedTitle = languageNotice.title.replace(/^⏳\s*/, '✓ ');
+        const confirmedSub = languageNotice.subtitle;
+        onDismissLanguageNotice?.();
+        triggerLocalLanguagePopup({
+          type: 'success',
+          title: confirmedTitle,
+          subtitle: confirmedSub,
+        });
+      }
+    },
+  };
 
   const canUseNativePiPOrCast = videoState.mode === 'hls' || videoState.mode === 'direct';
   const activeLanguagePopup = localLangPopup || languageNotice;
@@ -612,6 +651,8 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           tvAspectMode={tvAspectMode} secondaryStream={secondaryStream}
           secondaryStreams={secondaryStreams} activeAudioSlot={activeAudioSlot}
           activeSubId={activeSubId}
+          subtitleTracks={subtitleTracks}
+          onSelectSubtitleTrack={handleSelectSubtitleTrack}
           parsedCues={parsedCues} subtitleOffsetSec={subtitleOffsetSec} subtitleSize={subtitleSize}
           subtitleStyle={subtitleStyle} subtitleFileInputRef={subtitleFileInputRef}
           autoNextCountdown={autoNextCountdown} autoNextTriggeredUrlRef={autoNextTriggeredUrlRef}
@@ -662,7 +703,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           tacticalVisionEnabled={tacticalVisionEnabled}
           onToggleTacticalVision={toggleTacticalVision}
           proSettingsProps={proSettingsProps}
-          videoCallbacks={videoCallbacks}
+          videoCallbacks={wrappedVideoCallbacks}
         />
       </div>
 
@@ -681,8 +722,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           onOpenInCloudBrowser={onOpenInCloudBrowser} onToggleFloatingChat={onToggleFloatingChat}
           onToggleBatterySaverTvMode={() => setBatterySaverTvMode((v) => !v)}
           onDirectCastToTv={handleDirectCastToTv} onOpenProMenu={() => setShowProMenu(true)}
-          subtitleTracks={subtitleTracks} activeSubId={activeSubId}
-          onSelectSubtitleTrack={handleSelectSubtitleTrack} subtitleFileInputRef={subtitleFileInputRef}
           tacticalVisionEnabled={tacticalVisionEnabled} onToggleTacticalVision={toggleTacticalVision}
         />
       )}

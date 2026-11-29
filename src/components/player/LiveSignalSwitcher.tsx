@@ -5,7 +5,9 @@
  * drawer listing ALL N available live feeds by language and resolution without truncation.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Radio, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { useBackInterceptor } from '../../lib/backInterceptor';
 import type { AppLanguage, StreamTrack } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -49,11 +51,17 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [langFilter, setLangFilter] = useState<string>('ALL');
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+
+  useBackInterceptor(drawerOpen, 'player-live-signals', () => setDrawerOpen(false), { priority: 28 });
 
   useEffect(() => {
     if (!drawerOpen) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inTrigger = containerRef.current?.contains(target);
+      const inDrawer = drawerRef.current?.contains(target);
+      if (!inTrigger && !inDrawer) {
         setDrawerOpen(false);
       }
     };
@@ -178,16 +186,25 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         )}
       </div>
 
-      {drawerOpen && (
-        <div
-          role="dialog"
-          aria-label={pickLang(lang, {
-            es: 'Todas las señales disponibles',
-            ca: 'Tots els senyals disponibles',
-            en: 'All available live feeds',
-          })}
-          className="fixed inset-x-3 bottom-20 mx-auto max-w-md max-h-[68vh] sm:absolute sm:inset-x-auto sm:left-0 sm:bottom-full sm:mb-2 sm:w-[420px] sm:max-h-[440px] flex flex-col rounded-2xl bg-[#0D0F17]/98 backdrop-blur-2xl border border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden z-[90]"
-        >
+      {drawerOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            <div
+              aria-hidden="true"
+              onClick={() => setDrawerOpen(false)}
+              className="fixed inset-0 z-[299] bg-black/60 backdrop-blur-[2px]"
+            />
+            <div
+              ref={drawerRef}
+              role="dialog"
+              aria-label={pickLang(lang, {
+                es: 'Todas las señales disponibles',
+                ca: 'Tots els senyals disponibles',
+                en: 'All available live feeds',
+              })}
+              className="fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-md sm:w-[440px] max-h-[78dvh] flex flex-col rounded-2xl bg-[#0D0F17]/98 backdrop-blur-2xl border border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden z-[300] animate-fade-in"
+            >
           <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <Radio className="w-4 h-4 text-[#EB0400] shrink-0" />
@@ -290,7 +307,9 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
             })}
           </div>
         </div>
-      )}
+          </>,
+          document.body
+        )}
     </div>
   );
 };

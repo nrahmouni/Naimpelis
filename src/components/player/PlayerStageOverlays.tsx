@@ -163,6 +163,8 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
           className={`pointer-events-auto absolute top-12 sm:top-14 left-1/2 -translate-x-1/2 z-45 w-[92%] max-w-[430px] px-3.5 py-2.5 rounded-2xl backdrop-blur-xl border shadow-[0_20px_50px_rgba(0,0,0,0.92)] flex items-start justify-between gap-2.5 cursor-pointer transition-all ${
             activeLanguagePopup.type === 'warning' || activeLanguagePopup.type === 'error'
               ? 'bg-[#19110B]/95 border-amber-400/55 text-amber-100'
+              : activeLanguagePopup.type === 'connecting'
+              ? 'bg-[#11121E]/95 border-[#8B5CF6]/55 text-zinc-100'
               : 'bg-[#0B1412]/95 border-emerald-400/50 text-emerald-50'
           }`}
         >
@@ -171,11 +173,15 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                 activeLanguagePopup.type === 'warning' || activeLanguagePopup.type === 'error'
                   ? 'bg-amber-500/25 text-amber-300'
+                  : activeLanguagePopup.type === 'connecting'
+                  ? 'bg-[#7C3AED]/25 text-[#C4B5FD]'
                   : 'bg-emerald-500/25 text-emerald-300'
               }`}
             >
               {activeLanguagePopup.type === 'warning' || activeLanguagePopup.type === 'error' ? (
                 <RiffanWarningIcon size={16} animate="always" tone="current" />
+              ) : activeLanguagePopup.type === 'connecting' ? (
+                <span className="w-3.5 h-3.5 rounded-full border-2 border-[#C4B5FD]/30 border-t-[#C4B5FD] animate-spin" />
               ) : (
                 <Check className="w-4 h-4" />
               )}
@@ -309,6 +315,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
       )}
 
       {!isMinimized &&
+        isStageFullscreen &&
         activeSubId !== 'off' &&
         parsedCues.length > 0 &&
         (() => {

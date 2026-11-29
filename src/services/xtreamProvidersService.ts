@@ -66,6 +66,7 @@ export async function syncSingleProviderCatalog(
       body: JSON.stringify({
         providerId,
         forceRefresh: Boolean(options.forceRefresh),
+        lite: true,
       }),
       signal: options.signal,
     });
@@ -94,8 +95,33 @@ export async function syncSingleProviderCatalog(
   }
 }
 
+export interface WarmProviderServerSummary {
+  providerId: string;
+  providerName: string;
+  syncedAt: number;
+  status: 'ready';
+  counts: { live: number; movies: number; series: number };
+}
+
+export async function fetchWarmProviderSummaries(
+  signal?: AbortSignal
+): Promise<WarmProviderServerSummary[]> {
+  try {
+    const res = await fetch('/api/providers/warm-summary', { signal });
+    if (!res.ok) return [];
+    const json = (await res.json().catch(() => null)) as
+      | { success?: boolean; servers?: WarmProviderServerSummary[] }
+      | null;
+    return Array.isArray(json?.servers) ? json.servers : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function syncAllDefaultProvidersProgressively(
-  opts: ProgressiveProvidersSyncOptions
+  opts: ProgressiveProvidersSyncOptions & {
+    onWarmSummaries?: (summaries: WarmProviderServerSummary[]) => void;
+  }
 ): Promise<ProviderCatalogData[]> {
   if (opts.forceRefresh) {
     await clearCachedProviderCatalogs();
@@ -104,30 +130,45 @@ export async function syncAllDefaultProvidersProgressively(
   const results: ProviderCatalogData[] = new Array(DEFAULT_PROVIDERS.length);
   const queueIndices: number[] = [];
 
-  // Phase 1: Immediately emit any warm IndexedDB-cached providers at 0ms
-  await Promise.all(
-    DEFAULT_PROVIDERS.map(async (provider, idx) => {
-      if (!opts.forceRefresh) {
-        const cached = await readCachedProviderCatalog(provider.id);
-        if (
-          cached &&
-          cached.status === 'ready' &&
-          cached.counts.live + cached.counts.movies + cached.counts.series > 0
-        ) {
-          results[idx] = cached;
-          if (!opts.signal?.aborted) {
-            opts.onProviderResolved(cached);
+  // Phase 1: Simultaneously read IndexedDB cache + fetch live warm backend server counts
+  const [warmSummaries] = await Promise.all([
+    fetchWarmProviderSummaries(opts.signal),
+    Promise.all(
+      DEFAULT_PROVIDERS.map(async (provider, idx) => {
+        if (!opts.forceRefresh) {
+          const cached = await readCachedProviderCatalog(provider.id);
+          if (
+            cached &&
+            cached.status === 'ready' &&
+            cached.counts.live + cached.counts.movies + cached.counts.series > 0
+          ) {
+            results[idx] = cached;
+            if (!opts.signal?.aborted) {
+              opts.onProviderResolved(cached);
+            }
+            return;
           }
-          return;
         }
-      }
-      queueIndices.push(idx);
-    })
-  );
+        queueIndices.push(idx);
+      })
+    ),
+  ]);
 
-  // Phase 2: Sync uncached servers cleanly with bounded concurrency (max 3 simultaneous)
+  const warmIdSet = new Set(warmSummaries.map((s) => s.providerId));
+  if (warmSummaries.length > 0 && !opts.signal?.aborted) {
+    opts.onWarmSummaries?.(warmSummaries);
+  }
+
+  // Sync already-warm backend servers first (<30ms each) before slower cold origin syncs
+  queueIndices.sort((a, b) => {
+    const aWarm = warmIdSet.has(DEFAULT_PROVIDERS[a].id) ? 0 : 1;
+    const bWarm = warmIdSet.has(DEFAULT_PROVIDERS[b].id) ? 0 : 1;
+    return aWarm - bWarm || a - b;
+  });
+
+  // Phase 2: Sync remaining servers with bounded concurrency (max 4 simultaneous)
   let cursor = 0;
-  const workerCount = Math.min(3, queueIndices.length);
+  const workerCount = Math.min(4, queueIndices.length);
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
       while (cursor < queueIndices.length) {

@@ -36,6 +36,22 @@ interface UseLiveTvAndSportsCatalogArgs {
   onResetWatchlistOnly: () => void;
 }
 
+let cachedLiveTvChannels: SpanishTdtChannel[] = [];
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 15000): Promise<{ channels?: SpanishTdtChannel[] } | null> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (!res.ok) return null;
+    return (await res.json()) as { channels?: SpanishTdtChannel[] };
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function useLiveTvAndSportsCatalog({
   lang = 'es',
   worldMode,
@@ -44,7 +60,7 @@ export function useLiveTvAndSportsCatalog({
   favoriteChannels,
   onResetWatchlistOnly,
 }: UseLiveTvAndSportsCatalogArgs) {
-  const [tdtChannels, setTdtChannels] = useState<SpanishTdtChannel[]>([]);
+  const [tdtChannels, setTdtChannels] = useState<SpanishTdtChannel[]>(() => cachedLiveTvChannels);
   const [loadingTdt, setLoadingTdt] = useState(false);
   const tdtCategory = useAppStore((s) => s.tdtCategory) as 'all' | 'tdt_all' | TdtCategory;
   const setTdtCategory = useAppStore((s) => s.setTdtCategory) as (
@@ -106,46 +122,110 @@ export function useLiveTvAndSportsCatalog({
     }
   }, [activeSection, worldMode, onResetWatchlistOnly, setTdtCategory, setEpgFilter]);
 
+  const tdtRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tdtRetryCountRef = useRef(0);
+  const fetchTdtInFlightRef = useRef<Promise<void> | null>(null);
+  const needsTdtCatalog =
+    worldMode === 'tv' ||
+    worldMode === 'futbol' ||
+    activeSection === 'home' ||
+    activeSection === 'tdt' ||
+    activeSection === 'sports';
+  const needsTdtRef = useRef(needsTdtCatalog);
+  needsTdtRef.current = needsTdtCatalog;
+
   const fetchTdtCatalog = useCallback(async () => {
-    setLoadingTdt(true);
-    try {
-      const [tdtSettled, worldSettled, rbtvSettled, belixSettled] = await Promise.allSettled([
-        fetch('/api/catalog/tdt').then((r) => r.json()),
-        fetch('/api/catalog/world-tv').then((r) => r.json()),
-        fetch('/api/rbtv/channels').then((r) => r.json()),
-        fetch('/api/belix/channels?includeAll=1').then((r) => r.json()),
-      ]);
-      const baseList: SpanishTdtChannel[] =
-        tdtSettled.status === 'fulfilled' && Array.isArray(tdtSettled.value?.channels)
-          ? tdtSettled.value.channels
-          : [];
-      const worldList: SpanishTdtChannel[] =
-        worldSettled.status === 'fulfilled' && Array.isArray(worldSettled.value?.channels)
-          ? worldSettled.value.channels
-          : [];
-      const rbtvList: SpanishTdtChannel[] =
-        rbtvSettled.status === 'fulfilled' && Array.isArray(rbtvSettled.value?.channels)
-          ? rbtvSettled.value.channels
-          : [];
-      const belixList: SpanishTdtChannel[] =
-        belixSettled.status === 'fulfilled' && Array.isArray(belixSettled.value?.channels)
-          ? belixSettled.value.channels
-          : [];
-      if (baseList.length > 0 || worldList.length > 0 || rbtvList.length > 0 || belixList.length > 0) {
+    if (tdtRetryTimerRef.current) {
+      clearTimeout(tdtRetryTimerRef.current);
+      tdtRetryTimerRef.current = null;
+    }
+    if (fetchTdtInFlightRef.current) {
+      return fetchTdtInFlightRef.current;
+    }
+
+    const run = (async () => {
+      setLoadingTdt(true);
+      const buckets: {
+        base: SpanishTdtChannel[];
+        rbtv: SpanishTdtChannel[];
+        belix: SpanishTdtChannel[];
+        world: SpanishTdtChannel[];
+      } = {
+        base: [],
+        rbtv: [],
+        belix: [],
+        world: [],
+      };
+      let resolvedCount = 0;
+
+      const emitMerged = () => {
+        const combined = [...buckets.base, ...buckets.rbtv, ...buckets.belix, ...buckets.world];
+        if (combined.length === 0) return;
         const seenIds = new Set<string>();
         const merged: SpanishTdtChannel[] = [];
-        for (const ch of [...baseList, ...rbtvList, ...belixList, ...worldList]) {
+        for (const ch of combined) {
           if (!ch?.id || seenIds.has(ch.id)) continue;
           seenIds.add(ch.id);
           merged.push(ch);
         }
-        setTdtChannels(merged);
+        if (merged.length > 0) {
+          resolvedCount = merged.length;
+          cachedLiveTvChannels = merged;
+          tdtRetryCountRef.current = 0;
+          setTdtChannels(merged);
+          setLoadingTdt(false);
+        }
+      };
+
+      try {
+        const fetchBucket = (url: string, key: keyof typeof buckets) =>
+          fetchJsonWithTimeout(url, 15000).then((json) => {
+            if (Array.isArray(json?.channels) && json.channels.length > 0) {
+              buckets[key] = json.channels;
+              emitMerged();
+            }
+          });
+
+        await Promise.allSettled([
+          fetchBucket('/api/catalog/tdt', 'base'),
+          fetchBucket('/api/rbtv/channels', 'rbtv'),
+          fetchBucket('/api/belix/channels?includeAll=1', 'belix'),
+          fetchBucket('/api/catalog/world-tv', 'world'),
+        ]);
+      } catch {
+        // Keep cached channels
+      } finally {
+        fetchTdtInFlightRef.current = null;
+        setLoadingTdt(false);
+        if (
+          resolvedCount === 0 &&
+          cachedLiveTvChannels.length === 0 &&
+          needsTdtRef.current &&
+          tdtRetryCountRef.current < 3
+        ) {
+          const delayMs = 2000 * Math.pow(2, tdtRetryCountRef.current);
+          tdtRetryCountRef.current += 1;
+          tdtRetryTimerRef.current = setTimeout(() => {
+            tdtRetryTimerRef.current = null;
+            if (needsTdtRef.current) {
+              void fetchTdtCatalog();
+            }
+          }, delayMs);
+        }
       }
-    } catch {
-      // Keep cached channels
-    } finally {
-      setLoadingTdt(false);
-    }
+    })();
+
+    fetchTdtInFlightRef.current = run;
+    return run;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (tdtRetryTimerRef.current) {
+        clearTimeout(tdtRetryTimerRef.current);
+        tdtRetryTimerRef.current = null;
+      }
+    };
   }, []);
 
   const fetchLiveEpg = useCallback(async (forceRefresh = false) => {
@@ -209,17 +289,10 @@ export function useLiveTvAndSportsCatalog({
   }, [fetchTdtCatalog]);
 
   useEffect(() => {
-    if (
-      (worldMode === 'tv' ||
-        worldMode === 'futbol' ||
-        activeSection === 'home' ||
-        activeSection === 'tdt' ||
-        activeSection === 'sports') &&
-      tdtChannels.length === 0
-    ) {
-      fetchTdtCatalog();
+    if (needsTdtCatalog && tdtChannels.length === 0) {
+      void fetchTdtCatalog();
     }
-  }, [worldMode, activeSection, tdtChannels.length, fetchTdtCatalog]);
+  }, [needsTdtCatalog, tdtChannels.length, fetchTdtCatalog]);
 
   const getChannelLiveEpg = useCallback(
     (channelId: string): ChannelLiveEpg | null => {

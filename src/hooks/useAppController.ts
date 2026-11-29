@@ -951,20 +951,33 @@ export function useAppController() {
     { priority: 22 }
   );
 
+  const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
+  const playerFullscreenExitFn = useAppStore((s) => s.playerFullscreenExitFn);
+
   const handleReturnToEntry = useCallback(() => goBackWorld(), [goBackWorld]);
   const handleExitFullscreen = useCallback(() => {
     try {
-      void document.exitFullscreen?.();
+      playerFullscreenExitFn?.();
     } catch {
       // ignore
     }
-  }, []);
+    try {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen?.();
+      }
+    } catch {
+      // ignore
+    }
+  }, [playerFullscreenExitFn]);
   const handleMinimizePlayer = useCallback(() => {
     setCinemaModePersist(false);
     if (isOnMobileSocialTab) setPinFullPlayerOnChat(false);
     else setIsPlayerMinimized(true);
     restorePlaybackOrigin({ reason: 'minimize' });
   }, [isOnMobileSocialTab, restorePlaybackOrigin, setCinemaModePersist]);
+  const handleReturnToLogin = useCallback(() => {
+    lifecycle.handleLeaveRoom();
+  }, [lifecycle]);
   const handleExitRoomOrApp = useCallback(() => {
     if (inRoom && sessionMode !== 'solo') {
       lifecycle.handleLeaveRoom();
@@ -972,13 +985,22 @@ export function useAppController() {
   }, [inRoom, sessionMode, lifecycle]);
 
   const { exitToastVisible, triggerBackStep } = useAppNavigationHistory({
-    enabled: !isTvMode && !isTvPairLobby && !isAdsPageOpen && !isAdminPage && !isSamsungPage && !isWebOsPage && !isControllerPage && (inRoom || hasEnteredApp),
+    enabled:
+      !isTvMode &&
+      !isTvPairLobby &&
+      !isAdsPageOpen &&
+      !isAdminPage &&
+      !isSamsungPage &&
+      !isWebOsPage &&
+      !isControllerPage,
     inRoom,
+    hasEnteredApp,
     activeWorld,
     onReturnToEntry: handleReturnToEntry,
+    onReturnToLogin: handleReturnToLogin,
     hasActivePlayer: isPlayerActive,
     isPlayerMinimized: isPlayerMinimized || isDockedMini,
-    isFullscreen: isDocumentFullscreen,
+    isFullscreen: isDocumentFullscreen || isPlayerFullscreenStage,
     onExitFullscreen: handleExitFullscreen,
     onMinimizePlayer: handleMinimizePlayer,
     onExitRoomOrApp: handleExitRoomOrApp,

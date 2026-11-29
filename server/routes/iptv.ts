@@ -115,11 +115,6 @@ export function registerIptvAndTdtRoutes(
     if (req.query.refresh === '1') {
       await refreshLiveIptvRegistry(true).catch(() => undefined);
       invalidateIptvChannelCache();
-    } else if (getIptvSyncMeta().lastSyncAt === 0) {
-      await Promise.race([
-        refreshLiveIptvRegistry(false).catch(() => undefined),
-        new Promise<void>((resolve) => setTimeout(resolve, 1800)),
-      ]);
     } else {
       void refreshLiveIptvRegistry(false).catch(() => undefined);
     }

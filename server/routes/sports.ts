@@ -358,7 +358,9 @@ async function fetchAndCacheFootballBoard(opts: {
               }
             } else if (fm.statusState === 'finished' && statusState !== 'finished') {
               statusState = 'finished';
-              statusLabel = fm.statusLabel && !/^(ft|full-time)$/i.test(fm.statusLabel) ? fm.statusLabel : 'Final';
+              statusLabel = fm.statusLabel && !/^(ft|full-time)$/i.test(fm.statusLabel)
+                ? translateFootballStatusLabel(fm.statusLabel, 'finished')
+                : 'Final';
             }
           }
 
@@ -731,8 +733,67 @@ export function registerSportsRoutes(app: Express): void {
   registerChiringuitoRoutes(app);
 
   app.get('/api/catalog/sports', async (_req, res) => {
+    const isEligibleAgendaEvent = (ev: any): boolean => {
+      if (!ev) return false;
+      if (ev.is247Channel) return true;
+      const hay = `${ev.competition || ''} ${ev.title || ''}`.toLowerCase();
+      if (
+        /\b(?:ecuador|ecu\.|liga\s*pro|ligapro|ecua|aucas|guayaquil|barcelona\s*sc|conmebol|campeonato\s*ecuatoriano|serie\s*a\s*ecuador)\b/i.test(
+          hay
+        )
+      ) {
+        return false;
+      }
+      if (
+        /\b(?:castilla|barca\s*atletic|atletic|femenin|women|u17|u19|u20|u21|primera\s*federacion|segunda\s*federacion)\b/i.test(
+          hay
+        )
+      ) {
+        return false;
+      }
+      const nowMs = Date.now();
+      const kickoffMs = Number(ev.kickoffMs || 0);
+      if (kickoffMs > 0 && nowMs > kickoffMs + 130 * 60 * 1000) {
+        return false;
+      }
+      const boardMatches = cachedFootballBoard?.matches || [];
+      if (boardMatches.length > 0 && ev.homeTeam && ev.awayTeam) {
+        const boardHit = boardMatches.find(
+          (bm: any) =>
+            (doFootballTeamNamesMatch(ev.homeTeam, bm.homeTeam) &&
+              doFootballTeamNamesMatch(ev.awayTeam, bm.awayTeam)) ||
+            (doFootballTeamNamesMatch(ev.homeTeam, bm.awayTeam) &&
+              doFootballTeamNamesMatch(ev.awayTeam, bm.homeTeam))
+        );
+        if (boardHit && boardHit.statusState === 'finished') {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const prioritizeAgendaEvents = (events: any[]): any[] => {
+      const topLeagueRe = /\b(?:laliga|la liga|champions|premier|copa del rey|europa league|formula 1|f1|motogp|nba)\b/i;
+      const filtered = events.filter(isEligibleAgendaEvent);
+      return filtered.sort((a, b) => {
+        if (Boolean(a.is247Channel) !== Boolean(b.is247Channel)) {
+          return a.is247Channel ? -1 : 1;
+        }
+        const aLive = a.isLive ? 1 : 0;
+        const bLive = b.isLive ? 1 : 0;
+        if (bLive !== aLive) return bLive - aLive;
+        const aTop = topLeagueRe.test(`${a.competition || ''} ${a.title || ''}`) ? 1 : 0;
+        const bTop = topLeagueRe.test(`${b.competition || ''} ${b.title || ''}`) ? 1 : 0;
+        if (bTop !== aTop) return bTop - aTop;
+        return (Number(a.kickoffMs || 0) || 0) - (Number(b.kickoffMs || 0) || 0);
+      });
+    };
+
     if (cachedSportsSchedule && Date.now() - cachedSportsSchedule.ts < 90 * 1000) {
-      return res.json({ success: true, events: channelHealthMonitor.prioritizeChannels(cachedSportsSchedule.matches) });
+      return res.json({
+        success: true,
+        events: channelHealthMonitor.prioritizeChannels(prioritizeAgendaEvents(cachedSportsSchedule.matches)),
+      });
     }
     const permanentChannels = getPermanent247SportsMatches().map((m) => {
       const kws = m.id.includes('laliga')
@@ -764,7 +825,8 @@ export function registerSportsRoutes(app: Express): void {
       channels: ch.channels,
     }));
     const { rojaMatches } = await fetchLiveSportsAgendaFeeds();
-    const combined = [...permanentChannels, ...hkTwSportsEvents, ...rojaMatches.slice(0, 40)];
+    const cleanedRoja = prioritizeAgendaEvents(rojaMatches).slice(0, 40);
+    const combined = [...permanentChannels, ...hkTwSportsEvents, ...cleanedRoja];
     cachedSportsSchedule = { matches: combined, ts: Date.now() };
     res.json({ success: true, events: channelHealthMonitor.prioritizeChannels(combined) });
   });

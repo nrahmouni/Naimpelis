@@ -176,12 +176,12 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         });
       } else {
         showLanguageNotice({
-          type: 'success',
-          title: `🔊 Idioma activo: ${activeLabel}`,
+          type: 'connecting',
+          title: `⏳ Conectando idioma: ${activeLabel}`,
           subtitle:
             tracks.length > 1
               ? `${tracks.length} opciones de idioma disponibles en la barra del reproductor`
-              : `${movie.title} · Señal HD lista`,
+              : `${movie.title} · Cargando reproducción...`,
         });
       }
 
@@ -386,8 +386,8 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         });
       } else {
         showLanguageNotice({
-          type: 'success',
-          title: `🔊 Idioma activo: ${activeEpLabel}`,
+          type: 'connecting',
+          title: `⏳ Conectando idioma: ${activeEpLabel}`,
           subtitle: `${series.title} · ${episode.seasonNumber}x${String(
             episode.episodeNumber
           ).padStart(2, '0')}`,

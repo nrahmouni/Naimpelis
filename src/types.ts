@@ -307,7 +307,7 @@ export type TvRemoteCommandType =
 
 export interface LanguageNoticePopup {
   id: string;
-  type: 'success' | 'warning' | 'error';
+  type: 'success' | 'connecting' | 'warning' | 'error';
   title: string;
   subtitle?: string;
 }

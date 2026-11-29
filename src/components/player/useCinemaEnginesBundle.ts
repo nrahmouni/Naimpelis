@@ -62,7 +62,7 @@ interface UseCinemaEnginesBundleArgs {
     React.SetStateAction<{ id: number; name: string; lang: string; default?: boolean }[]>
   >;
   setSelectedHlsAudioTrack: React.Dispatch<React.SetStateAction<number>>;
-  setActiveHudMenu: React.Dispatch<React.SetStateAction<'quality' | 'audio' | null>>;
+  setActiveHudMenu: React.Dispatch<React.SetStateAction<'quality' | 'audio' | 'cc' | null>>;
   setLocalPlaying: React.Dispatch<React.SetStateAction<boolean>>;
   handleSelectSubtitleTrack: (subId: string) => void;
   scheduleHideControls: () => void;

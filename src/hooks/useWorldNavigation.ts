@@ -121,7 +121,11 @@ export function useWorldNavigation({
         const url = new URL(window.location.href);
         if (url.searchParams.has('game')) {
           url.searchParams.delete('game');
-          window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+          window.history.replaceState(
+            { ...(window.history.state || {}) },
+            '',
+            `${url.pathname}${url.search}${url.hash}`
+          );
         }
       } catch {
         // ignore
@@ -147,6 +151,8 @@ export function useWorldNavigation({
       void import('../components/rbtv/RbtvWorldView').catch(noop);
     } else if (world === 'belix') {
       void import('../components/belix/BelixWorldView').catch(noop);
+    } else if (world === 'hktw') {
+      void import('../components/hktw/HkTwWorldView').catch(noop);
     } else if (world === 'atresplayer') {
       void import('../components/atresplayer/AtresplayerWorldView').catch(noop);
     } else if (world === 'movistardazn') {
@@ -219,6 +225,7 @@ export function useWorldNavigation({
           nextWorld === 'clipbox' ||
           nextWorld === 'rbtv' ||
           nextWorld === 'belix' ||
+          nextWorld === 'hktw' ||
           nextWorld === 'atresplayer' ||
           nextWorld === 'movistardazn' ||
           nextWorld === 'champions' ||

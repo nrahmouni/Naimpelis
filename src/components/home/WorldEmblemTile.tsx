@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import type { AppLanguage } from '../../types';
 
-export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'atresplayer' | 'movistardazn' | 'music';
+export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'atresplayer' | 'movistardazn' | 'music';
 
 export interface WorldSpec {
   accent: string;
@@ -200,6 +200,27 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       en: '15 Xtream APIs · 48 URLs · 21 hosts',
       rif: '15 APIs Xtream · 48 URLs · 21 hosts',
       zh: '15 Xtream 接口 · 48 链接 · 21 域名',
+    },
+  },
+  hktw: {
+    accent: '#14B8A6',
+    secondary: '#38BDF8',
+    glowRgb: '20,184,166',
+    ambient:
+      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(20,184,166,0.22) 0%, rgba(56,189,248,0.10) 42%, rgba(6,7,12,0) 74%)',
+    title: {
+      es: 'Hong Kong · Taiwán',
+      ca: 'Hong Kong · Taiwan',
+      en: 'Hong Kong · Taiwan',
+      rif: 'Hong Kong · Taiwán',
+      zh: '香港 · 台湾体育频道',
+    },
+    subtitle: {
+      es: 'Now Sports HK · ELTA TW · beIN HK · 4K/FHD',
+      ca: 'Now Sports HK · ELTA TW · beIN HK · 4K/FHD',
+      en: 'Now Sports HK · ELTA TW · beIN HK · 4K/FHD',
+      rif: 'Now Sports HK · ELTA TW · beIN HK · 4K/FHD',
+      zh: 'Now Sports · 爱尔达体育 · 4K 直播',
     },
   },
   atresplayer: {
@@ -770,6 +791,31 @@ export const WorldEmblemTile: React.FC<{
             strokeLinecap="round"
             strokeLinejoin="round"
           />
+        </g>
+      )}
+
+      {kind === 'hktw' && (
+        <g filter={`url(#${ids.drop})`}>
+          <circle
+            cx="60"
+            cy="60"
+            r="27"
+            fill={`url(#${ids.accentSoft})`}
+            stroke={`url(#${ids.accent})`}
+            strokeWidth="2.3"
+          />
+          <ellipse
+            cx="60"
+            cy="60"
+            rx="12"
+            ry="27"
+            fill="none"
+            stroke={`url(#${ids.accent})`}
+            strokeWidth="1.8"
+          />
+          <line x1="33" y1="60" x2="87" y2="60" stroke={`url(#${ids.platinum})`} strokeWidth="2" />
+          <line x1="37" y1="48" x2="83" y2="48" stroke={spec.secondary} strokeWidth="1.5" strokeOpacity="0.8" />
+          <line x1="37" y1="72" x2="83" y2="72" stroke={spec.secondary} strokeWidth="1.5" strokeOpacity="0.8" />
         </g>
       )}
 

@@ -538,6 +538,9 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
             onEpgFilterChange={liveTv.setEpgFilter}
             adrarCountryFilter={liveTv.adrarCountryFilter}
             onAdrarCountryFilterChange={liveTv.setAdrarCountryFilter}
+            onRetryTdtCatalog={() => {
+              void liveTv.fetchTdtCatalog();
+            }}
           />
         </React.Suspense>
       )}

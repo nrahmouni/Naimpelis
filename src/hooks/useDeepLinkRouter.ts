@@ -411,6 +411,8 @@ export function useDeepLinkRouter({
       nextRoute = '/rbtv';
     } else if (activeWorld === 'belix') {
       nextRoute = '/belix';
+    } else if (activeWorld === 'hktw') {
+      nextRoute = '/hk-taiwan';
     } else if (activeWorld === 'atresplayer') {
       nextRoute = '/atresplayer';
     } else if (activeWorld === 'movistardazn') {
