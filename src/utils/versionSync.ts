@@ -1,5 +1,5 @@
-export const CLIENT_APP_VERSION = '3.3.3';
-export const CLIENT_APK_VERSION_CODE = 305;
+export const CLIENT_APP_VERSION = '5.0.0';
+export const CLIENT_APK_VERSION_CODE = 500;
 
 const VERSION_STORAGE_KEY = 'naim_cine_client_version_v1';
 const BUILD_STORAGE_KEY = 'naim_cine_web_build_v1';
@@ -14,22 +14,26 @@ export interface AppLatestManifest {
     version?: string;
     build?: string;
     minReloadPrompt?: boolean;
+    changelog?: string;
   };
   mobile?: {
     versionCode?: number;
     versionName?: string;
     apkUrl?: string;
+    changelog?: string;
   };
   tv?: {
     versionCode?: number;
     versionName?: string;
     apkUrl?: string;
+    changelog?: string;
   };
   music?: {
     packageName?: string;
     versionCode?: number;
     versionName?: string;
     apkUrl?: string;
+    changelog?: string;
   };
 }
 
@@ -39,6 +43,15 @@ export interface NativeApkUpdateAvailable {
   latestCode: number;
   versionName: string;
   apkUrl: string;
+}
+
+export interface ManualUpdateCheckResult {
+  status: 'up_to_date' | 'update_ready' | 'apk_update' | 'offline';
+  currentVersion: string;
+  remoteVersion: string;
+  build: string;
+  changelog?: string;
+  apkUpdate?: NativeApkUpdateAvailable;
 }
 
 export function detectNativeApkContext(): {
@@ -91,13 +104,17 @@ export function detectNativeApkContext(): {
       storedFlavor === 'music' ||
       (/^\/(musica|music)(\/|$)/i.test(window.location.pathname) && apkvParam > 0));
 
+  const isNativeWebViewUa =
+    /;\s*wv\)|RiffanApk|NaimCineMobile|NaimCineGoogleTV|NaimCineMusic/i.test(ua) ||
+    Boolean((window as Window & { AndroidBridge?: unknown }).AndroidBridge);
+
   const isAndroidMobileApk =
     !isGoogleTvApk &&
     !isMusicApk &&
     (platformParam === 'android' ||
       storedFlavor === 'mobile' ||
-      /Android/i.test(ua) ||
-      apkvParam > 0);
+      apkvParam > 0 ||
+      (/Android/i.test(ua) && isNativeWebViewUa));
 
   return {
     isAndroidMobileApk,
@@ -280,5 +297,132 @@ export async function checkRemoteAppVersion(
     }
   } catch {
     // Offline or transient network error; skip silently
+  }
+}
+
+export async function checkForUpdatesNow(): Promise<ManualUpdateCheckResult> {
+  if (typeof window === 'undefined') {
+    return {
+      status: 'up_to_date',
+      currentVersion: CLIENT_APP_VERSION,
+      remoteVersion: CLIENT_APP_VERSION,
+      build: '',
+    };
+  }
+
+  try {
+    const ctx = detectNativeApkContext();
+    const platform = ctx.isGoogleTvApk
+      ? 'tv'
+      : ctx.isMusicApk
+      ? 'music'
+      : ctx.isAndroidMobileApk
+      ? 'mobile'
+      : 'web';
+
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+      await reg?.update().catch(() => {});
+      if (reg?.waiting) {
+        return {
+          status: 'update_ready',
+          currentVersion: CLIENT_APP_VERSION,
+          remoteVersion: CLIENT_APP_VERSION,
+          build: 'sw-waiting',
+        };
+      }
+    }
+
+    const res = await fetch(`/api/app/latest?platform=${platform}&_=${Date.now()}`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      return {
+        status: 'offline',
+        currentVersion: CLIENT_APP_VERSION,
+        remoteVersion: CLIENT_APP_VERSION,
+        build: '',
+      };
+    }
+    const data = (await res.json()) as AppLatestManifest;
+    const remoteWebVersion = String(data?.web?.version || data?.versionName || CLIENT_APP_VERSION).trim();
+    const remoteBuild = String(data?.web?.build || '').trim();
+
+    let apkUpdate: NativeApkUpdateAvailable | undefined;
+    if (ctx.installedCode && (ctx.isAndroidMobileApk || ctx.isGoogleTvApk || ctx.isMusicApk)) {
+      const flavor: 'mobile' | 'tv' | 'music' = ctx.isGoogleTvApk
+        ? 'tv'
+        : ctx.isMusicApk
+        ? 'music'
+        : 'mobile';
+      const targetMeta =
+        flavor === 'tv' ? data.tv : flavor === 'music' ? data.music : data.mobile;
+      const latestCode = Number(targetMeta?.versionCode || 0);
+      if (latestCode > ctx.installedCode && targetMeta?.apkUrl) {
+        apkUpdate = {
+          flavor,
+          currentCode: ctx.installedCode,
+          latestCode,
+          versionName: String(targetMeta.versionName || remoteWebVersion),
+          apkUrl: targetMeta.apkUrl,
+        };
+      }
+    }
+
+    const flavorMeta =
+      platform === 'tv'
+        ? data.tv
+        : platform === 'music'
+        ? data.music
+        : platform === 'mobile'
+        ? data.mobile
+        : data.web;
+    const changelog = String(flavorMeta?.changelog || data.web?.changelog || '').trim() || undefined;
+
+    if (apkUpdate) {
+      return {
+        status: 'apk_update',
+        currentVersion: CLIENT_APP_VERSION,
+        remoteVersion: remoteWebVersion,
+        build: remoteBuild,
+        changelog,
+        apkUpdate,
+      };
+    }
+
+    let prevBuild = '';
+    try {
+      prevBuild = localStorage.getItem(BUILD_STORAGE_KEY) || '';
+    } catch {
+      prevBuild = '';
+    }
+
+    if (
+      remoteWebVersion !== CLIENT_APP_VERSION ||
+      (remoteBuild && prevBuild && remoteBuild !== prevBuild)
+    ) {
+      return {
+        status: 'update_ready',
+        currentVersion: CLIENT_APP_VERSION,
+        remoteVersion: remoteWebVersion,
+        build: remoteBuild,
+        changelog,
+      };
+    }
+
+    return {
+      status: 'up_to_date',
+      currentVersion: CLIENT_APP_VERSION,
+      remoteVersion: remoteWebVersion,
+      build: remoteBuild,
+      changelog,
+    };
+  } catch {
+    return {
+      status: 'offline',
+      currentVersion: CLIENT_APP_VERSION,
+      remoteVersion: CLIENT_APP_VERSION,
+      build: '',
+    };
   }
 }

@@ -225,7 +225,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
               type="button"
               title={`${cleanVodTrackTitle(tr, idx, lang)} · ${langInfo.title} · ${resLabel} · ${format.label}`}
               onClick={() => activateTrack(idx)}
-              className={`min-h-8 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap cursor-pointer active:scale-95 transition-all ${
+              className={`min-h-10 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap cursor-pointer active:scale-95 transition-all ${
                 slotIdx > 0 && tracks.length > 2 ? 'hidden sm:inline-flex' : 'inline-flex'
               } items-center gap-1.5 ${
                 isActive
@@ -266,7 +266,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
           }}
           aria-expanded={drawerOpen}
           aria-haspopup="dialog"
-          className={`min-h-8 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1 ${
+          className={`min-h-10 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1 ${
             drawerOpen
               ? 'bg-white/[0.16] text-white'
               : 'text-zinc-300 hover:bg-white/[0.08] hover:text-white'

@@ -21,6 +21,7 @@ import { GlobalMusicLayer } from './components/music/GlobalMusicLayer';
 import { useMusicStore } from './store/useMusicStore';
 import { ToastViewport } from './design-system/primitives/Toast';
 import { RiffanCommandPaletteHost } from './components/navigation/RiffanCommandPaletteHost';
+import { MobileBottomNav } from './components/navigation/MobileBottomNav';
 import { useFeatureFlag } from './hooks/useFeatureFlag';
 import { useAppStore } from './store/useAppStore';
 
@@ -164,6 +165,14 @@ export function App() {
 
   const isEarlyRoute =
     isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
+
+  const showMobileBottomNav =
+    !isEarlyRoute &&
+    !isTvMode &&
+    !isMobileKeyboardOpen &&
+    !isAutoImmersiveLandscape &&
+    activeWorld !== 'music' &&
+    !(isPlayerActive && !isDockedMini && !isPlayerClosedLocally);
 
   const handleOpenMusicWorldFromBar = useCallback(() => {
     if (!inRoom && !hasEnteredApp) {
@@ -433,7 +442,7 @@ export function App() {
 
               <nav
                 aria-label="Navegación rápida RiffanTV"
-                className="hidden md:flex items-center gap-1 lg:gap-2 min-w-0"
+                className="hidden md:flex items-center gap-1 lg:gap-2.5 min-w-0"
               >
                 {(
                   [
@@ -448,11 +457,12 @@ export function App() {
                     key={navItem.id}
                     type="button"
                     data-tv-focusable="true"
+                    onPointerEnter={() => c.preloadWorld(navItem.id)}
                     onClick={() => {
                       triggerHaptic('light');
                       enterWorld(navItem.id, { withPortal: true });
                     }}
-                    className="min-h-10 px-2.5 lg:px-3 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
+                    className="min-h-11 px-2.5 lg:px-3 text-xs font-semibold text-zinc-300 hover:text-white hover:underline underline-offset-8 decoration-white/50 transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
                   >
                     {navItem.isLive && (
                       <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" aria-hidden="true" />
@@ -688,12 +698,38 @@ export function App() {
               />
 
               {hideBrowseBelowPlayer ? null : (
-                <div className={hasActiveMusicBar && activeWorld !== 'music' ? 'pb-24 sm:pb-28' : ''}>
+                <div
+                  className={
+                    hasActiveMusicBar && activeWorld !== 'music'
+                      ? showMobileBottomNav
+                        ? 'pb-36 md:pb-28'
+                        : 'pb-24 sm:pb-28'
+                      : showMobileBottomNav
+                      ? 'pb-20 md:pb-0'
+                      : ''
+                  }
+                >
                   <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
                 </div>
               )}
             </div>
           </div>
+
+          {showMobileBottomNav && (
+            <MobileBottomNav
+              lang={lang}
+              activeWorld={activeWorld}
+              liveMatchesCount={c.liveMatchesCount}
+              onPreloadWorld={c.preloadWorld}
+              onSelectPillar={(target) => {
+                if (target === 'entry') {
+                  c.goHome();
+                } else {
+                  enterWorld(target, { withPortal: true });
+                }
+              }}
+            />
+          )}
 
           <FloatingRoomBubble
             lang={lang}
@@ -878,7 +914,9 @@ export function App() {
             <div
               role="status"
               aria-live="polite"
-              className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[135] w-auto max-w-[calc(100%-2rem)] px-4 py-2.5 rounded-full bg-[var(--bg-surface)]/95 text-xs font-semibold text-white shadow-[0_20px_50px_rgba(0,0,0,0.9)] flex items-center gap-2 pointer-events-none animate-fade-in border ${
+              className={`fixed ${
+                showMobileBottomNav ? 'bottom-20 md:bottom-6' : 'bottom-6'
+              } left-1/2 -translate-x-1/2 z-[135] w-auto max-w-[calc(100%-2rem)] px-4 py-2.5 rounded-full bg-[var(--bg-surface)]/95 text-xs font-semibold text-white shadow-[0_20px_50px_rgba(0,0,0,0.9)] flex items-center gap-2 pointer-events-none animate-fade-in border ${
                 exitToastVisible ? 'border-white/20' : 'border-white/[0.16]'
               }`}
             >

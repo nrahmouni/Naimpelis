@@ -29,6 +29,9 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
     { cls: SUPER_CLS, name: 'checkSelfPermission', ret: 'I', params: ['Ljava/lang/String;'] },
     { cls: SUPER_CLS, name: 'requestPermissions', ret: 'V', params: [STR_ARR_CLS, 'I'] },
     { cls: SUPER_CLS, name: 'onBackPressed', ret: 'V', params: [] },
+    { cls: SUPER_CLS, name: 'onPause', ret: 'V', params: [] },
+    { cls: SUPER_CLS, name: 'onResume', ret: 'V', params: [] },
+    { cls: SUPER_CLS, name: 'onUserLeaveHint', ret: 'V', params: [] },
     { cls: SUPER_CLS, name: 'enterPictureInPictureMode', ret: 'V', params: [] },
     { cls: SUPER_CLS, name: 'finish', ret: 'V', params: [] },
     { cls: 'Landroid/view/Window;', name: 'setStatusBarColor', ret: 'V', params: ['I'] },
@@ -39,6 +42,7 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
     { cls: 'Landroid/webkit/WebView;', name: 'setWebViewClient', ret: 'V', params: ['Landroid/webkit/WebViewClient;'] },
     { cls: 'Landroid/webkit/WebView;', name: 'setWebChromeClient', ret: 'V', params: [CHROME_SUPER_CLS] },
     { cls: 'Landroid/webkit/WebView;', name: 'loadUrl', ret: 'V', params: ['Ljava/lang/String;'] },
+    { cls: 'Landroid/webkit/WebView;', name: 'onResume', ret: 'V', params: [] },
     { cls: 'Landroid/webkit/WebSettings;', name: 'setJavaScriptEnabled', ret: 'V', params: ['Z'] },
     { cls: 'Landroid/webkit/WebSettings;', name: 'setDomStorageEnabled', ret: 'V', params: ['Z'] },
     { cls: 'Landroid/webkit/WebSettings;', name: 'setDatabaseEnabled', ret: 'V', params: ['Z'] },
@@ -69,10 +73,14 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
     { cls: MAIN_CLS, name: '<init>', ret: 'V', params: [] },
     { cls: MAIN_CLS, name: 'onBackPressed', ret: 'V', params: [] },
     { cls: MAIN_CLS, name: 'onCreate', ret: 'V', params: ['Landroid/os/Bundle;'] },
+    { cls: MAIN_CLS, name: 'onPause', ret: 'V', params: [] },
+    { cls: MAIN_CLS, name: 'onResume', ret: 'V', params: [] },
+    { cls: MAIN_CLS, name: 'onUserLeaveHint', ret: 'V', params: [] },
   ];
 
   const rawFieldSpecs = [
     { cls: MAIN_CLS, type: 'Landroid/webkit/WebView;', name: 'webView' },
+    { cls: MAIN_CLS, type: 'Z', name: 'pipArmed' },
     { cls: CHROME_CLS, type: MAIN_CLS, name: 'activity' },
     { cls: BUILD_VER_CLS, type: 'I', name: 'SDK_INT' },
   ];
@@ -90,7 +98,9 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
     launchUrl,
     BACK_JS_URL,
     '__riffan_pip__',
+    '__riffan_pip_armed__',
     '__riffan_exit__',
+    '1',
     'ok',
     'android.permission.RECORD_AUDIO',
   ]);
@@ -201,6 +211,7 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
   };
 
   const mainWebViewFieldIdx = fId(MAIN_CLS, 'webView');
+  const mainPipArmedFieldIdx = fId(MAIN_CLS, 'pipArmed');
   const chromeActivityFieldIdx = fId(CHROME_CLS, 'activity');
   const sdkIntFieldIdx = fId(BUILD_VER_CLS, 'SDK_INT');
 
@@ -335,7 +346,7 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
   invoke35c(chromePromptInsns, 0x6e, mId('Ljava/lang/String;', 'equals', 'Z', ['Ljava/lang/Object;']), [0, 5]);
   emitU16(chromePromptInsns, 0x000a); // move-result v0
   const ifNotExitIdx = chromePromptInsns.length;
-  emitU16(chromePromptInsns, 0x0038); // if-eqz v0, +retFalse
+  emitU16(chromePromptInsns, 0x0038); // if-eqz v0, +checkArmed
   emitU16(chromePromptInsns, 0);
   emitU16(chromePromptInsns, 0x2054); // iget-object v0, v2, activity
   emitU16(chromePromptInsns, chromeActivityFieldIdx);
@@ -351,9 +362,37 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
   emitU16(chromePromptInsns, 0x1012); // const/4 v0, 1
   emitU16(chromePromptInsns, 0x000f); // return v0
 
+  const checkArmedIdx = chromePromptInsns.length;
+  chromePromptInsns[ifNotExitIdx + 1] = (checkArmedIdx - ifNotExitIdx) & 0xffff;
+  emitU16(chromePromptInsns, 0x001a); // const-string v0, "__riffan_pip_armed__"
+  emitU16(chromePromptInsns, strIdx.get('__riffan_pip_armed__')!);
+  invoke35c(chromePromptInsns, 0x6e, mId('Ljava/lang/String;', 'equals', 'Z', ['Ljava/lang/Object;']), [0, 5]);
+  emitU16(chromePromptInsns, 0x000a); // move-result v0
+  const ifNotArmedIdx = chromePromptInsns.length;
+  emitU16(chromePromptInsns, 0x0038); // if-eqz v0, +retFalse
+  emitU16(chromePromptInsns, 0);
+  emitU16(chromePromptInsns, 0x2054); // iget-object v0, v2, activity
+  emitU16(chromePromptInsns, chromeActivityFieldIdx);
+  const ifNullActArmIdx = chromePromptInsns.length;
+  emitU16(chromePromptInsns, 0x0038); // if-eqz v0, +afterArm
+  emitU16(chromePromptInsns, 0);
+  emitU16(chromePromptInsns, 0x011a); // const-string v1, "1"
+  emitU16(chromePromptInsns, strIdx.get('1')!);
+  invoke35c(chromePromptInsns, 0x6e, mId('Ljava/lang/String;', 'equals', 'Z', ['Ljava/lang/Object;']), [1, 6]);
+  emitU16(chromePromptInsns, 0x010a); // move-result v1
+  emitU16(chromePromptInsns, 0x015c); // iput-boolean v1, v0, pipArmed
+  emitU16(chromePromptInsns, mainPipArmedFieldIdx);
+  const afterArmIdx = chromePromptInsns.length;
+  chromePromptInsns[ifNullActArmIdx + 1] = (afterArmIdx - ifNullActArmIdx) & 0xffff;
+  emitU16(chromePromptInsns, 0x001a); // const-string v0, "ok"
+  emitU16(chromePromptInsns, strIdx.get('ok')!);
+  invoke35c(chromePromptInsns, 0x6e, mId(PROMPT_RES_CLS, 'confirm', 'V', ['Ljava/lang/String;']), [7, 0]);
+  emitU16(chromePromptInsns, 0x1012); // const/4 v0, 1
+  emitU16(chromePromptInsns, 0x000f); // return v0
+
   const retFalseIdx = chromePromptInsns.length;
   chromePromptInsns[ifNullMsgIdx + 1] = (retFalseIdx - ifNullMsgIdx) & 0xffff;
-  chromePromptInsns[ifNotExitIdx + 1] = (retFalseIdx - ifNotExitIdx) & 0xffff;
+  chromePromptInsns[ifNotArmedIdx + 1] = (retFalseIdx - ifNotArmedIdx) & 0xffff;
   emitU16(chromePromptInsns, 0x0012); // const/4 v0, 0
   emitU16(chromePromptInsns, 0x000f); // return v0
 
@@ -374,6 +413,47 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
   invoke35c(onBackPressedInsns, 0x6f, mId(SUPER_CLS, 'onBackPressed', 'V'), [2]);
   emitU16(onBackPressedInsns, 0x000e); // return-void
 
+  // Method 7: MainActivity.onPause()V
+  // Keeps audio & HLS playback active when user minimizes or switches apps (does NOT pause WebView/timers)
+  const onPauseInsns: number[] = [];
+  invoke35c(onPauseInsns, 0x6f, mId(SUPER_CLS, 'onPause', 'V'), [1]);
+  emitU16(onPauseInsns, 0x000e);
+
+  // Method 8: MainActivity.onResume()V
+  const onResumeInsns: number[] = [];
+  invoke35c(onResumeInsns, 0x6f, mId(SUPER_CLS, 'onResume', 'V'), [1]);
+  emitU16(onResumeInsns, 0x1054); // iget-object v0, v1, webView
+  emitU16(onResumeInsns, mainWebViewFieldIdx);
+  const ifNullResumeWvIdx = onResumeInsns.length;
+  emitU16(onResumeInsns, 0x0038);
+  emitU16(onResumeInsns, 0);
+  invoke35c(onResumeInsns, 0x6e, mId('Landroid/webkit/WebView;', 'onResume', 'V'), [0]);
+  const resumeRetIdx = onResumeInsns.length;
+  onResumeInsns[ifNullResumeWvIdx + 1] = (resumeRetIdx - ifNullResumeWvIdx) & 0xffff;
+  emitU16(onResumeInsns, 0x000e);
+
+  // Method 9: MainActivity.onUserLeaveHint()V
+  // Enters native Android PiP automatically when pipArmed is true and SDK_INT >= 26
+  const onUserLeaveHintInsns: number[] = [];
+  invoke35c(onUserLeaveHintInsns, 0x6f, mId(SUPER_CLS, 'onUserLeaveHint', 'V'), [2]);
+  emitU16(onUserLeaveHintInsns, 0x2055); // iget-boolean v0, v2, pipArmed
+  emitU16(onUserLeaveHintInsns, mainPipArmedFieldIdx);
+  const ifNotPipArmedIdx = onUserLeaveHintInsns.length;
+  emitU16(onUserLeaveHintInsns, 0x0038);
+  emitU16(onUserLeaveHintInsns, 0);
+  emitU16(onUserLeaveHintInsns, 0x0060); // sget v0, Build$VERSION.SDK_INT
+  emitU16(onUserLeaveHintInsns, sdkIntFieldIdx);
+  emitU16(onUserLeaveHintInsns, 0x0113); // const/16 v1, 26
+  emitU16(onUserLeaveHintInsns, 26);
+  const ifOldLeaveSdkIdx = onUserLeaveHintInsns.length;
+  emitU16(onUserLeaveHintInsns, 0x1034); // if-lt v0, v1, +leaveDone
+  emitU16(onUserLeaveHintInsns, 0);
+  invoke35c(onUserLeaveHintInsns, 0x6e, mId(SUPER_CLS, 'enterPictureInPictureMode', 'V'), [2]);
+  const leaveDoneIdx = onUserLeaveHintInsns.length;
+  onUserLeaveHintInsns[ifNotPipArmedIdx + 1] = (leaveDoneIdx - ifNotPipArmedIdx) & 0xffff;
+  onUserLeaveHintInsns[ifOldLeaveSdkIdx + 1] = (leaveDoneIdx - ifOldLeaveSdkIdx) & 0xffff;
+  emitU16(onUserLeaveHintInsns, 0x000e);
+
   const makeCodeItem = (regs: number, ins: number, outs: number, insns: number[]): Buffer => {
     const b = Buffer.alloc(16 + insns.length * 2);
     b.writeUInt16LE(regs, 0);
@@ -389,6 +469,9 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
   const initCodeItem = makeCodeItem(1, 1, 1, initInsns);
   const onCreateCodeItem = makeCodeItem(6, 2, 3, onCreateInsns);
   const onBackPressedCodeItem = makeCodeItem(3, 1, 2, onBackPressedInsns);
+  const onPauseCodeItem = makeCodeItem(2, 1, 1, onPauseInsns);
+  const onResumeCodeItem = makeCodeItem(2, 1, 1, onResumeInsns);
+  const onUserLeaveHintCodeItem = makeCodeItem(3, 1, 1, onUserLeaveHintInsns);
   const chromeInitCodeItem = makeCodeItem(2, 2, 1, chromeInitInsns);
   const chromePermCodeItem = makeCodeItem(3, 2, 2, chromePermInsns);
   const chromePromptCodeItem = makeCodeItem(8, 6, 2, chromePromptInsns);
@@ -439,6 +522,9 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
   const initCodeOff = pushDataAligned4(initCodeItem);
   const onCreateCodeOff = pushDataAligned4(onCreateCodeItem);
   const onBackPressedCodeOff = pushDataAligned4(onBackPressedCodeItem);
+  const onPauseCodeOff = pushDataAligned4(onPauseCodeItem);
+  const onResumeCodeOff = pushDataAligned4(onResumeCodeItem);
+  const onUserLeaveHintCodeOff = pushDataAligned4(onUserLeaveHintCodeItem);
   const chromeInitCodeOff = pushDataAligned4(chromeInitCodeItem);
   const chromePermCodeOff = pushDataAligned4(chromePermCodeItem);
   const chromePromptCodeOff = pushDataAligned4(chromePromptCodeItem);
@@ -453,6 +539,9 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
   const mInitIdx = mId(MAIN_CLS, '<init>', 'V');
   const mOnCreateIdx = mId(MAIN_CLS, 'onCreate', 'V', ['Landroid/os/Bundle;']);
   const mOnBackPressedIdx = mId(MAIN_CLS, 'onBackPressed', 'V');
+  const mOnPauseIdx = mId(MAIN_CLS, 'onPause', 'V');
+  const mOnResumeIdx = mId(MAIN_CLS, 'onResume', 'V');
+  const mOnUserLeaveHintIdx = mId(MAIN_CLS, 'onUserLeaveHint', 'V');
   const mChromeInitIdx = mId(CHROME_CLS, '<init>', 'V', [MAIN_CLS]);
   const mChromePermIdx = mId(CHROME_CLS, 'onPermissionRequest', 'V', [PERM_REQ_CLS]);
   const mChromePromptIdx = mId(CHROME_CLS, 'onJsPrompt', 'Z', [
@@ -463,9 +552,17 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
     PROMPT_RES_CLS,
   ]);
 
+  const mainInstanceFields = [
+    { idx: mainWebViewFieldIdx, flags: 0x0002 },
+    { idx: mainPipArmedFieldIdx, flags: 0x0002 },
+  ].sort((a, b) => a.idx - b.idx);
+
   const mainVirtualMethods = [
     { idx: mOnCreateIdx, flags: 0x0004, off: onCreateCodeOff },
     { idx: mOnBackPressedIdx, flags: 0x0001, off: onBackPressedCodeOff },
+    { idx: mOnPauseIdx, flags: 0x0004, off: onPauseCodeOff },
+    { idx: mOnResumeIdx, flags: 0x0004, off: onResumeCodeOff },
+    { idx: mOnUserLeaveHintIdx, flags: 0x0004, off: onUserLeaveHintCodeOff },
   ].sort((a, b) => a.idx - b.idx);
 
   const chromeVirtualMethods = [
@@ -473,26 +570,35 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
     { idx: mChromePromptIdx, flags: 0x0001, off: chromePromptCodeOff },
   ].sort((a, b) => a.idx - b.idx);
 
+  const encodeMethodList = (list: Array<{ idx: number; flags: number; off: number }>): Buffer[] => {
+    const out: Buffer[] = [];
+    let prev = 0;
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      out.push(writeUleb128(i === 0 ? m.idx : m.idx - prev));
+      out.push(writeUleb128(m.flags));
+      out.push(writeUleb128(m.off));
+      prev = m.idx;
+    }
+    return out;
+  };
+
   const mainClassDataFixed = Buffer.concat([
     writeUleb128(0),
-    writeUleb128(1),
+    writeUleb128(mainInstanceFields.length),
     writeUleb128(1),
     writeUleb128(mainVirtualMethods.length),
-    // instance field: webView
-    writeUleb128(mainWebViewFieldIdx),
-    writeUleb128(0x0002),
+    // instance fields (sorted & delta-encoded)
+    writeUleb128(mainInstanceFields[0].idx),
+    writeUleb128(mainInstanceFields[0].flags),
+    writeUleb128(mainInstanceFields[1].idx - mainInstanceFields[0].idx),
+    writeUleb128(mainInstanceFields[1].flags),
     // direct method: <init>
     writeUleb128(mInitIdx),
     writeUleb128(0x10001),
     writeUleb128(initCodeOff),
-    // virtual method 0
-    writeUleb128(mainVirtualMethods[0].idx),
-    writeUleb128(mainVirtualMethods[0].flags),
-    writeUleb128(mainVirtualMethods[0].off),
-    // virtual method 1 (delta-encoded)
-    writeUleb128(mainVirtualMethods[1].idx - mainVirtualMethods[0].idx),
-    writeUleb128(mainVirtualMethods[1].flags),
-    writeUleb128(mainVirtualMethods[1].off),
+    // virtual methods (sorted & delta-encoded)
+    ...encodeMethodList(mainVirtualMethods),
   ]);
   const mainClassDataOff = pushDataRaw(mainClassDataFixed);
 
@@ -541,7 +647,7 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
       off: Array.from(protoParamListOff.values()).find((v) => v > 0) || 0,
     },
     { type: 0x2000, size: 2, off: mainClassDataOff },
-    { type: 0x2001, size: 6, off: initCodeOff },
+    { type: 0x2001, size: 9, off: initCodeOff },
     { type: 0x2002, size: strings.length, off: stringDataOffsets[0] },
     { type: 0x1000, size: 1, off: mapOff },
   ]

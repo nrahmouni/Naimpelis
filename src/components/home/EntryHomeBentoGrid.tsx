@@ -437,7 +437,9 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
                   onPointerEnter={() => onPreloadWorld?.(tile.id)}
                   onTouchStart={() => onPreloadWorld?.(tile.id)}
                   onClick={(e) => onCardClick(tile.id, e)}
-                  className={`scroll-snap-item group flex items-center gap-3 min-w-[205px] md:min-w-0 min-h-[60px] px-3 py-2.5 rounded-lg bg-white/[0.035] hover:bg-white/[0.07] border border-white/[0.07] ${tile.accentClass} text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring shrink-0`}
+                  className={`scroll-snap-item group flex items-center gap-3 min-w-[205px] md:min-w-0 min-h-[60px] px-3 py-2.5 rounded-lg bg-white/[0.035] hover:bg-white/[0.07] border ${
+                    isRecent ? 'border-white/20' : 'border-white/[0.07]'
+                  } ${tile.accentClass} text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring shrink-0`}
                 >
                   {tile.icon}
                   <div className="min-w-0 flex-1">
@@ -445,15 +447,11 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
                       <span className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
                         {tile.title}
                       </span>
-                      {tile.highlightBadge ? (
+                      {tile.highlightBadge && (
                         <span className="text-[10px] font-bold text-rose-400 shrink-0 tabular-nums">
                           {tile.highlightBadge}
                         </span>
-                      ) : isRecent ? (
-                        <span className="text-[10px] font-semibold text-zinc-400 shrink-0">
-                          •
-                        </span>
-                      ) : null}
+                      )}
                     </div>
                     <p className="text-[11px] text-zinc-400 truncate mt-0.5">{tile.subtitle}</p>
                   </div>

@@ -163,10 +163,11 @@ export function getStageWrapperStyle(isStageFullscreen: boolean): React.CSSPrope
   return {
     position: 'fixed',
     inset: 0,
-    width: '100dvw',
+    width: '100vw',
     height: '100dvh',
-    maxWidth: '100dvw',
+    maxWidth: '100vw',
     maxHeight: '100dvh',
+    backgroundColor: '#000000',
     zIndex: 9999,
     borderRadius: 0,
   };

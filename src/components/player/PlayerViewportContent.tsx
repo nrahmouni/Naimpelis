@@ -210,13 +210,15 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
       style={
         p.shouldRotate90
           ? {
-              position: 'fixed',
+              position: 'absolute',
               top: '50%',
               left: '50%',
               width: `${p.viewportDims.h}px`,
               height: `${p.viewportDims.w}px`,
               maxWidth: `${p.viewportDims.h}px`,
               maxHeight: `${p.viewportDims.w}px`,
+              paddingLeft: 'env(safe-area-inset-top, 0px)',
+              paddingRight: 'env(safe-area-inset-bottom, 0px)',
               transform: 'translate(-50%, -50%) rotate(90deg)',
               transformOrigin: 'center center',
             }

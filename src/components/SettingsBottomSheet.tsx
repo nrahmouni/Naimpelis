@@ -17,6 +17,9 @@ import {
   Disc3,
   Globe,
   Radio,
+  RefreshCw,
+  CheckCircle2,
+  AlertCircle,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { AppLanguage } from '../types';
@@ -24,6 +27,15 @@ import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { usePWAInstall } from '../utils/usePWAInstall';
 import { buildTvPairingUrl } from '../utils/shortLink';
+import {
+  CLIENT_APP_VERSION,
+  CLIENT_APK_VERSION_CODE,
+  checkForUpdatesNow,
+  clearStaleCachesAndReload,
+  detectNativeApkContext,
+  type ManualUpdateCheckResult,
+} from '../utils/versionSync';
+import { triggerApkDownload } from '../utils/apkDownload';
 import type { EffectiveViewMode } from './MobileViewportGuard';
 import { BottomSheet, SecondaryButton, StandardInput } from './ui/DesignSystem';
 import { PWAInstallOptionsSheet } from './PWAInstallPrompt';
@@ -93,13 +105,31 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
   const [vpnGatewayOpen, setVpnGatewayOpen] = useState(false);
   const [tvAdvancedOpen, setTvAdvancedOpen] = useState(false);
   const [tvCode, setTvCode] = useState('');
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateCheckResult, setUpdateCheckResult] = useState<ManualUpdateCheckResult | null>(null);
   const authNotice = useAppStore((s) => s.authNotice);
+  const swUpdate = useAppStore((s) => s.swUpdate);
+  const deferredAppUpdateVersion = useAppStore((s) => s.deferredAppUpdateVersion);
+  const applySwUpdateNow = useAppStore((s) => s.applySwUpdateNow);
   const autoplaySimilar = useMusicStore((s) => s.autoplaySimilar);
   const setAutoplaySimilar = useMusicStore((s) => s.setAutoplaySimilar);
   const setShowImportModal = useMusicStore((s) => s.setShowImportModal);
   const tasteProfile = useMusicStore((s) => s.tasteProfile);
+  const nativeApkContext = detectNativeApkContext();
   const importedTasteCount =
     tasteProfile.favoriteArtists.length + tasteProfile.favoriteGenres.length;
+
+  const handleCheckUpdatesNow = async () => {
+    if (checkingUpdate) return;
+    triggerHaptic('light');
+    setCheckingUpdate(true);
+    try {
+      const res = await checkForUpdatesNow();
+      setUpdateCheckResult(res);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const tvUrl = roomId
     ? `${buildTvPairingUrl()}?room=${encodeURIComponent(roomId)}`
@@ -723,6 +753,159 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                 <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
               </button>
             )}
+          </section>
+
+          {/* Gestión de Actualizaciones OTA */}
+          <section className="space-y-2">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
+              {pickLang(lang, {
+                es: `Actualizaciones · v${CLIENT_APP_VERSION}`,
+                ca: `Actualitzacions · v${CLIENT_APP_VERSION}`,
+                en: `Updates · v${CLIENT_APP_VERSION}`,
+              })}
+            </h4>
+
+            <div className="rounded-lg bg-white/[0.03] border border-white/[0.08] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {updateCheckResult?.status === 'offline' ? (
+                    <AlertCircle className="w-5 h-5 text-amber-400 shrink-0" />
+                  ) : swUpdate ||
+                    deferredAppUpdateVersion ||
+                    updateCheckResult?.status === 'update_ready' ||
+                    updateCheckResult?.status === 'apk_update' ? (
+                    <Download className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-5 h-5 text-[var(--semantic-win)] shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-white leading-snug">
+                      {swUpdate || deferredAppUpdateVersion || updateCheckResult?.status === 'update_ready'
+                        ? pickLang(lang, {
+                            es: `Nueva versión ${
+                              updateCheckResult?.remoteVersion ||
+                              deferredAppUpdateVersion ||
+                              CLIENT_APP_VERSION
+                            } disponible`,
+                            ca: `Nova versió ${
+                              updateCheckResult?.remoteVersion ||
+                              deferredAppUpdateVersion ||
+                              CLIENT_APP_VERSION
+                            } disponible`,
+                            en: `New version ${
+                              updateCheckResult?.remoteVersion ||
+                              deferredAppUpdateVersion ||
+                              CLIENT_APP_VERSION
+                            } available`,
+                          })
+                        : updateCheckResult?.status === 'apk_update' && updateCheckResult.apkUpdate
+                        ? pickLang(lang, {
+                            es: `Nueva APK v${updateCheckResult.apkUpdate.versionName} lista`,
+                            ca: `Nova APK v${updateCheckResult.apkUpdate.versionName} llesta`,
+                            en: `New APK v${updateCheckResult.apkUpdate.versionName} ready`,
+                          })
+                        : updateCheckResult?.status === 'offline'
+                        ? pickLang(lang, {
+                            es: 'Sin conexión para verificar actualizaciones',
+                            ca: 'Sense connexió per comprovar actualitzacions',
+                            en: 'Offline · unable to check for updates',
+                          })
+                        : updateCheckResult?.status === 'up_to_date'
+                        ? pickLang(lang, {
+                            es: `RiffanTV v${CLIENT_APP_VERSION} al día`,
+                            ca: `RiffanTV v${CLIENT_APP_VERSION} al dia`,
+                            en: `RiffanTV v${CLIENT_APP_VERSION} up to date`,
+                          })
+                        : pickLang(lang, {
+                            es: `Versión instalada v${CLIENT_APP_VERSION}`,
+                            ca: `Versió instal·lada v${CLIENT_APP_VERSION}`,
+                            en: `Installed version v${CLIENT_APP_VERSION}`,
+                          })}
+                    </div>
+                    <div className="text-xs text-zinc-400 leading-snug tabular-nums">
+                      {nativeApkContext.isAndroidMobileApk ||
+                      nativeApkContext.isGoogleTvApk ||
+                      nativeApkContext.isMusicApk
+                        ? `APK Build ${nativeApkContext.installedCode || CLIENT_APK_VERSION_CODE}`
+                        : `Web · Tizen · Android v${CLIENT_APP_VERSION}`}
+                    </div>
+                  </div>
+                </div>
+
+                <SecondaryButton
+                  onClick={() => void handleCheckUpdatesNow()}
+                  loading={checkingUpdate}
+                  className="!min-h-10 !px-3.5 shrink-0"
+                >
+                  <RefreshCw className={`w-4 h-4 text-[var(--brand-glow)] ${checkingUpdate ? 'animate-spin' : ''}`} />
+                  <span>
+                    {pickLang(lang, {
+                      es: 'Buscar',
+                      ca: 'Cercar',
+                      en: 'Check',
+                    })}
+                  </span>
+                </SecondaryButton>
+              </div>
+
+              {updateCheckResult?.changelog && (
+                <p className="text-xs text-zinc-300 leading-relaxed border-t border-white/[0.06] pt-2.5">
+                  {updateCheckResult.changelog}
+                </p>
+              )}
+
+              {(swUpdate ||
+                deferredAppUpdateVersion ||
+                updateCheckResult?.status === 'update_ready' ||
+                (updateCheckResult?.status === 'apk_update' && updateCheckResult.apkUpdate)) && (
+                <div className="pt-1 flex flex-wrap gap-2">
+                  {updateCheckResult?.status === 'apk_update' && updateCheckResult.apkUpdate ? (
+                    <SecondaryButton
+                      fullWidth
+                      onClick={() => {
+                        const apk = updateCheckResult.apkUpdate!;
+                        const fname =
+                          apk.flavor === 'tv'
+                            ? 'RIFFAN-TV-TV.apk'
+                            : apk.flavor === 'music'
+                            ? 'RIFFAN-MUSIC.apk'
+                            : 'RIFFAN-TV.apk';
+                        void triggerApkDownload(apk.apkUrl, fname);
+                      }}
+                    >
+                      <Download className="w-4 h-4 text-[var(--brand-glow)]" />
+                      <span>
+                        {pickLang(lang, {
+                          es: `Descargar APK v${updateCheckResult.apkUpdate.versionName}`,
+                          ca: `Descarregar APK v${updateCheckResult.apkUpdate.versionName}`,
+                          en: `Download APK v${updateCheckResult.apkUpdate.versionName}`,
+                        })}
+                      </span>
+                    </SecondaryButton>
+                  ) : (
+                    <SecondaryButton
+                      fullWidth
+                      onClick={() => {
+                        if (swUpdate) {
+                          applySwUpdateNow();
+                        } else {
+                          void clearStaleCachesAndReload({ force: true, bypassCooldown: true });
+                        }
+                      }}
+                    >
+                      <RefreshCw className="w-4 h-4 text-[var(--brand-glow)]" />
+                      <span>
+                        {pickLang(lang, {
+                          es: 'Aplicar actualización ahora',
+                          ca: 'Aplicar actualització ara',
+                          en: 'Apply update now',
+                        })}
+                      </span>
+                    </SecondaryButton>
+                  )}
+                </div>
+              )}
+            </div>
           </section>
 
           {/* Cerrar sesión */}

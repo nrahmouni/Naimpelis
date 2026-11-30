@@ -296,7 +296,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                   />
                   <button
                     type="submit"
-                    className="min-h-10 min-w-10 px-3 rounded-full rtv-cta-primary font-bold flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+                    className="min-h-11 min-w-11 px-3 rounded-full rtv-cta-primary font-bold flex items-center justify-center cursor-pointer active:scale-95 transition-all"
                     aria-label={pickLang(lang, { es: 'Guardar', ca: 'Desar', en: 'Save' })}
                   >
                     <Check className="w-4 h-4" />
@@ -343,7 +343,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                   ca: 'Assistent de veu',
                   en: 'Voice assistant',
                 })}
-                className="sm:hidden w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+                className="sm:hidden min-w-11 min-h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
               >
                 <Mic className="w-4 h-4" />
               </button>

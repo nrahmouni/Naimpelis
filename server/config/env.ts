@@ -44,6 +44,27 @@ const resolvedProxyScope: 'auto_spanish' | 'all_streaming' | 'off' =
     ? rawProxyScope
     : 'auto_spanish';
 
+function resolveMinAppVersion(raw: string | undefined, floor = '5.0.0'): string {
+  const candidate = String(raw || '').trim();
+  if (!candidate) return floor;
+  const parseTuple = (v: string) =>
+    v
+      .replace(/^v/i, '')
+      .split('.')
+      .slice(0, 3)
+      .map((n) => Math.max(0, Number.parseInt(n, 10) || 0));
+  const [cMaj = 0, cMin = 0, cPat = 0] = parseTuple(candidate);
+  const [fMaj = 5, fMin = 0, fPat = 0] = parseTuple(floor);
+  if (cMaj !== fMaj) return cMaj > fMaj ? candidate : floor;
+  if (cMin !== fMin) return cMin > fMin ? candidate : floor;
+  return cPat >= fPat ? candidate : floor;
+}
+
+function resolveMinVersionCode(raw: string | undefined, floor = 500): number {
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= floor ? Math.floor(parsed) : floor;
+}
+
 export const ENV: AppEnvironmentConfig = {
   port: isProdEnv
     ? parsedEnvPort || 3000
@@ -62,10 +83,10 @@ export const ENV: AppEnvironmentConfig = {
   appUrl: (process.env.APP_URL || '').replace(/\/+$/, ''),
   spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || '').trim(),
   spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || '').trim(),
-  appVersionName: process.env.NAIM_APP_VERSION || '3.3.3',
-  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 305,
-  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 305,
-  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 305,
+  appVersionName: resolveMinAppVersion(process.env.NAIM_APP_VERSION, '5.0.0'),
+  appVersionCodeMobile: resolveMinVersionCode(process.env.NAIM_MOBILE_VERSION_CODE, 500),
+  appVersionCodeTv: resolveMinVersionCode(process.env.NAIM_TV_VERSION_CODE, 500),
+  appVersionCodeMusic: resolveMinVersionCode(process.env.NAIM_MUSIC_VERSION_CODE, 500),
   androidMobilePkg: process.env.ANDROID_MOBILE_PKG || 'com.naimcine.mobile',
   androidTvPkg: process.env.ANDROID_TV_PKG || 'com.naimcine.tv',
   androidMusicPkg: process.env.ANDROID_MUSIC_PKG || 'com.riffan.music',

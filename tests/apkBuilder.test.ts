@@ -102,6 +102,11 @@ describe('Signed Android APK Builder Service', () => {
     expect(dexText).toContain('onPermissionRequest');
     expect(dexText).toContain('onJsPrompt');
     expect(dexText).toContain('__riffan_pip__');
+    expect(dexText).toContain('__riffan_pip_armed__');
+    expect(dexText).toContain('pipArmed');
+    expect(dexText).toContain('onUserLeaveHint');
+    expect(dexText).toContain('onPause');
+    expect(dexText).toContain('onResume');
     expect(dexText).toContain('__riffan_exit__');
     expect(dexText).toContain('__riffanAndroidBackPress');
     expect(dexText).toContain('enterPictureInPictureMode');
@@ -111,6 +116,7 @@ describe('Signed Android APK Builder Service', () => {
     const manifestTxt = entries.get('AndroidManifest.xml')!.data.toString('utf16le');
     expect(manifestTxt).toContain('android.permission.RECORD_AUDIO');
     expect(manifestTxt).toContain('android.permission.MODIFY_AUDIO_SETTINGS');
+    expect(manifestTxt).toContain('launchMode');
   });
 
   it('builds a valid signed Google TV APK targeting /tv with Leanback launcher', () => {

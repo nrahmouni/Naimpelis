@@ -175,6 +175,7 @@ interface AppShellState {
   cineAudioOverride: 'ES' | 'VOSE' | 'EN';
   tvFavOnly: boolean;
   tvEpgFilter: 'all' | 'sports_now' | 'cinema_now';
+  tvInlineQuery: string;
   futbolLangFilter: 'all' | 'ZH';
   futbolTab: FutbolSubTab;
   clipboxTab: 'search' | 'vault' | 'decoder';
@@ -245,6 +246,7 @@ interface AppShellState {
   setCineAudioOverride: (override: 'ES' | 'VOSE' | 'EN') => void;
   setTvFavOnly: (val: boolean) => void;
   setTvEpgFilter: (filter: 'all' | 'sports_now' | 'cinema_now') => void;
+  setTvInlineQuery: (q: string) => void;
   setFutbolLangFilter: (filter: 'all' | 'ZH') => void;
   setFutbolTab: (tab: FutbolSubTab) => void;
   setClipboxTab: (tab: 'search' | 'vault' | 'decoder') => void;
@@ -360,6 +362,7 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   cineAudioOverride: 'ES',
   tvFavOnly: false,
   tvEpgFilter: 'all',
+  tvInlineQuery: '',
   futbolLangFilter: 'all',
   futbolTab: 'matches',
   clipboxTab: 'search',
@@ -620,6 +623,10 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   setTvEpgFilter: (tvEpgFilter) => {
     if (get().tvEpgFilter === tvEpgFilter) return;
     set({ tvEpgFilter });
+  },
+  setTvInlineQuery: (tvInlineQuery) => {
+    if (get().tvInlineQuery === tvInlineQuery) return;
+    set({ tvInlineQuery });
   },
   setFutbolLangFilter: (futbolLangFilter) => {
     if (get().futbolLangFilter === futbolLangFilter) return;

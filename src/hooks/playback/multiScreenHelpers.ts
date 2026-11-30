@@ -37,7 +37,11 @@ export function getMaxSecondaryStreams(maxTotalScreens?: number): number {
 
 export function isInstantDirectMultiStream(sourceUrl: string, resolverType: string): boolean {
   if (!sourceUrl) return false;
-  if (/^\/api\/(?:hls-proxy|iptv\/live|dvb-live|vod-manifest)/i.test(sourceUrl)) {
+  if (
+    /^\/api\/(?:hls-proxy|iptv\/live|dvb-live|vod-manifest|providers\/live|providers\/stream|belix\/stream)/i.test(
+      sourceUrl
+    )
+  ) {
     return true;
   }
   if (

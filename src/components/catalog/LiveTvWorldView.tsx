@@ -26,7 +26,7 @@ import {
 } from './catalogConstants';
 import { LiveTvFilterSheet } from './LiveTvFilterSheet';
 import { LiveTvChannelRow } from './LiveTvChannelRow';
-import { useBackInterceptor } from '../../lib/backInterceptor';
+import { useAppStore } from '../../store/useAppStore';
 
 const RECENT_TV_STORAGE_KEY = 'riffan_recent_tv_v1';
 const CHANNELS_BATCH_SIZE = 60;
@@ -99,7 +99,8 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   onAdrarCountryFilterChange,
   onRetryTdtCatalog,
 }) => {
-  const [inlineQuery, setInlineQuery] = useState('');
+  const inlineQuery = useAppStore((s) => s.tvInlineQuery);
+  const setInlineQuery = useAppStore((s) => s.setTvInlineQuery);
   const [visibleLimit, setVisibleLimit] = useState(CHANNELS_BATCH_SIZE);
   const [recentIds, setRecentIds] = useState<string[]>(() => {
     try {
@@ -243,30 +244,6 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
       onRetryTdtCatalog?.();
     }
   };
-
-  useBackInterceptor(
-    inlineQuery.trim() !== '',
-    'livetv-inline-search',
-    () => setInlineQuery(''),
-    { priority: 6 }
-  );
-
-  const hasIntraTvFilters =
-    tvFavOnly ||
-    tvRegion !== 'all' ||
-    tdtCategory !== 'all' ||
-    epgFilter !== 'all' ||
-    adrarCountryFilter !== 'all';
-
-  useBackInterceptor(
-    hasIntraTvFilters,
-    'livetv-intra-filters',
-    () => {
-      resetAllFilters();
-      return true;
-    },
-    { priority: 5 }
-  );
 
   const renderChannelRow = (ch: SpanishTdtChannel) => (
     <LiveTvChannelRow

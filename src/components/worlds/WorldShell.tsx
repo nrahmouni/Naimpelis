@@ -148,7 +148,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
           ? 'flex-1 min-h-0 h-full overflow-hidden'
           : isMusicWorld
           ? 'min-h-[100dvh]'
-          : 'min-h-[calc(100dvh-4rem)] pb-14'
+          : 'min-h-[calc(100dvh-4rem)] pb-20 md:pb-10'
       } ${className}`}
     >
       {/* ARCHITECTURAL WORLD HEADER */}

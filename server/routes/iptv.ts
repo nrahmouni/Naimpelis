@@ -5,6 +5,7 @@
 import type { Express, Request, Response } from 'express';
 import type { SpanishTdtChannel } from '../../src/typesMediaAndSports.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
+import { ENV } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import {
@@ -594,6 +595,48 @@ export function registerIptvAndTdtRoutes(
             return null;
           }
           return { rewritten: belixManifest };
+        }
+
+        if (
+          sourceUrl.startsWith('/api/providers/stream/') ||
+          sourceUrl.startsWith('/api/hls-proxy')
+        ) {
+          const localUrl = `http://127.0.0.1:${ENV.port}${sourceUrl}`;
+          try {
+            const localResp = await fetch(localUrl, {
+              headers: {
+                'User-Agent': 'RiffanTV-IPTV-Gateway/5.0',
+                'x-forwarded-host': new URL(publicOrigin).host,
+                'x-forwarded-proto': new URL(publicOrigin).protocol.replace(':', ''),
+              },
+              signal: AbortSignal.timeout(8_500),
+            });
+            if (!localResp.ok) {
+              markTrackDown(sourceUrl, localResp.status || 502);
+              return null;
+            }
+            const rawPlaylist = await localResp.text();
+            if (!rawPlaylist || !/#EXTM3U/i.test(rawPlaylist)) {
+              markTrackDown(sourceUrl, 502);
+              return null;
+            }
+            const absolutized = rawPlaylist
+              .split(/\r?\n/)
+              .map((line) => {
+                const t = line.trim();
+                if (!t) return '';
+                if (t.startsWith('#')) {
+                  return line.replace(/URI="(\/api\/[^"]+)"/g, `URI="${publicOrigin}$1"`);
+                }
+                if (t.startsWith('/api/')) return `${publicOrigin}${t}`;
+                return line;
+              })
+              .join('\n');
+            return { rewritten: absolutized };
+          } catch {
+            markTrackDown(sourceUrl, 502);
+            return null;
+          }
         }
 
         if (isDirectHls) {

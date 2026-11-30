@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { WorldId } from '../store/useAppStore';
+import type { SessionMode, WorldId } from '../store/useAppStore';
 import {
   getActiveBackInterceptorCount,
   markBackPopHandled,
@@ -20,9 +20,11 @@ function getGuardType(state: unknown): 'root' | 'layer' | null {
 
 export function useAppNavigationHistory(params: {
   enabled: boolean;
+  sessionMode?: SessionMode;
   inRoom: boolean;
   hasEnteredApp?: boolean;
   activeWorld: WorldId;
+  worldHistoryStackLength?: number;
   onReturnToEntry: () => void;
   onReturnToLogin?: () => void;
   hasActivePlayer: boolean;
@@ -34,9 +36,11 @@ export function useAppNavigationHistory(params: {
 }) {
   const {
     enabled,
+    sessionMode = 'solo',
     inRoom,
     hasEnteredApp = false,
     activeWorld,
+    worldHistoryStackLength = 0,
     onReturnToEntry,
     onReturnToLogin,
     hasActivePlayer,
@@ -58,9 +62,11 @@ export function useAppNavigationHistory(params: {
 
   const latestRef = useRef({
     enabled,
+    sessionMode,
     inRoom,
     hasEnteredApp,
     activeWorld,
+    worldHistoryStackLength,
     onReturnToEntry,
     onReturnToLogin,
     hasActivePlayer,
@@ -72,9 +78,11 @@ export function useAppNavigationHistory(params: {
   });
   latestRef.current = {
     enabled,
+    sessionMode,
     inRoom,
     hasEnteredApp,
     activeWorld,
+    worldHistoryStackLength,
     onReturnToEntry,
     onReturnToLogin,
     hasActivePlayer,
@@ -96,7 +104,8 @@ export function useAppNavigationHistory(params: {
     (isFullscreen ? 1 : 0) +
     (hasActivePlayer && !isPlayerMinimized ? 1 : 0) +
     (activeWorld !== 'entry' ? 1 : 0) +
-    (inRoom ? 1 : 0);
+    Math.min(3, Math.max(0, worldHistoryStackLength - 1)) +
+    (sessionMode !== 'solo' && inRoom ? 1 : 0);
   const hasSubLayer = layerDepth > 0;
   const layerDepthRef = useRef(layerDepth);
   layerDepthRef.current = layerDepth;
@@ -120,7 +129,7 @@ export function useAppNavigationHistory(params: {
       );
       curDepth = 0;
     }
-    const clampedTarget = Math.min(4, Math.max(0, targetDepth));
+    const clampedTarget = Math.min(6, Math.max(0, targetDepth));
     while (curDepth < clampedTarget) {
       curDepth += 1;
       window.history.pushState(
@@ -230,8 +239,8 @@ export function useAppNavigationHistory(params: {
         return;
       }
 
-      // Step 5: From Entry Home (solo or party), return cleanly to Login (LobbyScreen)
-      if (cur.inRoom || cur.hasEnteredApp) {
+      // Step 5: From Entry Home inside a party room, return cleanly to Entry/Room chooser; solo stays at root
+      if (cur.sessionMode !== 'solo' && cur.inRoom) {
         markBackPopHandled();
         disarmExitWindow();
         cur.onReturnToLogin?.();
@@ -287,7 +296,7 @@ export function useAppNavigationHistory(params: {
       cur.onReturnToEntry();
       return true;
     }
-    if (cur.inRoom || cur.hasEnteredApp) {
+    if (cur.sessionMode !== 'solo' && cur.inRoom) {
       disarmExitWindow();
       cur.onReturnToLogin?.();
       return true;

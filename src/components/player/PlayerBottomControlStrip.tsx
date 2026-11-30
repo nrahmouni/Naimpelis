@@ -178,7 +178,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               onToggleFloatingChat();
             }}
             aria-pressed={floatingChatOpen}
-            className={`relative min-h-9 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
+            className={`relative min-h-10 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
               floatingChatOpen
                 ? 'rtv-cta-primary border-transparent'
                 : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-100 border-white/[0.09]'
@@ -202,7 +202,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
             aria-expanded={moreOpen}
             aria-haspopup="menu"
             aria-label={pickLang(lang, { es: 'Más acciones', ca: 'Més accions', en: 'More actions' })}
-            className={`min-h-9 min-w-9 px-2.5 sm:px-3 rounded-full border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+            className={`min-h-10 min-w-10 px-2.5 sm:px-3 rounded-full border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
               moreOpen || isCastingToTv || batterySaverTvMode
                 ? 'bg-white/[0.16] border-white/30 text-white'
                 : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.09] text-zinc-200'
@@ -395,7 +395,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
             onOpenProMenu();
           }}
           aria-label={pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}
-          className="min-h-9 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+          className="min-h-10 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
         >
           <RiffanSlidersIcon size={14} tone="current" />
           <span className="hidden xs:inline sm:inline">

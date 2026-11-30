@@ -259,46 +259,12 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
       ? pickLang(lang, activeSortMeta)
       : pickLang(lang, { es: 'Ver todo', ca: 'Veure tot', en: 'View all' });
 
-  const hasIntraCineState =
-    cineSpecialPortal === 'catala' ||
-    movieGenre !== '' ||
-    movieSort !== 'trending' ||
-    seriesGenre !== '' ||
-    seriesSort !== 'trending';
-
   useBackInterceptor(
-    hasIntraCineState,
-    'cine-intra-filters',
+    cineSpecialPortal === 'catala',
+    'cine-catala-portal',
     () => {
-      if (cineSpecialPortal === 'catala') {
-        onChangeCineSpecialPortal('none');
-        return true;
-      }
-      if (isSeriesTab && (seriesGenre !== '' || seriesSort !== 'trending')) {
-        onChangeSeriesGenre('');
-        onChangeSeriesSort('trending');
-        onResetSeriesPage();
-        return true;
-      }
-      if (!isSeriesTab && (movieGenre !== '' || movieSort !== 'trending')) {
-        onChangeMovieGenre('');
-        onChangeMovieSort('trending');
-        onResetMoviePage();
-        return true;
-      }
-      if (seriesGenre !== '' || seriesSort !== 'trending') {
-        onChangeSeriesGenre('');
-        onChangeSeriesSort('trending');
-        onResetSeriesPage();
-        return true;
-      }
-      if (movieGenre !== '' || movieSort !== 'trending') {
-        onChangeMovieGenre('');
-        onChangeMovieSort('trending');
-        onResetMoviePage();
-        return true;
-      }
-      return false;
+      onChangeCineSpecialPortal('none');
+      return true;
     },
     { priority: 5 }
   );

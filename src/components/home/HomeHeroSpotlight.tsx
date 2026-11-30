@@ -342,8 +342,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       }}
       className={
         useV2Home
-          ? 'group relative w-full min-h-[320px] sm:min-h-[420px] lg:min-h-[460px] rounded-[var(--radius-xl)] overflow-hidden bg-[var(--bg-obsidian)] border border-[var(--border-subtle)] shadow-[var(--shadow-elevation-3)] flex items-end'
-          : 'group relative w-full min-h-[300px] sm:min-h-[390px] lg:min-h-[430px] rounded-xl overflow-hidden bg-[var(--bg-obsidian)] border border-white/[0.08] shadow-[0_28px_72px_rgba(0,0,0,0.8)] flex items-end'
+          ? 'group relative w-full min-h-[290px] sm:min-h-[420px] lg:min-h-[460px] rounded-[var(--radius-xl)] overflow-hidden bg-[var(--bg-obsidian)] border border-[var(--border-subtle)] shadow-[var(--shadow-elevation-3)] flex items-end'
+          : 'group relative w-full min-h-[280px] sm:min-h-[390px] lg:min-h-[430px] rounded-xl overflow-hidden bg-[var(--bg-obsidian)] border border-white/[0.08] shadow-[0_28px_72px_rgba(0,0,0,0.8)] flex items-end'
       }
     >
       {/* Absolute Background Artwork Layer */}
@@ -378,7 +378,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             type="button"
             aria-label="Anterior"
             onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
-            className="hidden sm:flex absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/50 hover:bg-black/80 border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20"
+            className="hidden sm:flex min-w-11 min-h-11 rounded-full bg-black/55 hover:bg-black/85 border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20 absolute left-4 top-1/2 -translate-y-1/2"
           >
             <RiffanChevronLeftIcon size={18} tone="current" animate="none" />
           </button>
@@ -386,7 +386,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             type="button"
             aria-label="Siguiente"
             onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
-            className="hidden sm:flex absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/50 hover:bg-black/80 border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20"
+            className="hidden sm:flex min-w-11 min-h-11 rounded-full bg-black/55 hover:bg-black/85 border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-20 absolute right-4 top-1/2 -translate-y-1/2"
           >
             <RiffanChevronRightIcon size={18} tone="current" animate="none" />
           </button>

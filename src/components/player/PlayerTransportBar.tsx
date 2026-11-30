@@ -108,10 +108,10 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
     <div
       className={`pointer-events-none absolute bottom-0 inset-x-0 ${
         activeHudMenu ? 'z-50' : 'z-30'
-      } pt-4 bg-gradient-to-t from-black/95 via-black/75 to-transparent transition-opacity duration-300 ${
+      } pt-2.5 sm:pt-4 bg-gradient-to-t from-black/95 via-black/75 to-transparent transition-opacity duration-300 ${
         shouldRotate90
-          ? 'px-4 pb-2.5'
-          : 'px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3'
+          ? 'pl-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-bottom))] pb-2.5'
+          : 'px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-1.5 sm:pb-3'
       } ${controlsActive ? 'opacity-100' : 'opacity-0'}`}
     >
       {/* Protected Legible Timeline Scrubber (Rotation-aware for 90deg Landscape) */}

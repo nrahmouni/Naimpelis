@@ -426,9 +426,9 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         !isExtracting &&
         !streamError && (
           <div
-            className={`pointer-events-none absolute inset-0 z-35 flex items-center justify-center gap-6 sm:gap-10 transition-opacity duration-150 ${
-              showControls ? 'opacity-100' : 'opacity-0'
-            }`}
+            className={`pointer-events-none absolute inset-0 z-35 flex items-center justify-center transition-opacity duration-150 ${
+              !isStageFullscreen && !isTvMode ? '-translate-y-2 sm:translate-y-0 gap-4 sm:gap-10' : 'gap-6 sm:gap-10'
+            } ${showControls ? 'opacity-100' : 'opacity-0'}`}
           >
             {!videoState.isLive && (
               <button
@@ -436,11 +436,11 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 disabled={!showControls}
                 onClick={(e) => onSeekRelative(-10, e)}
                 aria-label="Retroceder 10 segundos"
-                className={`relative z-40 w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[var(--bg-surface)]/85 hover:bg-white/[0.18] border border-white/20 hover:border-white/40 flex flex-col items-center justify-center text-white shadow-xl active:scale-90 transition-all cursor-pointer ${
+                className={`relative z-40 w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-[var(--bg-surface)]/85 hover:bg-white/[0.18] border border-white/20 hover:border-white/40 flex flex-col items-center justify-center text-white shadow-xl active:scale-90 transition-all cursor-pointer ${
                   showControls ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
               >
-                <RotateCcw className="w-5 h-5 sm:w-6 sm:h-6" />
+                <RotateCcw className="w-4.5 h-4.5 sm:w-6 sm:h-6" />
                 <span className="text-[9px] font-bold tabular-nums tracking-tighter -mt-0.5">
                   -10s
                 </span>
@@ -452,14 +452,14 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               disabled={!showControls}
               onClick={onTogglePlay}
               aria-label={localPlaying ? 'Pausar' : 'Reproducir'}
-              className={`relative z-40 w-15 h-15 sm:w-18 sm:h-18 rounded-full bg-[var(--bg-surface)]/88 hover:bg-white hover:text-black border border-white/25 hover:border-white flex items-center justify-center text-white shadow-[0_14px_40px_rgba(0,0,0,0.65)] active:scale-90 transition-all cursor-pointer ${
+              className={`relative z-40 w-13 h-13 sm:w-18 sm:h-18 rounded-full bg-[var(--bg-surface)]/88 hover:bg-white hover:text-black border border-white/25 hover:border-white flex items-center justify-center text-white shadow-[0_14px_40px_rgba(0,0,0,0.65)] active:scale-90 transition-all cursor-pointer ${
                 showControls ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
             >
               {localPlaying ? (
-                <RiffanPauseIcon size={30} tone="current" />
+                <RiffanPauseIcon size={28} tone="current" />
               ) : (
-                <RiffanPlayIcon size={30} tone="current" />
+                <RiffanPlayIcon size={28} tone="current" />
               )}
             </button>
 
@@ -469,11 +469,11 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 disabled={!showControls}
                 onClick={(e) => onSeekRelative(10, e)}
                 aria-label="Avanzar 10 segundos"
-                className={`relative z-40 w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[var(--bg-surface)]/85 hover:bg-white/[0.18] border border-white/20 hover:border-white/40 flex flex-col items-center justify-center text-white shadow-xl active:scale-90 transition-all cursor-pointer ${
+                className={`relative z-40 w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-[var(--bg-surface)]/85 hover:bg-white/[0.18] border border-white/20 hover:border-white/40 flex flex-col items-center justify-center text-white shadow-xl active:scale-90 transition-all cursor-pointer ${
                   showControls ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
               >
-                <RotateCw className="w-5 h-5 sm:w-6 sm:h-6" />
+                <RotateCw className="w-4.5 h-4.5 sm:w-6 sm:h-6" />
                 <span className="text-[9px] font-bold tabular-nums tracking-tighter -mt-0.5">
                   +10s
                 </span>
@@ -546,16 +546,18 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className={`pointer-events-none absolute z-25 flex items-center gap-2.5 bg-[var(--bg-surface)]/92 border border-white/[0.14] shadow-[0_10px_28px_rgba(0,0,0,0.65)] ${
+              className={`pointer-events-none absolute z-25 flex items-center gap-2 bg-[var(--bg-surface)]/92 border border-white/[0.14] shadow-[0_10px_28px_rgba(0,0,0,0.65)] ${
                 isMinimized
                   ? 'top-2 left-2 p-1.5 rounded-lg'
+                  : !isStageFullscreen && !isTvMode
+                  ? 'bottom-9 sm:bottom-5 left-2.5 sm:left-4 px-2.5 py-1 sm:px-3.5 sm:py-2 rounded-full max-w-[calc(100%-20px)]'
                   : 'bottom-14 sm:bottom-5 left-3 sm:left-4 px-3.5 py-2 rounded-full max-w-[calc(100%-24px)]'
               }`}
             >
-              <div className="relative w-5 h-5 shrink-0 flex items-center justify-center">
+              <div className="relative w-4 h-4 sm:w-5 sm:h-5 shrink-0 flex items-center justify-center">
                 <svg
                   viewBox="0 0 24 24"
-                  className="w-5 h-5 animate-spin text-emerald-400"
+                  className="w-4 h-4 sm:w-5 sm:h-5 animate-spin text-emerald-400"
                   fill="none"
                   aria-hidden="true"
                 >
@@ -574,7 +576,6 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                     strokeLinecap="round"
                   />
                 </svg>
-                <span className="w-1.5 h-1.5 rounded-full bg-white absolute" />
               </div>
               {!isMinimized && (
                 <div className="min-w-0 leading-tight">

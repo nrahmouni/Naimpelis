@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import type { AppLanguage, VideoState } from '../../types';
 import { pickLang } from '../../utils/i18n';
+import { detectNativeApkContext } from '../../utils/versionSync';
 import type { WakeLockSentinelLike, WebKitVideoElement } from './playerTypes';
 
 interface UseCinemaPlatformApisParams {
@@ -258,12 +259,6 @@ export function useCinemaPlatformApis({
     const video = videoRef.current as WebKitVideoElement | null;
     if (!video) return;
 
-    try {
-      video.autoPictureInPicture = true;
-    } catch {
-      // ignore
-    }
-
     const onEnterPiP = () => setIsInPiP(true);
     const onLeavePiP = () => setIsInPiP(false);
     const onWebkitModeChange = () => {
@@ -280,6 +275,56 @@ export function useCinemaPlatformApis({
       video.removeEventListener('webkitpresentationmodechanged', onWebkitModeChange);
     };
   }, []);
+
+  // Arm browser Auto-PiP & native Android APK Home-button Auto-PiP while media plays actively
+  useEffect(() => {
+    const armed =
+      Boolean(localPlaying) &&
+      !isMinimized &&
+      (videoState.mode === 'hls' || videoState.mode === 'direct');
+    const video = videoRef.current as WebKitVideoElement | null;
+    if (video) {
+      try {
+        video.autoPictureInPicture = armed;
+      } catch {
+        // ignore unsupported browser attribute
+      }
+    }
+    const nativeCtx = detectNativeApkContext();
+    if (
+      typeof window !== 'undefined' &&
+      (nativeCtx.isAndroidMobileApk || nativeCtx.isGoogleTvApk)
+    ) {
+      try {
+        window.prompt('__riffan_pip_armed__', armed ? '1' : '0');
+      } catch {
+        // ignore WebView prompt cancellation
+      }
+    }
+    return () => {
+      if (
+        typeof window !== 'undefined' &&
+        (nativeCtx.isAndroidMobileApk || nativeCtx.isGoogleTvApk)
+      ) {
+        try {
+          window.prompt('__riffan_pip_armed__', '0');
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [localPlaying, isMinimized, videoState.mode, videoRef]);
+
+  // Keep OS MediaSession playbackState in sync for background & PiP hardware controls
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState =
+        videoState.mode === 'idle' ? 'none' : localPlaying ? 'playing' : 'paused';
+    } catch {
+      // ignore unsupported browsers
+    }
+  }, [localPlaying, videoState.mode]);
 
   // OS MediaSession metadata & hardware controls
   useEffect(() => {

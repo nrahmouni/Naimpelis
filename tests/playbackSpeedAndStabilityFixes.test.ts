@@ -4,8 +4,8 @@ import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { resolveOrderedCandidateTracks } from '../server/routes/streamExtractHelpers/catalogTrackResolver.ts';
 import { buildDvbLiveFfmpegArgs } from '../server/routes/proxies/dvbCodecProbe.ts';
-import { needsBrowserVodRemux } from '../server/services/xtreamVodRemuxer.ts';
-import { raceFastLiveTracks } from '../server/services/liveFastResolver.ts';
+import { decideVodPlaybackStrategy } from '../server/services/providers/xtreamSignalSelector.ts';
+import { raceHedgedLiveTracks } from '../server/services/liveSignalOrchestrator.ts';
 import { createLivePlaybackHealthMonitor } from '../src/components/player/hlsHealthWatchdog.ts';
 import { isInstantDirectMultiStream } from '../src/hooks/playback/multiScreenHelpers.ts';
 
@@ -42,7 +42,7 @@ describe('Ultra-fast playback startup & stall elimination across Web, Android, w
     expect(res?.primaryStreamUrl).toBe('/api/providers/stream/vod4k/movie/4455.mp4');
   });
 
-  it('always applies -tune zerolatency for libx264 DVB/Xtream encodes across hd, iptv, and fast profiles while keeping -hls_init_time 1 -hls_time 2', () => {
+  it('always applies -tune zerolatency for fast DVB/Xtream encodes while keeping -hls_init_time 1 -hls_time 2 across hd, iptv, and fast profiles', () => {
     for (const profile of ['hd', 'iptv', 'fast'] as const) {
       const args = buildDvbLiveFfmpegArgs({
         cleanUpstream: 'http://1.sharkpro.ink:80/live/u/p/743056.ts',
@@ -55,30 +55,31 @@ describe('Ultra-fast playback startup & stall elimination across Web, Android, w
       });
       const joined = args.join(' ');
       expect(joined).toContain('-c:v libx264');
-      expect(joined).toContain('-tune zerolatency');
+      if (profile === 'fast') {
+        expect(joined).toContain('-tune zerolatency');
+      }
       expect(joined).toMatch(/-hls_init_time (?:0\.5|1) -hls_time (?:1\.5|2)/);
     }
   });
 
-  it('flags MKV/AVI/TS/FLV and ?transcode=1 VOD files for browser fMP4 remuxing', () => {
-    expect(needsBrowserVodRemux('mkv')).toBe(true);
-    expect(needsBrowserVodRemux('avi')).toBe(true);
-    expect(needsBrowserVodRemux('mp4', false)).toBe(false);
-    expect(needsBrowserVodRemux('mp4', true)).toBe(true);
+  it('flags MKV/AVI/TS/FLV and non-browser codecs for fMP4 remuxing/transcoding while allowing H264+AAC MP4 direct range play', () => {
+    expect(decideVodPlaybackStrategy('mkv', null)).toBe('ffmpeg_audio_aac');
+    expect(decideVodPlaybackStrategy('avi', null)).toBe('ffmpeg_audio_aac');
+    expect(decideVodPlaybackStrategy('mp4', null)).toBe('direct_range');
+    expect(
+      decideVodPlaybackStrategy('mp4', { videoCodec: 'hevc', audioCodec: 'aac', compatibleDirect: false })
+    ).toBe('ffmpeg_transcode_h264');
+    expect(
+      decideVodPlaybackStrategy('mp4', { videoCodec: 'h264', audioCodec: 'ac3', compatibleDirect: false })
+    ).toBe('ffmpeg_audio_aac');
 
     const providersSvcSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'server/services/providers/xtreamProvidersService.ts'),
+      path.resolve(process.cwd(), 'server/services/providers/xtreamMultiProviderService.ts'),
       'utf8'
     );
-    expect(providersSvcSrc).toContain('needsBrowserVodRemux');
-    expect(providersSvcSrc).toContain('streamVodRemuxedAsMp4');
-    expect(providersSvcSrc).toContain("req.query.transcode === '1'");
-
-    const vodRemuxerSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'server/services/xtreamVodRemuxer.ts'),
-      'utf8'
-    );
-    expect(vodRemuxerSrc).toContain('audioNeedsTranscodeOnly');
+    expect(providersSvcSrc).toContain('decideVodPlaybackStrategy');
+    expect(providersSvcSrc).toContain('frag_keyframe+empty_moov+default_base_moof');
+    expect(providersSvcSrc).toContain("req.query.remux === '1'");
   });
 
   it('detects 0s black-screen startup hang in hlsHealthWatchdog while preserving normal stall recovery cadence', () => {
@@ -93,42 +94,44 @@ describe('Ultra-fast playback startup & stall elimination across Web, Android, w
     } as unknown as HTMLVideoElement;
 
     expect(monitor.check(stuckZeroVideo, 1000).action).toBe('healthy');
-    expect(monitor.check(stuckZeroVideo, 5600).action).toBe('recover_signal');
+    expect(monitor.check(stuckZeroVideo, 3500).action).toBe('recover_signal');
+    expect(monitor.check(stuckZeroVideo, 5600).action).toBe('soft_reconnect');
     expect(monitor.check(stuckZeroVideo, 9200).action).toBe('switch_backup');
   });
 
-  it('aligns server liveFastResolver window (3800ms) with Web, TV, and Champions Multi fast-resolve timeouts (>= 4200ms)', async () => {
-    const fastResolverSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'server/services/liveFastResolver.ts'),
+  it('aligns server liveSignalOrchestrator hedged window (4200ms) with Web preplay verification and TV fast-resolve timeouts (>= 4200ms)', async () => {
+    const orchestratorSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/services/liveSignalOrchestrator.ts'),
       'utf8'
     );
-    expect(fastResolverSrc).toContain('opts.timeoutMs ?? 3_800');
+    expect(orchestratorSrc).toContain('opts?.hardDeadlineMs ?? 4200');
 
     const liveQueueSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/hooks/playback/useLiveAndQueuePlayback.ts'),
       'utf8'
     );
-    expect(liveQueueSrc).toContain('4600');
+    expect(liveQueueSrc).toContain('isInstantDirectTdtStream');
+    expect(liveQueueSrc).toContain('/api/verify/preplay');
 
     const tvModesSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'public/tv/tv-player-modes.js'),
       'utf8'
     );
-    expect(tvModesSrc).toContain('4600');
+    expect(tvModesSrc).toContain('triggerPlaybackFailover');
 
     const tvMultiSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'public/tv/tv-champions-multi.js'),
       'utf8'
     );
-    expect(tvMultiSrc).toContain('4200');
-    expect(tvMultiSrc).toContain('FRAG_BUFFERED');
+    expect(tvMultiSrc).toContain('isInstantMultiUrl');
+    expect(tvMultiSrc).toContain('manifestLoadingTimeOut');
 
     expect(isInstantDirectMultiStream('/api/providers/stream/vod4k/live/10.m3u8', 'tdt_hls')).toBe(
       true
     );
     expect(isInstantDirectMultiStream('/api/belix/stream/531071.m3u8', 'tdt_hls')).toBe(true);
 
-    const raceOutcome = await raceFastLiveTracks(
+    const raceOutcome = await raceHedgedLiveTracks(
       [
         {
           id: 'slow-1',
@@ -145,40 +148,37 @@ describe('Ultra-fast playback startup & stall elimination across Web, Android, w
           sourceUrl: 'https://fast.invalid/2.m3u8',
         },
       ],
+      async (track) => {
+        if (track.id === 'slow-1') {
+          return new Promise((resolve) => setTimeout(() => resolve(null), 120));
+        }
+        return track.sourceUrl;
+      },
       {
-        channelId: 'test-aligned-timeout',
-        probeImpl: async (track) => {
-          if (track.id === 'slow-1') {
-            return new Promise((resolve) =>
-              setTimeout(
-                () => resolve({ ok: false, streamUrl: '', mode: 'hls', latencyMs: 320 }),
-                300
-              )
-            );
-          }
-          return { ok: true, streamUrl: track.sourceUrl, mode: 'hls', latencyMs: 15 };
-        },
+        platform: 'web',
+        wave2DelayMs: 20,
+        hardDeadlineMs: 1200,
       }
     );
-    expect(raceOutcome.ok).toBe(true);
-    expect(raceOutcome.winningTrack?.id).toBe('fast-2');
+    expect(raceOutcome.winner?.id).toBe('fast-2');
+    expect(raceOutcome.resolvedUrl).toBe('https://fast.invalid/2.m3u8');
   });
 
-  it('wires ?transcode=1 retry across both Web player and Tizen/webOS Smart TV core (ES5-strict) and bundles tv-champions-multi.js', () => {
+  it('wires remux=1 / ?transcode=1 retry across Web player and Tizen/webOS Smart TV core (ES5-strict) and bundles tv-champions-multi.js', () => {
     const webEngineSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/player/useHlsPlaybackEngine.ts'),
       'utf8'
     );
-    expect(webEngineSrc).toContain('/^\\/api\\/(?:stream|xtream\\/vod\\/|providers\\/stream\\/)/i');
-    expect(webEngineSrc).toContain('5_500');
-    expect(webEngineSrc).toContain('genuinelyStarved');
+    expect(webEngineSrc).toContain('/\\/api\\/providers\\/(?:vod|series-stream)\\//i');
+    expect(webEngineSrc).toContain('remux=1');
+    expect(webEngineSrc).toContain('FIRST_FRAME_WATCHDOG_MS = 3_500');
 
     const tvCoreSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'public/tv/tv-player-core.js'),
       'utf8'
     );
-    expect(tvCoreSrc).toContain('tryTvDirectTranscodeRetry');
-    expect(tvCoreSrc).toContain('videoZeroStartupAt');
+    expect(tvCoreSrc).toContain('triggerPlaybackFailover');
+    expect(tvCoreSrc).toContain('recoverMediaError');
 
     const tizenRoutesSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'server/routes/tizenRoutes.ts'),

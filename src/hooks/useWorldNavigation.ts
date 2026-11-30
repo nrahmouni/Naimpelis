@@ -186,7 +186,9 @@ export function useWorldNavigation({
         return;
       }
 
-      setShowWatchlistOnly(false);
+      if (!opts?.isBack) {
+        setShowWatchlistOnly(false);
+      }
       const navStore = useAppStore.getState();
       const prevWorld = navStore.activeWorld;
 
@@ -210,7 +212,7 @@ export function useWorldNavigation({
 
       navStore.setRequestedMovieModal(null);
       navStore.setRequestedSeriesModal(null);
-      if (nextWorld === 'entry') {
+      if (!opts?.isBack && nextWorld === 'entry') {
         navStore.setCineSpecialPortal('none');
       }
       clearPortalTimers();
