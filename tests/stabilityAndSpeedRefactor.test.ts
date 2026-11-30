@@ -146,20 +146,21 @@ describe('Stability & Ultra-Fast Streaming Refactor', () => {
     expect(res.latencyMs).toBeLessThan(300);
   });
 
-  it('triggers tightened startup (4s/9s) and stall (2.2s/5s/10s) actions in hlsHealthWatchdog', () => {
+  it('triggers tightened startup (2s/4s/6.5s) actions in hlsHealthWatchdog', () => {
     const monitor = createLivePlaybackHealthMonitor();
     const fakeVideo = { paused: false, currentTime: 0, videoWidth: 0, readyState: 1 } as unknown as HTMLVideoElement;
 
-    expect(monitor.check(fakeVideo, 1_000, true).action).toBe('healthy');
-    expect(monitor.check(fakeVideo, 5_100, true).action).toBe('recover_signal');
-    expect(monitor.check(fakeVideo, 10_200, true).action).toBe('switch_backup');
+    expect(monitor.check(fakeVideo, 1_000).action).toBe('healthy');
+    expect(monitor.check(fakeVideo, 3_100).action).toBe('recover_signal');
+    expect(monitor.check(fakeVideo, 5_100).action).toBe('soft_reconnect');
+    expect(monitor.check(fakeVideo, 7_600).action).toBe('switch_backup');
 
     monitor.reset();
     const playingVideo = { paused: false, currentTime: 10, videoWidth: 1280, readyState: 4 } as unknown as HTMLVideoElement;
-    expect(monitor.check(playingVideo, 20_000, true).action).toBe('healthy');
-    expect(monitor.check(playingVideo, 22_300, true).action).toBe('recover_signal');
-    expect(monitor.check(playingVideo, 25_100, true).action).toBe('soft_reconnect');
-    expect(monitor.check(playingVideo, 30_200, true).action).toBe('switch_backup');
+    expect(monitor.check(playingVideo, 20_000).action).toBe('healthy');
+    expect(monitor.check(playingVideo, 22_100).action).toBe('recover_signal');
+    expect(monitor.check(playingVideo, 24_100).action).toBe('soft_reconnect');
+    expect(monitor.check(playingVideo, 26_600).action).toBe('switch_backup');
   });
 
   it('enforces DVB continuous HLS routing and Range/206 support across IPTV & proxy handlers', () => {
@@ -172,7 +173,7 @@ describe('Stability & Ultra-Fast Streaming Refactor', () => {
 
     const tsProxySrc = fs.readFileSync(path.resolve(process.cwd(), 'server/routes/proxies/tsProxyHandler.ts'), 'utf8');
     expect(tsProxySrc).toContain("res.status(206)");
-    expect(tsProxySrc).toContain("res.setHeader('Content-Range', `bytes ${start}-${end}/${remuxedBuf.length}`)");
+    expect(tsProxySrc).toContain("res.setHeader('Content-Range', `bytes ${start}-${end}/${cleanFullBuf.length}`)");
 
     const dvbTranscoderSrc = fs.readFileSync(path.resolve(process.cwd(), 'server/routes/proxies/dvbTranscoder.ts'), 'utf8');
     expect(dvbTranscoderSrc).toContain("res.setHeader('Accept-Ranges', 'bytes');");

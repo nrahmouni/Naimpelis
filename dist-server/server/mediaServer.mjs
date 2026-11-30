@@ -15,6 +15,20 @@ var isProdEnv = process.env.NODE_ENV === "production";
 var parsedEnvPort = Number(process.env.PORT);
 var rawProxyScope = String(process.env.RIFFAN_SPAIN_PROXY_SCOPE || "auto_spanish").trim().toLowerCase();
 var resolvedProxyScope = rawProxyScope === "all_streaming" || rawProxyScope === "off" ? rawProxyScope : "auto_spanish";
+function resolveMinAppVersion(raw, floor = "5.0.0") {
+  const candidate = String(raw || "").trim();
+  if (!candidate) return floor;
+  const parseTuple = (v) => v.replace(/^v/i, "").split(".").slice(0, 3).map((n) => Math.max(0, Number.parseInt(n, 10) || 0));
+  const [cMaj = 0, cMin = 0, cPat = 0] = parseTuple(candidate);
+  const [fMaj = 5, fMin = 0, fPat = 0] = parseTuple(floor);
+  if (cMaj !== fMaj) return cMaj > fMaj ? candidate : floor;
+  if (cMin !== fMin) return cMin > fMin ? candidate : floor;
+  return cPat >= fPat ? candidate : floor;
+}
+function resolveMinVersionCode(raw, floor = 500) {
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= floor ? Math.floor(parsed) : floor;
+}
 var ENV = {
   port: isProdEnv ? parsedEnvPort || 3e3 : parsedEnvPort && parsedEnvPort !== 8080 ? parsedEnvPort : 3e3,
   nodeEnv: isProdEnv ? "production" : process.env.NODE_ENV === "test" ? "test" : "development",
@@ -24,10 +38,10 @@ var ENV = {
   appUrl: (process.env.APP_URL || "").replace(/\/+$/, ""),
   spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
   spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
-  appVersionName: process.env.NAIM_APP_VERSION || "3.3.3",
-  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 305,
-  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 305,
-  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 305,
+  appVersionName: resolveMinAppVersion(process.env.NAIM_APP_VERSION, "5.0.0"),
+  appVersionCodeMobile: resolveMinVersionCode(process.env.NAIM_MOBILE_VERSION_CODE, 500),
+  appVersionCodeTv: resolveMinVersionCode(process.env.NAIM_TV_VERSION_CODE, 500),
+  appVersionCodeMusic: resolveMinVersionCode(process.env.NAIM_MUSIC_VERSION_CODE, 500),
   androidMobilePkg: process.env.ANDROID_MOBILE_PKG || "com.naimcine.mobile",
   androidTvPkg: process.env.ANDROID_TV_PKG || "com.naimcine.tv",
   androidMusicPkg: process.env.ANDROID_MUSIC_PKG || "com.riffan.music",
@@ -2410,7 +2424,7 @@ async function openSingleSocketMpegTsStream(options) {
     const reader = resp.body.getReader();
     const chunks = [];
     let totalBytes = 0;
-    const targetPreamble = cachedProbe ? 96e3 : 26e4;
+    const targetPreamble = cachedProbe ? 96e3 : isXtreamLive ? 14e4 : 26e4;
     while (totalBytes < targetPreamble) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -3254,6 +3268,14 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       return null;
     }
   }
+  if (!isTestEnv && probe && (!probe.hasAudio || probe.audioSampleRate !== void 0 && probe.audioSampleRate <= 0 || probe.audioChannels !== void 0 && probe.audioChannels <= 0)) {
+    try {
+      mpegTsPipe?.abortController.abort();
+    } catch {
+    }
+    markDvbUpstreamDown(cleanUpstream, "DVB upstream missing playable audio track", 25e3);
+    return null;
+  }
   const ffArgs = buildDvbLiveFfmpegArgs({
     cleanUpstream,
     inputUrl: mpegTsPipe ? "pipe:0" : cleanUpstream,
@@ -3393,7 +3415,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   }
   const elapsed = Date.now() - session.startedAt;
   destroyLiveDvbSession(sessionKey);
-  if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudio && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {
+  if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudioCopy && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {
     probedStreamCache.delete(cleanUpstream);
     if (isXtreamLive) {
       await new Promise((r) => setTimeout(r, 90));
@@ -3405,7 +3427,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       profile,
       referer,
       1,
-      { disableAudio: true, disableAudioCopy: true }
+      { disableAudioCopy: true }
     );
   }
   if (!isXtreamLive && attempt === 0 && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {

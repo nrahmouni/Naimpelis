@@ -13,6 +13,11 @@ import type {
 } from '../../components/clipbox/clipboxTypes';
 import type { StreamTrack, SubtitleTrackItem, VideoState } from '../../types';
 import type { PlaybackCoreContext } from './playbackTypes';
+import {
+  fetchWithHardTimeout,
+  isPreplayTimeoutError,
+  verifyStreamsBeforePlay,
+} from './preplayClientGuard';
 
 function toClipboxSubtitleTracks(
   subs: ClipboxTitleStreamsResult['subtitles'] | undefined
@@ -163,6 +168,47 @@ export function useClipboxPlayback(ctx: PlaybackCoreContext) {
     const rawSourceKey = `clipbox:${item.mediaType}:${item.tmdbId || item.kitsuId || item.id}`;
 
     if (track.mode === 'hls' || track.mode === 'direct') {
+      setIsExtracting(true);
+      isExtractingRef.current = true;
+      setExtractionLabel(`${displayTitle} · Verificando señal en origen...`);
+      try {
+        const directCheck = await verifyStreamsBeforePlay({
+          channelName: displayTitle,
+          preferLang: track.lang || 'VOSE',
+          tracks: [
+            {
+              id: `clipbox-chk-${track.id}`,
+              label: track.label,
+              lang: track.lang || 'VOSE',
+              sourceUrl: track.url,
+              resolverType: track.mode === 'direct' ? 'direct_mp4' : 'direct_hls',
+            },
+          ],
+          signal,
+          timeoutMs: 3_600,
+        });
+        if (reqSeq !== extractionReqSeqRef.current) return;
+        if (!directCheck.ok) {
+          const msg =
+            directCheck.error || 'Esta fuente directa no responde ahora mismo. Prueba otra opción.';
+          setExtractionError(msg);
+          showLanguageNotice({
+            type: 'warning',
+            title: `⚠️ ${displayTitle}`,
+            subtitle: msg,
+          });
+          return;
+        }
+      } catch (err) {
+        if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
+      } finally {
+        if (reqSeq === extractionReqSeqRef.current) {
+          isExtractingRef.current = false;
+          setIsExtracting(false);
+          setLoadingItemId(null);
+        }
+      }
+
       const selectedIdx = Math.max(
         0,
         clipboxTracks.findIndex((tr) => tr.resolvedStreamUrl === track.url)
@@ -246,8 +292,8 @@ export function useClipboxPlayback(ctx: PlaybackCoreContext) {
       const fetchUrl = track.url.startsWith('/api/extract/stream')
         ? `${track.url}${track.url.includes('directOnly=') ? '' : '&directOnly=1'}`
         : `/api/extract/stream?${params.toString()}`;
-      const res = await fetch(fetchUrl, { signal });
-      const data = await res.json();
+      const res = await fetchWithHardTimeout(fetchUrl, {}, signal, 13_500);
+      const data = await res.json().catch(() => null);
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!res.ok || !data?.success || !data?.streamUrl || data.mode === 'cloud' || data.mode === 'embed') {
@@ -336,7 +382,11 @@ export function useClipboxPlayback(ctx: PlaybackCoreContext) {
       playCinemaSound('play');
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
-      setExtractionError('Error extrayendo fuente directa de ClipBox.');
+      setExtractionError(
+        isPreplayTimeoutError(err)
+          ? err.message
+          : 'Error extrayendo fuente directa de ClipBox.'
+      );
     } finally {
       if (reqSeq === extractionReqSeqRef.current) {
         isExtractingRef.current = false;

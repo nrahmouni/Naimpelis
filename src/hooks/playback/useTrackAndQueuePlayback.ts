@@ -30,6 +30,11 @@ import {
   removeSecondaryStreamAt,
   upsertSecondaryStreamList,
 } from './multiScreenHelpers';
+import {
+  fetchWithHardTimeout,
+  isPreplayTimeoutError,
+  verifyStreamsBeforePlay,
+} from './preplayClientGuard';
 
 const failedRuntimeUrlsByStream = new Map<string, Map<string, number>>();
 const LIVE_TRACK_FAILURE_COOLDOWN_MS = 45_000;
@@ -137,7 +142,72 @@ export function createTrackAndQueuePlaybackHandlers(
 
     if (targetTrack.resolvedStreamUrl || isInstantLiveTrack) {
       const chosenTrackUrl = targetTrack.resolvedStreamUrl || targetTrack.sourceUrl;
-      beginMediaExtraction();
+      const isPreVerifiedBackup =
+        Boolean(videoState.backupStreamUrl) && chosenTrackUrl === videoState.backupStreamUrl;
+      const { reqSeq, signal } = beginMediaExtraction();
+
+      if (!isPreVerifiedBackup) {
+        showLanguageNotice({
+          type: 'connecting',
+          title: `⏳ Verificando señal: ${targetTrack.label}`,
+          subtitle: 'Comprobando estabilidad antes de cambiar...',
+        });
+        try {
+          const check = await verifyStreamsBeforePlay({
+            channelName: videoState.title || targetTrack.label,
+            preferLang: String(targetTrack.lang || 'ES').toUpperCase(),
+            tracks: [
+              {
+                id: targetTrack.id,
+                label: targetTrack.label,
+                lang: targetTrack.lang || 'ES',
+                sourceUrl: chosenTrackUrl,
+                resolverType: targetTrack.resolverType || (videoState.isLive ? 'tdt_hls' : 'direct_hls'),
+              },
+            ],
+            signal,
+            timeoutMs: 3_400,
+          });
+          if (reqSeq !== extractionReqSeqRef.current) return;
+          if (!check.ok) {
+            isExtractingRef.current = false;
+            setIsExtracting(false);
+            if (videoState.isLive) {
+              showLanguageNotice({
+                type: 'warning',
+                title: `⚠️ Señal inestable o caída: ${targetTrack.label}`,
+                subtitle: check.error || 'Mantenemos tu emisión actual.',
+              });
+              return;
+            }
+            setExtractionError(
+              check.error || `La pista "${targetTrack.label}" no está operativa ahora mismo.`
+            );
+            showLanguageNotice({
+              type: 'warning',
+              title: `⚠️ Pista inactiva: ${targetTrack.label}`,
+              subtitle: check.error || 'Conservamos tu reproducción actual.',
+            });
+            return;
+          }
+        } catch (err) {
+          if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
+          if (isPreplayTimeoutError(err)) {
+            isExtractingRef.current = false;
+            setIsExtracting(false);
+            if (!videoState.isLive) {
+              setExtractionError(err.message);
+            }
+            showLanguageNotice({
+              type: 'warning',
+              title: `⚠️ Tiempo agotado verificando ${targetTrack.label}`,
+              subtitle: 'Mantenemos tu reproducción actual para evitar bloqueos.',
+            });
+            return;
+          }
+        }
+      }
+
       clearExtractionSnapshot();
       isExtractingRef.current = false;
       setIsExtracting(false);
@@ -195,7 +265,12 @@ export function createTrackAndQueuePlaybackHandlers(
         title: videoState.title,
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
       });
-      const res = await fetch(`/api/extract/stream?${params.toString()}`, { signal });
+      const res = await fetchWithHardTimeout(
+        `/api/extract/stream?${params.toString()}`,
+        {},
+        signal,
+        12_500
+      );
       const data = await res.json().catch(() => null);
       if (reqSeq !== extractionReqSeqRef.current) return;
 
@@ -474,8 +549,13 @@ export function createTrackAndQueuePlaybackHandlers(
         ...(meta?.title ? { title: meta.title } : {}),
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
       });
-      const res = await fetch(`/api/extract/stream?${params.toString()}`, { signal });
-      const data = await res.json();
+      const res = await fetchWithHardTimeout(
+        `/api/extract/stream?${params.toString()}`,
+        {},
+        signal,
+        12_500
+      );
+      const data = await res.json().catch(() => null);
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (res.ok && data?.success && data?.streamUrl) {
@@ -533,8 +613,12 @@ export function createTrackAndQueuePlaybackHandlers(
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
       clearExtractionSnapshot();
-      if (sessionMode === 'solo') {
-        setExtractionError('No se pudo cargar este enlace directo.');
+      if (sessionMode === 'solo' || isPreplayTimeoutError(err)) {
+        setExtractionError(
+          isPreplayTimeoutError(err)
+            ? err.message
+            : 'No se pudo cargar este enlace directo.'
+        );
         return;
       }
       socketService.startCloudBrowser(rawUrl, profileName);

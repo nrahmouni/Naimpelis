@@ -31,6 +31,7 @@ import heroStadiumImg from '../../assets/images/movistar_dazn_hero_stadium.webp'
 import f1NightImg from '../../assets/images/dazn_motor_f1_night.webp';
 import basketballArenaImg from '../../assets/images/movistar_arena_basketball.webp';
 import originalsCinemaImg from '../../assets/images/movistar_originals_cinema.webp';
+import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface MovistarDaznLiveChannelUi {
   id: string;
@@ -424,105 +425,111 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
 
           {/* Right Quick Broadcast Showcase Cards (F1 + Arena + M+ Originals) */}
           <div className="lg:col-span-5 grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                if (featuredChannelF1) {
-                  onPlayTdtChannel(featuredChannelF1.tdtChannel, 0, featuredChannelF1.nowTitle);
-                } else {
-                  setActiveCategory('motor');
-                  document.getElementById('md-catalog-section')?.scrollIntoView({
-                    behavior: 'smooth',
-                    block: 'start',
-                  });
-                }
-              }}
-              className="group relative aspect-video rounded-lg overflow-hidden bg-gradient-to-br from-[#1C2607] via-[#0E1117] to-[#05060A] border border-white/[0.12] hover:border-[#D4FF00]/75 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4FF00]"
-            >
-              {!failedImgs['hero-f1'] && (
-                <img
-                  src={f1NightImg}
-                  alt=""
-                  aria-hidden="true"
-                  onError={() => setFailedImgs((p) => ({ ...p, 'hero-f1': true }))}
-                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-              )}
-              <div className="absolute inset-0 z-[1] bg-gradient-to-t from-black/92 via-black/35 to-transparent" />
-              <div className="absolute bottom-2.5 left-3 right-3 z-10 space-y-0.5">
-                <div className="text-[11px] font-semibold text-[#D4FF00]">DAZN Motor</div>
-                <div className="text-xs font-bold text-white truncate">Fórmula 1 y MotoGP</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                const dep = liveChannels.find((c) => c.id === 'mplus-deportes');
-                if (dep) {
-                  onPlayTdtChannel(dep.tdtChannel, 0, dep.nowTitle);
-                } else {
-                  setActiveCategory('deportes');
-                  document.getElementById('md-catalog-section')?.scrollIntoView({
-                    behavior: 'smooth',
-                    block: 'start',
-                  });
-                }
-              }}
-              className="group relative aspect-video rounded-lg overflow-hidden bg-gradient-to-br from-[#072136] via-[#0B121D] to-[#05060A] border border-white/[0.12] hover:border-[#00A9E0]/75 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A9E0]"
-            >
-              {!failedImgs['hero-nba'] && (
-                <img
-                  src={basketballArenaImg}
-                  alt=""
-                  aria-hidden="true"
-                  onError={() => setFailedImgs((p) => ({ ...p, 'hero-nba': true }))}
-                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-              )}
-              <div className="absolute inset-0 z-[1] bg-gradient-to-t from-black/92 via-black/35 to-transparent" />
-              <div className="absolute bottom-2.5 left-3 right-3 z-10 space-y-0.5">
-                <div className="text-[11px] font-semibold text-[var(--accent-cyan)]">Movistar Deportes</div>
-                <div className="text-xs font-bold text-white truncate">NBA, ACB y Euroliga</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setActiveCategory('series');
-                const catalogSection = document.getElementById('md-catalog-section');
-                catalogSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
-              className="group col-span-2 relative h-24 sm:h-28 rounded-lg overflow-hidden bg-gradient-to-r from-[#0A1F33] via-[#101322] to-[var(--bg-obsidian)] border border-white/[0.12] hover:border-[#00A9E0]/75 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A9E0]"
-            >
-              {!failedImgs['hero-series'] && (
-                <img
-                  src={originalsCinemaImg}
-                  alt=""
-                  aria-hidden="true"
-                  onError={() => setFailedImgs((p) => ({ ...p, 'hero-series': true }))}
-                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-              )}
-              <div className="absolute inset-0 z-[1] bg-gradient-to-r from-black/92 via-black/58 to-transparent" />
-              <div className="absolute inset-0 z-10 p-3.5 flex items-end justify-between gap-2">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="text-[11px] font-semibold text-[#7DD3FC]">
-                    Movistar Plus+ Originales
-                  </div>
-                  <div className="text-xs sm:text-sm font-bold text-white truncate">
-                    Antidisturbios · La Unidad · La Mesías · Rapa
-                  </div>
+            <MagneticTiltCard maxTiltDeg={5} sheenTone="rgba(212, 255, 0, 0.16)">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  if (featuredChannelF1) {
+                    onPlayTdtChannel(featuredChannelF1.tdtChannel, 0, featuredChannelF1.nowTitle);
+                  } else {
+                    setActiveCategory('motor');
+                    document.getElementById('md-catalog-section')?.scrollIntoView({
+                      behavior: 'smooth',
+                      block: 'start',
+                    });
+                  }
+                }}
+                className="group relative w-full aspect-video rounded-lg overflow-hidden bg-gradient-to-br from-[#1C2607] via-[#0E1117] to-[#000000] border border-white/[0.12] hover:border-[#D4FF00]/75 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4FF00]"
+              >
+                {!failedImgs['hero-f1'] && (
+                  <img
+                    src={f1NightImg}
+                    alt=""
+                    aria-hidden="true"
+                    onError={() => setFailedImgs((p) => ({ ...p, 'hero-f1': true }))}
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                )}
+                <div className="absolute inset-0 z-[1] bg-gradient-to-t from-black/92 via-black/35 to-transparent" />
+                <div className="absolute bottom-2.5 left-3 right-3 z-10 space-y-0.5">
+                  <div className="text-[11px] font-semibold text-[#D4FF00]">DAZN Motor</div>
+                  <div className="text-xs font-bold text-white truncate">Fórmula 1 y MotoGP</div>
                 </div>
-                <span className="w-8 h-8 rounded-full bg-white/10 group-hover:bg-[#00A9E0] text-white flex items-center justify-center shrink-0 transition-colors">
-                  <ChevronRight className="w-4 h-4" />
-                </span>
-              </div>
-            </button>
+              </button>
+            </MagneticTiltCard>
+
+            <MagneticTiltCard maxTiltDeg={5} sheenTone="rgba(0, 169, 224, 0.16)">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  const dep = liveChannels.find((c) => c.id === 'mplus-deportes');
+                  if (dep) {
+                    onPlayTdtChannel(dep.tdtChannel, 0, dep.nowTitle);
+                  } else {
+                    setActiveCategory('deportes');
+                    document.getElementById('md-catalog-section')?.scrollIntoView({
+                      behavior: 'smooth',
+                      block: 'start',
+                    });
+                  }
+                }}
+                className="group relative w-full aspect-video rounded-lg overflow-hidden bg-gradient-to-br from-[#072136] via-[#0B121D] to-[#000000] border border-white/[0.12] hover:border-[#00A9E0]/75 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A9E0]"
+              >
+                {!failedImgs['hero-nba'] && (
+                  <img
+                    src={basketballArenaImg}
+                    alt=""
+                    aria-hidden="true"
+                    onError={() => setFailedImgs((p) => ({ ...p, 'hero-nba': true }))}
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                )}
+                <div className="absolute inset-0 z-[1] bg-gradient-to-t from-black/92 via-black/35 to-transparent" />
+                <div className="absolute bottom-2.5 left-3 right-3 z-10 space-y-0.5">
+                  <div className="text-[11px] font-semibold text-[var(--accent-cyan)]">Movistar Deportes</div>
+                  <div className="text-xs font-bold text-white truncate">NBA, ACB y Euroliga</div>
+                </div>
+              </button>
+            </MagneticTiltCard>
+
+            <MagneticTiltCard className="col-span-2" maxTiltDeg={4} sheenTone="rgba(0, 169, 224, 0.16)">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setActiveCategory('series');
+                  const catalogSection = document.getElementById('md-catalog-section');
+                  catalogSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className="group w-full relative h-24 sm:h-28 rounded-lg overflow-hidden bg-gradient-to-r from-[#0A1F33] via-[#101322] to-[#000000] border border-white/[0.12] hover:border-[#00A9E0]/75 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A9E0]"
+              >
+                {!failedImgs['hero-series'] && (
+                  <img
+                    src={originalsCinemaImg}
+                    alt=""
+                    aria-hidden="true"
+                    onError={() => setFailedImgs((p) => ({ ...p, 'hero-series': true }))}
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                )}
+                <div className="absolute inset-0 z-[1] bg-gradient-to-r from-black/92 via-black/58 to-transparent" />
+                <div className="absolute inset-0 z-10 p-3.5 flex items-end justify-between gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-[11px] font-semibold text-[#7DD3FC]">
+                      Movistar Plus+ Originales
+                    </div>
+                    <div className="text-xs sm:text-sm font-bold text-white truncate">
+                      Antidisturbios · La Unidad · La Mesías · Rapa
+                    </div>
+                  </div>
+                  <span className="w-8 h-8 rounded-full bg-white/10 group-hover:bg-[#00A9E0] text-white flex items-center justify-center shrink-0 transition-colors">
+                    <ChevronRight className="w-4 h-4" />
+                  </span>
+                </div>
+              </button>
+            </MagneticTiltCard>
           </div>
         </div>
       </section>
@@ -550,7 +557,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
 
       {/* 2. 4-COLUMN KPI SUMMARY STRIP BELOW HERO */}
       {!isFatalLoadError && (
-        <section className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] rounded-lg bg-[var(--bg-surface)] border border-white/[0.08]">
+        <section className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] rounded-lg bg-[#050509]/82 border border-white/[0.08]">
           <div className="px-4 py-3.5 space-y-0.5">
             <div className="text-xs text-zinc-400">Canales en directo</div>
             <div className="font-display text-lg sm:text-xl font-bold text-white tabular-nums">
@@ -599,101 +606,102 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
             {filteredMatches.map((m) => {
               const isDaznMatch = m.operator === 'dazn';
               return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('medium');
-                    onPlaySportsMatch(
-                      {
-                        id: m.id,
-                        title: m.title,
-                        competition: m.competition,
-                        sport: m.sport,
-                        time: m.time,
-                        isLive: m.isLive,
-                        channels: m.channels,
-                        matchMeta: m.matchMeta,
-                      },
-                      0
-                    );
-                  }}
-                  className="group rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#00A9E0]/60 p-4 text-left flex flex-col justify-between gap-3 cursor-pointer transition-all"
-                >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="text-zinc-400 truncate">{m.competition}</span>
-                    {m.isLive ? (
-                      <span className="inline-flex items-center gap-1.5 font-bold text-[var(--semantic-live)] tabular-nums shrink-0">
-                        <span className="relative flex h-2 w-2">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--semantic-live)] opacity-75" />
-                          <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--semantic-live)]" />
+                <MagneticTiltCard key={m.id} className="h-full" maxTiltDeg={4.5} sheenTone={isDaznMatch ? 'rgba(212, 255, 0, 0.16)' : 'rgba(0, 169, 224, 0.16)'}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      onPlaySportsMatch(
+                        {
+                          id: m.id,
+                          title: m.title,
+                          competition: m.competition,
+                          sport: m.sport,
+                          time: m.time,
+                          isLive: m.isLive,
+                          channels: m.channels,
+                          matchMeta: m.matchMeta,
+                        },
+                        0
+                      );
+                    }}
+                    className="group w-full h-full rounded-lg bg-[#050509]/80 hover:bg-[#0a0a14]/90 border border-white/[0.08] hover:border-[#00A9E0]/60 p-4 text-left flex flex-col justify-between gap-3 cursor-pointer transition-all"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-zinc-400 truncate">{m.competition}</span>
+                      {m.isLive ? (
+                        <span className="inline-flex items-center gap-1.5 font-bold text-[var(--semantic-live)] tabular-nums shrink-0">
+                          <span className="relative flex h-2 w-2">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--semantic-live)] opacity-75" />
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--semantic-live)]" />
+                          </span>
+                          <span>{m.matchMeta.statusLabel || 'En vivo'}</span>
                         </span>
-                        <span>{m.matchMeta.statusLabel || 'En vivo'}</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-zinc-300 font-semibold tabular-nums shrink-0">
-                        <Calendar className="w-3.5 h-3.5 text-zinc-400" />
-                        <span>{m.time}</span>
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        {m.matchMeta.homeLogo && !failedImgs[`hm-${m.id}`] && (
-                          <img
-                            src={m.matchMeta.homeLogo}
-                            alt={m.matchMeta.homeTeam}
-                            referrerPolicy="no-referrer"
-                            onError={() => setFailedImgs((p) => ({ ...p, [`hm-${m.id}`]: true }))}
-                            className="w-5 h-5 object-contain shrink-0"
-                          />
-                        )}
-                        <span className="text-sm font-bold text-white truncate">
-                          {m.matchMeta.homeTeam}
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-zinc-300 font-semibold tabular-nums shrink-0">
+                          <Calendar className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>{m.time}</span>
                         </span>
-                      </div>
-                      <span className="font-mono text-sm font-bold text-white tabular-nums shrink-0">
-                        {m.matchMeta.homeScore !== '-' ? m.matchMeta.homeScore : ''}
-                      </span>
+                      )}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        {m.matchMeta.awayLogo && !failedImgs[`aw-${m.id}`] && (
-                          <img
-                            src={m.matchMeta.awayLogo}
-                            alt={m.matchMeta.awayTeam}
-                            referrerPolicy="no-referrer"
-                            onError={() => setFailedImgs((p) => ({ ...p, [`aw-${m.id}`]: true }))}
-                            className="w-5 h-5 object-contain shrink-0"
-                          />
-                        )}
-                        <span className="text-sm font-bold text-white truncate">
-                          {m.matchMeta.awayTeam}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {m.matchMeta.homeLogo && !failedImgs[`hm-${m.id}`] && (
+                            <img
+                              src={m.matchMeta.homeLogo}
+                              alt={m.matchMeta.homeTeam}
+                              referrerPolicy="no-referrer"
+                              onError={() => setFailedImgs((p) => ({ ...p, [`hm-${m.id}`]: true }))}
+                              className="w-5 h-5 object-contain shrink-0"
+                            />
+                          )}
+                          <span className="text-sm font-bold text-white truncate">
+                            {m.matchMeta.homeTeam}
+                          </span>
+                        </div>
+                        <span className="font-mono text-sm font-bold text-white tabular-nums shrink-0">
+                          {m.matchMeta.homeScore !== '-' ? m.matchMeta.homeScore : ''}
                         </span>
                       </div>
-                      <span className="font-mono text-sm font-bold text-white tabular-nums shrink-0">
-                        {m.matchMeta.awayScore !== '-' ? m.matchMeta.awayScore : ''}
+
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {m.matchMeta.awayLogo && !failedImgs[`aw-${m.id}`] && (
+                            <img
+                              src={m.matchMeta.awayLogo}
+                              alt={m.matchMeta.awayTeam}
+                              referrerPolicy="no-referrer"
+                              onError={() => setFailedImgs((p) => ({ ...p, [`aw-${m.id}`]: true }))}
+                              className="w-5 h-5 object-contain shrink-0"
+                            />
+                          )}
+                          <span className="text-sm font-bold text-white truncate">
+                            {m.matchMeta.awayTeam}
+                          </span>
+                        </div>
+                        <span className="font-mono text-sm font-bold text-white tabular-nums shrink-0">
+                          {m.matchMeta.awayScore !== '-' ? m.matchMeta.awayScore : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-xs">
+                      <span
+                        className={`font-semibold truncate ${
+                          isDaznMatch ? 'text-[#D4FF00]' : 'text-[var(--accent-cyan)]'
+                        }`}
+                      >
+                        {m.broadcaster}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-zinc-300 group-hover:text-white font-semibold shrink-0">
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Ver</span>
                       </span>
                     </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-xs">
-                    <span
-                      className={`font-semibold truncate ${
-                        isDaznMatch ? 'text-[#D4FF00]' : 'text-[var(--accent-cyan)]'
-                      }`}
-                    >
-                      {m.broadcaster}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-zinc-300 group-hover:text-white font-semibold shrink-0">
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      <span>Ver</span>
-                    </span>
-                  </div>
-                </button>
+                  </button>
+                </MagneticTiltCard>
               );
             })}
           </div>
@@ -802,101 +810,102 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
             {filteredChannels.map((ch) => {
               const isDazn = ch.operator === 'dazn';
               return (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    onPlayTdtChannel(ch.tdtChannel, 0, ch.nowTitle);
-                  }}
-                  className={`group relative rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] ${
-                    isDazn
-                      ? 'hover:border-[#D4FF00]/65 focus-visible:ring-[#D4FF00]'
-                      : 'hover:border-[#00A9E0]/65 focus-visible:ring-[#00A9E0]'
-                  } p-4 text-left overflow-hidden cursor-pointer transition-all flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2`}
-                >
-                  {ch.programArtwork && !failedImgs[`art-${ch.id}`] && (
-                    <img
-                      src={ch.programArtwork}
-                      alt=""
-                      aria-hidden="true"
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      onError={() =>
-                        setFailedImgs((prev) => ({ ...prev, [`art-${ch.id}`]: true }))
-                      }
-                      className="absolute inset-0 w-full h-full object-cover opacity-15 group-hover:opacity-25 transition-opacity"
-                    />
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-surface)]/92 to-transparent" />
+                <MagneticTiltCard key={ch.id} className="h-full" maxTiltDeg={5} sheenTone={isDazn ? 'rgba(212, 255, 0, 0.16)' : 'rgba(0, 169, 224, 0.16)'}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onPlayTdtChannel(ch.tdtChannel, 0, ch.nowTitle);
+                    }}
+                    className={`group relative w-full h-full rounded-lg bg-[#050509]/80 hover:bg-[#0a0a14]/90 border border-white/[0.08] ${
+                      isDazn
+                        ? 'hover:border-[#D4FF00]/65 focus-visible:ring-[#D4FF00]'
+                        : 'hover:border-[#00A9E0]/65 focus-visible:ring-[#00A9E0]'
+                    } p-4 text-left overflow-hidden cursor-pointer transition-all flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2`}
+                  >
+                    {ch.programArtwork && !failedImgs[`art-${ch.id}`] && (
+                      <img
+                        src={ch.programArtwork}
+                        alt=""
+                        aria-hidden="true"
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedImgs((prev) => ({ ...prev, [`art-${ch.id}`]: true }))
+                        }
+                        className="absolute inset-0 w-full h-full object-cover opacity-15 group-hover:opacity-25 transition-opacity"
+                      />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-r from-[#050509] via-[#050509]/92 to-transparent" />
 
-                  <div className="relative z-10 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-xl bg-black/75 border border-white/[0.1] flex items-center justify-center p-1.5 shrink-0">
-                        {ch.logoUrl && !failedImgs[`logo-${ch.id}`] ? (
-                          <img
-                            src={ch.logoUrl}
-                            alt={ch.name}
-                            referrerPolicy="no-referrer"
-                            onError={() =>
-                              setFailedImgs((prev) => ({ ...prev, [`logo-${ch.id}`]: true }))
-                            }
-                            className="w-full h-full object-contain"
-                          />
-                        ) : (
-                          <span className="text-[11px] font-bold text-white">{ch.shortMark}</span>
+                    <div className="relative z-10 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-11 h-11 rounded-xl bg-black/75 border border-white/[0.1] flex items-center justify-center p-1.5 shrink-0">
+                          {ch.logoUrl && !failedImgs[`logo-${ch.id}`] ? (
+                            <img
+                              src={ch.logoUrl}
+                              alt={ch.name}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setFailedImgs((prev) => ({ ...prev, [`logo-${ch.id}`]: true }))
+                              }
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-[11px] font-bold text-white">{ch.shortMark}</span>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div
+                            className={`text-xs font-medium tabular-nums truncate ${
+                              isDazn ? 'text-[#D4FF00]' : 'text-[var(--accent-cyan)]'
+                            }`}
+                          >
+                            {isDazn ? 'DAZN' : 'Movistar+'} · Dial {ch.dial} · {ch.signalCount}{' '}
+                            {ch.signalCount === 1 ? 'señal' : 'señales'}
+                          </div>
+                          <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                            {ch.name}
+                          </h3>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                          isDazn
+                            ? 'bg-[#D4FF00]/15 group-hover:bg-[#D4FF00] text-[#D4FF00] group-hover:text-[#05060A]'
+                            : 'bg-[#00A9E0]/15 group-hover:bg-[#00A9E0] text-[var(--accent-cyan)] group-hover:text-white'
+                        }`}
+                      >
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      </span>
+                    </div>
+
+                    <div className="relative z-10 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-zinc-100 truncate">{ch.nowTitle}</span>
+                        {ch.startLabel && ch.stopLabel && (
+                          <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
+                            {ch.startLabel} – {ch.stopLabel}
+                          </span>
                         )}
                       </div>
-                      <div className="min-w-0">
+                      {ch.nextTitle && (
+                        <p className="text-[11px] text-zinc-400 truncate">
+                          A continuación: {ch.nextTitle}
+                        </p>
+                      )}
+                      <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
                         <div
-                          className={`text-xs font-medium tabular-nums truncate ${
-                            isDazn ? 'text-[#D4FF00]' : 'text-[var(--accent-cyan)]'
+                          className={`h-full rounded-full transition-all ${
+                            isDazn ? 'bg-[#D4FF00]' : 'bg-[#00A9E0]'
                           }`}
-                        >
-                          {isDazn ? 'DAZN' : 'Movistar+'} · Dial {ch.dial} · {ch.signalCount}{' '}
-                          {ch.signalCount === 1 ? 'señal' : 'señales'}
-                        </div>
-                        <h3 className="text-sm sm:text-base font-bold text-white truncate">
-                          {ch.name}
-                        </h3>
+                          style={{ width: `${Math.max(10, ch.progressPct || 38)}%` }}
+                        />
                       </div>
                     </div>
-
-                    <span
-                      className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                        isDazn
-                          ? 'bg-[#D4FF00]/15 group-hover:bg-[#D4FF00] text-[#D4FF00] group-hover:text-[#05060A]'
-                          : 'bg-[#00A9E0]/15 group-hover:bg-[#00A9E0] text-[var(--accent-cyan)] group-hover:text-white'
-                      }`}
-                    >
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
-                    </span>
-                  </div>
-
-                  <div className="relative z-10 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-zinc-100 truncate">{ch.nowTitle}</span>
-                      {ch.startLabel && ch.stopLabel && (
-                        <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
-                          {ch.startLabel} – {ch.stopLabel}
-                        </span>
-                      )}
-                    </div>
-                    {ch.nextTitle && (
-                      <p className="text-[11px] text-zinc-400 truncate">
-                        A continuación: {ch.nextTitle}
-                      </p>
-                    )}
-                    <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all ${
-                          isDazn ? 'bg-[#D4FF00]' : 'bg-[#00A9E0]'
-                        }`}
-                        style={{ width: `${Math.max(10, ch.progressPct || 38)}%` }}
-                      />
-                    </div>
-                  </div>
-                </button>
+                  </button>
+                </MagneticTiltCard>
               );
             })}
           </div>
@@ -961,73 +970,74 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
               const hideImage = usingFallback && Boolean(failedImgs[`fb-${item.id}`]);
               const isDazn = item.operator === 'dazn';
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleOpenCatalogItem(item)}
-                  className={`group text-left rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] ${
-                    isDazn ? 'hover:border-[#D4FF00]/60' : 'hover:border-[#00A9E0]/60'
-                  } overflow-hidden cursor-pointer transition-all flex flex-col`}
-                >
-                  <div className="relative aspect-video w-full bg-gradient-to-br from-[#141926] to-[var(--bg-surface)] overflow-hidden">
-                    {!hideImage && (
-                      <img
-                        src={imgSrc}
-                        alt=""
-                        aria-hidden="true"
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedImgs((prev) =>
-                            usingFallback
-                              ? { ...prev, [`fb-${item.id}`]: true }
-                              : { ...prev, [item.id]: true }
-                          )
-                        }
-                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                      />
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/25 to-transparent" />
+                <MagneticTiltCard key={item.id} className="h-full" maxTiltDeg={5} sheenTone={isDazn ? 'rgba(212, 255, 0, 0.16)' : 'rgba(0, 169, 224, 0.16)'}>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenCatalogItem(item)}
+                    className={`group w-full h-full text-left rounded-lg bg-[#050509]/80 hover:bg-[#0a0a14]/90 border border-white/[0.08] ${
+                      isDazn ? 'hover:border-[#D4FF00]/60' : 'hover:border-[#00A9E0]/60'
+                    } overflow-hidden cursor-pointer transition-all flex flex-col`}
+                  >
+                    <div className="relative aspect-video w-full bg-gradient-to-br from-[#141926] to-[#050509] overflow-hidden">
+                      {!hideImage && (
+                        <img
+                          src={imgSrc}
+                          alt=""
+                          aria-hidden="true"
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedImgs((prev) =>
+                              usingFallback
+                                ? { ...prev, [`fb-${item.id}`]: true }
+                                : { ...prev, [item.id]: true }
+                            )
+                          }
+                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                        />
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/25 to-transparent" />
 
-                    <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between gap-2">
-                      <span
-                        className={`text-[11px] font-semibold truncate ${
-                          isDazn ? 'text-[#D4FF00]' : 'text-[#7DD3FC]'
-                        }`}
-                      >
-                        {item.channelName} · {item.genre}
-                      </span>
-                      <span
-                        className={`w-8 h-8 rounded-full bg-black/75 text-white flex items-center justify-center shrink-0 transition-colors ${
-                          isDazn
-                            ? 'group-hover:bg-[#D4FF00] group-hover:text-[#05060A]'
-                            : 'group-hover:bg-[#00A9E0]'
-                        }`}
-                      >
-                        {item.kind === 'series' ? (
-                          <Film className="w-3.5 h-3.5" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4" />
-                        )}
-                      </span>
+                      <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between gap-2">
+                        <span
+                          className={`text-[11px] font-semibold truncate ${
+                            isDazn ? 'text-[#D4FF00]' : 'text-[#7DD3FC]'
+                          }`}
+                        >
+                          {item.channelName} · {item.genre}
+                        </span>
+                        <span
+                          className={`w-8 h-8 rounded-full bg-black/75 text-white flex items-center justify-center shrink-0 transition-colors ${
+                            isDazn
+                              ? 'group-hover:bg-[#D4FF00] group-hover:text-[#05060A]'
+                              : 'group-hover:bg-[#00A9E0]'
+                          }`}
+                        >
+                          {item.kind === 'series' ? (
+                            <Film className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4" />
+                          )}
+                        </span>
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="p-3.5 space-y-1 flex-1 flex flex-col justify-between">
-                    <h3
-                      className={`text-sm sm:text-[15px] font-bold text-white line-clamp-1 transition-colors ${
-                        isDazn
-                          ? 'group-hover:text-[#D4FF00]'
-                          : 'group-hover:text-[var(--accent-cyan)]'
-                      }`}
-                    >
-                      {item.title}
-                    </h3>
-                    <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">
-                      {item.claim || item.description}
-                    </p>
-                  </div>
-                </button>
+                    <div className="p-3.5 space-y-1 flex-1 flex flex-col justify-between">
+                      <h3
+                        className={`text-sm sm:text-[15px] font-bold text-white line-clamp-1 transition-colors ${
+                          isDazn
+                            ? 'group-hover:text-[#D4FF00]'
+                            : 'group-hover:text-[var(--accent-cyan)]'
+                        }`}
+                      >
+                        {item.title}
+                      </h3>
+                      <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">
+                        {item.claim || item.description}
+                      </p>
+                    </div>
+                  </button>
+                </MagneticTiltCard>
               );
             })}
           </div>

@@ -181,7 +181,11 @@ export function useWorldNavigation({
         clearHistory?: boolean;
       }
     ) => {
-      if (nextWorld === 'sala' && sessionMode === 'solo' && onUpgradeSoloToPartyRef.current) {
+      if (
+        nextWorld === 'sala' &&
+        useAppStore.getState().sessionMode === 'solo' &&
+        onUpgradeSoloToPartyRef.current
+      ) {
         onUpgradeSoloToPartyRef.current({ targetWorld: 'sala' });
         return;
       }

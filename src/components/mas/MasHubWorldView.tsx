@@ -18,6 +18,7 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
 import { ServersPortalHub } from '../providers/ServersPortalHub';
+import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface MasHubWorldViewProps {
   lang: AppLanguage;
@@ -272,28 +273,29 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {communityAndLeisureCards.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              data-tv-focusable="true"
-              onPointerEnter={() => {
-                if (item.id !== 'youtube') onPreloadWorld?.(item.id);
-              }}
-              onTouchStart={() => {
-                if (item.id !== 'youtube') onPreloadWorld?.(item.id);
-              }}
-              onClick={(e) => handleWorldClick(item.id, e)}
-              className={`group min-h-[76px] p-4 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] ${item.accentBorder} flex items-center gap-3.5 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring`}
-            >
-              {item.icon}
-              <div className="min-w-0 flex-1">
-                <p className="font-display font-bold text-[15px] text-white truncate">
-                  {item.title}
-                </p>
-                <p className="text-xs text-zinc-400 truncate mt-0.5">{item.subtitle}</p>
-              </div>
-              <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-white shrink-0 transition-colors" />
-            </button>
+            <MagneticTiltCard key={item.id} className="h-full" maxTiltDeg={4.5} sheenTone="rgba(168, 85, 247, 0.14)">
+              <button
+                type="button"
+                data-tv-focusable="true"
+                onPointerEnter={() => {
+                  if (item.id !== 'youtube') onPreloadWorld?.(item.id);
+                }}
+                onTouchStart={() => {
+                  if (item.id !== 'youtube') onPreloadWorld?.(item.id);
+                }}
+                onClick={(e) => handleWorldClick(item.id, e)}
+                className={`group w-full h-full min-h-[76px] p-4 rounded-lg bg-[#050509]/80 hover:bg-[#090912]/90 border border-white/[0.08] ${item.accentBorder} flex items-center gap-3.5 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring`}
+              >
+                {item.icon}
+                <div className="min-w-0 flex-1">
+                  <p className="font-display font-bold text-[15px] text-white truncate">
+                    {item.title}
+                  </p>
+                  <p className="text-xs text-zinc-400 truncate mt-0.5">{item.subtitle}</p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-white shrink-0 transition-colors" />
+              </button>
+            </MagneticTiltCard>
           ))}
         </div>
       </section>
@@ -315,27 +317,28 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           {deviceAndSystemActions.map((action) => (
-            <button
-              key={action.id}
-              type="button"
-              data-tv-focusable="true"
-              onClick={() => {
-                triggerHaptic('light');
-                action.onClick();
-              }}
-              className="group min-h-[68px] p-3.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-white/20 flex items-center gap-3 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
-            >
-              <span className="w-10 h-10 rounded-xl bg-white/[0.05] border border-white/[0.08] flex items-center justify-center shrink-0">
-                {action.icon}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="font-display font-semibold text-sm text-white truncate">
-                  {action.title}
-                </p>
-                <p className="text-xs text-zinc-400 truncate mt-0.5">{action.subtitle}</p>
-              </div>
-              <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-zinc-300 shrink-0 transition-colors" />
-            </button>
+            <MagneticTiltCard key={action.id} className="h-full" maxTiltDeg={4.5} sheenTone="rgba(255, 255, 255, 0.14)">
+              <button
+                type="button"
+                data-tv-focusable="true"
+                onClick={() => {
+                  triggerHaptic('light');
+                  action.onClick();
+                }}
+                className="group w-full h-full min-h-[68px] p-3.5 rounded-lg bg-[#050509]/80 hover:bg-[#090912]/90 border border-white/[0.08] hover:border-white/20 flex items-center gap-3 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
+              >
+                <span className="w-10 h-10 rounded-xl bg-white/[0.05] border border-white/[0.08] flex items-center justify-center shrink-0">
+                  {action.icon}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-display font-semibold text-sm text-white truncate">
+                    {action.title}
+                  </p>
+                  <p className="text-xs text-zinc-400 truncate mt-0.5">{action.subtitle}</p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-zinc-300 shrink-0 transition-colors" />
+              </button>
+            </MagneticTiltCard>
           ))}
         </div>
       </section>

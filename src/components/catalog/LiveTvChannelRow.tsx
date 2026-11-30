@@ -14,6 +14,7 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId } from '../../utils/storage';
 import { ChannelLogoBadge, getChannelRegionMeta } from '../ui/ChannelLogoBadge';
+import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface LiveTvChannelRowProps {
   channel: SpanishTdtChannel;
@@ -44,13 +45,14 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
   );
 
   return (
-    <div
-      className={`cv-row-auto relative group min-h-[80px] p-3.5 sm:p-4 rounded-lg border flex items-center justify-between gap-3 transition-all ${
-        isPlaying
-          ? 'border-white/35 bg-white/[0.09] shadow-[0_8px_24px_rgba(0,0,0,0.45)]'
-          : 'bg-white/[0.03] border-white/[0.07] hover:border-white/[0.18] hover:bg-white/[0.06]'
-      }`}
-    >
+    <MagneticTiltCard maxTiltDeg={4.5} sheenTone="rgba(56, 189, 248, 0.14)">
+      <div
+        className={`cv-row-auto relative group min-h-[80px] p-3.5 sm:p-4 rounded-lg border flex items-center justify-between gap-3 transition-all ${
+          isPlaying
+            ? 'border-white/35 bg-white/[0.11] shadow-[0_8px_24px_rgba(0,0,0,0.65)]'
+            : 'bg-[#050509]/80 border-white/[0.08] hover:border-white/[0.2] hover:bg-[#090912]/90'
+        }`}
+      >
       <button
         type="button"
         onClick={() => onPlayChannel(ch, chEpg?.now?.title)}
@@ -150,5 +152,6 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
         </button>
       </div>
     </div>
+    </MagneticTiltCard>
   );
 });

@@ -1358,7 +1358,7 @@ export async function probeBelixTrackHealth(
       }
       const avRes = await verifyM3u8AudioAndVideo(
         playlist.text,
-        playlist.finalUrl || m3u8Url,
+        playlist.baseUrl || m3u8Url,
         referer
       ).catch(() => ({ ok: true, hasVideo: true, hasAudio: true, audible: true, reason: undefined }));
       if (!avRes.ok) {

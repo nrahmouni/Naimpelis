@@ -8,6 +8,7 @@ import {
   fetchWarmProviderSummaries,
   type WarmProviderServerSummary,
 } from '../../services/xtreamProvidersService';
+import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 export interface PortalOriginRect {
   left: number;
@@ -177,97 +178,115 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
               });
 
           return (
-            <button
+            <MagneticTiltCard
               key={server.id}
-              type="button"
-              data-tv-focusable="true"
-              onPointerEnter={() => onPreloadServer?.()}
-              onTouchStart={() => onPreloadServer?.()}
-              onClick={(e) => handleOpen(server.id, e)}
-              className="scroll-snap-item group flex items-center gap-2.5 min-w-[205px] sm:min-w-0 min-h-[58px] p-2.5 sm:px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.065] border border-white/[0.07] hover:border-white/22 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring shrink-0"
+              className="scroll-snap-item shrink-0 min-w-[205px] sm:min-w-0 h-full"
+              maxTiltDeg={5}
+              sheenTone="rgba(139, 92, 246, 0.16)"
             >
-              <span
-                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                style={{
-                  backgroundColor: `${server.accentColor}1E`,
-                  color: server.accentColor,
-                }}
+              <button
+                type="button"
+                data-tv-focusable="true"
+                onPointerEnter={() => onPreloadServer?.()}
+                onTouchStart={() => onPreloadServer?.()}
+                onClick={(e) => handleOpen(server.id, e)}
+                className="group w-full h-full flex items-center gap-2.5 min-h-[58px] p-2.5 sm:px-3 rounded-lg bg-[#050509]/80 hover:bg-[#0a0a14]/90 border border-white/[0.08] hover:border-white/22 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
               >
-                <Server className="w-4 h-4" />
-              </span>
+                <span
+                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: `${server.accentColor}1E`,
+                    color: server.accentColor,
+                  }}
+                >
+                  <Server className="w-4 h-4" />
+                </span>
 
-              <div className="min-w-0 flex-1">
-                <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
-                  {server.name}
-                </p>
-                <p className="text-[11px] text-zinc-400 truncate tabular-nums mt-0.5">
-                  {subtitle}
-                </p>
-              </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
+                    {server.name}
+                  </p>
+                  <p className="text-[11px] text-zinc-400 truncate tabular-nums mt-0.5">
+                    {subtitle}
+                  </p>
+                </div>
 
-              <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-zinc-300 shrink-0 transition-colors" />
-            </button>
+                <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-zinc-300 shrink-0 transition-colors" />
+              </button>
+            </MagneticTiltCard>
           );
         })}
 
-        <button
-          type="button"
-          data-tv-focusable="true"
-          onPointerEnter={() => onPreloadServer?.()}
-          onTouchStart={() => onPreloadServer?.()}
-          onClick={(e) => handleOpen('all', e)}
-          className="scroll-snap-item group flex items-center gap-2.5 min-w-[205px] sm:min-w-0 min-h-[58px] p-2.5 sm:px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] hover:border-white/25 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring shrink-0"
+        <MagneticTiltCard
+          className="scroll-snap-item shrink-0 min-w-[205px] sm:min-w-0 h-full"
+          maxTiltDeg={5}
+          sheenTone="rgba(255, 255, 255, 0.16)"
         >
-          <span className="w-9 h-9 rounded-xl bg-white/[0.09] text-zinc-100 flex items-center justify-center shrink-0">
-            <Layers className="w-4 h-4" />
-          </span>
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onPointerEnter={() => onPreloadServer?.()}
+            onTouchStart={() => onPreloadServer?.()}
+            onClick={(e) => handleOpen('all', e)}
+            className="group w-full h-full flex items-center gap-2.5 min-h-[58px] p-2.5 sm:px-3 rounded-lg bg-[#050509]/85 hover:bg-[#0a0a14]/92 border border-white/[0.1] hover:border-white/25 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
+          >
+            <span className="w-9 h-9 rounded-xl bg-white/[0.09] text-zinc-100 flex items-center justify-center shrink-0">
+              <Layers className="w-4 h-4" />
+            </span>
 
-          <div className="min-w-0 flex-1">
-            <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
-              {pickLang(lang, {
-                es: 'Catálogo Total',
-                ca: 'Catàleg Total',
-                en: 'All Servers',
-              })}
-            </p>
-            <p className="text-[11px] text-zinc-400 truncate tabular-nums mt-0.5">
-              {hasAnyWarm
-                ? `${totals.live.toLocaleString('es-ES')} TV · ${totals.movies.toLocaleString('es-ES')} Cine · ${totals.series.toLocaleString('es-ES')} Series`
-                : pickLang(lang, {
-                    es: `${DEFAULT_PROVIDER_SUMMARIES.length} servidores verificados`,
-                    ca: `${DEFAULT_PROVIDER_SUMMARIES.length} servidors verificats`,
-                    en: `${DEFAULT_PROVIDER_SUMMARIES.length} verified servers`,
-                  })}
-            </p>
-          </div>
+            <div className="min-w-0 flex-1">
+              <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
+                {pickLang(lang, {
+                  es: 'Catálogo Total',
+                  ca: 'Catàleg Total',
+                  en: 'All Servers',
+                })}
+              </p>
+              <p className="text-[11px] text-zinc-400 truncate tabular-nums mt-0.5">
+                {hasAnyWarm
+                  ? `${totals.live.toLocaleString('es-ES')} TV · ${totals.movies.toLocaleString('es-ES')} Cine · ${totals.series.toLocaleString('es-ES')} Series`
+                  : pickLang(lang, {
+                      es: `${DEFAULT_PROVIDER_SUMMARIES.length} servidores verificados`,
+                      ca: `${DEFAULT_PROVIDER_SUMMARIES.length} servidors verificats`,
+                      en: `${DEFAULT_PROVIDER_SUMMARIES.length} verified servers`,
+                    })}
+              </p>
+            </div>
 
-          <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-white shrink-0 transition-colors" />
-        </button>
+            <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-white shrink-0 transition-colors" />
+          </button>
+        </MagneticTiltCard>
 
-        <button
-          type="button"
-          data-testid="card-china-sport"
-          data-tv-focusable="true"
-          onPointerEnter={() => onPreloadServer?.()}
-          onTouchStart={() => onPreloadServer?.()}
-          onClick={(e) => handleOpen('china_sport', e)}
-          className="scroll-snap-item group flex items-center gap-2.5 min-w-[205px] sm:min-w-0 min-h-[58px] p-2.5 sm:px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.065] border border-red-500/25 hover:border-red-400/55 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring shrink-0"
+        <MagneticTiltCard
+          className="scroll-snap-item shrink-0 min-w-[205px] sm:min-w-0 h-full"
+          maxTiltDeg={5}
+          sheenTone="rgba(239, 68, 68, 0.16)"
         >
-          <span className="w-9 h-9 rounded-xl bg-red-500/18 text-red-400 flex items-center justify-center shrink-0">
-            <Globe className="w-4 h-4" />
-          </span>
+          <button
+            type="button"
+            data-testid="card-china-sport"
+            data-tv-focusable="true"
+            onPointerEnter={() => onPreloadServer?.()}
+            onTouchStart={() => onPreloadServer?.()}
+            onClick={(e) => handleOpen('china_sport', e)}
+            className="group w-full h-full flex items-center gap-2.5 min-h-[58px] p-2.5 sm:px-3 rounded-lg bg-[#050509]/80 hover:bg-[#0a0a14]/90 border border-red-500/25 hover:border-red-400/55 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
+          >
+            <span className="w-9 h-9 rounded-xl bg-red-500/18 text-red-400 flex items-center justify-center shrink-0">
+              <Globe className="w-4 h-4" />
+            </span>
 
-          <div className="min-w-0 flex-1">
-            <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
-              CHINA SPORT
-            </p>
-            <p className="text-[11px] text-zinc-400 truncate mt-0.5">
-              Hong Kong · Taiwán · China
-            </p>
-          </div>
+            <div className="min-w-0 flex-1">
+              <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
+                CHINA SPORT
+              </p>
+              <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                Hong Kong · Taiwán · China
+              </p>
+            </div>
 
-          <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-white shrink-0 transition-colors" />
-        </button>
+            <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-white shrink-0 transition-colors" />
+          </button>
+        </MagneticTiltCard>
       </div>
     </section>
   );

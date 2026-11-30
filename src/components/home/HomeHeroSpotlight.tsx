@@ -6,12 +6,15 @@
  * and dual-crest verified TV-guide cards for Live/Upcoming Football.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, Film, Info, Play, Star, Tv } from 'lucide-react';
+import { CalendarClock, Film, Info, Play, Radio, Star, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SportsMatch } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag';
 import { RiffanChevronLeftIcon, RiffanChevronRightIcon } from '../ui/RiffanIcons';
+import type { HomeScrollMetrics } from '../../hooks/useHomeLenisScroll';
+import { HomeHeroStage3D } from './HomeHeroStage3D';
+import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface HomeHeroSpotlightProps {
   lang: AppLanguage;
@@ -21,6 +24,8 @@ interface HomeHeroSpotlightProps {
   onPlayMovie: (movie: CatalogMovie) => void;
   onOpenSeries: (series: CatalogMovie) => void;
   onPlayMatch: (match: SportsMatch) => void;
+  scrollStateRef?: React.MutableRefObject<HomeScrollMetrics>;
+  isVideoPlayerOpen?: boolean;
 }
 
 function upgradeHeroArtworkUrl(url: string | undefined, variant: 'backdrop' | 'poster'): string | undefined {
@@ -77,11 +82,19 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   onPlayMovie,
   onOpenSeries,
   onPlayMatch,
+  scrollStateRef,
+  isVideoPlayerOpen = false,
 }) => {
   const [slideIndex, setSlideIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [failedArtUrls, setFailedArtUrls] = useState<Record<string, true>>({});
   const touchStartXRef = useRef<number | null>(null);
   const useV2Home = useFeatureFlag('v2_home', true);
+
+  const markArtFailed = (url?: string) => {
+    if (!url) return;
+    setFailedArtUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+  };
 
   const slides = useMemo<HeroSlide[]>(() => {
     const out: HeroSlide[] = [];
@@ -205,7 +218,11 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           v.overview.trim().length > 40 &&
           !/reproducci[oó]n\s+directa\s+hls|v[ií]a\s+(?:movidy|embed)|embed69/i.test(v.overview)
       );
+      const hasTmdbArt = Boolean(
+        (upBg && /image\.tmdb\.org/i.test(upBg)) || (upPoster && /image\.tmdb\.org/i.test(upPoster))
+      );
       return (
+        (hasTmdbArt ? 16 : 0) +
         (hasDistinctBackdrop ? 12 : upBg ? 3 : 0) +
         (hasRealSynopsis ? 6 : 0) +
         (v.rating ? 4 : 0) +
@@ -340,35 +357,38 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         touchStartXRef.current = null;
         setPaused(false);
       }}
-      className={
-        useV2Home
-          ? 'group relative w-full min-h-[290px] sm:min-h-[420px] lg:min-h-[460px] rounded-[var(--radius-xl)] overflow-hidden bg-[var(--bg-obsidian)] border border-[var(--border-subtle)] shadow-[var(--shadow-elevation-3)] flex items-end'
-          : 'group relative w-full min-h-[280px] sm:min-h-[390px] lg:min-h-[430px] rounded-xl overflow-hidden bg-[var(--bg-obsidian)] border border-white/[0.08] shadow-[0_28px_72px_rgba(0,0,0,0.8)] flex items-end'
-      }
+      className="group relative w-full min-h-[300px] sm:min-h-[430px] lg:min-h-[480px] rounded-[26px] overflow-hidden bg-[#000000] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_32px_90px_rgba(0,0,0,0.95)] flex items-end"
     >
-      {/* Absolute Background Artwork Layer */}
+      {/* 1. Three.js Curved Dark-Crystal Stage + Liquid Shader + Lenis Camera Sync */}
+      <HomeHeroStage3D
+        accentMode={activeSlide.kind}
+        scrollStateRef={scrollStateRef}
+        isVideoPlayerOpen={isVideoPlayerOpen}
+      />
+
+      {/* 2. Translucent Artwork Layer Blending Over Curved Crystal */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        {activeSlide.kind === 'match' ? (
-          <div className="w-full h-full bg-[radial-gradient(ellipse_85%_70%_at_75%_15%,rgba(16,185,129,0.22),rgba(56,189,248,0.12)_42%,rgba(5,5,7,0.98)_76%)]" />
-        ) : activeSlide.backdrop ? (
+        {activeSlide.kind !== 'match' &&
+        activeSlide.backdrop &&
+        !failedArtUrls[activeSlide.backdrop] ? (
           <img
             src={activeSlide.backdrop}
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            className={`w-full h-full object-cover object-center transition-transform duration-700 ${
+            onError={() => markArtFailed(activeSlide.backdrop)}
+            className={`w-full h-full object-cover object-center transition-transform duration-700 mix-blend-screen ${
               activeSlide.hasTrueBackdrop
-                ? 'opacity-90 sm:group-hover:scale-[1.025]'
-                : 'opacity-40 blur-md scale-110'
+                ? 'opacity-58 sm:group-hover:scale-[1.025]'
+                : 'opacity-28 blur-md scale-110'
             }`}
           />
-        ) : (
-          <div className="w-full h-full bg-[radial-gradient(ellipse_at_top_right,rgba(124,58,237,0.24),rgba(5,5,7,0.98)_70%)]" />
-        )}
+        ) : null}
 
-        {/* Cinematic Multi-Stop Scrims */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-obsidian)] via-[var(--bg-obsidian)]/58 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-obsidian)]/95 via-[var(--bg-obsidian)]/62 to-transparent" />
+        {/* Seamless Pure OLED Black #000000 Multi-Stop Scrims */}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/52 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#000000]/92 via-[#000000]/54 to-transparent" />
+        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
       </div>
 
       {/* Desktop prev / next controls */}
@@ -400,7 +420,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] sm:text-xs font-semibold tracking-wide text-zinc-300">
             {activeSlide.kind === 'match' && activeSlide.isLive ? (
               <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-rose-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-500" aria-hidden="true" />
+                <Radio className="w-3.5 h-3.5 text-rose-400" />
                 <span>{activeSlide.eyebrow}</span>
               </span>
             ) : (
@@ -529,14 +549,12 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           </div>
         </div>
 
-        {/* Crisp Framed Right Match Scoreboard or VOD Poster */}
+        {/* Crisp Spatial Right Match Scoreboard or Magnetic VOD Poster */}
         {activeSlide.kind === 'match' ? (
-          <div
-            className={
-              useV2Home
-                ? 'hidden md:flex shrink-0 w-72 rounded-[var(--radius-lg)] bg-black/50 border border-[var(--border-subtle)] p-4 flex-col items-center gap-3 shadow-[var(--shadow-elevation-3)]'
-                : 'hidden md:flex shrink-0 w-72 rounded-lg bg-black/45 border border-white/12 p-4 flex-col items-center gap-3 shadow-[0_20px_48px_rgba(0,0,0,0.75)]'
-            }
+          <MagneticTiltCard
+            maxTiltDeg={5}
+            sheenTone="rgba(56, 189, 248, 0.16)"
+            className="hidden md:flex shrink-0 w-72 rounded-2xl bg-[#07070c]/72 backdrop-blur-xl border border-white/[0.1] shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.14)] p-4 flex-col items-center gap-3"
           >
             <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 text-center">
               {activeSlide.competition}
@@ -589,24 +607,32 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                 </span>
               </div>
             </div>
-          </div>
+          </MagneticTiltCard>
         ) : (
           useV2Home &&
           activeSlide.poster &&
-          activeSlide.hasTrueBackdrop && (
-            <button
-              type="button"
-              onClick={handlePrimaryAction}
-              aria-label={activeSlide.title}
-              className="hidden lg:block shrink-0 w-40 xl:w-44 aspect-[2/3] rounded-[var(--radius-lg)] overflow-hidden border border-white/15 hover:border-[var(--brand-glow)]/60 shadow-[var(--shadow-elevation-3)] bg-[var(--bg-surface)] cursor-pointer transition-transform duration-300 hover:-translate-y-1"
+          activeSlide.hasTrueBackdrop &&
+          !failedArtUrls[activeSlide.poster] && (
+            <MagneticTiltCard
+              maxTiltDeg={7}
+              sheenTone="rgba(167, 139, 250, 0.22)"
+              className="hidden lg:block shrink-0 w-40 xl:w-44 aspect-[2/3] rounded-[18px]"
             >
-              <img
-                src={activeSlide.poster}
-                alt={activeSlide.title}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-            </button>
+              <button
+                type="button"
+                onClick={handlePrimaryAction}
+                aria-label={activeSlide.title}
+                className="w-full h-full rounded-[18px] overflow-hidden border border-white/15 hover:border-white/35 shadow-[0_24px_64px_rgba(0,0,0,0.9)] bg-[#09090f] cursor-pointer block"
+              >
+                <img
+                  src={activeSlide.poster}
+                  alt={activeSlide.title}
+                  referrerPolicy="no-referrer"
+                  onError={() => markArtFailed(activeSlide.poster)}
+                  className="w-full h-full object-cover"
+                />
+              </button>
+            </MagneticTiltCard>
           )
         )}
       </div>

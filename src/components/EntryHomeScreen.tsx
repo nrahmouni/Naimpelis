@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, Mic, Pencil } from 'lucide-react';
 import type {
@@ -11,11 +11,13 @@ import type {
 import type { PrimaryWorldId } from '../store/useAppStore';
 import { useAppStore } from '../store/useAppStore';
 import { useFeatureFlag } from '../hooks/useFeatureFlag';
+import { useHomeLenisScroll } from '../hooks/useHomeLenisScroll';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { generateRandomGuestName } from '../utils/storage';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import { PosterImage } from './ui/PosterImage';
+import { MagneticTiltCard } from './ui/MagneticTiltCard';
 import { VirtualizedRail } from './ui/VirtualizedRail';
 import { UniversalHomeSearch } from './home/UniversalHomeSearch';
 import { EntryHomeBentoGrid } from './home/EntryHomeBentoGrid';
@@ -79,6 +81,8 @@ interface EntryHomeScreenProps {
   onOpenDesignSystem?: () => void;
   onChangeLang?: (lang: AppLanguage) => void;
   sessionMode?: 'solo' | 'party';
+  scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+  isVideoPlayerOpen?: boolean;
 }
 
 export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
@@ -110,11 +114,19 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   onSelectGame = () => {},
   onOpenVoiceAssistant,
   sessionMode = 'party',
+  scrollContainerRef,
+  isVideoPlayerOpen = false,
 }) => {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(displayName);
   const [surprisePulse, setSurprisePulse] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const homeContentRef = useRef<HTMLDivElement | null>(null);
+  const scrollStateRef = useHomeLenisScroll({
+    scrollContainerRef,
+    contentRef: homeContentRef,
+    disabled: isVideoPlayerOpen,
+  });
   const [uiManifest, setUiManifest] = useState<{
     tier: 'full' | 'lite';
     cardSize: 'compact' | 'standard' | 'tv-large';
@@ -267,7 +279,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   const greetingWord = pickLang(lang, { es: 'Hola', ca: 'Hola', en: 'Hi', zh: '你好', rif: 'Azul' });
 
   return (
-    <div className="relative w-full overflow-x-clip">
+    <div ref={homeContentRef} className="relative w-full bg-[#000000] overflow-x-clip">
       <div
         className={
           useV2Home
@@ -415,7 +427,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           </div>
         </section>
 
-        {/* 2. APPLE TV+ FULL-BLEED HERO SPOTLIGHT */}
+        {/* 2. 3D CURVED DARK-CRYSTAL HERO SPOTLIGHT */}
         <HomeHeroSpotlight
           lang={lang}
           movies={movies}
@@ -424,6 +436,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           onPlayMovie={(m) => onOpenMovieDetails(m)}
           onOpenSeries={(s) => onOpenSeriesPage(s)}
           onPlayMatch={(m) => onPlayMatch(m, 0)}
+          scrollStateRef={scrollStateRef}
+          isVideoPlayerOpen={isVideoPlayerOpen}
         />
 
         {/* 3. SLEEK HORIZONTAL QUICK WORLDS DOCK + NOW PLAYING */}
@@ -516,70 +530,72 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     : '';
 
                   return (
-                    <button
-                      type="button"
-                      data-tv-focusable="true"
-                      onClick={() => {
-                        triggerHaptic('light');
-                        onResumeHistoryItem(item);
-                      }}
-                      className={
-                        useV2Home
-                          ? 'rtv-gpu-card w-full rounded-[var(--radius-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-glow)]/45 overflow-hidden text-left group active:scale-[0.98] cursor-pointer shadow-[var(--shadow-elevation-1)] hover:shadow-[var(--shadow-elevation-2)]'
-                          : 'rtv-gpu-card w-full rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-white/25 overflow-hidden text-left group active:scale-[0.98] cursor-pointer'
-                      }
+                    <MagneticTiltCard
+                      maxTiltDeg={5.5}
+                      sheenTone="rgba(255, 255, 255, 0.14)"
+                      className="rounded-[var(--radius-md)]"
                     >
-                      <div className="relative aspect-video w-full bg-black">
-                        <PosterImage
-                          src={item.backdrop || item.poster}
-                          alt={item.title}
-                          aspect="video"
-                          fallbackTitle={item.title}
-                          imgClassName="sm:group-hover:scale-105 transition-transform duration-300"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
-                        <span className="absolute inset-0 flex items-center justify-center">
-                          <span className="w-10 h-10 rounded-full bg-white/90 text-[#050507] flex items-center justify-center opacity-90 group-hover:scale-110 transition-transform shadow-lg">
-                            <RiffanPlayIcon size={16} tone="current" animate="hover" />
+                      <button
+                        type="button"
+                        data-tv-focusable="true"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          onResumeHistoryItem(item);
+                        }}
+                        className="rtv-gpu-card w-full rounded-[var(--radius-md)] bg-[#07070c] border border-white/[0.08] hover:border-white/25 overflow-hidden text-left group active:scale-[0.98] cursor-pointer shadow-[0_12px_36px_rgba(0,0,0,0.8)]"
+                      >
+                        <div className="relative aspect-video w-full bg-black">
+                          <PosterImage
+                            src={item.backdrop || item.poster}
+                            alt={item.title}
+                            aspect="video"
+                            fallbackTitle={item.title}
+                            imgClassName="sm:group-hover:scale-105 transition-transform duration-300"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
+                          <span className="absolute inset-0 flex items-center justify-center">
+                            <span className="w-10 h-10 rounded-full bg-white/90 text-[#050507] flex items-center justify-center opacity-90 group-hover:scale-110 transition-transform shadow-lg">
+                              <RiffanPlayIcon size={16} tone="current" animate="hover" />
+                            </span>
                           </span>
-                        </span>
-                        {epBadge && (
-                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-bold text-white tabular-nums">
-                            {epBadge}
-                          </span>
-                        )}
-                        {minsLeft !== null && (
-                          <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-semibold text-zinc-200 tabular-nums">
-                            ~{minsLeft}m
-                          </span>
-                        )}
-                        <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
-                          <div className="h-full bg-white" style={{ width: `${pct}%` }} />
+                          {epBadge && (
+                            <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-bold text-white tabular-nums">
+                              {epBadge}
+                            </span>
+                          )}
+                          {minsLeft !== null && (
+                            <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-semibold text-zinc-200 tabular-nums">
+                              ~{minsLeft}m
+                            </span>
+                          )}
+                          <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
+                            <div className="h-full bg-white" style={{ width: `${pct}%` }} />
+                          </div>
                         </div>
-                      </div>
-                      <div className="p-2.5 sm:p-3">
-                        <p className="text-xs font-bold text-white leading-snug truncate">
-                          {item.title}
-                        </p>
-                        {cleanedSubtitle ? (
-                          <p className="text-[11px] text-zinc-400 leading-snug mt-0.5 truncate">
-                            {cleanedSubtitle}
+                        <div className="p-2.5 sm:p-3">
+                          <p className="text-xs font-bold text-white leading-snug truncate">
+                            {item.title}
                           </p>
-                        ) : minsLeft !== null ? (
-                          <p className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
-                            {pickLang(lang, {
-                              es: `Quedan ~${minsLeft} min`,
-                              ca: `Queden ~${minsLeft} min`,
-                              en: `~${minsLeft} min left`,
-                            })}
-                          </p>
-                        ) : (
-                          <p className="text-[11px] text-zinc-500 mt-0.5">
-                            {item.year ? `${item.year}` : ''}
-                          </p>
-                        )}
-                      </div>
-                    </button>
+                          {cleanedSubtitle ? (
+                            <p className="text-[11px] text-zinc-400 leading-snug mt-0.5 truncate">
+                              {cleanedSubtitle}
+                            </p>
+                          ) : minsLeft !== null ? (
+                            <p className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
+                              {pickLang(lang, {
+                                es: `Quedan ~${minsLeft} min`,
+                                ca: `Queden ~${minsLeft} min`,
+                                en: `~${minsLeft} min left`,
+                              })}
+                            </p>
+                          ) : (
+                            <p className="text-[11px] text-zinc-500 mt-0.5">
+                              {item.year ? `${item.year}` : ''}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    </MagneticTiltCard>
                   );
                 }}
               />
@@ -644,35 +660,36 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       streamUrl: ch.channels?.[0]?.sourceUrl,
                     });
                   return (
-                    <button
-                      type="button"
-                      data-tv-focusable="true"
-                      onFocus={prewarm}
-                      onBlur={() => cancelFocusDwellPrewarm(ch.id)}
-                      onPointerEnter={prewarm}
-                      onPointerLeave={() => cancelFocusDwellPrewarm(ch.id)}
-                      onClick={() => {
-                        triggerHaptic('medium');
-                        onPlayChannel(ch);
-                      }}
-                      className={
-                        useV2Home
-                          ? 'rtv-gpu-card w-full p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--brand-glow)]/45 text-left flex items-center gap-3 cursor-pointer active:scale-[0.98] shadow-[var(--shadow-elevation-1)]'
-                          : 'rtv-gpu-card w-full p-3 rounded-lg bg-[var(--bg-surface)] hover:bg-white/[0.07] border border-white/[0.08] hover:border-white/25 text-left flex items-center gap-3 cursor-pointer active:scale-[0.98]'
-                      }
+                    <MagneticTiltCard
+                      maxTiltDeg={5}
+                      sheenTone="rgba(56, 189, 248, 0.14)"
+                      className="rounded-[var(--radius-md)]"
                     >
-                      <ChannelLogoBadge channel={ch} size="md" />
-                      <div className="min-w-0 flex-1">
-                        <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
-                          {ch.name}
-                        </p>
-                        <p className="text-[11px] text-zinc-400 truncate mt-0.5">{ch.network}</p>
-                        <p className="text-[10px] font-semibold text-rose-400 tabular-nums mt-0.5 inline-flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" aria-hidden="true" />
-                          <span>{ch.quality || 'HD'} · {lang === 'zh' ? '直播中' : 'EN VIVO'}</span>
-                        </p>
-                      </div>
-                    </button>
+                      <button
+                        type="button"
+                        data-tv-focusable="true"
+                        onFocus={prewarm}
+                        onBlur={() => cancelFocusDwellPrewarm(ch.id)}
+                        onPointerEnter={prewarm}
+                        onPointerLeave={() => cancelFocusDwellPrewarm(ch.id)}
+                        onClick={() => {
+                          triggerHaptic('medium');
+                          onPlayChannel(ch);
+                        }}
+                        className="rtv-gpu-card w-full p-3 rounded-[var(--radius-md)] bg-[#07070c] hover:bg-[#0e0e18] border border-white/[0.08] hover:border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] text-left flex items-center gap-3 cursor-pointer active:scale-[0.98]"
+                      >
+                        <ChannelLogoBadge channel={ch} size="md" />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
+                            {ch.name}
+                          </p>
+                          <p className="text-[11px] text-zinc-400 truncate mt-0.5">{ch.network}</p>
+                          <p className="text-[10px] font-semibold text-rose-400 tabular-nums mt-0.5">
+                            {ch.quality || 'HD'} · {lang === 'zh' ? '直播中' : 'EN VIVO'}
+                          </p>
+                        </div>
+                      </button>
+                    </MagneticTiltCard>
                   );
                 }}
               />

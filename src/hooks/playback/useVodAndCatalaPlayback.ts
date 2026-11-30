@@ -21,6 +21,7 @@ import type { PlaybackCoreContext } from './playbackTypes';
 
 import { useEpisodeAndCatalaPlayback } from './useEpisodeAndCatalaPlayback';
 import { useClipboxPlayback } from './useClipboxPlayback';
+import { fetchWithHardTimeout, isPreplayTimeoutError } from './preplayClientGuard';
 
 export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
   const {
@@ -135,8 +136,13 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
         ...(forceSpanish ? { force: '1', forceSpanish: '1' } : {}),
       });
-      const res = await fetch(`/api/extract/stream?${params.toString()}`, { signal });
-      const data = await res.json();
+      const res = await fetchWithHardTimeout(
+        `/api/extract/stream?${params.toString()}`,
+        {},
+        signal,
+        13_500
+      );
+      const data = await res.json().catch(() => null);
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!res.ok || !data?.success || !data?.streamUrl) {
@@ -234,7 +240,11 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       playCinemaSound('play');
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
-      setExtractionError('Error de red al conectar con el motor RiffanTV.');
+      setExtractionError(
+        isPreplayTimeoutError(err)
+          ? err.message
+          : 'Error de red al conectar con el motor RiffanTV.'
+      );
     } finally {
       if (reqSeq === extractionReqSeqRef.current) {
         isExtractingRef.current = false;
@@ -336,8 +346,13 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
         ...(forceSpanish ? { force: '1', forceSpanish: '1' } : {}),
       });
-      const res = await fetch(`/api/extract/stream?${params.toString()}`, { signal });
-      const data = await res.json();
+      const res = await fetchWithHardTimeout(
+        `/api/extract/stream?${params.toString()}`,
+        {},
+        signal,
+        13_500
+      );
+      const data = await res.json().catch(() => null);
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!res.ok || !data?.success || !data?.streamUrl) {
@@ -456,7 +471,11 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       playCinemaSound('play');
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
-      setExtractionError('Error al conectar con el episodio seleccionado.');
+      setExtractionError(
+        isPreplayTimeoutError(err)
+          ? err.message
+          : 'Error al conectar con el episodio seleccionado.'
+      );
     } finally {
       if (reqSeq === extractionReqSeqRef.current) {
         isExtractingRef.current = false;
@@ -500,8 +519,13 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
           episodeTitle: item.episodeTitle || '',
           ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
         });
-        const res = await fetch(`/api/extract/stream?${params.toString()}`, { signal });
-        const data = await res.json();
+        const res = await fetchWithHardTimeout(
+          `/api/extract/stream?${params.toString()}`,
+          {},
+          signal,
+          13_500
+        );
+        const data = await res.json().catch(() => null);
         if (reqSeq !== extractionReqSeqRef.current) return;
         if (!res.ok || !data?.success || !data?.streamUrl) {
           setExtractionError('Este episodio no está disponible en este momento.');
@@ -568,7 +592,11 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         playCinemaSound('play');
       } catch (err: unknown) {
         if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
-        setExtractionError('Error al reanudar el episodio del historial.');
+        setExtractionError(
+          isPreplayTimeoutError(err)
+            ? err.message
+            : 'Error al reanudar el episodio del historial.'
+        );
       } finally {
         if (reqSeq === extractionReqSeqRef.current) {
           isExtractingRef.current = false;

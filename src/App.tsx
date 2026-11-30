@@ -24,6 +24,7 @@ import { RiffanCommandPaletteHost } from './components/navigation/RiffanCommandP
 import { MobileBottomNav } from './components/navigation/MobileBottomNav';
 import { useFeatureFlag } from './hooks/useFeatureFlag';
 import { useAppStore } from './store/useAppStore';
+import { useHomeLenisScroll } from './hooks/useHomeLenisScroll';
 
 const PartySidebar = lazyWithRetry(() =>
   import('./components/PartySidebar').then((m) => ({ default: m.PartySidebar }))
@@ -81,10 +82,15 @@ export function App() {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     document.body.classList.toggle('rtv-video-playing', Boolean(isPlayerActive && !isDockedMini));
+    document.body.setAttribute(
+      'data-video-active',
+      Boolean(isPlayerActive && !isPlayerClosedLocally) ? 'true' : 'false'
+    );
     return () => {
       document.body.classList.remove('rtv-video-playing');
+      document.body.removeAttribute('data-video-active');
     };
-  }, [isPlayerActive, isDockedMini]);
+  }, [isPlayerActive, isDockedMini, isPlayerClosedLocally]);
 
   // Subtle 10-foot Smart TV / keyboard focus sound tick
   useEffect(() => {
@@ -165,6 +171,15 @@ export function App() {
 
   const isEarlyRoute =
     isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
+
+  useHomeLenisScroll({
+    scrollContainerRef: mainScrollRef,
+    disabled:
+      isEarlyRoute ||
+      activeWorld === 'entry' ||
+      lockMainWorkspaceScroll ||
+      roomState.isInActiveGame,
+  });
 
   const showMobileBottomNav =
     !isEarlyRoute &&
@@ -382,8 +397,8 @@ export function App() {
         <div
           className={`h-full w-full flex flex-col overflow-hidden pt-safe animate-room-warp ${
             isFramedMobileOnPc
-              ? 'max-w-[27rem] mx-auto bg-[var(--bg-obsidian)] border-x border-white/[0.08] shadow-[0_0_120px_rgba(0,0,0,0.96)]'
-              : 'bg-[var(--bg-obsidian)]'
+              ? 'max-w-[27rem] mx-auto bg-[#000000] border-x border-white/[0.08] shadow-[0_0_120px_rgba(0,0,0,0.96)]'
+              : 'bg-[#000000]'
           }`}
         >
           <PreviewAutoEscapeBanner variant="bar" />
@@ -397,7 +412,7 @@ export function App() {
           )}
 
           {activeWorld === 'entry' && !isMobileChatWithKeyboard && !isAutoImmersiveLandscape && (
-            <header className="shrink-0 z-30 h-14 px-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 bg-[var(--bg-obsidian)]/82 border-b border-white/[0.06] flex items-center justify-between gap-3">
+            <header className="shrink-0 z-30 h-14 px-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 bg-[#000000]/90 backdrop-blur-xl flex items-center justify-between gap-3">
               <div className="flex items-center gap-1 min-w-0">
                 <button
                   type="button"

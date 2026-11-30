@@ -5,6 +5,7 @@ import type { AppLanguage, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanChevronLeftIcon, RiffanChevronRightIcon } from '../ui/RiffanIcons';
+import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface CineHeroSpotlightProps {
   lang: AppLanguage;
@@ -48,39 +49,40 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
   if (!activeHeroSlide) return null;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12, scale: 0.99 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-      onTouchStart={(e) => {
-        heroTouchStartXRef.current = e.touches[0]?.clientX ?? null;
-      }}
-      onTouchEnd={(e) => {
-        if (heroTouchStartXRef.current === null) return;
-        const endX = e.changedTouches[0]?.clientX ?? heroTouchStartXRef.current;
-        const dx = endX - heroTouchStartXRef.current;
-        heroTouchStartXRef.current = null;
-        if (Math.abs(dx) > 40 && heroSlides.length > 1) {
-          onChangeHeroSlideIndex((prev) =>
-            dx < 0
-              ? (prev + 1) % heroSlides.length
-              : (prev - 1 + heroSlides.length) % heroSlides.length
-          );
-        }
-      }}
-      onMouseEnter={() => onHeroHoverChange(true)}
-      onMouseLeave={() => onHeroHoverChange(false)}
-      className="group relative w-full min-h-[260px] sm:min-h-[320px] aspect-[4/3] sm:aspect-[21/9] rounded-xl overflow-hidden bg-[var(--bg-obsidian)] border border-white/[0.08] shadow-[0_26px_68px_rgba(0,0,0,0.8)]"
-    >
-      <img
-        src={activeHeroSlide.backdrop || activeHeroSlide.poster}
-        alt={activeHeroSlide.title}
-        referrerPolicy="no-referrer"
-        className="w-full h-full object-cover object-center sm:group-hover:scale-[1.02] transition-transform duration-700"
-      />
-      {/* Dual multi-stop scrim guaranteeing crisp text legibility */}
-      <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-obsidian)] via-[var(--bg-obsidian)]/58 to-transparent" />
-      <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-obsidian)]/90 via-[var(--bg-obsidian)]/42 to-transparent" />
+    <MagneticTiltCard maxTiltDeg={3.5} sheenTone="rgba(255, 255, 255, 0.14)">
+      <motion.div
+        initial={{ opacity: 0, y: 12, scale: 0.99 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+        onTouchStart={(e) => {
+          heroTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(e) => {
+          if (heroTouchStartXRef.current === null) return;
+          const endX = e.changedTouches[0]?.clientX ?? heroTouchStartXRef.current;
+          const dx = endX - heroTouchStartXRef.current;
+          heroTouchStartXRef.current = null;
+          if (Math.abs(dx) > 40 && heroSlides.length > 1) {
+            onChangeHeroSlideIndex((prev) =>
+              dx < 0
+                ? (prev + 1) % heroSlides.length
+                : (prev - 1 + heroSlides.length) % heroSlides.length
+            );
+          }
+        }}
+        onMouseEnter={() => onHeroHoverChange(true)}
+        onMouseLeave={() => onHeroHoverChange(false)}
+        className="group relative w-full min-h-[260px] sm:min-h-[320px] aspect-[4/3] sm:aspect-[21/9] rounded-xl overflow-hidden bg-[#000000] border border-white/[0.08] shadow-[0_26px_68px_rgba(0,0,0,0.8)]"
+      >
+        <img
+          src={activeHeroSlide.backdrop || activeHeroSlide.poster}
+          alt={activeHeroSlide.title}
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover object-center sm:group-hover:scale-[1.02] transition-transform duration-700"
+        />
+        {/* Dual multi-stop scrim guaranteeing crisp text legibility */}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/58 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#000000]/90 via-[#000000]/42 to-transparent" />
 
       {/* Desktop prev/next spotlight arrows */}
       {heroSlides.length > 1 && (
@@ -229,5 +231,6 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
         </div>
       </div>
     </motion.div>
+    </MagneticTiltCard>
   );
 };

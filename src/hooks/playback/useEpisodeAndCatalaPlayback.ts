@@ -13,6 +13,7 @@ import type {
   YouTubeSearchItem,
 } from '../../types';
 import type { PlaybackCoreContext } from './playbackTypes';
+import { fetchWithHardTimeout, isPreplayTimeoutError } from './preplayClientGuard';
 
 export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
   const {
@@ -137,8 +138,13 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
         title: meta.seriesTitle,
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
       });
-      const res = await fetch(`/api/extract/stream?${params.toString()}`, { signal });
-      const data = await res.json();
+      const res = await fetchWithHardTimeout(
+        `/api/extract/stream?${params.toString()}`,
+        {},
+        signal,
+        13_500
+      );
+      const data = await res.json().catch(() => null);
       if (reqSeq !== extractionReqSeqRef.current) return;
       if (!res.ok || !data?.success || !data?.streamUrl) {
         setExtractionError(
@@ -216,7 +222,9 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
       setExtractionError(
-        delta > 0
+        isPreplayTimeoutError(err)
+          ? err.message
+          : delta > 0
           ? 'Error al cargar el siguiente episodio.'
           : 'Error al cargar el capítulo anterior.'
       );
@@ -300,11 +308,13 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
       setLoadingItemId(episode.id);
       setExtractionLabel(`${series.title} · Carregant senyal 3Cat en català...`);
       try {
-        const res = await fetch(
+        const res = await fetchWithHardTimeout(
           `/api/extract/catala-3cat?vidId=${encodeURIComponent(episode.ccmaVideoId)}`,
-          { signal }
+          {},
+          signal,
+          13_500
         );
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
         if (reqSeq !== extractionReqSeqRef.current) return;
         if (!res.ok || !data?.success || !data?.streamUrl) {
           setExtractionError('Aquest capítol de 3Cat no està disponible ara mateix.');
@@ -352,7 +362,11 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
         playCinemaSound('play');
       } catch (err: unknown) {
         if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
-        setExtractionError('Error en connectar amb el servidor de 3Cat.');
+        setExtractionError(
+          isPreplayTimeoutError(err)
+            ? err.message
+            : 'Error en connectar amb el servidor de 3Cat.'
+        );
       } finally {
         if (reqSeq === extractionReqSeqRef.current) {
           isExtractingRef.current = false;

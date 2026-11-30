@@ -26,6 +26,7 @@ import {
   getSignalLangTabs,
   type SignalFilterTab,
 } from './footballSignalFormatter';
+import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface FootballMatchRowProps {
   item: FootballMatchboardItem;
@@ -196,15 +197,16 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
   const localKickoffDateLabel = formatLocalKickoffDateLabel(kickoffSource, item.kickoffDateLabel);
 
   return (
-    <article
-      className={`cv-row-auto relative rounded-lg p-4 space-y-3 border transition-colors ${
-        isPlayingThisMatch
-          ? 'bg-white/[0.08] border-white/50 shadow-[0_8px_28px_rgba(255,255,255,0.1)]'
-          : isFeaturedClub
-          ? 'bg-[var(--bg-surface)] border-white/20 hover:border-white/40'
-          : 'bg-[var(--bg-surface)] border-white/[0.08] hover:border-white/20'
-      }`}
-    >
+    <MagneticTiltCard maxTiltDeg={4} sheenTone="rgba(34, 197, 94, 0.14)">
+      <article
+        className={`cv-row-auto relative rounded-lg p-4 space-y-3 border transition-colors ${
+          isPlayingThisMatch
+            ? 'bg-white/[0.1] border-white/50 shadow-[0_8px_28px_rgba(255,255,255,0.1)]'
+            : isFeaturedClub
+            ? 'bg-[#050509]/82 hover:bg-[#090912]/90 border-white/20 hover:border-white/40'
+            : 'bg-[#050509]/82 hover:bg-[#090912]/90 border-white/[0.08] hover:border-white/20'
+        }`}
+      >
       <button
         type="button"
         onClick={() => onOpenMatchSheet(item)}
@@ -602,5 +604,6 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
         )}
       </div>
     </article>
+    </MagneticTiltCard>
   );
 });

@@ -21,6 +21,8 @@ import {
 } from '../../extractors/gnulaHdExtractor.ts';
 import { sniffStreamWithHeadless } from '../../extractors/sportsExtractor.ts';
 import { probeProviderStreamAlive } from '../../services/providers/xtreamMultiProviderService.ts';
+import { verifyResolvedPlayableStream } from '../../services/prePlaybackVerifier.ts';
+import { normalizeTrackLangCode } from '../../services/trackRankingService.ts';
 
 export interface SubtitleCandidateRecord {
   id?: string;
@@ -182,10 +184,15 @@ export async function resolveOrderedCandidateTracks(opts: {
 
     if (candidate.resolvedStreamUrl) {
       const u = candidate.resolvedStreamUrl;
-      if (!isTestEnv && /^\/api\/providers\/(?:vod|series-stream|live)\//i.test(u)) {
-        const alive = await probeProviderStreamAlive(u).catch(() => false);
+      if (!isTestEnv) {
+        const isProv = /^\/api\/providers\/(?:vod|series-stream|live)\//i.test(u);
+        const alive = isProv
+          ? await probeProviderStreamAlive(u).catch(() => false)
+          : await verifyResolvedPlayableStream(u, { resolverType: candidate.resolverType }).catch(
+              () => false
+            );
         if (!alive) {
-          deadTrackIndices.add(idx);
+          markDead();
           return null;
         }
       }
@@ -204,11 +211,18 @@ export async function resolveOrderedCandidateTracks(opts: {
         null
       );
       if (resolvedMv?.mode === 'hls') {
-        const updatedTrack = { ...candidate, resolvedStreamUrl: resolvedMv.proxyUrl };
-        orderedTracks[idx] = updatedTrack;
-        return { idx, streamUrl: resolvedMv.proxyUrl, mode: 'hls', updatedTrack };
+        const playable = isTestEnv
+          ? true
+          : await verifyResolvedPlayableStream(resolvedMv.proxyUrl, {
+              resolverType: 'tdt_hls',
+            }).catch(() => false);
+        if (playable) {
+          const updatedTrack = { ...candidate, resolvedStreamUrl: resolvedMv.proxyUrl };
+          orderedTracks[idx] = updatedTrack;
+          return { idx, streamUrl: resolvedMv.proxyUrl, mode: 'hls', updatedTrack };
+        }
       }
-      deadTrackIndices.add(idx);
+      markDead();
       return null;
     }
 
@@ -219,17 +233,24 @@ export async function resolveOrderedCandidateTracks(opts: {
         null
       );
       if (unpacked) {
-        const updatedTrack = { ...candidate, resolvedStreamUrl: unpacked.proxyUrl };
-        orderedTracks[idx] = updatedTrack;
-        return { idx, streamUrl: unpacked.proxyUrl, mode: 'hls', updatedTrack };
+        const playable = isTestEnv
+          ? true
+          : await verifyResolvedPlayableStream(unpacked.proxyUrl, {
+              resolverType: 'tdt_hls',
+            }).catch(() => false);
+        if (playable) {
+          const updatedTrack = { ...candidate, resolvedStreamUrl: unpacked.proxyUrl };
+          orderedTracks[idx] = updatedTrack;
+          return { idx, streamUrl: unpacked.proxyUrl, mode: 'hls', updatedTrack };
+        }
       }
-      deadTrackIndices.add(idx);
+      markDead();
       return null;
     }
 
     if (candidate.resolverType === 'embed_sniff') {
       if (opts.directOnly) {
-        deadTrackIndices.add(idx);
+        markDead();
         return null;
       }
       const sniffed = await withExtractTimeout(
@@ -241,16 +262,23 @@ export async function resolveOrderedCandidateTracks(opts: {
         const proxiedUrl = sniffed.isDirectMp4
           ? buildTsProxyUrl(sniffed.streamUrl, sniffed.referer)
           : buildHlsProxyUrl(sniffed.streamUrl, sniffed.referer);
-        const updatedTrack = { ...candidate, resolvedStreamUrl: proxiedUrl };
-        orderedTracks[idx] = updatedTrack;
-        return {
-          idx,
-          streamUrl: proxiedUrl,
-          mode: sniffed.isDirectMp4 ? 'direct' : 'hls',
-          updatedTrack,
-        };
+        const playable = isTestEnv
+          ? true
+          : await verifyResolvedPlayableStream(proxiedUrl, {
+              resolverType: sniffed.isDirectMp4 ? 'direct_mp4' : 'tdt_hls',
+            }).catch(() => false);
+        if (playable) {
+          const updatedTrack = { ...candidate, resolvedStreamUrl: proxiedUrl };
+          orderedTracks[idx] = updatedTrack;
+          return {
+            idx,
+            streamUrl: proxiedUrl,
+            mode: sniffed.isDirectMp4 ? 'direct' : 'hls',
+            updatedTrack,
+          };
+        }
       }
-      deadTrackIndices.add(idx);
+      markDead();
       return null;
     }
 
@@ -322,10 +350,10 @@ export async function buildResolvedCatalogStreamResult(opts: {
   subtitlesPromise: Promise<SubtitleCandidateRecord[]>;
 }): Promise<ExtractedStreamResult> {
   const { primaryStreamUrl, primaryMode, resolvedTrack, validTracks } = opts.resolvedSelection;
-  const resolvedLang = String(resolvedTrack?.lang || opts.preferLang).toUpperCase();
+  const resolvedLang = normalizeTrackLangCode(resolvedTrack?.lang || opts.preferLang) || opts.preferLang;
   const resolvedLabel = resolvedTrack?.label || opts.preferLang;
   const availableLanguages = Array.from(
-    new Set(validTracks.map((t) => String(t.lang || '').toUpperCase()).filter(Boolean))
+    new Set(validTracks.map((t) => normalizeTrackLangCode(t.lang || '')).filter(Boolean))
   );
   const languageFallbackUsed =
     (opts.preferLang === 'ES' && resolvedLang !== 'ES') ||

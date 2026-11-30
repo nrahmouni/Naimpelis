@@ -33,6 +33,7 @@ import {
   AtresmediaProgramPanel,
   type AtresmediaCatalogItemUi,
 } from './AtresmediaProgramPanel';
+import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface AtresmediaLiveChannelUi {
   id: string;
@@ -228,7 +229,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
     <div className="w-full space-y-7 pb-6">
       {/* HERO SPOTLIGHT (PASAPALABRA / PROGRAMA DESTACADO) */}
       {spotlightItem && (
-        <section className="relative rounded-[24px] overflow-hidden bg-[var(--bg-surface)] border border-white/[0.08]">
+        <section className="relative rounded-[24px] overflow-hidden bg-[#050509]/82 border border-white/[0.08]">
           {spotlightItem.imageUrl && !failedImgs[`spot-${spotlightItem.id}`] && (
             <img
               src={spotlightItem.imageUrl}
@@ -240,7 +241,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
               className="absolute inset-0 w-full h-full object-cover opacity-45"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-obsidian)] via-[var(--bg-obsidian)]/80 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#000000] via-[#000000]/80 to-transparent" />
           <div className="relative z-10 p-5 sm:p-8 max-w-2xl space-y-4">
             <div className="text-xs font-semibold text-[#FF8A4C] tracking-wide">
               Atresmedia Destacado · {spotlightItem.channelName} · {spotlightItem.genre}
@@ -512,78 +513,79 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {liveChannels.map((ch) => (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  onPlayTdtChannel(ch.tdtChannel, 0, ch.nowTitle);
-                }}
-                className="group relative rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#FF5E1A]/60 p-4 text-left overflow-hidden cursor-pointer transition-all flex flex-col justify-between gap-3"
-              >
-                {ch.programArtwork && !failedImgs[`live-${ch.id}`] && (
-                  <img
-                    src={ch.programArtwork}
-                    alt={ch.nowTitle}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    onError={() =>
-                      setFailedImgs((prev) => ({ ...prev, [`live-${ch.id}`]: true }))
-                    }
-                    className="absolute inset-0 w-full h-full object-cover opacity-20 group-hover:opacity-30 transition-opacity"
-                  />
-                )}
-                <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-surface)]/90 to-transparent" />
+              <MagneticTiltCard key={ch.id} className="h-full" maxTiltDeg={5} sheenTone="rgba(255, 94, 26, 0.16)">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onPlayTdtChannel(ch.tdtChannel, 0, ch.nowTitle);
+                  }}
+                  className="group relative w-full h-full rounded-lg bg-[#050509]/80 hover:bg-[#0a0a14]/90 border border-white/[0.08] hover:border-[#FF5E1A]/60 p-4 text-left overflow-hidden cursor-pointer transition-all flex flex-col justify-between gap-3"
+                >
+                  {ch.programArtwork && !failedImgs[`live-${ch.id}`] && (
+                    <img
+                      src={ch.programArtwork}
+                      alt={ch.nowTitle}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setFailedImgs((prev) => ({ ...prev, [`live-${ch.id}`]: true }))
+                      }
+                      className="absolute inset-0 w-full h-full object-cover opacity-20 group-hover:opacity-30 transition-opacity"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-r from-[#050509] via-[#050509]/90 to-transparent" />
 
-                <div className="relative z-10 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-xl bg-black/70 border border-white/[0.08] flex items-center justify-center p-1.5 shrink-0">
-                      {ch.logoUrl && !failedImgs[`chlogo-${ch.id}`] ? (
-                        <img
-                          src={ch.logoUrl}
-                          alt={ch.name}
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setFailedImgs((prev) => ({ ...prev, [`chlogo-${ch.id}`]: true }))
-                          }
-                          className="w-full h-full object-contain"
-                        />
-                      ) : (
-                        <span className="text-xs font-bold text-white">{ch.shortMark}</span>
+                  <div className="relative z-10 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-black/70 border border-white/[0.08] flex items-center justify-center p-1.5 shrink-0">
+                        {ch.logoUrl && !failedImgs[`chlogo-${ch.id}`] ? (
+                          <img
+                            src={ch.logoUrl}
+                            alt={ch.name}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setFailedImgs((prev) => ({ ...prev, [`chlogo-${ch.id}`]: true }))
+                            }
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <span className="text-xs font-bold text-white">{ch.shortMark}</span>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-[#FF8A4C] tabular-nums">
+                          En directo · Dial {ch.dial}
+                        </div>
+                        <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                          {ch.name}
+                        </h3>
+                      </div>
+                    </div>
+
+                    <span className="w-10 h-10 rounded-full bg-[#FF5E1A]/15 group-hover:bg-[#FF5E1A] text-[#FF8A4C] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    </span>
+                  </div>
+
+                  <div className="relative z-10 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-zinc-100 truncate">{ch.nowTitle}</span>
+                      {ch.startLabel && ch.stopLabel && (
+                        <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
+                          {ch.startLabel} – {ch.stopLabel}
+                        </span>
                       )}
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-[#FF8A4C] tabular-nums">
-                        En directo · Dial {ch.dial}
-                      </div>
-                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
-                        {ch.name}
-                      </h3>
+                    <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                      <div
+                        className="h-full bg-[#FF5E1A] rounded-full transition-all"
+                        style={{ width: `${Math.max(8, ch.progressPct || 35)}%` }}
+                      />
                     </div>
                   </div>
-
-                  <span className="w-10 h-10 rounded-full bg-[#FF5E1A]/15 group-hover:bg-[#FF5E1A] text-[#FF8A4C] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
-                    <Play className="w-4 h-4 fill-current ml-0.5" />
-                  </span>
-                </div>
-
-                <div className="relative z-10 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-zinc-100 truncate">{ch.nowTitle}</span>
-                    {ch.startLabel && ch.stopLabel && (
-                      <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
-                        {ch.startLabel} – {ch.stopLabel}
-                      </span>
-                    )}
-                  </div>
-                  <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
-                    <div
-                      className="h-full bg-[#FF5E1A] rounded-full transition-all"
-                      style={{ width: `${Math.max(8, ch.progressPct || 35)}%` }}
-                    />
-                  </div>
-                </div>
-              </button>
+                </button>
+              </MagneticTiltCard>
             ))}
           </div>
         )}
@@ -637,56 +639,57 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
         ) : filteredCatalog.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {filteredCatalog.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleOpenCatalogItem(item)}
-                className="group text-left rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#FF5E1A]/60 overflow-hidden cursor-pointer transition-all flex flex-col"
-              >
-                <div className="relative aspect-video w-full bg-[var(--bg-elevated)] overflow-hidden">
-                  {item.imageUrl && !failedImgs[item.id] ? (
-                    <img
-                      src={item.imageUrl}
-                      alt={item.title}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      onError={() =>
-                        setFailedImgs((prev) => ({ ...prev, [item.id]: true }))
-                      }
-                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FF5E1A]/25 via-[#18121E] to-[var(--bg-surface)] px-4">
-                      <span className="font-display font-bold text-base text-white text-center">
-                        {item.title}
+              <MagneticTiltCard key={item.id} className="h-full" maxTiltDeg={5} sheenTone="rgba(255, 94, 26, 0.16)">
+                <button
+                  type="button"
+                  onClick={() => handleOpenCatalogItem(item)}
+                  className="group w-full h-full text-left rounded-lg bg-[#050509]/80 hover:bg-[#0a0a14]/90 border border-white/[0.08] hover:border-[#FF5E1A]/60 overflow-hidden cursor-pointer transition-all flex flex-col"
+                >
+                  <div className="relative aspect-video w-full bg-[#090912] overflow-hidden">
+                    {item.imageUrl && !failedImgs[item.id] ? (
+                      <img
+                        src={item.imageUrl}
+                        alt={item.title}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedImgs((prev) => ({ ...prev, [item.id]: true }))
+                        }
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FF5E1A]/25 via-[#18121E] to-[#050509] px-4">
+                        <span className="font-display font-bold text-base text-white text-center">
+                          {item.title}
+                        </span>
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
+
+                    <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-zinc-200 truncate">
+                        {item.channelName} · {item.genre}
+                      </span>
+                      <span className="w-8 h-8 rounded-full bg-black/70 group-hover:bg-[#FF5E1A] text-white flex items-center justify-center shrink-0 transition-colors">
+                        {item.kind === 'series' ? (
+                          <Film className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4" />
+                        )}
                       </span>
                     </div>
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
-
-                  <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-zinc-200 truncate">
-                      {item.channelName} · {item.genre}
-                    </span>
-                    <span className="w-8 h-8 rounded-full bg-black/70 group-hover:bg-[#FF5E1A] text-white flex items-center justify-center shrink-0 transition-colors">
-                      {item.kind === 'series' ? (
-                        <Film className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronRight className="w-4 h-4" />
-                      )}
-                    </span>
                   </div>
-                </div>
 
-                <div className="p-3.5 space-y-1 flex-1 flex flex-col justify-between">
-                  <h3 className="text-sm sm:text-[15px] font-bold text-white line-clamp-1 group-hover:text-[#FF8A4C] transition-colors">
-                    {item.title}
-                  </h3>
-                  <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">
-                    {item.claim || item.description}
-                  </p>
-                </div>
-              </button>
+                  <div className="p-3.5 space-y-1 flex-1 flex flex-col justify-between">
+                    <h3 className="text-sm sm:text-[15px] font-bold text-white line-clamp-1 group-hover:text-[#FF8A4C] transition-colors">
+                      {item.title}
+                    </h3>
+                    <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">
+                      {item.claim || item.description}
+                    </p>
+                  </div>
+                </button>
+              </MagneticTiltCard>
             ))}
           </div>
         ) : (

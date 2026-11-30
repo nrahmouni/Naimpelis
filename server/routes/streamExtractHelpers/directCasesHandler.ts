@@ -628,10 +628,22 @@ export async function handleDirectExtractCases(params: {
   if (resolverType === 'vest_hls' && rawInput) {
     try {
       const originRef = new URL(rawInput).origin + '/';
+      const proxiedVest = buildHlsProxyUrl(rawInput, originRef);
+      if (process.env.NODE_ENV !== 'test') {
+        const sig = await verifySignalHealth({
+          sourceUrl: rawInput,
+          resolverType: 'tdt_hls',
+          belixSessionKey,
+        });
+        if (!sig.alive) {
+          channelHealthMonitor.recordPlaybackFeedback(rawInput, { failed: true });
+          return sendErr(404, sig.reason || 'La pista seleccionada no está activa.');
+        }
+      }
       const result: ExtractedStreamResult = {
         success: true,
         mode: 'hls',
-        streamUrl: buildHlsProxyUrl(rawInput, originRef),
+        streamUrl: proxiedVest,
         rawStreamUrl: rawInput,
         referer: originRef,
         requestedLang: preferLang,
@@ -675,6 +687,17 @@ export async function handleDirectExtractCases(params: {
   // CASE 3: Direct .m3u8, .mp4, or internal proxy URL
   if (/^\/api\/(?:vod-manifest|hls-proxy|belix\/xtream\/play)\//i.test(rawInput)) {
     const isDirectFile = /\.(mp4|mkv|webm)(\?|$)/i.test(rawInput);
+    if (process.env.NODE_ENV !== 'test') {
+      const sig = await verifySignalHealth({
+        sourceUrl: rawInput,
+        resolverType: resolverType || (isDirectFile ? 'direct_mp4' : 'tdt_hls'),
+        belixSessionKey,
+      });
+      if (!sig.alive) {
+        channelHealthMonitor.recordPlaybackFeedback(rawInput, { failed: true });
+        return sendErr(404, sig.reason || 'Señal temporalmente sin emisión.');
+      }
+    }
     const result: ExtractedStreamResult = {
       success: true,
       mode: isDirectFile ? 'direct' : 'hls',
@@ -688,6 +711,17 @@ export async function handleDirectExtractCases(params: {
     return sendOk(result);
   }
   if (/\.m3u8(\?|$)/i.test(rawInput)) {
+    if (process.env.NODE_ENV !== 'test') {
+      const sig = await verifySignalHealth({
+        sourceUrl: rawInput,
+        resolverType: resolverType || 'tdt_hls',
+        belixSessionKey,
+      });
+      if (!sig.alive) {
+        channelHealthMonitor.recordPlaybackFeedback(rawInput, { failed: true });
+        return sendErr(404, sig.reason || 'La señal HLS no responde o no tiene vídeo activo.');
+      }
+    }
     const originRef = /^https?:\/\//i.test(rawInput) ? new URL(rawInput).origin + '/' : '';
     const result: ExtractedStreamResult = {
       success: true,
@@ -701,6 +735,17 @@ export async function handleDirectExtractCases(params: {
   }
 
   if (resolverType === 'direct_mp4' || /\.(mp4|webm|mkv)(\?|$)/i.test(rawInput)) {
+    if (process.env.NODE_ENV !== 'test') {
+      const sig = await verifySignalHealth({
+        sourceUrl: rawInput,
+        resolverType: 'direct_mp4',
+        belixSessionKey,
+      });
+      if (!sig.alive) {
+        channelHealthMonitor.recordPlaybackFeedback(rawInput, { failed: true });
+        return sendErr(404, sig.reason || 'El archivo de vídeo directo no responde en origen.');
+      }
+    }
     const isInternalOrCorsCdn =
       rawInput.startsWith('/api/') ||
       /archive\.org\/download\/|3catvideos\.cat\//i.test(rawInput);

@@ -110,6 +110,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     worldSearchQuery,
     setWorldSearchQuery,
     catalogScrollRef,
+    mainScrollRef,
     roomState,
     isHostUser,
     currentUser,
@@ -127,6 +128,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     lifecycle,
     hasConnectedSmartTv,
     isPlayerActive,
+    isPlayerClosedLocally,
     isDockedMini,
     sessionMode,
     setSmartTvModalOpen,
@@ -308,10 +310,12 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
 
   if (activeWorld === 'entry') {
     return (
-      <div ref={catalogScrollRef} className="w-full min-w-0 shrink-0">
+      <div ref={catalogScrollRef} className="w-full min-w-0 shrink-0 bg-[#000000]">
         <EntryHomeScreen
           lang={lang}
           sessionMode={sessionMode}
+          scrollContainerRef={mainScrollRef}
+          isVideoPlayerOpen={Boolean(isPlayerActive && !isPlayerClosedLocally)}
           displayName={profile.name}
           isGuestName={!profile.isCustomized}
           onUpdateDisplayName={(newName) =>

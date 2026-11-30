@@ -110,8 +110,13 @@ describe('Ultra-fast playback startup & stall elimination across Web, Android, w
       path.resolve(process.cwd(), 'src/hooks/playback/useLiveAndQueuePlayback.ts'),
       'utf8'
     );
+    const preplayGuardSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/hooks/playback/preplayClientGuard.ts'),
+      'utf8'
+    );
     expect(liveQueueSrc).toContain('isInstantDirectTdtStream');
-    expect(liveQueueSrc).toContain('/api/verify/preplay');
+    expect(liveQueueSrc).toContain('verifyStreamsBeforePlay');
+    expect(preplayGuardSrc).toContain('/api/verify/preplay');
 
     const tvModesSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'public/tv/tv-player-modes.js'),

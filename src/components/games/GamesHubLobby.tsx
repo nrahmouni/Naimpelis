@@ -6,6 +6,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { RiffanGamesIcon } from '../ui/RiffanIcons';
 import { GameLogoArtwork, type UnifiedGameId } from './GameLogos';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 const RobotMascot3DBadge = lazyWithRetry(() =>
   import('./arcade/RobotMascot3DBadge').then((m) => ({ default: m.RobotMascot3DBadge }))
@@ -478,20 +479,21 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
 
       {/* 3. EDITORIAL SPOTLIGHT HERO CARD */}
       {activeCategory === 'all' && (
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => onOpenGame(featuredGame.id)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onOpenGame(featuredGame.id);
-            }
-          }}
-          className={`group relative rounded-xl overflow-hidden bg-gradient-to-br ${featuredGame.backdropClass} border ${
-            activeLiveGame ? 'border-emerald-400/45' : 'border-white/[0.09]'
-          } hover:border-white/25 p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-[1fr_240px] lg:grid-cols-[1fr_300px] items-stretch gap-4 cursor-pointer active:scale-[0.99] transition-all shadow-[0_18px_46px_rgba(0,0,0,0.5)]`}
-        >
+        <MagneticTiltCard maxTiltDeg={3.5} sheenTone="rgba(192, 132, 252, 0.16)">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => onOpenGame(featuredGame.id)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onOpenGame(featuredGame.id);
+              }
+            }}
+            className={`group relative rounded-xl overflow-hidden bg-gradient-to-br ${featuredGame.backdropClass} border ${
+              activeLiveGame ? 'border-emerald-400/45' : 'border-white/[0.09]'
+            } hover:border-white/25 p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-[1fr_240px] lg:grid-cols-[1fr_300px] items-stretch gap-4 cursor-pointer active:scale-[0.99] transition-all shadow-[0_18px_46px_rgba(0,0,0,0.5)]`}
+          >
           <div className="flex flex-col justify-between gap-4 min-w-0">
             <div className="space-y-1.5">
               <p
@@ -563,6 +565,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             </React.Suspense>
           </div>
         </div>
+        </MagneticTiltCard>
       )}
 
       {/* 4. RESPONSIVE GAME CARDS GRID */}
@@ -570,39 +573,40 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
         {filteredGames.map((game) => {
           const live = isLiveGame(game.id);
           return (
-            <button
-              key={game.id}
-              type="button"
-              onClick={() => onOpenGame(game.id)}
-              className="nc-game-card group rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-white/25 overflow-hidden text-left flex flex-col cursor-pointer active:scale-95 transition-all shadow-[0_12px_28px_rgba(0,0,0,0.42)]"
-            >
-              <div
-                className={`relative w-full aspect-[16/10] bg-gradient-to-br ${game.backdropClass} border-b border-white/[0.06] overflow-hidden`}
+            <MagneticTiltCard key={game.id} className="h-full" maxTiltDeg={5.5} sheenTone="rgba(192, 132, 252, 0.16)">
+              <button
+                type="button"
+                onClick={() => onOpenGame(game.id)}
+                className="nc-game-card group w-full h-full rounded-lg bg-[#050509]/80 hover:bg-[#090912]/90 border border-white/[0.08] hover:border-white/25 overflow-hidden text-left flex flex-col cursor-pointer active:scale-95 transition-all shadow-[0_12px_28px_rgba(0,0,0,0.42)]"
               >
-                <GameLogoArtwork
-                  gameId={game.id}
-                  className="w-full h-full group-hover:scale-[1.04] transition-transform duration-300"
-                />
-                {live && (
-                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-emerald-400 text-zinc-950 text-[10px] font-black uppercase tracking-wider shadow-md">
-                    {pickLang(lang, { es: 'En sala', ca: 'En sala', en: 'Live' })}
-                  </span>
-                )}
-              </div>
-
-              <div className="p-4 flex-1 flex flex-col justify-between gap-1.5 w-full min-w-0">
-                <div className="flex items-start justify-between gap-2 min-w-0">
-                  <h3 className="font-display font-bold text-sm sm:text-base text-white tracking-tight leading-snug break-words">
-                    {game.title}
-                  </h3>
-                  <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
+                <div
+                  className={`relative w-full aspect-[16/10] bg-gradient-to-br ${game.backdropClass} border-b border-white/[0.06] overflow-hidden`}
+                >
+                  <GameLogoArtwork
+                    gameId={game.id}
+                    className="w-full h-full group-hover:scale-[1.04] transition-transform duration-300"
+                  />
+                  {live && (
+                    <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-emerald-400 text-zinc-950 text-[10px] font-black uppercase tracking-wider shadow-md">
+                      {pickLang(lang, { es: 'En sala', ca: 'En sala', en: 'Live' })}
+                    </span>
+                  )}
                 </div>
 
-                <p className="text-[11px] sm:text-xs text-zinc-400 leading-snug break-words tabular-nums">
-                  {game.meta}
-                </p>
-              </div>
-            </button>
+                <div className="p-4 flex-1 flex flex-col justify-between gap-1.5 w-full min-w-0">
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <h3 className="font-display font-bold text-sm sm:text-base text-white tracking-tight leading-snug break-words">
+                      {game.title}
+                    </h3>
+                    <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
+                  </div>
+
+                  <p className="text-[11px] sm:text-xs text-zinc-400 leading-snug break-words tabular-nums">
+                    {game.meta}
+                  </p>
+                </div>
+              </button>
+            </MagneticTiltCard>
           );
         })}
       </div>

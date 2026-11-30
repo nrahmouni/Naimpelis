@@ -18,6 +18,7 @@ import { WorldSwitcher } from '../navigation/WorldSwitcher';
 import { AppErrorBoundary } from '../AppErrorBoundary';
 import { SkeletonPosterGrid } from '../ui/DesignSystem';
 import { RiffanBackIcon, RiffanCloseIcon, RiffanSearchIcon } from '../ui/RiffanIcons';
+import { WorldSpatialStage3D } from './WorldSpatialStage3D';
 
 interface WorldShellProps {
   world: Exclude<WorldId, 'entry'>;
@@ -143,7 +144,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
   return (
     <div
       {...swipeHandlers}
-      className={`w-full flex flex-col world-tint-${world} ${
+      className={`relative w-full flex flex-col bg-[#000000] overflow-x-clip world-tint-${world} ${
         fullHeight
           ? 'flex-1 min-h-0 h-full overflow-hidden'
           : isMusicWorld
@@ -151,12 +152,17 @@ export const WorldShell: React.FC<WorldShellProps> = ({
           : 'min-h-[calc(100dvh-4rem)] pb-20 md:pb-10'
       } ${className}`}
     >
+      <WorldSpatialStage3D
+        world={world}
+        paused={Boolean(fullHeight && world === 'juegos')}
+      />
+
       {/* ARCHITECTURAL WORLD HEADER */}
       <header
         className={
           isMusicWorld
             ? 'relative z-30 shrink-0 px-2.5 sm:px-5 pt-1.5 pb-1 pointer-events-none'
-            : 'relative sm:sticky sm:top-0 z-30 shrink-0 glass-nav border-b px-3 sm:px-6'
+            : 'relative sm:sticky sm:top-0 z-30 shrink-0 bg-[#000000]/88 border-b border-white/[0.08] px-3 sm:px-6'
         }
       >
         <div
@@ -484,8 +490,8 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         tabIndex={-1}
         className={
           isMusicWorld
-            ? 'w-full max-w-none flex-1 min-w-0 px-0 pt-0 pb-0 focus:outline-none'
-            : `w-full ${useV2WorldShell ? 'max-w-screen-2xl' : 'max-w-6xl'} mx-auto focus:outline-none ${
+            ? 'relative z-10 w-full max-w-none flex-1 min-w-0 px-0 pt-0 pb-0 focus:outline-none'
+            : `relative z-10 w-full ${useV2WorldShell ? 'max-w-screen-2xl' : 'max-w-6xl'} mx-auto focus:outline-none ${
                 fullHeight
                   ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
                   : useV2WorldShell

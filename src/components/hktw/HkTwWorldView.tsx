@@ -6,6 +6,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId, sanitizeItemKey } from '../../utils/storage';
 import { ChannelLogoBadge } from '../ui/ChannelLogoBadge';
 import { FlagBadgeSvg } from '../ui/LanguageBadge';
+import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface HkTwWorldViewProps {
   lang: AppLanguage;
@@ -218,7 +219,7 @@ export const HkTwWorldView: React.FC<HkTwWorldViewProps> = ({
   return (
     <div className="space-y-4 pb-20 sm:pb-8">
       {/* HEADER CARD */}
-      <section className="rounded-xl streamvid-surface p-4 sm:p-5 space-y-3">
+      <section className="rounded-xl bg-[#050509]/82 border border-white/[0.08] p-4 sm:p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
@@ -405,79 +406,80 @@ export const HkTwWorldView: React.FC<HkTwWorldViewProps> = ({
             const isHk = isHongKongChannel(ch);
 
             return (
-              <div
-                key={ch.id}
-                className={`rounded-lg border p-3 flex items-center justify-between gap-3 transition-all ${
-                  isPlaying
-                    ? 'bg-[#0D9488]/20 border-[#14B8A6] text-white'
-                    : 'bg-[var(--bg-surface)] hover:bg-[#141724] border-white/[0.08] hover:border-[#14B8A6]/50 text-white'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('success');
-                    onPlayTdtChannel(ch, 0);
-                  }}
-                  className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+              <MagneticTiltCard key={ch.id} className="h-full" maxTiltDeg={5} sheenTone="rgba(20, 184, 166, 0.16)">
+                <div
+                  className={`h-full rounded-lg border p-3 flex items-center justify-between gap-3 transition-all ${
+                    isPlaying
+                      ? 'bg-[#0D9488]/20 border-[#14B8A6] text-white'
+                      : 'bg-[#050509]/80 hover:bg-[#0a0a14]/90 border-white/[0.08] hover:border-[#14B8A6]/50 text-white'
+                  }`}
                 >
-                  <ChannelLogoBadge channel={ch} size="md" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <FlagBadgeSvg
-                        code={isHk ? 'hk' : 'tw'}
-                        className="w-3.5 h-2.5 shrink-0 rounded-[1px]"
-                      />
-                      <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
-                        {ch.name}
-                      </p>
-                    </div>
-                    <p className="text-[11px] text-zinc-400 truncate mt-0.5">
-                      {ch.network || (isHk ? 'Hong Kong' : 'Taiwán')}
-                    </p>
-                    <p className="text-[10px] font-mono text-[#5EEAD4] mt-0.5 tabular-nums">
-                      {ch.quality || 'HD'} · {Math.max(1, ch.channels.length)} señ.
-                    </p>
-                  </div>
-                </button>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      onToggleChannelFavorite({
-                        favId,
-                        title: ch.name,
-                        channelLabel: ch.shortMark || ch.name.slice(0, 4).toUpperCase(),
-                        channelUrl: ch.channels[0]?.sourceUrl || '',
-                        competition: ch.network,
-                        sport: isHkTwSportsChannel(ch) ? 'soccer' : 'tdt',
-                      });
-                    }}
-                    aria-label={faved ? 'Quitar favorito' : 'Añadir favorito'}
-                    className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
-                      faved
-                        ? 'bg-[#14B8A6]/20 border-[#14B8A6]/50 text-[#5EEAD4]'
-                        : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    <Star className={`w-3.5 h-3.5 ${faved ? 'fill-current' : ''}`} />
-                  </button>
-
                   <button
                     type="button"
                     onClick={() => {
                       triggerHaptic('success');
                       onPlayTdtChannel(ch, 0);
                     }}
-                    aria-label={`Reproducir ${ch.name}`}
-                    className="w-9 h-9 rounded-xl bg-[#0D9488] hover:bg-[#14B8A6] text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+                    className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                   >
-                    <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                    <ChannelLogoBadge channel={ch} size="md" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <FlagBadgeSvg
+                          code={isHk ? 'hk' : 'tw'}
+                          className="w-3.5 h-2.5 shrink-0 rounded-[1px]"
+                        />
+                        <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
+                          {ch.name}
+                        </p>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                        {ch.network || (isHk ? 'Hong Kong' : 'Taiwán')}
+                      </p>
+                      <p className="text-[10px] font-mono text-[#5EEAD4] mt-0.5 tabular-nums">
+                        {ch.quality || 'HD'} · {Math.max(1, ch.channels.length)} señ.
+                      </p>
+                    </div>
                   </button>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onToggleChannelFavorite({
+                          favId,
+                          title: ch.name,
+                          channelLabel: ch.shortMark || ch.name.slice(0, 4).toUpperCase(),
+                          channelUrl: ch.channels[0]?.sourceUrl || '',
+                          competition: ch.network,
+                          sport: isHkTwSportsChannel(ch) ? 'soccer' : 'tdt',
+                        });
+                      }}
+                      aria-label={faved ? 'Quitar favorito' : 'Añadir favorito'}
+                      className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+                        faved
+                          ? 'bg-[#14B8A6]/20 border-[#14B8A6]/50 text-[#5EEAD4]'
+                          : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <Star className={`w-3.5 h-3.5 ${faved ? 'fill-current' : ''}`} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('success');
+                        onPlayTdtChannel(ch, 0);
+                      }}
+                      aria-label={`Reproducir ${ch.name}`}
+                      className="w-9 h-9 rounded-xl bg-[#0D9488] hover:bg-[#14B8A6] text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </MagneticTiltCard>
             );
           })}
         </div>

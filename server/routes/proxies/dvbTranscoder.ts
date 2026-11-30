@@ -239,6 +239,20 @@ export function getActiveDvbSessionPath(
   return null;
 }
 
+export function hasLiveDvbSessionReady(sessionKey: string): boolean {
+  const cleanKey = String(sessionKey || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const existing = liveDvbSessions.get(cleanKey);
+  if (!existing || existing.dead) return false;
+  const plFile = path.join(existing.dir, 'index.m3u8');
+  if (!fs.existsSync(plFile)) return false;
+  try {
+    const st = fs.statSync(plFile);
+    return Date.now() - st.mtimeMs < 12_000;
+  } catch {
+    return false;
+  }
+}
+
 export function destroyLiveDvbSession(key: string): void {
   const sess = liveDvbSessions.get(key);
   videoTranscodeGuard.releaseSlot(`dvb:${key}`);

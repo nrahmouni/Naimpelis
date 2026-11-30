@@ -26,7 +26,11 @@ import { FlagBadgeSvg, type FlagCode } from './ui/LanguageBadge';
 import { EffectiveViewMode, getMonogramInitials } from './MobileViewportGuard';
 import { SettingsBottomSheet } from './SettingsBottomSheet';
 import { PWAInstallOptionsSheet } from './PWAInstallPrompt';
-import { CinematicNebulaCanvas } from './lobby/CinematicNebulaCanvas';
+import {
+  CinemaProjectorCanvas,
+  type CinemaProjectorCanvasHandle,
+} from './lobby/CinemaProjectorCanvas';
+import { MagneticTiltCard } from './ui/MagneticTiltCard';
 import { useAppStore } from '../store/useAppStore';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useBackInterceptor } from '../lib/backInterceptor';
@@ -116,11 +120,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [showInstallSheet, setShowInstallSheet] = useState(false);
+  const [isEnteringStage, setIsEnteringStage] = useState(false);
 
   const authNotice = useAppStore((s) => s.authNotice);
   const { isIOS, isAndroid } = usePWAInstall();
   const langMenuRef = useRef<HTMLDivElement | null>(null);
   const joinInputRef = useRef<HTMLInputElement | null>(null);
+  const projectorRef = useRef<CinemaProjectorCanvasHandle | null>(null);
 
   useEffect(() => {
     setName(
@@ -184,18 +190,28 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     };
   };
 
+  const runCameraTransitionThen = (commit: () => void) => {
+    if (isEnteringStage) return;
+    setIsEnteringStage(true);
+    if (projectorRef.current) {
+      projectorRef.current.playEnterTransition(commit);
+    } else {
+      commit();
+    }
+  };
+
   const handleCreateRoom = () => {
     const profile = buildProfile();
     triggerHaptic('success');
     const code = generateShortRoomCode(4);
     const defaultRoomTitle = formatRoomTitle(lang, profile.name);
-    onEnterRoom(code, profile, defaultRoomTitle);
+    runCameraTransitionThen(() => onEnterRoom(code, profile, defaultRoomTitle));
   };
 
   const handleEnterSoloApp = () => {
     const profile = buildProfile();
     triggerHaptic('medium');
-    onEnterSolo(profile);
+    runCameraTransitionThen(() => onEnterSolo(profile));
   };
 
   const handleJoinByCode = (e: React.FormEvent) => {
@@ -205,7 +221,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     const profile = buildProfile();
     triggerHaptic('success');
     setRoomCode('');
-    onEnterRoom(cleanCode, profile);
+    runCameraTransitionThen(() => onEnterRoom(cleanCode, profile));
   };
 
   const handleRandomName = () => {
@@ -220,23 +236,25 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const dynamicAvatarGradient = getDynamicAvatarGradient(name || initialProfile.name || 'TV');
 
   return (
-    <div className="h-dvh w-full bg-black text-white overflow-hidden relative flex flex-col select-none">
-      {/* Custom 60fps Volumetric OLED Aurora & Prism Starlight Canvas */}
-      <CinematicNebulaCanvas />
+    <div className="h-dvh w-full bg-[#000000] text-white overflow-hidden relative flex flex-col select-none">
+      {/* Three.js Volumetric Cinema Projector Beam, Bokeh Dust & Postprocessing */}
+      <CinemaProjectorCanvas ref={projectorRef} />
 
       <div
-        className={`relative z-10 h-full w-full flex flex-col pt-safe pb-safe ${
+        className={`relative z-10 h-full w-full flex flex-col pt-safe pb-safe transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          isEnteringStage ? 'opacity-0 scale-[1.03] pointer-events-none' : 'opacity-100 scale-100'
+        } ${
           isFramedMobileOnPc
-            ? 'max-w-[27rem] mx-auto border-x border-white/10 shadow-[0_0_120px_rgba(0,0,0,0.96)]'
+            ? 'max-w-[27rem] mx-auto'
             : ''
         }`}
       >
-        {/* 1. Architectural Hairline Header: Logo left, compact controls right */}
+        {/* 1. Borderless OLED Header: Logo left, compact spatial controls right */}
         <motion.header
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 shrink-0 border-b border-white/[0.07]"
+          className="w-full max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 shrink-0"
         >
           <button
             type="button"
@@ -408,12 +426,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </p>
               </motion.div>
 
-              {/* Unified Hairline Access Panel */}
+              {/* Vision Pro Dark Liquid-Glass Access Surface */}
               <motion.section
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.34, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-                className="relative overflow-hidden rounded-lg bg-[var(--bg-surface)]/92 border border-white/[0.1] shadow-[0_28px_80px_rgba(0,0,0,0.92)] p-4 sm:p-5 space-y-3.5"
+                className="relative overflow-hidden rounded-[22px] bg-[#06060b]/74 backdrop-blur-2xl backdrop-saturate-150 border border-white/[0.11] shadow-[0_32px_90px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.16),inset_0_-1px_0_rgba(255,255,255,0.04)] p-4 sm:p-5 space-y-3.5"
               >
                 {/* Sliding Mode Tabs */}
                 <div
@@ -425,7 +443,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     zh: '进入模式',
                     rif: 'Abriḍ n udef',
                   })}
-                  className="grid grid-cols-2 p-1 rounded-xl bg-black/75 border border-white/[0.08] gap-1"
+                  className="grid grid-cols-2 p-1 rounded-xl bg-black/55 border border-white/[0.07] gap-1"
                 >
                   <button
                     type="button"
@@ -437,7 +455,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       setAccessTab('enter');
                     }}
                     className={`relative min-h-[40px] px-3 rounded-lg text-xs font-display font-bold transition-colors cursor-pointer active:scale-95 ${TV_FOCUS_CLASS} ${
-                      accessTab === 'enter' ? 'text-[#050507]' : 'text-zinc-400 hover:text-white'
+                      accessTab === 'enter' ? 'text-white' : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     {accessTab === 'enter' && (
@@ -469,7 +487,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       setAccessTab('join');
                     }}
                     className={`relative min-h-[40px] px-3 rounded-lg text-xs font-display font-bold transition-colors cursor-pointer active:scale-95 ${TV_FOCUS_CLASS} ${
-                      accessTab === 'join' ? 'text-[#050507]' : 'text-zinc-400 hover:text-white'
+                      accessTab === 'join' ? 'text-white' : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     {accessTab === 'join' && (
@@ -608,7 +626,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         zh: '房间码',
                         rif: 'Lkod n texxamt',
                       })}
-                      className={`w-full min-h-[46px] px-4 rounded-xl bg-black/70 border border-white/[0.1] focus:border-white/40 text-sm font-mono uppercase tracking-wider text-white placeholder:text-zinc-500 placeholder:normal-case placeholder:tracking-normal outline-none ${TV_FOCUS_CLASS}`}
+                      className="w-full min-h-[46px] px-4 rounded-xl bg-black/70 border border-white/[0.1] focus:border-violet-400/60 focus:ring-2 focus:ring-violet-500/20 text-sm font-mono uppercase tracking-wider text-white placeholder:text-zinc-500 placeholder:normal-case placeholder:tracking-normal outline-none transition-all"
                     />
                     <button
                       type="submit"
@@ -695,13 +713,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </motion.section>
             </div>
 
-            {/* Right Editorial Architectural Index (Desktop only) */}
+            {/* Right Spatial Vision Pro Glass Architectural Index (Desktop only) */}
             <motion.aside
               initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.38, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
               aria-hidden="true"
-              className="hidden lg:grid lg:col-span-6 grid-cols-2 border border-white/[0.1] rounded-lg overflow-hidden bg-[var(--bg-obsidian)]/80 divide-x divide-y divide-white/[0.08]"
+              className="hidden lg:grid lg:col-span-6 grid-cols-2 gap-3"
             >
               {[
                 {
@@ -745,7 +763,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   }),
                 },
               ].map((cell) => (
-                <div key={cell.index} className="p-6 flex flex-col justify-between min-h-[168px]">
+                <MagneticTiltCard
+                  key={cell.index}
+                  maxTiltDeg={4.5}
+                  sheenTone="rgba(167, 139, 250, 0.14)"
+                  className="rounded-2xl bg-[#07070c]/62 backdrop-blur-xl border border-white/[0.08] shadow-[0_20px_50px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.12)] p-6 flex flex-col justify-between min-h-[168px]"
+                >
                   <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
                     <span>{cell.index}</span>
                     <span className="text-zinc-300">{cell.tag}</span>
@@ -756,7 +779,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     </h2>
                     <p className="text-xs text-zinc-400 leading-relaxed">{cell.desc}</p>
                   </div>
-                </div>
+                </MagneticTiltCard>
               ))}
             </motion.aside>
           </div>

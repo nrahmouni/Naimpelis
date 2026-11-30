@@ -6,6 +6,7 @@ import {
   scheduleFocusDwellPrewarm,
 } from '../../utils/predictivePrefetch';
 import { PosterImage } from '../ui/PosterImage';
+import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 import { RiffanBookmarkIcon } from '../ui/RiffanIcons';
 import { CURATED_4K_TMDB_SET } from './catalogConstants';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag';
@@ -78,51 +79,57 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = ({
               : 'rtv-gpu-card w-full text-left cursor-pointer active:scale-[0.98] block rounded-xl focus:outline-none'
           }
         >
-          <div
-            className={
-              is4kCard
-                ? 'relative aspect-[2/3] w-full card-4k-border-beam shadow-[var(--shadow-elevation-2)]'
-                : useV2MediaCard
-                ? 'relative aspect-[2/3] w-full rounded-[var(--radius-md)] overflow-hidden bg-[var(--bg-surface)] border border-[var(--border-subtle)] group-hover:border-[var(--brand-glow)]/55 shadow-[var(--shadow-elevation-1)] group-hover:shadow-[var(--shadow-elevation-2)] transition-all duration-200'
-                : 'relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[var(--bg-surface)] border border-white/[0.08] group-hover:border-white/25 shadow-[0_10px_24px_rgba(0,0,0,0.5)] transition-all duration-200'
-            }
+          <MagneticTiltCard
+            maxTiltDeg={6.5}
+            sheenTone={is4kCard ? 'rgba(251, 191, 36, 0.2)' : 'rgba(255, 255, 255, 0.16)'}
+            className="rounded-[var(--radius-md)]"
           >
-            <div className={is4kCard ? 'card-4k-inner' : 'w-full h-full'}>
-              <PosterImage
-                src={normalized.poster || normalized.backdrop}
-                alt={normalized.title}
-                aspect="poster"
-                imgClassName="sm:group-hover:scale-105 transition-transform duration-300"
-                fallbackTitle={normalized.title}
-                fallbackIcon={fallbackIcon}
-              />
+            <div
+              className={
+                is4kCard
+                  ? 'relative aspect-[2/3] w-full card-4k-border-beam shadow-[var(--shadow-elevation-2)]'
+                  : useV2MediaCard
+                  ? 'relative aspect-[2/3] w-full rounded-[var(--radius-md)] overflow-hidden bg-[#08080e] border border-white/[0.08] group-hover:border-white/25 shadow-[var(--shadow-elevation-1)] group-hover:shadow-[var(--shadow-elevation-2)] transition-all duration-200'
+                  : 'relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#08080e] border border-white/[0.08] group-hover:border-white/25 shadow-[0_10px_24px_rgba(0,0,0,0.5)] transition-all duration-200'
+              }
+            >
+              <div className={is4kCard ? 'card-4k-inner' : 'w-full h-full'}>
+                <PosterImage
+                  src={normalized.poster || normalized.backdrop}
+                  alt={normalized.title}
+                  aspect="poster"
+                  imgClassName="sm:group-hover:scale-105 transition-transform duration-300"
+                  fallbackTitle={normalized.title}
+                  fallbackIcon={fallbackIcon}
+                />
 
-              {/* Hover Reveal Play Overlay + Bottom Gradient */}
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent opacity-75 sm:opacity-60 sm:group-hover:opacity-95 transition-opacity duration-200" />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 hidden sm:flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200"
-              >
-                <span className="w-11 h-11 rounded-full bg-white/95 text-[#050507] shadow-[0_8px_24px_rgba(0,0,0,0.65)] flex items-center justify-center scale-90 group-hover:scale-100 transition-transform duration-200">
-                  <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current ml-0.5">
-                    <path d="M8 5v14l11-7z" />
-                  </svg>
+                {/* Hover Reveal Play Overlay + Bottom Gradient */}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent opacity-75 sm:opacity-60 sm:group-hover:opacity-95 transition-opacity duration-200" />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 hidden sm:flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+                >
+                  <span className="w-11 h-11 rounded-full bg-white/95 text-[#050507] shadow-[0_8px_24px_rgba(0,0,0,0.65)] flex items-center justify-center scale-90 group-hover:scale-100 transition-transform duration-200">
+                    <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current ml-0.5">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                  </span>
                 </span>
-              </span>
 
-              {typeof rankIndex === 'number' && (
-                <span className="pointer-events-none absolute bottom-2 left-2.5 font-display font-black text-3xl leading-none text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.98)] tabular-nums">
-                  {rankIndex}
-                </span>
-              )}
+                {typeof rankIndex === 'number' && (
+                  <span className="pointer-events-none absolute bottom-2 left-2.5 font-display font-black text-3xl leading-none text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.98)] tabular-nums">
+                    {rankIndex}
+                  </span>
+                )}
 
-              {is4kCard && (
-                <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-black/75 border border-amber-300/45 text-[10px] font-bold tracking-wider text-amber-200 shadow">
-                  4K
-                </span>
-              )}
+                {is4kCard && (
+                  <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-black/75 border border-amber-300/45 text-[10px] font-bold tracking-wider text-amber-200 shadow">
+                    4K
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
+          </MagneticTiltCard>
 
           <div className="px-0.5 pt-2 min-w-0">
             <h4 className="font-display font-semibold text-xs sm:text-[13px] text-[var(--text-primary)] leading-snug break-words group-hover:text-white transition-colors">

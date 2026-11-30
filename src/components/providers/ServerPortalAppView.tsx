@@ -37,6 +37,7 @@ import {
   filterChinaSportChannels,
   getChinaSportRegionLabel,
 } from './providerDirectoryUtils';
+import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 const BATCH_SIZE = 48;
 const SEARCH_DEBOUNCE_MS = 240;
@@ -710,7 +711,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
               {(overview.categories.live.length > 0 ||
                 overview.categories.movies.length > 0 ||
                 overview.categories.series.length > 0) && (
-                <section className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+                <section className="rounded-lg bg-[#050509]/82 border border-white/[0.08] p-4 sm:p-5 space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
                       <FolderOpen className="w-4 h-4 text-[var(--brand-glow)]" />
@@ -802,36 +803,42 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                   </div>
                   <div className="streamvid-rail no-scrollbar">
                     {overview.featuredLive.map((item) => (
-                      <button
+                      <MagneticTiltCard
                         key={item.id}
-                        type="button"
-                        onClick={() => handlePlayLive(item)}
-                        className="scroll-snap-item w-[210px] sm:w-[230px] rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group shrink-0 cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                        className="scroll-snap-item shrink-0 w-[210px] sm:w-[230px]"
+                        maxTiltDeg={5}
+                        sheenTone="rgba(56, 189, 248, 0.16)"
                       >
-                        <div className="relative w-full aspect-video bg-black">
-                          <PosterImage
-                            src={item.logo}
-                            alt={item.name}
-                            aspect="video"
-                            imgClassName="object-contain p-2 bg-[#09090E]"
-                            fallbackTitle={item.name}
-                            fallbackIcon={<Tv className="w-4 h-4" />}
-                          />
-                          <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
-                            <Play className="w-3.5 h-3.5 fill-current" />
-                          </span>
-                        </div>
-                        <div className="p-2.5 space-y-0.5 min-w-0">
-                          <p className="text-xs font-semibold text-white truncate">{item.name}</p>
-                          <p className="text-[11px] text-zinc-400 truncate tabular-nums">
-                            <span className="text-amber-300 font-semibold">
-                              {item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))}
-                            </span>{' '}
-                            · <span className="text-[#C4A7FF] font-semibold">{getCardLangLabel(item.name, item.categoryName, item.langTag)}</span>{' '}
-                            · {item.categoryName}
-                          </p>
-                        </div>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePlayLive(item)}
+                          className="w-full h-full rounded-lg bg-[#050509]/82 border border-white/[0.08] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                        >
+                          <div className="relative w-full aspect-video bg-black">
+                            <PosterImage
+                              src={item.logo}
+                              alt={item.name}
+                              aspect="video"
+                              imgClassName="object-contain p-2 bg-[#09090E]"
+                              fallbackTitle={item.name}
+                              fallbackIcon={<Tv className="w-4 h-4" />}
+                            />
+                            <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                            </span>
+                          </div>
+                          <div className="p-2.5 space-y-0.5 min-w-0">
+                            <p className="text-xs font-semibold text-white truncate">{item.name}</p>
+                            <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                              <span className="text-amber-300 font-semibold">
+                                {item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))}
+                              </span>{' '}
+                              · <span className="text-[#C4A7FF] font-semibold">{getCardLangLabel(item.name, item.categoryName, item.langTag)}</span>{' '}
+                              · {item.categoryName}
+                            </p>
+                          </div>
+                        </button>
+                      </MagneticTiltCard>
                     ))}
                   </div>
                 </section>
@@ -855,35 +862,41 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                   </div>
                   <div className="streamvid-rail no-scrollbar">
                     {overview.featuredMovies.map((item) => (
-                      <button
+                      <MagneticTiltCard
                         key={item.id}
-                        type="button"
-                        onClick={() => handlePlayMovie(item)}
-                        className="scroll-snap-item w-[140px] sm:w-[158px] rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group shrink-0 cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                        className="scroll-snap-item shrink-0 w-[140px] sm:w-[158px]"
+                        maxTiltDeg={5.5}
+                        sheenTone="rgba(168, 85, 247, 0.16)"
                       >
-                        <div className="relative w-full">
-                          <PosterImage
-                            src={item.poster}
-                            alt={item.name}
-                            aspect="poster"
-                            fallbackTitle={item.name}
-                            fallbackIcon={<Film className="w-4 h-4" />}
-                          />
-                          <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
-                            <Play className="w-3.5 h-3.5 fill-current" />
-                          </span>
-                        </div>
-                        <div className="p-2.5 space-y-0.5 min-w-0">
-                          <p className="text-xs font-semibold text-white truncate">{item.name}</p>
-                          <p className="text-[11px] text-zinc-400 truncate tabular-nums">
-                            <span className="text-amber-300 font-semibold">
-                              {item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))}
-                            </span>{' '}
-                            · <span className="text-[#C4A7FF] font-semibold">{getCardLangLabel(item.name, item.categoryName, item.langTag)}</span>{' '}
-                            · {item.categoryName}
-                          </p>
-                        </div>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePlayMovie(item)}
+                          className="w-full h-full rounded-lg bg-[#050509]/82 border border-white/[0.08] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                        >
+                          <div className="relative w-full">
+                            <PosterImage
+                              src={item.poster}
+                              alt={item.name}
+                              aspect="poster"
+                              fallbackTitle={item.name}
+                              fallbackIcon={<Film className="w-4 h-4" />}
+                            />
+                            <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                            </span>
+                          </div>
+                          <div className="p-2.5 space-y-0.5 min-w-0">
+                            <p className="text-xs font-semibold text-white truncate">{item.name}</p>
+                            <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                              <span className="text-amber-300 font-semibold">
+                                {item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))}
+                              </span>{' '}
+                              · <span className="text-[#C4A7FF] font-semibold">{getCardLangLabel(item.name, item.categoryName, item.langTag)}</span>{' '}
+                              · {item.categoryName}
+                            </p>
+                          </div>
+                        </button>
+                      </MagneticTiltCard>
                     ))}
                   </div>
                 </section>
@@ -907,38 +920,44 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                   </div>
                   <div className="streamvid-rail no-scrollbar">
                     {overview.featuredSeries.map((item) => (
-                      <button
+                      <MagneticTiltCard
                         key={item.id}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          setActiveSeriesModal(item);
-                        }}
-                        className="scroll-snap-item w-[140px] sm:w-[158px] rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group shrink-0 cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                        className="scroll-snap-item shrink-0 w-[140px] sm:w-[158px]"
+                        maxTiltDeg={5.5}
+                        sheenTone="rgba(168, 85, 247, 0.16)"
                       >
-                        <div className="relative w-full">
-                          <PosterImage
-                            src={item.poster}
-                            alt={item.name}
-                            aspect="poster"
-                            fallbackTitle={item.name}
-                            fallbackIcon={<Clapperboard className="w-4 h-4" />}
-                          />
-                          <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
-                            <Play className="w-3.5 h-3.5 fill-current" />
-                          </span>
-                        </div>
-                        <div className="p-2.5 space-y-0.5 min-w-0">
-                          <p className="text-xs font-semibold text-white truncate">{item.name}</p>
-                          <p className="text-[11px] text-zinc-400 truncate tabular-nums">
-                            <span className="text-amber-300 font-semibold">
-                              {item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))}
-                            </span>{' '}
-                            · <span className="text-[#C4A7FF] font-semibold">{getCardLangLabel(item.name, item.categoryName, item.langTag)}</span>{' '}
-                            · {item.categoryName}
-                          </p>
-                        </div>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setActiveSeriesModal(item);
+                          }}
+                          className="w-full h-full rounded-lg bg-[#050509]/82 border border-white/[0.08] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                        >
+                          <div className="relative w-full">
+                            <PosterImage
+                              src={item.poster}
+                              alt={item.name}
+                              aspect="poster"
+                              fallbackTitle={item.name}
+                              fallbackIcon={<Clapperboard className="w-4 h-4" />}
+                            />
+                            <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                            </span>
+                          </div>
+                          <div className="p-2.5 space-y-0.5 min-w-0">
+                            <p className="text-xs font-semibold text-white truncate">{item.name}</p>
+                            <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                              <span className="text-amber-300 font-semibold">
+                                {item.qualityTag || getProviderQualityTag(scoreProviderQuality(item.name, item.categoryName))}
+                              </span>{' '}
+                              · <span className="text-[#C4A7FF] font-semibold">{getCardLangLabel(item.name, item.categoryName, item.langTag)}</span>{' '}
+                              · {item.categoryName}
+                            </p>
+                          </div>
+                        </button>
+                      </MagneticTiltCard>
                     ))}
                   </div>
                 </section>
@@ -950,7 +969,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
 
       {/* DEDICATED CHINA SPORT VIEW (HONG KONG · TAIWÁN · CHINA) */}
       {serverTab === 'china_sport' && (
-        <section className="space-y-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5">
+        <section className="space-y-4 rounded-lg bg-[#050509]/82 border border-white/[0.08] p-4 sm:p-5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="space-y-0.5">
               <h2 className="font-display font-bold text-base text-white flex items-center gap-2">
@@ -1076,7 +1095,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
 
       {/* FULL ORGANIZED CATALOG VIEW (LIVE / MOVIES / SERIES) */}
       {serverTab !== 'overview' && serverTab !== 'china_sport' && (
-        <section className="space-y-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5">
+        <section className="space-y-4 rounded-lg bg-[#050509]/82 border border-white/[0.08] p-4 sm:p-5">
           {/* SEARCH + CATEGORY SELECT */}
           <div className="flex flex-col md:flex-row md:items-center gap-2.5">
             <div className="relative flex-1 min-w-0">
