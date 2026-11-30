@@ -12,6 +12,7 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag';
 import { RiffanChevronLeftIcon, RiffanChevronRightIcon } from '../ui/RiffanIcons';
+import type { HomeScrollMetrics } from '../../hooks/useHomeLenisScroll';
 import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface HomeHeroSpotlightProps {
@@ -22,6 +23,7 @@ interface HomeHeroSpotlightProps {
   onPlayMovie: (movie: CatalogMovie) => void;
   onOpenSeries: (series: CatalogMovie) => void;
   onPlayMatch: (match: SportsMatch) => void;
+  scrollStateRef?: React.MutableRefObject<HomeScrollMetrics>;
   isVideoPlayerOpen?: boolean;
 }
 
@@ -79,7 +81,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   onPlayMovie,
   onOpenSeries,
   onPlayMatch,
-  isVideoPlayerOpen: _isVideoPlayerOpen = false,
+  scrollStateRef,
+  isVideoPlayerOpen = false,
 }) => {
   const [slideIndex, setSlideIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -355,15 +358,19 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       }}
       className="group relative w-full min-h-[300px] sm:min-h-[430px] lg:min-h-[480px] rounded-[26px] overflow-hidden bg-[#000000] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_32px_90px_rgba(0,0,0,0.95)] flex items-end"
     >
-      {/* 1. Pure OLED Obsidian Ambient Spotlight Accent */}
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 ${
-          activeSlide.kind === 'match'
-            ? 'bg-[radial-gradient(ellipse_at_75%_25%,rgba(16,185,129,0.16),transparent_65%)]'
-            : 'bg-[radial-gradient(ellipse_at_75%_25%,rgba(124,58,237,0.18),transparent_65%)]'
-        }`}
-      />
+      {/* 1. Pure High-Performance Ambient Obsidian Stage (Zero 3D/WebGL overhead) */}
+      <div className="absolute inset-0 bg-[#000000] pointer-events-none overflow-hidden">
+        <div
+          className={`absolute -top-1/4 -right-1/4 w-[85%] h-[85%] rounded-full blur-[100px] opacity-25 transition-colors duration-1000 ${
+            activeSlide.kind === 'match'
+              ? 'bg-[#38BDF8]'
+              : activeSlide.kind === 'series'
+              ? 'bg-[#A78BFA]'
+              : 'bg-[#7C3AED]'
+          }`}
+        />
+        <div className="absolute -bottom-1/3 -left-1/4 w-[75%] h-[75%] rounded-full bg-[#1A1A24] blur-[90px] opacity-35" />
+      </div>
 
       {/* 2. Translucent Artwork Layer Blending Over Curved Crystal */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -553,7 +560,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           <MagneticTiltCard
             maxTiltDeg={5}
             sheenTone="rgba(56, 189, 248, 0.16)"
-            className="hidden md:flex shrink-0 w-72 rounded-2xl bg-[#07070c]/72 backdrop-blur-xl border border-white/[0.1] shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.14)] p-4 flex-col items-center gap-3"
+            className="hidden md:flex shrink-0 w-72 rounded-xl bg-[#0c0c14] border border-white/[0.1] shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.14)] p-4 flex-col items-center gap-3"
           >
             <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 text-center">
               {activeSlide.competition}

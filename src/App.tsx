@@ -402,7 +402,7 @@ export function App() {
           )}
 
           {activeWorld === 'entry' && !isMobileChatWithKeyboard && !isAutoImmersiveLandscape && (
-            <header className="shrink-0 z-30 h-14 px-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 bg-[#000000]/90 backdrop-blur-xl flex items-center justify-between gap-3">
+            <header className="shrink-0 z-30 h-14 px-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 bg-[#000000] border-b border-white/[0.08] flex items-center justify-between gap-3">
               <div className="flex items-center gap-1 min-w-0">
                 <button
                   type="button"

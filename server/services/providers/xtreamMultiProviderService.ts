@@ -2105,11 +2105,19 @@ export function injectPriorityXtreamTracksIntoChannels(
       .map((e) => e.track)
       .filter((tr) => !existingUrls.has(tr.sourceUrl));
     if (uniqueExtras.length === 0) return ch;
+    const isTdtNationalChannel =
+      ch.id.startsWith('tdt-') ||
+      ch.id === 'tdt-antena3' ||
+      ch.id === 'tdt-lasexta' ||
+      ch.id === 'tdt-cuatro' ||
+      ch.id === 'tdt-telecinco';
+    if (isTdtNationalChannel) {
+      // Spanish TDT channels use dedicated DVB/HLS broadcast headends; do not pollute with unverified Xtream streams
+      return ch;
+    }
     const isPriorityDirect =
       ch.id.startsWith('dazn-') ||
-      ch.id.startsWith('mplus-') ||
-      ch.id === 'tdt-antena3' ||
-      ch.id === 'tdt-lasexta';
+      ch.id.startsWith('mplus-');
     if (!isPriorityDirect) {
       return {
         ...ch,

@@ -90,7 +90,7 @@ try {
   // ignore cleanup permission errors
 }
 const MAX_LIVE_DVB_SESSIONS = 6;
-const DVB_SESSION_IDLE_MS = 90_000;
+const DVB_SESSION_IDLE_MS = 120_000;
 const liveDvbSessions = new Map<string, LiveDvbRelaySession>();
 const inflightDvbSessionStarts = new Map<string, Promise<string | null>>();
 const dvbSessionUpstreamMeta = new LruTtlCache<
@@ -148,7 +148,7 @@ export function getActiveDvbSessionPath(
   if (!fs.existsSync(plFile)) return null;
   try {
     const st = fs.statSync(plFile);
-    if (Date.now() - st.mtimeMs < 10_000) {
+    if (Date.now() - st.mtimeMs < 28_000) {
       existing.lastAccessAt = Date.now();
       return `/api/dvb-live/${sessionKey}/index.m3u8`;
     }
@@ -166,7 +166,7 @@ export function hasLiveDvbSessionReady(sessionKey: string): boolean {
   if (!fs.existsSync(plFile)) return false;
   try {
     const st = fs.statSync(plFile);
-    return Date.now() - st.mtimeMs < 12_000;
+    return Date.now() - st.mtimeMs < 32_000;
   } catch {
     return false;
   }
@@ -215,7 +215,7 @@ setInterval(() => {
       try {
         const plFile = path.join(sess.dir, 'index.m3u8');
         const st = fs.statSync(plFile);
-        if (now - st.mtimeMs > 12_000) {
+        if (now - st.mtimeMs > 35_000) {
           markDvbUpstreamDown(sess.upstreamUrl, 'Live HLS playlist stalled', 20_000);
           destroyLiveDvbSession(key);
         }

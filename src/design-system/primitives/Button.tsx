@@ -1,8 +1,8 @@
 import React from 'react';
-import { cva, type VariantProps } from 'class-variance-authority';
+import { createCva, type VariantProps } from './cva';
 import { RiffanSpinner } from '../icons/RiffanIcons';
 
-export const buttonVariants = cva(
+export const buttonVariants = createCva(
   'inline-flex items-center justify-center gap-2 font-display font-bold tracking-tight transition-all duration-150 select-none cursor-pointer disabled:opacity-45 disabled:pointer-events-none active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[var(--brand-glow)] focus-visible:outline-offset-2',
   {
     variants: {
@@ -50,9 +50,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   (
     {
       children,
-      variant,
-      size,
-      fullWidth,
+      variant = 'primary',
+      size = 'md',
+      fullWidth = false,
       loading = false,
       disabled,
       leftIcon,

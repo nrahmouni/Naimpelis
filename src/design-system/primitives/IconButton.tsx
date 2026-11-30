@@ -1,7 +1,7 @@
 import React from 'react';
-import { cva, type VariantProps } from 'class-variance-authority';
+import { createCva, type VariantProps } from './cva';
 
-export const iconButtonVariants = cva(
+export const iconButtonVariants = createCva(
   'inline-flex items-center justify-center rounded-full active:scale-95 transition-all duration-150 select-none cursor-pointer shrink-0 disabled:opacity-45 disabled:pointer-events-none',
   {
     variants: {
@@ -40,7 +40,7 @@ export interface IconButtonProps
 }
 
 export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
-  ({ children, variant, size, active, className = '', type = 'button', ...props }, ref) => (
+  ({ children, variant = 'glass', size = 'md', active = false, className = '', type = 'button', ...props }, ref) => (
     <button
       ref={ref}
       type={type}

@@ -425,7 +425,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.34, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-                className="relative overflow-hidden rounded-[22px] bg-[#06060b]/74 backdrop-blur-2xl backdrop-saturate-150 border border-white/[0.11] shadow-[0_32px_90px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.16),inset_0_-1px_0_rgba(255,255,255,0.04)] p-4 sm:p-5 space-y-3.5"
+                className="relative overflow-hidden rounded-[22px] bg-[#06060b] border border-white/[0.11] shadow-[0_32px_90px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.16),inset_0_-1px_0_rgba(255,255,255,0.04)] p-4 sm:p-5 space-y-3.5"
               >
                 {/* Sliding Mode Tabs */}
                 <div
@@ -761,7 +761,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   key={cell.index}
                   maxTiltDeg={4.5}
                   sheenTone="rgba(167, 139, 250, 0.14)"
-                  className="rounded-2xl bg-[#07070c]/62 backdrop-blur-xl border border-white/[0.08] shadow-[0_20px_50px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.12)] p-6 flex flex-col justify-between min-h-[168px]"
+                  className="rounded-xl bg-[#0b0c11] border border-white/[0.08] shadow-[0_20px_50px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.12)] p-6 flex flex-col justify-between min-h-[168px]"
                 >
                   <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
                     <span>{cell.index}</span>

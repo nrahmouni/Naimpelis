@@ -115,14 +115,16 @@ export function useHomeLenisScroll({
     });
 
     const handleLenisScroll = (instance: Lenis) => {
-      const progress = clamp(instance.scroll / computeHeroSpan(), 0, 1);
-      scrollStateRef.current.scrollY = instance.scroll;
+      const scrollVal = instance.scroll ?? 0;
+      const velocityVal = instance.velocity ?? 0;
+      const progress = clamp(scrollVal / computeHeroSpan(), 0, 1);
+      scrollStateRef.current.scrollY = scrollVal;
       scrollStateRef.current.progress = progress;
-      scrollStateRef.current.velocity = instance.velocity;
+      scrollStateRef.current.velocity = velocityVal;
 
-      globalWorldScrollMetrics.scrollY = instance.scroll;
+      globalWorldScrollMetrics.scrollY = scrollVal;
       globalWorldScrollMetrics.progress = progress;
-      globalWorldScrollMetrics.velocity = instance.velocity;
+      globalWorldScrollMetrics.velocity = velocityVal;
     };
 
     lenis.on('scroll', handleLenisScroll);

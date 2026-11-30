@@ -1,7 +1,7 @@
 import React from 'react';
-import { cva, type VariantProps } from 'class-variance-authority';
+import { createCva, type VariantProps } from './cva';
 
-export const chipVariants = cva(
+export const chipVariants = createCva(
   'min-h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all duration-150 border disabled:opacity-45 disabled:pointer-events-none',
   {
     variants: {

@@ -310,7 +310,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
 
   if (activeWorld === 'entry') {
     return (
-      <div ref={catalogScrollRef} className="w-full min-w-0 shrink-0 bg-[#000000]">
+      <div ref={catalogScrollRef} className="w-full min-w-0 shrink-0">
         <EntryHomeScreen
           lang={lang}
           sessionMode={sessionMode}

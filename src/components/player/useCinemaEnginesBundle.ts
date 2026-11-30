@@ -126,7 +126,6 @@ export function useCinemaEnginesBundle(args: UseCinemaEnginesBundleArgs) {
   useHlsPlaybackEngine({
     lang: args.lang,
     videoState: args.videoState,
-    isExtracting: args.isExtracting,
     videoRef: args.videoRef,
     hlsRef: args.hlsRef,
     isApplyingRemoteRef: args.isApplyingRemoteRef,
