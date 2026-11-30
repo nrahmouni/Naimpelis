@@ -94,6 +94,8 @@ async function verifyChannelPreplay(opts: {
 }): Promise<{
   ok: boolean;
   selectedTrackIndex: number;
+  backupStreamUrl?: string | null;
+  discardedTrackUrls?: string[];
   verification?: PreplayVerificationPayload;
   error?: string;
 }> {
@@ -111,10 +113,19 @@ async function verifyChannelPreplay(opts: {
       signal: opts.signal,
     });
     const json = await res.json().catch(() => null);
+    const discardedTrackUrls = Array.isArray(json?.discardedTrackUrls)
+      ? (json.discardedTrackUrls as string[])
+      : [];
+    const backupStreamUrl =
+      typeof json?.backupStreamUrl === 'string' && json.backupStreamUrl.trim()
+        ? json.backupStreamUrl.trim()
+        : null;
     if (!res.ok || !json?.success) {
       return {
         ok: false,
         selectedTrackIndex: 0,
+        backupStreamUrl,
+        discardedTrackUrls,
         verification: json?.verification,
         error: json?.error,
       };
@@ -122,6 +133,8 @@ async function verifyChannelPreplay(opts: {
     return {
       ok: true,
       selectedTrackIndex: typeof json.selectedTrackIndex === 'number' ? json.selectedTrackIndex : 0,
+      backupStreamUrl,
+      discardedTrackUrls,
       verification: json.verification,
     };
   } catch {
@@ -129,9 +142,30 @@ async function verifyChannelPreplay(opts: {
   }
 }
 
+function reportLiveQoeFailure(sourceUrl: string): void {
+  if (!sourceUrl) return;
+  fetch('/api/metrics/qoe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      platform: 'web',
+      startupMs: 0,
+      rebufferCount: 0,
+      rebufferMs: 0,
+      stallFailoverUsed: true,
+      sourceUrl,
+      failed: true,
+    }),
+  }).catch(() => {});
+}
+
 function isInstantDirectTdtStream(sourceUrl: string, resolverType: string): boolean {
   if (!sourceUrl) return false;
-  if (/^\/api\/(?:hls-proxy|iptv\/live|dvb-live|vod-manifest|providers\/live)/i.test(sourceUrl)) {
+  if (
+    /^\/api\/(?:hls-proxy|iptv\/live|dvb-live|vod-manifest|providers\/live|belix\/stream)/i.test(
+      sourceUrl
+    )
+  ) {
     return true;
   }
   if (
@@ -273,15 +307,20 @@ export function useLiveAndQueuePlayback(
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!resOk || !data?.success || !data?.streamUrl) {
+        reportLiveQoeFailure(channel.sourceUrl);
         if (allowSameMatchMirrorFallback && match.channels.length > 1) {
           const nextFailed = new Set(failedIndices);
           nextFailed.add(channelIndex);
           const remaining = match.channels
             .map((ch, idx) => ({ ch, idx }))
             .filter(({ idx }) => !nextFailed.has(idx));
-          const satCandidate = remaining.find(({ ch }) =>
-            /sat|1080p|dazn|\.m3u8|pig\.footunder/i.test(`${ch.label || ''} ${ch.sourceUrl || ''}`)
-          );
+          const satCandidate =
+            remaining.find(({ ch }) =>
+              /streamxhd|\/api\/(?:belix|providers|iptv)\/|\.m3u8(\?|$)/i.test(ch.sourceUrl || '')
+            ) ||
+            remaining.find(({ ch }) =>
+              /sat|1080p|dazn|\.m3u8|pig\.footunder/i.test(`${ch.label || ''} ${ch.sourceUrl || ''}`)
+            );
           const nextIdx = satCandidate ? satCandidate.idx : (remaining[0]?.idx ?? -1);
           if (nextIdx !== -1) {
             await handlePlaySportsMatch(match, nextIdx, nextFailed, extraction, true);
@@ -339,6 +378,7 @@ export function useLiveAndQueuePlayback(
       });
       if (reqSeq !== extractionReqSeqRef.current) return;
       if (!sportsPrecheck.ok) {
+        reportLiveQoeFailure(channel.sourceUrl);
         if (allowSameMatchMirrorFallback && match.channels.length > 1) {
           const nextFailed = new Set(failedIndices);
           nextFailed.add(channelIndex);
@@ -362,17 +402,30 @@ export function useLiveAndQueuePlayback(
         ? ` · En guía: ${vInfo.epgCurrentProgram}`
         : '';
 
-      const healthyChannels = match.channels
+      const discardedSet = new Set(sportsPrecheck.discardedTrackUrls || []);
+      const baseHealthy = match.channels
         .map((c, idx) => (idx === channelIndex ? { ...c, resolvedStreamUrl: data.streamUrl } : c))
-        .filter((_, idx) => !failedIndices.has(idx));
+        .filter((c, idx) => !failedIndices.has(idx) && (idx === channelIndex || !discardedSet.has(c.sourceUrl)));
+      const healthyChannels = baseHealthy.length > 0 ? baseHealthy : [channel];
       const activeIdxInHealthy = Math.max(
         0,
         healthyChannels.findIndex((c) => c.id === channel.id)
       );
+      const instantBackupCandidate = healthyChannels.find((c, idx) => {
+        if (idx === activeIdxInHealthy) return false;
+        const u = c.resolvedStreamUrl || c.sourceUrl;
+        return Boolean(u && u !== data.streamUrl && isInstantDirectTdtStream(u, c.resolverType || 'tdt_hls'));
+      });
+      const resolvedBackupUrl =
+        (sportsPrecheck.backupStreamUrl && sportsPrecheck.backupStreamUrl !== data.streamUrl
+          ? sportsPrecheck.backupStreamUrl
+          : instantBackupCandidate?.resolvedStreamUrl || instantBackupCandidate?.sourceUrl) ||
+        undefined;
 
       const nextState: VideoState = {
         mode: data.mode || 'hls',
         url: data.streamUrl,
+        backupStreamUrl: resolvedBackupUrl,
         rawSourceUrl: channel.sourceUrl,
         title: match.title,
         subtitle: `${match.competition} · ${channel.label}${epgLiveSuffix}`,
@@ -489,12 +542,16 @@ export function useLiveAndQueuePlayback(
       let data: {
         success?: boolean;
         streamUrl?: string;
+        backupStreamUrl?: string | null;
+        discardedTrackUrls?: string[];
         mode?: VideoState['mode'];
         verification?: PreplayVerificationPayload;
         error?: string;
       } | null = null;
       let resolvedSignalIndex = signalIndex;
       let resolvedSignal = chosenSignal;
+      let preflightFailed = false;
+      const preflightDiscardedUrls = new Set<string>();
 
       setExtractionLabel(
         `${effectiveTdtCh.name} · Comprobando señal, idioma y Guía TV...`
@@ -523,6 +580,9 @@ export function useLiveAndQueuePlayback(
           signal,
         });
         if (reqSeq !== extractionReqSeqRef.current) return;
+        for (const badUrl of preflight.discardedTrackUrls || []) {
+          preflightDiscardedUrls.add(badUrl);
+        }
         if (preflight.ok) {
           const picked = orderedCandidates[preflight.selectedTrackIndex] || orderedCandidates[0];
           if (picked) {
@@ -533,9 +593,13 @@ export function useLiveAndQueuePlayback(
           data = {
             success: true,
             streamUrl: resolvedSignal.sourceUrl,
+            backupStreamUrl: preflight.backupStreamUrl || null,
+            discardedTrackUrls: preflight.discardedTrackUrls,
             mode: /\.(mp4|mkv|webm)(\?|$)/i.test(resolvedSignal.sourceUrl) ? 'direct' : 'hls',
             verification: preflight.verification,
           };
+        } else if (preflightDiscardedUrls.has(resolvedSignal.sourceUrl)) {
+          preflightFailed = true;
         }
       } else {
         const cachedTdt = getCachedClientExtract(signalResolver, chosenSignal.sourceUrl);
@@ -557,19 +621,26 @@ export function useLiveAndQueuePlayback(
             signal,
           });
           if (reqSeq !== extractionReqSeqRef.current) return;
+          for (const badUrl of preflight.discardedTrackUrls || []) {
+            preflightDiscardedUrls.add(badUrl);
+          }
           if (preflight.ok) {
             resOk = true;
             data = {
               success: true,
               streamUrl: cachedTdt.streamUrl,
+              backupStreamUrl: preflight.backupStreamUrl || null,
+              discardedTrackUrls: preflight.discardedTrackUrls,
               mode: cachedTdt.mode || 'hls',
               verification: preflight.verification,
             };
+          } else {
+            preflightFailed = true;
           }
         }
       }
 
-      if (!data) {
+      if (!data && !preflightFailed) {
         const params = new URLSearchParams({
           url: resolvedSignal.sourceUrl,
           resolverType: resolvedSignal.resolverType || signalResolver,
@@ -602,8 +673,14 @@ export function useLiveAndQueuePlayback(
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!resOk || !data?.success || !data?.streamUrl) {
+        reportLiveQoeFailure(resolvedSignal.sourceUrl);
         if (allowSameChannelBackup && effectiveTdtCh.channels.length > 1) {
           const nextFailed = getNextFailedSet(failedSignals);
+          effectiveTdtCh.channels.forEach((sig, idx) => {
+            if (preflightDiscardedUrls.has(sig.sourceUrl)) {
+              nextFailed.add(idx);
+            }
+          });
           const nextIdx = effectiveTdtCh.channels.findIndex((_, idx) => !nextFailed.has(idx));
           if (nextIdx !== -1) {
             await handlePlayTdtChannel(
@@ -627,7 +704,7 @@ export function useLiveAndQueuePlayback(
       const verifiedProgramLabel = vInfo?.epgCurrentProgram || liveProgramHint;
       const verifiedLangTag = vInfo?.resolvedLang ? ` · ${vInfo.resolvedLang}` : '';
 
-      const mappedTracks: StreamTrack[] = effectiveTdtCh.channels.map((sig, idx) => ({
+      const allMappedTracks: StreamTrack[] = effectiveTdtCh.channels.map((sig, idx) => ({
         id: sig.id,
         label: `${effectiveTdtCh.name} · ${sig.label}`,
         lang: sig.lang || 'ES',
@@ -636,10 +713,34 @@ export function useLiveAndQueuePlayback(
         resolverType: sig.resolverType || 'tdt_hls',
         resolvedStreamUrl: idx === resolvedSignalIndex ? data.streamUrl : undefined,
       }));
+      const filteredMappedTracks = allMappedTracks.filter(
+        (tr) => tr.sourceUrl === resolvedSignal.sourceUrl || !preflightDiscardedUrls.has(tr.sourceUrl)
+      );
+      const mappedTracks = filteredMappedTracks.length > 0 ? filteredMappedTracks : allMappedTracks;
+      const activeMappedIdx = Math.max(
+        0,
+        mappedTracks.findIndex(
+          (tr) => tr.id === resolvedSignal.id && tr.sourceUrl === resolvedSignal.sourceUrl
+        )
+      );
+      const fallbackInstantTrack = mappedTracks.find((tr, idx) => {
+        if (idx === activeMappedIdx) return false;
+        const candidateUrl = tr.resolvedStreamUrl || tr.sourceUrl;
+        return Boolean(
+          candidateUrl &&
+            candidateUrl !== data.streamUrl &&
+            isInstantDirectTdtStream(candidateUrl, tr.resolverType || 'tdt_hls')
+        );
+      });
+      const resolvedBackupStreamUrl =
+        (data.backupStreamUrl && data.backupStreamUrl !== data.streamUrl
+          ? data.backupStreamUrl
+          : fallbackInstantTrack?.resolvedStreamUrl || fallbackInstantTrack?.sourceUrl) || undefined;
 
       const nextState: VideoState = {
         mode: data.mode || 'hls',
         url: data.streamUrl,
+        backupStreamUrl: resolvedBackupStreamUrl,
         rawSourceUrl: resolvedSignal.sourceUrl,
         title: effectiveTdtCh.name,
         subtitle: verifiedProgramLabel
@@ -649,7 +750,7 @@ export function useLiveAndQueuePlayback(
         isPlaying: true,
         isLive: true,
         tracks: mappedTracks,
-        activeTrackIndex: resolvedSignalIndex,
+        activeTrackIndex: activeMappedIdx,
         seriesMeta: undefined,
         verification: vInfo
           ? {

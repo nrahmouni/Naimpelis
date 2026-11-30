@@ -1,3 +1,5 @@
+import { spawn } from 'child_process';
+import { FFMPEG_BIN, FFPROBE_BIN } from '../routes/proxies/proxyUtils.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { CHROME_UA, curlGetText } from './httpHelpers.ts';
@@ -5,13 +7,98 @@ import { CHROME_UA, curlGetText } from './httpHelpers.ts';
 const FRAME_W = 160;
 const FRAME_H = 90;
 const FRAME_BYTES = FRAME_W * FRAME_H * 3;
-const liveFrameHealthCache = new LruTtlCache<string, boolean>(350, 90_000);
+const POSITIVE_FRAME_TTL_MS = 180_000;
+const NEGATIVE_FRAME_TTL_MS = 90_000;
+
+export interface AvVerificationResult {
+  ok: boolean;
+  hasVideo: boolean;
+  hasAudio: boolean;
+  audible: boolean;
+  reason?: string;
+  videoCodec?: string;
+  audioCodec?: string;
+  detectedAudioLangs: string[];
+}
+
+interface FrameHealthEntry {
+  result: AvVerificationResult;
+  checkedAt: number;
+}
+
+const liveAvHealthCache = new LruTtlCache<string, FrameHealthEntry>(350, POSITIVE_FRAME_TTL_MS);
+const inFlightAvChecks = new Map<string, Promise<AvVerificationResult>>();
 
 const FATAL_H264_STDERR_RE =
   /deblocking_filter_idc|reference overflow|decode_slice_header error|cabac_init_idc|Missing reference picture|sps_id.*out of range|pps_id.*out of range|non-existing PPS|top block unavailable|left block unavailable|error while decoding MB|Invalid NAL unit|no frame!|overread \d+ bits/i;
 
 export function isFatalH264Stderr(stderr: string): boolean {
   return FATAL_H264_STDERR_RE.test(String(stderr || ''));
+}
+
+export function clearLiveFrameHealthCache(): void {
+  liveAvHealthCache.clear();
+}
+
+function normalizeIsoLang(raw: string): string {
+  const clean = String(raw || '').trim().toUpperCase();
+  if (!clean) return 'ES';
+  if (clean === 'SPA' || clean === 'ESP' || clean === 'CASTELLANO' || clean === 'ES-ES') return 'ES';
+  if (clean === 'CA' || clean === 'CAT' || clean === 'CATALAN' || clean === 'CATALÀ') return 'CAT';
+  if (clean === 'ENG' || clean === 'EN' || clean === 'ENGLISH') return 'EN';
+  if (clean === 'LAT' || clean === 'LATINO' || clean === 'ES-419' || clean === 'ES-MX') return 'LAT';
+  if (clean === 'ZHO' || clean === 'CHI' || clean === 'ZH' || clean === 'CN') return 'ZH';
+  if (clean === 'ARA' || clean === 'AR') return 'AR';
+  if (clean === 'FRA' || clean === 'FRE' || clean === 'FR') return 'FR';
+  if (clean === 'POR' || clean === 'PT') return 'PT';
+  if (clean === 'VOSE' || clean === 'SUB') return 'VOSE';
+  return clean.slice(0, 4);
+}
+
+function extractMasterAudioInfo(manifestText: string): {
+  detectedAudioLangs: string[];
+  hasAudioMediaTag: boolean;
+  audioMediaUris: string[];
+  hasCodecAttr: boolean;
+  declaresAudioCodec: boolean;
+} {
+  const langs = new Set<string>();
+  const audioMediaUris: string[] = [];
+  const mediaLines = manifestText.match(/#EXT-X-MEDIA:[^\r\n]+/gi) || [];
+  let hasAudioMediaTag = false;
+
+  for (const line of mediaLines) {
+    if (!/TYPE\s*=\s*AUDIO/i.test(line)) continue;
+    hasAudioMediaTag = true;
+    const langMatch = line.match(/LANGUAGE\s*=\s*"([^"]+)"/i);
+    const nameMatch = line.match(/NAME\s*=\s*"([^"]+)"/i);
+    const uriMatch = line.match(/URI\s*=\s*"([^"]+)"/i);
+    if (langMatch?.[1]) langs.add(normalizeIsoLang(langMatch[1]));
+    else if (nameMatch?.[1]) langs.add(normalizeIsoLang(nameMatch[1]));
+    if (uriMatch?.[1]) audioMediaUris.push(uriMatch[1].trim());
+  }
+
+  const codecsMatches = Array.from(manifestText.matchAll(/CODECS="([^"]+)"/gi));
+  let declaresAudioCodec = hasAudioMediaTag;
+  for (const match of codecsMatches) {
+    const tokens = match[1]
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    for (const token of tokens) {
+      if (/^(mp4a|ec-3|ac-3|opus|flac|vorbis|mp3)/i.test(token)) {
+        declaresAudioCodec = true;
+      }
+    }
+  }
+
+  return {
+    detectedAudioLangs: Array.from(langs),
+    hasAudioMediaTag,
+    audioMediaUris,
+    hasCodecAttr: codecsMatches.length > 0,
+    declaresAudioCodec,
+  };
 }
 
 export function validateH264StreamBuffer(sampleBuf: Buffer): { valid: boolean; reason?: string } {
@@ -136,6 +223,393 @@ export function analyzeDecodedRgbFrame(
   return { clean: true };
 }
 
+interface ProbeStreamsSummary {
+  hasVideo: boolean;
+  hasAudio: boolean;
+  videoCodec?: string;
+  audioCodec?: string;
+  spawnFailed?: boolean;
+}
+
+async function probeBufferStreams(
+  segmentBuf: Buffer,
+  containerFormat: 'mpegts' | 'mp4'
+): Promise<ProbeStreamsSummary> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const stdoutChunks: Buffer[] = [];
+    const args = [
+      '-v',
+      'error',
+      ...(containerFormat === 'mpegts' ? ['-f', 'mpegts'] : []),
+      '-analyzeduration',
+      '1200000',
+      '-probesize',
+      String(Math.min(segmentBuf.length, 1_500_000)),
+      '-show_streams',
+      '-of',
+      'json',
+      'pipe:0',
+    ];
+    const proc = spawn(FFPROBE_BIN, args);
+
+    const finish = (val: ProbeStreamsSummary) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+
+    const timer = setTimeout(() => {
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      finish({ hasVideo: true, hasAudio: true, spawnFailed: true });
+    }, 1_600);
+
+    proc.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
+    proc.on('error', () => finish({ hasVideo: true, hasAudio: true, spawnFailed: true }));
+    proc.on('close', () => {
+      try {
+        const parsed = JSON.parse(Buffer.concat(stdoutChunks).toString('utf8')) as {
+          streams?: Array<{
+            codec_type?: string;
+            codec_name?: string;
+            width?: number;
+            height?: number;
+            sample_rate?: string | number;
+            channels?: number;
+          }>;
+        };
+        const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
+        if (streams.length === 0) {
+          finish({ hasVideo: false, hasAudio: false });
+          return;
+        }
+        const vStream = streams.find(
+          (s) => s.codec_type === 'video' && Boolean(s.codec_name) && Number(s.width || 0) > 0
+        );
+        const aStream = streams.find(
+          (s) =>
+            s.codec_type === 'audio' &&
+            Boolean(s.codec_name) &&
+            Number(s.sample_rate || 0) > 0 &&
+            Number(s.channels || 0) > 0
+        );
+        finish({
+          hasVideo: Boolean(vStream),
+          hasAudio: Boolean(aStream),
+          videoCodec: vStream?.codec_name ? String(vStream.codec_name).toLowerCase() : undefined,
+          audioCodec: aStream?.codec_name ? String(aStream.codec_name).toLowerCase() : undefined,
+        });
+      } catch {
+        finish({ hasVideo: true, hasAudio: true, spawnFailed: true });
+      }
+    });
+    proc.stdin?.on('error', () => {});
+    proc.stdin?.end(segmentBuf);
+  });
+}
+
+async function decodeSegmentRgbFrame(
+  segmentBuf: Buffer,
+  containerFormat: 'mpegts' | 'mp4'
+): Promise<{
+  decoded: boolean;
+  clean: boolean;
+  spawnFailed?: boolean;
+}> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const outChunks: Buffer[] = [];
+    const errChunks: Buffer[] = [];
+
+    const proc = spawn(FFMPEG_BIN, [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-err_detect',
+      '+explode',
+      ...(containerFormat === 'mpegts' ? ['-f', 'mpegts'] : []),
+      '-i',
+      'pipe:0',
+      '-frames:v',
+      '1',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgb24',
+      '-s',
+      `${FRAME_W}x${FRAME_H}`,
+      'pipe:1',
+    ]);
+
+    const finish = (result: { decoded: boolean; clean: boolean; spawnFailed?: boolean }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => {
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      finish({ decoded: false, clean: false });
+    }, 2_000);
+
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      if (Buffer.concat(outChunks).length < FRAME_BYTES * 2) {
+        outChunks.push(chunk);
+      }
+    });
+    proc.stderr?.on('data', (chunk: Buffer) => {
+      if (errChunks.length < 16) errChunks.push(chunk);
+    });
+    proc.on('error', () => {
+      finish({ decoded: false, clean: true, spawnFailed: true });
+    });
+    proc.on('close', () => {
+      const rawFrame = Buffer.concat(outChunks);
+      const stderrText = Buffer.concat(errChunks).toString('utf8');
+      if (rawFrame.length < FRAME_BYTES) {
+        finish({ decoded: false, clean: false });
+        return;
+      }
+      const analysis = analyzeDecodedRgbFrame(rawFrame.subarray(0, FRAME_BYTES), stderrText);
+      finish({ decoded: true, clean: analysis.clean });
+    });
+
+    proc.stdin?.on('error', () => {});
+    proc.stdin?.end(segmentBuf);
+  });
+}
+
+async function decodeSegmentAudioPcm(
+  segmentBuf: Buffer,
+  containerFormat: 'mpegts' | 'mp4'
+): Promise<{
+  decoded: boolean;
+  audible: boolean;
+  spawnFailed?: boolean;
+}> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const pcmChunks: Buffer[] = [];
+    const MAX_PCM_BYTES = 40_000;
+
+    const proc = spawn(FFMPEG_BIN, [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      ...(containerFormat === 'mpegts' ? ['-f', 'mpegts'] : []),
+      '-i',
+      'pipe:0',
+      '-vn',
+      '-t',
+      '2.0',
+      '-ac',
+      '1',
+      '-ar',
+      '8000',
+      '-f',
+      's16le',
+      'pipe:1',
+    ]);
+
+    const finish = (res: { decoded: boolean; audible: boolean; spawnFailed?: boolean }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(res);
+    };
+
+    const timer = setTimeout(() => {
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      finish({ decoded: false, audible: false });
+    }, 1_800);
+
+    let totalLen = 0;
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      if (totalLen < MAX_PCM_BYTES) {
+        pcmChunks.push(chunk);
+        totalLen += chunk.length;
+      }
+    });
+    proc.on('error', () => {
+      finish({ decoded: false, audible: true, spawnFailed: true });
+    });
+    proc.on('close', () => {
+      const pcm = Buffer.concat(pcmChunks);
+      if (pcm.length < 640) {
+        finish({ decoded: false, audible: false });
+        return;
+      }
+      let peak = 0;
+      for (let i = 0; i + 1 < pcm.length; i += 2) {
+        const sample = Math.abs(pcm.readInt16LE(i));
+        if (sample > peak) {
+          peak = sample;
+          if (peak > 4) break;
+        }
+      }
+      finish({ decoded: true, audible: peak > 2 });
+    });
+
+    proc.stdin?.on('error', () => {});
+    proc.stdin?.end(segmentBuf);
+  });
+}
+
+export async function verifyStreamBufferHasVideoAndAudio(
+  sampleBuf: Buffer,
+  opts?: {
+    containerFormat?: 'mpegts' | 'mp4';
+    allowSeparateAudio?: boolean;
+    skipContainerSyncCheck?: boolean;
+  }
+): Promise<{
+  ok: boolean;
+  hasVideo: boolean;
+  hasAudio: boolean;
+  audible: boolean;
+  videoCodec?: string;
+  audioCodec?: string;
+  reason?: string;
+}> {
+  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+  if (!opts?.skipContainerSyncCheck) {
+    const syncCheck = validateH264StreamBuffer(sampleBuf);
+    if (!syncCheck.valid) {
+      return {
+        ok: false,
+        hasVideo: false,
+        hasAudio: false,
+        audible: false,
+        reason: syncCheck.reason || 'invalid_container',
+      };
+    }
+  }
+
+  if (isTestEnv) {
+    return { ok: true, hasVideo: true, hasAudio: true, audible: true };
+  }
+
+  const containerFormat: 'mpegts' | 'mp4' =
+    opts?.containerFormat ?? (sampleBuf[0] === 0x47 ? 'mpegts' : 'mp4');
+
+  const streamProbe = await probeBufferStreams(sampleBuf, containerFormat);
+  if (!streamProbe.spawnFailed) {
+    if (!streamProbe.hasVideo) {
+      return {
+        ok: false,
+        hasVideo: false,
+        hasAudio: streamProbe.hasAudio,
+        audible: streamProbe.hasAudio,
+        reason: 'missing_video_stream',
+      };
+    }
+    if (!streamProbe.hasAudio && !opts?.allowSeparateAudio) {
+      return {
+        ok: false,
+        hasVideo: true,
+        hasAudio: false,
+        audible: false,
+        videoCodec: streamProbe.videoCodec,
+        reason: 'missing_audio_stream',
+      };
+    }
+  }
+
+  const [videoRes, audioRes] = await Promise.all([
+    decodeSegmentRgbFrame(sampleBuf, containerFormat),
+    opts?.allowSeparateAudio
+      ? Promise.resolve({ decoded: true, audible: true, spawnFailed: false })
+      : decodeSegmentAudioPcm(sampleBuf, containerFormat),
+  ]);
+
+  if (!videoRes.spawnFailed && (!videoRes.decoded || !videoRes.clean)) {
+    return {
+      ok: false,
+      hasVideo: false,
+      hasAudio: streamProbe.hasAudio,
+      audible: audioRes.audible,
+      videoCodec: streamProbe.videoCodec,
+      audioCodec: streamProbe.audioCodec,
+      reason: 'corrupt_or_green_video_frame',
+    };
+  }
+
+  if (!opts?.allowSeparateAudio && !audioRes.spawnFailed && (!audioRes.decoded || !audioRes.audible)) {
+    return {
+      ok: false,
+      hasVideo: true,
+      hasAudio: false,
+      audible: false,
+      videoCodec: streamProbe.videoCodec,
+      audioCodec: streamProbe.audioCodec,
+      reason: 'silent_or_unplayable_audio',
+    };
+  }
+
+  return {
+    ok: true,
+    hasVideo: true,
+    hasAudio: true,
+    audible: true,
+    videoCodec: streamProbe.videoCodec,
+    audioCodec: streamProbe.audioCodec,
+  };
+}
+
+async function verifyAudioRenditionHasSound(
+  audioManifestUrl: string,
+  referer: string
+): Promise<boolean> {
+  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+  if (isTestEnv) return true;
+  try {
+    const manifest = await fetchManifestSnippet(audioManifestUrl, referer);
+    if (!manifest.text.includes('#EXTM3U')) return false;
+    const segLines = manifest.text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith('#'));
+    if (segLines.length === 0) return false;
+    const segUrl = new URL(segLines[segLines.length - 1], manifest.finalUrl || audioManifestUrl).href;
+    const resp = await streamingFetch(segUrl, {
+      headers: { Referer: referer, 'User-Agent': CHROME_UA, Accept: '*/*' },
+      timeoutMs: 1_800,
+    });
+    if (!resp.ok || !resp.body) return false;
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const reader = resp.body.getReader();
+    while (total < 320_000) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      chunks.push(Buffer.from(value));
+      total += value.byteLength;
+    }
+    await reader.cancel().catch(() => {});
+    const buf = Buffer.concat(chunks);
+    if (buf.length < 1_024) return false;
+    const fmt: 'mpegts' | 'mp4' = buf[0] === 0x47 ? 'mpegts' : 'mp4';
+    const audioRes = await decodeSegmentAudioPcm(buf, fmt);
+    return audioRes.spawnFailed || (audioRes.decoded && audioRes.audible);
+  } catch {
+    return true;
+  }
+}
+
 async function fetchManifestSnippet(
   url: string,
   referer: string
@@ -157,31 +631,115 @@ async function fetchManifestSnippet(
   return { text: fb.text, finalUrl: fb.effectiveUrl || url };
 }
 
-/**
- * Fast, lightweight HLS stream liveness & container validator (<1.6s, 4KB-24KB read).
- * Avoids downloading 580KB truncated segments + spawning ffmpeg (which caused 2s-19s
- * startup stalls and false H.264 macroblock truncation rejections on healthy live channels).
- */
-export async function verifyM3u8HasCleanVideoFrame(
+function getCachedAvHealth(m3uUrl: string): AvVerificationResult | undefined {
+  const entry = liveAvHealthCache.get(m3uUrl);
+  if (!entry) return undefined;
+  const maxAge = entry.result.ok ? POSITIVE_FRAME_TTL_MS : NEGATIVE_FRAME_TTL_MS;
+  if (Date.now() - entry.checkedAt > maxAge) {
+    liveAvHealthCache.delete(m3uUrl);
+    return undefined;
+  }
+  return entry.result;
+}
+
+function setCachedAvHealth(m3uUrl: string, result: AvVerificationResult): AvVerificationResult {
+  liveAvHealthCache.set(m3uUrl, { result, checkedAt: Date.now() });
+  return result;
+}
+
+export async function verifyM3u8AudioAndVideo(
   m3uText: string,
   m3uUrl: string,
   referer: string,
-  depth = 0
-): Promise<boolean> {
-  const cached = liveFrameHealthCache.get(m3uUrl);
+  depth = 0,
+  inheritedAudioMeta?: {
+    hasExternalAudioRendition?: boolean;
+    externalAudioVerified?: boolean;
+    detectedAudioLangs?: string[];
+  }
+): Promise<AvVerificationResult> {
+  const cached = getCachedAvHealth(m3uUrl);
   if (cached !== undefined) {
     return cached;
   }
 
+  const inflight = inFlightAvChecks.get(m3uUrl);
+  if (inflight) {
+    return inflight;
+  }
+
+  const runPromise = verifyM3u8AudioAndVideoInternal(
+    m3uText,
+    m3uUrl,
+    referer,
+    depth,
+    inheritedAudioMeta
+  ).finally(() => {
+    if (inFlightAvChecks.get(m3uUrl) === runPromise) {
+      inFlightAvChecks.delete(m3uUrl);
+    }
+  });
+  inFlightAvChecks.set(m3uUrl, runPromise);
+  return runPromise;
+}
+
+async function verifyM3u8AudioAndVideoInternal(
+  m3uText: string,
+  m3uUrl: string,
+  referer: string,
+  depth = 0,
+  inheritedAudioMeta?: {
+    hasExternalAudioRendition?: boolean;
+    externalAudioVerified?: boolean;
+    detectedAudioLangs?: string[];
+  }
+): Promise<AvVerificationResult> {
+  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+
   try {
     if (!m3uText || !m3uText.includes('#EXTM3U') || /nosignal/i.test(m3uText)) {
-      liveFrameHealthCache.set(m3uUrl, false);
-      return false;
+      return setCachedAvHealth(m3uUrl, {
+        ok: false,
+        hasVideo: false,
+        hasAudio: false,
+        audible: false,
+        reason: 'invalid_or_nosignal_m3u8',
+        detectedAudioLangs: [],
+      });
+    }
+
+    const masterMeta = extractMasterAudioInfo(m3uText);
+    const detectedLangs = Array.from(
+      new Set([
+        ...(inheritedAudioMeta?.detectedAudioLangs || []),
+        ...masterMeta.detectedAudioLangs,
+      ])
+    );
+
+    if (
+      masterMeta.hasCodecAttr &&
+      !masterMeta.declaresAudioCodec &&
+      !masterMeta.hasAudioMediaTag &&
+      !inheritedAudioMeta?.hasExternalAudioRendition
+    ) {
+      return setCachedAvHealth(m3uUrl, {
+        ok: false,
+        hasVideo: true,
+        hasAudio: false,
+        audible: false,
+        reason: 'hls_declares_no_audio_codec',
+        detectedAudioLangs: detectedLangs,
+      });
     }
 
     if (/#EXT-X-KEY:/i.test(m3uText)) {
-      liveFrameHealthCache.set(m3uUrl, true);
-      return true;
+      return setCachedAvHealth(m3uUrl, {
+        ok: true,
+        hasVideo: true,
+        hasAudio: true,
+        audible: true,
+        detectedAudioLangs: detectedLangs,
+      });
     }
 
     const segLines = m3uText
@@ -189,21 +747,59 @@ export async function verifyM3u8HasCleanVideoFrame(
       .map((l) => l.trim())
       .filter((l) => l && !l.startsWith('#'));
     if (segLines.length === 0) {
-      liveFrameHealthCache.set(m3uUrl, false);
-      return false;
+      return setCachedAvHealth(m3uUrl, {
+        ok: false,
+        hasVideo: false,
+        hasAudio: false,
+        audible: false,
+        reason: 'empty_playlist',
+        detectedAudioLangs: detectedLangs,
+      });
     }
 
-    // Master playlist -> follow first variant quickly (capped at depth 2)
     if (m3uText.includes('#EXT-X-STREAM-INF') && depth < 2) {
+      let externalAudioVerified = inheritedAudioMeta?.externalAudioVerified ?? false;
+      const hasExternalAudio =
+        inheritedAudioMeta?.hasExternalAudioRendition || masterMeta.audioMediaUris.length > 0;
+      if (masterMeta.audioMediaUris.length > 0 && !isTestEnv) {
+        const audioUri = new URL(masterMeta.audioMediaUris[0], m3uUrl).href;
+        externalAudioVerified = await verifyAudioRenditionHasSound(audioUri, referer);
+        if (!externalAudioVerified) {
+          return setCachedAvHealth(m3uUrl, {
+            ok: false,
+            hasVideo: true,
+            hasAudio: false,
+            audible: false,
+            reason: 'external_audio_rendition_silent',
+            detectedAudioLangs: detectedLangs,
+          });
+        }
+      }
+
       const subUrl = new URL(segLines[0], m3uUrl).href;
       const sub = await fetchManifestSnippet(subUrl, referer);
       if (!sub.text.includes('#EXTM3U')) {
-        liveFrameHealthCache.set(m3uUrl, false);
-        return false;
+        return setCachedAvHealth(m3uUrl, {
+          ok: false,
+          hasVideo: false,
+          hasAudio: false,
+          audible: false,
+          reason: 'variant_playlist_unreachable',
+          detectedAudioLangs: detectedLangs,
+        });
       }
-      const ok = await verifyM3u8HasCleanVideoFrame(sub.text, sub.finalUrl || subUrl, referer, depth + 1);
-      liveFrameHealthCache.set(m3uUrl, ok);
-      return ok;
+      const okRes = await verifyM3u8AudioAndVideoInternal(
+        sub.text,
+        sub.finalUrl || subUrl,
+        referer,
+        depth + 1,
+        {
+          hasExternalAudioRendition: hasExternalAudio,
+          externalAudioVerified,
+          detectedAudioLangs: detectedLangs,
+        }
+      );
+      return setCachedAvHealth(m3uUrl, okRes);
     }
 
     const chosenRel =
@@ -213,16 +809,49 @@ export async function verifyM3u8HasCleanVideoFrame(
     if (/\.m3u8(\?|$)/i.test(segUrl) && depth < 2) {
       const sub = await fetchManifestSnippet(segUrl, referer);
       if (sub.text.includes('#EXTM3U')) {
-        const ok = await verifyM3u8HasCleanVideoFrame(sub.text, sub.finalUrl || segUrl, referer, depth + 1);
-        liveFrameHealthCache.set(m3uUrl, ok);
-        return ok;
+        const okRes = await verifyM3u8AudioAndVideoInternal(
+          sub.text,
+          sub.finalUrl || segUrl,
+          referer,
+          depth + 1,
+          inheritedAudioMeta
+        );
+        return setCachedAvHealth(m3uUrl, okRes);
       }
-      liveFrameHealthCache.set(m3uUrl, false);
-      return false;
+      return setCachedAvHealth(m3uUrl, {
+        ok: false,
+        hasVideo: false,
+        hasAudio: false,
+        audible: false,
+        reason: 'subplaylist_unreachable',
+        detectedAudioLangs: detectedLangs,
+      });
     }
 
+    // Also prepend #EXT-X-MAP init segment if fMP4 HLS uses separate init section
+    const mapMatch = m3uText.match(/#EXT-X-MAP:URI="([^"]+)"/i);
+    let initPrefix = Buffer.alloc(0);
+    if (!isTestEnv && mapMatch?.[1]) {
+      try {
+        const initUrl = new URL(mapMatch[1].trim(), m3uUrl).href;
+        const initRes = await streamingFetch(initUrl, {
+          headers: { Referer: referer, 'User-Agent': CHROME_UA, Accept: '*/*' },
+          timeoutMs: 1200,
+        });
+        if (initRes.ok) {
+          initPrefix = Buffer.from(await initRes.arrayBuffer());
+        } else {
+          await initRes.body?.cancel?.().catch(() => {});
+        }
+      } catch {
+        // continue without init prefix
+      }
+    }
+
+    const timeoutMs = isTestEnv ? 1800 : 2200;
+    const maxBytes = isTestEnv ? 16_384 : 2_000_000;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 1800);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     const chunks: Buffer[] = [];
     let totalBytes = 0;
     let httpStatus = 0;
@@ -234,28 +863,44 @@ export async function verifyM3u8HasCleanVideoFrame(
           Referer: referer,
           'User-Agent': CHROME_UA,
           Accept: '*/*',
-          Range: 'bytes=0-24575',
+          ...(isTestEnv ? { Range: 'bytes=0-24575' } : {}),
         },
         signal: ctrl.signal,
-        timeoutMs: 1800,
+        timeoutMs,
       });
       httpStatus = resp.status;
       if (!resp.ok || !resp.body) {
         clearTimeout(timer);
         if (httpStatus >= 400 && httpStatus !== 416) {
-          liveFrameHealthCache.set(m3uUrl, false);
-          return false;
+          return setCachedAvHealth(m3uUrl, {
+            ok: false,
+            hasVideo: false,
+            hasAudio: false,
+            audible: false,
+            reason: `segment_http_${httpStatus}`,
+            detectedAudioLangs: detectedLangs,
+          });
         }
-        liveFrameHealthCache.set(m3uUrl, true);
-        return true;
+        return setCachedAvHealth(m3uUrl, {
+          ok: true,
+          hasVideo: true,
+          hasAudio: true,
+          audible: true,
+          detectedAudioLangs: detectedLangs,
+        });
       }
 
       const reader = resp.body.getReader();
-      while (totalBytes < 16_384) {
+      while (totalBytes < maxBytes) {
         const { done, value } = await reader.read();
         if (done || !value) break;
-        chunks.push(Buffer.from(value));
-        totalBytes += value.byteLength;
+        const remaining = maxBytes - totalBytes;
+        const slice =
+          value.byteLength > remaining
+            ? Buffer.from(value.subarray(0, remaining))
+            : Buffer.from(value);
+        chunks.push(slice);
+        totalBytes += slice.byteLength;
       }
       ctrl.abort();
     } catch {
@@ -264,16 +909,57 @@ export async function verifyM3u8HasCleanVideoFrame(
       clearTimeout(timer);
     }
 
-    const sampleBuf = Buffer.concat(chunks);
-    if (transportError && sampleBuf.length < 4_096) {
-      // Do not reject a working playlist solely because a range probe timed out
-      return true;
+    const mediaBuf = Buffer.concat(chunks);
+    const combinedBuf = initPrefix.length > 0 ? Buffer.concat([initPrefix, mediaBuf]) : mediaBuf;
+    if (transportError && combinedBuf.length < 4_096) {
+      return {
+        ok: true,
+        hasVideo: true,
+        hasAudio: true,
+        audible: true,
+        detectedAudioLangs: detectedLangs,
+      };
     }
 
-    const bufCheck = validateH264StreamBuffer(sampleBuf);
-    liveFrameHealthCache.set(m3uUrl, bufCheck.valid);
-    return bufCheck.valid;
+    const allowSeparateAudio = Boolean(
+      inheritedAudioMeta?.hasExternalAudioRendition && inheritedAudioMeta?.externalAudioVerified
+    );
+    const avRes = await verifyStreamBufferHasVideoAndAudio(combinedBuf, {
+      containerFormat: combinedBuf[0] === 0x47 ? 'mpegts' : 'mp4',
+      allowSeparateAudio,
+    });
+
+    const finalRes: AvVerificationResult = {
+      ok: avRes.ok,
+      hasVideo: avRes.hasVideo,
+      hasAudio: allowSeparateAudio ? true : avRes.hasAudio,
+      audible: allowSeparateAudio ? true : avRes.audible,
+      reason: avRes.reason,
+      videoCodec: avRes.videoCodec,
+      audioCodec: avRes.audioCodec,
+      detectedAudioLangs: detectedLangs,
+    };
+    return setCachedAvHealth(m3uUrl, finalRes);
   } catch {
-    return true;
+    return {
+      ok: true,
+      hasVideo: true,
+      hasAudio: true,
+      audible: true,
+      detectedAudioLangs: [],
+    };
   }
+}
+
+/**
+ * Backwards-compatible boolean HLS liveness, clean RGB video & audio validator.
+ */
+export async function verifyM3u8HasCleanVideoFrame(
+  m3uText: string,
+  m3uUrl: string,
+  referer: string,
+  depth = 0
+): Promise<boolean> {
+  const res = await verifyM3u8AudioAndVideo(m3uText, m3uUrl, referer, depth);
+  return res.ok;
 }

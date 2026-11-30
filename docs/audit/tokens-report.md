@@ -1,18 +1,18 @@
 # RiffanTV v2 — Auditoría de Design Tokens
 
-Generado: `2026-11-30T10:15:43.914Z`
-Archivos escaneados (`src/**/*.{ts,tsx,css}` excluyendo sprites/iconos/assets/tokens.css): **503**
+Generado: `2026-11-30T12:47:41.093Z`
+Archivos escaneados (`src/**/*.{ts,tsx,css}` excluyendo sprites/iconos/assets/tokens.css): **509**
 
 ## Resumen de Métricas Actuales vs Target v2
 
 | Métrica | Valor Medido | Target Final v2 |
 |---|---|---|
-| Colores hex distintos | **898** | `< 60` (solo gráficos justificados) |
-| Ocurrencias totales de hex | **4228** | Minimizado vía tokens `@theme` |
-| Archivos con hex literal | **236** | `< 15` |
-| Ocurrencias `rounded-2xl` | **0** | `0` (migrar a `rounded-lg` = 20px / `rounded-md` = 12px) |
-| Ocurrencias `rounded-3xl` | **0** | `0` (migrar a `rounded-xl` = 28px) |
-| Ocurrencias `backdrop-blur*` | **3** | `<= 12` (máx. 4 superficies oficiales) |
+| Colores hex distintos | **906** | `< 60` (solo gráficos justificados) |
+| Ocurrencias totales de hex | **4276** | Minimizado vía tokens `@theme` |
+| Archivos con hex literal | **239** | `< 15` |
+| Ocurrencias `rounded-2xl` | **2** | `0` (migrar a `rounded-lg` = 20px / `rounded-md` = 12px) |
+| Ocurrencias `rounded-3xl` | **1** | `0` (migrar a `rounded-xl` = 28px) |
+| Ocurrencias `backdrop-blur*` | **16** | `<= 12` (máx. 4 superficies oficiales) |
 
 ## Top 40 Colores Hex por Frecuencia
 
@@ -22,15 +22,15 @@ Archivos escaneados (`src/**/*.{ts,tsx,css}` excluyendo sprites/iconos/assets/to
 | `#3B82F6` | 219 | 30 |
 | `#60A5FA` | 136 | 22 |
 | `#38BDF8` | 130 | 47 |
+| `#9146FF` | 110 | 52 |
 | `#FACC15` | 105 | 37 |
-| `#9146FF` | 104 | 51 |
-| `#8B5CF6` | 101 | 51 |
+| `#8B5CF6` | 102 | 52 |
+| `#22D3EE` | 87 | 23 |
 | `#F43F5E` | 86 | 26 |
-| `#22D3EE` | 80 | 22 |
 | `#2563EB` | 73 | 25 |
 | `#0F172A` | 65 | 18 |
 | `#F59E0B` | 62 | 28 |
-| `#7C3AED` | 59 | 34 |
+| `#7C3AED` | 60 | 35 |
 | `#E11D48` | 49 | 27 |
 | `#10B981` | 48 | 29 |
 | `#EF4444` | 46 | 22 |
@@ -40,7 +40,7 @@ Archivos escaneados (`src/**/*.{ts,tsx,css}` excluyendo sprites/iconos/assets/to
 | `#FF5E1A` | 41 | 6 |
 | `#00A9E0` | 39 | 6 |
 | `#DC2626` | 39 | 16 |
-| `#000000` | 35 | 18 |
+| `#000000` | 36 | 19 |
 | `#93C5FD` | 35 | 11 |
 | `#0284C7` | 34 | 14 |
 | `#06B6D4` | 33 | 22 |
@@ -63,14 +63,14 @@ Archivos escaneados (`src/**/*.{ts,tsx,css}` excluyendo sprites/iconos/assets/to
 
 | Clase Tailwind | Ocurrencias | Archivos |
 |---|---:|---:|
-| `rounded-xl` | 1051 | 184 |
-| `rounded-lg` | 921 | 184 |
-| `rounded-full` | 714 | 157 |
+| `rounded-xl` | 1070 | 186 |
+| `rounded-lg` | 926 | 185 |
+| `rounded-full` | 727 | 158 |
 | `rounded-[var` | 87 | 23 |
 | `rounded` | 83 | 45 |
 | `rounded-md` | 47 | 29 |
 | `rounded-[24px` | 24 | 12 |
-| `rounded-t` | 15 | 15 |
+| `rounded-t` | 16 | 16 |
 | `rounded-r` | 8 | 4 |
 | `rounded-[2px` | 8 | 5 |
 | `rounded-l` | 6 | 2 |
@@ -83,22 +83,26 @@ Archivos escaneados (`src/**/*.{ts,tsx,css}` excluyendo sprites/iconos/assets/to
 | `rounded-[28px` | 2 | 2 |
 | `rounded-bl` | 2 | 2 |
 | `rounded-br` | 2 | 2 |
+| `rounded-2xl` | 2 | 2 |
 | `rounded-sm` | 2 | 1 |
 | `rounded-[28` | 1 | 1 |
 | `rounded-[4px` | 1 | 1 |
 | `rounded-xs` | 1 | 1 |
-| `rounded-[15px` | 1 | 1 |
 
 ## Uso de Glassmorphism (`backdrop-blur*`)
 
 | Clase | Ocurrencias | Archivos |
 |---|---:|---:|
+| `backdrop-blur-xl` | 8 | 1 |
+| `backdrop-blur-md` | 4 | 1 |
 | `backdrop-blur` | 3 | 1 |
+| `backdrop-blur-sm` | 1 | 1 |
 
 ### Top Archivos con `backdrop-blur*`
 
 | Archivo | Ocurrencias | Clases |
 |---|---:|---|
+| `src/components/reels/CineReelsWorldView.tsx` | 13 | `backdrop-blur-xl`, `backdrop-blur-md`, `backdrop-blur-sm` |
 | `src/index.css` | 3 | `backdrop-blur` |
 
 ## Mapa Oficial de Migración Hex → Token (`Obsidian Cinematic`)

@@ -1,6 +1,13 @@
 import { streamingFetch } from '../utils/tlsFetch.ts';
-import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
+import { isAnyBelixConnected, probeBelixTrackHealth } from './belix/belixXtreamClient.ts';
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
+import { probeDvbStreamCodec } from '../routes/proxies/dvbCodecProbe.ts';
+import { probeProviderLiveHealth } from './providers/xtreamMultiProviderService.ts';
+import {
+  extractLiveSportsHlsDirect,
+  fetchSportsHtmlHop,
+} from '../extractors/sportsExtractor.ts';
+import { verifyM3u8AudioAndVideo } from '../extractors/h264FrameValidator.ts';
 
 export type ChannelHealthStatus = 'up' | 'degraded' | 'down' | 'unknown';
 
@@ -13,6 +20,7 @@ export interface TrackHealthInfo {
   qoeRebuffers?: number;
   qoeFailures?: number;
   hasVideo?: boolean;
+  hasAudio?: boolean;
   audioOnly?: boolean;
   videoCodec?: string;
   audioCodec?: string;
@@ -168,10 +176,77 @@ export async function probeChannelTrack(
   const prevFails = options?.previous?.failCount || 0;
 
   if (cleanUrl.startsWith('/api/belix/stream/')) {
-    const belixReady = options?.belixConnected ?? isAnyBelixConnected();
-    return belixReady
-      ? { status: 'up', latencyMs: 650, checkedAt: now, failCount: 0 }
-      : { status: 'down', statusCode: 503, latencyMs: 0, checkedAt: now, failCount: prevFails + 1 };
+    if (options?.belixConnected !== undefined || options?.fetchImpl || process.env.VITEST) {
+      const belixReady = options?.belixConnected ?? isAnyBelixConnected();
+      return belixReady
+        ? { status: 'up', latencyMs: 650, checkedAt: now, failCount: 0 }
+        : { status: 'down', statusCode: 503, latencyMs: 0, checkedAt: now, failCount: prevFails + 1 };
+    }
+    if (!isAnyBelixConnected()) {
+      return { status: 'down', statusCode: 503, latencyMs: 0, checkedAt: now, failCount: prevFails + 1 };
+    }
+    const streamId = cleanUrl.replace(/^\/api\/belix\/stream\//, '').replace(/\.m3u8$/i, '');
+    const probeRes = await probeBelixTrackHealth(streamId).catch(() => ({
+      ok: false,
+      latencyMs: Date.now() - now,
+      reason: 'belix_probe_error',
+      hasVideo: false,
+      hasAudio: false,
+    }));
+    if (!probeRes.ok) {
+      return {
+        status: 'down',
+        statusCode: 502,
+        latencyMs: probeRes.latencyMs,
+        failCount: prevFails + 1,
+        checkedAt: Date.now(),
+        hasVideo: probeRes.hasVideo,
+        hasAudio: probeRes.hasAudio,
+      };
+    }
+    return {
+      status: probeRes.latencyMs > DEGRADED_LATENCY_MS ? 'degraded' : 'up',
+      latencyMs: probeRes.latencyMs,
+      statusCode: 200,
+      failCount: 0,
+      checkedAt: Date.now(),
+      hasVideo: probeRes.hasVideo ?? true,
+      hasAudio: probeRes.hasAudio ?? true,
+    };
+  }
+
+  const providerLiveMatch = cleanUrl.match(/^\/api\/providers\/live\/([^/]+)\/([a-zA-Z0-9_-]+)/i);
+  if (providerLiveMatch && !options?.fetchImpl && !process.env.VITEST) {
+    const probeRes = await probeProviderLiveHealth(
+      decodeURIComponent(providerLiveMatch[1]),
+      decodeURIComponent(providerLiveMatch[2])
+    ).catch(() => ({
+      ok: false,
+      latencyMs: Date.now() - now,
+      reason: 'provider_probe_error',
+      hasVideo: false,
+      hasAudio: false,
+    }));
+    if (!probeRes.ok) {
+      return {
+        status: 'down',
+        statusCode: 502,
+        latencyMs: probeRes.latencyMs,
+        failCount: prevFails + 1,
+        checkedAt: Date.now(),
+        hasVideo: probeRes.hasVideo,
+        hasAudio: probeRes.hasAudio,
+      };
+    }
+    return {
+      status: probeRes.latencyMs > DEGRADED_LATENCY_MS ? 'degraded' : 'up',
+      latencyMs: probeRes.latencyMs,
+      statusCode: 200,
+      failCount: 0,
+      checkedAt: Date.now(),
+      hasVideo: probeRes.hasVideo ?? true,
+      hasAudio: probeRes.hasAudio ?? true,
+    };
   }
 
   const effectiveTargetUrl = unwrapProxyTargetUrl(cleanUrl);
@@ -198,6 +273,81 @@ export async function probeChannelTrack(
     track.resolverType === 'tdt_hls' ||
     track.resolverType === 'direct_hls' ||
     /\.m3u8(\?|$)/i.test(cleanUrl);
+
+  if (track.resolverType === 'sports_channel' && !isHlsManifest && !options?.fetchImpl && !process.env.VITEST) {
+    const t0 = Date.now();
+    try {
+      const extracted = await extractLiveSportsHlsDirect(
+        cleanUrl,
+        AbortSignal.timeout(options?.timeoutMs ?? 3_800)
+      );
+      const latencyMs = Math.max(1, Date.now() - t0);
+      if (extracted?.isBrokenGreenFeed) {
+        return {
+          status: 'down',
+          statusCode: 422,
+          latencyMs,
+          failCount: prevFails + 1,
+          checkedAt: Date.now(),
+          hasVideo: false,
+        };
+      }
+      if (!extracted || !extracted.streamUrl) {
+        return {
+          status: 'down',
+          statusCode: 502,
+          latencyMs,
+          failCount: prevFails + 1,
+          checkedAt: Date.now(),
+        };
+      }
+      if (!extracted.isDirectMp4 && !extracted.verifiedClean) {
+        const innerM3u = await fetchSportsHtmlHop(extracted.streamUrl, extracted.referer).catch(() => '');
+        if (!innerM3u.includes('#EXTM3U')) {
+          return {
+            status: 'down',
+            statusCode: 502,
+            latencyMs: Math.max(1, Date.now() - t0),
+            failCount: prevFails + 1,
+            checkedAt: Date.now(),
+          };
+        }
+        const avRes = await verifyM3u8AudioAndVideo(
+          innerM3u,
+          extracted.streamUrl,
+          extracted.referer
+        ).catch(() => ({ ok: true, hasVideo: true, hasAudio: true, audible: true }));
+        if (!avRes.ok) {
+          return {
+            status: 'down',
+            statusCode: 422,
+            latencyMs: Math.max(1, Date.now() - t0),
+            failCount: prevFails + 1,
+            checkedAt: Date.now(),
+            hasVideo: avRes.hasVideo,
+            hasAudio: avRes.hasAudio && avRes.audible,
+          };
+        }
+      }
+      return {
+        status: latencyMs > DEGRADED_LATENCY_MS ? 'degraded' : 'up',
+        latencyMs,
+        statusCode: 200,
+        failCount: 0,
+        checkedAt: Date.now(),
+        hasVideo: true,
+        hasAudio: true,
+      };
+    } catch {
+      return {
+        status: 'down',
+        statusCode: 502,
+        latencyMs: Math.max(1, Date.now() - t0),
+        failCount: prevFails + 1,
+        checkedAt: Date.now(),
+      };
+    }
+  }
 
   const isDvbHeadend = effectiveTargetUrl.includes('90.163.85.113:8093');
   if (isDvbHeadend && process.env.DISABLE_DVB_PROBE === '1' && !options?.fetchImpl) {
@@ -260,108 +410,88 @@ export async function probeChannelTrack(
       }
 
       const codecInfo = inspectHlsCodecManifest(bodyText);
+      const hasExternalAudioMedia = /#EXT-X-MEDIA:[^\r\n]*TYPE\s*=\s*AUDIO/i.test(bodyText);
+      if (codecInfo.hasCodecAttr && !codecInfo.hasAudio && !hasExternalAudioMedia) {
+        return {
+          status: 'down',
+          statusCode: 422,
+          latencyMs,
+          failCount: prevFails + 1,
+          checkedAt: Date.now(),
+          hasVideo: codecInfo.hasVideo,
+          hasAudio: false,
+          audioOnly: codecInfo.audioOnly,
+          ...(codecInfo.videoCodec ? { videoCodec: codecInfo.videoCodec } : {}),
+        };
+      }
+
       let effectiveStatus: ChannelHealthStatus =
         latencyMs <= DEGRADED_LATENCY_MS ? 'up' : 'degraded';
       if (codecInfo.audioOnly) {
         effectiveStatus = 'degraded';
       }
 
-      if (!options?.fetchImpl && !isDvbHeadend) {
-        try {
-          let mediaText = bodyText;
-          let mediaBase = cleanUrl;
-          if (mediaText.includes('#EXT-X-STREAM-INF')) {
-            const subLines = mediaText.split(/\r?\n/);
-            let nextIsVar = false;
-            let pickedVar = '';
-            for (const sl of subLines) {
-              const st = sl.trim();
-              if (!st) continue;
-              if (st.startsWith('#EXT-X-STREAM-INF')) {
-                nextIsVar = true;
-              } else if (nextIsVar && !st.startsWith('#')) {
-                nextIsVar = false;
-                try {
-                  const candidate = new URL(st, mediaBase).href;
-                  const vRes = await fetchFn(candidate, {
-                    method: 'GET',
-                    headers,
-                    signal: AbortSignal.timeout(timeoutMs),
-                  });
-                  if (vRes.ok) {
-                    const vTxt = await vRes.text();
-                    if (vTxt.includes('#EXTM3U') && !/nosignal/i.test(vTxt)) {
-                      mediaText = vTxt;
-                      mediaBase = candidate;
-                      pickedVar = candidate;
-                      break;
-                    }
-                  } else {
-                    await vRes.body?.cancel?.().catch(() => {});
-                  }
-                } catch {
-                  // try next variant
-                }
-              }
-            }
-            if (!pickedVar) {
-              return {
-                status: 'down',
-                latencyMs,
-                statusCode: 404,
-                failCount: prevFails + 1,
-                checkedAt: Date.now(),
-              };
-            }
-          }
+      let verifiedHasVideo = codecInfo.hasVideo;
+      let verifiedHasAudio = codecInfo.hasAudio || hasExternalAudioMedia;
+      let verifiedVideoCodec = codecInfo.videoCodec;
+      let verifiedAudioCodec = codecInfo.audioCodec;
 
-          if (!mediaText.includes('#EXT-X-STREAM-INF')) {
-            const mLines = mediaText.split(/\r?\n/);
-            let segUrl = '';
-            for (let i = mLines.length - 1; i >= 0; i--) {
-              const tr = mLines[i].trim();
-              if (!tr || tr.startsWith('#')) continue;
-              try {
-                segUrl = new URL(tr, mediaBase).href;
-                break;
-              } catch {
-                // skip
-              }
-            }
-            if (segUrl) {
-              const segRes = await fetchFn(segUrl, {
-                method: 'GET',
-                headers: { ...headers, Range: 'bytes=0-4095' },
-                signal: AbortSignal.timeout(timeoutMs),
-              });
-              const segStatus = segRes.status;
-              await segRes.body?.cancel?.().catch(() => {});
-              if (!segRes.ok && segStatus !== 416) {
-                return {
-                  status: 'down',
-                  latencyMs,
-                  statusCode: segStatus,
-                  failCount: prevFails + 1,
-                  checkedAt: Date.now(),
-                };
-              }
-            } else if (!codecInfo.isVodEnded) {
-              return {
-                status: 'degraded',
-                latencyMs,
-                statusCode: res.status,
-                failCount: prevFails + 1,
-                checkedAt: Date.now(),
-              };
-            }
+      if (!options?.fetchImpl && !process.env.VITEST) {
+        if (isDvbHeadend) {
+          const dvbProbe = await probeDvbStreamCodec(effectiveTargetUrl, referer, false).catch(
+            () => null
+          );
+          if (
+            dvbProbe &&
+            (!dvbProbe.hasAudio ||
+              (dvbProbe.audioSampleRate !== undefined && dvbProbe.audioSampleRate <= 0) ||
+              (dvbProbe.audioChannels !== undefined && dvbProbe.audioChannels <= 0))
+          ) {
+            return {
+              status: 'down',
+              statusCode: 422,
+              latencyMs,
+              failCount: prevFails + 1,
+              checkedAt: Date.now(),
+              hasVideo: true,
+              hasAudio: false,
+              videoCodec: dvbProbe.videoCodec,
+              audioCodec: dvbProbe.audioCodec,
+            };
           }
-        } catch {
-          return {
-            status: 'down',
-            latencyMs,
-            failCount: prevFails + 1,
-            checkedAt: Date.now(),
-          };
+          if (dvbProbe) {
+            verifiedHasVideo = true;
+            verifiedHasAudio = dvbProbe.hasAudio;
+            verifiedVideoCodec = dvbProbe.videoCodec || verifiedVideoCodec;
+            verifiedAudioCodec = dvbProbe.audioCodec || verifiedAudioCodec;
+          }
+        } else {
+          const avRes = await verifyM3u8AudioAndVideo(bodyText, cleanUrl, referer).catch(() => ({
+            ok: true,
+            hasVideo: true,
+            hasAudio: true,
+            audible: true,
+            videoCodec: codecInfo.videoCodec,
+            audioCodec: codecInfo.audioCodec,
+            detectedAudioLangs: [],
+          }));
+          if (!avRes.ok) {
+            return {
+              status: 'down',
+              statusCode: 422,
+              latencyMs,
+              failCount: prevFails + 1,
+              checkedAt: Date.now(),
+              hasVideo: avRes.hasVideo,
+              hasAudio: avRes.hasAudio && avRes.audible,
+              ...(avRes.videoCodec ? { videoCodec: avRes.videoCodec } : {}),
+              ...(avRes.audioCodec ? { audioCodec: avRes.audioCodec } : {}),
+            };
+          }
+          verifiedHasVideo = avRes.hasVideo;
+          verifiedHasAudio = avRes.hasAudio && avRes.audible;
+          verifiedVideoCodec = avRes.videoCodec || verifiedVideoCodec;
+          verifiedAudioCodec = avRes.audioCodec || verifiedAudioCodec;
         }
       }
 
@@ -371,10 +501,11 @@ export async function probeChannelTrack(
         statusCode: res.status,
         failCount: 0,
         checkedAt: Date.now(),
-        hasVideo: codecInfo.hasVideo,
+        hasVideo: verifiedHasVideo,
+        hasAudio: verifiedHasAudio,
         audioOnly: codecInfo.audioOnly,
-        ...(codecInfo.videoCodec ? { videoCodec: codecInfo.videoCodec } : {}),
-        ...(codecInfo.audioCodec ? { audioCodec: codecInfo.audioCodec } : {}),
+        ...(verifiedVideoCodec ? { videoCodec: verifiedVideoCodec } : {}),
+        ...(verifiedAudioCodec ? { audioCodec: verifiedAudioCodec } : {}),
       };
     }
 

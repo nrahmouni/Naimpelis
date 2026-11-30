@@ -200,6 +200,21 @@ export function createTrackAndQueuePlaybackHandlers(
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!res.ok || !data?.success || !data?.streamUrl) {
+        if (targetTrack.sourceUrl) {
+          fetch('/api/metrics/qoe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              platform: 'web',
+              startupMs: 0,
+              rebufferCount: 0,
+              rebufferMs: 0,
+              stallFailoverUsed: false,
+              sourceUrl: targetTrack.sourceUrl,
+              failed: true,
+            }),
+          }).catch(() => {});
+        }
         if (videoState.isLive) {
           showLanguageNotice({
             type: 'warning',
@@ -345,13 +360,17 @@ export function createTrackAndQueuePlaybackHandlers(
           }
         }
       }
-      fetch('/api/telemetry/qoe', {
+      fetch('/api/metrics/qoe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          type: 'error',
+          platform: 'web',
+          startupMs: 0,
+          rebufferCount: 0,
+          rebufferMs: 0,
+          stallFailoverUsed: true,
           sourceUrl: currentRawUrl,
-          reason,
+          failed: true,
         }),
       }).catch(() => {});
     }

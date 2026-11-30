@@ -30,6 +30,12 @@ export interface SubtitleCandidateRecord {
   source?: string;
 }
 
+/**
+ * Negative cache for dead stream URLs (40s TTL) to prevent hammering failing mirrors.
+ */
+export const deadTrackUrlCache = new Map<string, number>();
+const DEAD_TRACK_CACHE_TTL_MS = 40_000;
+
 function withExtractTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   return Promise.race([
     p.catch(() => fallback),
@@ -147,11 +153,30 @@ export async function resolveOrderedCandidateTracks(opts: {
     idx: number,
     candidate: TrackRecord
   ): Promise<{ idx: number; streamUrl: string; mode: 'hls' | 'direct'; updatedTrack: TrackRecord } | null> => {
+    if (candidate.sourceUrl && deadTrackUrlCache.has(candidate.sourceUrl)) {
+      const exp = deadTrackUrlCache.get(candidate.sourceUrl) || 0;
+      if (Date.now() < exp) {
+        deadTrackIndices.add(idx);
+        return null;
+      }
+    }
+
+    const markDead = () => {
+      deadTrackIndices.add(idx);
+      if (candidate.sourceUrl) {
+        deadTrackUrlCache.set(candidate.sourceUrl, Date.now() + DEAD_TRACK_CACHE_TTL_MS);
+        if (deadTrackUrlCache.size > 500) {
+          const oldest = deadTrackUrlCache.keys().next().value;
+          if (oldest) deadTrackUrlCache.delete(oldest);
+        }
+      }
+    };
+
     if (
       candidate.resolverType === 'web_embed' ||
       candidate.resolverType === 'bingetrix_en'
     ) {
-      deadTrackIndices.add(idx);
+      markDead();
       return null;
     }
 

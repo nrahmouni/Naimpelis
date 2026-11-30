@@ -197,7 +197,9 @@ export function getAllIptvChannels(): any[] {
   }
 
   const withXtreamPriority = injectPriorityXtreamTracksIntoChannels(combined);
-  const prioritized = channelHealthMonitor.prioritizeChannels(withXtreamPriority);
+  const prioritized = channelHealthMonitor.prioritizeChannels(withXtreamPriority, {
+    discardDownTracks: true,
+  });
   const byId = new Map<string, any>();
   for (const ch of prioritized) {
     if (ch?.id) byId.set(ch.id, ch);

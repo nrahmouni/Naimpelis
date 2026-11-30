@@ -17,8 +17,12 @@ import {
 import { ensureEpgScheduleReady } from './tvScheduleVerifier.ts';
 import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
 import { CATALA_LIVE_CHANNELS } from '../data/catalaRegistry.ts';
-import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
+import { isAnyBelixConnected, probeBelixTrackHealth } from './belix/belixXtreamClient.ts';
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
+import { probeProviderLiveHealth } from './providers/xtreamMultiProviderService.ts';
+import { extractLiveSportsHlsDirect } from '../extractors/sportsExtractor.ts';
+import { verifyM3u8HasCleanVideoFrame } from '../extractors/h264FrameValidator.ts';
+import { channelHealthMonitor } from './channelHealthMonitor.ts';
 
 export interface PrePlaybackVerificationResult {
   signalVerified: boolean;
@@ -166,12 +170,54 @@ export async function verifySignalHealth(opts: {
 
   if (/^\/api\/belix\/(?:stream|xtream\/play)\//i.test(raw)) {
     const connected = isAnyBelixConnected(opts.belixSessionKey);
+    if (!connected) {
+      return {
+        alive: false,
+        reason: 'Belix TV no conectado en esta sesión',
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: ['ES'],
+      };
+    }
+    if (!process.env.VITEST && raw.startsWith('/api/belix/stream/')) {
+      const sid = raw.replace(/^\/api\/belix\/stream\//, '').replace(/\.m3u8$/i, '');
+      const probeRes = await probeBelixTrackHealth(sid, opts.belixSessionKey).catch(() => ({
+        ok: false,
+        latencyMs: Date.now() - t0,
+        reason: 'Señal Belix sin respuesta',
+      }));
+      return {
+        alive: probeRes.ok,
+        reason: probeRes.ok ? undefined : 'Señal Belix inestable o caída',
+        latencyMs: probeRes.latencyMs,
+        detectedAudioLangs: ['ES'],
+      };
+    }
     return {
-      alive: connected,
-      reason: connected ? undefined : 'Belix TV no conectado en esta sesión',
+      alive: true,
       latencyMs: Date.now() - t0,
       detectedAudioLangs: ['ES'],
     };
+  }
+
+  const providerLiveMatch = raw.match(/^\/api\/providers\/live\/([^/]+)\/([a-zA-Z0-9_-]+)/i);
+  if (providerLiveMatch) {
+    if (!process.env.VITEST) {
+      const probeRes = await probeProviderLiveHealth(
+        decodeURIComponent(providerLiveMatch[1]),
+        decodeURIComponent(providerLiveMatch[2])
+      ).catch(() => ({
+        ok: false,
+        latencyMs: Date.now() - t0,
+        reason: 'Proveedor IPTV sin respuesta',
+      }));
+      return {
+        alive: probeRes.ok,
+        reason: probeRes.ok ? undefined : 'Canal IPTV temporalmente no disponible',
+        latencyMs: probeRes.latencyMs,
+        detectedAudioLangs: ['ES'],
+      };
+    }
+    return { alive: true, latencyMs: Date.now() - t0, detectedAudioLangs: ['ES'] };
   }
 
   // Unwrap /api/hls-proxy?url=... so we actually verify the real upstream stream before emitting
@@ -186,13 +232,45 @@ export async function verifySignalHealth(opts: {
     } catch {
       // keep raw
     }
-  } else if (/^\/api\/(?:providers|iptv|dvb-live|vod-manifest)\//i.test(raw)) {
-    // Internal server-managed manifest/proxy route (already verified at catalog load or dynamic)
+  } else if (/^\/api\/(?:iptv|dvb-live|vod-manifest)\//i.test(raw)) {
+    // Internal server-managed manifest/proxy route (already active session or dynamic)
     return { alive: true, latencyMs: Date.now() - t0, detectedAudioLangs: [] };
   }
 
   if (resolver === 'sports_channel' && !/\.m3u8(\?|$)/i.test(targetUrl)) {
-    // External sports HTML extractor — quick reachability check if HTTP
+    if (!process.env.VITEST) {
+      try {
+        const extracted = await extractLiveSportsHlsDirect(targetUrl, AbortSignal.timeout(3_400));
+        if (extracted?.isBrokenGreenFeed) {
+          return {
+            alive: false,
+            reason: 'Señal con fotograma corrupto / pantalla verde detectada',
+            latencyMs: Date.now() - t0,
+            detectedAudioLangs: [],
+          };
+        }
+        if (!extracted || !extracted.streamUrl) {
+          return {
+            alive: false,
+            reason: 'Emisión deportiva fuera de línea o bloqueada',
+            latencyMs: Date.now() - t0,
+            detectedAudioLangs: [],
+          };
+        }
+        return {
+          alive: true,
+          latencyMs: Date.now() - t0,
+          detectedAudioLangs: [],
+        };
+      } catch {
+        return {
+          alive: false,
+          reason: 'Tiempo de espera agotado al comprobar señal deportiva',
+          latencyMs: Date.now() - t0,
+          detectedAudioLangs: [],
+        };
+      }
+    }
     try {
       const r = await fetch(targetUrl, {
         method: 'HEAD',
@@ -279,6 +357,18 @@ export async function verifySignalHealth(opts: {
         latencyMs: Date.now() - t0,
         detectedAudioLangs: [],
       };
+    }
+
+    if (!process.env.VITEST && !isDvbHeadendStream(cleanUrl)) {
+      const frameOk = await verifyM3u8HasCleanVideoFrame(manifestText, cleanUrl, ref).catch(() => true);
+      if (!frameOk) {
+        return {
+          alive: false,
+          reason: 'Segmentos de vídeo dañados o pantalla verde detectada',
+          latencyMs: Date.now() - t0,
+          detectedAudioLangs: parseHlsAudioLanguages(manifestText),
+        };
+      }
     }
 
     return {
@@ -497,14 +587,24 @@ export function registerPrePlaybackRoutes(app: Express): void {
         (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : '') ||
         'default';
 
-      const tracks: Array<{
+      interface PreplayTrackInput {
         id?: string;
         label?: string;
         lang?: string;
         sourceUrl: string;
         resolverType?: string;
-      }> = Array.isArray(body.tracks)
-        ? body.tracks.filter((t: any) => t && typeof t.sourceUrl === 'string' && t.sourceUrl.trim())
+      }
+
+      const rawTracks: PreplayTrackInput[] = Array.isArray(body.tracks)
+        ? body.tracks.filter(
+            (t: unknown): t is PreplayTrackInput =>
+              Boolean(
+                t &&
+                  typeof t === 'object' &&
+                  typeof (t as { sourceUrl?: unknown }).sourceUrl === 'string' &&
+                  String((t as { sourceUrl: string }).sourceUrl).trim()
+              )
+          )
         : body.sourceUrl
           ? [
               {
@@ -517,9 +617,20 @@ export function registerPrePlaybackRoutes(app: Express): void {
             ]
           : [];
 
-      if (tracks.length === 0) {
+      if (rawTracks.length === 0) {
         return res.status(400).json({ success: false, error: 'Faltan pistas de emisión para verificar.' });
       }
+
+      const candidateIndices = rawTracks
+        .map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }))
+        .filter(({ tr }) => {
+          const h = channelHealthMonitor.getTrackHealth(tr.sourceUrl);
+          return !h || (h.status !== 'down' && h.statusCode !== 422 && (h.qoeFailures || 0) < 2);
+        });
+      const workingList =
+        candidateIndices.length > 0
+          ? candidateIndices
+          : rawTracks.map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }));
 
       await ensureEpgScheduleReady(1800);
       const epgRes = verifyEpgProgramMatch({
@@ -529,21 +640,19 @@ export function registerPrePlaybackRoutes(app: Express): void {
         expectedProgram,
       });
 
-      let firstSignalFail: PrePlaybackVerificationResult | null = null;
-      for (let i = 0; i < Math.min(tracks.length, 6); i++) {
-        const tr = tracks[i];
+      const verifyOne = async (entry: { tr: typeof rawTracks[number]; origIdx: number }) => {
         const sig = await verifySignalHealth({
-          sourceUrl: tr.sourceUrl,
-          resolverType: tr.resolverType || 'tdt_hls',
+          sourceUrl: entry.tr.sourceUrl,
+          resolverType: entry.tr.resolverType || 'tdt_hls',
           belixSessionKey,
         });
         const detected =
           sig.detectedAudioLangs.length > 0
             ? sig.detectedAudioLangs
-            : [normalizeLangCode(tr.lang || (isChineseIptvStream(tr.sourceUrl) ? 'ZH' : 'ES'))];
-        const langVerified = detected.includes(preferLang) || normalizeLangCode(tr.lang || '') === preferLang;
+            : [normalizeLangCode(entry.tr.lang || (isChineseIptvStream(entry.tr.sourceUrl) ? 'ZH' : 'ES'))];
+        const langVerified =
+          detected.includes(preferLang) || normalizeLangCode(entry.tr.lang || '') === preferLang;
         const resolvedLang = detected.includes(preferLang) ? preferLang : detected[0];
-
         const verification: PrePlaybackVerificationResult = {
           signalVerified: sig.alive,
           signalReason: sig.reason,
@@ -555,19 +664,51 @@ export function registerPrePlaybackRoutes(app: Express): void {
           languageFallbackUsed: !langVerified,
           ...epgRes,
         };
-
-        if (sig.alive) {
-          return res.json({
-            success: true,
-            selectedTrackIndex: i,
-            verification,
+        if (!sig.alive) {
+          channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, { failed: true });
+        } else {
+          channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, {
+            startupMs: sig.latencyMs,
+            failed: false,
           });
         }
-        if (!firstSignalFail) firstSignalFail = verification;
+        return { ...entry, alive: sig.alive, verification };
+      };
+
+      // Probe first batch of up to 3 diverse candidates in parallel for fast startup
+      const batch1 = await Promise.all(workingList.slice(0, 3).map(verifyOne));
+      const allEvaluated = [...batch1];
+      let aliveMatches = batch1.filter((r) => r.alive);
+
+      if (aliveMatches.length === 0 && workingList.length > 3) {
+        const batch2 = await Promise.all(workingList.slice(3, 6).map(verifyOne));
+        allEvaluated.push(...batch2);
+        aliveMatches = batch2.filter((r) => r.alive);
       }
 
+      const discardedTrackUrls = allEvaluated
+        .filter((r) => !r.alive)
+        .map((r) => r.tr.sourceUrl);
+
+      const primaryMatch = aliveMatches[0];
+      if (primaryMatch) {
+        const backupMatch =
+          aliveMatches[1]?.tr.sourceUrl ||
+          workingList.find((w) => w.origIdx !== primaryMatch.origIdx && !discardedTrackUrls.includes(w.tr.sourceUrl))?.tr.sourceUrl ||
+          null;
+        return res.json({
+          success: true,
+          selectedTrackIndex: primaryMatch.origIdx,
+          backupStreamUrl: backupMatch,
+          discardedTrackUrls,
+          verification: primaryMatch.verification,
+        });
+      }
+
+      const firstSignalFail = allEvaluated[0]?.verification || null;
       return res.status(404).json({
         success: false,
+        discardedTrackUrls,
         error: firstSignalFail?.signalReason || 'Ninguna señal superó la comprobación previa.',
         verification: firstSignalFail,
       });

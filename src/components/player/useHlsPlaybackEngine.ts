@@ -6,10 +6,13 @@ import { formatTimecode, type StreamRefreshPhase } from './playerTypes';
 import {
   createLivePlaybackHealthMonitor,
   isAndroidChromeBrowser,
+  isRenderedFrameGreenOrCorrupt,
 } from './hlsHealthWatchdog';
 
 const FIRST_FRAME_WATCHDOG_MS = 3_500;
+const LIVE_FIRST_FRAME_WATCHDOG_MS = 2_200;
 const MAX_GLOBAL_LIVE_CONNECT_MS = 15_000;
+const LIVE_DRIFT_MONITOR_INTERVAL_MS = 3_000;
 
 interface UseHlsPlaybackEngineOptions {
   lang: AppLanguage;
@@ -146,6 +149,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     let cancelled = false;
     let videoWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
     let firstFrameWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+    let earlyFrameCheckTimer: ReturnType<typeof setTimeout> | null = null;
     let frameHealthInterval: ReturnType<typeof setInterval> | null = null;
     let liveAutoReconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let didTriggerBackupSwitch = false;
@@ -186,8 +190,44 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
     };
 
+    const reportQoeLiveFailover = (sourceUrl: string) => {
+      if (!sourceUrl) return;
+      fetch('/api/metrics/qoe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          platform: 'web',
+          startupMs: 0,
+          rebufferCount: rebufferCountRef.current,
+          rebufferMs: 0,
+          stallFailoverUsed: true,
+          sourceUrl,
+          failed: true,
+        }),
+      }).catch(() => {});
+    };
+
     const markFirstFrameRendered = () => {
       if (video.videoWidth > 0 || video.readyState >= 2) {
+        if (videoState.isLive && video.videoWidth >= 16) {
+          const immediateFrame = isRenderedFrameGreenOrCorrupt(video);
+          if (immediateFrame.corrupt) {
+            reportQoeLiveFailover(videoState.rawSourceUrl || videoState.url);
+            triggerBackupSwitch(immediateFrame.reason || 'green_frame_detected');
+            return;
+          }
+          if (!earlyFrameCheckTimer) {
+            earlyFrameCheckTimer = setTimeout(() => {
+              earlyFrameCheckTimer = null;
+              if (cancelled || !video || video.paused) return;
+              const delayedFrame = isRenderedFrameGreenOrCorrupt(video);
+              if (delayedFrame.corrupt) {
+                reportQoeLiveFailover(videoState.rawSourceUrl || videoState.url);
+                triggerBackupSwitch(delayedFrame.reason || 'early_green_frame_detected');
+              }
+            }, 350);
+          }
+        }
         clearFirstFrameWatchdog();
         liveConnectClockRef.current.hadFrame = true;
         clearBufferingIndicator();
@@ -216,6 +256,26 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         (videoState.tracks?.length || 0) <= 1 ||
         (didTriggerBackupSwitch && now - lastBackupSwitchAt < 3_000)
       ) {
+        if (
+          !cancelled &&
+          videoState.backupStreamUrl &&
+          videoState.backupStreamUrl !== videoState.url &&
+          hlsRef.current &&
+          (!didTriggerBackupSwitch || now - lastBackupSwitchAt >= 3_000)
+        ) {
+          didTriggerBackupSwitch = true;
+          lastBackupSwitchAt = now;
+          setStreamRefreshPhase('switching');
+          setIsBuffering(true);
+          try {
+            hlsRef.current.loadSource(videoState.backupStreamUrl);
+            hlsRef.current.startLoad(-1);
+            video.play().catch(() => {});
+            return true;
+          } catch {
+            // ignore
+          }
+        }
         return false;
       }
       didTriggerBackupSwitch = true;
@@ -268,7 +328,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           setStreamError(getLiveTimeoutMessage());
           return;
         }
-        const switched = triggerBackupSwitch('first_frame_3_5s_timeout', () => {
+        const switched = triggerBackupSwitch('first_frame_live_timeout', () => {
           if (Date.now() - liveConnectClockRef.current.startedAt >= MAX_GLOBAL_LIVE_CONNECT_MS) {
             setStreamError(getLiveTimeoutMessage());
           }
@@ -278,7 +338,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           setStreamRefreshPhase('idle');
           setStreamError(getLiveTimeoutMessage());
         }
-      }, FIRST_FRAME_WATCHDOG_MS);
+      }, videoState.isLive ? LIVE_FIRST_FRAME_WATCHDOG_MS : FIRST_FRAME_WATCHDOG_MS);
     }
 
     streamLoadStartRef.current = Date.now();
@@ -343,6 +403,20 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         /Tizen|SMART-TV|Web0S|webOS|BRAVIA|VIDAA|NetCast|AFT[A-Z]/i.test(
           navigator.userAgent || ''
         );
+      const persistedAbrBw = (() => {
+        try {
+          const stored = localStorage.getItem('riffan_abr_bw_bps');
+          if (stored) {
+            const parsed = parseInt(stored, 10);
+            if (Number.isFinite(parsed) && parsed >= 300_000 && parsed <= 120_000_000) {
+              return parsed;
+            }
+          }
+        } catch {
+          // ignore
+        }
+        return 7_500_000;
+      })();
       const hls = new Hls({
         enableWorker: !isSmartTvUa,
         lowLatencyMode: false,
@@ -361,7 +435,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         nudgeMaxRetry: videoState.isLive ? 8 : 10,
         stretchShortVideoTrack: !videoState.isLive,
         maxAudioFramesDrift: videoState.isLive ? 3 : 4,
-        abrEwmaDefaultEstimate: 7_500_000,
+        abrEwmaDefaultEstimate: persistedAbrBw,
         manifestLoadingTimeOut: isDvbLiveUrl ? 9000 : 12000,
         manifestLoadingMaxRetry: isDvbLiveUrl ? 4 : 6,
         manifestLoadingRetryDelay: 200,
@@ -562,6 +636,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         liveNetworkStallBurst = 0;
         setStreamError(null);
         clearBufferingIndicator();
+        if (hls.bandwidthEstimate && hls.bandwidthEstimate > 200_000) {
+          try {
+            localStorage.setItem('riffan_abr_bw_bps', String(Math.round(hls.bandwidthEstimate)));
+          } catch {
+            // ignore
+          }
+        }
       });
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {
@@ -848,6 +929,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       cancelled = true;
       cleanupDirectListeners?.();
       clearFirstFrameWatchdog();
+      if (earlyFrameCheckTimer) clearTimeout(earlyFrameCheckTimer);
       video.removeEventListener('loadeddata', markFirstFrameRendered);
       video.removeEventListener('playing', markFirstFrameRendered);
       if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
@@ -949,7 +1031,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             if (videoRef.current) {
               videoRef.current.playbackRate = playbackSpeedRef.current || 1;
             }
-          }, 2600);
+          }, Math.min(2600, LIVE_DRIFT_MONITOR_INTERVAL_MS));
         } catch {
           // ignore
         }

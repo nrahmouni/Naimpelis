@@ -200,6 +200,24 @@ export function buildDvbSessionKey(
   return `dvb_${hash}`;
 }
 
+function getXtreamSlotKey(urlStr: string): string {
+  const host = getDvbHostKey(urlStr);
+  const m = urlStr.match(/\/live\/([^/]+)\//i);
+  return m ? `${host}:${m[1].toLowerCase()}` : host;
+}
+
+export function hasActiveDvbSessionForAccount(rawUpstreamUrl: string): boolean {
+  const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
+  if (!isXtreamLiveStreamUrl(cleanUpstream)) return false;
+  const targetSlotKey = getXtreamSlotKey(cleanUpstream);
+  for (const sess of liveDvbSessions.values()) {
+    if (!sess.dead && getXtreamSlotKey(sess.upstreamUrl) === targetSlotKey) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function getActiveDvbSessionPath(
   rawUpstreamUrl: string,
   profile: 'hd' | 'fast' | 'iptv' = 'hd'
@@ -420,6 +438,22 @@ async function startOrReuseLiveDvbCleanHlsSession(
     }
   }
 
+  if (
+    !isTestEnv &&
+    probe &&
+    (!probe.hasAudio ||
+      (probe.audioSampleRate !== undefined && probe.audioSampleRate <= 0) ||
+      (probe.audioChannels !== undefined && probe.audioChannels <= 0))
+  ) {
+    try {
+      mpegTsPipe?.abortController.abort();
+    } catch {
+      // ignore
+    }
+    markDvbUpstreamDown(cleanUpstream, 'DVB upstream missing playable audio track', 25_000);
+    return null;
+  }
+
   const ffArgs = buildDvbLiveFfmpegArgs({
     cleanUpstream,
     inputUrl: mpegTsPipe ? 'pipe:0' : cleanUpstream,
@@ -575,7 +609,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
   if (
     hadAudioInitFailure &&
     attempt === 0 &&
-    !optionsOverride.disableAudio &&
+    !optionsOverride.disableAudioCopy &&
     !hadNetworkFailure &&
     !isDvbUpstreamCoolingDown(cleanUpstream) &&
     elapsed < 7_000
@@ -591,7 +625,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
       profile,
       referer,
       1,
-      { disableAudio: true, disableAudioCopy: true }
+      { disableAudioCopy: true }
     );
   }
   if (

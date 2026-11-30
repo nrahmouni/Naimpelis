@@ -599,6 +599,15 @@ async function startServer() {
             3 * 60 * 1000,
             4_500
           );
+          setTimeout(() => {
+            void channelHealthMonitor.prewarmFlagshipSignals(
+              [
+                ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
+                ...getPermanent247SportsMatches(),
+              ],
+              20
+            );
+          }, 2_200).unref?.();
           startCatalogRefreshScheduler(15 * 60 * 1000);
         } catch (err) {
           logger.error({ err }, 'background_scheduler_init_error');

@@ -482,7 +482,7 @@ export async function openSingleSocketMpegTsStream(options: {
     const reader = resp.body.getReader();
     const chunks: Buffer[] = [];
     let totalBytes = 0;
-    const targetPreamble = cachedProbe ? 96_000 : 260_000;
+    const targetPreamble = cachedProbe ? 96_000 : isXtreamLive ? 140_000 : 260_000;
     while (totalBytes < targetPreamble) {
       const { done, value } = await reader.read();
       if (done) break;

@@ -29,6 +29,7 @@ import { curlGetBufferWithStatus, curlGetText } from '../../extractors/httpHelpe
 import {
   ensureLiveDvbCleanHlsSession,
   getActiveDvbSessionPath,
+  hasActiveDvbSessionForAccount,
   readLiveDvbPlaylistForIptv,
 } from '../../routes/proxies/dvbTranscoder.ts';
 import {
@@ -39,6 +40,10 @@ import {
 } from '../../routes/proxies/proxyUtils.ts';
 import { channelHealthMonitor } from '../channelHealthMonitor.ts';
 import { TRANSCODE_INACTIVITY_TTL_MS, videoTranscodeGuard } from '../videoTranscodeGuard.ts';
+import {
+  verifyM3u8AudioAndVideo,
+  verifyStreamBufferHasVideoAndAudio,
+} from '../../extractors/h264FrameValidator.ts';
 import {
   buildAccountMetaKey,
   chooseLiveStreamProtocol,
@@ -2645,6 +2650,227 @@ export async function resolveProviderLiveManifest(
   } finally {
     inFlightLiveManifestMap.delete(cacheKey);
   }
+}
+
+const providerLiveHealthCache = new LruTtlCache<
+  string,
+  { ok: boolean; latencyMs: number; warm?: boolean; busy?: boolean; reason?: string }
+>(350, 60_000);
+const inFlightProviderLiveProbes = new Map<
+  string,
+  Promise<{ ok: boolean; latencyMs: number; warm?: boolean; busy?: boolean; reason?: string }>
+>();
+
+/**
+ * Lightweight non-evicting health probe for /api/providers/live/:providerId/:streamId streams.
+ * Never spawns ensureLiveDvbCleanHlsSession or evicts active viewer sockets.
+ */
+export async function probeProviderLiveHealth(
+  providerId: string,
+  streamId: string
+): Promise<{
+  ok: boolean;
+  latencyMs: number;
+  warm?: boolean;
+  busy?: boolean;
+  hasVideo?: boolean;
+  hasAudio?: boolean;
+  reason?: string;
+}> {
+  const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
+  const provider = getDefaultProviderById(providerId);
+  if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) {
+    return { ok: false, latencyMs: 0, reason: 'invalid_provider_or_stream' };
+  }
+
+  const cacheKey = `${providerId}:${cleanId}`;
+  const cached = providerLiveHealthCache.get(cacheKey);
+  if (cached) return cached;
+
+  const inflight = inFlightProviderLiveProbes.get(cacheKey);
+  if (inflight) return inflight;
+
+  const task = (async () => {
+    const t0 = Date.now();
+    const cleanOrigin = provider.baseUrl.replace(/\/+$/, '');
+    const referer = `${cleanOrigin}/`;
+    const idEnc = encodeURIComponent(cleanId);
+
+    let sawBusySlot = false;
+    for (const { account } of getRotatedAccountOrder(provider).slice(0, 2)) {
+      const u = encodeURIComponent(account.username);
+      const p = encodeURIComponent(account.password);
+      const tsUrl = `${cleanOrigin}/live/${u}/${p}/${idEnc}.ts`;
+
+      if (getActiveDvbSessionPath(tsUrl, 'hd')) {
+        const res = {
+          ok: true,
+          latencyMs: Math.max(1, Date.now() - t0),
+          warm: true,
+          hasVideo: true,
+          hasAudio: true,
+        };
+        providerLiveHealthCache.set(cacheKey, res);
+        return res;
+      }
+
+      const accountBusy = hasActiveDvbSessionForAccount(tsUrl);
+      if (accountBusy) sawBusySlot = true;
+
+      const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
+      const loaded = await fetchProviderPlaylistText(
+        m3u8Url,
+        referer,
+        accountBusy ? 1_100 : 1_800
+      ).catch(() => null);
+      if (loaded?.text) {
+        if (accountBusy) {
+          const res = {
+            ok: true,
+            latencyMs: Math.max(1, Date.now() - t0),
+            busy: true,
+            hasVideo: true,
+            hasAudio: true,
+          };
+          providerLiveHealthCache.set(cacheKey, res);
+          return res;
+        }
+        const avRes = await verifyM3u8AudioAndVideo(loaded.text, m3u8Url, referer).catch(() => ({
+          ok: true,
+          hasVideo: true,
+          hasAudio: true,
+          audible: true,
+          reason: undefined,
+        }));
+        if (!avRes.ok) {
+          const badRes = {
+            ok: false,
+            latencyMs: Math.max(1, Date.now() - t0),
+            hasVideo: avRes.hasVideo,
+            hasAudio: avRes.hasAudio && avRes.audible,
+            reason: avRes.reason || 'provider_av_failed',
+          };
+          providerLiveHealthCache.set(cacheKey, badRes);
+          return badRes;
+        }
+        const res = {
+          ok: true,
+          latencyMs: Math.max(1, Date.now() - t0),
+          hasVideo: true,
+          hasAudio: true,
+        };
+        providerLiveHealthCache.set(cacheKey, res);
+        return res;
+      }
+      if (loaded?.rejectedAuth) {
+        markAccountCooldown(
+          provider.id,
+          account,
+          loaded.status === 407 || loaded.status === 429 ? 45_000 : ACCOUNT_COOLDOWN_MS
+        );
+        continue;
+      }
+      if (accountBusy) {
+        continue;
+      }
+
+      try {
+        await assertSafeProxyUrl(tsUrl);
+        const tsRes = await streamingFetch(tsUrl, {
+          method: 'GET',
+          headers: {
+            'User-Agent': 'IPTVSmartersPlayer',
+            Accept: '*/*',
+            Referer: referer,
+          },
+          timeoutMs: 2_200,
+        });
+        if (
+          tsRes.status === 401 ||
+          tsRes.status === 403 ||
+          tsRes.status === 404 ||
+          tsRes.status === 407 ||
+          tsRes.status === 429
+        ) {
+          void tsRes.body?.cancel().catch(() => {});
+          markAccountCooldown(
+            provider.id,
+            account,
+            tsRes.status === 407 || tsRes.status === 429 ? 45_000 : ACCOUNT_COOLDOWN_MS
+          );
+          continue;
+        }
+        const ct = String(tsRes.headers.get('content-type') || '').toLowerCase();
+        if ((tsRes.ok || tsRes.status === 206) && !ct.includes('text/html') && !ct.includes('json')) {
+          const reader = tsRes.body?.getReader?.();
+          const chunks: Buffer[] = [];
+          let total = 0;
+          if (reader) {
+            try {
+              while (total < 240_000) {
+                const { done, value } = await reader.read();
+                if (done || !value) break;
+                chunks.push(Buffer.from(value));
+                total += value.byteLength;
+              }
+            } catch {
+              // ignore
+            } finally {
+              await reader.cancel().catch(() => {});
+            }
+          }
+          const sampleBuf = Buffer.concat(chunks);
+          if (sampleBuf.length >= 4_096 && sampleBuf[0] === 0x47) {
+            const avRes = await verifyStreamBufferHasVideoAndAudio(sampleBuf, {
+              containerFormat: 'mpegts',
+            });
+            if (!avRes.ok) {
+              const badRes = {
+                ok: false,
+                latencyMs: Math.max(1, Date.now() - t0),
+                hasVideo: avRes.hasVideo,
+                hasAudio: avRes.hasAudio && avRes.audible,
+                reason: avRes.reason || 'provider_ts_av_failed',
+              };
+              providerLiveHealthCache.set(cacheKey, badRes);
+              return badRes;
+            }
+            const res = {
+              ok: true,
+              latencyMs: Math.max(1, Date.now() - t0),
+              hasVideo: true,
+              hasAudio: true,
+            };
+            providerLiveHealthCache.set(cacheKey, res);
+            return res;
+          }
+        } else {
+          await tsRes.body?.cancel?.().catch(() => {});
+        }
+      } catch {
+        // try next account
+      }
+    }
+
+    if (sawBusySlot) {
+      return { ok: true, latencyMs: 180, busy: true, hasVideo: true, hasAudio: true };
+    }
+
+    const failRes = {
+      ok: false,
+      latencyMs: Math.max(1, Date.now() - t0),
+      reason: 'provider_live_unreachable',
+    };
+    providerLiveHealthCache.set(cacheKey, failRes);
+    return failRes;
+  })().finally(() => {
+    if (inFlightProviderLiveProbes.get(cacheKey) === task) {
+      inFlightProviderLiveProbes.delete(cacheKey);
+    }
+  });
+
+  inFlightProviderLiveProbes.set(cacheKey, task);
+  return task;
 }
 
 export async function resolveProviderSubPlaylist(

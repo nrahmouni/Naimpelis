@@ -97,15 +97,15 @@ function orderBoardChannels(
   leagueSlug?: string,
   preferredLang: PreferredSportsTrackLang = 'ES'
 ) {
-  const healthChecked = channelHealthMonitor.prioritizeTracks(channels || []);
-  const alive = healthChecked.filter((c: any) => c.health?.status !== 'down');
-  const down = healthChecked.filter((c: any) => c.health?.status === 'down');
+  const healthChecked = channelHealthMonitor.prioritizeTracks(channels || [], {
+    discardDownTracks: true,
+  });
+  const alive = channelHealthMonitor.filterHealthyTracks(healthChecked);
   const sortedAlive = sortTracksWithDaznPriority(alive, leagueSlug, preferredLang);
-  const diversifiedAlive = selectDiverseLiveTracks(sortedAlive, {
+  return selectDiverseLiveTracks(sortedAlive, {
     minDistinctProviders: 4,
     preserveOrder: true,
   });
-  return [...diversifiedAlive, ...down];
 }
 
 function shiftDateKey(dateKey: string, deltaDays: number): string {
@@ -882,7 +882,10 @@ export function registerSportsRoutes(app: Express): void {
     if (cachedSportsSchedule && Date.now() - cachedSportsSchedule.ts < 90 * 1000) {
       return res.json({
         success: true,
-        events: channelHealthMonitor.prioritizeChannels(prioritizeAgendaEvents(cachedSportsSchedule.matches)),
+        events: channelHealthMonitor.prioritizeChannels(
+          prioritizeAgendaEvents(cachedSportsSchedule.matches),
+          { discardDownTracks: true }
+        ),
       });
     }
     const permanentChannels = getPermanent247SportsMatches().map((m) => {
@@ -918,7 +921,10 @@ export function registerSportsRoutes(app: Express): void {
     const cleanedRoja = prioritizeAgendaEvents(rojaMatches).slice(0, 40);
     const combined = [...permanentChannels, ...hkTwSportsEvents, ...cleanedRoja];
     cachedSportsSchedule = { matches: combined, ts: Date.now() };
-    res.json({ success: true, events: channelHealthMonitor.prioritizeChannels(combined) });
+    res.json({
+      success: true,
+      events: channelHealthMonitor.prioritizeChannels(combined, { discardDownTracks: true }),
+    });
   });
 
   app.get('/api/sports/scores', async (_req, res) => {

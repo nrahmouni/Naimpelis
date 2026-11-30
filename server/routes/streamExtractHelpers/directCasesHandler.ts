@@ -38,6 +38,7 @@ import {
   verifyEpgProgramMatch,
   verifySignalHealth,
 } from '../../services/prePlaybackVerifier.ts';
+import { channelHealthMonitor } from '../../services/channelHealthMonitor.ts';
 import { ensureEpgScheduleReady } from '../../services/tvScheduleVerifier.ts';
 
 export async function handleDirectExtractCases(params: {
@@ -129,6 +130,7 @@ export async function handleDirectExtractCases(params: {
         titleHint
       ).catch(() => null);
       if (!warmed) {
+        channelHealthMonitor.recordPlaybackFeedback(rawInput, { failed: true });
         return sendErr(
           404,
           'Señal Belix temporalmente sin respuesta; cambiando automáticamente a señal alternativa.'
@@ -139,6 +141,7 @@ export async function handleDirectExtractCases(params: {
       try {
         const parsedInner = new URL(rawInput, 'http://localhost').searchParams.get('url') || '';
         if (parsedInner && isDvbHeadendStream(parsedInner) && isDvbUpstreamCoolingDown(parsedInner)) {
+          channelHealthMonitor.recordPlaybackFeedback(rawInput, { failed: true });
           return sendErr(404, 'Cabecera TDT en enfriamiento; cambiando automáticamente de fuente.');
         }
       } catch {
@@ -155,6 +158,7 @@ export async function handleDirectExtractCases(params: {
       ensureEpgScheduleReady(1500),
     ]);
     if (!sigCheck.alive) {
+      channelHealthMonitor.recordPlaybackFeedback(rawInput, { failed: true });
       return sendErr(
         404,
         sigCheck.reason || 'Señal temporalmente sin emisión; cambiando automáticamente.'
@@ -429,6 +433,7 @@ export async function handleDirectExtractCases(params: {
     }
 
     if (!isAlive) {
+      channelHealthMonitor.recordPlaybackFeedback(rawInput, { failed: true });
       return sendErr(
         404,
         'Esta señal TDT está temporalmente sin emisión. Prueba la señal alternativa.'

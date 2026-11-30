@@ -304,11 +304,11 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Canal principal de Movistar Plus+ (#0): partido de la jornada, cine, series y programas propios',
     channels: [
       {
-        id: 'mplus-sat-5',
-        label: 'Señal Principal M+ (#0) HD',
+        id: 'mplus-sxhd1',
+        label: 'Señal Principal M+ (#0) Directo HD',
         lang: 'ES',
         quality: '1080p',
-        sourceUrl: 'https://pig.footunder.online/stream/537',
+        sourceUrl: 'https://streamxhd.sbs/live1.php?stream=movistarplus',
         resolverType: 'sports_channel',
       },
       {
@@ -317,6 +317,14 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         lang: 'ES',
         quality: '1080p',
         sourceUrl: 'https://footunder.online/tvtodo/movistarplus.php',
+        resolverType: 'sports_channel',
+      },
+      {
+        id: 'mplus-sat-5',
+        label: 'Señal 3 M+ (#0) Satélite HD',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: 'https://pig.footunder.online/stream/537',
         resolverType: 'sports_channel',
       },
     ],
@@ -333,8 +341,16 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'El Día Después, El Tercer Tiempo, noticias deportivas 24h y grandes citas en directo',
     channels: [
       {
+        id: 'mvamos-sxhd',
+        label: 'Señal Principal Vamos Directo HD',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: 'https://streamxhd.sbs/live1.php?stream=vamos',
+        resolverType: 'sports_channel',
+      },
+      {
         id: 'mvamos-1',
-        label: 'Señal Principal Vamos HD',
+        label: 'Señal 2 Vamos Satélite HD',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: 'https://pig.footunder.online/stream/526',
@@ -342,7 +358,7 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'mvamos-2',
-        label: 'Señal 2 M+ Deportes HD',
+        label: 'Señal 3 M+ Deportes HD',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: 'https://pig.footunder.online/stream/438',
@@ -350,7 +366,7 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
       },
       {
         id: 'mvamos-3',
-        label: 'Señal 3 Vamos HD',
+        label: 'Señal 4 Vamos HD',
         lang: 'ES',
         quality: '1080p',
         sourceUrl: 'https://pig.footunder.online/stream/529',
@@ -407,11 +423,11 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     description: 'Toda LaLiga Hypermotion, Copa del Rey y fútbol español en directo 24/7',
     channels: [
       {
-        id: 'mhyper-1',
-        label: 'Señal Principal Hypermotion HD',
+        id: 'mhyper-sxhd',
+        label: 'Señal Principal Hypermotion Directo HD',
         lang: 'ES',
         quality: '1080p',
-        sourceUrl: 'https://pig.footunder.online/stream/522',
+        sourceUrl: 'https://streamxhd.sbs/live1.php?stream=laliga2',
         resolverType: 'sports_channel',
       },
       {
@@ -420,6 +436,14 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         lang: 'ES',
         quality: '1080p',
         sourceUrl: 'https://footunder.online/tvtodo/laliga2.php',
+        resolverType: 'sports_channel',
+      },
+      {
+        id: 'mhyper-1',
+        label: 'Señal 3 Hypermotion Sat HD',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: 'https://pig.footunder.online/stream/522',
         resolverType: 'sports_channel',
       },
     ],

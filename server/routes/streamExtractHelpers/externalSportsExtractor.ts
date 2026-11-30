@@ -11,6 +11,10 @@ import {
   verifyM3u8HasCleanVideoFrame,
 } from '../../extractors/sportsExtractor.ts';
 import { channelHealthMonitor } from '../../services/channelHealthMonitor.ts';
+import {
+  getProviderDiversityKey,
+  providerCircuitRegistry,
+} from '../../services/liveSignalOrchestrator.ts';
 
 export function formatExtractResponseForClient(
   req: express.Request,
@@ -78,6 +82,22 @@ export async function handleExternalSportsExtract(params: {
   } = params;
 
   const fullTargetUrl = /^https?:\/\//i.test(rawInput) ? rawInput : `https://${rawInput}`;
+  const knownHealth = channelHealthMonitor.getTrackHealth(fullTargetUrl);
+  if (
+    knownHealth &&
+    knownHealth.statusCode === 422 &&
+    knownHealth.checkedAt &&
+    Date.now() - knownHealth.checkedAt < 90_000
+  ) {
+    return sendJsonStatus(422, {
+      success: false,
+      brokenGreenFeed: true,
+      canUseCloudBrowser: false,
+      error:
+        'Señal previamente descartada por trama verde/corrupta; cambiando automáticamente a señal estable.',
+    });
+  }
+
   const dedupKey = `${resolverType}:${fullTargetUrl}`;
   let inflight = inFlightExternalExtracts.get(dedupKey);
   if (!inflight) {
@@ -102,10 +122,15 @@ export async function handleExternalSportsExtract(params: {
   if (resolvedSniff?.isBrokenGreenFeed) {
     channelHealthMonitor.setTrackHealth(fullTargetUrl, {
       status: 'down',
+      statusCode: 422,
       failCount: 3,
       checkedAt: Date.now(),
       qoeFailures: 3,
     });
+    providerCircuitRegistry.recordFailure(
+      getProviderDiversityKey({ sourceUrl: fullTargetUrl }),
+      'green_screen_h264'
+    );
     return sendJsonStatus(422, {
       success: false,
       brokenGreenFeed: true,
@@ -132,7 +157,17 @@ export async function handleExternalSportsExtract(params: {
           sniffed.referer
         );
         if (!clean) {
-          channelHealthMonitor.recordPlaybackFeedback(fullTargetUrl, { failed: true });
+          channelHealthMonitor.setTrackHealth(fullTargetUrl, {
+            status: 'down',
+            statusCode: 422,
+            failCount: 3,
+            checkedAt: Date.now(),
+            qoeFailures: 3,
+          });
+          providerCircuitRegistry.recordFailure(
+            getProviderDiversityKey({ sourceUrl: fullTargetUrl }),
+            'corrupt_video_frame'
+          );
           return sendJsonStatus(422, {
             success: false,
             brokenGreenFeed: true,
@@ -143,6 +178,8 @@ export async function handleExternalSportsExtract(params: {
         }
       }
     }
+
+    channelHealthMonitor.recordPlaybackFeedback(fullTargetUrl, { startupMs: 120 });
 
     const proxiedUrl = sniffed.isDirectMp4
       ? buildTsProxyUrl(sniffed.streamUrl, sniffed.referer)
@@ -160,6 +197,7 @@ export async function handleExternalSportsExtract(params: {
     return sendOk(result);
   }
 
+  channelHealthMonitor.recordPlaybackFeedback(fullTargetUrl, { failed: true });
   return sendJsonStatus(404, {
     success: false,
     canUseCloudBrowser: false,

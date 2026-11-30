@@ -75,7 +75,7 @@ import {
 
 export function getLiveVoiceChannels() {
   const merged = applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS);
-  return channelHealthMonitor.prioritizeChannels(merged).map((ch) => ({
+  return channelHealthMonitor.prioritizeChannels(merged, { discardDownTracks: true }).map((ch) => ({
     ...ch,
     logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
   }));
@@ -219,15 +219,17 @@ export function registerIptvAndTdtRoutes(
     const payload = {
       success: true,
       iptvMeta: getIptvSyncMeta(),
-      channels: channelHealthMonitor.prioritizeChannels(withPriorityXtream).map((ch) => ({
-        ...ch,
-        channels: selectDiverseLiveTracks(ch.channels || [], {
-          platform: clientPlatform,
-          minDistinctProviders: 4,
-          preserveOrder: false,
-        }),
-        logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
-      })),
+      channels: channelHealthMonitor
+        .prioritizeChannels(withPriorityXtream, { discardDownTracks: true })
+        .map((ch) => ({
+          ...ch,
+          channels: selectDiverseLiveTracks(ch.channels || [], {
+            platform: clientPlatform,
+            minDistinctProviders: 4,
+            preserveOrder: false,
+          }),
+          logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
+        })),
     };
     tdtCatalogResponseCache.set(cacheKey, payload);
     res.setHeader('Cache-Control', 'public, max-age=60');
@@ -508,10 +510,13 @@ export function registerIptvAndTdtRoutes(
       typeof req.query.platform === 'string' ? req.query.platform : undefined
     );
     const rawTracks: TrackRecord[] = Array.isArray(channel.channels) ? channel.channels : [];
-    const tracks = selectDiverseLiveTracks(channelHealthMonitor.prioritizeTracks(rawTracks), {
-      platform: clientPlatform,
-      minDistinctProviders: 4,
-    });
+    const tracks = selectDiverseLiveTracks(
+      channelHealthMonitor.prioritizeTracks(rawTracks, { discardDownTracks: true }),
+      {
+        platform: clientPlatform,
+        minDistinctProviders: 4,
+      }
+    );
     const triedDvbUrls = new Set<string>();
     const belixSidMatch = String(req.headers.cookie || '').match(/(?:^|;\s*)belix_sid=([^;]+)/);
     const belixSessionKey =

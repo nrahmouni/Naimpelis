@@ -23,6 +23,7 @@ import {
   providerCircuitRegistry,
   selectDiverseLiveTracks,
 } from './liveSignalOrchestrator.ts';
+import { recordProviderOutcome } from './providerCircuitBreaker.ts';
 
 export {
   type ChannelHealthStatus,
@@ -48,9 +49,27 @@ export class ChannelHealthMonitor {
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private lastSweepAt: number | null = null;
   private lastSweepDurationMs = 0;
+  private readonly healthListeners = new Set<() => void>();
 
   constructor() {
     this.hydrateFromDisk();
+  }
+
+  onHealthChange(listener: () => void): () => void {
+    this.healthListeners.add(listener);
+    return () => {
+      this.healthListeners.delete(listener);
+    };
+  }
+
+  private emitHealthChange(): void {
+    for (const cb of this.healthListeners) {
+      try {
+        cb();
+      } catch {
+        // ignore listener errors
+      }
+    }
   }
 
   private hydrateFromDisk(): void {
@@ -144,13 +163,60 @@ export class ChannelHealthMonitor {
     const providerKey = getProviderDiversityKey({ sourceUrl });
     if (feedback.failed) {
       providerCircuitRegistry.recordFailure(providerKey, 'qoe_playback_failure');
+      recordProviderOutcome(providerKey, false, feedback.startupMs || 1000, 'qoe_playback_failure');
     } else {
       providerCircuitRegistry.recordSuccess(providerKey);
+      recordProviderOutcome(providerKey, true, feedback.startupMs || 80);
     }
     this.schedulePersist();
+    if (feedback.failed) {
+      this.emitHealthChange();
+    }
   }
 
-  prioritizeTracks<T extends HealthProbeTrack>(tracks: T[]): T[] {
+  filterHealthyTracks<T extends HealthProbeTrack>(tracks: T[]): T[] {
+    if (!Array.isArray(tracks) || tracks.length === 0) return [];
+    const nonBroken = tracks.filter((track) => {
+      const unwrapped = unwrapProxyTargetUrl(track.sourceUrl);
+      const rawHealth =
+        this.getTrackHealth(track.sourceUrl) ??
+        (unwrapped !== track.sourceUrl ? this.getTrackHealth(unwrapped) : undefined) ??
+        track.health;
+      if (unwrapped.includes('90.163.85.113:8093') && isDvbUpstreamCoolingDown(unwrapped)) {
+        return false;
+      }
+      if (rawHealth) {
+        if (
+          rawHealth.status === 'down' ||
+          rawHealth.statusCode === 422 ||
+          (rawHealth.qoeFailures || 0) >= 2 ||
+          rawHealth.hasAudio === false ||
+          rawHealth.hasVideo === false ||
+          rawHealth.audioOnly === true
+        ) {
+          return false;
+        }
+      }
+      const pKey = getProviderDiversityKey(track);
+      if (providerCircuitRegistry.isOpen(pKey)) {
+        return false;
+      }
+      return true;
+    });
+
+    if (nonBroken.length > 0) return nonBroken;
+
+    const nonCorrupt = tracks.filter((track) => {
+      const h = this.getTrackHealth(track.sourceUrl) ?? track.health;
+      return h?.statusCode !== 422 && h?.hasVideo !== false;
+    });
+    return nonCorrupt.length > 0 ? nonCorrupt : tracks;
+  }
+
+  prioritizeTracks<T extends HealthProbeTrack>(
+    tracks: T[],
+    options?: { discardDownTracks?: boolean }
+  ): T[] {
     if (!Array.isArray(tracks) || tracks.length === 0) return [];
     const indexed = tracks.map((track, originalIndex) => {
       const unwrapped = unwrapProxyTargetUrl(track.sourceUrl);
@@ -182,6 +248,34 @@ export class ChannelHealthMonitor {
         !isProvidersLive &&
         !isBelix;
       const isHttpsCdn = /^https:\/\//i.test(unwrapped) && !isResidentialDvb && !isWebEmbed;
+      const isEdge2 = /531071/i.test(src);
+
+      const effectiveStatus: ChannelHealthStatus =
+        health?.status === 'down' ||
+        health?.statusCode === 422 ||
+        (health?.qoeFailures || 0) >= 2 ||
+        health?.hasAudio === false ||
+        health?.hasVideo === false ||
+        health?.audioOnly === true
+          ? 'down'
+          : health?.status ?? 'unknown';
+
+      const sourceTier = isUhdHevc
+        ? 6
+        : isWebEmbed
+        ? 5
+        : isResidentialDvb
+        ? 4
+        : isBelix || isProvidersLive
+        ? 3
+        : isHttpsCdn
+        ? isEdge2
+          ? 1
+          : 2
+        : isEdge2
+        ? 1
+        : 3;
+
       const qualityTier = isUhdHevc
         ? 4
         : /576p|480p|360p/.test(q) || /azotosolutions\.com/i.test(src)
@@ -194,10 +288,11 @@ export class ChannelHealthMonitor {
         : isWebEmbed
         ? 2500
         : 0;
-      const penaltyMs = (health?.qoeFailures || 0) * 1500 + (health?.qoeRebuffers || 0) * 250 + transportPenalty;
+      const penaltyMs =
+        (health?.qoeFailures || 0) * 1500 + (health?.qoeRebuffers || 0) * 250 + transportPenalty;
       const effectiveLatency = Math.max(
         1,
-        (health?.latencyMs ?? (health?.status === 'unknown' ? 1200 : 800)) + penaltyMs
+        (health?.latencyMs ?? (effectiveStatus === 'unknown' ? 1200 : 800)) + penaltyMs
       );
       return {
         track: health ? { ...track, health } : { ...track },
@@ -207,28 +302,20 @@ export class ChannelHealthMonitor {
         isHttpsCdn,
         isWebEmbed,
         isBelix,
-        status: health?.status ?? ('unknown' as ChannelHealthStatus),
+        isEdge2,
+        sourceTier,
+        status: effectiveStatus,
         qualityTier,
         latencyBucket: Math.floor(effectiveLatency / 750),
       };
     });
 
     indexed.sort((a, b) => {
-      if (a.status !== 'down' && b.status !== 'down' && a.isUhdHevc !== b.isUhdHevc) {
-        return a.isUhdHevc ? 1 : -1;
-      }
-      if (a.status !== 'down' && b.status !== 'down' && a.isWebEmbed !== b.isWebEmbed) {
-        return a.isWebEmbed ? 1 : -1;
-      }
-      if (a.status !== 'down' && b.status !== 'down' && a.isResidentialDvb !== b.isResidentialDvb) {
-        return a.isResidentialDvb ? 1 : -1;
-      }
       const rankDiff = STATUS_RANK[a.status] - STATUS_RANK[b.status];
       if (rankDiff !== 0) return rankDiff;
-      if (a.status === 'up' && b.status === 'up') {
-        if (a.isHttpsCdn !== b.isHttpsCdn) {
-          return a.isHttpsCdn ? -1 : 1;
-        }
+      if (a.status !== 'down' && b.status !== 'down') {
+        if (a.isEdge2 !== b.isEdge2) return a.isEdge2 ? -1 : 1;
+        if (a.sourceTier !== b.sourceTier) return a.sourceTier - b.sourceTier;
       }
       if (a.isBelix && b.isBelix && a.status === b.status) {
         return a.originalIndex - b.originalIndex;
@@ -240,20 +327,27 @@ export class ChannelHealthMonitor {
       return a.originalIndex - b.originalIndex;
     });
 
-    const sorted = indexed.map((entry) => entry.track);
-    const distinctCount = new Set(sorted.map((t) => getProviderDiversityKey(t))).size;
+    const sortedAll = indexed.map((entry) => entry.track);
+    const orderedBase = options?.discardDownTracks
+      ? this.filterHealthyTracks(sortedAll)
+      : sortedAll;
+    const distinctCount = new Set(orderedBase.map((t) => getProviderDiversityKey(t))).size;
     if (distinctCount >= 2) {
-      return selectDiverseLiveTracks(sorted, {
+      return selectDiverseLiveTracks(orderedBase, {
         minDistinctProviders: 4,
+        preserveOrder: true,
       });
     }
-    return sorted;
+    return orderedBase;
   }
 
-  prioritizeChannels<C extends HealthProbeChannel>(channels: C[]): C[] {
+  prioritizeChannels<C extends HealthProbeChannel>(
+    channels: C[],
+    options?: { discardDownTracks?: boolean }
+  ): C[] {
     if (!Array.isArray(channels)) return [];
     return channels.map((ch) => {
-      const sortedTracks = this.prioritizeTracks(ch.channels || []);
+      const sortedTracks = this.prioritizeTracks(ch.channels || [], options);
       let bestStatus: ChannelHealthStatus = 'unknown';
       let upCount = 0;
       let bestLatencyMs: number | undefined;
@@ -284,6 +378,21 @@ export class ChannelHealthMonitor {
         },
       };
     });
+  }
+
+  async prewarmFlagshipSignals(
+    channels: HealthProbeChannel[],
+    maxChannels = 36
+  ): Promise<void> {
+    if (process.env.VITEST || !Array.isArray(channels) || channels.length === 0) return;
+    const flagshipSubset = channels.slice(0, maxChannels).map((ch) => ({
+      ...ch,
+      channels: (ch.channels || []).slice(0, 6),
+    }));
+    await this.runSweep(flagshipSubset, {
+      concurrency: 8,
+      timeoutMs: 3_200,
+    }).catch(() => {});
   }
 
   async runSweep(
@@ -374,6 +483,7 @@ export class ChannelHealthMonitor {
       this.lastSweepAt = Date.now();
       this.lastSweepDurationMs = this.lastSweepAt - startedAt;
       this.schedulePersist();
+      this.emitHealthChange();
 
       const summary = this.getSummary();
       logger.info(
