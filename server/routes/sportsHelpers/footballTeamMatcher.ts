@@ -812,7 +812,19 @@ function mapConfirmedEnglishBroadcasterToTracks(
 ): void {
   const b = broadcasterName.toLowerCase();
 
-  if (/sky sports|tnt sports/.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
+  if (/sky sports/i.test(b)) {
+    pushTrack({
+      id: `${matchId}-en-skypl`,
+      label: 'Sky Sports Premier League HD',
+      lang: 'EN',
+      quality: '1080p',
+      sourceUrl: 'https://streamxhd.sbs/live1.php?stream=skysportspremierleague',
+      resolverType: 'sports_channel',
+    });
+    return;
+  }
+
+  if (/tnt sports/i.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
     pushTrack({
       id: `${matchId}-en-tnt`,
       label: 'TNT Sports / UK Football HD',
@@ -995,6 +1007,9 @@ export function buildFootballMatchChannels(params: {
 
   // 4. REAL CONFIRMED ENGLISH / UK TV LISTING CHANNELS (FotMob GB / ESPN EN + Warm Providers)
   const enNames = verifiedSchedule?.enBroadcasterNames || [];
+  for (const enName of enNames) {
+    mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack);
+  }
   if (enNames.length > 0) {
     for (const xt of findWarmSportsChannelTracks(enNames, ['EN'], 4)) {
       pushTrack({
@@ -1002,9 +1017,6 @@ export function buildFootballMatchChannels(params: {
         id: `${matchId}-${xt.id}`,
       });
     }
-  }
-  for (const enName of enNames) {
-    mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack);
   }
 
   // 5. CONFIRMED HONG KONG & TAIWAN TV CHANNELS (Only if confirmed in fixture TV guide)
