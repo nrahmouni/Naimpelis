@@ -190,6 +190,7 @@ export class ChannelHealthMonitor {
           rawHealth.status === 'down' ||
           rawHealth.statusCode === 422 ||
           (rawHealth.qoeFailures || 0) >= 2 ||
+          (rawHealth.macroblockErrors || 0) >= 3 ||
           rawHealth.hasAudio === false ||
           rawHealth.hasVideo === false ||
           rawHealth.audioOnly === true
@@ -254,11 +255,27 @@ export class ChannelHealthMonitor {
         health?.status === 'down' ||
         health?.statusCode === 422 ||
         (health?.qoeFailures || 0) >= 2 ||
+        (health?.macroblockErrors || 0) >= 3 ||
         health?.hasAudio === false ||
         health?.hasVideo === false ||
         health?.audioOnly === true
           ? 'down'
           : health?.status ?? 'unknown';
+
+      const hasQualityMetric =
+        health?.qualityScore !== undefined ||
+        (health?.height || 0) > 0 ||
+        (health?.macroblockErrors || 0) > 0;
+      const mbErrors = health?.macroblockErrors || 0;
+      const measuredTier = !hasQualityMetric
+        ? -1
+        : mbErrors > 0
+        ? 4
+        : (health?.qualityScore ?? 0) >= 78 || (health?.height ?? 0) >= 1000
+        ? 0
+        : (health?.qualityScore ?? 0) >= 58 || (health?.height ?? 0) >= 700
+        ? 1
+        : 2;
 
       const sourceTier = isUhdHevc
         ? 6
@@ -305,6 +322,9 @@ export class ChannelHealthMonitor {
         isEdge2,
         sourceTier,
         status: effectiveStatus,
+        hasQualityMetric,
+        measuredTier,
+        mbErrors,
         qualityTier,
         latencyBucket: Math.floor(effectiveLatency / 750),
       };
@@ -314,6 +334,12 @@ export class ChannelHealthMonitor {
       const rankDiff = STATUS_RANK[a.status] - STATUS_RANK[b.status];
       if (rankDiff !== 0) return rankDiff;
       if (a.status !== 'down' && b.status !== 'down') {
+        if ((a.mbErrors > 0) !== (b.mbErrors > 0)) {
+          return a.mbErrors === 0 ? -1 : 1;
+        }
+        if (a.hasQualityMetric && b.hasQualityMetric && a.measuredTier !== b.measuredTier) {
+          return a.measuredTier - b.measuredTier;
+        }
         if (a.isEdge2 !== b.isEdge2) return a.isEdge2 ? -1 : 1;
         if (a.sourceTier !== b.sourceTier) return a.sourceTier - b.sourceTier;
       }
@@ -532,7 +558,7 @@ export class ChannelHealthMonitor {
   startScheduler(
     getChannels: () => HealthProbeChannel[] | Promise<HealthProbeChannel[]>,
     intervalMs = 3 * 60 * 1000,
-    initialDelayMs = 8_000
+    initialDelayMs = 2_000
   ): void {
     this.stopScheduler();
 

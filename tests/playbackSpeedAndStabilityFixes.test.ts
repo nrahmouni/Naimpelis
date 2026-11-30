@@ -95,7 +95,7 @@ describe('Ultra-fast playback startup & stall elimination across Web, Android, w
 
     expect(monitor.check(stuckZeroVideo, 1000).action).toBe('healthy');
     expect(monitor.check(stuckZeroVideo, 3500).action).toBe('recover_signal');
-    expect(monitor.check(stuckZeroVideo, 5600).action).toBe('soft_reconnect');
+    expect(monitor.check(stuckZeroVideo, 6200).action).toBe('soft_reconnect');
     expect(monitor.check(stuckZeroVideo, 9200).action).toBe('switch_backup');
   });
 

@@ -84,7 +84,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   isStageFullscreen,
   isExtracting,
   isBuffering,
-  streamRefreshPhase = 'idle',
+  streamRefreshPhase: _streamRefreshPhase = 'idle',
   streamError,
   extractionLabel,
   extractingTitleCopy,
@@ -531,89 +531,60 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 
       {!isExtracting &&
         !streamError &&
-        (isBuffering || streamRefreshPhase !== 'idle') &&
+        isBuffering &&
         (videoState.mode === 'hls' || videoState.mode === 'direct') && (
-          <>
-            {videoState.isLive && !isMinimized && (
-              <div
+          <div
+            role="status"
+            aria-live="polite"
+            className={`pointer-events-none absolute z-25 flex items-center gap-2 bg-[var(--bg-surface)]/88 border border-white/[0.12] shadow-[0_10px_28px_rgba(0,0,0,0.65)] ${
+              isMinimized
+                ? 'top-2 left-2 p-1.5 rounded-lg'
+                : !isStageFullscreen && !isTvMode
+                ? 'bottom-9 sm:bottom-5 left-2.5 sm:left-4 px-2.5 py-1 sm:px-3.5 sm:py-2 rounded-full max-w-[calc(100%-20px)]'
+                : 'bottom-14 sm:bottom-5 left-3 sm:left-4 px-3.5 py-2 rounded-full max-w-[calc(100%-24px)]'
+            }`}
+          >
+            <div className="relative w-4 h-4 sm:w-5 sm:h-5 shrink-0 flex items-center justify-center">
+              <svg
+                viewBox="0 0 24 24"
+                className="w-4 h-4 sm:w-5 sm:h-5 animate-spin text-emerald-400"
+                fill="none"
                 aria-hidden="true"
-                className="pointer-events-none absolute top-0 inset-x-0 z-25 h-[2.5px] overflow-hidden bg-white/[0.06]"
               >
-                <div className="h-full w-[42%] bg-gradient-to-r from-transparent via-emerald-400 to-white rtv-signal-sweep" />
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9"
+                  stroke="currentColor"
+                  strokeOpacity="0.2"
+                  strokeWidth="2.4"
+                />
+                <path
+                  d="M21 12a9 9 0 0 0-9-9"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </div>
+            {!isMinimized && (
+              <div className="min-w-0 leading-tight">
+                <div className="text-[11px] sm:text-xs font-semibold text-white truncate">
+                  {videoState.isLive
+                    ? pickLang(lang, {
+                        es: 'Sintonizando emisión en directo…',
+                        ca: 'Sintonitzant emissió en directe…',
+                        en: 'Tuning live stream…',
+                      })
+                    : pickLang(lang, {
+                        es: 'Cargando vídeo…',
+                        ca: 'Carregant vídeo…',
+                        en: 'Buffering…',
+                      })}
+                </div>
               </div>
             )}
-
-            <div
-              role="status"
-              aria-live="polite"
-              className={`pointer-events-none absolute z-25 flex items-center gap-2 bg-[var(--bg-surface)]/92 border border-white/[0.14] shadow-[0_10px_28px_rgba(0,0,0,0.65)] ${
-                isMinimized
-                  ? 'top-2 left-2 p-1.5 rounded-lg'
-                  : !isStageFullscreen && !isTvMode
-                  ? 'bottom-9 sm:bottom-5 left-2.5 sm:left-4 px-2.5 py-1 sm:px-3.5 sm:py-2 rounded-full max-w-[calc(100%-20px)]'
-                  : 'bottom-14 sm:bottom-5 left-3 sm:left-4 px-3.5 py-2 rounded-full max-w-[calc(100%-24px)]'
-              }`}
-            >
-              <div className="relative w-4 h-4 sm:w-5 sm:h-5 shrink-0 flex items-center justify-center">
-                <svg
-                  viewBox="0 0 24 24"
-                  className="w-4 h-4 sm:w-5 sm:h-5 animate-spin text-emerald-400"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <circle
-                    cx="12"
-                    cy="12"
-                    r="9"
-                    stroke="currentColor"
-                    strokeOpacity="0.2"
-                    strokeWidth="2.4"
-                  />
-                  <path
-                    d="M21 12a9 9 0 0 0-9-9"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </div>
-              {!isMinimized && (
-                <div className="min-w-0 leading-tight">
-                  <div className="text-[11px] sm:text-xs font-semibold text-white truncate">
-                    {videoState.isLive
-                      ? streamRefreshPhase === 'switching'
-                        ? pickLang(lang, {
-                            es: 'Cambiando a señal alternativa…',
-                            ca: 'Canviant a senyal alternativa…',
-                            en: 'Switching to backup feed…',
-                          })
-                        : streamRefreshPhase === 'reconnecting'
-                        ? pickLang(lang, {
-                            es: 'Señal pausada · Reconectando emisión…',
-                            ca: 'Senyal aturada · Reconnectant emissió…',
-                            en: 'Signal paused · Reconnecting stream…',
-                          })
-                        : streamRefreshPhase === 'recovering'
-                        ? pickLang(lang, {
-                            es: 'Señal detenida · Refrescando en vivo…',
-                            ca: 'Senyal aturada · Refrescant en directe…',
-                            en: 'Signal stalled · Refreshing live feed…',
-                          })
-                        : pickLang(lang, {
-                            es: 'Conectando emisión en directo…',
-                            ca: 'Connectant emissió en directe…',
-                            en: 'Connecting live stream…',
-                          })
-                      : pickLang(lang, {
-                          es: 'Cargando vídeo…',
-                          ca: 'Carregant vídeo…',
-                          en: 'Buffering…',
-                        })}
-                  </div>
-                </div>
-              )}
-            </div>
-          </>
+          </div>
         )}
 
       {streamError && !isExtracting && !isMinimized && (

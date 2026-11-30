@@ -12,8 +12,6 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag';
 import { RiffanChevronLeftIcon, RiffanChevronRightIcon } from '../ui/RiffanIcons';
-import type { HomeScrollMetrics } from '../../hooks/useHomeLenisScroll';
-import { HomeHeroStage3D } from './HomeHeroStage3D';
 import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface HomeHeroSpotlightProps {
@@ -24,7 +22,6 @@ interface HomeHeroSpotlightProps {
   onPlayMovie: (movie: CatalogMovie) => void;
   onOpenSeries: (series: CatalogMovie) => void;
   onPlayMatch: (match: SportsMatch) => void;
-  scrollStateRef?: React.MutableRefObject<HomeScrollMetrics>;
   isVideoPlayerOpen?: boolean;
 }
 
@@ -82,8 +79,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   onPlayMovie,
   onOpenSeries,
   onPlayMatch,
-  scrollStateRef,
-  isVideoPlayerOpen = false,
+  isVideoPlayerOpen: _isVideoPlayerOpen = false,
 }) => {
   const [slideIndex, setSlideIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -359,11 +355,14 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       }}
       className="group relative w-full min-h-[300px] sm:min-h-[430px] lg:min-h-[480px] rounded-[26px] overflow-hidden bg-[#000000] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_32px_90px_rgba(0,0,0,0.95)] flex items-end"
     >
-      {/* 1. Three.js Curved Dark-Crystal Stage + Liquid Shader + Lenis Camera Sync */}
-      <HomeHeroStage3D
-        accentMode={activeSlide.kind}
-        scrollStateRef={scrollStateRef}
-        isVideoPlayerOpen={isVideoPlayerOpen}
+      {/* 1. Pure OLED Obsidian Ambient Spotlight Accent */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-0 ${
+          activeSlide.kind === 'match'
+            ? 'bg-[radial-gradient(ellipse_at_75%_25%,rgba(16,185,129,0.16),transparent_65%)]'
+            : 'bg-[radial-gradient(ellipse_at_75%_25%,rgba(124,58,237,0.18),transparent_65%)]'
+        }`}
       />
 
       {/* 2. Translucent Artwork Layer Blending Over Curved Crystal */}

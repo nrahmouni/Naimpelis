@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
 import { FFMPEG_BIN, FFPROBE_BIN } from '../routes/proxies/proxyUtils.ts';
+import { computeMeasuredQualityScore } from '../services/signalQualityEngine.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { CHROME_UA, curlGetText } from './httpHelpers.ts';
@@ -18,6 +19,12 @@ export interface AvVerificationResult {
   reason?: string;
   videoCodec?: string;
   audioCodec?: string;
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
+  qualityScore?: number;
+  macroblockErrors?: number;
   detectedAudioLangs: string[];
 }
 
@@ -31,6 +38,31 @@ const inFlightAvChecks = new Map<string, Promise<AvVerificationResult>>();
 
 const FATAL_H264_STDERR_RE =
   /deblocking_filter_idc|reference overflow|decode_slice_header error|cabac_init_idc|Missing reference picture|sps_id.*out of range|pps_id.*out of range|non-existing PPS|top block unavailable|left block unavailable|error while decoding MB|Invalid NAL unit|no frame!|overread \d+ bits/i;
+
+const MACROBLOCK_WARNING_RE =
+  /concealing \d+ .* errors|corrupt decoded frame|mmco: unref short failure|negative number of zero coeffs|bytestream overread|error while decoding MB|Missing reference picture|left block unavailable|top block unavailable/gi;
+
+export function countMacroblockWarnings(stderr: string): number {
+  const matches = String(stderr || '').match(MACROBLOCK_WARNING_RE);
+  return matches ? matches.length : 0;
+}
+
+function parseFpsRatio(raw?: string): number | undefined {
+  const clean = String(raw || '').trim();
+  if (!clean || clean === '0/0') return undefined;
+  const parts = clean.split('/');
+  if (parts.length === 2) {
+    const num = Number(parts[0]);
+    const den = Number(parts[1]);
+    if (Number.isFinite(num) && Number.isFinite(den) && den > 0) {
+      const val = Math.round((num / den) * 100) / 100;
+      return val > 0 && val <= 240 ? val : undefined;
+    }
+    return undefined;
+  }
+  const single = Number(clean);
+  return Number.isFinite(single) && single > 0 && single <= 240 ? single : undefined;
+}
 
 export function isFatalH264Stderr(stderr: string): boolean {
   return FATAL_H264_STDERR_RE.test(String(stderr || ''));
@@ -228,6 +260,10 @@ interface ProbeStreamsSummary {
   hasAudio: boolean;
   videoCodec?: string;
   audioCodec?: string;
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
   spawnFailed?: boolean;
 }
 
@@ -247,6 +283,7 @@ async function probeBufferStreams(
       '-probesize',
       String(Math.min(segmentBuf.length, 1_500_000)),
       '-show_streams',
+      '-show_format',
       '-of',
       'json',
       'pipe:0',
@@ -266,7 +303,7 @@ async function probeBufferStreams(
       } catch {
         // ignore
       }
-      finish({ hasVideo: true, hasAudio: true, spawnFailed: true });
+      finish({ hasVideo: false, hasAudio: false });
     }, 1_600);
 
     proc.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
@@ -279,9 +316,15 @@ async function probeBufferStreams(
             codec_name?: string;
             width?: number;
             height?: number;
+            avg_frame_rate?: string;
+            r_frame_rate?: string;
+            bit_rate?: string | number;
             sample_rate?: string | number;
             channels?: number;
           }>;
+          format?: {
+            bit_rate?: string | number;
+          };
         };
         const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
         if (streams.length === 0) {
@@ -298,14 +341,22 @@ async function probeBufferStreams(
             Number(s.sample_rate || 0) > 0 &&
             Number(s.channels || 0) > 0
         );
+        const rawBitrate = Number(vStream?.bit_rate || parsed.format?.bit_rate || 0);
+        const bitrateKbps =
+          Number.isFinite(rawBitrate) && rawBitrate > 0 ? Math.round(rawBitrate / 1000) : undefined;
+        const fps = parseFpsRatio(vStream?.avg_frame_rate) ?? parseFpsRatio(vStream?.r_frame_rate);
         finish({
           hasVideo: Boolean(vStream),
           hasAudio: Boolean(aStream),
           videoCodec: vStream?.codec_name ? String(vStream.codec_name).toLowerCase() : undefined,
           audioCodec: aStream?.codec_name ? String(aStream.codec_name).toLowerCase() : undefined,
+          width: Number(vStream?.width || 0) > 0 ? Number(vStream?.width) : undefined,
+          height: Number(vStream?.height || 0) > 0 ? Number(vStream?.height) : undefined,
+          fps,
+          bitrateKbps,
         });
       } catch {
-        finish({ hasVideo: true, hasAudio: true, spawnFailed: true });
+        finish({ hasVideo: false, hasAudio: false });
       }
     });
     proc.stdin?.on('error', () => {});
@@ -319,24 +370,26 @@ async function decodeSegmentRgbFrame(
 ): Promise<{
   decoded: boolean;
   clean: boolean;
+  macroblockErrors: number;
   spawnFailed?: boolean;
 }> {
   return new Promise((resolve) => {
     let settled = false;
     const outChunks: Buffer[] = [];
     const errChunks: Buffer[] = [];
+    let outTotalBytes = 0;
 
     const proc = spawn(FFMPEG_BIN, [
       '-hide_banner',
       '-loglevel',
-      'error',
+      'warning',
       '-err_detect',
       '+explode',
       ...(containerFormat === 'mpegts' ? ['-f', 'mpegts'] : []),
       '-i',
       'pipe:0',
       '-frames:v',
-      '1',
+      '6',
       '-f',
       'rawvideo',
       '-pix_fmt',
@@ -346,7 +399,12 @@ async function decodeSegmentRgbFrame(
       'pipe:1',
     ]);
 
-    const finish = (result: { decoded: boolean; clean: boolean; spawnFailed?: boolean }) => {
+    const finish = (result: {
+      decoded: boolean;
+      clean: boolean;
+      macroblockErrors: number;
+      spawnFailed?: boolean;
+    }) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -359,29 +417,49 @@ async function decodeSegmentRgbFrame(
       } catch {
         // ignore
       }
-      finish({ decoded: false, clean: false });
-    }, 2_000);
+      finish({ decoded: false, clean: false, macroblockErrors: 0 });
+    }, 2_200);
 
     proc.stdout?.on('data', (chunk: Buffer) => {
-      if (Buffer.concat(outChunks).length < FRAME_BYTES * 2) {
+      if (outTotalBytes < FRAME_BYTES * 6) {
         outChunks.push(chunk);
+        outTotalBytes += chunk.length;
       }
     });
     proc.stderr?.on('data', (chunk: Buffer) => {
-      if (errChunks.length < 16) errChunks.push(chunk);
+      if (errChunks.length < 32) errChunks.push(chunk);
     });
     proc.on('error', () => {
-      finish({ decoded: false, clean: true, spawnFailed: true });
+      finish({ decoded: false, clean: true, macroblockErrors: 0, spawnFailed: true });
     });
     proc.on('close', () => {
-      const rawFrame = Buffer.concat(outChunks);
+      const rawBuffer = Buffer.concat(outChunks);
       const stderrText = Buffer.concat(errChunks).toString('utf8');
-      if (rawFrame.length < FRAME_BYTES) {
-        finish({ decoded: false, clean: false });
+      const macroblockErrors = countMacroblockWarnings(stderrText);
+      const frameCount = Math.floor(rawBuffer.length / FRAME_BYTES);
+      if (frameCount < 1) {
+        finish({ decoded: false, clean: false, macroblockErrors });
         return;
       }
-      const analysis = analyzeDecodedRgbFrame(rawFrame.subarray(0, FRAME_BYTES), stderrText);
-      finish({ decoded: true, clean: analysis.clean });
+
+      const sampleIndices = Array.from(
+        new Set([0, Math.floor(frameCount / 2), frameCount - 1].filter((i) => i >= 0 && i < frameCount))
+      );
+      for (const fIdx of sampleIndices) {
+        const frameSlice = rawBuffer.subarray(fIdx * FRAME_BYTES, (fIdx + 1) * FRAME_BYTES);
+        const analysis = analyzeDecodedRgbFrame(frameSlice, stderrText);
+        if (!analysis.clean) {
+          finish({ decoded: true, clean: false, macroblockErrors });
+          return;
+        }
+      }
+
+      if (macroblockErrors >= 3) {
+        finish({ decoded: true, clean: false, macroblockErrors });
+        return;
+      }
+
+      finish({ decoded: true, clean: true, macroblockErrors });
     });
 
     proc.stdin?.on('error', () => {});
@@ -483,6 +561,12 @@ export async function verifyStreamBufferHasVideoAndAudio(
   audible: boolean;
   videoCodec?: string;
   audioCodec?: string;
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
+  qualityScore?: number;
+  macroblockErrors?: number;
   reason?: string;
 }> {
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
@@ -524,6 +608,10 @@ export async function verifyStreamBufferHasVideoAndAudio(
         hasAudio: false,
         audible: false,
         videoCodec: streamProbe.videoCodec,
+        width: streamProbe.width,
+        height: streamProbe.height,
+        fps: streamProbe.fps,
+        bitrateKbps: streamProbe.bitrateKbps,
         reason: 'missing_audio_stream',
       };
     }
@@ -536,7 +624,20 @@ export async function verifyStreamBufferHasVideoAndAudio(
       : decodeSegmentAudioPcm(sampleBuf, containerFormat),
   ]);
 
+  const qualityEval = computeMeasuredQualityScore({
+    width: streamProbe.width,
+    height: streamProbe.height,
+    bitrateKbps: streamProbe.bitrateKbps,
+    fps: streamProbe.fps,
+    macroblockErrors: videoRes.macroblockErrors,
+    hasVideo: !videoRes.spawnFailed ? videoRes.decoded && videoRes.clean : true,
+    hasAudio: opts?.allowSeparateAudio ? true : streamProbe.hasAudio,
+    audible: opts?.allowSeparateAudio ? true : audioRes.audible,
+    videoCodec: streamProbe.videoCodec,
+  });
+
   if (!videoRes.spawnFailed && (!videoRes.decoded || !videoRes.clean)) {
+    const isMacroblockFail = (videoRes.macroblockErrors || 0) >= 3;
     return {
       ok: false,
       hasVideo: false,
@@ -544,7 +645,13 @@ export async function verifyStreamBufferHasVideoAndAudio(
       audible: audioRes.audible,
       videoCodec: streamProbe.videoCodec,
       audioCodec: streamProbe.audioCodec,
-      reason: 'corrupt_or_green_video_frame',
+      width: streamProbe.width,
+      height: streamProbe.height,
+      fps: streamProbe.fps,
+      bitrateKbps: streamProbe.bitrateKbps,
+      qualityScore: qualityEval.qualityScore,
+      macroblockErrors: videoRes.macroblockErrors,
+      reason: isMacroblockFail ? 'macroblock_corruption' : 'corrupt_or_green_video_frame',
     };
   }
 
@@ -556,6 +663,12 @@ export async function verifyStreamBufferHasVideoAndAudio(
       audible: false,
       videoCodec: streamProbe.videoCodec,
       audioCodec: streamProbe.audioCodec,
+      width: streamProbe.width,
+      height: streamProbe.height,
+      fps: streamProbe.fps,
+      bitrateKbps: streamProbe.bitrateKbps,
+      qualityScore: qualityEval.qualityScore,
+      macroblockErrors: videoRes.macroblockErrors,
       reason: 'silent_or_unplayable_audio',
     };
   }
@@ -567,6 +680,12 @@ export async function verifyStreamBufferHasVideoAndAudio(
     audible: true,
     videoCodec: streamProbe.videoCodec,
     audioCodec: streamProbe.audioCodec,
+    width: streamProbe.width,
+    height: streamProbe.height,
+    fps: streamProbe.fps,
+    bitrateKbps: streamProbe.bitrateKbps,
+    qualityScore: qualityEval.qualityScore,
+    macroblockErrors: videoRes.macroblockErrors,
   };
 }
 
@@ -606,7 +725,7 @@ async function verifyAudioRenditionHasSound(
     const audioRes = await decodeSegmentAudioPcm(buf, fmt);
     return audioRes.spawnFailed || (audioRes.decoded && audioRes.audible);
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -871,21 +990,12 @@ async function verifyM3u8AudioAndVideoInternal(
       httpStatus = resp.status;
       if (!resp.ok || !resp.body) {
         clearTimeout(timer);
-        if (httpStatus >= 400 && httpStatus !== 416) {
-          return setCachedAvHealth(m3uUrl, {
-            ok: false,
-            hasVideo: false,
-            hasAudio: false,
-            audible: false,
-            reason: `segment_http_${httpStatus}`,
-            detectedAudioLangs: detectedLangs,
-          });
-        }
         return setCachedAvHealth(m3uUrl, {
-          ok: true,
-          hasVideo: true,
-          hasAudio: true,
-          audible: true,
+          ok: false,
+          hasVideo: false,
+          hasAudio: false,
+          audible: false,
+          reason: `segment_http_${httpStatus || 502}`,
           detectedAudioLangs: detectedLangs,
         });
       }
@@ -912,13 +1022,14 @@ async function verifyM3u8AudioAndVideoInternal(
     const mediaBuf = Buffer.concat(chunks);
     const combinedBuf = initPrefix.length > 0 ? Buffer.concat([initPrefix, mediaBuf]) : mediaBuf;
     if (transportError && combinedBuf.length < 4_096) {
-      return {
-        ok: true,
-        hasVideo: true,
-        hasAudio: true,
-        audible: true,
+      return setCachedAvHealth(m3uUrl, {
+        ok: false,
+        hasVideo: false,
+        hasAudio: false,
+        audible: false,
+        reason: 'segment_transport_error',
         detectedAudioLangs: detectedLangs,
-      };
+      });
     }
 
     const allowSeparateAudio = Boolean(
@@ -937,15 +1048,22 @@ async function verifyM3u8AudioAndVideoInternal(
       reason: avRes.reason,
       videoCodec: avRes.videoCodec,
       audioCodec: avRes.audioCodec,
+      width: avRes.width,
+      height: avRes.height,
+      fps: avRes.fps,
+      bitrateKbps: avRes.bitrateKbps,
+      qualityScore: avRes.qualityScore,
+      macroblockErrors: avRes.macroblockErrors,
       detectedAudioLangs: detectedLangs,
     };
     return setCachedAvHealth(m3uUrl, finalRes);
   } catch {
     return {
-      ok: true,
-      hasVideo: true,
-      hasAudio: true,
-      audible: true,
+      ok: false,
+      hasVideo: false,
+      hasAudio: false,
+      audible: false,
+      reason: 'av_verification_exception',
       detectedAudioLangs: [],
     };
   }

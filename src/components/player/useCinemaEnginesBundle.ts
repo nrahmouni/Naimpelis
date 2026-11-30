@@ -14,6 +14,7 @@ import type {
 interface UseCinemaEnginesBundleArgs {
   lang: AppLanguage;
   videoState: VideoState;
+  isExtracting?: boolean;
   stageWrapperRef: React.MutableRefObject<HTMLDivElement | null>;
   videoRef: React.MutableRefObject<HTMLVideoElement | null>;
   hlsRef: React.MutableRefObject<Hls | null>;
@@ -122,6 +123,7 @@ export function useCinemaEnginesBundle(args: UseCinemaEnginesBundleArgs) {
   useHlsPlaybackEngine({
     lang: args.lang,
     videoState: args.videoState,
+    isExtracting: args.isExtracting,
     videoRef: args.videoRef,
     hlsRef: args.hlsRef,
     isApplyingRemoteRef: args.isApplyingRemoteRef,

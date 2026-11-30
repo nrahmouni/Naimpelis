@@ -266,17 +266,11 @@ export default defineConfig(() => {
             if (id.includes('node_modules/jszip/')) {
               return 'vendor-zip';
             }
-            if (id.includes('node_modules/three/') || id.includes('/three/build/')) {
-              return 'vendor-three';
-            }
             if (id.includes('node_modules/gsap/')) {
               return 'vendor-gsap';
             }
             if (id.includes('node_modules/pixi.js/') || id.includes('node_modules/@pixi/')) {
               return 'vendor-pixi';
-            }
-            if (id.includes('node_modules/@rive-app/')) {
-              return 'vendor-rive';
             }
             if (id.includes('node_modules/lucide-react/')) {
               return 'vendor-icons';
@@ -341,25 +335,7 @@ export default defineConfig(() => {
         'zustand',
         'canvas-confetti',
         'qrcode.react',
-        'three',
-        'three/examples/jsm/loaders/GLTFLoader.js',
-        'three/examples/jsm/loaders/RGBELoader.js',
-        'three/examples/jsm/loaders/DRACOLoader.js',
-        'three/examples/jsm/loaders/KTX2Loader.js',
-        'three/examples/jsm/libs/meshopt_decoder.module.js',
-        'three/examples/jsm/environments/RoomEnvironment.js',
-        'three/examples/jsm/objects/Reflector.js',
-        'three/examples/jsm/utils/SkeletonUtils.js',
-        'three/examples/jsm/postprocessing/EffectComposer.js',
-        'three/examples/jsm/postprocessing/RenderPass.js',
-        'three/examples/jsm/postprocessing/UnrealBloomPass.js',
-        'three/examples/jsm/postprocessing/SMAAPass.js',
-        'three/examples/jsm/postprocessing/SSAOPass.js',
-        'three/examples/jsm/postprocessing/BokehPass.js',
-        'three/examples/jsm/postprocessing/ShaderPass.js',
-        'three/examples/jsm/postprocessing/OutputPass.js',
         'pixi.js',
-        '@rive-app/canvas',
       ],
     },
     resolve: {

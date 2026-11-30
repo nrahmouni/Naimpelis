@@ -10,13 +10,14 @@ import {
 } from './hlsHealthWatchdog';
 
 const FIRST_FRAME_WATCHDOG_MS = 3_500;
-const LIVE_FIRST_FRAME_WATCHDOG_MS = 2_200;
+const LIVE_FIRST_FRAME_WATCHDOG_MS = 3_500;
 const MAX_GLOBAL_LIVE_CONNECT_MS = 15_000;
 const LIVE_DRIFT_MONITOR_INTERVAL_MS = 3_000;
 
 interface UseHlsPlaybackEngineOptions {
   lang: AppLanguage;
   videoState: VideoState;
+  isExtracting?: boolean;
   videoRef: MutableRefObject<HTMLVideoElement | null>;
   hlsRef: MutableRefObject<Hls | null>;
   isApplyingRemoteRef: MutableRefObject<boolean>;
@@ -54,6 +55,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
   const {
     lang,
     videoState,
+    isExtracting = false,
     videoRef,
     hlsRef,
     isApplyingRemoteRef,
@@ -89,11 +91,24 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
   const prevSyncOffsetMsRef = useRef<number>(syncOffsetMs);
   const playbackSpeedRef = useRef<number>(playbackSpeed);
   playbackSpeedRef.current = playbackSpeed;
+  const isExtractingRef = useRef<boolean>(Boolean(isExtracting));
+  isExtractingRef.current = Boolean(isExtracting);
   const liveConnectClockRef = useRef<{ channelKey: string; startedAt: number; hadFrame: boolean }>({
     channelKey: '',
     startedAt: 0,
     hadFrame: false,
   });
+
+  useEffect(() => {
+    if (!isExtracting) return;
+    clearBufferingIndicator();
+    setStreamError(null);
+    liveConnectClockRef.current = {
+      channelKey: '',
+      startedAt: 0,
+      hadFrame: false,
+    };
+  }, [isExtracting, clearBufferingIndicator, setStreamError]);
 
   // Pause local phone decoding when Battery Saver Remote Mode is enabled
   useEffect(() => {
@@ -237,6 +252,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     };
 
     const triggerBackupSwitch = (reason: string, onExhausted?: () => void) => {
+      if (cancelled || isExtractingRef.current) {
+        return false;
+      }
       const now = Date.now();
       if (
         videoState.isLive &&
@@ -252,12 +270,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
       if (
         cancelled ||
+        isExtractingRef.current ||
         !onAutoSwitchBackupTrack ||
         (videoState.tracks?.length || 0) <= 1 ||
         (didTriggerBackupSwitch && now - lastBackupSwitchAt < 3_000)
       ) {
         if (
           !cancelled &&
+          !isExtractingRef.current &&
           videoState.backupStreamUrl &&
           videoState.backupStreamUrl !== videoState.url &&
           hlsRef.current &&
@@ -265,7 +285,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         ) {
           didTriggerBackupSwitch = true;
           lastBackupSwitchAt = now;
-          setStreamRefreshPhase('switching');
+          setStreamRefreshPhase('idle');
           setIsBuffering(true);
           try {
             hlsRef.current.loadSource(videoState.backupStreamUrl);
@@ -280,7 +300,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
       didTriggerBackupSwitch = true;
       lastBackupSwitchAt = now;
-      setStreamRefreshPhase('switching');
+      setStreamRefreshPhase('idle');
       setIsBuffering(true);
       const liveOrCurrentSec = videoState.isLive
         ? 0
@@ -289,23 +309,40 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       if (res && typeof (res as Promise<boolean>).then === 'function') {
         void (res as Promise<boolean>)
           .then((switched) => {
-            if (!cancelled && switched === false) {
+            if (!cancelled && !isExtractingRef.current && switched === false) {
               setIsBuffering(false);
               setStreamRefreshPhase('idle');
               onExhausted?.();
+              if (
+                videoState.isLive &&
+                !liveConnectClockRef.current.hadFrame &&
+                video.readyState < 2
+              ) {
+                setStreamError(getLiveTimeoutMessage());
+              }
             }
           })
           .catch(() => {
-            if (!cancelled) {
+            if (!cancelled && !isExtractingRef.current) {
               setIsBuffering(false);
               setStreamRefreshPhase('idle');
               onExhausted?.();
+              if (
+                videoState.isLive &&
+                !liveConnectClockRef.current.hadFrame &&
+                video.readyState < 2
+              ) {
+                setStreamError(getLiveTimeoutMessage());
+              }
             }
           });
       } else if (res === false) {
         setIsBuffering(false);
         setStreamRefreshPhase('idle');
         onExhausted?.();
+        if (videoState.isLive && !liveConnectClockRef.current.hadFrame && video.readyState < 2) {
+          setStreamError(getLiveTimeoutMessage());
+        }
         return false;
       }
       return true;
@@ -315,7 +352,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       video.addEventListener('loadeddata', markFirstFrameRendered);
       video.addEventListener('playing', markFirstFrameRendered);
       firstFrameWatchdogTimer = setTimeout(() => {
-        if (cancelled || !video) return;
+        if (cancelled || isExtractingRef.current || !video) return;
         const hasRenderedFrame = video.videoWidth > 0 && (video.readyState >= 2 || video.currentTime > 0.05);
         if (hasRenderedFrame) {
           markFirstFrameRendered();
@@ -422,8 +459,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         lowLatencyMode: false,
         startFragPrefetch: true,
         startPosition: targetResumeSec > 3 ? targetResumeSec : -1,
-        liveSyncDurationCount: videoState.isLive ? 1 : 3,
-        liveMaxLatencyDurationCount: isDvbLiveUrl ? 6 : 7,
+        liveSyncDurationCount: videoState.isLive ? 2 : 3,
+        liveMaxLatencyDurationCount: 8,
         maxLiveSyncPlaybackRate: 1,
         backBufferLength: 20,
         maxBufferLength: 35,
@@ -443,7 +480,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         levelLoadingMaxRetry: 5,
         levelLoadingRetryDelay: 200,
         fragLoadingTimeOut: 15000,
-        fragLoadingMaxRetry: 6,
+        fragLoadingMaxRetry: 8,
         fragLoadingRetryDelay: 250,
       });
       hlsRef.current = hls;
@@ -484,7 +521,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         // (extra fast threshold on Android Chrome to switch to a clean 1080p satellite track).
         if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
         videoWatchdogTimer = setTimeout(() => {
-          if (cancelled || !video) return;
+          if (cancelled || isExtractingRef.current || !video) return;
           if (!video.paused && video.currentTime > 0.5 && video.videoWidth === 0) {
             const uaWatch = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
             const isRealAppleHls =
@@ -528,14 +565,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           if (frameHealthInterval) clearInterval(frameHealthInterval);
           liveHealthMonitor.reset();
           frameHealthInterval = setInterval(() => {
-            if (cancelled || !video || video.paused || hlsRef.current !== hls) return;
+            if (cancelled || isExtractingRef.current || !video || video.paused || hlsRef.current !== hls) return;
             const res = liveHealthMonitor.check(video, Date.now());
             if (res.isStalled) {
               setIsBuffering(true);
             }
             if (res.action === 'recover_signal') {
-              setStreamRefreshPhase('recovering');
-              setIsBuffering(true);
+              setStreamRefreshPhase('idle');
               try {
                 // Jump real gap >= 80ms if buffered ahead, otherwise gently pull edge only if buffer ran dry
                 let nudged = false;
@@ -560,15 +596,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 // ignore
               }
             } else if (res.action === 'recover_media') {
-              setStreamRefreshPhase('recovering');
-              setIsBuffering(true);
+              setStreamRefreshPhase('idle');
               try {
                 hls.recoverMediaError();
               } catch {
                 // ignore
               }
             } else if (res.action === 'soft_reconnect') {
-              setStreamRefreshPhase('reconnecting');
+              setStreamRefreshPhase('idle');
               setIsBuffering(true);
               try {
                 hls.stopLoad();
@@ -581,8 +616,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             } else if (res.action === 'switch_backup') {
               const switched = triggerBackupSwitch(res.reason || 'live_corruption');
               if (!switched) {
-                // Single-track live stream: softly reconnect instead of dying
-                setStreamRefreshPhase('reconnecting');
+                // Single-track live stream: softly reconnect silently without stall banners
+                setStreamRefreshPhase('idle');
                 setIsBuffering(true);
                 try {
                   hls.stopLoad();
@@ -646,6 +681,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       });
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (cancelled || isExtractingRef.current) return;
         if (!data.fatal) {
           if (
             videoState.isLive &&
@@ -657,10 +693,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR)
           ) {
             liveNetworkStallBurst += 1;
-            setStreamRefreshPhase(liveNetworkStallBurst >= 2 ? 'reconnecting' : 'recovering');
-            setIsBuffering(true);
+            setStreamRefreshPhase('idle');
             if (liveNetworkStallBurst >= 3 && Date.now() - lastNonFatalRecoverAt > 5000) {
               lastNonFatalRecoverAt = Date.now();
+              setIsBuffering(true);
               if (!triggerBackupSwitch(`live_${data.details}`)) {
                 try {
                   hls.startLoad(-1);
@@ -680,7 +716,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             const threshold = isAndroidChrome ? 3 : 5;
             if (parsingBurstErrors === 2 && Date.now() - lastNonFatalRecoverAt > 15_000) {
               lastNonFatalRecoverAt = Date.now();
-              setStreamRefreshPhase('recovering');
+              setStreamRefreshPhase('idle');
               try {
                 hls.recoverMediaError();
               } catch {
@@ -701,7 +737,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveries < 6) {
           networkRecoveries += 1;
-          setStreamRefreshPhase(networkRecoveries >= 3 ? 'reconnecting' : 'recovering');
+          setStreamRefreshPhase('idle');
           setIsBuffering(true);
           setTimeout(() => {
             if (!cancelled && hlsRef.current === hls) {
@@ -710,7 +746,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           }, 900);
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < maxMediaRecoveries) {
           mediaRecoveries += 1;
-          setStreamRefreshPhase('recovering');
+          setStreamRefreshPhase('idle');
           setIsBuffering(true);
           hls.recoverMediaError();
         } else if (
@@ -757,7 +793,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         } else if (videoState.isLive) {
           // Keep live match alive even on single-track network drops: auto-reconnect softly instead of halting
           setStreamError(null);
-          setStreamRefreshPhase('reconnecting');
+          setStreamRefreshPhase('idle');
           setIsBuffering(true);
           if (liveAutoReconnectTimer) clearTimeout(liveAutoReconnectTimer);
           liveAutoReconnectTimer = setTimeout(() => {

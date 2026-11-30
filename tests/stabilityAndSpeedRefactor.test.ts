@@ -146,21 +146,21 @@ describe('Stability & Ultra-Fast Streaming Refactor', () => {
     expect(res.latencyMs).toBeLessThan(300);
   });
 
-  it('triggers tightened startup (2s/4s/6.5s) actions in hlsHealthWatchdog', () => {
+  it('triggers jitter-tolerant (2.5s/5s/8s) recovery actions in hlsHealthWatchdog', () => {
     const monitor = createLivePlaybackHealthMonitor();
     const fakeVideo = { paused: false, currentTime: 0, videoWidth: 0, readyState: 1 } as unknown as HTMLVideoElement;
 
     expect(monitor.check(fakeVideo, 1_000).action).toBe('healthy');
-    expect(monitor.check(fakeVideo, 3_100).action).toBe('recover_signal');
-    expect(monitor.check(fakeVideo, 5_100).action).toBe('soft_reconnect');
-    expect(monitor.check(fakeVideo, 7_600).action).toBe('switch_backup');
+    expect(monitor.check(fakeVideo, 3_600).action).toBe('recover_signal');
+    expect(monitor.check(fakeVideo, 6_100).action).toBe('soft_reconnect');
+    expect(monitor.check(fakeVideo, 9_200).action).toBe('switch_backup');
 
     monitor.reset();
     const playingVideo = { paused: false, currentTime: 10, videoWidth: 1280, readyState: 4 } as unknown as HTMLVideoElement;
     expect(monitor.check(playingVideo, 20_000).action).toBe('healthy');
-    expect(monitor.check(playingVideo, 22_100).action).toBe('recover_signal');
-    expect(monitor.check(playingVideo, 24_100).action).toBe('soft_reconnect');
-    expect(monitor.check(playingVideo, 26_600).action).toBe('switch_backup');
+    expect(monitor.check(playingVideo, 22_600).action).toBe('recover_signal');
+    expect(monitor.check(playingVideo, 25_100).action).toBe('soft_reconnect');
+    expect(monitor.check(playingVideo, 28_200).action).toBe('switch_backup');
   });
 
   it('enforces DVB continuous HLS routing and Range/206 support across IPTV & proxy handlers', () => {

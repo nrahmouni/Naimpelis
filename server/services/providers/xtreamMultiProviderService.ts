@@ -22,6 +22,7 @@ import type {
   ProviderSeriesItem,
 } from '../../../src/types/providers.ts';
 import type { SpanishTdtChannel, TdtCategory } from '../../../src/typesMediaAndSports.ts';
+import { isDividerPlaceholderChannelName } from '../../../src/utils/channelFilters.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
@@ -1610,6 +1611,7 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
 
   for (const cat of catalogs) {
     for (const item of cat.liveStreams) {
+      if (isDividerPlaceholderChannelName(item.name)) continue;
       if (/\b(?:adult|xxx|18\+|porn|erotic)\b/i.test(`${item.categoryName} ${item.name}`)) continue;
       if (EXCLUDED_NON_ASIAN_NOW_RE.test(`${item.categoryName} ${item.name}`)) continue;
       const normName = normalizeAsianChannelGroupingKey(item.name);
@@ -2652,14 +2654,24 @@ export async function resolveProviderLiveManifest(
   }
 }
 
-const providerLiveHealthCache = new LruTtlCache<
-  string,
-  { ok: boolean; latencyMs: number; warm?: boolean; busy?: boolean; reason?: string }
->(350, 60_000);
-const inFlightProviderLiveProbes = new Map<
-  string,
-  Promise<{ ok: boolean; latencyMs: number; warm?: boolean; busy?: boolean; reason?: string }>
->();
+interface ProviderLiveHealthEntry {
+  ok: boolean;
+  latencyMs: number;
+  warm?: boolean;
+  busy?: boolean;
+  hasVideo?: boolean;
+  hasAudio?: boolean;
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
+  qualityScore?: number;
+  macroblockErrors?: number;
+  reason?: string;
+}
+
+const providerLiveHealthCache = new LruTtlCache<string, ProviderLiveHealthEntry>(350, 60_000);
+const inFlightProviderLiveProbes = new Map<string, Promise<ProviderLiveHealthEntry>>();
 
 /**
  * Lightweight non-evicting health probe for /api/providers/live/:providerId/:streamId streams.
@@ -2668,15 +2680,7 @@ const inFlightProviderLiveProbes = new Map<
 export async function probeProviderLiveHealth(
   providerId: string,
   streamId: string
-): Promise<{
-  ok: boolean;
-  latencyMs: number;
-  warm?: boolean;
-  busy?: boolean;
-  hasVideo?: boolean;
-  hasAudio?: boolean;
-  reason?: string;
-}> {
+): Promise<ProviderLiveHealthEntry> {
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   const provider = getDefaultProviderById(providerId);
   if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) {
@@ -2690,20 +2694,20 @@ export async function probeProviderLiveHealth(
   const inflight = inFlightProviderLiveProbes.get(cacheKey);
   if (inflight) return inflight;
 
-  const task = (async () => {
+  const task = (async (): Promise<ProviderLiveHealthEntry> => {
     const t0 = Date.now();
     const cleanOrigin = provider.baseUrl.replace(/\/+$/, '');
     const referer = `${cleanOrigin}/`;
     const idEnc = encodeURIComponent(cleanId);
 
-    let sawBusySlot = false;
+    let sawAuthOr403 = false;
     for (const { account } of getRotatedAccountOrder(provider).slice(0, 2)) {
       const u = encodeURIComponent(account.username);
       const p = encodeURIComponent(account.password);
       const tsUrl = `${cleanOrigin}/live/${u}/${p}/${idEnc}.ts`;
 
       if (getActiveDvbSessionPath(tsUrl, 'hd')) {
-        const res = {
+        const res: ProviderLiveHealthEntry = {
           ok: true,
           latencyMs: Math.max(1, Date.now() - t0),
           warm: true,
@@ -2715,54 +2719,63 @@ export async function probeProviderLiveHealth(
       }
 
       const accountBusy = hasActiveDvbSessionForAccount(tsUrl);
-      if (accountBusy) sawBusySlot = true;
 
       const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
       const loaded = await fetchProviderPlaylistText(
         m3u8Url,
         referer,
-        accountBusy ? 1_100 : 1_800
+        accountBusy ? 1_200 : 1_800
       ).catch(() => null);
       if (loaded?.text) {
-        if (accountBusy) {
-          const res = {
-            ok: true,
-            latencyMs: Math.max(1, Date.now() - t0),
-            busy: true,
-            hasVideo: true,
-            hasAudio: true,
-          };
-          providerLiveHealthCache.set(cacheKey, res);
-          return res;
-        }
         const avRes = await verifyM3u8AudioAndVideo(loaded.text, m3u8Url, referer).catch(() => ({
-          ok: true,
-          hasVideo: true,
-          hasAudio: true,
-          audible: true,
-          reason: undefined,
+          ok: false,
+          hasVideo: false,
+          hasAudio: false,
+          audible: false,
+          width: undefined,
+          height: undefined,
+          fps: undefined,
+          bitrateKbps: undefined,
+          qualityScore: undefined,
+          macroblockErrors: undefined,
+          reason: 'av_probe_error',
         }));
         if (!avRes.ok) {
-          const badRes = {
+          const badRes: ProviderLiveHealthEntry = {
             ok: false,
             latencyMs: Math.max(1, Date.now() - t0),
             hasVideo: avRes.hasVideo,
             hasAudio: avRes.hasAudio && avRes.audible,
+            width: avRes.width,
+            height: avRes.height,
+            fps: avRes.fps,
+            bitrateKbps: avRes.bitrateKbps,
+            qualityScore: avRes.qualityScore,
+            macroblockErrors: avRes.macroblockErrors,
             reason: avRes.reason || 'provider_av_failed',
           };
           providerLiveHealthCache.set(cacheKey, badRes);
           return badRes;
         }
-        const res = {
+        const res: ProviderLiveHealthEntry = {
           ok: true,
           latencyMs: Math.max(1, Date.now() - t0),
           hasVideo: true,
           hasAudio: true,
+          width: avRes.width,
+          height: avRes.height,
+          fps: avRes.fps,
+          bitrateKbps: avRes.bitrateKbps,
+          qualityScore: avRes.qualityScore,
+          macroblockErrors: avRes.macroblockErrors,
         };
         providerLiveHealthCache.set(cacheKey, res);
         return res;
       }
       if (loaded?.rejectedAuth) {
+        if (loaded.status === 401 || loaded.status === 403 || loaded.status === 404) {
+          sawAuthOr403 = true;
+        }
         markAccountCooldown(
           provider.id,
           account,
@@ -2793,6 +2806,9 @@ export async function probeProviderLiveHealth(
           tsRes.status === 429
         ) {
           void tsRes.body?.cancel().catch(() => {});
+          if (tsRes.status === 401 || tsRes.status === 403 || tsRes.status === 404) {
+            sawAuthOr403 = true;
+          }
           markAccountCooldown(
             provider.id,
             account,
@@ -2825,21 +2841,33 @@ export async function probeProviderLiveHealth(
               containerFormat: 'mpegts',
             });
             if (!avRes.ok) {
-              const badRes = {
+              const badRes: ProviderLiveHealthEntry = {
                 ok: false,
                 latencyMs: Math.max(1, Date.now() - t0),
                 hasVideo: avRes.hasVideo,
                 hasAudio: avRes.hasAudio && avRes.audible,
+                width: avRes.width,
+                height: avRes.height,
+                fps: avRes.fps,
+                bitrateKbps: avRes.bitrateKbps,
+                qualityScore: avRes.qualityScore,
+                macroblockErrors: avRes.macroblockErrors,
                 reason: avRes.reason || 'provider_ts_av_failed',
               };
               providerLiveHealthCache.set(cacheKey, badRes);
               return badRes;
             }
-            const res = {
+            const res: ProviderLiveHealthEntry = {
               ok: true,
               latencyMs: Math.max(1, Date.now() - t0),
               hasVideo: true,
               hasAudio: true,
+              width: avRes.width,
+              height: avRes.height,
+              fps: avRes.fps,
+              bitrateKbps: avRes.bitrateKbps,
+              qualityScore: avRes.qualityScore,
+              macroblockErrors: avRes.macroblockErrors,
             };
             providerLiveHealthCache.set(cacheKey, res);
             return res;
@@ -2852,14 +2880,10 @@ export async function probeProviderLiveHealth(
       }
     }
 
-    if (sawBusySlot) {
-      return { ok: true, latencyMs: 180, busy: true, hasVideo: true, hasAudio: true };
-    }
-
-    const failRes = {
+    const failRes: ProviderLiveHealthEntry = {
       ok: false,
       latencyMs: Math.max(1, Date.now() - t0),
-      reason: 'provider_live_unreachable',
+      reason: sawAuthOr403 ? 'auth_or_403' : 'provider_live_unreachable',
     };
     providerLiveHealthCache.set(cacheKey, failRes);
     return failRes;

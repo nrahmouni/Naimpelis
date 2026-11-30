@@ -224,6 +224,23 @@ export function registerStreamExtractRoute(
           },
         };
       } catch (err) {
+        const errName = (err as { name?: string })?.name || '';
+        const isAbortOrTimeout =
+          errName === 'AbortError' ||
+          errName === 'TimeoutError' ||
+          /aborted|timeout/i.test(String((err as { message?: string })?.message || ''));
+        if (isAbortOrTimeout) {
+          logger.debug({ tmdbIdParam, mediaTypeParam, titleHint }, 'extract_stream_timeout');
+          return {
+            ok: false,
+            status: 504,
+            body: {
+              success: false,
+              canUseCloudBrowser: false,
+              error: 'Tiempo de espera agotado al comprobar la señal. Prueba otra fuente.',
+            },
+          };
+        }
         logger.error({ err, tmdbIdParam, mediaTypeParam, titleHint }, 'extract_stream_error');
         return {
           ok: false,

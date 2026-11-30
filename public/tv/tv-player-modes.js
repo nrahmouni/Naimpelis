@@ -407,6 +407,64 @@ function exitPlayerToHubOrPairing() {
 // ===================================================================
 // SMART TV DIRECT CATALOG PLAYBACK & SERIES EPISODE PICKER
 // ===================================================================
+function rescueLiveChannelOnTv(ch, reasonText) {
+  if (!ch || !ch.name) {
+    showStandbyError('RIFFAN TV', tvT('signalTempUnavail'));
+    return;
+  }
+  var excludeList = [];
+  if (ch.channels) {
+    for (var i = 0; i < ch.channels.length && i < 6; i++) {
+      if (ch.channels[i] && ch.channels[i].sourceUrl) {
+        excludeList.push(ch.channels[i].sourceUrl);
+      }
+    }
+  }
+  xhrJson(
+    'GET',
+    '/api/catalog/tdt/rescue?title=' + encodeURIComponent(ch.name) + '&exclude=' + encodeURIComponent(excludeList.join(',')),
+    null,
+    function (err, data) {
+      if (!isLocalPlayback || activeLiveChannel !== ch) return;
+      var tracks = !err && data && Array.isArray(data.tracks) ? data.tracks : [];
+      if (tracks.length > 0) {
+        var baseLen = ch.channels ? ch.channels.length : 0;
+        if (!ch.channels) ch.channels = [];
+        for (var k = 0; k < tracks.length; k++) {
+          ch.channels.push(tracks[k]);
+        }
+        showToast(tvT('switchingBackup'));
+        setTimeout(function () {
+          autoFailoverLock = false;
+          playTdtChannelOnTv(ch, baseLen, true);
+        }, 120);
+        return;
+      }
+      if (ch.id && currentUrl.indexOf('/api/iptv/live/') === -1) {
+        showToast(tvT('connectingIptv'));
+        setTimeout(function () {
+          autoFailoverLock = false;
+          applyVideoState(
+            {
+              mode: 'hls',
+              url: '/api/iptv/live/' + encodeURIComponent(ch.id) + '.m3u8',
+              title: ch.name,
+              subtitle: (ch.network || 'TDT / TV') + ' · IPTV',
+              logoUrl: ch.logoUrl || '',
+              isPlaying: true,
+              isLive: true,
+              currentTime: 0
+            },
+            true
+          );
+        }, 150);
+        return;
+      }
+      showStandbyError(ch.name, tvT('signalTempUnavail') + (reasonText ? ' (' + reasonText + ')' : '') + '.');
+    }
+  );
+}
+
 function switchToLocalTrack(trackIdx, resumeSec) {
   if (!localTracks || !localTracks.length) return;
   localTrackIdx = trackIdx % localTracks.length;
@@ -427,7 +485,8 @@ function switchToLocalTrack(trackIdx, resumeSec) {
         subtitle: nextTr.label || hudSub.textContent,
         isPlaying: true,
         isLive: currentIsLive,
-        currentTime: resumeSec || 0
+        currentTime: resumeSec || 0,
+        _keepTracks: true
       },
       true
     );
@@ -449,7 +508,7 @@ function switchToLocalTrack(trackIdx, resumeSec) {
     '&title=' + encodeURIComponent(hudTitle.textContent || '') +
     getSmartTvPlatformSuffix();
   xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
-    if (!isLocalPlayback) return;
+    if (!isLocalPlayback && !isPaired) return;
     if (err || !data || !data.success || !data.streamUrl) {
       triggerPlaybackFailover('Backup server error');
       return;
@@ -463,7 +522,8 @@ function switchToLocalTrack(trackIdx, resumeSec) {
         subtitle: nextTr.label || hudSub.textContent,
         isPlaying: true,
         isLive: currentIsLive,
-        currentTime: resumeSec || 0
+        currentTime: resumeSec || 0,
+        _keepTracks: true
       },
       true
     );

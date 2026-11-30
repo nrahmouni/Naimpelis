@@ -30,6 +30,10 @@ export interface OrchestratorTrackLike {
     audioCodec?: string;
     audioOnly?: boolean;
     drmType?: TrackDrmType;
+    width?: number;
+    height?: number;
+    qualityScore?: number;
+    macroblockErrors?: number;
   };
 }
 
@@ -349,6 +353,20 @@ export function selectDiverseLiveTracks<T extends OrchestratorTrackLike>(
         ? 2
         : 3;
     const latency = track.health?.latencyMs ?? 1200;
+    const mbErrors = track.health?.macroblockErrors || 0;
+    const measuredQ = track.health?.qualityScore;
+    const measuredQualityBucket =
+      mbErrors > 0
+        ? 3
+        : typeof measuredQ === 'number'
+        ? measuredQ >= 78
+          ? 0
+          : measuredQ >= 58
+          ? 1
+          : 2
+        : (track.health?.height || 0) >= 1000
+        ? 0
+        : 1;
 
     return {
       track,
@@ -360,6 +378,7 @@ export function selectDiverseLiveTracks<T extends OrchestratorTrackLike>(
       audioPenalty,
       drmPenalty,
       statusRank,
+      measuredQualityBucket,
       latency,
     };
   });
@@ -370,6 +389,9 @@ export function selectDiverseLiveTracks<T extends OrchestratorTrackLike>(
     if (preserveOrder) return a.idx - b.idx;
     if (a.hevcPenalty !== b.hevcPenalty) return a.hevcPenalty - b.hevcPenalty;
     if (a.audioPenalty !== b.audioPenalty) return a.audioPenalty - b.audioPenalty;
+    if (a.measuredQualityBucket !== b.measuredQualityBucket) {
+      return a.measuredQualityBucket - b.measuredQualityBucket;
+    }
     if (a.transportTier !== b.transportTier) return a.transportTier - b.transportTier;
     if (a.statusRank !== b.statusRank) return a.statusRank - b.statusRank;
     const aLatBucket = Math.floor(a.latency / 450);

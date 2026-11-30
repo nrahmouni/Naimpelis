@@ -43,20 +43,8 @@ const PokerHoldemStage = lazyWithRetry(() =>
 const BlackjackStage = lazyWithRetry(() =>
   import('../BlackjackStage').then((m) => ({ default: m.BlackjackStage }))
 );
-const PenaltyShootoutStage = lazyWithRetry(() =>
-  import('./PenaltyShootoutStage').then((m) => ({ default: m.PenaltyShootoutStage }))
-);
-const PingPongStage = lazyWithRetry(() =>
-  import('./PingPongStage').then((m) => ({ default: m.PingPongStage }))
-);
-const SoccerPongStage = lazyWithRetry(() =>
-  import('./SoccerPongStage').then((m) => ({ default: m.SoccerPongStage }))
-);
 const GyroArcadeStage = lazyWithRetry(() =>
   import('./GyroArcadeStage').then((m) => ({ default: m.GyroArcadeStage }))
-);
-const GyroMotionPackStage = lazyWithRetry(() =>
-  import('./GyroMotionPackStage').then((m) => ({ default: m.GyroMotionPackStage }))
 );
 const ArcadePuzzleStage = lazyWithRetry(() =>
   import('./arcade/ArcadePuzzleStage').then((m) => ({ default: m.ArcadePuzzleStage }))
@@ -69,9 +57,6 @@ const ArcadeRetroStage = lazyWithRetry(() =>
 );
 const TvTriviaStage = lazyWithRetry(() =>
   import('./arcade/TvTriviaStage').then((m) => ({ default: m.TvTriviaStage }))
-);
-const Racing3DStage = lazyWithRetry(() =>
-  import('./racing/Racing3DStage').then((m) => ({ default: m.Racing3DStage }))
 );
 
 interface GamesHubSecondaryStagesProps {
@@ -196,54 +181,9 @@ export const GamesHubSecondaryStages: React.FC<GamesHubSecondaryStagesProps> = (
   onResignBoardGame,
   onResetBoardGame,
 }) => {
-  if (selectedGame === 'penalty') {
-    return (
-      <PenaltyShootoutStage
-        lang={lang}
-        roomId={roomId}
-        userName={currentUser.name}
-        onClose={handleBackToGames}
-      />
-    );
-  }
-
-  if (selectedGame === 'pingpong') {
-    return (
-      <PingPongStage
-        lang={lang}
-        roomId={roomId}
-        userName={currentUser.name}
-        onClose={handleBackToGames}
-      />
-    );
-  }
-
-  if (selectedGame === 'soccerpong') {
-    return (
-      <SoccerPongStage
-        lang={lang}
-        roomId={roomId}
-        userName={currentUser.name}
-        onClose={handleBackToGames}
-      />
-    );
-  }
-
   if (selectedGame === 'gyrohockey' || selectedGame === 'gyrospace') {
     return (
       <GyroArcadeStage
-        gameId={selectedGame}
-        lang={lang}
-        roomId={roomId}
-        userName={currentUser.name}
-        onClose={handleBackToGames}
-      />
-    );
-  }
-
-  if (selectedGame === 'gyrobowling' || selectedGame === 'gyrotennis' || selectedGame === 'gyrolab') {
-    return (
-      <GyroMotionPackStage
         gameId={selectedGame}
         lang={lang}
         roomId={roomId}
@@ -269,7 +209,7 @@ export const GamesHubSecondaryStages: React.FC<GamesHubSecondaryStagesProps> = (
     );
   }
 
-  if (selectedGame === 'arkanoid' || selectedGame === 'invaders' || selectedGame === 'hexgl') {
+  if (selectedGame === 'arkanoid' || selectedGame === 'invaders') {
     return (
       <ArcadeRetroStage
         gameId={selectedGame}
@@ -283,25 +223,6 @@ export const GamesHubSecondaryStages: React.FC<GamesHubSecondaryStagesProps> = (
 
   if (selectedGame === 'tvtrivia') {
     return <TvTriviaStage lang={lang} mutedOverride={muted} />;
-  }
-
-  if (selectedGame === 'racing3d') {
-    return (
-      <React.Suspense
-        fallback={
-          <div className="w-full h-[520px] rounded-xl bg-[#070a14] border border-white/10 flex items-center justify-center text-xs font-bold text-zinc-300">
-            Cargando motor 3D WebGL...
-          </div>
-        }
-      >
-        <Racing3DStage
-          lang={lang}
-          roomId={roomId}
-          userName={currentUser.name}
-          onClose={handleBackToGames}
-        />
-      </React.Suspense>
-    );
   }
 
   if (selectedGame === 'headsoccer') {

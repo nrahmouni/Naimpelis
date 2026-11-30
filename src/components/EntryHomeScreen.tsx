@@ -11,7 +11,6 @@ import type {
 import type { PrimaryWorldId } from '../store/useAppStore';
 import { useAppStore } from '../store/useAppStore';
 import { useFeatureFlag } from '../hooks/useFeatureFlag';
-import { useHomeLenisScroll } from '../hooks/useHomeLenisScroll';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { generateRandomGuestName } from '../utils/storage';
@@ -122,11 +121,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   const [surprisePulse, setSurprisePulse] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const homeContentRef = useRef<HTMLDivElement | null>(null);
-  const scrollStateRef = useHomeLenisScroll({
-    scrollContainerRef,
-    contentRef: homeContentRef,
-    disabled: isVideoPlayerOpen,
-  });
   const [uiManifest, setUiManifest] = useState<{
     tier: 'full' | 'lite';
     cardSize: 'compact' | 'standard' | 'tv-large';
@@ -427,7 +421,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           </div>
         </section>
 
-        {/* 2. 3D CURVED DARK-CRYSTAL HERO SPOTLIGHT */}
+        {/* 2. OLED HERO SPOTLIGHT */}
         <HomeHeroSpotlight
           lang={lang}
           movies={movies}
@@ -436,7 +430,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           onPlayMovie={(m) => onOpenMovieDetails(m)}
           onOpenSeries={(s) => onOpenSeriesPage(s)}
           onPlayMatch={(m) => onPlayMatch(m, 0)}
-          scrollStateRef={scrollStateRef}
           isVideoPlayerOpen={isVideoPlayerOpen}
         />
 

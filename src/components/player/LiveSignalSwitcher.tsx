@@ -132,7 +132,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                 triggerHaptic('light');
                 onSelectTrack(idx, 0);
               }}
-              className={`min-h-8 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap cursor-pointer active:scale-95 transition-all ${
+              className={`min-h-8 px-2 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap cursor-pointer active:scale-95 transition-all ${
                 slotIdx > 0 && tracks.length > 2 ? 'hidden sm:inline-flex' : 'inline-flex'
               } items-center gap-1.5 ${
                 isActive
@@ -190,8 +190,10 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         )}
       </div>
 
-      <span className="font-mono text-[11px] font-semibold text-zinc-400 tabular-nums px-1 whitespace-nowrap">
-        {pickLang(lang, { es: 'Fuente', ca: 'Font', en: 'Source' })}{' '}
+      <span className="font-mono text-[11px] font-semibold text-zinc-400 tabular-nums px-1 whitespace-nowrap shrink-0">
+        <span className="hidden sm:inline">
+          {pickLang(lang, { es: 'Fuente', ca: 'Font', en: 'Source' })}{' '}
+        </span>
         {Math.min(tracks.length, Math.max(1, activeTrackIndex + 1))}/{tracks.length}
       </span>
 

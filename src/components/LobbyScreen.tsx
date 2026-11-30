@@ -26,10 +26,6 @@ import { FlagBadgeSvg, type FlagCode } from './ui/LanguageBadge';
 import { EffectiveViewMode, getMonogramInitials } from './MobileViewportGuard';
 import { SettingsBottomSheet } from './SettingsBottomSheet';
 import { PWAInstallOptionsSheet } from './PWAInstallPrompt';
-import {
-  CinemaProjectorCanvas,
-  type CinemaProjectorCanvasHandle,
-} from './lobby/CinemaProjectorCanvas';
 import { MagneticTiltCard } from './ui/MagneticTiltCard';
 import { useAppStore } from '../store/useAppStore';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
@@ -126,7 +122,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const { isIOS, isAndroid } = usePWAInstall();
   const langMenuRef = useRef<HTMLDivElement | null>(null);
   const joinInputRef = useRef<HTMLInputElement | null>(null);
-  const projectorRef = useRef<CinemaProjectorCanvasHandle | null>(null);
 
   useEffect(() => {
     setName(
@@ -193,11 +188,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const runCameraTransitionThen = (commit: () => void) => {
     if (isEnteringStage) return;
     setIsEnteringStage(true);
-    if (projectorRef.current) {
-      projectorRef.current.playEnterTransition(commit);
-    } else {
-      commit();
-    }
+    commit();
   };
 
   const handleCreateRoom = () => {
@@ -237,8 +228,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
   return (
     <div className="h-dvh w-full bg-[#000000] text-white overflow-hidden relative flex flex-col select-none">
-      {/* Three.js Volumetric Cinema Projector Beam, Bokeh Dust & Postprocessing */}
-      <CinemaProjectorCanvas ref={projectorRef} />
+      {/* Pure OLED Obsidian Radial Spotlight */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_0%,rgba(124,58,237,0.16),transparent_62%)]"
+      />
 
       <div
         className={`relative z-10 h-full w-full flex flex-col pt-safe pb-safe transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] ${

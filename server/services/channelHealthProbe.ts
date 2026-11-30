@@ -24,6 +24,12 @@ export interface TrackHealthInfo {
   audioOnly?: boolean;
   videoCodec?: string;
   audioCodec?: string;
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
+  qualityScore?: number;
+  macroblockErrors?: number;
 }
 
 export interface HlsCodecInspection {
@@ -226,6 +232,12 @@ export async function probeChannelTrack(
       reason: 'provider_probe_error',
       hasVideo: false,
       hasAudio: false,
+      width: undefined,
+      height: undefined,
+      fps: undefined,
+      bitrateKbps: undefined,
+      qualityScore: undefined,
+      macroblockErrors: undefined,
     }));
     if (!probeRes.ok) {
       return {
@@ -236,16 +248,31 @@ export async function probeChannelTrack(
         checkedAt: Date.now(),
         hasVideo: probeRes.hasVideo,
         hasAudio: probeRes.hasAudio,
+        width: probeRes.width,
+        height: probeRes.height,
+        fps: probeRes.fps,
+        bitrateKbps: probeRes.bitrateKbps,
+        qualityScore: probeRes.qualityScore,
+        macroblockErrors: probeRes.macroblockErrors,
       };
     }
+    const degradedByQuality =
+      (probeRes.qualityScore !== undefined && probeRes.qualityScore < 45) ||
+      (probeRes.macroblockErrors || 0) > 0;
     return {
-      status: probeRes.latencyMs > DEGRADED_LATENCY_MS ? 'degraded' : 'up',
+      status: probeRes.latencyMs > DEGRADED_LATENCY_MS || degradedByQuality ? 'degraded' : 'up',
       latencyMs: probeRes.latencyMs,
       statusCode: 200,
       failCount: 0,
       checkedAt: Date.now(),
       hasVideo: probeRes.hasVideo ?? true,
       hasAudio: probeRes.hasAudio ?? true,
+      width: probeRes.width,
+      height: probeRes.height,
+      fps: probeRes.fps,
+      bitrateKbps: probeRes.bitrateKbps,
+      qualityScore: probeRes.qualityScore,
+      macroblockErrors: probeRes.macroblockErrors,
     };
   }
 
@@ -301,6 +328,7 @@ export async function probeChannelTrack(
           checkedAt: Date.now(),
         };
       }
+      let sportsQualityMeta: Partial<TrackHealthInfo> = {};
       if (!extracted.isDirectMp4 && !extracted.verifiedClean) {
         const innerM3u = await fetchSportsHtmlHop(extracted.streamUrl, extracted.referer).catch(() => '');
         if (!innerM3u.includes('#EXTM3U')) {
@@ -316,7 +344,18 @@ export async function probeChannelTrack(
           innerM3u,
           extracted.streamUrl,
           extracted.referer
-        ).catch(() => ({ ok: true, hasVideo: true, hasAudio: true, audible: true }));
+        ).catch(() => ({
+          ok: true,
+          hasVideo: true,
+          hasAudio: true,
+          audible: true,
+          width: undefined,
+          height: undefined,
+          fps: undefined,
+          bitrateKbps: undefined,
+          qualityScore: undefined,
+          macroblockErrors: undefined,
+        }));
         if (!avRes.ok) {
           return {
             status: 'down',
@@ -326,17 +365,33 @@ export async function probeChannelTrack(
             checkedAt: Date.now(),
             hasVideo: avRes.hasVideo,
             hasAudio: avRes.hasAudio && avRes.audible,
+            width: avRes.width,
+            height: avRes.height,
+            qualityScore: avRes.qualityScore,
+            macroblockErrors: avRes.macroblockErrors,
           };
         }
+        sportsQualityMeta = {
+          width: avRes.width,
+          height: avRes.height,
+          fps: avRes.fps,
+          bitrateKbps: avRes.bitrateKbps,
+          qualityScore: avRes.qualityScore,
+          macroblockErrors: avRes.macroblockErrors,
+        };
       }
+      const degradedSports =
+        (sportsQualityMeta.qualityScore !== undefined && sportsQualityMeta.qualityScore < 45) ||
+        (sportsQualityMeta.macroblockErrors || 0) > 0;
       return {
-        status: latencyMs > DEGRADED_LATENCY_MS ? 'degraded' : 'up',
+        status: latencyMs > DEGRADED_LATENCY_MS || degradedSports ? 'degraded' : 'up',
         latencyMs,
         statusCode: 200,
         failCount: 0,
         checkedAt: Date.now(),
         hasVideo: true,
         hasAudio: true,
+        ...sportsQualityMeta,
       };
     } catch {
       return {
@@ -435,6 +490,7 @@ export async function probeChannelTrack(
       let verifiedHasAudio = codecInfo.hasAudio || hasExternalAudioMedia;
       let verifiedVideoCodec = codecInfo.videoCodec;
       let verifiedAudioCodec = codecInfo.audioCodec;
+      let verifiedQualityMeta: Partial<TrackHealthInfo> = {};
 
       if (!options?.fetchImpl && !process.env.VITEST) {
         if (isDvbHeadend) {
@@ -473,6 +529,12 @@ export async function probeChannelTrack(
             audible: true,
             videoCodec: codecInfo.videoCodec,
             audioCodec: codecInfo.audioCodec,
+            width: undefined,
+            height: undefined,
+            fps: undefined,
+            bitrateKbps: undefined,
+            qualityScore: undefined,
+            macroblockErrors: undefined,
             detectedAudioLangs: [],
           }));
           if (!avRes.ok) {
@@ -484,6 +546,12 @@ export async function probeChannelTrack(
               checkedAt: Date.now(),
               hasVideo: avRes.hasVideo,
               hasAudio: avRes.hasAudio && avRes.audible,
+              width: avRes.width,
+              height: avRes.height,
+              fps: avRes.fps,
+              bitrateKbps: avRes.bitrateKbps,
+              qualityScore: avRes.qualityScore,
+              macroblockErrors: avRes.macroblockErrors,
               ...(avRes.videoCodec ? { videoCodec: avRes.videoCodec } : {}),
               ...(avRes.audioCodec ? { audioCodec: avRes.audioCodec } : {}),
             };
@@ -492,7 +560,22 @@ export async function probeChannelTrack(
           verifiedHasAudio = avRes.hasAudio && avRes.audible;
           verifiedVideoCodec = avRes.videoCodec || verifiedVideoCodec;
           verifiedAudioCodec = avRes.audioCodec || verifiedAudioCodec;
+          verifiedQualityMeta = {
+            width: avRes.width,
+            height: avRes.height,
+            fps: avRes.fps,
+            bitrateKbps: avRes.bitrateKbps,
+            qualityScore: avRes.qualityScore,
+            macroblockErrors: avRes.macroblockErrors,
+          };
         }
+      }
+
+      if (
+        (verifiedQualityMeta.qualityScore !== undefined && verifiedQualityMeta.qualityScore < 45) ||
+        (verifiedQualityMeta.macroblockErrors || 0) > 0
+      ) {
+        effectiveStatus = 'degraded';
       }
 
       return {
@@ -504,6 +587,7 @@ export async function probeChannelTrack(
         hasVideo: verifiedHasVideo,
         hasAudio: verifiedHasAudio,
         audioOnly: codecInfo.audioOnly,
+        ...verifiedQualityMeta,
         ...(verifiedVideoCodec ? { videoCodec: verifiedVideoCodec } : {}),
         ...(verifiedAudioCodec ? { audioCodec: verifiedAudioCodec } : {}),
       };

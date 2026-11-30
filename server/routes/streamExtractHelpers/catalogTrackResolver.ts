@@ -293,8 +293,12 @@ export async function resolveOrderedCandidateTracks(opts: {
       }
     }
 
-    for (let b = 0; b < tierIndices.length; b += 3) {
-      const batchIndices = tierIndices.slice(b, b + 3);
+    const preResolvedIndices = tierIndices.filter((idx) => Boolean(orderedTracks[idx]?.resolvedStreamUrl));
+    const unresolvedIndices = tierIndices.filter((idx) => !orderedTracks[idx]?.resolvedStreamUrl);
+    const orderedTierIndices = [...preResolvedIndices, ...unresolvedIndices];
+
+    for (let b = 0; b < orderedTierIndices.length; b += 3) {
+      const batchIndices = orderedTierIndices.slice(b, b + 3);
       const batchResults = await Promise.all(
         batchIndices.map((idx) => resolveSingleCandidate(idx, orderedTracks[idx]))
       );

@@ -9,6 +9,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AppLanguage,
   CatalogMovie,
+  CustomPlayMeta,
   RoomQueueItem,
   TvEpisodeItem,
   TvSeriesDetails,
@@ -44,10 +45,7 @@ interface GlobalVodModalsProps {
   ) => void;
   onReplayHistoryItem: (item: WatchHistoryItem, forceRestart?: boolean) => void;
   onAddToQueue: (item: Omit<RoomQueueItem, 'id' | 'addedBy'>) => void;
-  onPlayCustomUrl?: (
-    rawUrl: string,
-    meta?: { title?: string; subtitle?: string; poster?: string }
-  ) => void;
+  onPlayCustomUrl?: (rawUrl: string, meta?: CustomPlayMeta) => void;
 }
 
 export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
@@ -461,6 +459,12 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
               title: series.name,
               subtitle: `T${ep.season}·E${ep.episodeNum} · ${ep.title}`,
               poster: ep.poster || series.poster || undefined,
+              year: series.year || undefined,
+              mediaType: 'tv',
+              season: ep.season,
+              episode: ep.episodeNum,
+              episodeTitle: ep.title,
+              providerId: series.providerId,
             });
           }
         }}

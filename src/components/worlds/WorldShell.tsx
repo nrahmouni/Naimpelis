@@ -18,7 +18,6 @@ import { WorldSwitcher } from '../navigation/WorldSwitcher';
 import { AppErrorBoundary } from '../AppErrorBoundary';
 import { SkeletonPosterGrid } from '../ui/DesignSystem';
 import { RiffanBackIcon, RiffanCloseIcon, RiffanSearchIcon } from '../ui/RiffanIcons';
-import { WorldSpatialStage3D } from './WorldSpatialStage3D';
 
 interface WorldShellProps {
   world: Exclude<WorldId, 'entry'>;
@@ -152,9 +151,9 @@ export const WorldShell: React.FC<WorldShellProps> = ({
           : 'min-h-[calc(100dvh-4rem)] pb-20 md:pb-10'
       } ${className}`}
     >
-      <WorldSpatialStage3D
-        world={world}
-        paused={Boolean(fullHeight && world === 'juegos')}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-gradient-to-b from-white/[0.025] to-transparent"
       />
 
       {/* ARCHITECTURAL WORLD HEADER */}

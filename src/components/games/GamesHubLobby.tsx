@@ -5,15 +5,7 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanGamesIcon } from '../ui/RiffanIcons';
 import { GameLogoArtwork, type UnifiedGameId } from './GameLogos';
-import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { MagneticTiltCard } from '../ui/MagneticTiltCard';
-
-const RobotMascot3DBadge = lazyWithRetry(() =>
-  import('./arcade/RobotMascot3DBadge').then((m) => ({ default: m.RobotMascot3DBadge }))
-);
-const RiveInteractiveBadge = lazyWithRetry(() =>
-  import('./arcade/RiveInteractiveBadge').then((m) => ({ default: m.RiveInteractiveBadge }))
-);
 
 export type GameCategoryFilter = 'all' | 'arcade' | 'party' | 'board';
 
@@ -65,19 +57,6 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
 
   const gameCatalog: GameCatalogEntry[] = [
     {
-      id: 'racing3d',
-      category: 'arcade',
-      title: pickLang(lang, { es: 'Nitro GP 3D', ca: 'Nitro GP 3D', en: 'Nitro GP 3D' }),
-      meta: pickLang(lang, {
-        es: '3D WebGL · Giroscopio móvil TV',
-        ca: '3D WebGL · Giroscopi mòbil TV',
-        en: '3D WebGL · Phone gyro sync',
-      }),
-      playersHint: '3D',
-      accentBorder: 'hover:border-cyan-400/70',
-      backdropClass: 'from-[#160D38] via-[#0E1B3A] to-[#0B0D14]',
-    },
-    {
       id: 'gyrohockey',
       category: 'arcade',
       title: pickLang(lang, { es: 'Neon Air Hockey Gyro', ca: 'Neon Air Hockey Gyro', en: 'Neon Air Hockey Gyro' }),
@@ -102,84 +81,6 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       playersHint: 'GYRO',
       accentBorder: 'hover:border-purple-400/75',
       backdropClass: 'from-[#2A114F] via-[#121636] to-[#0B0D14]',
-    },
-    {
-      id: 'gyrobowling',
-      category: 'arcade',
-      title: pickLang(lang, { es: 'Bolos Pro 3D Gyro', ca: 'Bitlles Pro 3D Gyro', en: 'Pro 3D Gyro Bowling' }),
-      meta: pickLang(lang, {
-        es: 'Bolos 3D · Giroscopio móvil 2P',
-        ca: 'Bitlles 3D · Giroscopi mòbil 2P',
-        en: '3D Bowling · 2P Phone gyro',
-      }),
-      playersHint: 'GYRO',
-      accentBorder: 'hover:border-amber-400/75',
-      backdropClass: 'from-[#3D220A] via-[#1B122E] to-[#0B0D14]',
-    },
-    {
-      id: 'gyrotennis',
-      category: 'arcade',
-      title: pickLang(lang, { es: 'Tenis Slam Pro 2P', ca: 'Tennis Slam Pro 2P', en: 'Tennis Slam Pro 2P' }),
-      meta: pickLang(lang, {
-        es: 'Raqueta Wii Gyro · 1P/2P',
-        ca: 'Raqueta Wii Gyro · 1P/2P',
-        en: 'Wii Gyro Racket · 1P/2P',
-      }),
-      playersHint: '2P',
-      accentBorder: 'hover:border-lime-400/75',
-      backdropClass: 'from-[#0D381F] via-[#102138] to-[#0B0D14]',
-    },
-    {
-      id: 'gyrolab',
-      category: 'arcade',
-      title: pickLang(lang, { es: 'Laberinto Esfera 3D', ca: 'Laberint Esfera 3D', en: 'Sphere Labyrinth 3D' }),
-      meta: pickLang(lang, {
-        es: 'Inclina tablero · Estrellas · Gyro',
-        ca: 'Inclina tauler · Estrelles · Gyro',
-        en: 'Tilt board · Stars · Phone gyro',
-      }),
-      playersHint: 'GYRO',
-      accentBorder: 'hover:border-cyan-400/75',
-      backdropClass: 'from-[#2C1810] via-[#131D36] to-[#0B0D14]',
-    },
-    {
-      id: 'pingpong',
-      category: 'arcade',
-      title: pickLang(lang, { es: 'Ping Pong Pro 2P', ca: 'Ping Pong Pro 2P', en: 'Ping Pong Pro 2P' }),
-      meta: pickLang(lang, {
-        es: 'Raqueta Móvil 2P · Giroscopio',
-        ca: 'Raqueta Mòbil 2P · Giroscopi',
-        en: '2P Phone Racket · Gyroscope',
-      }),
-      playersHint: '2P',
-      accentBorder: 'hover:border-rose-400/75',
-      backdropClass: 'from-[#063829] via-[#0F1B33] to-[#0B0D14]',
-    },
-    {
-      id: 'soccerpong',
-      category: 'arcade',
-      title: pickLang(lang, { es: 'Fútbol Pong 3D', ca: 'Futbol Pong 3D', en: 'Soccer Pong 3D' }),
-      meta: pickLang(lang, {
-        es: 'Estadio 3D · 1P / 2P Móvil',
-        ca: 'Estadi 3D · 1P / 2P Mòbil',
-        en: '3D Pitch · 1P / 2P Mobile',
-      }),
-      playersHint: '1P/2P',
-      accentBorder: 'hover:border-emerald-400/75',
-      backdropClass: 'from-[#166534] via-[#1E293B] to-[#0B0D14]',
-    },
-    {
-      id: 'penalty',
-      category: 'arcade',
-      title: pickLang(lang, { es: 'Penaltis Mundial Pro', ca: 'Penals Mundial Pro', en: 'World Cup Penalties' }),
-      meta: pickLang(lang, {
-        es: '10 países · Móvil 2P · Rosca 8s',
-        ca: '10 països · Mòbil 2P · Rosca 8s',
-        en: '10 nations · 2P Mobile · Curve 8s',
-      }),
-      playersHint: '1P/2P',
-      accentBorder: 'hover:border-emerald-400/70',
-      backdropClass: 'from-[#0D2B24] via-[#10263A] to-[#0B0D14]',
     },
     {
       id: 'headsoccer',
@@ -317,15 +218,6 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       backdropClass: 'from-[#2D144F] via-[#15183A] to-[#0B0D14]',
     },
     {
-      id: 'hexgl',
-      category: 'arcade',
-      title: 'HexGL Hover 3D',
-      meta: pickLang(lang, { es: 'Nave 3D · Turbo · Giroscopio', ca: 'Nau 3D · Turbo · Giroscopi', en: '3D Hover · Turbo · Phone gyro' }),
-      playersHint: 'GYRO',
-      accentBorder: 'hover:border-cyan-400/70',
-      backdropClass: 'from-[#092940] via-[#141736] to-[#0B0D14]',
-    },
-    {
       id: 'hextris',
       category: 'arcade',
       title: 'Hextris Neon TV',
@@ -373,7 +265,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
   ];
 
   const activeLiveGame = gameCatalog.find((g) => isLiveGame(g.id)) || null;
-  const featuredGame = activeLiveGame || gameCatalog[1]; // Spotlight live match or 8-Ball Pool
+  const featuredGame = activeLiveGame || gameCatalog[0];
   const categoryCounts = {
     all: gameCatalog.length,
     arcade: gameCatalog.filter((g) => g.category === 'arcade').length,
@@ -399,9 +291,9 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             <p className="text-xs text-zinc-400 mt-0.5 tabular-nums leading-snug">
               {hubMode === 'online'
                 ? pickLang(lang, {
-                    es: `Sala en directo · ${participants.length} conectado${participants.length === 1 ? '' : 's'} · 29 juegos`,
-                    ca: `Sala en directe · ${participants.length} connectat${participants.length === 1 ? '' : 's'} · 29 jocs`,
-                    en: `Live room · ${participants.length} connected · 29 games`,
+                    es: `Sala en directo · ${participants.length} conectado${participants.length === 1 ? '' : 's'} · ${gameCatalog.length} juegos`,
+                    ca: `Sala en directe · ${participants.length} connectat${participants.length === 1 ? '' : 's'} · ${gameCatalog.length} jocs`,
+                    en: `Live room · ${participants.length} connected · ${gameCatalog.length} games`,
                   })
                 : pickLang(lang, {
                     es: 'Modo entrenamiento offline contra IA · Sin esperas',
@@ -552,17 +444,6 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
               gameId={featuredGame.id}
               className="w-full h-full group-hover:scale-[1.03] transition-transform duration-300"
             />
-            <React.Suspense fallback={null}>
-              <div className="pointer-events-none absolute bottom-1.5 left-1.5 w-12 h-12 opacity-90">
-                <RiveInteractiveBadge
-                  theme={featuredGame.id === 'racing3d' ? 'vehicles' : 'skills'}
-                  className="w-full h-full"
-                />
-              </div>
-              <div className="pointer-events-none absolute -bottom-1 right-1 w-24 h-24">
-                <RobotMascot3DBadge clip="Dance" character="robot" className="w-full h-full" />
-              </div>
-            </React.Suspense>
           </div>
         </div>
         </MagneticTiltCard>

@@ -14,6 +14,7 @@ import { getPermanent247SportsMatches } from '../sports.ts';
 import { getBelixLiveChannels } from '../../services/belix/belixXtreamClient.ts';
 import { curateSportsTracks, getCuratedRbtvChannels } from '../../services/rbtv/rbtvLiveCurator.ts';
 import { injectPriorityXtreamTracksIntoChannels } from '../../services/providers/xtreamMultiProviderService.ts';
+import { isDividerPlaceholderChannelName } from '../../../src/utils/channelFilters.ts';
 
 interface CachedIptvSnapshot {
   channels: any[];
@@ -196,10 +197,14 @@ export function getAllIptvChannels(): any[] {
     combined.push(r);
   }
 
-  const withXtreamPriority = injectPriorityXtreamTracksIntoChannels(combined);
-  const prioritized = channelHealthMonitor.prioritizeChannels(withXtreamPriority, {
-    discardDownTracks: true,
-  });
+  const withXtreamPriority = injectPriorityXtreamTracksIntoChannels(combined).filter(
+    (ch) => !isDividerPlaceholderChannelName(ch?.name)
+  );
+  const prioritized = channelHealthMonitor
+    .prioritizeChannels(withXtreamPriority, {
+      discardDownTracks: true,
+    })
+    .filter((ch) => !isDividerPlaceholderChannelName(ch?.name) && Array.isArray(ch.channels) && ch.channels.length > 0);
   const byId = new Map<string, any>();
   for (const ch of prioritized) {
     if (ch?.id) byId.set(ch.id, ch);

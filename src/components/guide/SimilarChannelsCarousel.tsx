@@ -5,6 +5,7 @@ import type { AppLanguage, ChannelLiveEpg, SpanishTdtChannel } from '../../types
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { ChannelLogoBadge } from '../ui/ChannelLogoBadge';
+import { isDividerPlaceholderChannelName } from '../../utils/channelFilters';
 import { buildMiniGuideForChannel, computeLiveProgramSnapshot } from './channelGuideUtils';
 
 interface SimilarChannelsCarouselProps {
@@ -25,8 +26,9 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
   onZapChannel,
 }) => {
   const carouselRef = useRef<HTMLDivElement | null>(null);
+  const cleanChannels = similarChannels.filter((ch) => !isDividerPlaceholderChannelName(ch?.name));
 
-  if (similarChannels.length === 0) return null;
+  if (cleanChannels.length === 0) return null;
 
   const scrollCarouselBy = (direction: -1 | 1) => {
     const el = carouselRef.current;
@@ -87,7 +89,7 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
       </div>
 
       <div ref={carouselRef} className="scroll-snap-x flex gap-3 overflow-x-auto pb-1 no-scrollbar">
-        {similarChannels.map((ch) => {
+        {cleanChannels.map((ch) => {
           const snap = computeLiveProgramSnapshot(epgMap[ch.id], clockMs);
           const miniGuide = buildMiniGuideForChannel(ch, snap, clockMs);
           const isZapping = loadingItemId === `tdt-${ch.id}-0`;
@@ -111,7 +113,7 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
                   <ChannelLogoBadge channel={ch} size="md" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#EB0400] animate-pulse shrink-0" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#E11D48] shrink-0" />
                       <span className="text-[10px] font-mono font-bold text-zinc-300 tabular-nums">
                         Dial {ch.dial}
                       </span>

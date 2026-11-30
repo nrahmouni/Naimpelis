@@ -19,15 +19,25 @@ import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
 import { CATALA_LIVE_CHANNELS } from '../data/catalaRegistry.ts';
 import { isAnyBelixConnected, probeBelixTrackHealth } from './belix/belixXtreamClient.ts';
 import {
+  ensureLiveDvbCleanHlsSession,
   hasLiveDvbSessionReady,
   isDvbUpstreamCoolingDown,
 } from '../routes/proxies/dvbTranscoder.ts';
 import { registeredVodManifestCache } from '../routes/proxies/vodManifestManager.ts';
 import { getIptvChannelById } from '../routes/iptvHelpers/iptvChannelRegistry.ts';
-import { probeProviderStreamAlive } from './providers/xtreamMultiProviderService.ts';
-import { extractLiveSportsHlsDirect } from '../extractors/sportsExtractor.ts';
-import { verifyM3u8HasCleanVideoFrame } from '../extractors/h264FrameValidator.ts';
+import {
+  probeProviderLiveHealth,
+  probeProviderStreamAlive,
+  resolveProviderLiveManifest,
+} from './providers/xtreamMultiProviderService.ts';
+import { extractLiveSportsHlsDirect, fetchSportsHtmlHop } from '../extractors/sportsExtractor.ts';
+import { verifyM3u8AudioAndVideo } from '../extractors/h264FrameValidator.ts';
+import { probeDvbStreamCodec } from '../routes/proxies/dvbCodecProbe.ts';
 import { channelHealthMonitor } from './channelHealthMonitor.ts';
+import {
+  rankVerifiedSignals,
+  sanitizeSignalErrorReason,
+} from './signalQualityEngine.ts';
 
 export interface PrePlaybackVerificationResult {
   signalVerified: boolean;
@@ -38,6 +48,12 @@ export interface PrePlaybackVerificationResult {
   resolvedLang: string;
   detectedAudioLangs: string[];
   languageFallbackUsed: boolean;
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
+  qualityScore?: number;
+  macroblockErrors?: number;
   epgVerified: boolean;
   epgMatched: boolean;
   epgChannelId: string | null;
@@ -160,6 +176,13 @@ export async function verifySignalHealth(opts: {
   reason?: string;
   latencyMs: number;
   detectedAudioLangs: string[];
+  resolvedStreamUrl?: string;
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
+  qualityScore?: number;
+  macroblockErrors?: number;
 }> {
   const t0 = Date.now();
   const raw = String(opts.sourceUrl || '').trim();
@@ -192,7 +215,7 @@ export async function verifySignalHealth(opts: {
       }));
       return {
         alive: probeRes.ok,
-        reason: probeRes.ok ? undefined : 'Señal Belix inestable o caída',
+        reason: probeRes.ok ? undefined : sanitizeSignalErrorReason(probeRes.reason || 'Señal Belix inestable o caída'),
         latencyMs: probeRes.latencyMs,
         detectedAudioLangs: ['ES'],
       };
@@ -204,13 +227,52 @@ export async function verifySignalHealth(opts: {
     };
   }
 
-  const providerVodMatch = raw.match(/^\/api\/providers\/(?:vod|series-stream)\//i);
+  const providerLiveMatch = raw.match(/^\/api\/providers\/live\/([^/?#]+)\/([^/?#]+)/i);
+  if (providerLiveMatch) {
+    const providerId = decodeURIComponent(providerLiveMatch[1]);
+    const streamId = decodeURIComponent(providerLiveMatch[2]).replace(/\.m3u8$/i, '');
+    if (process.env.VITEST) {
+      return {
+        alive: Boolean(providerId && streamId),
+        reason: providerId && streamId ? undefined : 'Canal del proveedor inválido',
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: ['ES'],
+      };
+    }
+    const probeRes = await probeProviderLiveHealth(providerId, streamId).catch(() => ({
+      ok: false,
+      latencyMs: Date.now() - t0,
+      width: undefined,
+      height: undefined,
+      fps: undefined,
+      bitrateKbps: undefined,
+      qualityScore: undefined,
+      macroblockErrors: undefined,
+      reason: 'Sin respuesta del servidor IPTV',
+    }));
+    return {
+      alive: Boolean(probeRes.ok),
+      reason: probeRes.ok
+        ? undefined
+        : sanitizeSignalErrorReason(probeRes.reason || 'Canal del proveedor sin señal activa'),
+      latencyMs: probeRes.latencyMs || Date.now() - t0,
+      detectedAudioLangs: probeRes.ok ? ['ES'] : [],
+      width: probeRes.width,
+      height: probeRes.height,
+      fps: probeRes.fps,
+      bitrateKbps: probeRes.bitrateKbps,
+      qualityScore: probeRes.qualityScore,
+      macroblockErrors: probeRes.macroblockErrors,
+    };
+  }
+
+  const providerVodMatch = raw.match(/^\/api\/providers\/(?:vod|series-stream|stream)\//i);
   if (providerVodMatch) {
     if (!process.env.VITEST) {
       const vodAlive = await probeProviderStreamAlive(raw).catch(() => false);
       return {
         alive: vodAlive,
-        reason: vodAlive ? undefined : 'Archivo VOD del proveedor no disponible',
+        reason: vodAlive ? undefined : 'Archivo o flujo del proveedor no disponible',
         latencyMs: Date.now() - t0,
         detectedAudioLangs: [],
       };
@@ -323,11 +385,11 @@ export async function verifySignalHealth(opts: {
   if (resolver === 'sports_channel' && !/\.m3u8(\?|$)/i.test(targetUrl)) {
     if (!process.env.VITEST) {
       try {
-        const extracted = await extractLiveSportsHlsDirect(targetUrl, AbortSignal.timeout(3_400));
+        const extracted = await extractLiveSportsHlsDirect(targetUrl, AbortSignal.timeout(3_000));
         if (extracted?.isBrokenGreenFeed) {
           return {
             alive: false,
-            reason: 'Señal con fotograma corrupto / pantalla verde detectada',
+            reason: 'Señal descartada por fotogramas dañados.',
             latencyMs: Date.now() - t0,
             detectedAudioLangs: [],
           };
@@ -335,20 +397,54 @@ export async function verifySignalHealth(opts: {
         if (!extracted || !extracted.streamUrl) {
           return {
             alive: false,
-            reason: 'Emisión deportiva fuera de línea o bloqueada',
+            reason: 'Emisión deportiva fuera de línea o bloqueada.',
             latencyMs: Date.now() - t0,
             detectedAudioLangs: [],
           };
         }
+        let sportsMetrics: Partial<Awaited<ReturnType<typeof verifyM3u8AudioAndVideo>>> = {};
+        if (!extracted.isDirectMp4 && !extracted.verifiedClean) {
+          const m3uText = await fetchSportsHtmlHop(extracted.streamUrl, extracted.referer).catch(() => '');
+          if (m3uText.includes('#EXTM3U')) {
+            const avCheck = await Promise.race([
+              verifyM3u8AudioAndVideo(m3uText, extracted.streamUrl, extracted.referer).catch(() => null),
+              new Promise<null>((r) => setTimeout(() => r(null), 2_200)),
+            ]);
+            if (avCheck && !avCheck.ok) {
+              return {
+                alive: false,
+                reason: sanitizeSignalErrorReason(avCheck.reason || 'macroblock_corruption'),
+                latencyMs: Date.now() - t0,
+                detectedAudioLangs: avCheck.detectedAudioLangs || [],
+                width: avCheck.width,
+                height: avCheck.height,
+                fps: avCheck.fps,
+                bitrateKbps: avCheck.bitrateKbps,
+                qualityScore: avCheck.qualityScore,
+                macroblockErrors: avCheck.macroblockErrors,
+              };
+            }
+            if (avCheck) {
+              sportsMetrics = avCheck;
+            }
+          }
+        }
         return {
           alive: true,
           latencyMs: Date.now() - t0,
-          detectedAudioLangs: [],
+          resolvedStreamUrl: extracted.streamUrl,
+          detectedAudioLangs: sportsMetrics.detectedAudioLangs || [],
+          width: sportsMetrics.width,
+          height: sportsMetrics.height,
+          fps: sportsMetrics.fps,
+          bitrateKbps: sportsMetrics.bitrateKbps,
+          qualityScore: sportsMetrics.qualityScore,
+          macroblockErrors: sportsMetrics.macroblockErrors,
         };
       } catch {
         return {
           alive: false,
-          reason: 'Tiempo de espera agotado al comprobar señal deportiva',
+          reason: 'Tiempo de espera agotado al comprobar señal deportiva.',
           latencyMs: Date.now() - t0,
           detectedAudioLangs: [],
         };
@@ -362,7 +458,7 @@ export async function verifySignalHealth(opts: {
       });
       return {
         alive: r.status < 500 && r.status !== 404,
-        reason: r.status === 404 ? 'Emisión no encontrada (404)' : undefined,
+        reason: r.status === 404 ? 'Este canal no está emitiendo en esa fuente en este momento.' : undefined,
         latencyMs: Date.now() - t0,
         detectedAudioLangs: [],
       };
@@ -468,25 +564,83 @@ export async function verifySignalHealth(opts: {
       };
     }
 
-    if (!process.env.VITEST && !isDvbHeadendStream(cleanUrl)) {
-      const frameOk = await Promise.race([
-        verifyM3u8HasCleanVideoFrame(manifestText, cleanUrl, ref).catch(() => true),
-        new Promise<boolean>((r) => setTimeout(() => r(true), 1800)),
-      ]);
-      if (!frameOk) {
-        return {
-          alive: false,
-          reason: 'Segmentos de vídeo dañados o pantalla verde detectada',
-          latencyMs: Date.now() - t0,
-          detectedAudioLangs: parseHlsAudioLanguages(manifestText),
-        };
+    let hlsMetrics: {
+      width?: number;
+      height?: number;
+      fps?: number;
+      bitrateKbps?: number;
+      qualityScore?: number;
+      macroblockErrors?: number;
+      detectedAudioLangs?: string[];
+    } = {};
+
+    if (!process.env.VITEST) {
+      if (isDvbHeadendStream(cleanUrl)) {
+        const dvbProbe = await Promise.race([
+          probeDvbStreamCodec(cleanUrl, ref, false).catch(() => null),
+          new Promise<null>((r) => setTimeout(() => r(null), 2_000)),
+        ]);
+        if (
+          dvbProbe &&
+          (!dvbProbe.hasAudio ||
+            (dvbProbe.audioSampleRate !== undefined && dvbProbe.audioSampleRate <= 0) ||
+            (dvbProbe.audioChannels !== undefined && dvbProbe.audioChannels <= 0))
+        ) {
+          return {
+            alive: false,
+            reason: 'Señal descartada por llegar sin pista de audio válida.',
+            latencyMs: Date.now() - t0,
+            detectedAudioLangs: parseHlsAudioLanguages(manifestText),
+          };
+        }
+      } else {
+        const avRes = await Promise.race([
+          verifyM3u8AudioAndVideo(manifestText, cleanUrl, ref).catch(() => false as const),
+          new Promise<null>((r) => setTimeout(() => r(null), 2_400)),
+        ]);
+        if (avRes === false || (avRes && !avRes.ok)) {
+          return {
+            alive: false,
+            reason: sanitizeSignalErrorReason(
+              (avRes && typeof avRes === 'object' ? avRes.reason : undefined) ||
+                'Segmentos de vídeo o audio dañados o sin respuesta.'
+            ),
+            latencyMs: Date.now() - t0,
+            detectedAudioLangs:
+              (avRes && typeof avRes === 'object' ? avRes.detectedAudioLangs : undefined) ||
+              parseHlsAudioLanguages(manifestText),
+            ...(avRes && typeof avRes === 'object'
+              ? {
+                  width: avRes.width,
+                  height: avRes.height,
+                  fps: avRes.fps,
+                  bitrateKbps: avRes.bitrateKbps,
+                  qualityScore: avRes.qualityScore,
+                  macroblockErrors: avRes.macroblockErrors,
+                }
+              : {}),
+          };
+        }
+        if (avRes && typeof avRes === 'object') {
+          hlsMetrics = avRes;
+        }
       }
     }
 
+    const parsedLangs = parseHlsAudioLanguages(manifestText);
     return {
       alive: true,
       latencyMs: Date.now() - t0,
-      detectedAudioLangs: parseHlsAudioLanguages(manifestText),
+      detectedAudioLangs:
+        hlsMetrics.detectedAudioLangs && hlsMetrics.detectedAudioLangs.length > 0
+          ? hlsMetrics.detectedAudioLangs
+          : parsedLangs,
+      width: hlsMetrics.width,
+      height: hlsMetrics.height,
+      fps: hlsMetrics.fps,
+      bitrateKbps: hlsMetrics.bitrateKbps,
+      qualityScore: hlsMetrics.qualityScore,
+      macroblockErrors: hlsMetrics.macroblockErrors,
     };
   } catch {
     return {
@@ -756,8 +910,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
           ? candidateIndices
           : rawTracks.map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }));
 
-      await ensureEpgScheduleReady(1800);
-      const epgRes = verifyEpgProgramMatch({
+      const routeStartedAt = Date.now();
+      const epgPromise = ensureEpgScheduleReady(1_100).catch(() => false);
+      const emptyEpgBase = verifyEpgProgramMatch({
         channelId,
         channelName,
         titleHint: channelName,
@@ -765,11 +920,25 @@ export function registerPrePlaybackRoutes(app: Express): void {
       });
 
       const verifyOne = async (entry: { tr: typeof rawTracks[number]; origIdx: number }) => {
-        const sig = await verifySignalHealth({
-          sourceUrl: entry.tr.sourceUrl,
-          resolverType: entry.tr.resolverType || 'tdt_hls',
-          belixSessionKey,
-        });
+        const sig = await Promise.race([
+          verifySignalHealth({
+            sourceUrl: entry.tr.sourceUrl,
+            resolverType: entry.tr.resolverType || 'tdt_hls',
+            belixSessionKey,
+          }),
+          new Promise<Awaited<ReturnType<typeof verifySignalHealth>>>((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  alive: false,
+                  reason: 'Tiempo de espera agotado al comprobar la señal.',
+                  latencyMs: 3_600,
+                  detectedAudioLangs: [],
+                }),
+              3_600
+            )
+          ),
+        ]);
         const detected =
           sig.detectedAudioLangs.length > 0
             ? sig.detectedAudioLangs
@@ -779,14 +948,20 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const resolvedLang = detected.includes(preferLang) ? preferLang : detected[0];
         const verification: PrePlaybackVerificationResult = {
           signalVerified: sig.alive,
-          signalReason: sig.reason,
+          signalReason: sig.reason ? sanitizeSignalErrorReason(sig.reason) : undefined,
           signalLatencyMs: sig.latencyMs,
           langVerified,
           requestedLang: preferLang,
           resolvedLang,
           detectedAudioLangs: detected,
           languageFallbackUsed: !langVerified,
-          ...epgRes,
+          width: sig.width,
+          height: sig.height,
+          fps: sig.fps,
+          bitrateKbps: sig.bitrateKbps,
+          qualityScore: sig.qualityScore,
+          macroblockErrors: sig.macroblockErrors,
+          ...emptyEpgBase,
         };
         if (!sig.alive) {
           channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, { failed: true });
@@ -796,75 +971,166 @@ export function registerPrePlaybackRoutes(app: Express): void {
             failed: false,
           });
         }
-        return { ...entry, alive: sig.alive, verification };
+        return {
+          ...entry,
+          alive: sig.alive,
+          resolvedStreamUrl: sig.resolvedStreamUrl,
+          verification,
+        };
+      };
+
+      type EvaluatedEntry = Awaited<ReturnType<typeof verifyOne>>;
+      const allEvaluated: EvaluatedEntry[] = [];
+      const aliveMatches: EvaluatedEntry[] = [];
+      let timedOutWithoutWinner = false;
+
+      const pushEvaluated = (resEntry: EvaluatedEntry) => {
+        allEvaluated.push(resEntry);
+        if (resEntry.alive) {
+          aliveMatches.push(resEntry);
+        }
+      };
+
+      const hasCleanHighDef = (list: EvaluatedEntry[]): boolean =>
+        list.some(
+          (r) =>
+            r.verification.langVerified &&
+            (r.verification.macroblockErrors || 0) === 0 &&
+            ((r.verification.qualityScore ?? 0) >= 78 || (r.verification.height ?? 0) >= 1000)
+        );
+
+      const runWave = async (entries: typeof workingList) => {
+        await Promise.all(
+          entries.map((entry) =>
+            verifyOne(entry).then((evaluated) => {
+              pushEvaluated(evaluated);
+            })
+          )
+        );
       };
 
       const runBatchedPreplay = async () => {
-        // Probe first batch of up to 4 diverse candidates in parallel for fast startup
-        const batch1 = await Promise.all(workingList.slice(0, 4).map(verifyOne));
-        const allEvaluated = [...batch1];
-        let aliveMatches = batch1.filter((r) => r.alive);
-
-        if (aliveMatches.length === 0 && workingList.length > 4) {
-          const batch2 = await Promise.all(workingList.slice(4, 8).map(verifyOne));
-          allEvaluated.push(...batch2);
-          aliveMatches = batch2.filter((r) => r.alive);
+        await runWave(workingList.slice(0, 4));
+        if (
+          workingList.length > 4 &&
+          (!hasCleanHighDef(aliveMatches) || aliveMatches.length === 0) &&
+          Date.now() - routeStartedAt < 4_200
+        ) {
+          await runWave(workingList.slice(4, 8));
         }
-
-        // Prefer matching requested language first, then fastest verified latency
-        aliveMatches.sort((a, b) => {
-          if (a.verification.langVerified !== b.verification.langVerified) {
-            return a.verification.langVerified ? -1 : 1;
-          }
-          return a.verification.signalLatencyMs - b.verification.signalLatencyMs;
-        });
-
-        return { allEvaluated, aliveMatches };
+        if (
+          workingList.length > 8 &&
+          aliveMatches.length === 0 &&
+          Date.now() - routeStartedAt < 4_600
+        ) {
+          await runWave(workingList.slice(8, 10));
+        }
       };
 
-      const deadlineResult = await new Promise<{
-        timedOut: boolean;
-        allEvaluated: Awaited<ReturnType<typeof verifyOne>>[];
-        aliveMatches: Awaited<ReturnType<typeof verifyOne>>[];
-      }>((resolve) => {
+      await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
-          resolve({ timedOut: true, allEvaluated: [], aliveMatches: [] });
-        }, 4_800);
+          timedOutWithoutWinner = aliveMatches.length === 0;
+          resolve();
+        }, 5_600);
         void runBatchedPreplay()
-          .then((r) => {
+          .then(() => {
             clearTimeout(timer);
-            resolve({ timedOut: false, ...r });
+            resolve();
           })
           .catch(() => {
             clearTimeout(timer);
-            resolve({ timedOut: true, allEvaluated: [], aliveMatches: [] });
+            timedOutWithoutWinner = aliveMatches.length === 0;
+            resolve();
           });
       });
 
-      if (deadlineResult.timedOut) {
+      await Promise.race([epgPromise, new Promise<void>((r) => setTimeout(r, 150))]);
+      const finalEpgRes = verifyEpgProgramMatch({
+        channelId,
+        channelName,
+        titleHint: channelName,
+        expectedProgram,
+      });
+
+      if (timedOutWithoutWinner && aliveMatches.length === 0) {
         return res.status(504).json({
           success: false,
-          discardedTrackUrls: [],
+          discardedTrackUrls: allEvaluated.filter((r) => !r.alive).map((r) => r.tr.sourceUrl),
           error: 'Tiempo de espera agotado al verificar la señal en origen.',
           verification: null,
         });
       }
 
-      const { allEvaluated, aliveMatches } = deadlineResult;
-
       const discardedTrackUrls = allEvaluated
         .filter((r) => !r.alive)
         .map((r) => r.tr.sourceUrl);
 
-      const primaryMatch = aliveMatches[0];
+      const rankedAlive = rankVerifiedSignals(
+        aliveMatches.map((m) => ({
+          ...m,
+          langVerified: m.verification.langVerified,
+          signalLatencyMs: m.verification.signalLatencyMs,
+          qualityScore: m.verification.qualityScore,
+          height: m.verification.height,
+          macroblockErrors: m.verification.macroblockErrors,
+        }))
+      );
+
+      const primaryMatch = rankedAlive[0];
       if (primaryMatch) {
+        primaryMatch.verification = {
+          ...primaryMatch.verification,
+          ...finalEpgRes,
+        };
         const backupMatch =
-          aliveMatches[1]?.tr.sourceUrl ||
+          rankedAlive[1]?.resolvedStreamUrl ||
+          rankedAlive[1]?.tr.sourceUrl ||
           workingList.find((w) => w.origIdx !== primaryMatch.origIdx && !discardedTrackUrls.includes(w.tr.sourceUrl))?.tr.sourceUrl ||
           null;
+
+        let resolvedStreamUrl = primaryMatch.resolvedStreamUrl || primaryMatch.tr.sourceUrl;
+        if (!process.env.VITEST) {
+          const provLive = resolvedStreamUrl.match(/^\/api\/providers\/live\/([^/?#]+)\/([^/?#]+)/i);
+          if (provLive) {
+            await Promise.race([
+              resolveProviderLiveManifest(
+                decodeURIComponent(provLive[1]),
+                decodeURIComponent(provLive[2]).replace(/\.m3u8$/i, '')
+              ).catch(() => null),
+              new Promise((r) => setTimeout(() => r(null), 1_500)),
+            ]);
+          } else {
+            let innerUrl = resolvedStreamUrl;
+            let innerRef = '';
+            if (resolvedStreamUrl.startsWith('/api/hls-proxy')) {
+              try {
+                const parsed = new URL(resolvedStreamUrl, 'http://localhost');
+                innerUrl = parsed.searchParams.get('url') || resolvedStreamUrl;
+                innerRef = parsed.searchParams.get('referer') || '';
+              } catch {
+                // keep resolvedStreamUrl
+              }
+            }
+            if (isDvbHeadendStream(innerUrl)) {
+              const warmedDvbPath = await Promise.race([
+                ensureLiveDvbCleanHlsSession(
+                  innerUrl,
+                  'hd',
+                  innerRef || resolveKnownUpstreamReferer(innerUrl) || ''
+                ).catch(() => null),
+                new Promise<null>((r) => setTimeout(() => r(null), 1_800)),
+              ]);
+              if (warmedDvbPath) {
+                resolvedStreamUrl = warmedDvbPath;
+              }
+            }
+          }
+        }
+
         return res.json({
           success: true,
           selectedTrackIndex: primaryMatch.origIdx,
+          resolvedStreamUrl,
           backupStreamUrl: backupMatch,
           discardedTrackUrls,
           verification: primaryMatch.verification,
@@ -875,7 +1141,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
       return res.status(404).json({
         success: false,
         discardedTrackUrls,
-        error: firstSignalFail?.signalReason || 'Ninguna señal superó la comprobación previa.',
+        error: sanitizeSignalErrorReason(
+          firstSignalFail?.signalReason || 'Ninguna señal superó la comprobación previa.'
+        ),
         verification: firstSignalFail,
       });
     } catch {

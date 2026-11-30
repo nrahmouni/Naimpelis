@@ -24,7 +24,6 @@ import { RiffanCommandPaletteHost } from './components/navigation/RiffanCommandP
 import { MobileBottomNav } from './components/navigation/MobileBottomNav';
 import { useFeatureFlag } from './hooks/useFeatureFlag';
 import { useAppStore } from './store/useAppStore';
-import { useHomeLenisScroll } from './hooks/useHomeLenisScroll';
 
 const PartySidebar = lazyWithRetry(() =>
   import('./components/PartySidebar').then((m) => ({ default: m.PartySidebar }))
@@ -171,15 +170,6 @@ export function App() {
 
   const isEarlyRoute =
     isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
-
-  useHomeLenisScroll({
-    scrollContainerRef: mainScrollRef,
-    disabled:
-      isEarlyRoute ||
-      activeWorld === 'entry' ||
-      lockMainWorkspaceScroll ||
-      roomState.isInActiveGame,
-  });
 
   const showMobileBottomNav =
     !isEarlyRoute &&

@@ -118,7 +118,7 @@ export async function fetchSportsHtmlHopWithUrl(
     });
     if (res.ok) return { text: await res.text(), finalUrl: res.url || url };
   } catch (err) {
-    if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') throw err;
+    if (signal?.aborted) throw err;
     // fallback to HTTP/2 helper
   }
   const fb = await curlGetText(
@@ -129,7 +129,7 @@ export async function fetchSportsHtmlHopWithUrl(
     false,
     signal
   ).catch((err) => {
-    if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') throw err;
+    if (signal?.aborted) throw err;
     return { text: '', effectiveUrl: url };
   });
   return { text: fb.text, finalUrl: fb.effectiveUrl || url };
@@ -338,7 +338,8 @@ async function extractLiveSportsHlsDirectUncached(
       const m3uCandidate = directM3u8Match[1];
       const { text: checkM3u, finalUrl: finalM3uUrl } = await fetchSportsHtmlHopWithUrl(
         m3uCandidate,
-        currentUrl
+        currentUrl,
+        signal
       );
       const resolvedM3u = finalM3uUrl || m3uCandidate;
       let verifiedClean = false;

@@ -5,6 +5,7 @@
 import type { Express, Request, Response } from 'express';
 import type { SpanishTdtChannel } from '../../src/typesMediaAndSports.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
+import { isDividerPlaceholderChannelName } from '../../src/utils/channelFilters.ts';
 import { ENV } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
@@ -125,6 +126,10 @@ export function registerIptvAndTdtRoutes(
 ): void {
   const { getPublicOrigin } = deps;
 
+  channelHealthMonitor.onHealthChange(() => {
+    tdtCatalogResponseCache.clear();
+  });
+
   app.get('/api/catalog/tdt', async (req, res) => {
     const forceRefresh = req.query.refresh === '1';
     if (forceRefresh) {
@@ -213,14 +218,18 @@ export function registerIptvAndTdtRoutes(
       merged.push(pCh);
     }
 
-    const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged)
-      .filter((ch) => !EXCLUDED_NON_ASIAN_NOW_RE.test(String(ch.name || '')));
+    const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged).filter(
+      (ch) =>
+        !isDividerPlaceholderChannelName(ch?.name) &&
+        !EXCLUDED_NON_ASIAN_NOW_RE.test(String(ch.name || ''))
+    );
 
     const payload = {
       success: true,
       iptvMeta: getIptvSyncMeta(),
       channels: channelHealthMonitor
         .prioritizeChannels(withPriorityXtream, { discardDownTracks: true })
+        .filter((ch) => !isDividerPlaceholderChannelName(ch?.name) && Array.isArray(ch.channels) && ch.channels.length > 0)
         .map((ch) => ({
           ...ch,
           channels: selectDiverseLiveTracks(ch.channels || [], {
@@ -604,6 +613,7 @@ export function registerIptvAndTdtRoutes(
 
         if (
           sourceUrl.startsWith('/api/providers/stream/') ||
+          sourceUrl.startsWith('/api/providers/live/') ||
           sourceUrl.startsWith('/api/hls-proxy')
         ) {
           const localUrl = `http://127.0.0.1:${ENV.port}${sourceUrl}`;

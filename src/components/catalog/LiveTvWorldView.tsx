@@ -15,6 +15,7 @@ import type {
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId } from '../../utils/storage';
+import { isDividerPlaceholderChannelName } from '../../utils/channelFilters';
 import { ChannelLogoBadge, type TvRegionId } from '../ui/ChannelLogoBadge';
 import { FlagBadgeSvg } from '../ui/LanguageBadge';
 import { SegmentedControl } from '../ui/DesignSystem';
@@ -171,8 +172,9 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   }, [filteredChannels]);
 
   const searchScopedChannels = useMemo(() => {
-    if (!normalizedQuery) return filteredChannels;
-    return filteredChannels.filter((ch) => {
+    const cleanBase = filteredChannels.filter((ch) => !isDividerPlaceholderChannelName(ch?.name));
+    if (!normalizedQuery) return cleanBase;
+    return cleanBase.filter((ch) => {
       const staticBlob = preIndexedStaticHaystacks.get(ch.id) || '';
       if (staticBlob.includes(normalizedQuery)) return true;
       const chEpg = getChannelLiveEpg(ch.id);

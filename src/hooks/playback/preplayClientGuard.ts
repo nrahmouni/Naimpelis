@@ -1,3 +1,5 @@
+import { sanitizeClientSignalError } from '../../utils/signalErrorMessages';
+
 export class PreplayTimeoutError extends Error {
   readonly isTimeout = true;
 
@@ -81,7 +83,7 @@ export function selectBatchCandidatesForPreplay<T extends PreplayTrackCandidate>
   tracks: readonly T[],
   preferredIndex = 0,
   failedIndices?: ReadonlySet<number>,
-  maxCount = 6
+  maxCount = 8
 ): Array<{ origIdx: number; track: T }> {
   const available = tracks
     .map((track, origIdx) => ({ origIdx, track }))
@@ -151,6 +153,7 @@ export interface PreplayVerificationSummary {
 export interface VerifyPreplayOutcome {
   ok: boolean;
   selectedTrackIndex: number;
+  resolvedStreamUrl?: string | null;
   backupStreamUrl?: string | null;
   discardedTrackUrls?: string[];
   verification?: PreplayVerificationSummary;
@@ -185,13 +188,17 @@ export async function verifyStreamsBeforePlay(opts: {
         }),
       },
       opts.signal,
-      opts.timeoutMs ?? 5_200
+      opts.timeoutMs ?? 6_200
     );
 
     const json = await res.json().catch(() => null);
     const discardedTrackUrls = Array.isArray(json?.discardedTrackUrls)
       ? (json.discardedTrackUrls as string[])
       : [];
+    const resolvedStreamUrl =
+      typeof json?.resolvedStreamUrl === 'string' && json.resolvedStreamUrl.trim()
+        ? json.resolvedStreamUrl.trim()
+        : null;
     const backupStreamUrl =
       typeof json?.backupStreamUrl === 'string' && json.backupStreamUrl.trim()
         ? json.backupStreamUrl.trim()
@@ -201,16 +208,21 @@ export async function verifyStreamsBeforePlay(opts: {
       return {
         ok: false,
         selectedTrackIndex: 0,
+        resolvedStreamUrl: null,
         backupStreamUrl,
         discardedTrackUrls,
         verification: json?.verification,
-        error: json?.error || 'La señal no superó la verificación previa.',
+        error: sanitizeClientSignalError(
+          json?.error,
+          'La señal no superó la verificación previa.'
+        ),
       };
     }
 
     return {
       ok: true,
       selectedTrackIndex: typeof json.selectedTrackIndex === 'number' ? json.selectedTrackIndex : 0,
+      resolvedStreamUrl,
       backupStreamUrl,
       discardedTrackUrls,
       verification: json.verification,

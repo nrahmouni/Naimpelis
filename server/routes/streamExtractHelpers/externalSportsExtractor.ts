@@ -102,7 +102,7 @@ export async function handleExternalSportsExtract(params: {
   let inflight = inFlightExternalExtracts.get(dedupKey);
   if (!inflight) {
     inflight = (async (): Promise<SniffedExtractResult | null> => {
-      const directSports = await extractLiveSportsHlsDirect(fullTargetUrl);
+      const directSports = await extractLiveSportsHlsDirect(fullTargetUrl).catch(() => null);
       if (directSports) return directSports;
       const isKnownDirectMirror = /footunder\.online|tilinhd\.|streamxhd\./i.test(fullTargetUrl);
       if (resolverType === 'sports_channel' && isKnownDirectMirror) {
@@ -149,7 +149,7 @@ export async function handleExternalSportsExtract(params: {
       !sniffed.isDirectMp4 &&
       (resolverType === 'sports_channel' || /\.m3u8(\?|$)/i.test(sniffed.streamUrl))
     ) {
-      const checkM3u = await fetchSportsHtmlHop(sniffed.streamUrl, sniffed.referer);
+      const checkM3u = await fetchSportsHtmlHop(sniffed.streamUrl, sniffed.referer).catch(() => '');
       if (checkM3u.includes('#EXTM3U')) {
         const clean = await verifyM3u8HasCleanVideoFrame(
           checkM3u,
