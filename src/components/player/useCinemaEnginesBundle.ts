@@ -64,7 +64,10 @@ interface UseCinemaEnginesBundleArgs {
   >;
   setSelectedHlsAudioTrack: React.Dispatch<React.SetStateAction<number>>;
   setActiveHudMenu: React.Dispatch<React.SetStateAction<'quality' | 'audio' | 'cc' | null>>;
+  userMuted?: boolean;
   setLocalPlaying: React.Dispatch<React.SetStateAction<boolean>>;
+  onAutoplayBlockedMute?: () => void;
+  onClearAutoplayBlockedMute?: () => void;
   handleSelectSubtitleTrack: (subId: string) => void;
   scheduleHideControls: () => void;
   showTransientToast: (msg: string) => void;
@@ -148,7 +151,10 @@ export function useCinemaEnginesBundle(args: UseCinemaEnginesBundleArgs) {
     setHlsAudioTracks: args.setHlsAudioTracks,
     setSelectedHlsAudioTrack: args.setSelectedHlsAudioTrack,
     setActiveHudMenu: args.setActiveHudMenu,
+    userMuted: args.userMuted,
     setIsMuted: args.setIsMuted,
+    onAutoplayBlockedMute: args.onAutoplayBlockedMute,
+    onClearAutoplayBlockedMute: args.onClearAutoplayBlockedMute,
     setLocalPlaying: args.setLocalPlaying,
     scheduleHideControls: args.scheduleHideControls,
     showTransientToast: args.showTransientToast,

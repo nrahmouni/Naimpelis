@@ -306,7 +306,7 @@ export async function handleDirectExtractCases(params: {
 
   // CASE 0: Live Spanish TDT Channel (`tdt_hls`)
   if (resolverType === 'tdt_hls' && rawInput) {
-    const dvbProfile: 'hd' | 'fast' = /[?&]profile=fast\b/i.test(rawInput) ? 'fast' : 'hd';
+    const dvbProfile: 'hd' | 'fast' = 'hd';
     const strippedCheckUrl = rawInput.replace(/[?&]profile=(hd|fast)\b/gi, '');
     const cleanCheckUrl = await maybeSignEasyBroadcastUrl(strippedCheckUrl);
     const knownReferer = resolveKnownUpstreamReferer(cleanCheckUrl);

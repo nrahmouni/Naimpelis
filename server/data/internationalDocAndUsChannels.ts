@@ -329,28 +329,6 @@ export const INTERNATIONAL_DOC_AND_US_CHANNELS: InternationalTdtChannelDef[] = [
     ],
   },
   {
-    id: 'us-fox-news',
-    dial: 363,
-    name: 'FOX News Channel',
-    shortMark: 'FOX NEWS',
-    brandTone: '#1E3A8A',
-    network: 'FOX News',
-    category: 'usa_tv',
-    quality: '1080p HD',
-    description: 'Actualidad política estadounidense, debates y noticias 24 horas',
-    channels: [
-      {
-        id: 'us-fox-news-1',
-        label: 'Señal FOX News US HD',
-        lang: 'EN',
-        quality: '1080p',
-        sourceUrl: 'https://p14.usnlive.com/stream/foxnews.m3u8',
-        referer: 'https://usnewson.com/',
-        resolverType: 'tdt_hls',
-      },
-    ],
-  },
-  {
     id: 'us-fox-sports1',
     dial: 364,
     name: 'FOX Sports 1 (FS1)',

@@ -1,4 +1,4 @@
-var TV_WEB_VERSION = '5.0.0';
+var TV_WEB_VERSION = '6.0.0';
 var TV_APK_STORAGE_KEY = 'naim_tv_native_apk_code_v1';
 var TV_WEB_VER_KEY = 'naim_tv_web_ver_v1';
 var TV_WEB_BUILD_KEY = 'naim_tv_web_build_v1';
@@ -143,7 +143,7 @@ var TV_I18N = {
     otaStatusQueued: 'Nueva mejora lista · Se aplicará al volver al menú',
     otaCheckBtn: 'Forzar actualización',
     otaChecking: 'Buscando...',
-    otaUpdatedToast: 'TV al día (v5.0 · Auto-update activo)',
+    otaUpdatedToast: 'TV al día (v6.0 · Motor IPTV directo)',
     otaApplyingToast: 'Aplicando actualización automática...',
     autoSyncIdle: 'Auto-sync',
     autoSyncQueued: 'Actualización lista',
@@ -352,7 +352,7 @@ var TV_I18N = {
     otaStatusQueued: 'Nova millora llesta · S’aplicarà en tornar al menú',
     otaCheckBtn: 'Forçar actualització',
     otaChecking: 'Cercant...',
-    otaUpdatedToast: 'TV al dia (Auto-update actiu)',
+    otaUpdatedToast: 'TV al dia (v6.0 · Motor IPTV directe)',
     otaApplyingToast: 'Aplicant actualització automàtica...',
     autoSyncIdle: 'Auto-sync',
     autoSyncQueued: 'Actualització llesta',
@@ -561,7 +561,7 @@ var TV_I18N = {
     otaStatusQueued: 'New update ready · Applies when returning to menu',
     otaCheckBtn: 'Force update',
     otaChecking: 'Checking...',
-    otaUpdatedToast: 'TV is up to date (Auto-update active)',
+    otaUpdatedToast: 'TV is up to date (v6.0 · Direct IPTV)',
     otaApplyingToast: 'Applying automatic update...',
     autoSyncIdle: 'Auto-sync',
     autoSyncQueued: 'Update ready',

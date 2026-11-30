@@ -162,6 +162,8 @@ export interface PlayerViewportContentProps {
   handleRetryInlineEmbed: () => void;
   isTouchLocked?: boolean;
   onToggleTouchLock?: () => void;
+  autoplayBlockedMute?: boolean;
+  onUnmuteFromAutoplayBlock?: (e: React.MouseEvent) => void;
   tacticalVisionEnabled?: boolean;
   onToggleTacticalVision?: () => void;
   proSettingsProps?: PlayerProSettingsModalProps;
@@ -513,6 +515,8 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         }}
         isTouchLocked={p.isTouchLocked}
         onToggleTouchLock={p.onToggleTouchLock}
+        autoplayBlockedMute={p.autoplayBlockedMute}
+        onUnmuteFromAutoplayBlock={p.onUnmuteFromAutoplayBlock}
       />
 
       {p.videoState.mode === 'youtube' && (

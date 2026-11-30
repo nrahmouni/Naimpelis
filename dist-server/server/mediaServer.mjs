@@ -15,20 +15,6 @@ var isProdEnv = process.env.NODE_ENV === "production";
 var parsedEnvPort = Number(process.env.PORT);
 var rawProxyScope = String(process.env.RIFFAN_SPAIN_PROXY_SCOPE || "auto_spanish").trim().toLowerCase();
 var resolvedProxyScope = rawProxyScope === "all_streaming" || rawProxyScope === "off" ? rawProxyScope : "auto_spanish";
-function resolveMinAppVersion(raw, floor = "5.0.0") {
-  const candidate = String(raw || "").trim();
-  if (!candidate) return floor;
-  const parseTuple = (v) => v.replace(/^v/i, "").split(".").slice(0, 3).map((n) => Math.max(0, Number.parseInt(n, 10) || 0));
-  const [cMaj = 0, cMin = 0, cPat = 0] = parseTuple(candidate);
-  const [fMaj = 5, fMin = 0, fPat = 0] = parseTuple(floor);
-  if (cMaj !== fMaj) return cMaj > fMaj ? candidate : floor;
-  if (cMin !== fMin) return cMin > fMin ? candidate : floor;
-  return cPat >= fPat ? candidate : floor;
-}
-function resolveMinVersionCode(raw, floor = 500) {
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= floor ? Math.floor(parsed) : floor;
-}
 var ENV = {
   port: isProdEnv ? parsedEnvPort || 3e3 : parsedEnvPort && parsedEnvPort !== 8080 ? parsedEnvPort : 3e3,
   nodeEnv: isProdEnv ? "production" : process.env.NODE_ENV === "test" ? "test" : "development",
@@ -38,10 +24,10 @@ var ENV = {
   appUrl: (process.env.APP_URL || "").replace(/\/+$/, ""),
   spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
   spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
-  appVersionName: resolveMinAppVersion(process.env.NAIM_APP_VERSION, "5.0.0"),
-  appVersionCodeMobile: resolveMinVersionCode(process.env.NAIM_MOBILE_VERSION_CODE, 500),
-  appVersionCodeTv: resolveMinVersionCode(process.env.NAIM_TV_VERSION_CODE, 500),
-  appVersionCodeMusic: resolveMinVersionCode(process.env.NAIM_MUSIC_VERSION_CODE, 500),
+  appVersionName: process.env.NAIM_APP_VERSION || "6.0.0",
+  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 600,
+  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 600,
+  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 600,
   androidMobilePkg: process.env.ANDROID_MOBILE_PKG || "com.naimcine.mobile",
   androidTvPkg: process.env.ANDROID_TV_PKG || "com.naimcine.tv",
   androidMusicPkg: process.env.ANDROID_MUSIC_PKG || "com.riffan.music",
@@ -2103,16 +2089,40 @@ function parseFfprobeStreamJson(rawJson) {
   try {
     const parsed = JSON.parse(rawJson);
     const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
+    const frames = Array.isArray(parsed.frames) ? parsed.frames : [];
     const vStream = streams.find((s) => s.codec_type === "video");
     if (!vStream || !vStream.codec_name) {
       return null;
     }
+    const rawFieldOrder = String(vStream.field_order || "").toLowerCase();
+    const hasInterlacedFrame = frames.some((f) => Number(f?.interlaced_frame) === 1);
+    const hasTopFirst = frames.some((f) => Number(f?.top_field_first) === 1);
+    const resolvedFieldOrder = rawFieldOrder && rawFieldOrder !== "unknown" ? rawFieldOrder : hasInterlacedFrame ? hasTopFirst ? "tt" : "bb" : "progressive";
     const aStreams = streams.filter((s) => s.codec_type === "audio");
-    let selectedIdx = aStreams.findIndex(
-      (s) => parsePositiveInt(s.sample_rate) > 0 && parsePositiveInt(s.channels) > 0
-    );
-    if (selectedIdx === -1) {
-      selectedIdx = aStreams.findIndex((s) => parsePositiveInt(s.sample_rate) > 0);
+    const scoreAudio = (s) => {
+      const sr = parsePositiveInt(s.sample_rate);
+      const ch = parsePositiveInt(s.channels);
+      if (sr <= 0) return -1;
+      const isAd = Number(s.disposition?.visual_impaired) === 1;
+      const lang = String(s.tags?.language || "").toLowerCase();
+      const isEs = /^(?:spa|es|esp|castellano)$/.test(lang);
+      const isStereoOrBetter = ch >= 2;
+      let score = 10;
+      if (!isAd) score += 100;
+      if (isStereoOrBetter) score += 40;
+      if (isEs) score += 25;
+      if (Number(s.disposition?.default) === 1) score += 5;
+      if (ch === 2) score += 5;
+      return score;
+    };
+    let selectedIdx = -1;
+    let bestScore = -1;
+    for (let i = 0; i < aStreams.length; i++) {
+      const sc = scoreAudio(aStreams[i]);
+      if (sc > bestScore) {
+        bestScore = sc;
+        selectedIdx = i;
+      }
     }
     if (selectedIdx === -1 && aStreams.length > 0) {
       selectedIdx = 0;
@@ -2121,7 +2131,7 @@ function parseFfprobeStreamJson(rawJson) {
     return {
       videoCodec: String(vStream.codec_name || "").toLowerCase(),
       pixFmt: String(vStream.pix_fmt || "").toLowerCase(),
-      fieldOrder: String(vStream.field_order || "progressive").toLowerCase(),
+      fieldOrder: resolvedFieldOrder,
       width: Number(vStream.width || 0),
       height: Number(vStream.height || 0),
       fps: parseFrameRateFraction(vStream.avg_frame_rate) || parseFrameRateFraction(vStream.r_frame_rate) || 25,
@@ -2153,10 +2163,14 @@ async function probeDvbStreamFromBuffer(preamble, cacheKeyUrl = "") {
       "-f",
       "mpegts",
       "-analyzeduration",
-      "900000",
+      "1400000",
       "-probesize",
       String(preamble.length),
+      "-read_intervals",
+      "%+#4",
       "-show_streams",
+      "-show_entries",
+      "frame=interlaced_frame,top_field_first",
       "-of",
       "json",
       "pipe:0"
@@ -2206,10 +2220,14 @@ async function probeDvbStreamCodec(cleanUpstream, referer = "", isXtreamLive = f
     "-rw_timeout",
     "2600000",
     "-analyzeduration",
-    "900000",
+    "1400000",
     "-probesize",
-    "650000",
+    "900000",
+    "-read_intervals",
+    "%+#4",
     "-show_streams",
+    "-show_entries",
+    "frame=interlaced_frame,top_field_first",
     "-of",
     "json",
     cleanUpstream
@@ -2300,7 +2318,7 @@ function buildDvbLiveFfmpegArgs(options) {
   } else {
     const vfParts = [];
     if (isInterlaced) {
-      vfParts.push("yadif=0:-1:1");
+      vfParts.push("bwdif=0:-1:0");
     }
     if (isUhd4kStream || isHighFps) {
       vfParts.push("fps=25");
@@ -2329,11 +2347,11 @@ function buildDvbLiveFfmpegArgs(options) {
       "-pix_fmt",
       "yuv420p",
       "-crf",
-      isFastProfile ? "19" : "18",
+      isFastProfile ? "18" : "16",
       "-maxrate",
-      isFastProfile ? "3800k" : "6500k",
+      isFastProfile ? "5500k" : "9500k",
       "-bufsize",
-      isFastProfile ? "7600k" : "13000k",
+      isFastProfile ? "11000k" : "19000k",
       ...lock25Fps ? ["-r", "25", "-g", "50", "-keyint_min", "50"] : ["-g", "50", "-keyint_min", "25"],
       "-sc_threshold",
       "0",
@@ -2424,7 +2442,7 @@ async function openSingleSocketMpegTsStream(options) {
     const reader = resp.body.getReader();
     const chunks = [];
     let totalBytes = 0;
-    const targetPreamble = cachedProbe ? 96e3 : isXtreamLive ? 14e4 : 26e4;
+    const targetPreamble = cachedProbe ? 96e3 : 34e4;
     while (totalBytes < targetPreamble) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -2835,6 +2853,10 @@ function remuxDvbTsToAacWithHealth(options) {
           "-hide_banner",
           "-loglevel",
           "error",
+          "-analyzeduration",
+          "1200000",
+          "-probesize",
+          "1200000",
           "-fflags",
           "+genpts+discardcorrupt",
           "-avoid_negative_ts",
@@ -3268,14 +3290,6 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       return null;
     }
   }
-  if (!isTestEnv && probe && (!probe.hasAudio || probe.audioSampleRate !== void 0 && probe.audioSampleRate <= 0 || probe.audioChannels !== void 0 && probe.audioChannels <= 0)) {
-    try {
-      mpegTsPipe?.abortController.abort();
-    } catch {
-    }
-    markDvbUpstreamDown(cleanUpstream, "DVB upstream missing playable audio track", 25e3);
-    return null;
-  }
   const ffArgs = buildDvbLiveFfmpegArgs({
     cleanUpstream,
     inputUrl: mpegTsPipe ? "pipe:0" : cleanUpstream,
@@ -3415,7 +3429,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   }
   const elapsed = Date.now() - session.startedAt;
   destroyLiveDvbSession(sessionKey);
-  if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudioCopy && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {
+  if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudio && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {
     probedStreamCache.delete(cleanUpstream);
     if (isXtreamLive) {
       await new Promise((r) => setTimeout(r, 90));

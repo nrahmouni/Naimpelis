@@ -320,9 +320,9 @@ export function registerOperationalRoutes(
         apkUrl: `${origin}/RIFFAN-TV.apk?v=${ENV.appVersionCodeMobile}`,
         sizeBytes: mobileBytes,
         changelog: {
-          es: 'RiffanTV 5.0: Nuevo diseño móvil y Smart TV, reproducción en segundo plano y Auto-PiP nativo, historial atrás con estado intacto, Antena 3/laSexta reforzadas y gestor OTA mejorado.',
-          ca: 'RiffanTV 5.0: Nou disseny mòbil i Smart TV, reproducció en segon pla i Auto-PiP natiu, botó enrere amb estat intacte, Antena 3/laSexta reforçades i gestor OTA millorat.',
-          en: 'RiffanTV 5.0: Redesigned mobile & Smart TV UI, native background playback & Auto-PiP, stateful back navigation, hardened Antena 3/laSexta feeds, and upgraded OTA update manager.',
+          es: 'RiffanTV 6.0: diseño OLED minimalista, motor IPTV rápido integrado, audio AAC corregido y gestor directo de actualizaciones.',
+          ca: 'RiffanTV 6.0: disseny OLED minimalista, motor IPTV ràpid integrat, àudio AAC corregit i gestor directe d’actualitzacions.',
+          en: 'RiffanTV 6.0: minimalist OLED UI, built-in fast IPTV engine, fixed AAC broadcast audio, and direct update manager.',
         },
       },
       tv: {
@@ -334,9 +334,9 @@ export function registerOperationalRoutes(
         apkUrl: `${origin}/RIFFAN-TV-TV.apk?v=${ENV.appVersionCodeTv}`,
         sizeBytes: tvBytes,
         changelog: {
-          es: 'RiffanTV 5.0 Smart TV: Interfaz 10-foot renovada para Tizen y Google TV, IPTV unificado de alta estabilidad, Antena 3/laSexta y actualización automática OTA.',
-          ca: 'RiffanTV 5.0 Smart TV: Interfície 10-foot renovada per a Tizen i Google TV, IPTV unificat d’alta estabilitat, Antena 3/laSexta i actualització automàtica OTA.',
-          en: 'RiffanTV 5.0 Smart TV: Upgraded 10-foot UI for Tizen & Google TV, unified high-stability IPTV, hardened Antena 3/laSexta, and seamless OTA sync.',
+          es: 'RiffanTV TV 6.0: navegación D-Pad simplificada, zapping IPTV instantáneo, bwdif HD para TDT y actualización directa.',
+          ca: 'RiffanTV TV 6.0: navegació D-Pad simplificada, zàping IPTV instantani, bwdif HD per TDT i actualització directa.',
+          en: 'RiffanTV TV 6.0: simplified D-Pad navigation, instant IPTV zapping, HD bwdif deinterlacing, and direct updater.',
         },
       },
       music: {
@@ -348,9 +348,9 @@ export function registerOperationalRoutes(
         apkUrl: `${origin}/RIFFAN-MUSIC.apk?v=${ENV.appVersionCodeMusic}`,
         sizeBytes: musicBytes,
         changelog: {
-          es: 'Riffan Music 5.0: Audio 8D HRTF continuo en segundo plano, ecualizador Hi-Fi de 10 bandas, letras sincronizadas y actualización automática.',
-          ca: 'Riffan Music 5.0: Àudio 8D HRTF continu en segon pla, equalitzador Hi-Fi de 10 bandes, lletres sincronitzades i actualització automàtica.',
-          en: 'Riffan Music 5.0: Continuous background 8D HRTF playback, 10-band Hi-Fi equalizer, synced lyrics, and automatic updates.',
+          es: 'Riffan Music 6.0: reproducción rápida estable y sincronización directa v6.0.',
+          ca: 'Riffan Music 6.0: reproducció ràpida estable i sincronització directa v6.0.',
+          en: 'Riffan Music 6.0: stable fast playback and direct v6.0 sync.',
         },
       },
     };

@@ -19,23 +19,20 @@ import {
   Radio,
   RefreshCw,
   CheckCircle2,
-  AlertCircle,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { AppLanguage } from '../types';
+import type { AppUpdateStatus } from '../core';
+import {
+  CLIENT_APK_VERSION_CODE,
+  CLIENT_APP_VERSION,
+  clearStaleCachesAndReload,
+  fetchAppUpdateStatus,
+} from '../cold-path';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { usePWAInstall } from '../utils/usePWAInstall';
 import { buildTvPairingUrl } from '../utils/shortLink';
-import {
-  CLIENT_APP_VERSION,
-  CLIENT_APK_VERSION_CODE,
-  checkForUpdatesNow,
-  clearStaleCachesAndReload,
-  detectNativeApkContext,
-  type ManualUpdateCheckResult,
-} from '../utils/versionSync';
-import { triggerApkDownload } from '../utils/apkDownload';
 import type { EffectiveViewMode } from './MobileViewportGuard';
 import { BottomSheet, SecondaryButton, StandardInput } from './ui/DesignSystem';
 import { PWAInstallOptionsSheet } from './PWAInstallPrompt';
@@ -105,38 +102,68 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
   const [vpnGatewayOpen, setVpnGatewayOpen] = useState(false);
   const [tvAdvancedOpen, setTvAdvancedOpen] = useState(false);
   const [tvCode, setTvCode] = useState('');
+  const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [updateCheckResult, setUpdateCheckResult] = useState<ManualUpdateCheckResult | null>(null);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [updateFeedback, setUpdateFeedback] = useState<string | null>(null);
   const authNotice = useAppStore((s) => s.authNotice);
-  const swUpdate = useAppStore((s) => s.swUpdate);
-  const deferredAppUpdateVersion = useAppStore((s) => s.deferredAppUpdateVersion);
-  const applySwUpdateNow = useAppStore((s) => s.applySwUpdateNow);
   const autoplaySimilar = useMusicStore((s) => s.autoplaySimilar);
   const setAutoplaySimilar = useMusicStore((s) => s.setAutoplaySimilar);
   const setShowImportModal = useMusicStore((s) => s.setShowImportModal);
   const tasteProfile = useMusicStore((s) => s.tasteProfile);
-  const nativeApkContext = detectNativeApkContext();
   const importedTasteCount =
     tasteProfile.favoriteArtists.length + tasteProfile.favoriteGenres.length;
-
-  const handleCheckUpdatesNow = async () => {
-    if (checkingUpdate) return;
-    triggerHaptic('light');
-    setCheckingUpdate(true);
-    try {
-      const res = await checkForUpdatesNow();
-      setUpdateCheckResult(res);
-    } finally {
-      setCheckingUpdate(false);
-    }
-  };
 
   const tvUrl = roomId
     ? `${buildTvPairingUrl()}?room=${encodeURIComponent(roomId)}`
     : buildTvPairingUrl();
 
   const rowClass =
-    'w-full min-h-13 px-4 py-2.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.08] flex items-center justify-between gap-3 text-left transition-all';
+    'w-full min-h-13 px-4 py-2.5 rounded-2xl bg-[#0A0A0A] hover:bg-[#121216] border border-white/10 flex items-center justify-between gap-3 text-left transition-all';
+
+  const handleCheckUpdates = async () => {
+    if (checkingUpdate) return;
+    triggerHaptic('light');
+    setCheckingUpdate(true);
+    setUpdateFeedback(null);
+    const status = await fetchAppUpdateStatus();
+    setCheckingUpdate(false);
+    if (!status) {
+      setUpdateFeedback(
+        pickLang(lang, {
+          es: 'No se pudo comprobar en este momento.',
+          ca: 'No s’ha pogut comprovar en aquest moment.',
+          en: 'Could not check right now.',
+        })
+      );
+      return;
+    }
+    setUpdateStatus(status);
+    if (status.hasWebUpdate || status.hasNativeApkUpdate) {
+      setUpdateFeedback(
+        pickLang(lang, {
+          es: `Disponible v${status.remoteVersion} · Pulsa Actualizar`,
+          ca: `Disponible v${status.remoteVersion} · Prem Actualitzar`,
+          en: `v${status.remoteVersion} available · Tap Update`,
+        })
+      );
+    } else {
+      setUpdateFeedback(
+        pickLang(lang, {
+          es: `Al día en v${status.currentVersion}`,
+          ca: `Actualitzada a v${status.currentVersion}`,
+          en: `Up to date on v${status.currentVersion}`,
+        })
+      );
+    }
+  };
+
+  const handleApplyDirectUpdate = async () => {
+    if (applyingUpdate) return;
+    triggerHaptic('medium');
+    setApplyingUpdate(true);
+    await clearStaleCachesAndReload({ force: true, unregisterSw: true });
+  };
 
   return (
     <>
@@ -154,6 +181,106 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
         })}
       >
         <div className="space-y-4">
+          {/* Gestor de Actualizaciones v6.0 */}
+          <section className="space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+                {pickLang(lang, {
+                  es: 'Gestor de Actualizaciones',
+                  ca: 'Gestor d’Actualitzacions',
+                  en: 'Update Manager',
+                })}
+              </h4>
+              <span className="text-[11px] font-mono text-[#00F593] tabular-nums">
+                v{CLIENT_APP_VERSION} · #{CLIENT_APK_VERSION_CODE}
+              </span>
+            </div>
+
+            <div className="rounded-2xl bg-[#0A0A0A] border border-white/10 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {updateStatus && !updateStatus.hasWebUpdate && !updateStatus.hasNativeApkUpdate ? (
+                    <CheckCircle2 className="w-4.5 h-4.5 text-[#00F593] shrink-0" />
+                  ) : (
+                    <RefreshCw
+                      className={`w-4.5 h-4.5 text-[#A78BFA] shrink-0 ${checkingUpdate ? 'animate-spin' : ''}`}
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-white leading-snug">
+                      {pickLang(lang, {
+                        es: `RiffanTV v${CLIENT_APP_VERSION} · Sincronización directa`,
+                        ca: `RiffanTV v${CLIENT_APP_VERSION} · Sincronització directa`,
+                        en: `RiffanTV v${CLIENT_APP_VERSION} · Direct sync`,
+                      })}
+                    </div>
+                    <div className="text-xs text-zinc-400 leading-snug">
+                      {updateFeedback ||
+                        pickLang(lang, {
+                          es: 'Limpia caché Web/PWA y sincroniza móvil, PC y Smart TV',
+                          ca: 'Neteja la memòria cau Web/PWA i sincronitza mòbil, PC i TV',
+                          en: 'Clears Web/PWA cache and syncs mobile, desktop & TV',
+                        })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCheckUpdates()}
+                  disabled={checkingUpdate || applyingUpdate}
+                  className="min-h-11 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                  <span>
+                    {checkingUpdate
+                      ? pickLang(lang, { es: 'Comprobando...', ca: 'Comprovant...', en: 'Checking...' })
+                      : pickLang(lang, { es: 'Comprobar', ca: 'Comprovar', en: 'Check' })}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleApplyDirectUpdate()}
+                  disabled={applyingUpdate}
+                  className="min-h-11 px-3.5 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all disabled:opacity-60"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>
+                    {applyingUpdate
+                      ? pickLang(lang, { es: 'Actualizando...', ca: 'Actualitzant...', en: 'Updating...' })
+                      : pickLang(lang, {
+                          es: 'Actualizar y limpiar caché',
+                          ca: 'Actualitzar i netejar cau',
+                          en: 'Update & clear cache',
+                        })}
+                  </span>
+                </button>
+              </div>
+
+              <div className="pt-2 border-t border-white/[0.07] flex flex-wrap items-center gap-2">
+                <a
+                  href={updateStatus?.mobileApkUrl || `/RIFFAN-TV.apk?v=${CLIENT_APK_VERSION_CODE}`}
+                  download="RIFFAN-TV.apk"
+                  className="min-h-10 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Smartphone className="w-3.5 h-3.5 text-[#00F593]" />
+                  <span>APK Móvil v{updateStatus?.remoteVersion || CLIENT_APP_VERSION}</span>
+                </a>
+                <a
+                  href={updateStatus?.tvApkUrl || `/RIFFAN-TV-TV.apk?v=${CLIENT_APK_VERSION_CODE}`}
+                  download="RIFFAN-TV-TV.apk"
+                  className="min-h-10 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Tv className="w-3.5 h-3.5 text-[#A78BFA]" />
+                  <span>APK Google TV v{updateStatus?.remoteVersion || CLIENT_APP_VERSION}</span>
+                </a>
+              </div>
+            </div>
+          </section>
+
           {/* Cuenta */}
           <section className="space-y-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
@@ -163,7 +290,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               <div className="flex items-center gap-3 min-w-0">
                 <Cloud
                   className={`w-5 h-5 shrink-0 ${
-                    isVerifiedAccount ? 'text-[var(--semantic-win)]' : 'text-[var(--brand-glow)]'
+                    isVerifiedAccount ? 'text-[#00F593]' : 'text-[#A78BFA]'
                   }`}
                 />
                 <div className="min-w-0">
@@ -202,7 +329,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                   loading={authLoading}
                   className="!min-h-10 !px-3.5 shrink-0"
                 >
-                  <LogIn className="w-4 h-4 text-[var(--brand-glow)]" />
+                  <LogIn className="w-4 h-4 text-[#A78BFA]" />
                   <span>
                     {pickLang(lang, {
                       es: 'Conectar',
@@ -224,7 +351,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                 className={`${rowClass} cursor-pointer active:scale-95`}
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <KeyRound className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
+                  <KeyRound className="w-4 h-4 text-[#A78BFA] shrink-0" />
                   <span className="min-w-0">
                     <span className="block text-sm font-semibold text-white">
                       {isVerifiedAccount
@@ -258,7 +385,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               </button>
             )}
             {!isVerifiedAccount && authNotice && (
-              <p className="rounded-lg bg-white/[0.04] border border-white/[0.1] px-3 py-2 text-[11px] leading-relaxed text-zinc-300">
+              <p className="rounded-2xl bg-white/[0.04] border border-white/[0.1] px-3 py-2 text-[11px] leading-relaxed text-zinc-300">
                 {authNotice}
               </p>
             )}
@@ -284,9 +411,9 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
             >
               <span className="flex items-center gap-3 min-w-0">
                 {effectiveView === 'desktop' ? (
-                  <Smartphone className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
+                  <Smartphone className="w-5 h-5 text-[#A78BFA] shrink-0" />
                 ) : (
-                  <Monitor className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
+                  <Monitor className="w-5 h-5 text-[#A78BFA] shrink-0" />
                 )}
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-white">
@@ -348,10 +475,10 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                       triggerHaptic('light');
                       onChangeLang(l.id as AppLanguage);
                     }}
-                    className={`min-h-[42px] px-1.5 rounded-full text-[11px] font-semibold border cursor-pointer active:scale-95 transition-all ${
+                    className={`min-h-[42px] px-1.5 rounded-xl text-[11px] font-semibold border cursor-pointer active:scale-95 transition-all ${
                       lang === l.id
-                        ? 'rtv-cta-primary border-transparent'
-                        : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300'
+                        ? 'bg-[#7C3AED] text-white border-[#8B5CF6]'
+                        : 'bg-[#14141C] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300'
                     }`}
                   >
                     {l.label}
@@ -474,7 +601,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               className={`${rowClass} cursor-pointer active:scale-95`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Tv className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
+                <Tv className="w-5 h-5 text-[#A78BFA] shrink-0" />
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-white">
                     {pickLang(lang, {
@@ -497,7 +624,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
             </button>
 
-            <div className="rounded-lg bg-white/[0.03] border border-white/[0.08] overflow-hidden">
+            <div className="rounded-2xl bg-[#14141C]/80 border border-white/[0.08] overflow-hidden">
               <button
                 type="button"
                 onClick={() => {
@@ -508,7 +635,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                 className="w-full min-h-12 px-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white/[0.04]"
               >
                 <span className="flex items-center gap-3 text-sm font-semibold text-white">
-                  <QrCode className="w-4 h-4 text-[var(--brand-glow)]" />
+                  <QrCode className="w-4 h-4 text-[#A78BFA]" />
                   <span>
                     {pickLang(lang, {
                       es: 'Vincular con código',
@@ -560,7 +687,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
 
                   {tvUrl && (
                     <div className="flex flex-col items-center gap-2 pt-1">
-                      <div className="p-2.5 rounded-lg bg-white">
+                      <div className="p-2.5 rounded-2xl bg-white">
                         <QRCodeSVG value={tvUrl} size={120} level="M" includeMargin={false} />
                       </div>
                       <span className="text-xs text-zinc-400">
@@ -581,7 +708,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                         onOpenTvPairLobby();
                       }}
                     >
-                      <Tv className="w-4 h-4 text-[var(--brand-glow)]" />
+                      <Tv className="w-4 h-4 text-[#A78BFA]" />
                       <span>
                         {pickLang(lang, {
                           es: 'Usar esta pantalla como TV',
@@ -614,7 +741,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               className={`${rowClass} cursor-pointer active:scale-95`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Download className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
+                <Download className="w-5 h-5 text-[#A78BFA] shrink-0" />
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-white">
                     {pickLang(lang, {
@@ -640,7 +767,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               className={`${rowClass} cursor-pointer active:scale-95`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Tv className="w-5 h-5 text-[var(--semantic-win)] shrink-0" />
+                <Tv className="w-5 h-5 text-[#00F593] shrink-0" />
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-white">
                     {pickLang(lang, {
@@ -670,7 +797,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               className={`${rowClass} cursor-pointer active:scale-95`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Tv className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
+                <Tv className="w-5 h-5 text-[#A78BFA] shrink-0" />
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-white">
                     {pickLang(lang, {
@@ -700,7 +827,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               className={`${rowClass} cursor-pointer active:scale-95`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Globe className="w-5 h-5 text-[var(--semantic-win)] shrink-0" />
+                <Globe className="w-5 h-5 text-[#00F593] shrink-0" />
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-white">
                     {pickLang(lang, {
@@ -753,159 +880,6 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                 <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
               </button>
             )}
-          </section>
-
-          {/* Gestión de Actualizaciones OTA */}
-          <section className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
-              {pickLang(lang, {
-                es: `Actualizaciones · v${CLIENT_APP_VERSION}`,
-                ca: `Actualitzacions · v${CLIENT_APP_VERSION}`,
-                en: `Updates · v${CLIENT_APP_VERSION}`,
-              })}
-            </h4>
-
-            <div className="rounded-lg bg-white/[0.03] border border-white/[0.08] p-4 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  {updateCheckResult?.status === 'offline' ? (
-                    <AlertCircle className="w-5 h-5 text-amber-400 shrink-0" />
-                  ) : swUpdate ||
-                    deferredAppUpdateVersion ||
-                    updateCheckResult?.status === 'update_ready' ||
-                    updateCheckResult?.status === 'apk_update' ? (
-                    <Download className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
-                  ) : (
-                    <CheckCircle2 className="w-5 h-5 text-[var(--semantic-win)] shrink-0" />
-                  )}
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-white leading-snug">
-                      {swUpdate || deferredAppUpdateVersion || updateCheckResult?.status === 'update_ready'
-                        ? pickLang(lang, {
-                            es: `Nueva versión ${
-                              updateCheckResult?.remoteVersion ||
-                              deferredAppUpdateVersion ||
-                              CLIENT_APP_VERSION
-                            } disponible`,
-                            ca: `Nova versió ${
-                              updateCheckResult?.remoteVersion ||
-                              deferredAppUpdateVersion ||
-                              CLIENT_APP_VERSION
-                            } disponible`,
-                            en: `New version ${
-                              updateCheckResult?.remoteVersion ||
-                              deferredAppUpdateVersion ||
-                              CLIENT_APP_VERSION
-                            } available`,
-                          })
-                        : updateCheckResult?.status === 'apk_update' && updateCheckResult.apkUpdate
-                        ? pickLang(lang, {
-                            es: `Nueva APK v${updateCheckResult.apkUpdate.versionName} lista`,
-                            ca: `Nova APK v${updateCheckResult.apkUpdate.versionName} llesta`,
-                            en: `New APK v${updateCheckResult.apkUpdate.versionName} ready`,
-                          })
-                        : updateCheckResult?.status === 'offline'
-                        ? pickLang(lang, {
-                            es: 'Sin conexión para verificar actualizaciones',
-                            ca: 'Sense connexió per comprovar actualitzacions',
-                            en: 'Offline · unable to check for updates',
-                          })
-                        : updateCheckResult?.status === 'up_to_date'
-                        ? pickLang(lang, {
-                            es: `RiffanTV v${CLIENT_APP_VERSION} al día`,
-                            ca: `RiffanTV v${CLIENT_APP_VERSION} al dia`,
-                            en: `RiffanTV v${CLIENT_APP_VERSION} up to date`,
-                          })
-                        : pickLang(lang, {
-                            es: `Versión instalada v${CLIENT_APP_VERSION}`,
-                            ca: `Versió instal·lada v${CLIENT_APP_VERSION}`,
-                            en: `Installed version v${CLIENT_APP_VERSION}`,
-                          })}
-                    </div>
-                    <div className="text-xs text-zinc-400 leading-snug tabular-nums">
-                      {nativeApkContext.isAndroidMobileApk ||
-                      nativeApkContext.isGoogleTvApk ||
-                      nativeApkContext.isMusicApk
-                        ? `APK Build ${nativeApkContext.installedCode || CLIENT_APK_VERSION_CODE}`
-                        : `Web · Tizen · Android v${CLIENT_APP_VERSION}`}
-                    </div>
-                  </div>
-                </div>
-
-                <SecondaryButton
-                  onClick={() => void handleCheckUpdatesNow()}
-                  loading={checkingUpdate}
-                  className="!min-h-10 !px-3.5 shrink-0"
-                >
-                  <RefreshCw className={`w-4 h-4 text-[var(--brand-glow)] ${checkingUpdate ? 'animate-spin' : ''}`} />
-                  <span>
-                    {pickLang(lang, {
-                      es: 'Buscar',
-                      ca: 'Cercar',
-                      en: 'Check',
-                    })}
-                  </span>
-                </SecondaryButton>
-              </div>
-
-              {updateCheckResult?.changelog && (
-                <p className="text-xs text-zinc-300 leading-relaxed border-t border-white/[0.06] pt-2.5">
-                  {updateCheckResult.changelog}
-                </p>
-              )}
-
-              {(swUpdate ||
-                deferredAppUpdateVersion ||
-                updateCheckResult?.status === 'update_ready' ||
-                (updateCheckResult?.status === 'apk_update' && updateCheckResult.apkUpdate)) && (
-                <div className="pt-1 flex flex-wrap gap-2">
-                  {updateCheckResult?.status === 'apk_update' && updateCheckResult.apkUpdate ? (
-                    <SecondaryButton
-                      fullWidth
-                      onClick={() => {
-                        const apk = updateCheckResult.apkUpdate!;
-                        const fname =
-                          apk.flavor === 'tv'
-                            ? 'RIFFAN-TV-TV.apk'
-                            : apk.flavor === 'music'
-                            ? 'RIFFAN-MUSIC.apk'
-                            : 'RIFFAN-TV.apk';
-                        void triggerApkDownload(apk.apkUrl, fname);
-                      }}
-                    >
-                      <Download className="w-4 h-4 text-[var(--brand-glow)]" />
-                      <span>
-                        {pickLang(lang, {
-                          es: `Descargar APK v${updateCheckResult.apkUpdate.versionName}`,
-                          ca: `Descarregar APK v${updateCheckResult.apkUpdate.versionName}`,
-                          en: `Download APK v${updateCheckResult.apkUpdate.versionName}`,
-                        })}
-                      </span>
-                    </SecondaryButton>
-                  ) : (
-                    <SecondaryButton
-                      fullWidth
-                      onClick={() => {
-                        if (swUpdate) {
-                          applySwUpdateNow();
-                        } else {
-                          void clearStaleCachesAndReload({ force: true, bypassCooldown: true });
-                        }
-                      }}
-                    >
-                      <RefreshCw className="w-4 h-4 text-[var(--brand-glow)]" />
-                      <span>
-                        {pickLang(lang, {
-                          es: 'Aplicar actualización ahora',
-                          ca: 'Aplicar actualització ara',
-                          en: 'Apply update now',
-                        })}
-                      </span>
-                    </SecondaryButton>
-                  )}
-                </div>
-              )}
-            </div>
           </section>
 
           {/* Cerrar sesión */}

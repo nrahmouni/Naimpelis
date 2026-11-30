@@ -63,7 +63,7 @@ export interface CatalogMediaExtractParams {
 }
 
 const FORBIDDEN_EMBED_OR_VID_RE =
-  /(?:vidrock|vidlink|vidsrc|vidbolt|vidnest|vidfast|videm|2embed|ghostflix|vsembed|moviesapi|videasy|vidzee|vixsrc|primesrc|embed69|streamwish|filelions|voe\.sx|voe\.bar|hglink|byse\.|ok\.ru)/i;
+  /(?:vidrock|vidlink|vidsrc|vidbolt|vidnest|vidfast|videm|2embed|ghostflix|vsembed|moviesapi|videasy|vidzee|vixsrc|primesrc|embed69)/i;
 
 export async function handleCatalogMediaExtract(
   params: CatalogMediaExtractParams
@@ -292,6 +292,8 @@ export async function handleCatalogMediaExtract(
       resolvedTmdbId,
       tmdbDirector,
       tmdbRuntimeMin,
+      effectiveSeason,
+      effectiveEpisode,
     }),
     5800,
     [] as TrackRecord[]
@@ -566,9 +568,15 @@ export async function handleCatalogMediaExtract(
       if (tr.resolverType === 'web_embed' || tr.resolverType === 'bingetrix_en') {
         return false;
       }
+      const isServerUnpacked =
+        tr.resolverType === 'direct_hls' ||
+        tr.resolverType === 'direct_mp4' ||
+        tr.resolverType === 'vidhide_hls' ||
+        tr.resolverType === 'movidy_embed' ||
+        tr.resolverType === 'vest_hls';
       if (
         FORBIDDEN_EMBED_OR_VID_RE.test(tr.id || '') ||
-        FORBIDDEN_EMBED_OR_VID_RE.test(tr.sourceUrl || '') ||
+        (!isServerUnpacked && FORBIDDEN_EMBED_OR_VID_RE.test(tr.sourceUrl || '')) ||
         FORBIDDEN_EMBED_OR_VID_RE.test(tr.resolvedStreamUrl || '')
       ) {
         return false;

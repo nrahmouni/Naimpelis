@@ -268,11 +268,17 @@ export function isTrackAudioIncompatibleForTvOrSafari(
 
 export function adaptTrackUrlForPlatform(
   streamUrl: string,
-  platform: ClientPlatformProfile
+  platform: ClientPlatformProfile,
+  forceIncompatibleAac = false
 ): string {
   const clean = String(streamUrl || '').trim();
   if (!clean) return clean;
-  if (platform === 'tizen' || platform === 'webos') {
+  const needsAac =
+    platform === 'tizen' ||
+    platform === 'webos' ||
+    forceIncompatibleAac ||
+    /\/(?:90\.163\.85\.113|stream\/\d+\/|dvb)/i.test(clean);
+  if (needsAac) {
     if (clean.startsWith('/api/hls-proxy') && !/[?&]aac=1\b/.test(clean)) {
       return `${clean}${clean.includes('?') ? '&' : '?'}aac=1`;
     }

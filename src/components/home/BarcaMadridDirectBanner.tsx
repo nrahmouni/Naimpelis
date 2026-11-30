@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { motion } from 'motion/react';
 import { Loader2, Play, Radio, Shield } from 'lucide-react';
 import type { AppLanguage, SportsMatch } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
+import { liveTickerChannel } from '../../hot-path';
 import {
   getBarcaMadridBannerDisplayMeta,
   getPreferredBarcaMadridChannelIndex,
@@ -51,6 +52,12 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
   loadingItemId,
   onPlayMatch,
 }) => {
+  const ticker = useSyncExternalStore(
+    liveTickerChannel.subscribe,
+    liveTickerChannel.getSnapshot,
+    liveTickerChannel.getSnapshot
+  );
+
   if (!matches || matches.length === 0) return null;
 
   return (
@@ -65,8 +72,22 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
       {matches.map((match) => {
         const meta = match.matchMeta;
         if (!meta) return null;
-        const display = getBarcaMadridBannerDisplayMeta(match, nowMs, lang);
-        const preferredIdx = getPreferredBarcaMadridChannelIndex(match, lang);
+        const liveTick = ticker.matchesById[match.id];
+        const hydratedMatch: SportsMatch = liveTick
+          ? {
+              ...match,
+              isLive: liveTick.statusState === 'live',
+              matchMeta: {
+                ...meta,
+                homeScore: liveTick.homeScore ?? meta.homeScore,
+                awayScore: liveTick.awayScore ?? meta.awayScore,
+                statusLabel: liveTick.statusLabel || meta.statusLabel,
+                statusState: liveTick.statusState,
+              },
+            }
+          : match;
+        const display = getBarcaMadridBannerDisplayMeta(hydratedMatch, nowMs, lang);
+        const preferredIdx = getPreferredBarcaMadridChannelIndex(hydratedMatch, lang);
         const isStarting = Boolean(loadingItemId && loadingItemId.startsWith(`${match.id}-`));
 
         return (
@@ -81,9 +102,9 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
             disabled={isStarting}
             onClick={() => {
               triggerHaptic('medium');
-              onPlayMatch(match, preferredIdx);
+              onPlayMatch(hydratedMatch, preferredIdx);
             }}
-            className="w-full text-left rounded-lg bg-gradient-to-r from-white/[0.06] via-white/[0.035] to-white/[0.025] hover:from-white/[0.09] hover:to-white/[0.045] border border-white/[0.1] hover:border-white/[0.22] p-4 shadow-[0_14px_36px_rgba(0,0,0,0.45)] cursor-pointer transition-all group tv-focus-ring"
+            className="w-full text-left rounded-2xl bg-[#0A0A0A] hover:bg-[#121216] border border-[#7C3AED]/45 hover:border-[#8B5CF6]/80 p-3.5 sm:p-4 shadow-[0_14px_36px_rgba(0,0,0,0.55)] cursor-pointer transition-all group tv-focus-ring"
           >
             {/* Top status + broadcaster bar */}
             <div className="flex items-center justify-between gap-2 mb-3">
@@ -91,13 +112,13 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
                     display.isLiveNow
-                      ? 'bg-rose-500 shadow-[0_0_8px_#f43f5e]'
-                      : 'bg-emerald-400 shadow-[0_0_8px_#34D399]'
+                      ? 'bg-[#FF4B4B]'
+                      : 'bg-emerald-400'
                   }`}
                 />
                 <span
                   className={`text-[11px] font-bold tracking-wide truncate ${
-                    display.isLiveNow ? 'text-rose-400' : 'text-emerald-300'
+                    display.isLiveNow ? 'text-[#FF7A7A]' : 'text-emerald-300'
                   }`}
                 >
                   {display.statusHeadline}
@@ -105,7 +126,7 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
               </div>
 
               <span className="text-[11px] font-semibold text-zinc-300 truncate shrink-0 max-w-[48%] flex items-center gap-1.5">
-                <Radio className="w-3 h-3 text-sky-400 shrink-0" />
+                <Radio className="w-3 h-3 text-[#60A5FA] shrink-0" />
                 <span className="truncate">{display.channelLabel}</span>
               </span>
             </div>
@@ -124,7 +145,7 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
                   </span>
                 </div>
 
-                <div className="shrink-0 px-2.5 py-1 rounded-xl bg-black/50 border border-white/[0.08] text-center min-w-[54px]">
+                <div className="shrink-0 px-2.5 py-1 rounded-xl bg-black border border-white/10 text-center min-w-[54px]">
                   {display.isLiveNow && display.hasScore ? (
                     <span className="font-display font-extrabold text-sm sm:text-base text-white tabular-nums">
                       {display.homeScore} - {display.awayScore}
@@ -148,7 +169,7 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
                 </div>
               </div>
 
-              <span className="shrink-0 min-h-10 px-4 rounded-full rtv-cta-primary font-display font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-all whitespace-nowrap">
+              <span className="shrink-0 min-h-11 px-3.5 sm:px-4 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#3B82F6] group-hover:from-[#8B5CF6] group-hover:to-[#60A5FA] text-white font-display font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-[0_6px_20px_rgba(124,58,237,0.4)] transition-all whitespace-nowrap">
                 {isStarting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (

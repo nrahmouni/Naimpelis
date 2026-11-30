@@ -311,13 +311,39 @@ export async function fetchMovidyPageMetadata(
   }
 }
 
-export function extractMovidyTracksFromHtml(html: string, slugHint = 'movidy'): TrackRecord[] {
+function sliceMovidyEpisodeHtml(html: string, season?: number, episode?: number): string {
+  if (!html.includes('id="eps"') || !season || !episode) return html;
+  const s = Math.max(1, Math.floor(season));
+  const e = Math.max(1, Math.floor(episode));
+  const seasonBlockRe = new RegExp(
+    `<div[^>]*class="[^"]*eps-list[^"]*"[^>]*data-temp="${s}"[^>]*>([\\s\\S]*?)(?=<div[^>]*class="[^"]*eps-list[^"]*"|<\\/ul>)`,
+    'i'
+  );
+  const seasonHtml = html.match(seasonBlockRe)?.[1] || '';
+  if (!seasonHtml) return '';
+  const epMatches = [...seasonHtml.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)];
+  const byTitle = epMatches.find((m) =>
+    new RegExp(`Capitulo\\s*0*${e}\\b|Cap[ií]tulo\\s*0*${e}\\b|Episodio\\s*0*${e}\\b|\\b${s}x0*${e}\\b`, 'i').test(
+      m[1]
+    )
+  );
+  const picked = byTitle?.[1] || epMatches[e - 1]?.[1] || '';
+  return picked;
+}
+
+export function extractMovidyTracksFromHtml(
+  html: string,
+  slugHint = 'movidy',
+  opts?: { season?: number; episode?: number }
+): TrackRecord[] {
+  const scopedHtml = sliceMovidyEpisodeHtml(html, opts?.season, opts?.episode);
+  if (!scopedHtml) return [];
   const trackRegex =
     /<(?:li|span)[^>]*class="[^"]*play-url[^"]*"[^>]*data-url="([^"]+)"[^>]*>([\s\S]*?)<\/(?:li|span)>/gi;
   const rawTracks: TrackRecord[] = [];
   let match: RegExpExecArray | null;
 
-  while ((match = trackRegex.exec(html)) !== null) {
+  while ((match = trackRegex.exec(scopedHtml)) !== null) {
     const dataUrl = String(match[1] || '').trim();
     const rawInnerHtml = String(match[2] || '').trim();
     if (!dataUrl || dataUrl.toLowerCase() === 'array') continue;
@@ -407,6 +433,8 @@ export async function extractMovidyPageTracks(
     expectedTitleHints?: string[];
     expectedDirector?: string;
     expectedRuntimeMin?: number;
+    season?: number;
+    episode?: number;
   }
 ): Promise<TrackRecord[]> {
   try {
@@ -445,7 +473,32 @@ export async function extractMovidyPageTracks(
         ?.replace(/\//g, '')
         .replace(/[^a-zA-Z0-9_-]/g, '') || 'movidy';
 
-    return extractMovidyTracksFromHtml(meta.html, slug);
+    const tracks = extractMovidyTracksFromHtml(meta.html, slug, {
+      season: meta.isTvShow ? opts?.season : undefined,
+      episode: meta.isTvShow ? opts?.episode : undefined,
+    });
+    if (tracks.length > 0 || !meta.isTvShow) {
+      return tracks;
+    }
+
+    // If primary mirror emitted PHP data-url="Array", check secondary Movidy mirrors directly
+    for (const mirror of MOVIDY_MIRRORS) {
+      if (cleanUrl.startsWith(mirror)) continue;
+      const altUrl = cleanUrl.replace(/^https?:\/\/[^/]+/i, mirror);
+      const altHtml = await fetchTextWithCurlFallback(
+        altUrl,
+        { 'User-Agent': CHROME_UA, Referer: `${mirror}/` },
+        3500
+      ).catch(() => '');
+      if (altHtml && altHtml.includes('play-url') && !/data-url="Array"/i.test(altHtml)) {
+        return extractMovidyTracksFromHtml(altHtml, slug, {
+          season: opts?.season,
+          episode: opts?.episode,
+        });
+      }
+    }
+
+    return [];
   } catch (err) {
     logger.warn({ err }, 'extractMovidyPageTracks error');
     return [];

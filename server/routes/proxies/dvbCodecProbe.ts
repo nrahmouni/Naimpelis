@@ -61,19 +61,59 @@ export function parseFfprobeStreamJson(rawJson: string): ProbedStreamCodecInfo |
         r_frame_rate?: string;
         sample_rate?: string | number;
         channels?: number;
+        tags?: { language?: string };
+        disposition?: { visual_impaired?: number; default?: number };
+      }>;
+      frames?: Array<{
+        interlaced_frame?: number;
+        top_field_first?: number;
       }>;
     };
     const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
+    const frames = Array.isArray(parsed.frames) ? parsed.frames : [];
     const vStream = streams.find((s) => s.codec_type === 'video');
     if (!vStream || !vStream.codec_name) {
       return null;
     }
+
+    const rawFieldOrder = String(vStream.field_order || '').toLowerCase();
+    const hasInterlacedFrame = frames.some((f) => Number(f?.interlaced_frame) === 1);
+    const hasTopFirst = frames.some((f) => Number(f?.top_field_first) === 1);
+    const resolvedFieldOrder =
+      rawFieldOrder && rawFieldOrder !== 'unknown'
+        ? rawFieldOrder
+        : hasInterlacedFrame
+          ? hasTopFirst
+            ? 'tt'
+            : 'bb'
+          : 'progressive';
+
     const aStreams = streams.filter((s) => s.codec_type === 'audio');
-    let selectedIdx = aStreams.findIndex(
-      (s) => parsePositiveInt(s.sample_rate) > 0 && parsePositiveInt(s.channels) > 0
-    );
-    if (selectedIdx === -1) {
-      selectedIdx = aStreams.findIndex((s) => parsePositiveInt(s.sample_rate) > 0);
+    const scoreAudio = (s: (typeof aStreams)[number]): number => {
+      const sr = parsePositiveInt(s.sample_rate);
+      const ch = parsePositiveInt(s.channels);
+      if (sr <= 0) return -1;
+      const isAd = Number(s.disposition?.visual_impaired) === 1;
+      const lang = String(s.tags?.language || '').toLowerCase();
+      const isEs = /^(?:spa|es|esp|castellano)$/.test(lang);
+      const isStereoOrBetter = ch >= 2;
+      let score = 10;
+      if (!isAd) score += 100;
+      if (isStereoOrBetter) score += 40;
+      if (isEs) score += 25;
+      if (Number(s.disposition?.default) === 1) score += 5;
+      if (ch === 2) score += 5; // stereo preferred over 5.1/mono if same tier
+      return score;
+    };
+
+    let selectedIdx = -1;
+    let bestScore = -1;
+    for (let i = 0; i < aStreams.length; i++) {
+      const sc = scoreAudio(aStreams[i]);
+      if (sc > bestScore) {
+        bestScore = sc;
+        selectedIdx = i;
+      }
     }
     if (selectedIdx === -1 && aStreams.length > 0) {
       selectedIdx = 0;
@@ -82,7 +122,7 @@ export function parseFfprobeStreamJson(rawJson: string): ProbedStreamCodecInfo |
     return {
       videoCodec: String(vStream.codec_name || '').toLowerCase(),
       pixFmt: String(vStream.pix_fmt || '').toLowerCase(),
-      fieldOrder: String(vStream.field_order || 'progressive').toLowerCase(),
+      fieldOrder: resolvedFieldOrder,
       width: Number(vStream.width || 0),
       height: Number(vStream.height || 0),
       fps:
@@ -124,10 +164,14 @@ export async function probeDvbStreamFromBuffer(
       '-f',
       'mpegts',
       '-analyzeduration',
-      '900000',
+      '1400000',
       '-probesize',
       String(preamble.length),
+      '-read_intervals',
+      '%+#4',
       '-show_streams',
+      '-show_entries',
+      'frame=interlaced_frame,top_field_first',
       '-of',
       'json',
       'pipe:0',
@@ -186,10 +230,14 @@ export async function probeDvbStreamCodec(
     '-rw_timeout',
     '2600000',
     '-analyzeduration',
-    '900000',
+    '1400000',
     '-probesize',
-    '650000',
+    '900000',
+    '-read_intervals',
+    '%+#4',
     '-show_streams',
+    '-show_entries',
+    'frame=interlaced_frame,top_field_first',
     '-of',
     'json',
     cleanUpstream
@@ -327,7 +375,7 @@ export function buildDvbLiveFfmpegArgs(options: {
   } else {
     const vfParts: string[] = [];
     if (isInterlaced) {
-      vfParts.push('yadif=0:-1:1');
+      vfParts.push('bwdif=0:-1:0');
     }
     if (isUhd4kStream || isHighFps) {
       vfParts.push('fps=25');
@@ -357,11 +405,11 @@ export function buildDvbLiveFfmpegArgs(options: {
       '-pix_fmt',
       'yuv420p',
       '-crf',
-      isFastProfile ? '19' : '18',
+      isFastProfile ? '18' : '16',
       '-maxrate',
-      isFastProfile ? '3800k' : '6500k',
+      isFastProfile ? '5500k' : '9500k',
       '-bufsize',
-      isFastProfile ? '7600k' : '13000k',
+      isFastProfile ? '11000k' : '19000k',
       ...(lock25Fps
         ? ['-r', '25', '-g', '50', '-keyint_min', '50']
         : ['-g', '50', '-keyint_min', '25']),
@@ -482,7 +530,7 @@ export async function openSingleSocketMpegTsStream(options: {
     const reader = resp.body.getReader();
     const chunks: Buffer[] = [];
     let totalBytes = 0;
-    const targetPreamble = cachedProbe ? 96_000 : isXtreamLive ? 140_000 : 260_000;
+    const targetPreamble = cachedProbe ? 96_000 : 340_000;
     while (totalBytes < targetPreamble) {
       const { done, value } = await reader.read();
       if (done) break;

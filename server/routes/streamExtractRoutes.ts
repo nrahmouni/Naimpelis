@@ -15,7 +15,13 @@ import {
   formatExtractResponseForClient,
   handleExternalSportsExtract,
 } from './streamExtractHelpers/externalSportsExtractor.ts';
-import { registerPrePlaybackRoutes } from '../services/prePlaybackVerifier.ts';
+import {
+  adaptTrackUrlForPlatform,
+  detectClientPlatform,
+  getProviderDiversityKey,
+  isTrackAudioIncompatibleForTvOrSafari,
+  providerCircuitRegistry,
+} from '../services/liveSignalOrchestrator.ts';
 
 const extractionCache = new LruTtlCache<string, ExtractedStreamResult>(400, 15 * 60 * 1000);
 
@@ -54,10 +60,32 @@ export function registerStreamExtractRoute(
     rankCandidateTracks: RankCandidateTracksFn;
   }
 ) {
-  registerPrePlaybackRoutes(app);
-
-  const formatResp = (req: express.Request, payload: ExtractedStreamResult) =>
-    formatExtractResponseForClient(req, payload, deps.getPublicOrigin);
+  const formatResp = (req: express.Request, payload: ExtractedStreamResult) => {
+    const platform = detectClientPlatform(
+      req.headers['user-agent'],
+      typeof req.query.platform === 'string' ? req.query.platform : undefined
+    );
+    const formatted = formatExtractResponseForClient(req, payload, deps.getPublicOrigin);
+    const primaryAudioBad = formatted.tracks?.[0]
+      ? isTrackAudioIncompatibleForTvOrSafari(formatted.tracks[0])
+      : false;
+    return {
+      ...formatted,
+      streamUrl: adaptTrackUrlForPlatform(formatted.streamUrl, platform, primaryAudioBad),
+      tracks: Array.isArray(formatted.tracks)
+        ? formatted.tracks.map((tr) => ({
+            ...tr,
+            resolvedStreamUrl: tr.resolvedStreamUrl
+              ? adaptTrackUrlForPlatform(
+                  tr.resolvedStreamUrl,
+                  platform,
+                  isTrackAudioIncompatibleForTvOrSafari(tr)
+                )
+              : tr.resolvedStreamUrl,
+          }))
+        : formatted.tracks,
+    };
+  };
 
   app.get('/api/extract/stream', async (req, res) => {
     const rawInput = String(req.query.url || '').trim();
@@ -68,8 +96,6 @@ export function registerStreamExtractRoute(
     const resolverType = String(req.query.resolverType || '').trim();
     const preferLang = String(req.query.preferLang || req.query.lang || 'ES').toUpperCase();
     const titleHint = String(req.query.title || '').trim();
-    const channelIdParam = String(req.query.channelId || '').trim();
-    const expectedProgramParam = String(req.query.expectedProgram || '').trim();
     const origTitleHint = String(req.query.origTitle || '').trim();
     const rawYearParam = String(req.query.year || '').trim();
     const yearParam = /^(?:19|20)\d{2}$/.test(rawYearParam) ? rawYearParam : '';
@@ -162,8 +188,6 @@ export function registerStreamExtractRoute(
           resolverType,
           preferLang,
           titleHint,
-          channelId: channelIdParam,
-          expectedProgram: expectedProgramParam,
           isSandboxedFrame,
           belixSessionKey,
           cacheKey,
@@ -224,23 +248,6 @@ export function registerStreamExtractRoute(
           },
         };
       } catch (err) {
-        const errName = (err as { name?: string })?.name || '';
-        const isAbortOrTimeout =
-          errName === 'AbortError' ||
-          errName === 'TimeoutError' ||
-          /aborted|timeout/i.test(String((err as { message?: string })?.message || ''));
-        if (isAbortOrTimeout) {
-          logger.debug({ tmdbIdParam, mediaTypeParam, titleHint }, 'extract_stream_timeout');
-          return {
-            ok: false,
-            status: 504,
-            body: {
-              success: false,
-              canUseCloudBrowser: false,
-              error: 'Tiempo de espera agotado al comprobar la señal. Prueba otra fuente.',
-            },
-          };
-        }
         logger.error({ err, tmdbIdParam, mediaTypeParam, titleHint }, 'extract_stream_error');
         return {
           ok: false,
@@ -258,29 +265,22 @@ export function registerStreamExtractRoute(
     if (!forceExtract) {
       inFlightExtractMap.set(coalesceKey, extractPromise);
     }
-    let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
     try {
-      const timeoutOutcome: CoalescedExtractOutcome = {
-        ok: false,
-        status: 504,
-        body: {
-          success: false,
-          canUseCloudBrowser: false,
-          error: 'Tiempo de espera agotado al comprobar la señal. Prueba otra fuente.',
-        },
-      };
-      const finalOutcome = await Promise.race([
-        extractPromise,
-        new Promise<CoalescedExtractOutcome>((resolve) => {
-          deadlineTimer = setTimeout(() => resolve(timeoutOutcome), 11_500);
-        }),
-      ]);
+      const finalOutcome = await extractPromise;
       if (finalOutcome.ok) {
+        if (rawInput) {
+          providerCircuitRegistry.recordSuccess(getProviderDiversityKey({ sourceUrl: rawInput, resolverType }));
+        }
         return res.json(formatResp(req, finalOutcome.payload));
+      }
+      if (rawInput && finalOutcome.status >= 500) {
+        providerCircuitRegistry.recordFailure(
+          getProviderDiversityKey({ sourceUrl: rawInput, resolverType }),
+          `extract_${finalOutcome.status}`
+        );
       }
       return res.status(finalOutcome.status).json(finalOutcome.body);
     } finally {
-      if (deadlineTimer) clearTimeout(deadlineTimer);
       if (!forceExtract && inFlightExtractMap.get(coalesceKey) === extractPromise) {
         inFlightExtractMap.delete(coalesceKey);
       }

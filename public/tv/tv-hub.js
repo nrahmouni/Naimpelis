@@ -5,6 +5,7 @@ var TV_TDT_SNAP_KEY = 'naim_tv_tdt_snap_v2';
 var tvLiveFilterDebounce = null;
 var tvSearchDebounce = null;
 var tvProgressiveRenderTimer = null;
+var tvShowAllLiveFilters = false;
 
 var SVG_ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
 var SVG_ICON_TV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="14" rx="2"/><polyline points="8 2 12 6 16 2"/></svg>';
@@ -638,7 +639,7 @@ function renderHubContent(focusFirstResult) {
       '</form>';
     hubDynamicContent.appendChild(searchPanel);
 
-    var filters = [
+    var primaryFilters = [
       { key: 'es_priority', label: tvT('filterEsPriority') },
       { key: 'es_tdt', label: tvT('filterEsTdt') },
       { key: 'es_sports', label: tvT('filterEsSports') },
@@ -646,7 +647,9 @@ function renderHubContent(focusFirstResult) {
       { key: 'es_regional', label: tvT('filterRegionalEs') },
       { key: 'all', label: tvT('filterAll') + ' (' + catalogData.tdt.length + ')' },
       { key: 'uk_sports', label: tvT('filterUkSports') },
-      { key: 'bein_arabic', label: tvT('filterBeinAr') },
+      { key: 'bein_arabic', label: tvT('filterBeinAr') }
+    ];
+    var secondaryFilters = [
       { key: 'marruecos', label: tvT('filterMarruecos') },
       { key: 'europa_tv', label: tvT('filterEuropa') },
       { key: 'adrar_europa', label: tvT('filterAdrarEuropa') },
@@ -658,9 +661,20 @@ function renderHubContent(focusFirstResult) {
       { key: 'famelack_movies', label: tvT('filterFamelackMovies') },
       { key: 'world_cricket', label: tvT('filterWorldCricket') }
     ];
+    var isSecondaryActive = false;
+    for (var sf = 0; sf < secondaryFilters.length; sf++) {
+      if (secondaryFilters[sf].key === activeLiveFilter) {
+        isSecondaryActive = true;
+        break;
+      }
+    }
+    var visibleFilters = (tvShowAllLiveFilters || isSecondaryActive)
+      ? primaryFilters.concat(secondaryFilters)
+      : primaryFilters;
+
     var filterRow = document.createElement('div');
     filterRow.className = 'tv-filter-row';
-    for (var f = 0; f < filters.length; f++) {
+    for (var f = 0; f < visibleFilters.length; f++) {
       (function (fObj) {
         var fb = document.createElement('button');
         fb.type = 'button';
@@ -679,8 +693,27 @@ function renderHubContent(focusFirstResult) {
           }, 20);
         };
         filterRow.appendChild(fb);
-      })(filters[f]);
+      })(visibleFilters[f]);
     }
+
+    var toggleMoreBtn = document.createElement('button');
+    toggleMoreBtn.type = 'button';
+    toggleMoreBtn.className = 'tv-filter-pill';
+    toggleMoreBtn.tabIndex = 0;
+    toggleMoreBtn.setAttribute('data-filter', '__more__');
+    toggleMoreBtn.textContent = (tvShowAllLiveFilters || isSecondaryActive) ? 'Menos filtros' : '+ Regiones';
+    toggleMoreBtn.onclick = function () {
+      tvShowAllLiveFilters = !(tvShowAllLiveFilters || isSecondaryActive);
+      if (!tvShowAllLiveFilters && isSecondaryActive) {
+        activeLiveFilter = 'es_priority';
+      }
+      renderHubContent();
+      setTimeout(function () {
+        var b = hubDynamicContent.querySelector('.tv-filter-pill[data-filter="__more__"]');
+        if (b && b.focus) b.focus();
+      }, 20);
+    };
+    filterRow.appendChild(toggleMoreBtn);
     hubDynamicContent.appendChild(filterRow);
 
     if (activeLiveFilter === 'adrar_europa') {

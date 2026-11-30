@@ -228,6 +228,47 @@ if (videoEl) {
   });
 }
 
+function isTvAudioDescriptionTrack(tr) {
+  if (!tr) return false;
+  var blob = (String(tr.name || '') + ' ' + String(tr.lang || '') + ' ' + String(tr.groupId || '') + ' ' + String(tr.characteristics || '')).toLowerCase();
+  return /\b(ad|vis|nar|descrip|audiodesc|visual.?impaired|impaired)\b/i.test(blob);
+}
+
+function pickBestTvAudioTrack(tracks) {
+  if (!tracks || !tracks.length || tracks.length <= 1) return -1;
+  var bestIdx = -1;
+  var bestScore = -9999;
+  for (var i = 0; i < tracks.length; i++) {
+    var tr = tracks[i];
+    if (!tr) continue;
+    var score = 0;
+    var lang = String(tr.lang || tr.language || '').toLowerCase();
+    var name = String(tr.name || '').toLowerCase();
+    if (isTvAudioDescriptionTrack(tr)) score -= 500;
+    if (/^(es|spa|esp|cas)$|\b(es|spa|esp|castellano|espa[nñ]ol)\b/i.test(lang + ' ' + name)) score += 120;
+    else if (/\b(en|eng|english)\b/i.test(lang + ' ' + name)) score += 30;
+    if (tr['default']) score += 15;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function applyBestTvAudioTrack(hls) {
+  if (!hls || !hls.audioTracks || hls.audioTracks.length <= 1) return;
+  var curIdx = typeof hls.audioTrack === 'number' ? hls.audioTrack : -1;
+  var curTrack = curIdx >= 0 && hls.audioTracks[curIdx] ? hls.audioTracks[curIdx] : null;
+  if (curTrack && !isTvAudioDescriptionTrack(curTrack)) {
+    return;
+  }
+  var bestIdx = pickBestTvAudioTrack(hls.audioTracks);
+  if (bestIdx >= 0 && bestIdx !== curIdx) {
+    try { hls.audioTrack = bestIdx; } catch (e) {}
+  }
+}
+
 function playVideoSafely(targetResumeSec, shouldPlay) {
   if (targetResumeSec > 3) {
     try {
@@ -660,8 +701,14 @@ function applyVideoState(vs, forceReload) {
     hls.loadSource(nextUrl);
     hls.attachMedia(videoEl);
     hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+      applyBestTvAudioTrack(hls);
       playVideoSafely(targetSec, shouldPlay);
     });
+    if (window.Hls.Events.AUDIO_TRACKS_UPDATED) {
+      hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, function () {
+        applyBestTvAudioTrack(hls);
+      });
+    }
     var nonFatalMediaErrors = 0;
     var nonFatalNetErrors = 0;
     var lastNonFatalMediaAt = 0;

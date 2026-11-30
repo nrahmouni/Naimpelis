@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, RotateCcw, RotateCw, SkipForward, Tv, Unlock } from 'lucide-react';
+import { Check, RotateCcw, RotateCw, SkipForward, Tv, Unlock, Volume2 } from 'lucide-react';
 import {
   RiffanChatIcon,
   RiffanCloseIcon,
@@ -73,6 +73,8 @@ export interface PlayerStageOverlaysProps {
   onCancelAutoNext: () => void;
   isTouchLocked?: boolean;
   onToggleTouchLock?: () => void;
+  autoplayBlockedMute?: boolean;
+  onUnmuteFromAutoplayBlock?: (e: React.MouseEvent) => void;
 }
 
 export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
@@ -125,6 +127,8 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   onCancelAutoNext,
   isTouchLocked = false,
   onToggleTouchLock,
+  autoplayBlockedMute = false,
+  onUnmuteFromAutoplayBlock,
 }) => {
   return (
     <>
@@ -413,6 +417,39 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                   es: 'Pantalla bloqueada · Toca para desbloquear',
                   ca: 'Pantalla bloquejada · Toca per desbloquejar',
                   en: 'Screen locked · Tap to unlock',
+                })}
+              </span>
+            </button>
+          </div>
+        )}
+
+      {!isMinimized &&
+        autoplayBlockedMute &&
+        onUnmuteFromAutoplayBlock &&
+        !isExtracting &&
+        !streamError &&
+        (videoState.mode === 'hls' || videoState.mode === 'direct') && (
+          <div className="pointer-events-none absolute top-14 sm:top-16 inset-x-0 z-45 flex justify-center px-4">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerHaptic('medium');
+                onUnmuteFromAutoplayBlock(e);
+              }}
+              aria-label={pickLang(lang, {
+                es: 'Activar sonido del reproductor',
+                ca: 'Activar el so del reproductor',
+                en: 'Unmute player audio',
+              })}
+              className="pointer-events-auto min-h-[44px] px-4 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] border border-white/25 text-xs sm:text-sm font-bold text-white flex items-center gap-2 shadow-[0_14px_36px_rgba(0,0,0,0.8)] cursor-pointer active:scale-95 transition-all"
+            >
+              <Volume2 className="w-4 h-4 shrink-0" />
+              <span>
+                {pickLang(lang, {
+                  es: 'Activar sonido',
+                  ca: 'Activar so',
+                  en: 'Tap for sound',
                 })}
               </span>
             </button>

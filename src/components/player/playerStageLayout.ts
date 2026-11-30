@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 
 import type React from 'react';
 import type Hls from 'hls.js';
 import type { YouTubePlayerInstance } from './playerTypes';
+import { hotMemoryStore } from '../../hot-path';
+import { persistenceAdapter } from '../../cold-path';
 
 export function usePlayerStageRefs() {
   const stageWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -67,15 +69,6 @@ function readBoolPref(key: string, fallback: boolean): boolean {
   return fallback;
 }
 
-function readVolumePref(): number {
-  try {
-    const raw = Number(localStorage.getItem('riffantv_player_volume_v1'));
-    return Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 1;
-  } catch {
-    return 1;
-  }
-}
-
 export function usePlayerStagePrefs(opts: {
   videoRef: MutableRefObject<HTMLVideoElement | null>;
   videoUrl: string;
@@ -85,10 +78,13 @@ export function usePlayerStagePrefs(opts: {
   forcePrimaryMuted?: boolean;
 }) {
   const [batterySaverTvMode, setBatterySaverTvMode] = useState<boolean>(false);
-  const [isMuted, setIsMuted] = useState<boolean>(() =>
-    readBoolPref('riffantv_player_muted_v1', false)
+  const [userMuted, setUserMutedState] = useState<boolean>(
+    () => persistenceAdapter.readAudioPreferences().userMuted
   );
-  const [volume, setVolume] = useState<number>(() => readVolumePref());
+  const [autoplayBlockedMute, setAutoplayBlockedMute] = useState<boolean>(false);
+  const [volume, setVolume] = useState<number>(
+    () => persistenceAdapter.readAudioPreferences().volume
+  );
   const [isTouchLocked, setIsTouchLocked] = useState(false);
   const [tvAspectMode, setTvAspectMode] = useState<'contain' | 'cover' | 'fill'>('contain');
   const [ambilightEnabled, setAmbilightEnabled] = useState<boolean>(() => {
@@ -100,22 +96,54 @@ export function usePlayerStagePrefs(opts: {
   );
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
 
+  const setIsMuted = useCallback((next: React.SetStateAction<boolean>) => {
+    setUserMutedState((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      hotMemoryStore.setUserMutePreference(resolved);
+      return resolved;
+    });
+    setAutoplayBlockedMute(false);
+    hotMemoryStore.clearAutoplayBlockedMute();
+  }, []);
+
+  const markAutoplayBlockedMute = useCallback(() => {
+    hotMemoryStore.markAutoplayBlockedMute();
+    setAutoplayBlockedMute(true);
+  }, []);
+
+  const clearAutoplayBlockedMute = useCallback(() => {
+    hotMemoryStore.clearAutoplayBlockedMute();
+    setAutoplayBlockedMute(false);
+  }, []);
+
   useEffect(() => {
-    try {
-      localStorage.setItem('riffantv_player_muted_v1', String(isMuted));
-      localStorage.setItem('riffantv_player_volume_v1', String(volume));
-    } catch {
-      // ignore storage errors
-    }
-  }, [isMuted, volume]);
+    persistenceAdapter.saveUserAudioPreferences(userMuted, volume);
+    hotMemoryStore.setUserMutePreference(userMuted, volume);
+  }, [userMuted, volume]);
+
+  // Clear transient autoplay block whenever changing channel/source so userMuted is respected
+  useEffect(() => {
+    hotMemoryStore.clearAutoplayBlockedMute();
+    setAutoplayBlockedMute(false);
+  }, [opts.videoUrl, opts.videoMode]);
+
+  const isMuted = userMuted || autoplayBlockedMute;
 
   useEffect(() => {
     const vid = opts.videoRef.current;
     if (!vid) return;
-    const effectiveMuted = Boolean(opts.forcePrimaryMuted) || isMuted;
+    const effectiveMuted = Boolean(opts.forcePrimaryMuted) || userMuted || autoplayBlockedMute;
     if (Math.abs(vid.volume - volume) > 0.01) vid.volume = volume;
     if (vid.muted !== effectiveMuted) vid.muted = effectiveMuted;
-  }, [opts.videoRef, opts.videoUrl, opts.videoMode, opts.forcePrimaryMuted, volume, isMuted]);
+  }, [
+    opts.videoRef,
+    opts.videoUrl,
+    opts.videoMode,
+    opts.forcePrimaryMuted,
+    volume,
+    userMuted,
+    autoplayBlockedMute,
+  ]);
 
   useEffect(() => {
     if (!opts.isStageFullscreen || opts.isMinimized || opts.videoMode === 'idle') {
@@ -127,7 +155,11 @@ export function usePlayerStagePrefs(opts: {
     batterySaverTvMode,
     setBatterySaverTvMode,
     isMuted,
+    userMuted,
+    autoplayBlockedMute,
     setIsMuted,
+    markAutoplayBlockedMute,
+    clearAutoplayBlockedMute,
     volume,
     setVolume,
     isTouchLocked,

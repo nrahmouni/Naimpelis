@@ -53,6 +53,8 @@ export async function resolveMovidyTracksForCatalog(opts: {
   resolvedTmdbId?: string | number | null;
   tmdbDirector?: string;
   tmdbRuntimeMin?: number;
+  effectiveSeason?: number;
+  effectiveEpisode?: number;
 }): Promise<TrackRecord[]> {
   try {
     let mvUrl = opts.effectiveMovidyUrl;
@@ -75,6 +77,8 @@ export async function resolveMovidyTracksForCatalog(opts: {
       expectedDirector: opts.effectiveMediaType === 'movie' ? opts.tmdbDirector || undefined : undefined,
       expectedRuntimeMin:
         opts.effectiveMediaType === 'movie' ? opts.tmdbRuntimeMin || undefined : undefined,
+      season: opts.effectiveMediaType === 'tv' ? opts.effectiveSeason : undefined,
+      episode: opts.effectiveMediaType === 'tv' ? opts.effectiveEpisode : undefined,
     });
   } catch {
     return [];

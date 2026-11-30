@@ -2,22 +2,30 @@ import type { SpanishTdtChannelDef } from './tdtTypes.ts';
 
 export const TDT_UK_SPORTS_CHANNELS: SpanishTdtChannelDef[] = [
   // ==========================================================================
-  // UK & ENGLISH SPORTS HUB (EUROSPORT UK · DAZN UK · MUTV · TALKSPORT · FIFA+)
+  // UK & ENGLISH SPORTS HUB (EUROSPORT UK · DAZN UK · MUTV · TALKSPORT)
   // ==========================================================================
   {
     id: 'uk-eurosport-1',
     dial: 135,
-    name: 'Eurosport 1 UK / Europe',
+    name: 'Eurosport 1 UK',
     shortMark: 'EUR1 UK',
     brandTone: '#1E3A8A',
     network: 'Eurosport UK (EN)',
     category: 'uk_sports',
-    quality: '720p EN',
-    description: 'Eurosport 1 in English: Grand Slam Tennis, Cycling, Snooker & Athletics',
+    quality: '1080p EN',
+    description: 'Eurosport 1 UK in English: Grand Slam Tennis, Cycling, Snooker & Athletics',
     channels: [
       {
+        id: 'uk-es1-1080',
+        label: 'Eurosport 1 UK 1080p',
+        lang: 'EN',
+        quality: '1080p',
+        sourceUrl: 'http://85.117.37.43/eurosport1/index.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
         id: 'uk-es1-eu',
-        label: 'Eurosport 1 Europe Live',
+        label: 'Eurosport 1 Europe Backup',
         lang: 'EN',
         quality: '720p',
         sourceUrl: 'https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1/live.livx/playlist.m3u8',

@@ -50,27 +50,6 @@ export const INTERNATIONAL_CRICKET_AND_SPORTS_CHANNELS: SpanishTdtChannelDef[] =
     ],
   },
   {
-    id: 'sport-star-sports2',
-    dial: 403,
-    name: 'Star Sports 2 HD (Cricket & Pro Kabaddi)',
-    shortMark: 'STAR2',
-    brandTone: '#EA580C',
-    network: 'Star Sports India · Sportzfy / CRICFy',
-    category: 'world_cricket',
-    quality: '720p HD',
-    description: 'Señal oficial Star Sports 2: cricket, IPL, torneos internacionales y multideporte',
-    channels: [
-      {
-        id: 'star-sports-2-hls',
-        label: 'Star Sports 2 Live',
-        lang: 'EN',
-        quality: '720p',
-        sourceUrl: 'https://real-vk.proxy.nellaiiptv.com/SDMEDIA/index.m3u8',
-        resolverType: 'tdt_hls',
-      },
-    ],
-  },
-  {
     id: 'sport-dd-sports',
     dial: 404,
     name: 'DD Sports India HD',

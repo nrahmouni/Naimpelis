@@ -792,7 +792,9 @@ function runTvVersionCheck(isManual) {
       }
       try { localStorage.setItem(TV_WEB_BUILD_KEY, remoteBuild); } catch (e) {}
 
-      if (prevBuild && remoteBuild !== prevBuild) {
+      var versionChanged = Boolean(remoteWebVer && remoteWebVer !== TV_WEB_VERSION);
+      var buildChanged = Boolean(prevBuild && remoteBuild !== prevBuild);
+      if (buildChanged || versionChanged) {
         pendingTvAutoUpdateBuild = remoteBuild;
         updateOtaStatusLabels(remoteBuild);
         var activelyWatching = activeScreen === 'player' && currentMode !== 'idle';
@@ -800,12 +802,12 @@ function runTvVersionCheck(isManual) {
           if (applyPendingTvAutoUpdate(remoteBuild, Boolean(isManual))) return;
         }
       } else {
+        pendingTvAutoUpdateBuild = '';
         updateOtaStatusLabels(remoteBuild);
         if (isManual) {
-          // Allow manual click to force a clean cache-free reload & fresh channel catalog
-          clearTvCachesForUpdate();
+          liveExtractCache = {};
           if (typeof loadTvCatalog === 'function') loadTvCatalog();
-          applyPendingTvAutoUpdate(remoteBuild, true);
+          showToast(tvT('otaUpdatedToast'));
         }
       }
     }
