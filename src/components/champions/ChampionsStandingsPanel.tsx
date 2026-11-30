@@ -17,7 +17,7 @@ export const ChampionsStandingsPanel: React.FC<ChampionsStandingsPanelProps> = (
 }) => {
   if (loading && !standings) {
     return (
-      <div className="rounded-2xl bg-[#0B1020] border border-sky-400/15 p-4 space-y-2.5">
+      <div className="rounded-lg bg-[#0B1020] border border-sky-400/15 p-4 space-y-2.5">
         <div className="h-4 w-48 rounded bg-white/[0.08] skeleton-shimmer" />
         {Array.from({ length: 6 }).map((_, idx) => (
           <div key={idx} className="h-10 rounded-xl bg-white/[0.04] skeleton-shimmer" />
@@ -29,7 +29,7 @@ export const ChampionsStandingsPanel: React.FC<ChampionsStandingsPanelProps> = (
   const groups = standings?.groups?.filter((g) => Array.isArray(g.all) && g.all.length > 0) || [];
   if (groups.length === 0) {
     return (
-      <div className="rounded-2xl bg-[#0B1020] border border-white/[0.08] p-6 text-center space-y-1.5">
+      <div className="rounded-lg bg-[#0B1020] border border-white/[0.08] p-6 text-center space-y-1.5">
         <Trophy className="w-5 h-5 text-sky-400 mx-auto" />
         <p className="text-sm font-semibold text-zinc-200">
           {pickLang(lang, {
@@ -47,7 +47,7 @@ export const ChampionsStandingsPanel: React.FC<ChampionsStandingsPanelProps> = (
       {groups.map((grp, gIdx) => (
         <section
           key={`${grp.groupName}-${gIdx}`}
-          className="rounded-2xl overflow-hidden bg-[#0A0F1E] border border-sky-400/20 shadow-[0_12px_36px_rgba(3,10,28,0.5)]"
+          className="rounded-lg overflow-hidden bg-[#0A0F1E] border border-sky-400/20 shadow-[0_12px_36px_rgba(3,10,28,0.5)]"
         >
           <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2 bg-gradient-to-r from-sky-500/[0.12] via-[#0B1328] to-transparent">
             <div className="flex items-center gap-2 min-w-0">

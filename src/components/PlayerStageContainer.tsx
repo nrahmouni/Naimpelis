@@ -311,7 +311,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
             : `shrink-0 w-full min-w-0 ${
                 isPlayerActive
                   ? isDesktopLayout
-                    ? 'block w-full max-w-none px-2 pt-2 sm:px-4 sm:pt-2 bg-[#000000]'
+                    ? 'block w-full max-w-none px-2 pt-2 sm:px-4 sm:pt-2 bg-[var(--bg-obsidian)]'
                     : isAutoImmersiveLandscape
                     ? 'block h-full flex-1 bg-black'
                     : 'block border-b border-white/[0.08]'
@@ -324,7 +324,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
             isDockedMini || showCinemaOverlay || isScrollCompressed
               ? 'relative'
               : isDesktopLayout
-              ? 'relative rounded-3xl shadow-[0_32px_90px_rgba(0,0,0,0.9)]'
+              ? 'relative rounded-xl shadow-[0_32px_90px_rgba(0,0,0,0.9)]'
               : 'relative'
           }
         >
@@ -451,9 +451,9 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
 
             if (activeExtra.length === 0) {
               return (
-                <div className="px-3 sm:px-4 py-2 bg-[#0D0D12] border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
+                <div className="px-3 sm:px-4 py-2 bg-[var(--bg-surface)] border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <Tv className="w-4 h-4 text-[#A78BFA] shrink-0" />
+                    <Tv className="w-4 h-4 text-zinc-300 shrink-0" />
                     <span className="text-xs font-semibold text-zinc-300 truncate">
                       {pickLang(lang, {
                         es: 'Multi-Partido · 1/4 pantallas',
@@ -468,7 +468,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                       triggerHaptic('light');
                       setQuickAddMatchOpen(true);
                     }}
-                    className="min-h-9 px-3.5 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-extrabold text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all shadow-[0_6px_18px_rgba(124,58,237,0.35)]"
+                    className="min-h-9 px-4 rounded-full rtv-cta-primary text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>
@@ -484,7 +484,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
             }
 
             return (
-              <div className="px-3 sm:px-4 py-2 bg-[#0D0D12] border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
+              <div className="px-3 sm:px-4 py-2 bg-[var(--bg-surface)] border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                   <button
                     type="button"
@@ -555,7 +555,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                         triggerHaptic('light');
                         setQuickAddMatchOpen(true);
                       }}
-                      className="min-h-8 px-3 rounded-lg bg-[#7C3AED] hover:bg-[#8B5CF6] text-[11px] font-extrabold text-white inline-flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
+                      className="min-h-8 px-3.5 rounded-full rtv-cta-primary text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>
@@ -574,7 +574,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                         triggerHaptic('light');
                         onToggleSecondaryLayout();
                       }}
-                      className="min-h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[11px] font-bold text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
+                      className="min-h-8 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[11px] font-bold text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
                     >
                       {activeExtra[0]?.layout === 'split' ? (
                         <PictureInPicture2 className="w-3.5 h-3.5" />
@@ -595,7 +595,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                       if (onCloseAllSecondaryStreams) onCloseAllSecondaryStreams();
                       else onCloseSecondaryStream();
                     }}
-                    className="min-h-8 px-3 rounded-lg bg-[#7C3AED]/20 border border-[#8B5CF6]/45 text-[11px] font-bold text-[#C4B5FD] whitespace-nowrap cursor-pointer hover:bg-[#7C3AED]/35 active:scale-95 transition-all"
+                    className="min-h-8 px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] text-[11px] font-bold text-zinc-200 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
                   >
                     {pickLang(lang, {
                       es: `Cerrar Multi (${totalCount})`,
@@ -627,16 +627,16 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
       )}
 
       {lockNoticeToast && (
-        <div className="fixed top-17 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl bg-[#0D0D12]/95 backdrop-blur-md border border-white/[0.08] text-zinc-100 text-xs font-semibold shadow-2xl flex items-center gap-2 pointer-events-none animate-fade-in">
-          <Lock className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+        <div className="fixed top-17 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-lg bg-[var(--bg-surface)]/95 border border-white/[0.08] text-zinc-100 text-xs font-semibold shadow-2xl flex items-center gap-2 pointer-events-none animate-fade-in">
+          <Lock className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />
           <span>{lockNoticeToast}</span>
         </div>
       )}
 
       {queueAddedNotice && (
-        <div className="fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-md px-4 py-2.5 rounded-2xl bg-[#0D0D12]/95 backdrop-blur-xl border border-white/[0.08] text-white text-xs shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex items-center justify-between gap-3 animate-fade-in">
+        <div className="fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-md px-4 py-2.5 rounded-lg bg-[var(--bg-surface)]/95 border border-white/[0.08] text-white text-xs shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex items-center justify-between gap-3 animate-fade-in">
           <div className="flex items-center gap-2 min-w-0">
-            <ListVideo className="w-4 h-4 text-[#A78BFA] shrink-0" />
+            <ListVideo className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
             <span className="font-medium break-words leading-snug">
               {pickLang(lang, {
                 es: 'En la cola:',
@@ -649,7 +649,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
           <button
             type="button"
             onClick={onOpenRoomQueueView}
-            className="min-h-10 px-3.5 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+            className="min-h-10 px-4 rounded-full rtv-cta-primary text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
           >
             {pickLang(lang, {
               es: `Ver Cola (${roomQueueLength})`,

@@ -84,7 +84,7 @@ export const PartyQueuePanel: React.FC<PartyQueuePanelProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             {roomQueue.length >= 2 && (
               <SecondaryButton onClick={onStartPollFromQueue}>
-                <BarChart2 className="w-4 h-4 text-[#A78BFA]" />
+                <BarChart2 className="w-4 h-4 text-[var(--brand-glow)]" />
                 <span>
                   {pickLang(lang, {
                     es: 'Votar Cola',
@@ -106,7 +106,7 @@ export const PartyQueuePanel: React.FC<PartyQueuePanelProps> = ({
 
             {onBrowseCatalog && (
               <SecondaryButton onClick={onBrowseCatalog}>
-                <Plus className="w-4 h-4 text-[#A78BFA]" />
+                <Plus className="w-4 h-4 text-[var(--brand-glow)]" />
                 <span>
                   {pickLang(lang, { es: 'Catálogo', ca: 'Catàleg', en: 'Catalog' })}
                 </span>
@@ -117,7 +117,7 @@ export const PartyQueuePanel: React.FC<PartyQueuePanelProps> = ({
       </div>
 
       {!canManageMedia && (
-        <div className="px-3 py-2 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-200 text-xs flex items-center gap-2">
+        <div className="px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-200 text-xs flex items-center gap-2">
           <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <span>
             {pickLang(lang, {
@@ -186,7 +186,7 @@ export const PartyQueuePanel: React.FC<PartyQueuePanelProps> = ({
           {roomQueue.map((item, idx) => (
             <div
               key={item.id}
-              className="group relative overflow-hidden rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] p-3 flex items-center gap-3 transition-all"
+              className="group relative overflow-hidden rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] p-3 flex items-center gap-3 transition-all"
             >
               <div className="relative w-20 aspect-video rounded-xl overflow-hidden bg-black shrink-0">
                 <PosterImage
@@ -238,8 +238,8 @@ export const PartyQueuePanel: React.FC<PartyQueuePanelProps> = ({
                     })}
                     className={`min-h-9 px-2 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer active:scale-95 transition-all ${
                       item.voterIds?.includes(currentUser.id)
-                        ? 'bg-[#7C3AED]/25 border border-[#8B5CF6]/55 text-[#A78BFA]'
-                        : 'bg-white/[0.06] hover:bg-white/[0.12] text-[#EFEFF1]'
+                        ? 'bg-white/20 border border-white/40 text-white'
+                        : 'bg-white/[0.06] hover:bg-white/[0.12] text-[var(--text-primary)]'
                     }`}
                   >
                     <ThumbsUp className="w-3 h-3" />

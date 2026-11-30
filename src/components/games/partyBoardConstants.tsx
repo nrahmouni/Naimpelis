@@ -198,7 +198,7 @@ export const Interactive3DDice: React.FC<{
         onRoll();
       }}
       aria-label="Dado 3D · Tocar para tirar"
-      className={`nc-dice-scene relative w-14 h-14 p-1 rounded-2xl shrink-0 transition-all ${
+      className={`nc-dice-scene relative w-14 h-14 p-1 rounded-lg shrink-0 transition-all ${
         canRoll
           ? 'cursor-pointer hover:scale-110 active:scale-95 ring-2 ring-amber-300/90 animate-pulse'
           : 'cursor-default opacity-90'

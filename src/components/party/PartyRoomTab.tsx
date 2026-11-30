@@ -114,7 +114,7 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
       {voiceChat && <GameVoiceBar lang={lang} voice={voiceChat} />}
 
       {/* Primary Action Card: Room Info + Share Link & TV Remote */}
-      <div className="p-4 rounded-3xl bg-[#0D0D12] nc-specular-surface border border-white/[0.08] space-y-3.5">
+      <div className="p-4 rounded-xl bg-[var(--bg-surface)] nc-specular-surface border border-white/[0.08] space-y-3.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 min-w-0">
@@ -138,12 +138,12 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
                 <span className="text-white font-bold">{roomId}</span>
               </span>
               {copiedCode ? (
-                <span className="inline-flex items-center gap-1 text-[#00F593] font-sans font-semibold text-[11px]">
+                <span className="inline-flex items-center gap-1 text-[var(--semantic-win)] font-sans font-semibold text-[11px]">
                   <Check className="w-3.5 h-3.5 shrink-0" />
                   <span>{t.copied}</span>
                 </span>
               ) : (
-                <Copy className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                <Copy className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />
               )}
             </button>
           </div>
@@ -162,7 +162,7 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
                 en: 'QR Code',
               })}
             >
-              <QrCode className="w-4 h-4 text-[#A78BFA]" />
+              <QrCode className="w-4 h-4 text-[var(--brand-glow)]" />
             </IconButton>
             <IconButton
               onClick={onOpenRoomSettings}
@@ -196,7 +196,7 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
                 }`}
               />
             ) : (
-              <div className="w-10 h-12 rounded-lg bg-[#7C3AED]/18 border border-[#8B5CF6]/35 flex items-center justify-center text-[#A78BFA] shrink-0">
+              <div className="w-10 h-12 rounded-lg bg-white/[0.06] border border-white/10 flex items-center justify-center text-white shrink-0">
                 {activeMediaIsLive ? (
                   <Radio className="w-4 h-4 text-[#EB0400]" />
                 ) : (
@@ -217,7 +217,7 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
                   </span>
                 </span>
               ) : (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#7C3AED]/20 border border-[#8B5CF6]/45 text-[9px] font-bold uppercase tracking-wider text-[#A78BFA]">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/15 text-[9px] font-bold uppercase tracking-wider text-white">
                   {pickLang(lang, {
                     es: 'Viendo ahora',
                     ca: 'Veient ara',
@@ -251,12 +251,12 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
           <SecondaryButton onClick={onShareInvite} fullWidth className="whitespace-nowrap">
             {copiedLink ? (
               <>
-                <Check className="w-4 h-4 text-[#00F593] shrink-0" />
+                <Check className="w-4 h-4 text-[var(--semantic-win)] shrink-0" />
                 <span>{t.copied}</span>
               </>
             ) : (
               <>
-                <Share2 className="w-4 h-4 text-[#A78BFA] shrink-0" />
+                <Share2 className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
                 <span>{pickLang(lang, { es: 'Compartir', ca: 'Compartir', en: 'Share' })}</span>
               </>
             )}
@@ -269,7 +269,7 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
           fullWidth
           className="whitespace-nowrap"
         >
-          <Tv className="w-4 h-4 text-[#A78BFA] shrink-0" />
+          <Tv className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
           <span>
             {hasConnectedSmartTv
               ? pickLang(lang, { es: 'TV Activa', ca: 'TV Activa', en: 'TV Active' })
@@ -279,7 +279,7 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
       </div>
 
       {inviteSentFeedback && (
-        <div className="p-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-xs font-semibold flex items-center gap-2 animate-fade-in">
+        <div className="p-3 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-xs font-semibold flex items-center gap-2 animate-fade-in">
           <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{inviteSentFeedback}</span>
         </div>
@@ -291,8 +291,8 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
           <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
             {t.participants} ({participants.length})
           </span>
-          <span className="text-xs text-[#00F593] font-medium flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[#00F593]" />
+          <span className="text-xs text-[var(--semantic-win)] font-medium flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-[var(--semantic-win)]" />
             {pickLang(lang, {
               es: 'Sala en vivo',
               ca: 'Sala en directe',
@@ -313,11 +313,11 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
             return (
               <div
                 key={p.id}
-                className="flex items-center justify-between p-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] gap-2.5"
+                className="flex items-center justify-between p-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] gap-2.5"
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div
-                    className="w-11 h-11 rounded-2xl flex items-center justify-center text-sm font-bold text-white border border-white/15 shrink-0"
+                    className="w-11 h-11 rounded-lg flex items-center justify-center text-sm font-bold text-white border border-white/15 shrink-0"
                     style={{ backgroundColor: p.color || '#7C3AED' }}
                   >
                     {isTvDevice ? '📺' : getParticipantInitials(p.name)}
@@ -400,7 +400,7 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
                             friendCode: pCode,
                           })
                         }
-                        className="min-h-10 px-3 rounded-xl bg-[#7C3AED]/15 hover:bg-[#7C3AED]/30 border border-[#8B5CF6]/45 text-xs font-bold text-[#A78BFA] flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                        className="min-h-10 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/20 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
                         title={pickLang(lang, {
                           es: 'Guardar en tu lista de amigos',
                           ca: "Desar a la teva llista d'amics",
@@ -478,7 +478,7 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
             <button
               type="button"
               onClick={onOpenFriendsModal}
-              className="text-xs font-semibold text-[#A78BFA] hover:underline flex items-center gap-1.5 cursor-pointer"
+              className="text-xs font-semibold text-[var(--brand-glow)] hover:underline flex items-center gap-1.5 cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>
@@ -493,7 +493,7 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
         </div>
 
         {savedFriends.length === 0 ? (
-          <div className="p-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] space-y-3">
+          <div className="p-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] space-y-3">
             <p className="text-xs text-zinc-300 leading-relaxed">
               {pickLang(lang, {
                 es: 'Añade a tus amigos por su código o desde la sala para invitarlos con 1 toque sin salir de la app.',
@@ -532,12 +532,12 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
               return (
                 <div
                   key={friend.friendId}
-                  className="flex items-center justify-between p-3.5 rounded-2xl bg-[#0D0D12] border border-white/[0.08] gap-2.5"
+                  className="flex items-center justify-between p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] gap-2.5"
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div className="relative shrink-0">
                       <div
-                        className="w-10 h-10 rounded-2xl flex items-center justify-center text-xs font-bold text-white border border-white/15"
+                        className="w-10 h-10 rounded-lg flex items-center justify-center text-xs font-bold text-white border border-white/15"
                         style={{ backgroundColor: friend.color || '#7C3AED' }}
                       >
                         {getParticipantInitials(friend.name)}
@@ -592,7 +592,7 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
                           friendCode: friend.friendCode,
                         })
                       }
-                      className="min-h-10 px-3.5 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all shrink-0"
+                      className="min-h-10 px-3.5 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all shrink-0 shadow-sm"
                     >
                       <Send className="w-3.5 h-3.5" />
                       <span>

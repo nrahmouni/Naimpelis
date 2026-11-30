@@ -161,10 +161,10 @@ export const TvTriviaStage: React.FC<TvTriviaStageProps> = ({ lang, mutedOverrid
 
   if (phase === 'setup') {
     return (
-      <div className="w-full max-w-2xl mx-auto rounded-3xl bg-[radial-gradient(ellipse_at_top,rgba(56,189,248,0.16),rgba(13,18,32,0.98)_65%)] border border-cyan-400/20 shadow-[0_20px_54px_rgba(0,0,0,0.75)] p-6 space-y-6">
+      <div className="w-full max-w-2xl mx-auto rounded-xl bg-[radial-gradient(ellipse_at_top,rgba(56,189,248,0.16),rgba(13,18,32,0.98)_65%)] border border-cyan-400/20 shadow-[0_20px_54px_rgba(0,0,0,0.75)] p-6 space-y-6">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500/30 via-violet-500/25 to-amber-400/20 border border-cyan-300/40 shadow-[0_0_24px_rgba(34,211,238,0.28)] flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-cyan-500/30 via-violet-500/25 to-amber-400/20 border border-cyan-300/40 shadow-[0_0_24px_rgba(34,211,238,0.28)] flex items-center justify-center shrink-0">
               <Tv className="w-6 h-6 text-cyan-300" />
             </div>
             <div>
@@ -195,7 +195,7 @@ export const TvTriviaStage: React.FC<TvTriviaStageProps> = ({ lang, mutedOverrid
                 onClick={() => setPlayerCount(cnt)}
                 className={`min-h-11 px-4 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap border ${
                   playerCount === cnt
-                    ? 'bg-[#7C3AED] border-[#8B5CF6] text-white'
+                    ? 'bg-[var(--brand-primary)] border-[#8B5CF6] text-white'
                     : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/[0.1]'
                 }`}
               >
@@ -228,7 +228,7 @@ export const TvTriviaStage: React.FC<TvTriviaStageProps> = ({ lang, mutedOverrid
         <button
           type="button"
           onClick={beginMatch}
-          className="w-full min-h-12 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-sm font-black text-white cursor-pointer"
+          className="w-full min-h-12 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-sm font-black text-white cursor-pointer"
         >
           Empezar Concurso (10 preguntas)
         </button>
@@ -239,9 +239,9 @@ export const TvTriviaStage: React.FC<TvTriviaStageProps> = ({ lang, mutedOverrid
   if (phase === 'podium') {
     const sorted = [...players].sort((a, b) => b.score - a.score);
     return (
-      <div className="w-full max-w-xl mx-auto rounded-3xl bg-[radial-gradient(ellipse_at_top,rgba(250,204,21,0.16),rgba(13,18,32,0.98)_65%)] border border-amber-400/25 shadow-[0_20px_54px_rgba(0,0,0,0.75)] p-6 space-y-5 text-center">
+      <div className="w-full max-w-xl mx-auto rounded-xl bg-[radial-gradient(ellipse_at_top,rgba(250,204,21,0.16),rgba(13,18,32,0.98)_65%)] border border-amber-400/25 shadow-[0_20px_54px_rgba(0,0,0,0.75)] p-6 space-y-5 text-center">
         <div className="flex items-center justify-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400/25 to-cyan-500/20 border border-amber-300/45 flex items-center justify-center shadow-[0_0_24px_rgba(250,204,21,0.3)] shrink-0">
+          <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-amber-400/25 to-cyan-500/20 border border-amber-300/45 flex items-center justify-center shadow-[0_0_24px_rgba(250,204,21,0.3)] shrink-0">
             <Sparkles className="w-6 h-6 text-amber-300" />
           </div>
           <Trophy className="w-11 h-11 text-amber-400 drop-shadow-[0_0_12px_rgba(250,204,21,0.65)]" />
@@ -251,7 +251,7 @@ export const TvTriviaStage: React.FC<TvTriviaStageProps> = ({ lang, mutedOverrid
           {sorted.map((pl, idx) => (
             <div
               key={pl.name}
-              className="flex items-center justify-between px-4 py-3 rounded-2xl bg-white/[0.05] border border-white/10 text-sm font-bold text-white tabular-nums"
+              className="flex items-center justify-between px-4 py-3 rounded-lg bg-white/[0.05] border border-white/10 text-sm font-bold text-white tabular-nums"
             >
               <span>{idx === 0 ? `🏆 ${pl.name}` : `${idx + 1}. ${pl.name}`}</span>
               <span className="text-emerald-300">{pl.score} pts</span>
@@ -261,7 +261,7 @@ export const TvTriviaStage: React.FC<TvTriviaStageProps> = ({ lang, mutedOverrid
         <button
           type="button"
           onClick={() => setPhase('setup')}
-          className="min-h-11 px-6 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-black text-white inline-flex items-center gap-2 cursor-pointer"
+          className="min-h-11 px-6 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-black text-white inline-flex items-center gap-2 cursor-pointer"
         >
           <RotateCcw className="w-4 h-4" /> Jugar otra ronda
         </button>
@@ -274,7 +274,7 @@ export const TvTriviaStage: React.FC<TvTriviaStageProps> = ({ lang, mutedOverrid
   const pct = Math.max(0, (timeLeft / 15) * 100);
 
   return (
-    <div className="relative overflow-hidden w-full max-w-3xl mx-auto rounded-3xl bg-[radial-gradient(ellipse_at_top,rgba(56,189,248,0.14),rgba(13,18,32,0.98)_65%)] border border-cyan-400/20 shadow-[0_20px_54px_rgba(0,0,0,0.75)] p-4 sm:p-6 space-y-5">
+    <div className="relative overflow-hidden w-full max-w-3xl mx-auto rounded-xl bg-[radial-gradient(ellipse_at_top,rgba(56,189,248,0.14),rgba(13,18,32,0.98)_65%)] border border-cyan-400/20 shadow-[0_20px_54px_rgba(0,0,0,0.75)] p-4 sm:p-6 space-y-5">
       <PixiGameFxLayer ref={pixiFxRef} />
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
         <div className="flex flex-wrap items-center gap-2 tabular-nums">
@@ -339,7 +339,7 @@ export const TvTriviaStage: React.FC<TvTriviaStageProps> = ({ lang, mutedOverrid
                   type="button"
                   disabled={hidden || chosenIdx !== null}
                   onClick={() => handleAnswer(idx)}
-                  className={`min-h-14 px-4 py-3 rounded-2xl border text-left text-sm font-bold transition-all active:scale-[0.98] cursor-pointer disabled:opacity-20 flex items-center gap-3 ${btnStyle}`}
+                  className={`min-h-14 px-4 py-3 rounded-lg border text-left text-sm font-bold transition-all active:scale-[0.98] cursor-pointer disabled:opacity-20 flex items-center gap-3 ${btnStyle}`}
                 >
                   <span className="w-7 h-7 rounded-lg bg-white/10 border border-white/20 flex items-center justify-center text-xs font-black text-cyan-200 shrink-0">
                     {['A', 'B', 'C', 'D'][idx]}

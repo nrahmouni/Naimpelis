@@ -309,7 +309,7 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
     >
       <div className="space-y-4">
         {inviteSentFeedback && (
-          <div className="p-3 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-xs font-semibold text-emerald-200 flex items-center gap-2">
+          <div className="p-3 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-xs font-semibold text-emerald-200 flex items-center gap-2">
             <Check className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{inviteSentFeedback}</span>
           </div>
@@ -327,7 +327,7 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
         />
 
         {/* My code + Copy */}
-        <div className="p-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] flex items-center justify-between gap-3">
+        <div className="p-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center justify-between gap-3">
           <div className="min-w-0">
             <span className="text-xs text-zinc-400 block">
               {pickLang(lang, {
@@ -349,7 +349,7 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
               </>
             ) : (
               <>
-                <Copy className="w-4 h-4 text-[#A78BFA]" />
+                <Copy className="w-4 h-4 text-[var(--brand-glow)]" />
                 <span>{pickLang(lang, { es: 'Copiar', ca: 'Copiar', en: 'Copy' })}</span>
               </>
             )}
@@ -390,7 +390,7 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
                 return (
                   <div
                     key={friend.friendId}
-                    className="p-3.5 rounded-2xl bg-[#0D0D12] border border-white/[0.08] flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
+                    className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div className="relative shrink-0">
@@ -453,10 +453,10 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
                               friendCode: friend.friendCode,
                             })
                           }
-                          className={`min-h-11 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                          className={`min-h-10 px-4 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                             justInvited
-                              ? 'bg-emerald-500 text-white'
-                              : 'bg-[#7C3AED] hover:bg-[#8B5CF6] text-white'
+                              ? 'bg-emerald-500 text-black'
+                              : 'rtv-cta-primary'
                           }`}
                         >
                           {justInvited ? (
@@ -518,7 +518,7 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
               {discoverableUsers.slice(0, 4).map((u) => (
                 <div
                   key={u.userId}
-                  className="p-3 rounded-2xl bg-[#0D0D12] border border-white/[0.08] flex items-center justify-between gap-2.5"
+                  className="p-3 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center justify-between gap-2.5"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div
@@ -550,7 +550,7 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
                     }}
                     className="min-h-11 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.08] text-xs font-semibold text-white flex items-center gap-1 cursor-pointer active:scale-95 transition-all shrink-0"
                   >
-                    <UserCheck className="w-4 h-4 text-[#A78BFA]" />
+                    <UserCheck className="w-4 h-4 text-[var(--brand-glow)]" />
                     <span>{pickLang(lang, { es: 'Añadir', ca: 'Afegir', en: 'Add' })}</span>
                   </button>
                 </div>
@@ -581,12 +581,12 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
               ca: 'Afegir amic (nom o #codi)',
               en: 'Add friend (name or #code)',
             })}
-            className="flex-1 min-h-12 px-3.5 rounded-xl bg-[#000000] border border-white/[0.08] focus:border-[#7C3AED] text-sm text-white placeholder:text-zinc-500 outline-none"
+            className="flex-1 min-h-11 px-4 rounded-full bg-white/[0.04] border border-white/[0.1] focus:border-white/30 text-sm text-white placeholder:text-zinc-500 outline-none"
           />
           <button
             type="submit"
             disabled={!manualNameInput.trim() && !manualCodeInput.trim()}
-            className="min-h-12 px-4 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] disabled:opacity-35 text-sm font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 transition-all"
+            className="min-h-11 px-5 rounded-full rtv-cta-primary disabled:opacity-35 text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 transition-all"
           >
             <UserPlus className="w-4 h-4" />
             <span>{pickLang(lang, { es: 'Añadir', ca: 'Afegir', en: 'Add' })}</span>
@@ -636,7 +636,7 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => triggerHaptic('light')}
-            className="min-h-12 px-4 rounded-2xl bg-[#25D366] hover:bg-[#20BD5A] text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(37,211,102,0.3)] transition-all cursor-pointer"
+            className="min-h-12 px-4 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(37,211,102,0.3)] transition-all cursor-pointer"
           >
             <span>WhatsApp</span>
             <RiffanArrowRightIcon size={16} tone="current" />

@@ -235,11 +235,11 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
               ca: 'Cercar pel·lícula, sèrie o anime a ClipBox...',
               en: 'Search movie, series or anime across ClipBox engines...',
             })}
-            className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-[#0D0D12] border border-white/[0.1] focus:border-[#06B6D4] text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
+            className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-[var(--bg-surface)] border border-white/[0.1] focus:border-[#06B6D4] text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
           />
         </form>
 
-        <div className="flex items-center gap-1.5 bg-[#0D0D12] p-1 rounded-xl border border-white/[0.08] shrink-0 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 bg-[var(--bg-surface)] p-1 rounded-xl border border-white/[0.08] shrink-0 overflow-x-auto no-scrollbar">
           {(
             [
               { id: 'all', es: 'Todo', ca: 'Tot', en: 'All', icon: Sparkles },
@@ -260,7 +260,7 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
                 }}
                 className={`min-h-10 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   active
-                    ? 'bg-[#7C3AED] text-white'
+                    ? 'bg-[var(--brand-primary)] text-white'
                     : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
                 }`}
               >
@@ -278,12 +278,12 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
           {Array.from({ length: 10 }).map((_, idx) => (
             <div
               key={idx}
-              className="aspect-[2/3] rounded-2xl bg-[#0D0D12] border border-white/[0.06] skeleton-shimmer"
+              className="aspect-[2/3] rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] skeleton-shimmer"
             />
           ))}
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-8 text-center space-y-2">
+        <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-8 text-center space-y-2">
           <p className="text-sm font-semibold text-white">
             {pickLang(lang, {
               es: 'Sin resultados para esta búsqueda',
@@ -306,7 +306,7 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
               key={item.id}
               type="button"
               onClick={() => handleOpenItem(item)}
-              className="group text-left rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#06B6D4]/60 overflow-hidden transition-all cursor-pointer flex flex-col active:scale-[0.98]"
+              className="group text-left rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#06B6D4]/60 overflow-hidden transition-all cursor-pointer flex flex-col active:scale-[0.98]"
             >
               <div className="relative aspect-[2/3] w-full overflow-hidden bg-black">
                 <PosterImage
@@ -314,7 +314,7 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
                   alt={item.title}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />
-                <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#0D0D12] via-[#0D0D12]/65 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[var(--bg-surface)] via-[var(--bg-surface)]/65 to-transparent" />
               </div>
               <div className="p-3 space-y-1 flex-1 flex flex-col justify-between">
                 <h3 className="text-xs sm:text-sm font-bold text-white line-clamp-2 leading-snug">
@@ -338,12 +338,12 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
       {/* Title Streams & ClipBox Engines Modal/Drawer */}
       {selectedItem && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={handleCloseDrawer}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-2xl max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[#0D0D12] border border-white/[0.12] shadow-[0_24px_80px_rgba(0,0,0,0.9)] p-4 sm:p-6 space-y-5 animate-sheet-up"
+            className="w-full sm:max-w-2xl max-h-[90dvh] overflow-y-auto rounded-t-xl sm:rounded-xl bg-[var(--bg-surface)] border border-white/[0.12] shadow-[0_24px_80px_rgba(0,0,0,0.9)] p-4 sm:p-6 space-y-5 animate-sheet-up"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3.5 min-w-0">
@@ -393,7 +393,7 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
 
             {/* Season & Episode Selector for Series / Anime */}
             {selectedItem.mediaType !== 'movie' && (
-              <div className="flex flex-wrap items-center gap-2.5 p-3 rounded-2xl bg-black/50 border border-white/[0.08]">
+              <div className="flex flex-wrap items-center gap-2.5 p-3 rounded-lg bg-black/50 border border-white/[0.08]">
                 {selectedItem.mediaType === 'tv' && (
                   <label className="flex items-center gap-2 text-xs text-zinc-300">
                     <span>Temporada</span>
@@ -407,7 +407,7 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
                           if (selectedItem.tmdbId) void loadSeasonMetadata(selectedItem.tmdbId, nextSeason);
                           void loadTitleStreams(selectedItem, nextSeason, 1);
                         }}
-                        className="min-h-10 px-2.5 rounded-lg bg-[#0D0D12] border border-white/15 text-white tabular-nums"
+                        className="min-h-10 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-white/15 text-white tabular-nums"
                       >
                         {tvDetails.seasons.map((s) => (
                           <option key={s.seasonNumber} value={s.seasonNumber}>
@@ -422,7 +422,7 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
                         max={50}
                         value={season}
                         onChange={(e) => setSeason(Math.max(1, Number(e.target.value) || 1))}
-                        className="w-16 min-h-10 px-2.5 rounded-lg bg-[#0D0D12] border border-white/15 text-white text-center tabular-nums"
+                        className="w-16 min-h-10 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-white/15 text-white text-center tabular-nums"
                       />
                     )}
                   </label>
@@ -438,7 +438,7 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
                         setEpisode(nextEp);
                         void loadTitleStreams(selectedItem, season, nextEp);
                       }}
-                      className="flex-1 min-w-0 min-h-10 px-2.5 rounded-lg bg-[#0D0D12] border border-white/15 text-white tabular-nums"
+                      className="flex-1 min-w-0 min-h-10 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-white/15 text-white tabular-nums"
                     >
                       {tvDetails.episodes.map((ep) => (
                         <option key={ep.episodeNumber} value={ep.episodeNumber}>
@@ -453,7 +453,7 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
                       max={selectedItem.episodeCount || 2000}
                       value={episode}
                       onChange={(e) => setEpisode(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-20 min-h-10 px-2.5 rounded-lg bg-[#0D0D12] border border-white/15 text-white text-center tabular-nums"
+                      className="w-20 min-h-10 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-white/15 text-white text-center tabular-nums"
                     />
                   )}
                 </label>
@@ -461,7 +461,7 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
                 <button
                   type="button"
                   onClick={() => void loadTitleStreams(selectedItem, season, episode)}
-                  className="min-h-10 px-3.5 rounded-lg bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-semibold text-white cursor-pointer ml-auto inline-flex items-center gap-1.5"
+                  className="min-h-10 px-3.5 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-semibold text-white cursor-pointer ml-auto inline-flex items-center gap-1.5"
                 >
                   {loadingTvDetails && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Actualizar enlaces</span>
@@ -484,7 +484,7 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
                   {streamsData.tracks.map((tr, idx) => (
                     <div
                       key={`${tr.id || 'cb'}-${idx}`}
-                      className="flex items-center justify-between gap-2.5 p-3 rounded-2xl bg-black/55 border border-white/[0.08] hover:border-white/[0.18] transition-colors"
+                      className="flex items-center justify-between gap-2.5 p-3 rounded-lg bg-black/55 border border-white/[0.08] hover:border-white/[0.18] transition-colors"
                     >
                       <div className="min-w-0 space-y-0.5">
                         <p className="text-xs sm:text-sm font-semibold text-white truncate">
@@ -498,7 +498,7 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
                         <button
                           type="button"
                           onClick={() => handlePlayTrack(tr)}
-                          className="min-h-11 px-4 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          className="min-h-11 px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         >
                           <Play className="w-3.5 h-3.5 fill-current" />
                           <span>Reproducir</span>
@@ -541,7 +541,7 @@ export const ClipBoxSearchTab: React.FC<ClipBoxSearchTabProps> = ({
             {streamsData && streamsData.subtitles.length > 0 && (
               <div className="space-y-1.5">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                  <Subtitles className="w-3.5 h-3.5 text-[#A78BFA]" />
+                  <Subtitles className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
                   <span>
                     Subtítulos disponibles ({streamsData.subtitles.length} · carga automática en reproductor)
                   </span>

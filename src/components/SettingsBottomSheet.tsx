@@ -106,7 +106,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
     : buildTvPairingUrl();
 
   const rowClass =
-    'w-full min-h-13 px-4 py-2.5 rounded-2xl bg-[#14141C]/80 hover:bg-[#14141C] border border-white/[0.08] flex items-center justify-between gap-3 text-left transition-all';
+    'w-full min-h-13 px-4 py-2.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.08] flex items-center justify-between gap-3 text-left transition-all';
 
   return (
     <>
@@ -133,7 +133,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               <div className="flex items-center gap-3 min-w-0">
                 <Cloud
                   className={`w-5 h-5 shrink-0 ${
-                    isVerifiedAccount ? 'text-[#00F593]' : 'text-[#A78BFA]'
+                    isVerifiedAccount ? 'text-[var(--semantic-win)]' : 'text-[var(--brand-glow)]'
                   }`}
                 />
                 <div className="min-w-0">
@@ -172,7 +172,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                   loading={authLoading}
                   className="!min-h-10 !px-3.5 shrink-0"
                 >
-                  <LogIn className="w-4 h-4 text-[#A78BFA]" />
+                  <LogIn className="w-4 h-4 text-[var(--brand-glow)]" />
                   <span>
                     {pickLang(lang, {
                       es: 'Conectar',
@@ -194,7 +194,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                 className={`${rowClass} cursor-pointer active:scale-95`}
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <KeyRound className="w-4 h-4 text-[#A78BFA] shrink-0" />
+                  <KeyRound className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
                   <span className="min-w-0">
                     <span className="block text-sm font-semibold text-white">
                       {isVerifiedAccount
@@ -228,7 +228,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               </button>
             )}
             {!isVerifiedAccount && authNotice && (
-              <p className="rounded-2xl bg-white/[0.04] border border-white/[0.1] px-3 py-2 text-[11px] leading-relaxed text-zinc-300">
+              <p className="rounded-lg bg-white/[0.04] border border-white/[0.1] px-3 py-2 text-[11px] leading-relaxed text-zinc-300">
                 {authNotice}
               </p>
             )}
@@ -254,9 +254,9 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
             >
               <span className="flex items-center gap-3 min-w-0">
                 {effectiveView === 'desktop' ? (
-                  <Smartphone className="w-5 h-5 text-[#A78BFA] shrink-0" />
+                  <Smartphone className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
                 ) : (
-                  <Monitor className="w-5 h-5 text-[#A78BFA] shrink-0" />
+                  <Monitor className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
                 )}
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-white">
@@ -318,10 +318,10 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                       triggerHaptic('light');
                       onChangeLang(l.id as AppLanguage);
                     }}
-                    className={`min-h-[42px] px-1.5 rounded-xl text-[11px] font-semibold border cursor-pointer active:scale-95 transition-all ${
+                    className={`min-h-[42px] px-1.5 rounded-full text-[11px] font-semibold border cursor-pointer active:scale-95 transition-all ${
                       lang === l.id
-                        ? 'bg-[#7C3AED] text-white border-[#8B5CF6]'
-                        : 'bg-[#14141C] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300'
+                        ? 'rtv-cta-primary border-transparent'
+                        : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300'
                     }`}
                   >
                     {l.label}
@@ -444,7 +444,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               className={`${rowClass} cursor-pointer active:scale-95`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Tv className="w-5 h-5 text-[#A78BFA] shrink-0" />
+                <Tv className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-white">
                     {pickLang(lang, {
@@ -467,7 +467,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
             </button>
 
-            <div className="rounded-2xl bg-[#14141C]/80 border border-white/[0.08] overflow-hidden">
+            <div className="rounded-lg bg-white/[0.03] border border-white/[0.08] overflow-hidden">
               <button
                 type="button"
                 onClick={() => {
@@ -478,7 +478,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                 className="w-full min-h-12 px-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white/[0.04]"
               >
                 <span className="flex items-center gap-3 text-sm font-semibold text-white">
-                  <QrCode className="w-4 h-4 text-[#A78BFA]" />
+                  <QrCode className="w-4 h-4 text-[var(--brand-glow)]" />
                   <span>
                     {pickLang(lang, {
                       es: 'Vincular con código',
@@ -530,7 +530,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
 
                   {tvUrl && (
                     <div className="flex flex-col items-center gap-2 pt-1">
-                      <div className="p-2.5 rounded-2xl bg-white">
+                      <div className="p-2.5 rounded-lg bg-white">
                         <QRCodeSVG value={tvUrl} size={120} level="M" includeMargin={false} />
                       </div>
                       <span className="text-xs text-zinc-400">
@@ -551,7 +551,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                         onOpenTvPairLobby();
                       }}
                     >
-                      <Tv className="w-4 h-4 text-[#A78BFA]" />
+                      <Tv className="w-4 h-4 text-[var(--brand-glow)]" />
                       <span>
                         {pickLang(lang, {
                           es: 'Usar esta pantalla como TV',
@@ -584,7 +584,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               className={`${rowClass} cursor-pointer active:scale-95`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Download className="w-5 h-5 text-[#A78BFA] shrink-0" />
+                <Download className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-white">
                     {pickLang(lang, {
@@ -610,7 +610,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               className={`${rowClass} cursor-pointer active:scale-95`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Tv className="w-5 h-5 text-[#00F593] shrink-0" />
+                <Tv className="w-5 h-5 text-[var(--semantic-win)] shrink-0" />
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-white">
                     {pickLang(lang, {
@@ -640,7 +640,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               className={`${rowClass} cursor-pointer active:scale-95`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Tv className="w-5 h-5 text-[#A78BFA] shrink-0" />
+                <Tv className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-white">
                     {pickLang(lang, {
@@ -670,7 +670,7 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               className={`${rowClass} cursor-pointer active:scale-95`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Globe className="w-5 h-5 text-[#00F593] shrink-0" />
+                <Globe className="w-5 h-5 text-[var(--semantic-win)] shrink-0" />
                 <span className="min-w-0">
                   <span className="block text-sm font-bold text-white">
                     {pickLang(lang, {

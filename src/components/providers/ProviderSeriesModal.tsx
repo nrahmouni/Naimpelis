@@ -84,12 +84,12 @@ export const ProviderSeriesModal: React.FC<ProviderSeriesModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={series.name}
-      className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6 bg-black/82 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6 bg-black/82 animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-3xl max-h-[88dvh] rounded-3xl bg-[#0D0D12] border border-white/[0.1] shadow-[0_24px_80px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[88dvh] rounded-xl bg-[var(--bg-surface)] border border-white/[0.1] shadow-[0_24px_80px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-white/[0.08] flex items-start gap-4">
           <div className="w-16 sm:w-20 shrink-0 rounded-xl overflow-hidden border border-white/[0.08]">
             <PosterImage
@@ -145,7 +145,7 @@ export const ProviderSeriesModal: React.FC<ProviderSeriesModalProps> = ({
                     onClick={() => setSelectedSeason(sNum)}
                     className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       selectedSeason === sNum
-                        ? 'bg-[#7C3AED] text-white'
+                        ? 'bg-[var(--brand-primary)] text-white'
                         : 'bg-black border border-white/[0.08] text-zinc-300 hover:bg-white/[0.06]'
                     }`}
                   >
@@ -160,7 +160,7 @@ export const ProviderSeriesModal: React.FC<ProviderSeriesModalProps> = ({
                     key={ep.id}
                     type="button"
                     onClick={() => onPlayEpisode(ep, series)}
-                    className="rounded-2xl bg-black border border-white/[0.08] hover:border-[#7C3AED]/60 p-3 flex items-center justify-between gap-3 text-left cursor-pointer group active:scale-[0.99] transition-all"
+                    className="rounded-lg bg-black border border-white/[0.08] hover:border-[var(--brand-primary)]/60 p-3 flex items-center justify-between gap-3 text-left cursor-pointer group active:scale-[0.99] transition-all"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <span className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-xs font-bold text-zinc-200 tabular-nums shrink-0">
@@ -177,7 +177,7 @@ export const ProviderSeriesModal: React.FC<ProviderSeriesModalProps> = ({
                       </div>
                     </div>
 
-                    <span className="w-9 h-9 rounded-xl bg-[#7C3AED]/20 group-hover:bg-[#7C3AED] text-[#C4A7FF] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                    <span className="w-9 h-9 rounded-xl bg-[var(--brand-primary)]/20 group-hover:bg-[var(--brand-primary)] text-[#C4A7FF] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
                       <Play className="w-3.5 h-3.5 fill-current" />
                     </span>
                   </button>

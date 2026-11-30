@@ -68,11 +68,11 @@ export const GuestWelcomePopup: React.FC<GuestWelcomePopupProps> = ({
         ca: 'Personalitza el teu nom a la sala',
         en: 'Set your display name',
       })}
-      className="fixed bottom-[78px] inset-x-3 sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[360px] z-30 rounded-2xl bg-[#141418]/96 backdrop-blur-2xl nc-specular-surface border border-white/[0.12] shadow-[0_24px_60px_rgba(0,0,0,0.9)] p-4 animate-room-warp"
+      className="fixed bottom-[78px] inset-x-3 sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[360px] z-30 rounded-lg bg-[var(--bg-elevated)]/96 nc-specular-surface border border-white/[0.12] shadow-[0_24px_60px_rgba(0,0,0,0.9)] p-4 animate-room-warp"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[#9146FF]/20 border border-[#9146FF]/45 flex items-center justify-center font-display font-bold text-xs text-white shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[var(--brand-primary)]/20 border border-[var(--brand-primary)]/45 flex items-center justify-center font-display font-bold text-xs text-white shrink-0">
             {getMonogramInitials(previewName)}
           </div>
           <div className="min-w-0">
@@ -122,7 +122,7 @@ export const GuestWelcomePopup: React.FC<GuestWelcomePopupProps> = ({
             en: `Your name (or ${currentName})`,
           })}
           maxLength={24}
-          className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-white/[0.05] focus:bg-white/[0.08] border border-white/12 focus:border-[#9146FF] text-base sm:text-xs text-white placeholder:text-[#ADADB8] outline-none transition-all"
+          className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-white/[0.05] focus:bg-white/[0.08] border border-white/12 focus:border-[var(--brand-primary)] text-base sm:text-xs text-white placeholder:text-[var(--text-secondary)] outline-none transition-all"
         />
         <button
           type="submit"

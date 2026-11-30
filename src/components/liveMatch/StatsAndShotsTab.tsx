@@ -70,7 +70,7 @@ export const StatsAndShotsTab: React.FC<StatsAndShotsTabProps> = ({
             }}
             className={`min-h-10 rounded-full text-xs font-extrabold transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
               statsPeriod === p.id
-                ? 'bg-[#9146FF] text-white'
+                ? 'bg-[var(--brand-primary)] text-white'
                 : 'text-zinc-300 hover:text-white'
             }`}
           >
@@ -81,7 +81,7 @@ export const StatsAndShotsTab: React.FC<StatsAndShotsTabProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Left Card: Match Summary */}
-        <div className="rounded-2xl bg-[#1A1E29] border border-white/[0.07] p-4 space-y-3.5">
+        <div className="rounded-lg bg-[#1A1E29] border border-white/[0.07] p-4 space-y-3.5">
           <h4 className="font-display font-bold text-sm text-white text-center">
             {pickLang(lang, {
               es: 'Resumen del partido',
@@ -166,7 +166,7 @@ export const StatsAndShotsTab: React.FC<StatsAndShotsTabProps> = ({
         </div>
 
         {/* Right Card: Shots + Shot Map + Goal Frame */}
-        <div className="rounded-2xl bg-[#1A1E29] border border-white/[0.07] p-4 space-y-3.5">
+        <div className="rounded-lg bg-[#1A1E29] border border-white/[0.07] p-4 space-y-3.5">
           <h4 className="font-display font-bold text-sm text-white text-center">
             {pickLang(lang, { es: 'Tiros', ca: 'Xuts', en: 'Shots' })}
           </h4>
@@ -227,7 +227,7 @@ export const StatsAndShotsTab: React.FC<StatsAndShotsTabProps> = ({
                 onClick={() => setShotFilter(f.id)}
                 className={`min-h-10 px-3.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
                   shotFilter === f.id
-                    ? 'bg-[#9146FF] text-white'
+                    ? 'bg-[var(--brand-primary)] text-white'
                     : 'bg-[#252A37] text-zinc-300 hover:text-white'
                 }`}
               >
@@ -275,7 +275,7 @@ export const StatsAndShotsTab: React.FC<StatsAndShotsTabProps> = ({
 
           {/* Selected Shot Tooltip */}
           {selectedShot && (
-            <div className="px-3 py-2 rounded-xl bg-[#242833] border border-white/[0.1] flex items-center justify-between text-xs">
+            <div className="px-3 py-2 rounded-xl bg-[var(--bg-elevated)] border border-white/[0.1] flex items-center justify-between text-xs">
               <div className="flex items-center gap-2 min-w-0">
                 <Target className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span className="font-mono font-bold text-emerald-400">

@@ -116,7 +116,8 @@ import type {
 export * from './typesMediaAndSports';
 
 export type AppLanguage = 'es' | 'ca' | 'en' | 'zh' | 'rif';
-export type AppTheme = 'oled' | 'soft-dark' | 'high-contrast' | 'light' | 'dark';
+export type OfficialAppTheme = 'obsidian' | 'daylight' | 'high-contrast';
+export type AppTheme = OfficialAppTheme | 'oled' | 'soft-dark' | 'light' | 'dark';
 export type TextDensity = 'comfortable' | 'compact';
 export type RoomRole = 'host' | 'mod' | 'viewer';
 
@@ -169,6 +170,15 @@ export interface VideoState {
   subtitles?: SubtitleTrackItem[];
   tmdbId?: number;
   seriesMeta?: ActiveSeriesContext;
+  verification?: {
+    signalVerified: boolean;
+    langVerified: boolean;
+    resolvedLang?: string;
+    epgVerified?: boolean;
+    epgMatched?: boolean;
+    epgCurrentProgram?: string | null;
+    epgChannelName?: string | null;
+  };
   lastUpdated: number;
   updatedBy?: string;
 }

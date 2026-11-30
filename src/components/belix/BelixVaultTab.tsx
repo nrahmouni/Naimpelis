@@ -118,7 +118,7 @@ export const BelixVaultTab: React.FC<BelixVaultTabProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-[24px] bg-[#0D0D12] border border-white/[0.08] p-4 space-y-3">
+      <div className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
           <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -131,7 +131,7 @@ export const BelixVaultTab: React.FC<BelixVaultTabProps> = ({
                 ca: 'Cercar 1.sharkpro.ink, iboplayer.pro, t.me/shadeedtv o classe .smali...',
                 en: 'Search 1.sharkpro.ink, iboplayer.pro, or .smali origin...',
               })}
-              className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-[#000000] border border-white/[0.08] focus:border-[#F43F5E]/60 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+              className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] focus:border-[#F43F5E]/60 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
             />
           </div>
 
@@ -164,7 +164,7 @@ export const BelixVaultTab: React.FC<BelixVaultTabProps> = ({
               className={`min-h-10 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer tabular-nums whitespace-nowrap ${
                 selectedCategory === cat.id
                   ? 'bg-white text-black'
-                  : 'bg-[#000000] text-zinc-400 hover:text-white border border-white/[0.08]'
+                  : 'bg-[var(--bg-obsidian)] text-zinc-400 hover:text-white border border-white/[0.08]'
               }`}
             >
               {cat.label} ({cat.count})
@@ -174,7 +174,7 @@ export const BelixVaultTab: React.FC<BelixVaultTabProps> = ({
       </div>
 
       {filteredHosts.length === 0 ? (
-        <div className="rounded-[24px] bg-[#0D0D12] border border-white/[0.08] p-6 text-xs text-zinc-400 flex items-center gap-2">
+        <div className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-6 text-xs text-zinc-400 flex items-center gap-2">
           <Database className="w-4 h-4 text-zinc-500" />
           <span>No hay hosts con este filtro en el inventario Belix TV.</span>
         </div>
@@ -185,7 +185,7 @@ export const BelixVaultTab: React.FC<BelixVaultTabProps> = ({
             return (
               <article
                 key={item.host}
-                className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 space-y-2.5"
+                className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 space-y-2.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 space-y-0.5">
@@ -235,13 +235,13 @@ export const BelixVaultTab: React.FC<BelixVaultTabProps> = ({
                 </div>
 
                 {item.decodedNote && (
-                  <p className="text-[11px] text-zinc-300 bg-[#000000] border border-white/[0.06] rounded-xl px-3 py-2">
+                  <p className="text-[11px] text-zinc-300 bg-[var(--bg-obsidian)] border border-white/[0.06] rounded-xl px-3 py-2">
                     {item.decodedNote}
                   </p>
                 )}
 
                 {probe && (
-                  <div className="flex items-center justify-between text-[11px] font-mono px-3 py-1.5 rounded-lg bg-[#000000] border border-white/[0.06] tabular-nums">
+                  <div className="flex items-center justify-between text-[11px] font-mono px-3 py-1.5 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.06] tabular-nums">
                     <span className={probe.ok ? 'text-emerald-400' : 'text-red-400'}>
                       {probe.ok ? 'OK' : 'BLOQUEADO / ERR'} · HTTP {probe.status}
                     </span>
@@ -253,7 +253,7 @@ export const BelixVaultTab: React.FC<BelixVaultTabProps> = ({
                   {item.urls.map((u) => (
                     <div
                       key={u}
-                      className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-300 bg-[#000000]/80 rounded-lg px-2.5 py-1.5"
+                      className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-300 bg-[var(--bg-obsidian)]/80 rounded-lg px-2.5 py-1.5"
                     >
                       <span className="truncate">{u}</span>
                       <button

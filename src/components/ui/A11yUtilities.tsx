@@ -40,7 +40,7 @@ export const SkipToContentLink: React.FC<{ lang: AppLanguage }> = ({ lang }) => 
           target.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       }}
-      className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[260] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-[#7C3AED] focus:text-white focus:font-bold focus:text-xs focus:shadow-[0_12px_30px_rgba(0,0,0,0.9)]"
+      className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[260] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-[var(--brand-primary)] focus:text-white focus:font-bold focus:text-xs focus:shadow-[0_12px_30px_rgba(0,0,0,0.9)]"
     >
       {pickLang(lang, {
         es: 'Saltar al contenido principal',
@@ -143,16 +143,16 @@ export const GlobalA11yHost: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="rtv-shortcuts-title"
-          className="fixed inset-0 z-[240] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-[240] bg-black/80 flex items-center justify-center p-4"
           onClick={() => setShortcutsOpen(false)}
         >
           <div
-            className="w-full max-w-lg rounded-3xl bg-[#0D0D12] border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.92)] p-5 sm:p-6 space-y-4"
+            className="w-full max-w-lg rounded-xl bg-[var(--bg-surface)] border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.92)] p-5 sm:p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-2xl bg-[#7C3AED]/20 border border-[#7C3AED]/40 flex items-center justify-center text-[#C4B5FD]">
+                <span className="w-9 h-9 rounded-lg bg-[var(--brand-primary)]/20 border border-[var(--brand-primary)]/40 flex items-center justify-center text-[#C4B5FD]">
                   <Keyboard className="w-4 h-4" />
                 </span>
                 <div>

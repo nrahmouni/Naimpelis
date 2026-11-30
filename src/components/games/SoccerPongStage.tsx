@@ -461,7 +461,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
   return (
     <div className="w-full flex flex-col gap-3">
       {/* Compact Top Match Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-[#10131e] border border-white/10">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[#10131e] border border-white/10">
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2 text-sm font-black text-white">
             <span className="text-blue-400 tabular-nums">J1 {hud.s1}</span>
@@ -560,7 +560,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
       </div>
 
       {/* Main 3D Soccer Pong Pitch Viewport */}
-      <div className="relative w-full aspect-[16/10] sm:aspect-video max-h-[68vh] rounded-2xl overflow-hidden border border-white/15 bg-[#e8dfb6] shadow-2xl">
+      <div className="relative w-full aspect-[16/10] sm:aspect-video max-h-[68vh] rounded-lg overflow-hidden border border-white/15 bg-[#e8dfb6] shadow-2xl">
         <SoccerPong3DViewport
           simRef={simRef}
           onPointerMoveY={(ny) => {
@@ -577,7 +577,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
             <button
               type="button"
               onClick={() => setPaused(false)}
-              className="px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-base shadow-xl flex items-center gap-2"
+              className="px-6 py-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-base shadow-xl flex items-center gap-2"
             >
               <Play className="w-5 h-5" />
               <span>{pickLang(lang, { es: 'Continuar partido', ca: 'Continuar partit', en: 'Resume match' })}</span>
@@ -606,7 +606,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
           onPointerUp={() => setHoldKey('p1Up', false)}
           onPointerLeave={() => setHoldKey('p1Up', false)}
           onPointerCancel={() => setHoldKey('p1Up', false)}
-          className="h-12 sm:h-14 rounded-2xl bg-blue-600/85 active:bg-blue-500 text-white font-black text-sm flex items-center justify-center gap-2 border border-blue-400/40 select-none touch-none"
+          className="h-12 sm:h-14 rounded-lg bg-blue-600/85 active:bg-blue-500 text-white font-black text-sm flex items-center justify-center gap-2 border border-blue-400/40 select-none touch-none"
         >
           <ArrowUp className="w-5 h-5" />
           <span>SUBIR</span>
@@ -618,7 +618,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
           onPointerUp={() => setHoldKey('p1Power', false)}
           onPointerLeave={() => setHoldKey('p1Power', false)}
           onPointerCancel={() => setHoldKey('p1Power', false)}
-          className="h-12 sm:h-14 rounded-2xl bg-amber-500/90 active:bg-amber-400 text-slate-950 font-black text-sm flex items-center justify-center gap-1.5 border border-amber-300/60 select-none touch-none"
+          className="h-12 sm:h-14 rounded-lg bg-amber-500/90 active:bg-amber-400 text-slate-950 font-black text-sm flex items-center justify-center gap-1.5 border border-amber-300/60 select-none touch-none"
         >
           <Zap className="w-5 h-5" />
           <span>TIRO</span>
@@ -630,7 +630,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
           onPointerUp={() => setHoldKey('p1Down', false)}
           onPointerLeave={() => setHoldKey('p1Down', false)}
           onPointerCancel={() => setHoldKey('p1Down', false)}
-          className="h-12 sm:h-14 rounded-2xl bg-blue-600/85 active:bg-blue-500 text-white font-black text-sm flex items-center justify-center gap-2 border border-blue-400/40 select-none touch-none"
+          className="h-12 sm:h-14 rounded-lg bg-blue-600/85 active:bg-blue-500 text-white font-black text-sm flex items-center justify-center gap-2 border border-blue-400/40 select-none touch-none"
         >
           <ArrowDown className="w-5 h-5" />
           <span>BAJAR</span>

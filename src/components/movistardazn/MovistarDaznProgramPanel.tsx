@@ -100,7 +100,7 @@ export const MovistarDaznProgramPanel: React.FC<MovistarDaznProgramPanelProps> =
   const fallbackArt = resolveThemeArtwork(program.themeKey);
   const heroArt = program.imageUrl || fallbackArt;
   const isDazn = program.operator === 'dazn';
-  const accentText = isDazn ? 'text-[#D4FF00]' : 'text-[#38BDF8]';
+  const accentText = isDazn ? 'text-[#D4FF00]' : 'text-[var(--accent-cyan)]';
   const accentBtn = isDazn
     ? 'bg-[#D4FF00] hover:bg-[#E2FF4D] text-[#050608]'
     : 'bg-[#00A9E0] hover:bg-[#22B8EB] text-white';
@@ -203,7 +203,7 @@ export const MovistarDaznProgramPanel: React.FC<MovistarDaznProgramPanelProps> =
   return (
     <div className="w-full space-y-6">
       {/* HERO HEADER */}
-      <div className="relative rounded-[24px] overflow-hidden bg-gradient-to-br from-[#0A1320] via-[#0D0D12] to-[#05060A] border border-white/[0.08]">
+      <div className="relative rounded-[24px] overflow-hidden bg-gradient-to-br from-[#0A1320] via-[var(--bg-surface)] to-[#05060A] border border-white/[0.08]">
         {!(failedImgs[program.id] && failedImgs[`fb-${program.id}`]) && (
           <img
             src={failedImgs[program.id] ? fallbackArt : heroArt}
@@ -220,7 +220,7 @@ export const MovistarDaznProgramPanel: React.FC<MovistarDaznProgramPanelProps> =
             className="absolute inset-0 w-full h-full object-cover opacity-40"
           />
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/80 to-black/30" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-obsidian)] via-[var(--bg-obsidian)]/80 to-black/30" />
 
         <div className="relative z-10 p-5 sm:p-7 flex flex-col gap-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -297,7 +297,7 @@ export const MovistarDaznProgramPanel: React.FC<MovistarDaznProgramPanelProps> =
       {resolveError && (
         <div
           role="alert"
-          className="rounded-2xl bg-[#190D0D] border border-red-500/30 px-4 py-3 text-xs sm:text-sm text-red-200"
+          className="rounded-lg bg-[#190D0D] border border-red-500/30 px-4 py-3 text-xs sm:text-sm text-red-200"
         >
           {resolveError}
         </div>
@@ -312,11 +312,11 @@ export const MovistarDaznProgramPanel: React.FC<MovistarDaznProgramPanelProps> =
               value={chapterQuery}
               onChange={(e) => setChapterQuery(e.target.value)}
               placeholder={`Buscar en ${program.title} (jornada, carrera, entrevista)...`}
-              className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-[#0D0D12] border border-white/[0.1] focus:border-[#00A9E0]/70 outline-none text-xs sm:text-sm text-white placeholder:text-zinc-500"
+              className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-[var(--bg-surface)] border border-white/[0.1] focus:border-[#00A9E0]/70 outline-none text-xs sm:text-sm text-white placeholder:text-zinc-500"
             />
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0D0D12] border border-white/[0.08] self-start sm:self-auto">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-white/[0.08] self-start sm:self-auto">
             {(
               [
                 { id: 'all', label: 'Todos' },
@@ -359,7 +359,7 @@ export const MovistarDaznProgramPanel: React.FC<MovistarDaznProgramPanelProps> =
             {Array.from({ length: 6 }).map((_, idx) => (
               <div
                 key={idx}
-                className="aspect-video rounded-2xl bg-[#0D0D12] border border-white/[0.06] animate-pulse"
+                className="aspect-video rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] animate-pulse"
               />
             ))}
           </div>
@@ -373,9 +373,9 @@ export const MovistarDaznProgramPanel: React.FC<MovistarDaznProgramPanelProps> =
                   type="button"
                   disabled={isBusy}
                   onClick={() => void handlePlayPlayable(ep)}
-                  className="group text-left rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#00A9E0]/60 overflow-hidden cursor-pointer transition-all flex flex-col disabled:opacity-60"
+                  className="group text-left rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#00A9E0]/60 overflow-hidden cursor-pointer transition-all flex flex-col disabled:opacity-60"
                 >
-                  <div className="relative aspect-video w-full bg-gradient-to-br from-[#141926] to-[#0D0D12] overflow-hidden">
+                  <div className="relative aspect-video w-full bg-gradient-to-br from-[#141926] to-[var(--bg-surface)] overflow-hidden">
                     {!(failedImgs[ep.id] && failedImgs[`fb-${ep.id}`]) && (
                       <img
                         src={ep.thumbnail && !failedImgs[ep.id] ? ep.thumbnail : fallbackArt}
@@ -410,7 +410,7 @@ export const MovistarDaznProgramPanel: React.FC<MovistarDaznProgramPanelProps> =
                   </div>
 
                   <div className="p-3.5 space-y-1 flex-1 flex flex-col justify-between">
-                    <h3 className="text-sm font-semibold text-white line-clamp-2 group-hover:text-[#38BDF8] transition-colors">
+                    <h3 className="text-sm font-semibold text-white line-clamp-2 group-hover:text-[var(--accent-cyan)] transition-colors">
                       {ep.title}
                     </h3>
                     <p className="text-xs text-zinc-400 truncate">
@@ -422,7 +422,7 @@ export const MovistarDaznProgramPanel: React.FC<MovistarDaznProgramPanelProps> =
             })}
           </div>
         ) : (
-          <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-7 text-center space-y-3">
+          <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-7 text-center space-y-3">
             <p className="text-sm font-semibold text-white">
               {playable.length > 0
                 ? 'No hay emisiones coincidentes con tu filtro.'

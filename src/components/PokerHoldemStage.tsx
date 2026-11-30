@@ -295,7 +295,7 @@ export const PokerHoldemStage: React.FC<PokerHoldemStageProps> = ({
   // Online Waiting / Empty Table
   if (!isOffline && !state) {
     return (
-      <div className="w-full max-w-3xl mx-auto rounded-2xl bg-[#120d22] border border-violet-400/20 p-5 flex flex-col items-center text-center gap-4 shadow-2xl">
+      <div className="w-full max-w-3xl mx-auto rounded-lg bg-[#120d22] border border-violet-400/20 p-5 flex flex-col items-center text-center gap-4 shadow-2xl">
         <div className="flex items-center gap-2">
           <PlayingCardView card={{ id: 'As', rank: 14, suit: 'spades' }} />
           <PlayingCardView card={{ id: 'Kh', rank: 13, suit: 'hearts' }} />
@@ -315,7 +315,7 @@ export const PokerHoldemStage: React.FC<PokerHoldemStageProps> = ({
         <button
           type="button"
           onClick={() => onStartOnline?.(true)}
-          className="min-h-11 px-6 rounded-xl bg-gradient-to-r from-[#9146FF] to-fuchsia-600 hover:brightness-110 text-white text-xs font-black flex items-center gap-2 shadow-lg cursor-pointer"
+          className="min-h-11 px-6 rounded-xl bg-gradient-to-r from-[var(--brand-primary)] to-fuchsia-600 hover:brightness-110 text-white text-xs font-black flex items-center gap-2 shadow-lg cursor-pointer"
         >
           <Play className="w-4 h-4 fill-current" />
           <span>{pickLang(lang, { es: 'Abrir Mesa de Póker', ca: 'Obrir Taula de Pòquer', en: 'Open Poker Table' })}</span>
@@ -349,13 +349,13 @@ export const PokerHoldemStage: React.FC<PokerHoldemStageProps> = ({
     return (
       <div
         key={seat.seatIndex}
-        className={`rounded-2xl p-2 sm:p-2.5 border transition-all flex ${
+        className={`rounded-lg p-2 sm:p-2.5 border transition-all flex ${
           isHero ? 'flex-row items-center justify-between gap-3 w-full max-w-md mx-auto' : 'flex-col gap-1.5 min-w-0'
         } ${
           isWinner
             ? 'bg-amber-500/15 border-amber-400 shadow-[0_0_24px_rgba(250,204,21,0.3)]'
             : isTurn
-            ? 'bg-[#9146FF]/20 border-[#BF94FF] shadow-[0_0_18px_rgba(145,70,255,0.35)]'
+            ? 'bg-white/[0.1] border-white/45 shadow-[0_0_18px_rgba(255,255,255,0.12)]'
             : seat.folded
             ? 'bg-white/[0.02] border-white/[0.06] opacity-55'
             : 'bg-black/45 border-white/[0.1]'
@@ -461,9 +461,9 @@ export const PokerHoldemStage: React.FC<PokerHoldemStageProps> = ({
   return (
     <div className="w-full max-w-4xl mx-auto flex flex-col gap-3 select-none">
       {/* Top Status & Table Management Strip */}
-      <div className="rounded-2xl bg-[#120d22] border border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="px-2 py-0.5 rounded-lg bg-[#9146FF]/25 border border-[#BF94FF]/35 text-[11px] font-bold text-violet-200 uppercase">
+          <span className="px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/15 text-[11px] font-bold text-white uppercase">
             {state.street === 'waiting' ? 'Lobby' : state.street}
           </span>
           <span className="text-xs font-semibold text-zinc-200 truncate">
@@ -476,7 +476,7 @@ export const PokerHoldemStage: React.FC<PokerHoldemStageProps> = ({
             <button
               type="button"
               onClick={() => onJoinSeatOnline?.()}
-              className="min-h-8 px-3 rounded-xl bg-[#9146FF] hover:bg-[#7C2AE8] text-white text-xs font-bold cursor-pointer"
+              className="min-h-8 px-3.5 rounded-full rtv-cta-primary text-xs font-bold cursor-pointer"
             >
               Sentarme
             </button>
@@ -594,7 +594,7 @@ export const PokerHoldemStage: React.FC<PokerHoldemStageProps> = ({
 
       {/* Action Controls */}
       {isMyTurn && mySeat ? (
-        <div className="rounded-2xl bg-[#120d22] border border-[#BF94FF]/35 p-3 space-y-2.5 shadow-xl">
+        <div className="rounded-lg bg-[#120d22] border border-[var(--brand-glow)]/35 p-3 space-y-2.5 shadow-xl">
           {showRaiseControls && mySeat.chips > toCall && (
             <div className="space-y-2 pb-2 border-b border-white/10">
               <div className="flex items-center justify-between gap-2">
@@ -672,7 +672,7 @@ export const PokerHoldemStage: React.FC<PokerHoldemStageProps> = ({
               type="button"
               disabled={mySeat.chips <= toCall}
               onClick={() => setShowRaiseControls((v) => !v)}
-              className="min-h-12 rounded-xl bg-[#9146FF] hover:bg-[#7C2AE8] disabled:opacity-40 text-xs sm:text-sm font-black text-white cursor-pointer active:scale-95 transition-all"
+              className="min-h-12 rounded-full rtv-cta-primary disabled:opacity-40 text-xs sm:text-sm font-black cursor-pointer active:scale-95 transition-all"
             >
               {state.currentBet === 0 ? 'Apostar' : 'Subir (Raise)'}
             </button>
@@ -685,7 +685,7 @@ export const PokerHoldemStage: React.FC<PokerHoldemStageProps> = ({
               type="button"
               disabled={occupiedCount < 2}
               onClick={handleDealNext}
-              className="min-h-11 px-6 rounded-xl bg-gradient-to-r from-[#9146FF] to-fuchsia-600 hover:brightness-110 disabled:opacity-40 text-white text-xs font-black flex items-center gap-2 shadow-lg cursor-pointer"
+              className="min-h-11 px-6 rounded-full rtv-cta-primary disabled:opacity-40 text-xs font-black flex items-center gap-2 shadow-lg cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
               <span>

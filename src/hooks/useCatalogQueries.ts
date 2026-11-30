@@ -174,6 +174,18 @@ function useLiveCatalogPush(enabled: boolean) {
         es.addEventListener('football-board:update', () => {
           void queryClient.invalidateQueries({ queryKey: ['sports', 'football-board-home'] });
         });
+        es.addEventListener('feature-flags:update', (ev) => {
+          try {
+            const payload = JSON.parse((ev as MessageEvent).data || '{}');
+            if (payload?.flags) {
+              void import('./useFeatureFlag').then(({ useFeatureFlagStore }) => {
+                useFeatureFlagStore.getState().applyFlagUpdate(payload.flags, payload.descriptors);
+              });
+            }
+          } catch {
+            // ignore malformed SSE payload
+          }
+        });
         es.onerror = () => {
           sharedPushConnected = false;
         };

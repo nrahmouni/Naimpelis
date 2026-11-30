@@ -320,7 +320,7 @@ export const PartyGamesStage: React.FC<PartyGamesStageProps> = ({
         {!isOffline && !hideVoiceBar && voiceChat && <GameVoiceBar lang={lang} voice={voiceChat} />}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.09] space-y-3 flex flex-col justify-between">
+          <div className="p-4 rounded-lg bg-white/[0.04] border border-white/[0.09] space-y-3 flex flex-col justify-between">
             <div className="flex items-center gap-3">
               <span className="text-2xl">🎲</span>
               <div className="min-w-0">
@@ -331,14 +331,14 @@ export const PartyGamesStage: React.FC<PartyGamesStageProps> = ({
             <button
               type="button"
               onClick={() => (isOffline ? startOfflineGame('parchis') : onStartOnline?.('parchis'))}
-              className="min-h-10 w-full px-3.5 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-xs font-bold text-white flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95"
+              className="min-h-10 w-full px-3.5 rounded-xl bg-[var(--brand-primary)] hover:bg-[#772CE8] text-xs font-bold text-white flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95"
             >
               {isOffline ? <Bot className="w-4 h-4 shrink-0" /> : <Users className="w-4 h-4 shrink-0" />}
               <span>{isOffline ? 'Jugar vs Bots IA' : 'Abrir Parchís'}</span>
             </button>
           </div>
 
-          <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.09] space-y-3 flex flex-col justify-between">
+          <div className="p-4 rounded-lg bg-white/[0.04] border border-white/[0.09] space-y-3 flex flex-col justify-between">
             <div className="flex items-center gap-3">
               <span className="text-2xl">🃏</span>
               <div className="min-w-0">
@@ -424,7 +424,7 @@ export const PartyGamesStage: React.FC<PartyGamesStageProps> = ({
                   triggerHaptic('medium');
                   dispatchAction('join_seat', { seatIndex: pl.seatIndex });
                 }}
-                className={`p-3 rounded-2xl border-2 text-left transition-all flex flex-col justify-between gap-2 min-h-[104px] ${
+                className={`p-3 rounded-lg border-2 text-left transition-all flex flex-col justify-between gap-2 min-h-[104px] ${
                   isMe
                     ? `${cs.badgeClass} ring-2 ${cs.ringClass} shadow-lg`
                     : isSpeaking
@@ -467,7 +467,7 @@ export const PartyGamesStage: React.FC<PartyGamesStageProps> = ({
           })}
         </div>
 
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 p-3 rounded-2xl nc-tabletop-slate border border-white/[0.08] max-w-3xl w-full mx-auto shrink-0">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 p-3 rounded-lg nc-tabletop-slate border border-white/[0.08] max-w-3xl w-full mx-auto shrink-0">
           <span className="text-xs text-zinc-300 text-center sm:text-left">
             {canStartAsHost
               ? pickLang(lang, {
@@ -488,7 +488,7 @@ export const PartyGamesStage: React.FC<PartyGamesStageProps> = ({
                 triggerHaptic('medium');
                 dispatchAction('start_match');
               }}
-              className="min-h-10 px-6 rounded-xl bg-gradient-to-r from-[#9146FF] to-emerald-500 hover:brightness-110 text-xs font-extrabold text-white flex items-center gap-2 whitespace-nowrap cursor-pointer shadow-lg active:scale-95 transition-all shrink-0"
+              className="min-h-10 px-6 rounded-xl bg-gradient-to-r from-[var(--brand-primary)] to-emerald-500 hover:brightness-110 text-xs font-extrabold text-white flex items-center gap-2 whitespace-nowrap cursor-pointer shadow-lg active:scale-95 transition-all shrink-0"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>{pickLang(lang, { es: 'Play · Empezar', ca: 'Play · Començar', en: 'Play · Start' })}</span>

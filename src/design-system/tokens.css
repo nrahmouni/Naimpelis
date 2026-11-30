@@ -1,0 +1,244 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   RIFFAN OS v2 — OBSIDIAN CINEMATIC DESIGN TOKENS (@theme)
+   Official Palette: Obsidian (#08080C) + Electric Violet (#7C3AED) + Cyan (#38BDF8)
+   4 Radii Scale: 6px (sm), 12px (md), 20px (lg), 28px (xl)
+   Themes: obsidian (default + oled variant), daylight, high-contrast
+   ========================================================================== */
+
+@theme {
+  /* Backgrounds */
+  --color-bg-obsidian: #08080c;
+  --color-bg-oled: #000000;
+  --color-bg-surface: #111118;
+  --color-bg-elevated: #1a1a24;
+  --color-bg-canvas: #08080c;
+  --color-bg-subtle: #222230;
+
+  /* Brand & Accents */
+  --color-brand-primary: #7c3aed;
+  --color-brand-glow: #a78bfa;
+  --color-accent-cyan: #38bdf8;
+  --color-accent: #7c3aed;
+  --color-accent-hover: #8b5cf6;
+
+  /* Text */
+  --color-text-primary: #f4f4f5;
+  --color-text-secondary: #a1a1aa;
+  --color-text-muted: #71717a;
+
+  /* Borders */
+  --color-border-subtle: rgba(255, 255, 255, 0.08);
+  --color-border-strong: rgba(255, 255, 255, 0.16);
+
+  /* Semantic */
+  --color-semantic-live: #ef4444;
+  --color-semantic-win: #10b981;
+  --color-semantic-warn: #f59e0b;
+  --color-live: #ef4444;
+  --color-connected: #10b981;
+
+  /* World Accents */
+  --color-world-cine: #7c3aed;
+  --color-world-tv: #06b6d4;
+  --color-world-futbol: #10b981;
+  --color-world-music: #3b82f6;
+  --color-world-games: #a855f7;
+  --color-world-kids: #f59e0b;
+
+  /* Typography */
+  --font-display: "Outfit", "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* 4 Official Radii Scale */
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-card: 12px;
+  --radius-card-lg: 20px;
+  --radius-sheet: 28px;
+  --radius-pill: 9999px;
+
+  /* Elevation Shadows */
+  --shadow-elevation-1: 0 4px 16px rgba(0, 0, 0, 0.48);
+  --shadow-elevation-2: 0 14px 38px rgba(0, 0, 0, 0.68);
+  --shadow-elevation-3: 0 24px 64px rgba(0, 0, 0, 0.88);
+  --shadow-brand-glow: 0 8px 28px rgba(124, 58, 237, 0.32);
+
+  /* Spacing & Motion */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --duration-fast: 150ms;
+  --duration-base: 240ms;
+  --duration-slow: 360ms;
+  --ease-riffan: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root {
+  --bg-obsidian: #08080c;
+  --bg-oled: #000000;
+  --bg-surface: #111118;
+  --bg-elevated: #1a1a24;
+
+  --brand-primary: #7c3aed;
+  --brand-glow: #a78bfa;
+  --accent-cyan: #38bdf8;
+
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --semantic-live: #ef4444;
+  --semantic-win: #10b981;
+  --semantic-warn: #f59e0b;
+
+  --world-cine: #7c3aed;
+  --world-tv: #06b6d4;
+  --world-futbol: #10b981;
+  --world-music: #3b82f6;
+  --world-games: #a855f7;
+  --world-kids: #f59e0b;
+
+  --glass-bg: rgba(17, 17, 24, 0.72);
+  --glass-blur: blur(20px) saturate(160%);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  /* Compatibility mappings for existing components */
+  --nc-bg-canvas: var(--bg-obsidian);
+  --nc-bg-elevated: var(--bg-surface);
+  --nc-bg-surface: var(--bg-elevated);
+  --nc-bg-subtle: #242433;
+  --nc-text-primary: var(--text-primary);
+  --nc-text-secondary: var(--text-secondary);
+  --nc-accent: var(--brand-primary);
+  --nc-accent-hover: var(--brand-glow);
+  --nc-border: rgba(255, 255, 255, 0.09);
+  --ambient-poster-glow: rgba(124, 58, 237, 0.24);
+  --nc-blur: 20px;
+  --nc-density-pad: 1rem;
+  --nc-duration-fast: 150ms;
+  --nc-duration-base: 240ms;
+  --nc-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Official Obsidian Variants: obsidian (default), oled (sub-variant), daylight, high-contrast */
+:root[data-theme="obsidian"],
+:root[data-theme="dark"],
+:root[data-theme="soft-dark"] {
+  --bg-obsidian: #08080c;
+  --bg-surface: #111118;
+  --bg-elevated: #1a1a24;
+  --nc-bg-canvas: #08080c;
+  --nc-bg-elevated: #111118;
+  --nc-bg-surface: #1a1a24;
+  --nc-bg-subtle: #242433;
+  --nc-text-primary: #f4f4f5;
+  --nc-text-secondary: #a1a1aa;
+  --nc-border: rgba(255, 255, 255, 0.09);
+}
+
+:root[data-theme="oled"],
+:root[data-oled="true"] {
+  --bg-obsidian: #000000;
+  --bg-surface: #0b0b10;
+  --bg-elevated: #14141d;
+  --nc-bg-canvas: #000000;
+  --nc-bg-elevated: #0b0b10;
+  --nc-bg-surface: #14141d;
+  --nc-bg-subtle: #1d1d2a;
+  --nc-text-primary: #f4f4f5;
+  --nc-text-secondary: #a1a1aa;
+  --nc-border: rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme="daylight"],
+:root[data-theme="light"] {
+  --bg-obsidian: #f7f6f2;
+  --bg-surface: #ffffff;
+  --bg-elevated: #eeece5;
+  --text-primary: #101118;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --glass-bg: rgba(255, 255, 255, 0.84);
+  --glass-border: 1px solid rgba(16, 17, 24, 0.12);
+  --border-subtle: rgba(16, 17, 24, 0.1);
+  --border-strong: rgba(16, 17, 24, 0.18);
+  --nc-bg-canvas: #f7f6f2;
+  --nc-bg-elevated: #ffffff;
+  --nc-bg-surface: #eeece5;
+  --nc-bg-subtle: #e2dfd5;
+  --nc-text-primary: #101118;
+  --nc-text-secondary: #475569;
+  --nc-border: rgba(16, 17, 24, 0.12);
+}
+
+:root[data-theme="high-contrast"] {
+  --bg-obsidian: #000000;
+  --bg-surface: #0b0b10;
+  --bg-elevated: #161621;
+  --text-primary: #ffffff;
+  --text-secondary: #e4e4e7;
+  --text-muted: #d4d4d8;
+  --brand-primary: #9d6bff;
+  --brand-glow: #c4b5fd;
+  --accent-cyan: #7dd3fc;
+  --glass-bg: rgba(0, 0, 0, 0.92);
+  --glass-border: 2px solid rgba(255, 255, 255, 0.42);
+  --border-subtle: rgba(255, 255, 255, 0.34);
+  --border-strong: rgba(255, 255, 255, 0.56);
+  --nc-bg-canvas: #000000;
+  --nc-bg-elevated: #0b0b10;
+  --nc-bg-surface: #161621;
+  --nc-bg-subtle: #20202e;
+  --nc-text-primary: #ffffff;
+  --nc-text-secondary: #e4e4e7;
+  --nc-border: rgba(255, 255, 255, 0.38);
+}
+
+/* Official Restricted Glass Surfaces (max 4 surfaces: WorldSwitcher, PlayerOSD, InviteSheet, CommandPalette) */
+.glass-panel {
+  background: var(--glass-bg);
+  border: var(--glass-border);
+  box-shadow: var(--shadow-elevation-2), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.glass-nav {
+  background: color-mix(in srgb, var(--bg-obsidian) 86%, transparent);
+  border-color: var(--border-subtle);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .glass-panel {
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+  }
+  .glass-nav {
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+  }
+}
+
+:root[data-lite="true"] .glass-panel,
+:root[data-lite="true"] .glass-nav,
+body.rtv-perf-lite .glass-panel,
+body.rtv-perf-lite .glass-nav,
+body.rtv-video-playing .glass-panel,
+body.rtv-video-playing .glass-nav {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

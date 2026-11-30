@@ -127,7 +127,7 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
   ];
 
   return (
-    <div className="min-h-[100dvh] w-full bg-[#000000] text-white tv-10foot-stage overflow-y-auto">
+    <div className="min-h-[100dvh] w-full bg-[var(--bg-obsidian)] text-white tv-10foot-stage overflow-y-auto">
       <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-6">
         {/* Top bar */}
         <header className="flex items-center justify-between gap-4 flex-wrap pb-4 border-b border-white/[0.08]">
@@ -139,13 +139,13 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
                 triggerHaptic('light');
                 onBack();
               }}
-              className="min-h-11 px-4 rounded-xl bg-[#0D0D12] hover:bg-white/[0.08] border border-white/[0.1] text-xs font-bold text-white flex items-center gap-2 cursor-pointer transition-colors shrink-0"
+              className="min-h-11 px-4 rounded-xl bg-[var(--bg-surface)] hover:bg-white/[0.08] border border-white/[0.1] text-xs font-bold text-white flex items-center gap-2 cursor-pointer transition-colors shrink-0"
             >
-              <ArrowLeft className="w-4 h-4 text-[#A78BFA]" />
+              <ArrowLeft className="w-4 h-4 text-[var(--brand-glow)]" />
               <span>Volver a RiffanTV</span>
             </button>
             <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-widest text-[#00F593]">
+              <p className="text-[11px] font-bold uppercase tracking-widest text-[var(--semantic-win)]">
                 LG Smart TV · webOS 3.0 – 24+ (Antiguas y Nuevas)
               </p>
               <h1 className="text-xl sm:text-3xl font-display font-black tracking-tight text-white truncate">
@@ -164,7 +164,7 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
               }}
               className="min-h-11 px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-bold text-white flex items-center gap-2 cursor-pointer transition-colors shrink-0"
             >
-              <Tv className="w-4 h-4 text-[#00F593]" />
+              <Tv className="w-4 h-4 text-[var(--semantic-win)]" />
               <span>Abrir Receptor Web /tv</span>
             </button>
           )}
@@ -173,7 +173,7 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
         {/* Sub-navigation tabs */}
         <nav
           aria-label="Secciones de LG webOS TV"
-          className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1.5 rounded-2xl bg-[#0A0A0E] border border-white/[0.08]"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08]"
         >
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
@@ -188,7 +188,7 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
                 }}
                 className={`min-h-11 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all duration-150 ${
                   active
-                    ? 'bg-[#7C3AED] text-white shadow-lg'
+                    ? 'bg-[var(--brand-primary)] text-white shadow-lg'
                     : 'text-zinc-300 hover:text-white hover:bg-white/[0.05]'
                 }`}
               >
@@ -203,7 +203,7 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
         {activeTab === 'export' && (
           <div className="space-y-5">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <section className="lg:col-span-7 p-5 sm:p-6 rounded-3xl bg-[#07070A] border border-white/[0.09] space-y-4">
+              <section className="lg:col-span-7 p-5 sm:p-6 rounded-xl bg-[#07070A] border border-white/[0.09] space-y-4">
                 <div className="space-y-1">
                   <h2 className="text-lg font-display font-bold text-white">
                     Generador .ipk directo para LG webOS (Antiguas y Nuevas)
@@ -217,11 +217,11 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
                 <LgWebOsExportPanel />
               </section>
 
-              <section className="lg:col-span-5 p-5 sm:p-6 rounded-3xl bg-[#07070A] border border-white/[0.09] flex flex-col justify-between gap-4">
+              <section className="lg:col-span-5 p-5 sm:p-6 rounded-xl bg-[#07070A] border border-white/[0.09] flex flex-col justify-between gap-4">
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                      <FileCode2 className="w-4 h-4 text-[#A78BFA]" />
+                      <FileCode2 className="w-4 h-4 text-[var(--brand-glow)]" />
                       <span>Manifiesto appinfo.json</span>
                     </h3>
                     <button
@@ -232,8 +232,8 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
                     >
                       {copiedId === 'json' ? (
                         <>
-                          <CheckCheck className="w-3.5 h-3.5 text-[#00F593]" />
-                          <span className="text-[#00F593]">Copiado</span>
+                          <CheckCheck className="w-3.5 h-3.5 text-[var(--semantic-win)]" />
+                          <span className="text-[var(--semantic-win)]">Copiado</span>
                         </>
                       ) : (
                         <>
@@ -244,14 +244,14 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
                     </button>
                   </div>
 
-                  <pre className="p-3.5 rounded-2xl bg-[#000000] border border-white/[0.08] text-[11px] font-mono text-zinc-300 overflow-x-auto max-h-72 leading-relaxed">
+                  <pre className="p-3.5 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] text-[11px] font-mono text-zinc-300 overflow-x-auto max-h-72 leading-relaxed">
                     {canonicalJson}
                   </pre>
                 </div>
 
-                <div className="p-3.5 rounded-2xl bg-[#0A0A0E] border border-white/[0.08] text-xs text-zinc-300 space-y-1.5">
+                <div className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-xs text-zinc-300 space-y-1.5">
                   <p className="font-bold text-white flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-[#00F593]" />
+                    <ShieldCheck className="w-4 h-4 text-[var(--semantic-win)]" />
                     <span>Soporte Antiguas + Nuevas</span>
                   </p>
                   <p className="text-[11px] text-zinc-400 leading-relaxed">
@@ -262,7 +262,7 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
             </div>
 
             {/* Matrix for old vs new LG models */}
-            <section className="p-5 rounded-3xl bg-[#07070A] border border-white/[0.09] space-y-3">
+            <section className="p-5 rounded-xl bg-[#07070A] border border-white/[0.09] space-y-3">
               <h3 className="text-sm font-bold text-white">
                 Matriz de compatibilidad LG TV (Antiguas vs Nuevas)
               </h3>
@@ -270,11 +270,11 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
                 {WEBOS_COMPATIBILITY_MATRIX.map((row) => (
                   <div
                     key={row.era}
-                    className="p-4 rounded-2xl bg-[#000000] border border-white/[0.08] space-y-1.5"
+                    className="p-4 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] space-y-1.5"
                   >
-                    <div className="text-xs font-bold text-[#00F593]">{row.era}</div>
+                    <div className="text-xs font-bold text-[var(--semantic-win)]">{row.era}</div>
                     <div className="text-sm font-bold text-white">{row.webOsVersions}</div>
-                    <div className="text-[11px] font-mono text-[#A78BFA]">{row.chromiumEngine}</div>
+                    <div className="text-[11px] font-mono text-[var(--brand-glow)]">{row.chromiumEngine}</div>
                     <p className="text-xs text-zinc-300 pt-1 leading-relaxed">{row.notes}</p>
                   </div>
                 ))}
@@ -286,8 +286,8 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
         {/* TAB 2: STEP-BY-STEP VISUAL GUIDE FOR OLD AND NEW LG TVs */}
         {activeTab === 'guide' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <article className="p-5 rounded-3xl bg-[#07070A] border border-white/[0.09] space-y-3">
-              <div className="text-xs font-mono font-bold text-[#00F593]">
+            <article className="p-5 rounded-xl bg-[#07070A] border border-white/[0.09] space-y-3">
+              <div className="text-xs font-mono font-bold text-[var(--semantic-win)]">
                 PASO 1 · ACTIVAR DEV MODE (MUY FÁCIL)
               </div>
               <h2 className="text-base font-display font-bold text-white">
@@ -296,7 +296,7 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
               <ol className="text-xs text-zinc-300 space-y-2.5 pl-5 list-decimal leading-relaxed">
                 <li>
                   <strong className="text-white">Cuenta gratis:</strong> regístrate desde el móvil o PC en{' '}
-                  <code className="text-[#A78BFA]">webostv.developer.lge.com</code>.
+                  <code className="text-[var(--brand-glow)]">webostv.developer.lge.com</code>.
                 </li>
                 <li>
                   <strong className="text-white">Baja la app en la TV:</strong> abre{' '}
@@ -306,18 +306,18 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
                 <li>
                   <strong className="text-white">Inicia sesión y activa:</strong> abre{' '}
                   <strong className="text-white">Developer Mode</strong> en la tele, inicia sesión y pon{' '}
-                  <strong className="text-[#00F593]">Dev Mode Status → ON</strong> (la TV se reiniciará sola).
+                  <strong className="text-[var(--semantic-win)]">Dev Mode Status → ON</strong> (la TV se reiniciará sola).
                 </li>
                 <li>
                   <strong className="text-white">Activa la llave:</strong> vuelve a abrir{' '}
                   <strong className="text-white">Developer Mode</strong> y activa{' '}
-                  <strong className="text-[#00F593]">Key Server → ON</strong>. Apunta la{' '}
+                  <strong className="text-[var(--semantic-win)]">Key Server → ON</strong>. Apunta la{' '}
                   <strong className="text-white">IP</strong> y la <strong className="text-white">Passphrase</strong> (6 letras/números) que ves en pantalla.
                 </li>
               </ol>
             </article>
 
-            <article className="p-5 rounded-3xl bg-[#07070A] border border-white/[0.09] space-y-3">
+            <article className="p-5 rounded-xl bg-[#07070A] border border-white/[0.09] space-y-3">
               <div className="text-xs font-mono font-bold text-[#60A5FA]">
                 PASO 2 · INSTALAR EL .IPK O ABRIR EN PUBLISH
               </div>
@@ -329,7 +329,7 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
                   <strong className="text-white">Opción A — Directo en el navegador de la tele (Sin PC y sin descargar nada):</strong>{' '}
                   Abre el navegador web de tu LG TV y entra directo a{' '}
                   <span className="inline-flex items-center gap-1.5 flex-wrap mt-1">
-                    <code className="text-[#00F593] bg-black px-2 py-0.5 rounded border border-white/10 break-all">{liveTvUrl}</code>
+                    <code className="text-[var(--semantic-win)] bg-black px-2 py-0.5 rounded border border-white/10 break-all">{liveTvUrl}</code>
                     <button
                       type="button"
                       data-tv-focusable="true"
@@ -343,20 +343,20 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
                 </li>
                 <li>
                   <strong className="text-white">Opción B — Instalar icono nativo .ipk desde PC (webOS Dev Manager):</strong>{' '}
-                  Descarga tu <code className="text-[#A78BFA]">.ipk</code> aquí en el PC (o desde <code className="text-zinc-200">/tvlg.ipk</code>), abre <strong className="text-white">webOS Dev Manager</strong>, añade la <strong className="text-white">IP + Passphrase</strong> y pulsa <strong className="text-white">Install</strong>.{' '}
+                  Descarga tu <code className="text-[var(--brand-glow)]">.ipk</code> aquí en el PC (o desde <code className="text-zinc-200">/tvlg.ipk</code>), abre <strong className="text-white">webOS Dev Manager</strong>, añade la <strong className="text-white">IP + Passphrase</strong> y pulsa <strong className="text-white">Install</strong>.{' '}
                   <span className="text-zinc-400">(LG webOS no permite instalar archivos .ipk descargados directamente desde el navegador de la TV, como sí ocurre en Android).</span>
                 </li>
                 <li>
                   <strong className="text-white">Consejo LG Antiguas (2016–2020):</strong>{' '}
-                  El modo Dev caduca cada 999h si no pulsas <em>Extend</em>; si instalas <strong className="text-white">webOS Homebrew Channel</strong> una vez desde Dev Manager, te queda <strong className="text-[#00F593]">permanente</strong>.
+                  El modo Dev caduca cada 999h si no pulsas <em>Extend</em>; si instalas <strong className="text-white">webOS Homebrew Channel</strong> una vez desde Dev Manager, te queda <strong className="text-[var(--semantic-win)]">permanente</strong>.
                 </li>
               </ul>
             </article>
 
-            <article className="md:col-span-2 p-5 rounded-3xl bg-[#07070A] border border-white/[0.09] space-y-3">
+            <article className="md:col-span-2 p-5 rounded-xl bg-[#07070A] border border-white/[0.09] space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Terminal className="w-4 h-4 text-[#A78BFA]" />
+                  <Terminal className="w-4 h-4 text-[var(--brand-glow)]" />
                   <span>Comandos rápidos webOS CLI (@webosose/ares-cli)</span>
                 </h3>
                 <button
@@ -371,14 +371,14 @@ export const LgWebOsTvGuidePage: React.FC<LgWebOsTvGuidePageProps> = ({
                   className="min-h-9 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-bold text-zinc-200 flex items-center gap-1.5 cursor-pointer"
                 >
                   {copiedId === 'ares' ? (
-                    <CheckCheck className="w-3.5 h-3.5 text-[#00F593]" />
+                    <CheckCheck className="w-3.5 h-3.5 text-[var(--semantic-win)]" />
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
                   <span>{copiedId === 'ares' ? 'Copiado' : 'Copiar comandos'}</span>
                 </button>
               </div>
-              <pre className="p-3.5 rounded-2xl bg-[#000000] border border-white/[0.08] text-xs font-mono text-zinc-200 overflow-x-auto">
+              <pre className="p-3.5 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] text-xs font-mono text-zinc-200 overflow-x-auto">
 {`ares-setup-device
 ares-install --device lgtv com.riffantv.webos_1.0.0_universal.ipk
 ares-launch --device lgtv com.riffantv.webos`}
@@ -389,7 +389,7 @@ ares-launch --device lgtv com.riffantv.webos`}
 
         {/* TAB 3: GITHUB ACTIONS WORKFLOW */}
         {activeTab === 'github' && (
-          <div className="p-5 sm:p-6 rounded-3xl bg-[#07070A] border border-white/[0.09] space-y-4">
+          <div className="p-5 sm:p-6 rounded-xl bg-[#07070A] border border-white/[0.09] space-y-4">
             <div className="flex items-start justify-between gap-4 flex-wrap">
               <div className="space-y-1 max-w-2xl">
                 <h2 className="text-lg font-display font-bold text-white">
@@ -405,7 +405,7 @@ ares-launch --device lgtv com.riffantv.webos`}
                   type="button"
                   data-tv-focusable="true"
                   onClick={() => void handleDownloadFullWorkflow()}
-                  className="min-h-11 px-4 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-bold text-white flex items-center gap-2 cursor-pointer transition-colors"
+                  className="min-h-11 px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-bold text-white flex items-center gap-2 cursor-pointer transition-colors"
                 >
                   <Download className="w-4 h-4" />
                   <span>Descargar workflow completo</span>
@@ -413,7 +413,7 @@ ares-launch --device lgtv com.riffantv.webos`}
               </div>
             </div>
 
-            <pre className="p-4 rounded-2xl bg-[#000000] border border-white/[0.08] text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed">
+            <pre className="p-4 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed">
               {WORKFLOW_SUMMARY_SNIPPET}
             </pre>
           </div>
@@ -421,7 +421,7 @@ ares-launch --device lgtv com.riffantv.webos`}
 
         {/* TAB 4: LIVE LG MAGIC REMOTE INSPECTOR */}
         {activeTab === 'remote' && (
-          <div className="p-5 sm:p-6 rounded-3xl bg-[#07070A] border border-white/[0.09] space-y-4">
+          <div className="p-5 sm:p-6 rounded-xl bg-[#07070A] border border-white/[0.09] space-y-4">
             <div className="flex items-center justify-between gap-4 flex-wrap">
               <div>
                 <h2 className="text-lg font-display font-bold text-white">
@@ -432,11 +432,11 @@ ares-launch --device lgtv com.riffantv.webos`}
                 </p>
               </div>
 
-              <div className="px-4 py-2.5 rounded-2xl bg-[#000000] border border-white/[0.12] min-w-[220px] text-right">
+              <div className="px-4 py-2.5 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.12] min-w-[220px] text-right">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                   Última señal recibida
                 </div>
-                <div className="text-sm font-mono font-bold text-[#00F593] tabular-nums">
+                <div className="text-sm font-mono font-bold text-[var(--semantic-win)] tabular-nums">
                   {lastKeyInfo
                     ? `${lastKeyInfo.action} · keyCode ${lastKeyInfo.code}`
                     : 'Esperando pulsación...'}
@@ -455,15 +455,15 @@ ares-launch --device lgtv com.riffantv.webos`}
                     type="button"
                     data-tv-focusable="true"
                     onClick={() => triggerHaptic('light')}
-                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                    className={`p-3.5 rounded-lg border text-left transition-all cursor-pointer ${
                       isActive
-                        ? 'bg-[#7C3AED]/20 border-[#8B5CF6]'
-                        : 'bg-[#000000] border-white/[0.08] hover:border-white/20'
+                        ? 'bg-[var(--brand-primary)]/20 border-[#8B5CF6]'
+                        : 'bg-[var(--bg-obsidian)] border-white/[0.08] hover:border-white/20'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-white">{item.label}</span>
-                      <span className="text-[11px] font-mono text-[#A78BFA] tabular-nums">
+                      <span className="text-[11px] font-mono text-[var(--brand-glow)] tabular-nums">
                         {item.keyCode}
                       </span>
                     </div>
@@ -473,8 +473,8 @@ ares-launch --device lgtv com.riffantv.webos`}
               })}
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-[#000000] border border-white/[0.08] flex items-center gap-3 text-xs text-zinc-300">
-              <Monitor className="w-4 h-4 text-[#A78BFA] shrink-0" />
+            <div className="p-3.5 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] flex items-center gap-3 text-xs text-zinc-300">
+              <Monitor className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
               <span>
                 La tecla Back de LG (keyCode 461) retrocede paso a paso y en la raíz invoca{' '}
                 <code className="text-zinc-200">webOS.platformBack()</code> sin cerrar la app por accidente.

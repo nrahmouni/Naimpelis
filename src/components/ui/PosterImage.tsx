@@ -54,7 +54,7 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
 
   return (
     <div
-      className={`relative overflow-hidden bg-[#141418] ${ASPECT_CLASSES[aspect]} ${className}`}
+      className={`relative overflow-hidden bg-[var(--bg-elevated)] ${ASPECT_CLASSES[aspect]} ${className}`}
     >
       {status === 'loading' && (
         <div
@@ -79,7 +79,7 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
           }`}
         />
       ) : (
-        <div className="absolute inset-0 flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-[#191923] via-[#13131A] to-[#0D0D12] text-zinc-400">
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-[#191923] via-[#13131A] to-[var(--bg-surface)] text-zinc-400">
           <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center mb-1.5 text-zinc-400">
             {fallbackIcon ?? <Film className="w-4 h-4" />}
           </div>

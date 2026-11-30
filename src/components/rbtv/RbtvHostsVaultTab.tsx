@@ -143,7 +143,7 @@ export const RbtvHostsVaultTab: React.FC<RbtvHostsVaultTabProps> = ({
               ca: 'Filtrar per host o classe Java/Smali...',
               en: 'Filter by host, URL or Java/Smali reference...',
             })}
-            className="w-full min-h-11 pl-10 pr-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] focus:border-[#F59E0B]/60 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+            className="w-full min-h-11 pl-10 pr-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] focus:border-[#F59E0B]/60 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
           />
         </div>
 
@@ -151,7 +151,7 @@ export const RbtvHostsVaultTab: React.FC<RbtvHostsVaultTabProps> = ({
           type="button"
           onClick={() => void probeVisibleBatch()}
           disabled={batchProbing}
-          className="min-h-11 px-4 rounded-2xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50"
+          className="min-h-11 px-4 rounded-lg bg-[var(--brand-primary)] hover:bg-[#6D28D9] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50"
         >
           {batchProbing ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -184,7 +184,7 @@ export const RbtvHostsVaultTab: React.FC<RbtvHostsVaultTabProps> = ({
               className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all tabular-nums ${
                 active
                   ? 'bg-[#F59E0B] text-black shadow-[0_6px_18px_rgba(245,158,11,0.3)]'
-                  : 'bg-[#0D0D12] text-zinc-300 border border-white/[0.08] hover:border-white/25 hover:text-white'
+                  : 'bg-[var(--bg-surface)] text-zinc-300 border border-white/[0.08] hover:border-white/25 hover:text-white'
               }`}
             >
               {cat.label} ({count})
@@ -201,7 +201,7 @@ export const RbtvHostsVaultTab: React.FC<RbtvHostsVaultTabProps> = ({
           return (
             <div
               key={h.host}
-              className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-white/20 p-4 space-y-2.5 transition-colors"
+              className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-white/20 p-4 space-y-2.5 transition-colors"
             >
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                 <div className="min-w-0 space-y-1">
@@ -250,7 +250,7 @@ export const RbtvHostsVaultTab: React.FC<RbtvHostsVaultTabProps> = ({
                     onClick={() => onSendToDecoder(h.urls[0] || h.host)}
                     className="min-h-10 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Code2 className="w-3.5 h-3.5 text-[#A78BFA]" />
+                    <Code2 className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
                     <span>Descifrar</span>
                   </button>
 
@@ -295,7 +295,7 @@ export const RbtvHostsVaultTab: React.FC<RbtvHostsVaultTabProps> = ({
                       </div>
                       {item.references.length > 0 && (
                         <div className="flex items-start gap-1.5 text-[11px] font-mono text-zinc-400">
-                          <FileCode2 className="w-3.5 h-3.5 text-[#A78BFA] shrink-0 mt-0.5" />
+                          <FileCode2 className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0 mt-0.5" />
                           <span className="break-all">{item.references.join(' · ')}</span>
                         </div>
                       )}

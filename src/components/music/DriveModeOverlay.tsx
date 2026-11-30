@@ -72,7 +72,7 @@ export const DriveModeOverlay: React.FC = () => {
   const effDur = duration > 0 ? duration : currentTrack?.durationSec || 0;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-[#000000] text-white flex flex-col justify-between p-5 sm:p-8 select-none">
+    <div className="fixed inset-0 z-[60] bg-[var(--bg-obsidian)] text-white flex flex-col justify-between p-5 sm:p-8 select-none">
       {/* Top Bar */}
       <div className="flex items-center justify-between gap-3 pt-[env(safe-area-inset-top,0px)]">
         <div className="flex items-center gap-2.5 text-xs font-bold text-[#60A5FA] min-w-0">
@@ -106,7 +106,7 @@ export const DriveModeOverlay: React.FC = () => {
 
       {/* Center Artwork & Bold Typography */}
       <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-6 py-4 max-w-lg w-full mx-auto text-center">
-        <div className="w-40 h-40 sm:w-56 sm:h-56 rounded-3xl overflow-hidden border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.9)] shrink-0">
+        <div className="w-40 h-40 sm:w-56 sm:h-56 rounded-xl overflow-hidden border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.9)] shrink-0">
           <CoverArt src={coverSrc} alt={titleText} fallbackLabel={artistText} priority />
         </div>
 
@@ -147,7 +147,7 @@ export const DriveModeOverlay: React.FC = () => {
               playPrev();
             }}
             aria-label="Prev"
-            className="w-14 h-14 sm:w-18 sm:h-18 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white cursor-pointer disabled:opacity-30 active:scale-95 transition-transform"
+            className="w-14 h-14 sm:w-18 sm:h-18 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white cursor-pointer disabled:opacity-30 active:scale-95 transition-transform"
           >
             <SkipBack className="w-7 h-7 fill-current" />
           </button>
@@ -160,7 +160,7 @@ export const DriveModeOverlay: React.FC = () => {
               requestSeek(Math.max(0, currentTime - 10));
             }}
             aria-label="-10s"
-            className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] flex flex-col items-center justify-center text-zinc-200 cursor-pointer disabled:opacity-30"
+            className="w-14 h-14 sm:w-16 sm:h-16 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] flex flex-col items-center justify-center text-zinc-200 cursor-pointer disabled:opacity-30"
           >
             <RotateCcw className="w-5 h-5" />
             <span className="text-[10px] font-bold tabular-nums">-10s</span>
@@ -190,7 +190,7 @@ export const DriveModeOverlay: React.FC = () => {
               requestSeek(Math.min(effDur || currentTime + 10, currentTime + 10));
             }}
             aria-label="+10s"
-            className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] flex flex-col items-center justify-center text-zinc-200 cursor-pointer disabled:opacity-30"
+            className="w-14 h-14 sm:w-16 sm:h-16 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] flex flex-col items-center justify-center text-zinc-200 cursor-pointer disabled:opacity-30"
           >
             <RotateCw className="w-5 h-5" />
             <span className="text-[10px] font-bold tabular-nums">+10s</span>
@@ -204,7 +204,7 @@ export const DriveModeOverlay: React.FC = () => {
               playNext();
             }}
             aria-label="Next"
-            className="w-14 h-14 sm:w-18 sm:h-18 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white cursor-pointer disabled:opacity-30 active:scale-95 transition-transform"
+            className="w-14 h-14 sm:w-18 sm:h-18 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-white cursor-pointer disabled:opacity-30 active:scale-95 transition-transform"
           >
             <SkipForward className="w-7 h-7 fill-current" />
           </button>
@@ -218,7 +218,7 @@ export const DriveModeOverlay: React.FC = () => {
                 triggerHaptic('light');
                 toggleLikeTrack(currentTrack);
               }}
-              className={`min-h-12 rounded-2xl border font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer ${
+              className={`min-h-12 rounded-lg border font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer ${
                 isLiked
                   ? 'bg-[#FF2D55]/20 border-[#FF2D55] text-[#FF2D55]'
                   : 'bg-white/[0.07] border-white/12 text-white'
@@ -235,7 +235,7 @@ export const DriveModeOverlay: React.FC = () => {
               triggerHaptic('medium');
               setShowEqModal(true);
             }}
-            className={`min-h-12 rounded-2xl border font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer ${
+            className={`min-h-12 rounded-lg border font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer ${
               currentTrack ? '' : 'col-span-2'
             } ${
               spatial8dEnabled

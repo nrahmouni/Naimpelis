@@ -496,7 +496,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5 flex-wrap">
-            <Layers className="w-4 h-4 text-[#A78BFA] shrink-0" />
+            <Layers className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
             <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
               {activeScopeName}
             </h2>
@@ -544,9 +544,9 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
           className="min-h-10 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 inline-flex items-center gap-2 self-start lg:self-auto cursor-pointer disabled:opacity-50 whitespace-nowrap"
         >
           {isSyncingAny ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A78BFA]" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--brand-glow)]" />
           ) : (
-            <RefreshCw className="w-3.5 h-3.5 text-[#A78BFA]" />
+            <RefreshCw className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
           )}
           <span>Actualizar catálogo</span>
         </button>
@@ -557,10 +557,10 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         <button
           type="button"
           onClick={() => setSelectedScope('all')}
-          className={`min-h-14 px-3.5 py-2 rounded-2xl border text-left shrink-0 cursor-pointer transition-all ${
+          className={`min-h-14 px-3.5 py-2 rounded-lg border text-left shrink-0 cursor-pointer transition-all ${
             selectedScope === 'all'
-              ? 'bg-[#7C3AED]/20 border-[#7C3AED]/70 text-white'
-              : 'bg-[#111118] border-white/[0.07] text-zinc-300 hover:bg-white/[0.05]'
+              ? 'bg-[var(--brand-primary)]/20 border-[var(--brand-primary)]/70 text-white'
+              : 'bg-[var(--bg-surface)] border-white/[0.07] text-zinc-300 hover:bg-white/[0.05]'
           }`}
         >
           <div className="flex items-center gap-1.5 text-xs font-bold">
@@ -583,10 +583,10 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
               key={slot.providerId}
               type="button"
               onClick={() => setSelectedScope(slot.providerId)}
-              className={`min-h-14 px-3.5 py-2 rounded-2xl border text-left shrink-0 cursor-pointer transition-all ${
+              className={`min-h-14 px-3.5 py-2 rounded-lg border text-left shrink-0 cursor-pointer transition-all ${
                 isActive
                   ? 'bg-white/[0.1] border-white/30 text-white'
-                  : 'bg-[#111118] border-white/[0.07] text-zinc-300 hover:bg-white/[0.05]'
+                  : 'bg-[var(--bg-surface)] border-white/[0.07] text-zinc-300 hover:bg-white/[0.05]'
               }`}
             >
               <div className="flex items-center gap-1.5 text-xs font-bold">
@@ -613,13 +613,13 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
 
       {/* MEDIA TABS + CATEGORY + 250MS DEBOUNCED SEARCH */}
       <div className="flex flex-col md:flex-row md:items-center gap-2.5">
-        <div className="inline-flex items-center p-1 rounded-2xl bg-black border border-white/[0.08] shrink-0 self-start">
+        <div className="inline-flex items-center p-1 rounded-lg bg-black border border-white/[0.08] shrink-0 self-start">
           <button
             type="button"
             onClick={() => setMediaTab('live')}
             className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
               mediaTab === 'live'
-                ? 'bg-[#7C3AED] text-white'
+                ? 'bg-[var(--brand-primary)] text-white'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -635,7 +635,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
             onClick={() => setMediaTab('movies')}
             className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
               mediaTab === 'movies'
-                ? 'bg-[#7C3AED] text-white'
+                ? 'bg-[var(--brand-primary)] text-white'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -651,7 +651,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
             onClick={() => setMediaTab('series')}
             className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
               mediaTab === 'series'
-                ? 'bg-[#7C3AED] text-white'
+                ? 'bg-[var(--brand-primary)] text-white'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -692,7 +692,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                 : 'Buscar canal, película, serie o categoría...'
             }
             aria-label="Buscar en catálogo de servidores"
-            className="w-full min-h-11 pl-10 pr-9 rounded-2xl bg-black border border-white/[0.08] focus:border-[#7C3AED] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+            className="w-full min-h-11 pl-10 pr-9 rounded-lg bg-black border border-white/[0.08] focus:border-[var(--brand-primary)] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
           />
           {searchInput && (
             <button
@@ -711,7 +711,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
             value={selectedCategoryId}
             onChange={(e) => setSelectedCategoryId(e.target.value)}
             aria-label="Filtrar por categoría"
-            className="min-h-11 px-3 rounded-2xl bg-black border border-white/[0.08] focus:border-[#7C3AED] text-xs font-medium text-zinc-200 focus:outline-none max-w-full md:max-w-[220px] shrink-0 cursor-pointer"
+            className="min-h-11 px-3 rounded-lg bg-black border border-white/[0.08] focus:border-[var(--brand-primary)] text-xs font-medium text-zinc-200 focus:outline-none max-w-full md:max-w-[220px] shrink-0 cursor-pointer"
           >
             <option value="all">Todas las categorías</option>
             {availableCategories.map((cat) => (
@@ -772,7 +772,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                 onClick={() => setLangFilter(lf.id)}
                 className={`min-h-9 px-3 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
                   langFilter === lf.id
-                    ? 'bg-[#7C3AED] text-white'
+                    ? 'bg-[var(--brand-primary)] text-white'
                     : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
                 }`}
               >
@@ -798,7 +798,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
               onClick={() => setSortMode('castellano')}
               className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
                 sortMode === 'castellano'
-                  ? 'bg-[#7C3AED]/30 text-[#DDD6FE]'
+                  ? 'bg-[var(--brand-primary)]/30 text-[#DDD6FE]'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -829,7 +829,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                     key={item.id}
                     type="button"
                     onClick={() => handleLiveClick(item)}
-                    className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                    className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.07] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
                   >
                     <div className="relative w-full aspect-video bg-black">
                       <PosterImage
@@ -840,7 +840,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                         fallbackTitle={item.name}
                         fallbackIcon={<Tv className="w-4 h-4" />}
                       />
-                      <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                      <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
                         <Play className="w-3.5 h-3.5 fill-current" />
                       </span>
                     </div>
@@ -869,7 +869,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                     key={item.id}
                     type="button"
                     onClick={() => handleMovieClick(item)}
-                    className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                    className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.07] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
                   >
                     <div className="relative w-full">
                       <PosterImage
@@ -879,7 +879,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                         fallbackTitle={item.name}
                         fallbackIcon={<Film className="w-4 h-4" />}
                       />
-                      <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                      <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
                         <Play className="w-3.5 h-3.5 fill-current" />
                       </span>
                     </div>
@@ -911,7 +911,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                       triggerHaptic('light');
                       setActiveSeriesModal(item);
                     }}
-                    className="rounded-2xl bg-[#111118] border border-white/[0.07] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                    className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.07] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
                   >
                     <div className="relative w-full">
                       <PosterImage
@@ -921,7 +921,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                         fallbackTitle={item.name}
                         fallbackIcon={<Clapperboard className="w-4 h-4" />}
                       />
-                      <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                      <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
                         <Play className="w-3.5 h-3.5 fill-current" />
                       </span>
                     </div>
@@ -959,7 +959,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                       triggerHaptic('medium');
                       onPlayChannel(ch);
                     }}
-                    className={`rounded-2xl bg-[#111118] border p-3.5 text-left transition-all flex items-center justify-between gap-3 ${
+                    className={`rounded-lg bg-[var(--bg-surface)] border p-3.5 text-left transition-all flex items-center justify-between gap-3 ${
                       hasStreams
                         ? 'border-white/[0.08] hover:border-[#DC2626]/70 cursor-pointer active:scale-[0.98] group'
                         : 'border-white/[0.05] opacity-75 cursor-not-allowed'
@@ -1040,7 +1040,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         <div className="py-10 text-center text-xs text-zinc-400 flex flex-col items-center gap-2">
           {isSyncingAny || serverBrowse.loading || (mediaTab === 'china_sport' && chinaSportState.loading) ? (
             <>
-              <Loader2 className="w-5 h-5 animate-spin text-[#A78BFA]" />
+              <Loader2 className="w-5 h-5 animate-spin text-[var(--brand-glow)]" />
               <span>Conectando servidores y materializando catálogo...</span>
             </>
           ) : (

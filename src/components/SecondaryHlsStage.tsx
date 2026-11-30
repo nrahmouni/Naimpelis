@@ -204,7 +204,7 @@ export const SecondaryHlsStage: React.FC<SecondaryHlsStageProps> = ({
                 ? 'ring-2 ring-inset ring-emerald-400/80'
                 : 'border border-white/[0.08]'
             }`
-          : `absolute ${cornerClasses} z-35 w-[42%] max-w-[280px] aspect-video rounded-2xl overflow-hidden bg-[#0E0E10] border ${
+          : `absolute ${cornerClasses} z-35 w-[42%] max-w-[280px] aspect-video rounded-lg overflow-hidden bg-[var(--bg-obsidian)] border ${
               isAudioActive ? 'border-emerald-400/80' : 'border-white/20'
             } shadow-[0_14px_40px_rgba(0,0,0,0.95)] select-none transition-all duration-200`
       }
@@ -239,7 +239,7 @@ export const SecondaryHlsStage: React.FC<SecondaryHlsStageProps> = ({
 
       {buffering && !showErrorState && (
         <div className="pointer-events-none absolute inset-0 bg-black/55 flex flex-col items-center justify-center gap-1.5">
-          <Loader2 className="w-5 h-5 animate-spin text-[#A78BFA]" />
+          <Loader2 className="w-5 h-5 animate-spin text-[var(--brand-glow)]" />
           <span className="text-[11px] font-semibold text-zinc-300">
             {pickLang(lang, { es: 'Conectando señal...', ca: 'Connectant senyal...', en: 'Connecting feed...' })}
           </span>
@@ -247,7 +247,7 @@ export const SecondaryHlsStage: React.FC<SecondaryHlsStageProps> = ({
       )}
 
       {showErrorState && (
-        <div className="absolute inset-0 bg-[#08090E]/92 backdrop-blur-sm flex flex-col items-center justify-center gap-2.5 p-3 text-center">
+        <div className="absolute inset-0 bg-[#08090E]/92 flex flex-col items-center justify-center gap-2.5 p-3 text-center">
           <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
           <p className="text-xs font-semibold text-zinc-200 line-clamp-2 max-w-[240px]">
             {pickLang(lang, {
@@ -265,7 +265,7 @@ export const SecondaryHlsStage: React.FC<SecondaryHlsStageProps> = ({
                 if (onRetryStream) onRetryStream();
                 else setRetryNonce((n) => n + 1);
               }}
-              className="min-h-8 px-3 rounded-lg bg-[#7C3AED] hover:bg-[#8B5CF6] text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+              className="min-h-8 px-3.5 rounded-full rtv-cta-primary text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
             >
               <RotateCcw className="w-3 h-3" />
               <span>{pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}</span>
@@ -345,7 +345,7 @@ export const SecondaryHlsStage: React.FC<SecondaryHlsStageProps> = ({
               ca: 'Intercanviar amb Pantalla 1',
               en: 'Swap with Screen 1',
             })}
-            className="h-7 px-2 rounded-lg bg-[#7C3AED] hover:bg-[#8B5CF6] text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
+            className="h-7 px-2.5 rounded-full bg-white/90 hover:bg-white text-black text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
           >
             <ArrowLeftRight className="w-3 h-3 shrink-0" />
             <span className="hidden md:inline">P1</span>

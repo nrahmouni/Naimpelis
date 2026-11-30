@@ -37,7 +37,7 @@ export const VoiceCandidateCards: React.FC<VoiceCandidateCardsProps> = ({
                 zh: `找到内容 (${items.length})`,
               })}
               {' · '}
-              <span className="text-[#BF94FF]">
+              <span className="text-[var(--brand-glow)]">
                 {pickLang(lang, {
                   es: 'Pulsa o di "pon la primera"',
                   ca: 'Prem o digues "posa la primera"',
@@ -54,7 +54,7 @@ export const VoiceCandidateCards: React.FC<VoiceCandidateCardsProps> = ({
                 key={`${it.kind}-${it.id}-${idx}`}
                 type="button"
                 onClick={() => onTriggerCandidatePlay(it)}
-                className="w-full p-2.5 rounded-2xl bg-[#10121C] hover:bg-[#171A29] border border-white/[0.08] hover:border-[#9146FF]/60 flex items-center gap-3 text-left group transition-all cursor-pointer"
+                className="w-full p-2.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[#171A29] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 flex items-center gap-3 text-left group transition-all cursor-pointer"
               >
                 <div className="relative w-12 h-16 sm:w-14 sm:h-18 rounded-xl overflow-hidden bg-black/60 shrink-0 border border-white/10 flex items-center justify-center">
                   {it.kind === 'channel' ? (
@@ -93,7 +93,7 @@ export const VoiceCandidateCards: React.FC<VoiceCandidateCardsProps> = ({
                     />
                   )}
 
-                  <span className="absolute top-1 left-1 w-4 h-4 rounded-full bg-[#9146FF] text-[10px] font-bold text-white flex items-center justify-center shadow">
+                  <span className="absolute top-1 left-1 w-4 h-4 rounded-full bg-[var(--brand-primary)] text-[10px] font-bold text-white flex items-center justify-center shadow">
                     {idx + 1}
                   </span>
                 </div>
@@ -104,12 +104,12 @@ export const VoiceCandidateCards: React.FC<VoiceCandidateCardsProps> = ({
                       {it.badge || it.kind}
                     </span>
                     {it.targetSeason && it.targetEpisode && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider uppercase bg-[#9146FF]/30 text-[#D8B4FE]">
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider uppercase bg-[var(--brand-primary)]/30 text-[#D8B4FE]">
                         T{it.targetSeason}·E{it.targetEpisode}
                       </span>
                     )}
                   </div>
-                  <h4 className="font-display font-bold text-sm text-white truncate mt-0.5 group-hover:text-[#BF94FF] transition-colors">
+                  <h4 className="font-display font-bold text-sm text-white truncate mt-0.5 group-hover:text-[var(--brand-glow)] transition-colors">
                     {it.title}
                   </h4>
                   {it.subtitle && (
@@ -117,7 +117,7 @@ export const VoiceCandidateCards: React.FC<VoiceCandidateCardsProps> = ({
                   )}
                 </div>
 
-                <span className="w-9 h-9 rounded-xl bg-white/[0.06] group-hover:bg-[#9146FF] text-white flex items-center justify-center shrink-0 transition-colors">
+                <span className="w-9 h-9 rounded-xl bg-white/[0.06] group-hover:bg-[var(--brand-primary)] text-white flex items-center justify-center shrink-0 transition-colors">
                   <Play className="w-4 h-4 fill-current ml-0.5" />
                 </span>
               </button>
@@ -145,7 +145,7 @@ export const VoiceCandidateCards: React.FC<VoiceCandidateCardsProps> = ({
                   triggerHaptic('light');
                   onSelectQuickChip(chip);
                 }}
-                className="px-2.5 py-1.5 rounded-xl bg-[#10121C] hover:bg-[#9146FF]/20 border border-white/[0.08] hover:border-[#9146FF]/60 text-xs text-zinc-300 hover:text-white transition-all cursor-pointer text-left"
+                className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--brand-primary)]/20 border border-white/[0.08] hover:border-[var(--brand-primary)]/60 text-xs text-zinc-300 hover:text-white transition-all cursor-pointer text-left"
               >
                 {chip}
               </button>

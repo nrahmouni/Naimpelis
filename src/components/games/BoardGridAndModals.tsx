@@ -77,7 +77,7 @@ export const BoardGridAndModals: React.FC<BoardGridAndModalsProps> = ({
       <div className="flex-1 min-h-0 flex items-center justify-center">
         {gameState.gameType === 'connect4' ? (
           <div
-            className={`relative mx-auto rounded-2xl p-2 sm:p-2.5 nc-tabletop-slate border border-white/[0.12] select-none touch-manipulation ${
+            className={`relative mx-auto rounded-lg p-2 sm:p-2.5 nc-tabletop-slate border border-white/[0.12] select-none touch-manipulation ${
               fullScreenMode ? 'w-[min(90vw,52dvh)] max-w-[440px] aspect-[7/6]' : 'w-full aspect-[7/6]'
             }`}
           >
@@ -224,7 +224,7 @@ export const BoardGridAndModals: React.FC<BoardGridAndModalsProps> = ({
           </div>
         ) : (
           <div
-            className={`relative mx-auto rounded-2xl p-2 sm:p-2.5 select-none touch-manipulation shadow-[0_14px_34px_rgba(0,0,0,0.75)] ${
+            className={`relative mx-auto rounded-lg p-2 sm:p-2.5 select-none touch-manipulation shadow-[0_14px_34px_rgba(0,0,0,0.75)] ${
               chessTheme === 'neon' && gameState.gameType === 'chess'
                 ? 'nc-tabletop-slate border border-cyan-500/30'
                 : 'bg-gradient-to-b from-[#3E271A] via-[#2A1910] to-[#1A0F09] border-2 border-[#6A4730]'
@@ -406,7 +406,7 @@ export const BoardGridAndModals: React.FC<BoardGridAndModalsProps> = ({
             </div>
 
             {pendingPromo && (
-              <div className="absolute inset-0 z-20 rounded-2xl bg-black/78 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-4">
+              <div className="absolute inset-0 z-20 rounded-lg bg-black/78 flex flex-col items-center justify-center gap-3 p-4">
                 <span className="text-xs font-bold uppercase tracking-wider text-white">
                   {pickLang(lang, {
                     es: 'Promocionar peón a:',
@@ -424,7 +424,7 @@ export const BoardGridAndModals: React.FC<BoardGridAndModalsProps> = ({
                         setPendingPromo(null);
                         setSelected(null);
                       }}
-                      className="w-13 h-13 rounded-2xl bg-[#26262C] hover:bg-[#9146FF] border border-white/20 flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+                      className="w-13 h-13 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--brand-primary)] border border-white/20 flex items-center justify-center cursor-pointer active:scale-95 transition-all"
                     >
                       <StauntonChessPiece side={gameState.turn} kind={p} theme={chessTheme} />
                     </button>

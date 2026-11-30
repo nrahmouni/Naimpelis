@@ -12,7 +12,7 @@ import {
   type CanonicalLinkInput,
 } from '../shared/dedicatedRoutes';
 import { getPublicProviderSummaryById } from '../config/defaultProviders';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStore, type WorldId } from '../store/useAppStore';
 import { EntryHomeScreen } from './EntryHomeScreen';
 import { WorldShell } from './worlds/WorldShell';
 import { MusicLanguageDropdown } from './music/MusicLanguageDropdown';
@@ -197,6 +197,21 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
 
   const activeMultiCount =
     roomState.videoState.mode !== 'idle' ? 1 + (roomState.secondaryStreams?.length || 0) : 0;
+
+  const handleSwitchWorldFromShell = React.useCallback(
+    (targetWorld: WorldId) => {
+      if (roomState.isInActiveGame) {
+        roomState.setIsInActiveGame(false);
+        roomState.setForcedOpenGame(null);
+      }
+      if (targetWorld === 'entry') {
+        goHome();
+        return;
+      }
+      enterWorld(targetWorld, { withPortal: targetWorld !== 'youtube' });
+    },
+    [enterWorld, goHome, roomState]
+  );
 
   const handleShareActiveWorld = () => {
     const store = useAppStore.getState();
@@ -433,6 +448,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         lang={lang}
         onBack={goBackWorld}
         onGoHome={goHome}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         fullHeight
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
@@ -467,6 +484,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           }
           goHome();
         }}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         fullHeight={roomState.isInActiveGame}
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
@@ -519,6 +538,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
@@ -553,6 +574,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
@@ -590,6 +613,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
@@ -628,6 +653,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
@@ -670,6 +697,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
@@ -708,6 +737,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
@@ -760,6 +791,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
@@ -815,6 +848,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         quickActions={<MusicLanguageDropdown />}
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
@@ -845,6 +880,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
@@ -896,6 +933,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
@@ -949,6 +988,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
+        onSelectWorld={handleSwitchWorldFromShell}
+        onPreloadWorld={preloadWorld}
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
@@ -1001,6 +1042,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       lang={lang}
       onBack={goBackWorld}
       onGoHome={goHome}
+      onSelectWorld={handleSwitchWorldFromShell}
+      onPreloadWorld={preloadWorld}
       onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
       quickActions={
         activeWorld === 'futbol' ? (
@@ -1021,10 +1064,10 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
               ca: 'Només favorits',
               en: 'Favorites only',
             })}
-            className={`min-w-11 min-h-11 rounded-2xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+            className={`min-w-11 min-h-11 rounded-lg border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
               futbolFavOnly
-                ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_6px_18px_rgba(124,58,237,0.38)]'
-                : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200 hover:text-white'
+                ? 'bg-white border-white text-black shadow-[0_4px_16px_rgba(255,255,255,0.2)]'
+                : 'bg-[var(--bg-surface)] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200 hover:text-white'
             }`}
           >
             <Star className={`w-4 h-4 ${futbolFavOnly ? 'fill-current nc-pop-spring' : ''}`} />
@@ -1047,10 +1090,10 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
               ca: 'La meva llista',
               en: 'Saved list',
             })}
-            className={`min-w-11 min-h-11 rounded-2xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+            className={`min-w-11 min-h-11 rounded-lg border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
               showWatchlistOnly
-                ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_6px_18px_rgba(124,58,237,0.38)]'
-                : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200 hover:text-white'
+                ? 'bg-white border-white text-black shadow-[0_4px_16px_rgba(255,255,255,0.2)]'
+                : 'bg-[var(--bg-surface)] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200 hover:text-white'
             }`}
           >
             <Star className={`w-4 h-4 ${showWatchlistOnly ? 'fill-current nc-pop-spring' : ''}`} />

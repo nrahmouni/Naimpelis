@@ -124,19 +124,19 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
         aria-modal="true"
         aria-labelledby="voice-assistant-title"
         onClick={onClose}
-        className="fixed inset-0 z-[120] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md overflow-hidden select-none"
+        className="fixed inset-0 z-[120] flex items-center justify-center p-2 sm:p-4 bg-black/80 overflow-hidden select-none"
       >
         <motion.div
           initial={{ y: 20, opacity: 0, scale: 0.98 }}
           animate={{ y: 0, opacity: 1, scale: 1 }}
           exit={{ y: 20, opacity: 0, scale: 0.98 }}
           transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-          className="relative w-full max-w-xl h-[86dvh] max-h-[720px] rounded-3xl bg-[#0B0B0F] border border-[#9146FF]/35 shadow-[0_24px_80px_rgba(0,0,0,0.95),0_0_48px_rgba(145,70,255,0.25)] flex flex-col overflow-hidden text-white overscroll-contain"
+          className="relative w-full max-w-xl h-[86dvh] max-h-[720px] rounded-xl bg-[var(--bg-surface)]/95 border border-white/[0.1] shadow-[0_24px_80px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden text-white overscroll-contain"
           onClick={(e) => e.stopPropagation()}
         >
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-80 h-44 rounded-full bg-gradient-to-b from-[#9146FF]/35 via-[#00F0FF]/12 to-transparent blur-3xl"
+            className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-80 h-44 rounded-full bg-gradient-to-b from-white/[0.08] via-white/[0.02] to-transparent blur-3xl"
           />
 
           <VoiceHeaderBar
@@ -216,7 +216,7 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
               if (!clean || engine.isThinking) return;
               engine.sendLiveOrQueryText(clean);
             }}
-            className="relative z-10 p-3 bg-[#0B0B0F] border-t border-white/[0.08] flex items-center gap-2"
+            className="relative z-10 p-3 bg-[var(--bg-obsidian)] border-t border-white/[0.08] flex items-center gap-2"
           >
             <input
               ref={inputRef}
@@ -229,12 +229,12 @@ export const VoiceAssistantModal: React.FC<VoiceAssistantModalProps> = ({
                 en: 'Ask anything or say what you want to watch...',
                 zh: '输入任何问题或想看的内容...',
               })}
-              className="flex-1 min-h-11 px-3.5 rounded-xl bg-[#10121C] border border-white/10 focus:border-[#9146FF] text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
+              className="flex-1 min-h-11 px-4 rounded-full bg-white/[0.06] border border-white/[0.1] focus:border-white/35 text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
             />
             <button
               type="submit"
               disabled={!engine.inputText.trim() || engine.isThinking}
-              className="w-11 h-11 rounded-xl bg-[#9146FF] hover:bg-[#7C2AE8] disabled:opacity-30 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              className="w-11 h-11 rounded-full rtv-cta-primary disabled:opacity-30 flex items-center justify-center shrink-0 transition-all cursor-pointer"
             >
               <Send className="w-4 h-4" />
             </button>

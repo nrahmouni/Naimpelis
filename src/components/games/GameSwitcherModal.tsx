@@ -142,17 +142,17 @@ export const GameSwitcherModal: React.FC<GameSwitcherModalProps> = ({
       ca: 'Canviar de joc sense sortir',
       en: 'Switch game without leaving',
     })}
-    className="fixed inset-0 z-[195] bg-black/70 backdrop-blur-md flex items-end sm:items-center justify-center p-2.5 sm:p-4 animate-fade-in"
+    className="fixed inset-0 z-[195] bg-black/70 flex items-end sm:items-center justify-center p-2.5 sm:p-4 animate-fade-in"
     onClick={onClose}
   >
     <div
-      className="w-full max-w-lg rounded-3xl bg-[#10121E]/95 border border-white/[0.14] shadow-[0_24px_60px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col max-h-[84dvh]"
+      className="w-full max-w-lg rounded-xl bg-[#10121E]/95 border border-white/[0.14] shadow-[0_24px_60px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col max-h-[84dvh]"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Shuffle className="w-4 h-4 text-[#BF94FF] shrink-0" />
+            <Shuffle className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
             <h3 className="font-display font-extrabold text-sm sm:text-base text-white truncate">
               {pickLang(lang, {
                 es: 'Cambiar de juego',
@@ -208,9 +208,9 @@ export const GameSwitcherModal: React.FC<GameSwitcherModalProps> = ({
               key={opt.id}
               type="button"
               onClick={() => onSelectGame(opt.id)}
-              className={`p-2.5 rounded-2xl border text-left flex flex-col gap-1 cursor-pointer active:scale-[0.97] transition-all ${
+              className={`p-2.5 rounded-lg border text-left flex flex-col gap-1 cursor-pointer active:scale-[0.97] transition-all ${
                 isCurrent
-                  ? 'bg-[#9146FF]/20 border-[#9146FF] shadow-[0_0_16px_rgba(145,70,255,0.28)]'
+                  ? 'bg-[var(--brand-primary)]/20 border-[var(--brand-primary)] shadow-[0_0_16px_rgba(145,70,255,0.28)]'
                   : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.09] hover:border-white/25'
               }`}
             >
@@ -220,7 +220,7 @@ export const GameSwitcherModal: React.FC<GameSwitcherModalProps> = ({
                   style={{ backgroundColor: opt.color }}
                 />
                 {isCurrent && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#9146FF] text-[9px] font-black uppercase text-white">
+                  <span className="px-1.5 py-0.5 rounded bg-[var(--brand-primary)] text-[9px] font-black uppercase text-white">
                     {pickLang(lang, { es: 'Actual', ca: 'Actual', en: 'Playing' })}
                   </span>
                 )}

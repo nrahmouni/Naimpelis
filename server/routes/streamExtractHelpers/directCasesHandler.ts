@@ -32,12 +32,21 @@ import {
   prefetchSegmentToWarmCache,
   setWarmRawManifest,
 } from '../proxies/liveManifestWarmCache.ts';
+import {
+  normalizeLangCode,
+  parseHlsAudioLanguages,
+  verifyEpgProgramMatch,
+  verifySignalHealth,
+} from '../../services/prePlaybackVerifier.ts';
+import { ensureEpgScheduleReady } from '../../services/tvScheduleVerifier.ts';
 
 export async function handleDirectExtractCases(params: {
   rawInput: string;
   resolverType: string;
   preferLang: string;
   titleHint: string;
+  channelId?: string;
+  expectedProgram?: string;
   isSandboxedFrame: boolean;
   belixSessionKey?: string;
   cacheKey: string;
@@ -50,6 +59,8 @@ export async function handleDirectExtractCases(params: {
     resolverType,
     preferLang,
     titleHint,
+    channelId,
+    expectedProgram,
     belixSessionKey,
     cacheKey,
     setCache,
@@ -135,14 +146,50 @@ export async function handleDirectExtractCases(params: {
       }
     }
     const isDirectFile = /\.(mp4|mkv|webm)(\?|$)/i.test(rawInput);
+    const [sigCheck] = await Promise.all([
+      verifySignalHealth({
+        sourceUrl: rawInput,
+        resolverType: resolverType || (isDirectFile ? 'direct_mp4' : 'tdt_hls'),
+        belixSessionKey,
+      }),
+      ensureEpgScheduleReady(1500),
+    ]);
+    if (!sigCheck.alive) {
+      return sendErr(
+        404,
+        sigCheck.reason || 'Señal temporalmente sin emisión; cambiando automáticamente.'
+      );
+    }
+    const reqLang = normalizeLangCode(preferLang || 'ES');
+    const detectedLangs =
+      sigCheck.detectedAudioLangs.length > 0 ? sigCheck.detectedAudioLangs : [reqLang];
+    const resolvedLang = detectedLangs.includes(reqLang) ? reqLang : detectedLangs[0];
+    const epgRes = verifyEpgProgramMatch({
+      channelId,
+      channelName: titleHint,
+      titleHint,
+      expectedProgram,
+    });
     const result: ExtractedStreamResult = {
       success: true,
       mode: isDirectFile ? 'direct' : 'hls',
       streamUrl: rawInput,
       rawStreamUrl: rawInput,
       title: titleHint || 'Stream en Directo',
-      requestedLang: preferLang || 'ES',
-      resolvedLang: preferLang || 'ES',
+      requestedLang: reqLang,
+      resolvedLang,
+      languageFallbackUsed: resolvedLang !== reqLang,
+      availableLanguages: detectedLangs,
+      verification: {
+        signalVerified: true,
+        signalLatencyMs: sigCheck.latencyMs,
+        langVerified: resolvedLang === reqLang,
+        requestedLang: reqLang,
+        resolvedLang,
+        detectedAudioLangs: detectedLangs,
+        languageFallbackUsed: resolvedLang !== reqLang,
+        ...epgRes,
+      },
       expiresAt: Date.now() + (belixStreamMatch ? 8_000 : 15 * 60 * 1000),
     };
     setCache(cacheKey, result);
@@ -415,7 +462,19 @@ export async function handleDirectExtractCases(params: {
       ? cleanCheckUrl
       : buildHlsProxyUrl(cleanCheckUrl, originRef, isDvb);
 
-    const resolvedChLang = isCnStream ? 'ZH' : 'ES';
+    await ensureEpgScheduleReady(1500);
+    const parsedLangs = parseHlsAudioLanguages(manifestText);
+    const defaultChLang = normalizeLangCode(isCnStream ? 'ZH' : preferLang || 'ES');
+    const detectedLangs = parsedLangs.length > 0 ? parsedLangs : [isCnStream ? 'ZH' : 'ES'];
+    const resolvedChLang = detectedLangs.includes(defaultChLang)
+      ? defaultChLang
+      : detectedLangs[0];
+    const epgRes = verifyEpgProgramMatch({
+      channelId,
+      channelName: titleHint,
+      titleHint,
+      expectedProgram,
+    });
     const result: ExtractedStreamResult = {
       success: true,
       mode: 'hls',
@@ -423,8 +482,20 @@ export async function handleDirectExtractCases(params: {
       rawStreamUrl: cleanCheckUrl,
       referer: originRef,
       title: titleHint || (isCnStream ? 'Fútbol China en Directo (中文)' : 'TV España en Directo'),
-      requestedLang: resolvedChLang,
+      requestedLang: defaultChLang,
       resolvedLang: resolvedChLang,
+      languageFallbackUsed: resolvedChLang !== defaultChLang,
+      availableLanguages: detectedLangs,
+      verification: {
+        signalVerified: true,
+        signalLatencyMs: 0,
+        langVerified: resolvedChLang === defaultChLang,
+        requestedLang: defaultChLang,
+        resolvedLang: resolvedChLang,
+        detectedAudioLangs: detectedLangs,
+        languageFallbackUsed: resolvedChLang !== defaultChLang,
+        ...epgRes,
+      },
       expiresAt: Date.now() + 4 * 60 * 1000,
     };
     setCache(cacheKey, result);

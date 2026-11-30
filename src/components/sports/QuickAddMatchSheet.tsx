@@ -194,7 +194,7 @@ export const QuickAddMatchSheet: React.FC<QuickAddMatchSheetProps> = ({
                 ca: 'Cercar equip o lliga...',
                 en: 'Search team or league...',
               })}
-              className="w-full min-h-10 pl-8 pr-3 rounded-xl bg-white/[0.05] border border-white/[0.1] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#9146FF]"
+              className="w-full min-h-10 pl-8 pr-3 rounded-xl bg-white/[0.05] border border-white/[0.1] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[var(--brand-primary)]"
             />
           </div>
 
@@ -215,7 +215,7 @@ export const QuickAddMatchSheet: React.FC<QuickAddMatchSheetProps> = ({
               onClick={() => setOnlyLive(false)}
               className={`min-h-10 px-3 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
                 !onlyLive
-                  ? 'bg-[#9146FF]/25 border-[#9146FF]/50 text-white'
+                  ? 'bg-[var(--brand-primary)]/25 border-[var(--brand-primary)]/50 text-white'
                   : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white'
               }`}
             >
@@ -226,7 +226,7 @@ export const QuickAddMatchSheet: React.FC<QuickAddMatchSheetProps> = ({
 
         {loading && matches.length === 0 ? (
           <div className="py-10 flex flex-col items-center justify-center gap-2 text-zinc-400 text-xs">
-            <Loader2 className="w-5 h-5 animate-spin text-[#9146FF]" />
+            <Loader2 className="w-5 h-5 animate-spin text-[var(--brand-primary)]" />
             <span>
               {pickLang(lang, {
                 es: 'Buscando partidos disponibles...',
@@ -236,7 +236,7 @@ export const QuickAddMatchSheet: React.FC<QuickAddMatchSheetProps> = ({
             </span>
           </div>
         ) : filteredMatches.length === 0 ? (
-          <div className="py-8 px-4 text-center rounded-2xl bg-white/[0.03] border border-white/[0.07] space-y-2">
+          <div className="py-8 px-4 text-center rounded-lg bg-white/[0.03] border border-white/[0.07] space-y-2">
             <Tv className="w-6 h-6 text-zinc-500 mx-auto" />
             <p className="text-xs text-zinc-300 font-medium">
               {onlyLive
@@ -274,7 +274,7 @@ export const QuickAddMatchSheet: React.FC<QuickAddMatchSheetProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectMatch(item)}
-                  className={`w-full text-left p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                  className={`w-full text-left p-3 rounded-lg border transition-all cursor-pointer flex items-center justify-between gap-3 ${
                     isSelected
                       ? 'bg-emerald-500/[0.12] border-emerald-400/45'
                       : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08]'
@@ -320,7 +320,7 @@ export const QuickAddMatchSheet: React.FC<QuickAddMatchSheetProps> = ({
                     className={`min-h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 ${
                       isSelected
                         ? 'bg-emerald-500 text-black'
-                        : 'bg-[#7C3AED] hover:bg-[#8B5CF6] text-white'
+                        : 'bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-white'
                     }`}
                   >
                     {isSelected ? (

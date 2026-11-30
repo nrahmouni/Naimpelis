@@ -45,17 +45,17 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
 
   return (
     <div
-      className={`cv-row-auto relative group min-h-[82px] p-3.5 sm:p-4 rounded-2xl border flex items-center justify-between gap-3 transition-all ${
+      className={`cv-row-auto relative group min-h-[80px] p-3.5 sm:p-4 rounded-lg border flex items-center justify-between gap-3 transition-all ${
         isPlaying
-          ? 'border-[#7C3AED] bg-[#7C3AED]/[0.16] shadow-[0_8px_24px_rgba(124,58,237,0.25)]'
-          : 'bg-[#0D0D12] border-white/[0.08] hover:border-white/20 hover:bg-[#13131B]'
+          ? 'border-white/35 bg-white/[0.09] shadow-[0_8px_24px_rgba(0,0,0,0.45)]'
+          : 'bg-white/[0.03] border-white/[0.07] hover:border-white/[0.18] hover:bg-white/[0.06]'
       }`}
     >
       <button
         type="button"
         onClick={() => onPlayChannel(ch, chEpg?.now?.title)}
         aria-label={`${pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })} ${ch.name}`}
-        className="absolute inset-0 z-0 rounded-2xl cursor-pointer"
+        className="absolute inset-0 z-0 rounded-lg cursor-pointer"
       />
 
       <div className="relative z-10 flex-1 min-w-0 flex items-center gap-3 pointer-events-none">
@@ -91,9 +91,9 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
             )}
           </div>
           {chEpg?.now && (
-            <div className="h-1.5 w-full max-w-[240px] rounded-full bg-white/[0.08] overflow-hidden">
+            <div className="h-1 w-full max-w-[240px] rounded-full bg-white/[0.1] overflow-hidden">
               <div
-                className="h-full bg-[#7C3AED] rounded-full transition-all"
+                className="h-full bg-white/85 rounded-full transition-all"
                 style={{
                   width: `${Math.max(4, Math.min(100, chEpg.progressPct))}%`,
                 }}
@@ -116,7 +116,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
             ca: `Guia EPG de ${ch.name}`,
             en: `EPG guide for ${ch.name}`,
           })}
-          className="min-w-11 min-h-11 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+          className="min-w-11 min-h-11 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
         >
           <Info className="w-4 h-4" />
         </button>
@@ -140,9 +140,9 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
           }}
           aria-pressed={faved}
           aria-label={pickLang(lang, { es: 'Favorito', ca: 'Favorit', en: 'Favorite' })}
-          className={`min-w-11 min-h-11 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+          className={`min-w-11 min-h-11 rounded-full flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
             faved
-              ? 'text-[#A78BFA] bg-[#7C3AED]/20'
+              ? 'text-amber-300 bg-amber-400/15'
               : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
           }`}
         >

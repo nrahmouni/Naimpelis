@@ -67,7 +67,7 @@ export const MusicDownloadDrawer: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex justify-end"
+      className="fixed inset-0 z-50 bg-black/75 flex justify-end"
       onClick={() => setShowDownloadDrawer(false)}
     >
       <aside
@@ -92,7 +92,7 @@ export const MusicDownloadDrawer: React.FC = () => {
         </div>
 
         {/* Bitrate Export Preference */}
-        <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2 shrink-0">
+        <div className="p-3 rounded-lg bg-white/[0.04] border border-white/10 space-y-2 shrink-0">
           <p className="text-xs font-bold text-zinc-300">{m.exportBitrateLabel}</p>
           <div className="grid grid-cols-3 gap-1.5">
             {(['128k', '192k', '320k'] as ExportBitrate[]).map((br) => (
@@ -124,7 +124,7 @@ export const MusicDownloadDrawer: React.FC = () => {
               downloadJobs.map((job) => (
                 <div
                   key={job.id}
-                  className="p-3 rounded-2xl bg-[#131318] border border-white/[0.08] space-y-2"
+                  className="p-3 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] space-y-2"
                 >
                   <div className="flex items-center gap-2.5">
                     <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0">

@@ -289,7 +289,7 @@ export const GamesHubSecondaryStages: React.FC<GamesHubSecondaryStagesProps> = (
     return (
       <React.Suspense
         fallback={
-          <div className="w-full h-[520px] rounded-3xl bg-[#070a14] border border-white/10 flex items-center justify-center text-xs font-bold text-zinc-300">
+          <div className="w-full h-[520px] rounded-xl bg-[#070a14] border border-white/10 flex items-center justify-center text-xs font-bold text-zinc-300">
             Cargando motor 3D WebGL...
           </div>
         }

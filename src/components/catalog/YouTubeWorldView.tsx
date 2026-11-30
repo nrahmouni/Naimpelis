@@ -52,9 +52,9 @@ export const YouTubeWorldView: React.FC<YouTubeWorldViewProps> = ({
                 triggerHaptic('light');
                 onSelectTopic(topic.q);
               }}
-              className={`min-h-10 px-3.5 rounded-2xl text-xs font-bold border whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-10 px-3.5 rounded-lg text-xs font-bold border whitespace-nowrap shrink-0 cursor-pointer ${
                 active
-                  ? 'bg-[#9146FF] border-[#9146FF] text-white'
+                  ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white'
                   : 'bg-white/[0.05] border-white/[0.09] text-zinc-200 hover:bg-white/[0.1]'
               }`}
             >
@@ -66,14 +66,14 @@ export const YouTubeWorldView: React.FC<YouTubeWorldViewProps> = ({
 
       {loading ? (
         <div className="py-10 flex justify-center">
-          <Loader2 className="w-6 h-6 animate-spin text-[#9146FF]" />
+          <Loader2 className="w-6 h-6 animate-spin text-[var(--brand-primary)]" />
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {results.map((vid) => (
             <div
               key={vid.id}
-              className="rounded-2xl overflow-hidden bg-[#11131B] border border-white/[0.08] flex flex-col justify-between"
+              className="rounded-lg overflow-hidden bg-[var(--bg-surface)] border border-white/[0.08] flex flex-col justify-between"
             >
               <button
                 type="button"
@@ -89,7 +89,7 @@ export const YouTubeWorldView: React.FC<YouTubeWorldViewProps> = ({
                     alt={vid.title}
                     aspect="video"
                     fallbackTitle={vid.title}
-                    fallbackIcon={<Youtube className="w-7 h-7 text-[#BF94FF]" />}
+                    fallbackIcon={<Youtube className="w-7 h-7 text-[var(--brand-glow)]" />}
                   />
                   {vid.duration && (
                     <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white">
@@ -115,7 +115,7 @@ export const YouTubeWorldView: React.FC<YouTubeWorldViewProps> = ({
                     triggerHaptic('success');
                     onPlayVideo(vid);
                   }}
-                  className="flex-1 min-h-10 rounded-xl bg-[#9146FF] hover:bg-[#7C2AE8] text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 min-h-10 rounded-xl bg-[var(--brand-primary)] hover:bg-[#7C2AE8] text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>{pickLang(lang, { es: 'Reproducir', ca: 'Reproduir', en: 'Play' })}</span>

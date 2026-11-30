@@ -51,9 +51,9 @@ export const CloudBrowserOverlay: React.FC<CloudBrowserOverlayProps> = ({
   return (
     <div
       onWheel={onCloudWheel}
-      className="absolute inset-0 flex flex-col bg-[#0E0E10] z-30"
+      className="absolute inset-0 flex flex-col bg-[var(--bg-obsidian)] z-30"
     >
-      <div className="px-2.5 py-2 bg-[#18181B] border-b border-white/[0.08] flex items-center gap-1.5 shrink-0">
+      <div className="px-2.5 py-2 bg-[var(--bg-elevated)] border-b border-white/[0.08] flex items-center gap-1.5 shrink-0">
         <button
           type="button"
           onClick={() => socketService.sendCloudBrowserInput({ type: 'back' })}
@@ -78,7 +78,7 @@ export const CloudBrowserOverlay: React.FC<CloudBrowserOverlayProps> = ({
             type="text"
             value={cloudUrlInput}
             onChange={(e) => setCloudUrlInput(e.target.value)}
-            className="w-full h-9 px-3 rounded-xl bg-[#0E0E10] border border-white/10 focus:border-[#9146FF] text-base sm:text-xs font-mono text-zinc-200 outline-none"
+            className="w-full h-9 px-3 rounded-xl bg-[var(--bg-obsidian)] border border-white/10 focus:border-white/40 text-base sm:text-xs font-mono text-zinc-200 outline-none"
           />
         </form>
         {cloudState?.detectedStreamUrl && (
@@ -166,7 +166,7 @@ export const CloudBrowserOverlay: React.FC<CloudBrowserOverlayProps> = ({
                 href={cloudState.url || videoState.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-8 px-3 rounded-xl bg-[#111116]/90 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 shadow-xl"
+                className="min-h-8 px-3 rounded-xl bg-[var(--bg-surface)]/90 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 shadow-xl"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>
@@ -181,7 +181,7 @@ export const CloudBrowserOverlay: React.FC<CloudBrowserOverlayProps> = ({
           </div>
         ) : (
           <div className="flex flex-col items-center gap-2 text-zinc-400 p-4 text-center">
-            <Loader2 className="w-7 h-7 animate-spin text-[#9146FF]" />
+            <Loader2 className="w-7 h-7 animate-spin text-white" />
             <span className="text-xs">
               {pickLang(lang, {
                 es: 'Iniciando navegador aislado sin ventanas emergentes...',

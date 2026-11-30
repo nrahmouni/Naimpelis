@@ -380,8 +380,8 @@ interface ChannelLogoBadgeProps {
 
 const SIZE_CLASSES: Record<'sm' | 'md' | 'lg', string> = {
   sm: 'w-9 h-9 rounded-xl',
-  md: 'w-12 h-12 rounded-2xl',
-  lg: 'w-14 h-14 rounded-2xl',
+  md: 'w-12 h-12 rounded-lg',
+  lg: 'w-14 h-14 rounded-lg',
 };
 
 const RenderChannelArtwork: React.FC<{

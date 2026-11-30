@@ -71,7 +71,7 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
           type="button"
           onClick={() => scrollStep(-1)}
           aria-label="Anterior"
-          className="hidden sm:flex absolute left-0 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[#0C0C0F]/92 hover:bg-[#3B82F6]/25 border border-white/15 hover:border-[#60A5FA]/50 text-zinc-200 hover:text-white items-center justify-center shadow-lg backdrop-blur-md cursor-pointer transition-all"
+          className="hidden sm:flex absolute left-0 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[#0C0C0F]/92 hover:bg-[#3B82F6]/25 border border-white/15 hover:border-[#60A5FA]/50 text-zinc-200 hover:text-white items-center justify-center shadow-lg cursor-pointer transition-all"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -95,7 +95,7 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
           type="button"
           onClick={() => scrollStep(1)}
           aria-label="Siguiente"
-          className="hidden sm:flex absolute right-0 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[#0C0C0F]/92 hover:bg-[#3B82F6]/25 border border-white/15 hover:border-[#60A5FA]/50 text-zinc-200 hover:text-white items-center justify-center shadow-lg backdrop-blur-md cursor-pointer transition-all"
+          className="hidden sm:flex absolute right-0 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[#0C0C0F]/92 hover:bg-[#3B82F6]/25 border border-white/15 hover:border-[#60A5FA]/50 text-zinc-200 hover:text-white items-center justify-center shadow-lg cursor-pointer transition-all"
         >
           <ChevronRight className="w-4 h-4" />
         </button>

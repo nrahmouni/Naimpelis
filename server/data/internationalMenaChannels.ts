@@ -613,27 +613,6 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
     ],
   },
   {
-    id: 'ma-medi1-afrique',
-    dial: 331,
-    name: 'Medi 1 TV Afrique (FR)',
-    shortMark: 'MEDI1 AF',
-    brandTone: '#059669',
-    network: 'Medi 1 TV Tánger',
-    category: 'marruecos',
-    quality: '1080p HD',
-    description: 'Actualidad africana y economía en directo desde Marruecos',
-    channels: [
-      {
-        id: 'ma-medi1-af-cdn',
-        label: 'Señal Oficial Medi 1 Afrique',
-        lang: 'FR',
-        quality: '1080p',
-        sourceUrl: 'https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-afrique_tm7tu45/playlist.m3u8',
-        resolverType: 'tdt_hls',
-      },
-    ],
-  },
-  {
     id: 'ma-chada',
     dial: 332,
     name: 'Chada TV (شذى TV)',

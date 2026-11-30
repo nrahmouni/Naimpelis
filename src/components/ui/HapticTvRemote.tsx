@@ -199,7 +199,7 @@ export const HapticTvRemote: React.FC<HapticTvRemoteProps> = ({
           }}
           className="!min-h-[42px] !px-1.5 text-[11px]"
         >
-          <Maximize2 className="w-3.5 h-3.5 text-[#BF94FF] shrink-0" />
+          <Maximize2 className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />
           <span className="truncate">{pickLang(lang, { es: 'Pantalla', ca: 'Pantalla', en: 'Full' })}</span>
         </SecondaryButton>
 

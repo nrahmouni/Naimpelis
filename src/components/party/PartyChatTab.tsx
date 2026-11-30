@@ -172,11 +172,11 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
 
       {/* Pinned Chat Message Bar */}
       {pinnedMessage && (
-        <div className="mx-3 mt-2 px-3 py-2 rounded-xl bg-[#9146FF]/15 border border-[#9146FF]/35 flex items-start justify-between gap-2 shrink-0">
+        <div className="mx-3 mt-2 px-3 py-2 rounded-lg bg-white/[0.06] border border-white/[0.12] flex items-start justify-between gap-2 shrink-0">
           <div className="flex items-start gap-2 min-w-0">
-            <Pin className="w-3.5 h-3.5 text-[#BF94FF] shrink-0 mt-0.5" />
+            <Pin className="w-3.5 h-3.5 text-zinc-300 shrink-0 mt-0.5" />
             <div className="min-w-0">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#BF94FF] truncate">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 truncate">
                 {pickLang(lang, { es: 'Fijado por sala', ca: 'Fixat', en: 'Pinned' })} ·{' '}
                 {pinnedMessage.senderName}
               </div>
@@ -197,7 +197,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
                 ca: 'Desfixar missatge',
                 en: 'Unpin message',
               })}
-              className="w-6 h-6 rounded-md hover:bg-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-6 h-6 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -245,7 +245,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
                     triggerHaptic('light');
                     onSendMessage(chip);
                   }}
-                  className="min-h-9 px-3 rounded-xl bg-[#26262C] hover:bg-[#9146FF]/25 border border-white/10 text-xs font-medium text-[#EFEFF1] cursor-pointer transition-colors"
+                  className="min-h-9 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] text-xs font-medium text-zinc-100 cursor-pointer transition-colors"
                 >
                   {chip}
                 </button>
@@ -284,7 +284,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
                       >
                         {msg.senderName}
                       </span>
-                      <span className="text-[0.68rem] font-mono text-[#ADADB8] shrink-0">
+                      <span className="text-[0.68rem] font-mono text-[var(--text-secondary)] shrink-0">
                         {formatTime(msg.timestamp)}
                       </span>
                     </div>
@@ -305,13 +305,13 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
                           ca: 'Fixar missatge',
                           en: 'Pin message',
                         })}
-                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-6 h-6 rounded-md hover:bg-white/10 text-zinc-400 hover:text-[#BF94FF] flex items-center justify-center shrink-0 cursor-pointer transition-opacity"
+                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-6 h-6 rounded-md hover:bg-white/10 text-zinc-400 hover:text-[var(--brand-glow)] flex items-center justify-center shrink-0 cursor-pointer transition-opacity"
                       >
                         <Pin className="w-3 h-3" />
                       </button>
                     )}
                   </div>
-                  <p className="text-sm text-[#EFEFF1] leading-relaxed break-words select-text mt-0.5">
+                  <p className="text-sm text-[var(--text-primary)] leading-relaxed break-words select-text mt-0.5">
                     {onSeekToTimestamp
                       ? msg.text
                           .split(/(\b(?:\d{1,2}:)?\d{1,2}:\d{2}\b)/g)
@@ -327,7 +327,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
                                       triggerHaptic('light');
                                       onSeekToTimestamp(secs);
                                     }}
-                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border border-[#9146FF]/45 font-mono text-xs font-bold text-[#BF94FF] cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-white/[0.1] hover:bg-white/[0.18] border border-white/[0.16] font-mono text-xs font-bold text-white cursor-pointer"
                                     title={pickLang(lang, {
                                       es: `Saltar a ${part}`,
                                       ca: `Saltar a ${part}`,
@@ -362,7 +362,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
             transition={{ duration: 0.16 }}
             className="absolute inset-x-2 bottom-17 z-20 flex justify-center pointer-events-none"
           >
-            <div className="pointer-events-auto inline-flex items-center gap-0.5 px-2 py-1 rounded-full bg-[#10121C]/95 backdrop-blur-2xl border border-white/[0.14] shadow-[0_12px_32px_rgba(0,0,0,0.82)] max-w-full overflow-x-auto no-scrollbar">
+            <div className="pointer-events-auto inline-flex items-center gap-0.5 px-2 py-1 rounded-full bg-[var(--bg-surface)]/95 border border-white/[0.14] shadow-[0_12px_32px_rgba(0,0,0,0.82)] max-w-full overflow-x-auto no-scrollbar">
               {QUICK_REACTIONS.map((emoji) => (
                 <button
                   key={emoji}
@@ -386,7 +386,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowFloatingReactions(false)}
-                className="w-7 h-7 rounded-full hover:bg-white/15 text-[#ADADB8] hover:text-white flex items-center justify-center shrink-0 cursor-pointer ml-0.5 sticky right-0 bg-[#10121C]/95"
+                className="w-7 h-7 rounded-full hover:bg-white/15 text-[var(--text-secondary)] hover:text-white flex items-center justify-center shrink-0 cursor-pointer ml-0.5 sticky right-0 bg-[var(--bg-surface)]/95"
                 title={pickLang(lang, {
                   es: 'Ocultar barra de emojis',
                   ca: 'Amagar barra d’emojis',
@@ -407,7 +407,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
 
       {/* Typing indicator above input */}
       {typingUsers.filter((u) => u.userId !== currentUser.id).length > 0 && (
-        <div className="px-3.5 py-1 text-[11px] text-[#ADADB8] bg-[#0D0F18] border-t border-white/[0.06] truncate">
+        <div className="px-3.5 py-1 text-[11px] text-[var(--text-secondary)] bg-[#0D0F18] border-t border-white/[0.06] truncate">
           {typingUsers
             .filter((u) => u.userId !== currentUser.id)
             .map((u) => u.userName)
@@ -468,10 +468,10 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
           }
           className={`absolute right-3 bottom-19 z-20 w-12 h-12 rounded-full flex items-center justify-center border shadow-[0_10px_24px_rgba(0,0,0,0.6)] cursor-pointer active:scale-95 transition-all ${
             !voiceChat.isJoined
-              ? 'bg-[#22222B] hover:bg-[#9146FF] border-white/15 text-zinc-200 hover:text-white'
+              ? 'bg-[var(--bg-elevated)] hover:bg-white/[0.16] border-white/15 text-zinc-200 hover:text-white'
               : voiceChat.isMuted
-              ? 'bg-[#EB0400]/20 border-[#EB0400]/55 text-rose-200'
-              : 'bg-[#00F593]/20 border-[#00F593]/60 text-[#00F593]'
+              ? 'bg-rose-500/20 border-rose-500/50 text-rose-200'
+              : 'bg-emerald-500/20 border-emerald-400/55 text-emerald-300'
           }`}
         >
           {voiceChat.isJoined && voiceChat.isMuted ? (
@@ -485,7 +485,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
       {/* Chat Input Bar */}
       <form
         onSubmit={handleSend}
-        className="p-2.5 border-t border-white/[0.08] bg-[#0D0F18]/95 backdrop-blur-xl flex items-center gap-1.5 shrink-0 z-20 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+        className="p-2.5 border-t border-white/[0.08] bg-[var(--bg-surface)]/95 flex items-center gap-1.5 shrink-0 z-20 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
       >
         {!showFloatingReactions && (
           <IconButton
@@ -503,7 +503,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
               en: 'Show reactions',
             })}
           >
-            <Smile className="w-5 h-5 text-[#ADADB8]" />
+            <Smile className="w-5 h-5 text-zinc-400" />
           </IconButton>
         )}
 
@@ -525,9 +525,9 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
               ca: 'Inserir minut actual',
               en: 'Insert current timestamp',
             })}
-            className="min-h-11 px-2.5 rounded-xl bg-[#26262C] hover:bg-white/[0.12] border border-white/[0.08] font-mono text-[11px] font-bold text-[#EFEFF1] hover:text-white flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+            className="min-h-11 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] font-mono text-[11px] font-bold text-zinc-200 hover:text-white flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
           >
-            <Clock className="w-3.5 h-3.5 text-[#BF94FF]" />
+            <Clock className="w-3.5 h-3.5 text-zinc-300" />
             <span className="hidden sm:inline">
               {formatChatVideoStamp(currentVideoTimeSec)}
             </span>
@@ -552,7 +552,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
                 ca: 'Enviar missatge',
                 en: 'Send message',
               })}
-              className="w-9 h-9 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] disabled:opacity-30 text-white flex items-center justify-center transition-all active:scale-90 cursor-pointer"
+              className="w-9 h-9 rounded-full rtv-cta-primary disabled:opacity-30 flex items-center justify-center transition-all active:scale-90 cursor-pointer"
             >
               <Send className="w-4 h-4" />
             </button>

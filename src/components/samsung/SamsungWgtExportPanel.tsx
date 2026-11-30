@@ -119,18 +119,18 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
             triggerHaptic('light');
             setPackageMode('full_bundle');
           }}
-          className={`min-h-[68px] p-3.5 rounded-2xl border text-left transition-all duration-150 cursor-pointer ${
+          className={`min-h-[68px] p-3.5 rounded-lg border text-left transition-all duration-150 cursor-pointer ${
             packageMode === 'full_bundle'
-              ? 'bg-[#7C3AED]/18 border-[#8B5CF6] text-white'
-              : 'bg-[#0A0A0E] border-white/[0.08] text-zinc-300 hover:bg-white/[0.04]'
+              ? 'bg-[var(--brand-primary)]/18 border-[#8B5CF6] text-white'
+              : 'bg-[var(--bg-surface)] border-white/[0.08] text-zinc-300 hover:bg-white/[0.04]'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-bold text-white flex items-center gap-2">
-              <FileArchive className="w-4 h-4 text-[#A78BFA] shrink-0" />
+              <FileArchive className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
               <span>Paquete Offline (.wgt)</span>
             </span>
-            {packageMode === 'full_bundle' && <Check className="w-4 h-4 text-[#00F593] shrink-0" />}
+            {packageMode === 'full_bundle' && <Check className="w-4 h-4 text-[var(--semantic-win)] shrink-0" />}
           </div>
           <p className="text-xs text-zinc-400 mt-1 leading-snug">
             Incluye dist/, config.xml e icon.png (solo TVs Tizen 6.5+ modernas).
@@ -144,10 +144,10 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
             triggerHaptic('light');
             setPackageMode('hosted_launcher');
           }}
-          className={`min-h-[68px] p-3.5 rounded-2xl border text-left transition-all duration-150 cursor-pointer ${
+          className={`min-h-[68px] p-3.5 rounded-lg border text-left transition-all duration-150 cursor-pointer ${
             packageMode === 'hosted_launcher'
-              ? 'bg-[#7C3AED]/18 border-[#8B5CF6] text-white'
-              : 'bg-[#0A0A0E] border-white/[0.08] text-zinc-300 hover:bg-white/[0.04]'
+              ? 'bg-[var(--brand-primary)]/18 border-[#8B5CF6] text-white'
+              : 'bg-[var(--bg-surface)] border-white/[0.08] text-zinc-300 hover:bg-white/[0.04]'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
@@ -155,7 +155,7 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
               <Tv className="w-4 h-4 text-[#60A5FA] shrink-0" />
               <span>Recomendado TV Real (~60 KB)</span>
             </span>
-            {packageMode === 'hosted_launcher' && <Check className="w-4 h-4 text-[#00F593] shrink-0" />}
+            {packageMode === 'hosted_launcher' && <Check className="w-4 h-4 text-[var(--semantic-win)] shrink-0" />}
           </div>
           <p className="text-xs text-zinc-400 mt-1 leading-snug">
             Compatible Tizen 4.0–8.0 sin bloqueos de módulos locales.
@@ -164,7 +164,7 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
       </div>
 
       {/* Advanced options toggle */}
-      <div className="rounded-2xl bg-[#0A0A0E] border border-white/[0.08] overflow-hidden">
+      <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] overflow-hidden">
         <button
           type="button"
           data-tv-focusable="true"
@@ -175,7 +175,7 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
           className="w-full min-h-11 px-4 flex items-center justify-between gap-2 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/[0.03] cursor-pointer transition-colors"
         >
           <span className="flex items-center gap-2">
-            <Settings2 className="w-4 h-4 text-[#A78BFA]" />
+            <Settings2 className="w-4 h-4 text-[var(--brand-glow)]" />
             <span>Parámetros de config.xml (ID Tizen, nombre y servidor)</span>
           </span>
           <span className="font-mono text-zinc-400 tabular-nums">{packageId}</span>
@@ -231,7 +231,7 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
           data-tv-focusable="true"
           disabled={building}
           onClick={() => void handleBuildAndDownload()}
-          className="w-full min-h-[52px] px-5 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] transition-all duration-150 shadow-[0_12px_36px_-6px_rgba(124,58,237,0.55)]"
+          className="w-full min-h-[52px] px-5 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] transition-all duration-150 shadow-[0_12px_36px_-6px_rgba(124,58,237,0.55)]"
         >
           {building ? (
             <>
@@ -265,7 +265,7 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
         )}
 
         {lastResult && !building && (
-          <div className="p-3.5 rounded-2xl bg-[#0B1210] border border-emerald-500/30 flex items-center justify-between gap-3 flex-wrap">
+          <div className="p-3.5 rounded-lg bg-[#0B1210] border border-emerald-500/30 flex items-center justify-between gap-3 flex-wrap">
             <div className="min-w-0">
               <p className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -292,9 +292,9 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
             type="button"
             data-tv-focusable="true"
             onClick={handleDownloadConfigXmlOnly}
-            className="min-h-10 px-3.5 rounded-xl bg-[#0A0A0E] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="min-h-10 px-3.5 rounded-xl bg-[var(--bg-surface)] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <FileCode2 className="w-3.5 h-3.5 text-[#A78BFA]" />
+            <FileCode2 className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
             <span>Descargar config.xml</span>
           </button>
 
@@ -306,7 +306,7 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
                 triggerHaptic('light');
                 onOpenFullGuide();
               }}
-              className="min-h-10 px-3.5 rounded-xl bg-[#0A0A0E] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-10 px-3.5 rounded-xl bg-[var(--bg-surface)] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Monitor className="w-3.5 h-3.5 text-[#60A5FA]" />
               <span>Abrir guía completa /samsung</span>
@@ -317,14 +317,14 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
 
       {/* Compact inline quick visual steps */}
       {compact && (
-        <div className="p-3.5 rounded-2xl bg-[#0A0A0E] border border-white/[0.08] space-y-2.5">
+        <div className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] space-y-2.5">
           <h5 className="text-xs font-bold uppercase tracking-wider text-zinc-300">
             Cómo instalar en tu Samsung TV (Developer Mode)
           </h5>
           <ol className="text-xs text-zinc-300 space-y-1.5 pl-5 list-decimal leading-relaxed">
             <li>
               En tu televisor Samsung, abre <strong className="text-white">Apps</strong> y pulsa{' '}
-              <strong className="text-[#A78BFA] font-mono">1 2 3 4 5</strong> en el mando.
+              <strong className="text-[var(--brand-glow)] font-mono">1 2 3 4 5</strong> en el mando.
             </li>
             <li>
               Activa <strong className="text-white">Developer Mode: On</strong>, introduce la IP de tu dispositivo/PC y reinicia la TV.
@@ -333,7 +333,7 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
               Instala el <code className="text-white">.wgt</code> con{' '}
               <strong className="text-white">Apps2Samsung</strong>,{' '}
               <strong className="text-white">Tizen Device Manager</strong> o usando el flujo de auto-firma en{' '}
-              <code className="text-[#A78BFA]">/samsung</code>.
+              <code className="text-[var(--brand-glow)]">/samsung</code>.
             </li>
           </ol>
         </div>

@@ -336,7 +336,7 @@ export const VictoryCelebrationOverlay: React.FC<{
   }, [isDefeat, isDraw]);
 
   return (
-    <div className="absolute inset-0 z-30 rounded-2xl bg-black/88 flex flex-col items-center justify-center gap-3.5 p-4 text-center overflow-hidden">
+    <div className="absolute inset-0 z-30 rounded-lg bg-black/88 flex flex-col items-center justify-center gap-3.5 p-4 text-center overflow-hidden">
       {/* Celebratory Physics Confetti Burst for Winners */}
       {!isDefeat && !isDraw && (
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
@@ -374,7 +374,7 @@ export const VictoryCelebrationOverlay: React.FC<{
       {/* Luxury Metallic Card Frame */}
       <div
         ref={cardRef}
-        className={`relative z-10 w-full max-w-[330px] rounded-2xl p-[1px] ${
+        className={`relative z-10 w-full max-w-[330px] rounded-lg p-[1px] ${
           isDefeat
             ? 'bg-gradient-to-br from-zinc-700 via-zinc-800 to-zinc-950 shadow-[0_18px_50px_rgba(0,0,0,0.85)]'
             : isDraw
@@ -386,7 +386,7 @@ export const VictoryCelebrationOverlay: React.FC<{
           {/* Rigged 3D Animated Character + Rive Celebration Badges */}
           <React.Suspense fallback={<div className="h-24 w-24" />}>
             <div className="flex items-center justify-center gap-3">
-              <div className="w-24 h-24 rounded-2xl bg-[#12141e]/80 border border-white/10 flex items-center justify-center relative overflow-hidden shadow-inner">
+              <div className="w-24 h-24 rounded-lg bg-[#12141e]/80 border border-white/10 flex items-center justify-center relative overflow-hidden shadow-inner">
                 <RobotMascot3DBadge
                   clip={isDefeat ? 'Wave' : isDraw ? 'ThumbsUp' : 'Dance'}
                   character={isDefeat ? 'robot' : isDraw ? 'xbot' : 'robot'}
@@ -395,7 +395,7 @@ export const VictoryCelebrationOverlay: React.FC<{
                 />
               </div>
               {!isDefeat && (
-                <div className="w-14 h-14 rounded-2xl bg-[#12141e]/80 border border-white/10 overflow-hidden shrink-0">
+                <div className="w-14 h-14 rounded-lg bg-[#12141e]/80 border border-white/10 overflow-hidden shrink-0">
                   <RiveInteractiveBadge theme="vehicles" interactive className="w-full h-full" />
                 </div>
               )}
@@ -576,7 +576,7 @@ export const GameReactionButton: React.FC<{
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-1.5 z-[220] p-1 rounded-xl bg-[#0D1017]/95 backdrop-blur-md border border-white/15 shadow-2xl flex items-center gap-0.5"
+          className="absolute right-0 top-full mt-1.5 z-[220] p-1 rounded-xl bg-[#0D1017]/95 border border-white/15 shadow-2xl flex items-center gap-0.5"
         >
           {emojis.map((em) => (
             <button
@@ -607,7 +607,7 @@ export const GameFloatingReactionToast: React.FC<{
     <div
       key={reaction.id}
       aria-live="polite"
-      className={`pointer-events-none select-none absolute z-[205] flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-[#0D1017]/82 backdrop-blur-md border border-white/15 shadow-xl animate-bounce ${className}`}
+      className={`pointer-events-none select-none absolute z-[205] flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0D1017]/82 border border-white/15 shadow-xl animate-bounce ${className}`}
     >
       <span className="text-2xl leading-none">{reaction.emoji}</span>
       {reaction.senderName && (

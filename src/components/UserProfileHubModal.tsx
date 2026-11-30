@@ -128,7 +128,7 @@ export const UserProfileHubModal: React.FC<UserProfileHubModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
+      className="fixed inset-0 z-[60] bg-black/80 flex items-end sm:items-center justify-center sm:p-4"
     >
       <div
         ref={dialogRef}
@@ -141,7 +141,7 @@ export const UserProfileHubModal: React.FC<UserProfileHubModalProps> = ({
         })}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[880px] max-h-[92dvh] sm:max-h-[86dvh] rounded-t-3xl sm:rounded-3xl bg-[#141418]/96 backdrop-blur-2xl nc-specular-surface border-t sm:border border-white/[0.1] shadow-[0_32px_110px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-sheet-up outline-none"
+        className="w-full sm:max-w-[880px] max-h-[92dvh] sm:max-h-[86dvh] rounded-t-xl sm:rounded-xl bg-[var(--bg-surface)]/96 nc-specular-surface border-t sm:border border-white/[0.09] shadow-[0_32px_110px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-sheet-up outline-none"
       >
         <div className="sm:hidden pt-2.5 flex justify-center">
           <div className="sheet-handle" />
@@ -156,10 +156,10 @@ export const UserProfileHubModal: React.FC<UserProfileHubModalProps> = ({
                 alt={displayName}
                 referrerPolicy="no-referrer"
                 onError={() => setPhotoBroken(true)}
-                className="w-11 h-11 rounded-2xl object-cover border border-white/15 shrink-0"
+                className="w-11 h-11 rounded-full object-cover border border-white/15 shrink-0"
               />
             ) : (
-              <div className="w-11 h-11 rounded-2xl bg-[#9146FF]/20 border border-[#9146FF]/45 flex items-center justify-center font-display font-bold text-sm text-white shrink-0">
+              <div className="w-11 h-11 rounded-full bg-white/[0.08] border border-white/15 flex items-center justify-center font-display font-bold text-sm text-white shrink-0">
                 {getMonogramInitials(displayName)}
               </div>
             )}
@@ -189,7 +189,7 @@ export const UserProfileHubModal: React.FC<UserProfileHubModalProps> = ({
               ca: 'Tancar',
               en: 'Close',
             })}
-            className="min-h-12 min-w-12 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition-colors shrink-0"
+            className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>

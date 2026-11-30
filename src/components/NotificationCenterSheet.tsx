@@ -69,7 +69,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
       case 'invite':
         return <RiffanUsersIcon size={17} animate="hover" />;
       case 'football':
-        return <Trophy className="w-4 h-4 text-[#BF94FF]" />;
+        return <Trophy className="w-4 h-4 text-[var(--brand-glow)]" />;
       case 'series':
         return <RiffanMoviesIcon size={17} animate="hover" />;
       case 'update':
@@ -103,10 +103,10 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveFilter(tab.id)}
-                  className={`min-h-12 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer ${
+                  className={`min-h-10 px-4 rounded-full text-xs font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer ${
                     active
-                      ? 'bg-[#9146FF] text-white'
-                      : 'bg-white/[0.045] text-[#EFEFF1] hover:bg-white/[0.1] border border-white/[0.08]'
+                      ? 'rtv-cta-primary'
+                      : 'bg-white/[0.045] text-[var(--text-primary)] hover:bg-white/[0.1] border border-white/[0.08]'
                   }`}
                 >
                   {pickLang(lang, tab)}
@@ -120,19 +120,19 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
               <button
                 type="button"
                 onClick={markAllRead}
-                className="min-h-12 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-zinc-200 flex items-center gap-1.5 cursor-pointer"
+                className="min-h-10 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-zinc-200 flex items-center gap-1.5 cursor-pointer"
               >
-                <CheckCheck className="w-4 h-4 text-[#BF94FF]" />
+                <CheckCheck className="w-4 h-4 text-zinc-200" />
                 <span>{pickLang(lang, { es: 'Leídas', ca: 'Llegides', en: 'Mark read' })}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setShowSettings((prev) => !prev)}
-              className={`min-h-12 min-w-12 px-3 rounded-xl text-xs font-medium flex items-center justify-center cursor-pointer transition-colors ${
+              className={`min-h-10 min-w-10 px-3 rounded-full text-xs font-medium flex items-center justify-center cursor-pointer transition-colors ${
                 showSettings
-                  ? 'bg-[#9146FF]/20 text-white border border-[#9146FF]/45'
-                  : 'bg-white/[0.045] border border-white/[0.08] text-[#EFEFF1] hover:bg-white/[0.1]'
+                  ? 'bg-white/[0.14] text-white border border-white/25'
+                  : 'bg-white/[0.045] border border-white/[0.08] text-[var(--text-primary)] hover:bg-white/[0.1]'
               }`}
               aria-label={pickLang(lang, {
                 es: 'Preferencias',
@@ -150,9 +150,9 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
             <button
               type="button"
               onClick={markAllRead}
-              className="min-h-12 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer"
+              className="min-h-10 px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer"
             >
-              <CheckCheck className="w-4 h-4 text-[#BF94FF]" />
+              <CheckCheck className="w-4 h-4 text-zinc-200" />
               <span>{pickLang(lang, { es: 'Marcar leídas', ca: 'Marcar llegides', en: 'Mark read' })}</span>
             </button>
           </div>
@@ -161,10 +161,10 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
 
       {/* Preferences Drawer (only when > 5 alerts) */}
       {showAdvancedControls && showSettings && (
-        <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.08] space-y-3">
+        <div className="p-4 rounded-lg bg-white/[0.04] border border-white/[0.08] space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-bold text-white">
-              <Moon className="w-4 h-4 text-[#BF94FF]" />
+              <Moon className="w-4 h-4 text-zinc-300" />
               <span>
                 {pickLang(lang, {
                   es: `Horas de silencio (${preferences.quietStart} – ${preferences.quietEnd})`,
@@ -178,9 +178,9 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
               onClick={() =>
                 updatePreferences({ quietHoursEnabled: !preferences.quietHoursEnabled })
               }
-              className={`min-h-12 px-3 rounded-xl text-xs font-bold cursor-pointer ${
+              className={`min-h-10 px-4 rounded-full text-xs font-bold cursor-pointer ${
                 preferences.quietHoursEnabled
-                  ? 'bg-[#9146FF] text-white'
+                  ? 'rtv-cta-primary'
                   : 'bg-white/10 text-zinc-400'
               }`}
             >
@@ -222,7 +222,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
           >
             <span className="flex items-center gap-2">
               {preferences.soundEnabled ? (
-                <Volume2 className="w-4 h-4 text-[#BF94FF]" />
+                <Volume2 className="w-4 h-4 text-[var(--brand-glow)]" />
               ) : (
                 <VolumeX className="w-4 h-4 text-zinc-500" />
               )}
@@ -257,10 +257,10 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
           {filtered.map((item) => (
             <div
               key={item.id}
-              className={`relative p-3.5 rounded-2xl border transition-colors duration-150 flex items-start justify-between gap-3 ${
+              className={`relative p-3.5 rounded-lg border transition-colors duration-150 flex items-start justify-between gap-3 ${
                 item.read
                   ? 'bg-white/[0.03] border-white/[0.07]'
-                  : 'bg-[#9146FF]/[0.12] border-[#9146FF]/40'
+                  : 'bg-white/[0.07] border-white/25'
               }`}
             >
               {!item.read && (
@@ -272,7 +272,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
                     ca: `Marcar ${item.title} com a llegida`,
                     en: `Mark ${item.title} as read`,
                   })}
-                  className="absolute inset-0 z-0 rounded-2xl cursor-pointer focus-visible:outline-2 focus-visible:outline-[#9146FF]"
+                  className="absolute inset-0 z-0 rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
                 />
               )}
 
@@ -283,7 +283,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h4 className="text-xs font-bold text-white line-clamp-1">{item.title}</h4>
-                    {!item.read && <span className="w-2 h-2 rounded-full bg-[#9146FF] shrink-0" />}
+                    {!item.read && <span className="w-2 h-2 rounded-full bg-white shrink-0" />}
                   </div>
                   <p className="text-xs text-zinc-300 mt-0.5 leading-relaxed line-clamp-2">{item.body}</p>
                   <div className="flex items-center gap-3 mt-2">
@@ -302,7 +302,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
                           onActionNotification(item);
                           onClose();
                         }}
-                        className="relative z-10 pointer-events-auto min-h-12 px-3 rounded-xl text-xs font-bold text-[#BF94FF] hover:underline cursor-pointer"
+                        className="relative z-10 pointer-events-auto min-h-12 px-3 rounded-xl text-xs font-bold text-[var(--brand-glow)] hover:underline cursor-pointer"
                       >
                         {item.actionLabel}
                       </button>

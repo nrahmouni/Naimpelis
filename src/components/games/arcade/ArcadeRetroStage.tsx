@@ -897,7 +897,7 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
       onContextMenu={(e) => e.preventDefault()}
       className="game-touch-surface w-full max-w-4xl mx-auto space-y-3 select-none"
     >
-      <div className="rounded-2xl bg-[#0d1220] border border-white/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-lg bg-[#0d1220] border border-white/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 text-xs font-bold text-zinc-300 tabular-nums">
           <span className="text-sm font-black text-white">
             {gameId === 'hexgl' ? `${score} m` : `${score} pts`}
@@ -973,7 +973,7 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
         </div>
       </div>
 
-      <div className="relative rounded-3xl overflow-hidden border border-white/10 bg-[#050812] shadow-2xl">
+      <div className="relative rounded-xl overflow-hidden border border-white/10 bg-[#050812] shadow-2xl">
         {gameId === 'hexgl' ? (
           <HexGL3DViewport
             simRef={hexSimRef}
@@ -1002,7 +1002,7 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
             <button
               type="button"
               onClick={() => { triggerHaptic('medium'); ctrlRef.current.reset(); }}
-              className="min-h-11 px-6 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-black text-white whitespace-nowrap cursor-pointer"
+              className="min-h-11 px-6 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-black text-white whitespace-nowrap cursor-pointer"
             >
               {pickLang(lang, { es: 'Jugar otra vez', ca: 'Jugar altra vegada', en: 'Play Again' })}
             </button>
@@ -1039,7 +1039,7 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
           onPointerUp={() => { if (gameId === 'hexgl') ctrlRef.current.boost = false; }}
           onPointerCancel={() => { if (gameId === 'hexgl') ctrlRef.current.boost = false; }}
           onLostPointerCapture={() => { if (gameId === 'hexgl') ctrlRef.current.boost = false; }}
-          className="game-touch-btn min-h-11 px-6 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-black text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          className="game-touch-btn min-h-11 px-6 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-black text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
         >
           {gameId === 'hexgl' ? <><Flame className="w-4 h-4" /> Turbo</> : <><Crosshair className="w-4 h-4" /> Disparar</>}
         </button>

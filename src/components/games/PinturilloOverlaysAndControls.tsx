@@ -78,8 +78,8 @@ export const PinturilloCanvasOverlays: React.FC<PinturilloCanvasOverlaysProps> =
 }) => (
   <>
     {activeState.status === 'waiting' && (
-      <div className="absolute inset-0 z-20 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 gap-3 text-center">
-        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-500/25 to-purple-500/25 border border-pink-400/40 flex items-center justify-center text-2xl">
+      <div className="absolute inset-0 z-20 bg-black/80 flex flex-col items-center justify-center p-4 gap-3 text-center">
+        <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-pink-500/25 to-purple-500/25 border border-pink-400/40 flex items-center justify-center text-2xl">
           🎨
         </div>
         <div className="space-y-1 max-w-xs">
@@ -116,7 +116,7 @@ export const PinturilloCanvasOverlays: React.FC<PinturilloCanvasOverlaysProps> =
               triggerHaptic('success');
               onStartMatchOnline();
             }}
-            className="min-h-11 px-5 rounded-2xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:brightness-110 text-xs sm:text-sm font-black text-zinc-950 flex items-center gap-2 whitespace-nowrap cursor-pointer shadow-lg active:scale-95 transition-all"
+            className="min-h-11 px-5 rounded-lg bg-gradient-to-b from-emerald-500 to-emerald-600 hover:brightness-110 text-xs sm:text-sm font-black text-zinc-950 flex items-center gap-2 whitespace-nowrap cursor-pointer shadow-lg active:scale-95 transition-all"
           >
             <Play className="w-4 h-4 fill-current" />
             <span>{pickLang(lang, { es: 'Play · Empezar ahora', ca: 'Play · Començar ara', en: 'Play · Start Now' })}</span>
@@ -134,7 +134,7 @@ export const PinturilloCanvasOverlays: React.FC<PinturilloCanvasOverlaysProps> =
     )}
 
     {activeState.status === 'choosing' && (
-      <div className="absolute inset-0 z-20 bg-black/78 backdrop-blur-sm flex flex-col items-center justify-center p-4 gap-3 text-center">
+      <div className="absolute inset-0 z-20 bg-black/78 flex flex-col items-center justify-center p-4 gap-3 text-center">
         {amDrawer ? (
           <>
             <div className="text-sm font-extrabold text-white">
@@ -150,7 +150,7 @@ export const PinturilloCanvasOverlays: React.FC<PinturilloCanvasOverlaysProps> =
                   key={w.id}
                   type="button"
                   onClick={() => onPickWord(w.id)}
-                  className="min-h-11 px-4 py-2 rounded-xl bg-gradient-to-br from-[#9146FF] to-indigo-600 hover:brightness-115 border border-white/25 text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow-lg active:scale-95 transition-transform"
+                  className="min-h-11 px-4 py-2 rounded-xl bg-gradient-to-br from-[var(--brand-primary)] to-indigo-600 hover:brightness-115 border border-white/25 text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow-lg active:scale-95 transition-transform"
                 >
                   <span>{w.es}</span>
                   <span className="text-[10px] opacity-80 ml-1.5">({w.en})</span>
@@ -172,7 +172,7 @@ export const PinturilloCanvasOverlays: React.FC<PinturilloCanvasOverlaysProps> =
     )}
 
     {activeState.status === 'round_end' && activeState.secretWord && (
-      <div className="absolute inset-0 z-20 bg-black/75 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center gap-2">
+      <div className="absolute inset-0 z-20 bg-black/75 flex flex-col items-center justify-center p-4 text-center gap-2">
         <span className="text-[11px] uppercase tracking-wider text-amber-300 font-bold">
           {pickLang(lang, { es: 'La palabra era', ca: 'La paraula era', en: 'The word was' })}
         </span>
@@ -286,7 +286,7 @@ export const PinturilloBottomBar: React.FC<PinturilloBottomBarProps> = ({
               onClick={() => setBrushSize(sz)}
               className={`w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-all ${
                 brushSize === sz
-                  ? 'bg-[#9146FF] text-white ring-1 ring-white/70 shadow-[0_0_10px_rgba(145,70,255,0.6)] scale-105'
+                  ? 'bg-[var(--brand-primary)] text-white ring-1 ring-white/70 shadow-[0_0_10px_rgba(145,70,255,0.6)] scale-105'
                   : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 border border-white/[0.06]'
               }`}
             >
@@ -354,7 +354,7 @@ export const PinturilloBottomBar: React.FC<PinturilloBottomBarProps> = ({
                 en: 'Type your guess here…',
               })
         }
-        className="flex-1 h-10 px-3.5 rounded-xl bg-white/[0.07] border border-white/[0.14] text-xs sm:text-sm text-white placeholder:text-zinc-400 focus:outline-none focus:border-[#9146FF] disabled:opacity-60"
+        className="flex-1 h-10 px-3.5 rounded-xl bg-white/[0.07] border border-white/[0.14] text-xs sm:text-sm text-white placeholder:text-zinc-400 focus:outline-none focus:border-[var(--brand-primary)] disabled:opacity-60"
       />
       <button
         type="submit"
@@ -364,7 +364,7 @@ export const PinturilloBottomBar: React.FC<PinturilloBottomBarProps> = ({
           Boolean(myPlayer?.hasGuessedThisRound) ||
           !guessText.trim()
         }
-        className="h-10 px-4 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] disabled:opacity-45 text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 transition-all"
+        className="h-10 px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#772CE8] disabled:opacity-45 text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 transition-all"
       >
         <Send className="w-3.5 h-3.5" />
         <span className="hidden sm:inline">

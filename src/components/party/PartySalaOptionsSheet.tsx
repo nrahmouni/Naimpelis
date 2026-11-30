@@ -146,7 +146,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
       >
         <div className="space-y-5">
           {/* Code + Share / QR / WhatsApp */}
-          <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-3">
+          <div className="p-3.5 rounded-lg bg-white/[0.03] border border-white/[0.08] space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-xs text-zinc-400">
@@ -158,7 +158,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 <SecondaryButton onClick={onShareInvite}>
-                  <Copy className="w-4 h-4 text-[#BF94FF]" />
+                  <Copy className="w-4 h-4 text-[var(--brand-glow)]" />
                   <span>
                     {copiedLink ? t.copied : pickLang(lang, { es: 'Copiar', ca: 'Copiar', en: 'Copy' })}
                   </span>
@@ -170,7 +170,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
                   }}
                   aria-label="QR"
                 >
-                  <QrCode className="w-4 h-4 text-[#BF94FF]" />
+                  <QrCode className="w-4 h-4 text-[var(--brand-glow)]" />
                 </IconButton>
               </div>
             </div>
@@ -179,7 +179,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
               href={whatsappShareUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full min-h-11 px-3 rounded-xl bg-[#00F593]/12 hover:bg-[#00F593]/20 border border-[#00F593]/35 text-xs font-bold text-[#00F593] flex items-center justify-center gap-2 transition-colors"
+              className="w-full min-h-11 px-3 rounded-xl bg-[var(--semantic-win)]/12 hover:bg-[var(--semantic-win)]/20 border border-[var(--semantic-win)]/35 text-xs font-bold text-[var(--semantic-win)] flex items-center justify-center gap-2 transition-colors"
             >
               <MessageCircle className="w-4 h-4 shrink-0" />
               <span>
@@ -205,7 +205,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
                 })}
               </span>
             </div>
-            <div className="rounded-2xl border border-white/[0.08] overflow-hidden max-h-72 overflow-y-auto custom-scrollbar">
+            <div className="rounded-lg border border-white/[0.08] overflow-hidden max-h-72 overflow-y-auto custom-scrollbar">
               <PartyQueuePanel
                 lang={lang}
                 currentUser={currentUser}
@@ -255,7 +255,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
                     setShowSalaOptionsSheet(false);
                     onOpenFriendsModal();
                   }}
-                  className="text-xs font-semibold text-[#BF94FF] hover:underline flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-semibold text-[var(--brand-glow)] hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>{pickLang(lang, { es: 'Amigos', ca: 'Amics', en: 'Friends' })}</span>
@@ -275,7 +275,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
                 return (
                   <div
                     key={p.id}
-                    className="flex items-center justify-between p-2.5 rounded-2xl bg-white/[0.03] border border-white/[0.06] gap-2"
+                    className="flex items-center justify-between p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.06] gap-2"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div
@@ -305,14 +305,14 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
                               friendCode: pCode,
                             })
                           }
-                          className="min-h-9 px-2.5 rounded-xl bg-[#9146FF]/20 border border-[#9146FF]/45 text-xs font-bold text-[#D8B4FE] cursor-pointer"
+                          className="min-h-9 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/20 text-xs font-bold text-white cursor-pointer"
                         >
                           + {pickLang(lang, { es: 'Amigo', ca: 'Amic', en: 'Friend' })}
                         </button>
                       )}
                       {(p.isHost || p.id === hostId) && (
                         <span className="px-2 py-0.5 rounded-full bg-white/10 text-zinc-200 text-[11px] font-bold flex items-center gap-1">
-                          <Crown className="w-3 h-3 text-[#BF94FF]" />
+                          <Crown className="w-3 h-3 text-amber-400" />
                           {t.hostLabel}
                         </span>
                       )}
@@ -324,7 +324,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
           </div>
 
           {/* Create / Join Another Room */}
-          <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-3">
+          <div className="p-3.5 rounded-lg bg-white/[0.03] border border-white/[0.08] space-y-3">
             {onCreateNewRoom && (
               <SecondaryButton
                 fullWidth
@@ -333,7 +333,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
                   onCreateNewRoom();
                 }}
               >
-                <Plus className="w-4 h-4 text-[#BF94FF]" />
+                <Plus className="w-4 h-4 text-[var(--brand-glow)]" />
                 <span>
                   {pickLang(lang, {
                     es: 'Crear sala nueva',
@@ -367,7 +367,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
                   className="uppercase font-mono"
                 />
                 <SecondaryButton type="submit" disabled={!joinRoomCodeDraft.trim()}>
-                  <LogIn className="w-4 h-4 text-[#BF94FF]" />
+                  <LogIn className="w-4 h-4 text-[var(--brand-glow)]" />
                   <span>{pickLang(lang, { es: 'Entrar', ca: 'Entrar', en: 'Join' })}</span>
                 </SecondaryButton>
               </form>
@@ -385,7 +385,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
                   setShowTvRemoteSheet(true);
                 }}
               >
-                <Tv className="w-4 h-4 text-[#00F593]" />
+                <Tv className="w-4 h-4 text-[var(--semantic-win)]" />
                 <span>
                   {pickLang(lang, { es: 'Mando TV', ca: 'Comandament TV', en: 'TV Remote' })}
                 </span>
@@ -399,7 +399,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
                 setShowRoomSettingsSheet(true);
               }}
             >
-              <SlidersHorizontal className="w-4 h-4 text-[#BF94FF]" />
+              <SlidersHorizontal className="w-4 h-4 text-[var(--brand-glow)]" />
               <span>
                 {pickLang(lang, {
                   es: 'Ajustes de sala',
@@ -449,7 +449,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
         icon={<UserPlus className="w-5 h-5" />}
       >
         <div className="space-y-4">
-          <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-between gap-3">
+          <div className="p-3.5 rounded-lg bg-white/[0.03] border border-white/[0.08] flex items-center justify-between gap-3">
             <div className="min-w-0">
               <span className="text-xs text-zinc-400 block">
                 {pickLang(lang, { es: 'Código de sala', ca: 'Codi de sala', en: 'Room code' })}
@@ -461,12 +461,12 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
             <SecondaryButton onClick={onCopyRoomCode}>
               {copiedCode ? (
                 <>
-                  <Check className="w-4 h-4 text-[#00F593]" />
+                  <Check className="w-4 h-4 text-[var(--semantic-win)]" />
                   <span>{t.copied}</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-4 h-4 text-[#BF94FF]" />
+                  <Copy className="w-4 h-4 text-[var(--brand-glow)]" />
                   <span>
                     {pickLang(lang, { es: 'Copiar código', ca: 'Copiar codi', en: 'Copy code' })}
                   </span>
@@ -475,7 +475,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
             </SecondaryButton>
           </div>
 
-          <div className="p-3 rounded-2xl bg-black/35 border border-white/[0.08] space-y-2">
+          <div className="p-3 rounded-lg bg-black/35 border border-white/[0.08] space-y-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
               {pickLang(lang, {
                 es: 'Enlace directo',
@@ -494,12 +494,12 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
               <SecondaryButton onClick={onCopyInviteLinkOnly}>
                 {copiedLink ? (
                   <>
-                    <Check className="w-4 h-4 text-[#00F593]" />
+                    <Check className="w-4 h-4 text-[var(--semantic-win)]" />
                     <span>{t.copied}</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="w-4 h-4 text-[#BF94FF]" />
+                    <Copy className="w-4 h-4 text-[var(--brand-glow)]" />
                     <span>{pickLang(lang, { es: 'Copiar', ca: 'Copiar', en: 'Copy' })}</span>
                   </>
                 )}
@@ -534,7 +534,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
               setShowQrInviteSheet(true);
             }}
           >
-            <QrCode className="w-4 h-4 text-[#BF94FF]" />
+            <QrCode className="w-4 h-4 text-[var(--brand-glow)]" />
             <span>
               {pickLang(lang, { es: 'Ver código QR', ca: 'Veure codi QR', en: 'Show QR code' })}
             </span>

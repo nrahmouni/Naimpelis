@@ -45,7 +45,7 @@ export const HeadSoccerWaitingLobby: React.FC<HeadSoccerWaitingLobbyProps> = ({
   const canStart = isHost || state.players[0]?.userId === currentUser.id;
 
   return (
-    <div className="w-full max-w-3xl mx-auto rounded-2xl bg-[#0e1120] border border-white/10 p-4 space-y-4 shadow-2xl">
+    <div className="w-full max-w-3xl mx-auto rounded-lg bg-[#0e1120] border border-white/10 p-4 space-y-4 shadow-2xl">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h3 className="font-display font-black text-lg text-white flex items-center gap-2">
@@ -64,7 +64,7 @@ export const HeadSoccerWaitingLobby: React.FC<HeadSoccerWaitingLobbyProps> = ({
           <button
             type="button"
             onClick={() => onStartOnline()}
-            className="min-h-10 px-4 rounded-xl bg-[#9146FF] hover:bg-[#7C2AE8] text-white text-xs font-bold cursor-pointer"
+            className="min-h-10 px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#7C2AE8] text-white text-xs font-bold cursor-pointer"
           >
             {pickLang(lang, { es: 'Abrir estadio', ca: 'Obrir estadi', en: 'Open stadium' })}
           </button>
@@ -80,8 +80,8 @@ export const HeadSoccerWaitingLobby: React.FC<HeadSoccerWaitingLobbyProps> = ({
           return (
             <div
               key={idx}
-              className={`rounded-2xl p-3.5 border transition-all ${
-                isMine ? 'bg-[#9146FF]/15 border-[#9146FF]/50' : 'bg-white/[0.03] border-white/[0.08]'
+              className={`rounded-lg p-3.5 border transition-all ${
+                isMine ? 'bg-[var(--brand-primary)]/15 border-[var(--brand-primary)]/50' : 'bg-white/[0.03] border-white/[0.08]'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -111,7 +111,7 @@ export const HeadSoccerWaitingLobby: React.FC<HeadSoccerWaitingLobbyProps> = ({
                   className={`min-h-9 px-3 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
                     isMine
                       ? 'bg-white/10 hover:bg-white/20 text-zinc-200'
-                      : 'bg-[#9146FF] hover:bg-[#7C2AE8] text-white'
+                      : 'bg-[var(--brand-primary)] hover:bg-[#7C2AE8] text-white'
                   }`}
                 >
                   {isMine ? 'Salir' : 'Unirme'}
@@ -141,7 +141,7 @@ export const HeadSoccerWaitingLobby: React.FC<HeadSoccerWaitingLobbyProps> = ({
                   }}
                   className={`min-h-11 px-3 py-2 rounded-xl border text-left flex items-center gap-2 cursor-pointer transition-all ${
                     selected
-                      ? 'bg-white/10 border-[#BF94FF] text-white'
+                      ? 'bg-white/10 border-[var(--brand-glow)] text-white'
                       : 'bg-white/[0.03] border-white/[0.07] text-zinc-300 hover:bg-white/[0.06]'
                   }`}
                 >
@@ -210,7 +210,7 @@ export const HeadSoccerTouchControls: React.FC<{
           onPointerUp={(e) => updateTouchPointer(e.pointerId, null)}
           onPointerCancel={(e) => updateTouchPointer(e.pointerId, null)}
           onLostPointerCapture={(e) => updateTouchPointer(e.pointerId, null)}
-          className="game-touch-btn min-w-14 min-h-14 sm:min-w-20 sm:min-h-14 rounded-2xl bg-white/[0.08] active:bg-[#9146FF] border border-white/15 text-xl font-black text-white flex items-center justify-center shadow-lg touch-none cursor-pointer transition-colors"
+          className="game-touch-btn min-w-14 min-h-14 sm:min-w-20 sm:min-h-14 rounded-lg bg-white/[0.08] active:bg-[var(--brand-primary)] border border-white/15 text-xl font-black text-white flex items-center justify-center shadow-lg touch-none cursor-pointer transition-colors"
         >
           {btn.label}
         </button>
@@ -242,7 +242,7 @@ export const HeadSoccerTouchControls: React.FC<{
         onPointerUp={(e) => updateTouchPointer(e.pointerId, null)}
         onPointerCancel={(e) => updateTouchPointer(e.pointerId, null)}
         onLostPointerCapture={(e) => updateTouchPointer(e.pointerId, null)}
-        className="game-touch-btn min-w-14 min-h-14 sm:min-w-20 sm:min-h-14 px-2.5 rounded-2xl bg-sky-500/25 active:bg-sky-500 border border-sky-400/40 text-xs sm:text-sm font-black text-sky-100 flex items-center justify-center shadow-lg touch-none cursor-pointer transition-colors"
+        className="game-touch-btn min-w-14 min-h-14 sm:min-w-20 sm:min-h-14 px-2.5 rounded-lg bg-sky-500/25 active:bg-sky-500 border border-sky-400/40 text-xs sm:text-sm font-black text-sky-100 flex items-center justify-center shadow-lg touch-none cursor-pointer transition-colors"
       >
         ⬆ Saltar
       </button>
@@ -258,7 +258,7 @@ export const HeadSoccerTouchControls: React.FC<{
         onPointerUp={(e) => updateTouchPointer(e.pointerId, null)}
         onPointerCancel={(e) => updateTouchPointer(e.pointerId, null)}
         onLostPointerCapture={(e) => updateTouchPointer(e.pointerId, null)}
-        className="game-touch-btn min-w-16 min-h-14 sm:min-w-22 sm:min-h-14 px-3 rounded-2xl bg-amber-500/25 active:bg-amber-500 border border-amber-400/45 text-xs sm:text-sm font-black text-amber-100 flex items-center justify-center shadow-lg touch-none cursor-pointer transition-colors"
+        className="game-touch-btn min-w-16 min-h-14 sm:min-w-22 sm:min-h-14 px-3 rounded-lg bg-amber-500/25 active:bg-amber-500 border border-amber-400/45 text-xs sm:text-sm font-black text-amber-100 flex items-center justify-center shadow-lg touch-none cursor-pointer transition-colors"
       >
         ⚽ Chut
       </button>
@@ -274,7 +274,7 @@ export const HeadSoccerTouchControls: React.FC<{
         onPointerUp={(e) => updateTouchPointer(e.pointerId, null)}
         onPointerCancel={(e) => updateTouchPointer(e.pointerId, null)}
         onLostPointerCapture={(e) => updateTouchPointer(e.pointerId, null)}
-        className={`game-touch-btn min-w-16 min-h-14 sm:min-w-22 sm:min-h-14 px-3 rounded-2xl border text-xs sm:text-sm font-black flex items-center justify-center shadow-lg touch-none cursor-pointer transition-colors ${
+        className={`game-touch-btn min-w-16 min-h-14 sm:min-w-22 sm:min-h-14 px-3 rounded-lg border text-xs sm:text-sm font-black flex items-center justify-center shadow-lg touch-none cursor-pointer transition-colors ${
           superReady
             ? 'bg-gradient-to-br from-amber-400 to-orange-500 border-amber-200 text-slate-950'
             : 'bg-white/[0.04] border-white/10 text-zinc-500'

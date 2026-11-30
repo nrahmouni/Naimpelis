@@ -78,7 +78,7 @@ export const CineFilterSheet: React.FC<CineFilterSheetProps> = ({
               onChangeSeriesGenre('');
               onChangeCineSpecialPortal('none');
             }}
-            className="flex-1 min-h-12 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all"
+            className="flex-1 min-h-12 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all"
           >
             {pickLang(lang, { es: 'Limpiar', ca: 'Netejar', en: 'Reset' })}
           </button>
@@ -88,7 +88,7 @@ export const CineFilterSheet: React.FC<CineFilterSheetProps> = ({
               triggerHaptic('light');
               onClose();
             }}
-            className="flex-1 min-h-12 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(124,58,237,0.35)]"
+            className="flex-1 min-h-12 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(124,58,237,0.35)]"
           >
             {pickLang(lang, { es: 'Aplicar', ca: 'Aplicar', en: 'Apply' })}
           </button>
@@ -136,7 +136,7 @@ export const CineFilterSheet: React.FC<CineFilterSheetProps> = ({
                   }}
                   className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all ${
                     active
-                      ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_4px_16px_rgba(124,58,237,0.3)]'
+                      ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white shadow-[0_4px_16px_rgba(124,58,237,0.3)]'
                       : 'bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.08]'
                   }`}
                 >
@@ -164,7 +164,7 @@ export const CineFilterSheet: React.FC<CineFilterSheetProps> = ({
               }}
               className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all ${
                 cineSpecialPortal === 'none' && effectiveCineCastellano
-                  ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_4px_16px_rgba(124,58,237,0.3)]'
+                  ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white shadow-[0_4px_16px_rgba(124,58,237,0.3)]'
                   : 'bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.08]'
               }`}
             >
@@ -181,7 +181,7 @@ export const CineFilterSheet: React.FC<CineFilterSheetProps> = ({
               }}
               className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all ${
                 cineSpecialPortal === 'catala'
-                  ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_4px_16px_rgba(124,58,237,0.3)]'
+                  ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white shadow-[0_4px_16px_rgba(124,58,237,0.3)]'
                   : 'bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.08]'
               }`}
             >
@@ -215,7 +215,7 @@ export const CineFilterSheet: React.FC<CineFilterSheetProps> = ({
                   }}
                   className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold border cursor-pointer active:scale-95 transition-all ${
                     active
-                      ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_4px_16px_rgba(124,58,237,0.3)]'
+                      ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white shadow-[0_4px_16px_rgba(124,58,237,0.3)]'
                       : 'bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.08]'
                   }`}
                 >
@@ -246,7 +246,7 @@ export const CineFilterSheet: React.FC<CineFilterSheetProps> = ({
               }}
               className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold border cursor-pointer active:scale-95 transition-all ${
                 currentGenre === '' && cineSpecialPortal === 'none'
-                  ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_4px_16px_rgba(124,58,237,0.3)]'
+                  ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white shadow-[0_4px_16px_rgba(124,58,237,0.3)]'
                   : 'bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.08]'
               }`}
             >
@@ -272,7 +272,7 @@ export const CineFilterSheet: React.FC<CineFilterSheetProps> = ({
                   }}
                   className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold border cursor-pointer active:scale-95 transition-all ${
                     active
-                      ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_4px_16px_rgba(124,58,237,0.3)]'
+                      ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white shadow-[0_4px_16px_rgba(124,58,237,0.3)]'
                       : 'bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.08]'
                   }`}
                 >

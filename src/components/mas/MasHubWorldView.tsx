@@ -95,11 +95,11 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
               en: `${Math.max(1, roomParticipantsCount)} in room · Chat & voice`,
             }),
       icon: (
-        <span className="w-11 h-11 rounded-xl bg-[#7C3AED]/16 border border-[#7C3AED]/30 flex items-center justify-center text-[#A78BFA] shrink-0">
+        <span className="w-11 h-11 rounded-xl bg-[var(--brand-primary)]/16 border border-[var(--brand-primary)]/30 flex items-center justify-center text-[var(--brand-glow)] shrink-0">
           <Users className="w-5 h-5" />
         </span>
       ),
-      accentBorder: 'hover:border-[#7C3AED]/60',
+      accentBorder: 'hover:border-[var(--brand-primary)]/60',
     },
     {
       id: 'music',
@@ -197,7 +197,7 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
         ca: 'APK Android, Android TV, iOS i escriptori',
         en: 'Android APK, Android TV, iOS & desktop',
       }),
-      icon: <Download className="w-5 h-5 text-[#A78BFA]" />,
+      icon: <Download className="w-5 h-5 text-[var(--brand-glow)]" />,
       onClick: onOpenInstallModal,
     },
     {
@@ -283,7 +283,7 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
                 if (item.id !== 'youtube') onPreloadWorld?.(item.id);
               }}
               onClick={(e) => handleWorldClick(item.id, e)}
-              className={`group min-h-[76px] p-4 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] ${item.accentBorder} flex items-center gap-3.5 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring`}
+              className={`group min-h-[76px] p-4 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] ${item.accentBorder} flex items-center gap-3.5 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring`}
             >
               {item.icon}
               <div className="min-w-0 flex-1">
@@ -308,7 +308,7 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
             })}
           </h2>
           <span className="text-xs text-zinc-400 inline-flex items-center gap-1">
-            <Sparkles className="w-3.5 h-3.5 text-[#A78BFA]" />
+            <Sparkles className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
             <span>Móvil · Web · Android · Smart TV</span>
           </span>
         </div>
@@ -323,7 +323,7 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
                 triggerHaptic('light');
                 action.onClick();
               }}
-              className="group min-h-[68px] p-3.5 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-white/20 flex items-center gap-3 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
+              className="group min-h-[68px] p-3.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-white/20 flex items-center gap-3 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
             >
               <span className="w-10 h-10 rounded-xl bg-white/[0.05] border border-white/[0.08] flex items-center justify-center shrink-0">
                 {action.icon}

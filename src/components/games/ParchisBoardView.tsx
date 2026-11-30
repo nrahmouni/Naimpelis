@@ -314,9 +314,9 @@ export const ParchisBoardView: React.FC<ParchisBoardViewProps> = ({
       {/* 19x19 Interactive Spanish 68-Square Parchís Tabletop */}
       <div className="flex-1 min-h-0 flex items-center justify-center">
         <div
-          className={`relative mx-auto rounded-2xl p-2 sm:p-2.5 bg-gradient-to-b from-[#3A271B] via-[#261810] to-[#1A100B] border-2 border-[#6B4A33] shadow-[0_14px_34px_rgba(0,0,0,0.75),inset_0_1px_1px_rgba(255,255,255,0.18)] select-none touch-manipulation ${boardSizeClass}`}
+          className={`relative mx-auto rounded-lg p-2 sm:p-2.5 bg-gradient-to-b from-[#3A271B] via-[#261810] to-[#1A100B] border-2 border-[#6B4A33] shadow-[0_14px_34px_rgba(0,0,0,0.75),inset_0_1px_1px_rgba(255,255,255,0.18)] select-none touch-manipulation ${boardSizeClass}`}
         >
-          <div className="relative w-full h-full rounded-xl overflow-hidden bg-[#12141c] border border-amber-950/60 shadow-inner">
+          <div className="relative w-full h-full rounded-xl overflow-hidden bg-[var(--bg-elevated)] border border-amber-950/60 shadow-inner">
             {/* 4 Corner Casa Quadrants with Recessed Token Pads */}
             <div className="absolute top-0 left-0 w-[42.105%] h-[42.105%] bg-red-600/20 border-r border-b border-white/15 p-1.5">
               <div className="relative w-full h-full rounded-xl bg-[#0e1017]/92 border border-red-400/45 flex items-end justify-start p-1.5 shadow-inner">

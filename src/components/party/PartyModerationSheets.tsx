@@ -227,7 +227,7 @@ export const PartyModerationSheets: React.FC<PartyModerationSheetsProps> = ({
       >
         {tvClaimStatus && (
           <div
-            className={`p-3 rounded-2xl border text-xs font-semibold ${
+            className={`p-3 rounded-lg border text-xs font-semibold ${
               tvClaimStatus.type === 'success'
                 ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'
                 : 'bg-rose-500/15 border-rose-500/35 text-rose-200'
@@ -303,7 +303,7 @@ export const PartyModerationSheets: React.FC<PartyModerationSheetsProps> = ({
                 ca: 'Codi de 4 dígits',
                 en: '4-digit pairing code',
               })}
-              className="w-full h-16 rounded-2xl bg-[#0E0E10] border-2 border-white/15 focus:border-[#9146FF] text-center font-mono text-3xl font-bold tracking-[0.4em] text-white focus:outline-none"
+              className="w-full h-16 rounded-lg bg-[var(--bg-obsidian)] border-2 border-white/15 focus:border-white text-center font-mono text-3xl font-bold tracking-[0.4em] text-white focus:outline-none"
             />
             <PrimaryButton
               type="submit"
@@ -348,7 +348,7 @@ export const PartyModerationSheets: React.FC<PartyModerationSheetsProps> = ({
         icon={<QrCode className="w-5 h-5" />}
       >
         <div className="flex flex-col items-center gap-4 py-2">
-          <div className="p-3 rounded-3xl bg-white shadow-xl">
+          <div className="p-3 rounded-xl bg-white shadow-xl">
             <img
               src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
                 inviteUrl
@@ -399,7 +399,7 @@ export const PartyModerationSheets: React.FC<PartyModerationSheetsProps> = ({
       >
         <div className="space-y-2">
           <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
-            <UserCheck className="w-3.5 h-3.5 text-[#BF94FF]" />
+            <UserCheck className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
             <span>
               {pickLang(lang, {
                 es: 'Tu nombre en la sala',
@@ -433,7 +433,7 @@ export const PartyModerationSheets: React.FC<PartyModerationSheetsProps> = ({
         {isHost && (
           <div className="space-y-2 pt-2 border-t border-white/[0.07]">
             <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
-              <Edit3 className="w-3.5 h-3.5 text-[#BF94FF]" />
+              <Edit3 className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
               <span>
                 {pickLang(lang, {
                   es: 'Nombre de la sala',
@@ -505,7 +505,7 @@ export const PartyModerationSheets: React.FC<PartyModerationSheetsProps> = ({
             className="!justify-between"
           >
             <span className="flex items-center gap-2">
-              <Bookmark className="w-4 h-4 text-[#BF94FF]" />
+              <Bookmark className="w-4 h-4 text-[var(--brand-glow)]" />
               <span>
                 {pickLang(lang, {
                   es: 'Sala Permanente 24/7',
@@ -580,7 +580,7 @@ export const PartyModerationSheets: React.FC<PartyModerationSheetsProps> = ({
         {onCreateNewRoom && (
           <div className="space-y-2.5 pt-2 border-t border-white/[0.07]">
             <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
-              <Plus className="w-3.5 h-3.5 text-[#BF94FF]" />
+              <Plus className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
               <span>
                 {pickLang(lang, {
                   es: 'Crear nueva sala',

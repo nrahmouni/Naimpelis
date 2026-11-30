@@ -438,7 +438,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
                   });
                 }
               }}
-              className="group relative aspect-video rounded-2xl overflow-hidden bg-gradient-to-br from-[#1C2607] via-[#0E1117] to-[#05060A] border border-white/[0.12] hover:border-[#D4FF00]/75 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4FF00]"
+              className="group relative aspect-video rounded-lg overflow-hidden bg-gradient-to-br from-[#1C2607] via-[#0E1117] to-[#05060A] border border-white/[0.12] hover:border-[#D4FF00]/75 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4FF00]"
             >
               {!failedImgs['hero-f1'] && (
                 <img
@@ -471,7 +471,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
                   });
                 }
               }}
-              className="group relative aspect-video rounded-2xl overflow-hidden bg-gradient-to-br from-[#072136] via-[#0B121D] to-[#05060A] border border-white/[0.12] hover:border-[#00A9E0]/75 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A9E0]"
+              className="group relative aspect-video rounded-lg overflow-hidden bg-gradient-to-br from-[#072136] via-[#0B121D] to-[#05060A] border border-white/[0.12] hover:border-[#00A9E0]/75 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A9E0]"
             >
               {!failedImgs['hero-nba'] && (
                 <img
@@ -484,7 +484,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
               )}
               <div className="absolute inset-0 z-[1] bg-gradient-to-t from-black/92 via-black/35 to-transparent" />
               <div className="absolute bottom-2.5 left-3 right-3 z-10 space-y-0.5">
-                <div className="text-[11px] font-semibold text-[#38BDF8]">Movistar Deportes</div>
+                <div className="text-[11px] font-semibold text-[var(--accent-cyan)]">Movistar Deportes</div>
                 <div className="text-xs font-bold text-white truncate">NBA, ACB y Euroliga</div>
               </div>
             </button>
@@ -497,7 +497,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
                 const catalogSection = document.getElementById('md-catalog-section');
                 catalogSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
-              className="group col-span-2 relative h-24 sm:h-28 rounded-2xl overflow-hidden bg-gradient-to-r from-[#0A1F33] via-[#101322] to-[#06070B] border border-white/[0.12] hover:border-[#00A9E0]/75 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A9E0]"
+              className="group col-span-2 relative h-24 sm:h-28 rounded-lg overflow-hidden bg-gradient-to-r from-[#0A1F33] via-[#101322] to-[var(--bg-obsidian)] border border-white/[0.12] hover:border-[#00A9E0]/75 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A9E0]"
             >
               {!failedImgs['hero-series'] && (
                 <img
@@ -529,7 +529,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
 
       {/* ERROR BANNER (EXCLUSIVE WHEN INITIAL LOAD FAILS SO NO EMPTY STATES CLASH) */}
       {isFatalLoadError && (
-        <div className="rounded-[24px] bg-[#0D0D12] border border-red-500/30 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="rounded-[24px] bg-[var(--bg-surface)] border border-red-500/30 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
             <div className="space-y-1">
@@ -550,7 +550,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
 
       {/* 2. 4-COLUMN KPI SUMMARY STRIP BELOW HERO */}
       {!isFatalLoadError && (
-        <section className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] rounded-2xl bg-[#0D0D12] border border-white/[0.08]">
+        <section className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] rounded-lg bg-[var(--bg-surface)] border border-white/[0.08]">
           <div className="px-4 py-3.5 space-y-0.5">
             <div className="text-xs text-zinc-400">Canales en directo</div>
             <div className="font-display text-lg sm:text-xl font-bold text-white tabular-nums">
@@ -559,7 +559,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
           </div>
           <div className="px-4 py-3.5 space-y-0.5">
             <div className="text-xs text-zinc-400">Movistar Plus+</div>
-            <div className="font-display text-lg sm:text-xl font-bold text-[#38BDF8] tabular-nums">
+            <div className="font-display text-lg sm:text-xl font-bold text-[var(--accent-cyan)] tabular-nums">
               {loading && !hasAnyData ? '—' : `${movistarCount} canales M+`}
             </div>
           </div>
@@ -618,15 +618,15 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
                       0
                     );
                   }}
-                  className="group rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#00A9E0]/60 p-4 text-left flex flex-col justify-between gap-3 cursor-pointer transition-all"
+                  className="group rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#00A9E0]/60 p-4 text-left flex flex-col justify-between gap-3 cursor-pointer transition-all"
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="text-zinc-400 truncate">{m.competition}</span>
                     {m.isLive ? (
-                      <span className="inline-flex items-center gap-1.5 font-bold text-[#EF4444] tabular-nums shrink-0">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-[var(--semantic-live)] tabular-nums shrink-0">
                         <span className="relative flex h-2 w-2">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#EF4444] opacity-75" />
-                          <span className="relative inline-flex rounded-full h-2 w-2 bg-[#EF4444]" />
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--semantic-live)] opacity-75" />
+                          <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--semantic-live)]" />
                         </span>
                         <span>{m.matchMeta.statusLabel || 'En vivo'}</span>
                       </span>
@@ -683,7 +683,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
                   <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-xs">
                     <span
                       className={`font-semibold truncate ${
-                        isDaznMatch ? 'text-[#D4FF00]' : 'text-[#38BDF8]'
+                        isDaznMatch ? 'text-[#D4FF00]' : 'text-[var(--accent-cyan)]'
                       }`}
                     >
                       {m.broadcaster}
@@ -714,7 +714,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0D0D12] border border-white/[0.08] self-start sm:self-auto">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-white/[0.08] self-start sm:self-auto">
             {(
               [
                 {
@@ -757,12 +757,12 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
             {Array.from({ length: 9 }).map((_, idx) => (
               <div
                 key={idx}
-                className="h-36 rounded-2xl bg-[#0D0D12] border border-white/[0.06] animate-pulse"
+                className="h-36 rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] animate-pulse"
               />
             ))}
           </div>
         ) : filteredChannels.length === 0 ? (
-          <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-7 text-center space-y-3">
+          <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-7 text-center space-y-3">
             <p className="text-sm font-semibold text-white">
               {liveChannels.length === 0
                 ? 'No se pudieron cargar los canales en directo.'
@@ -809,7 +809,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
                     triggerHaptic('light');
                     onPlayTdtChannel(ch.tdtChannel, 0, ch.nowTitle);
                   }}
-                  className={`group relative rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] ${
+                  className={`group relative rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] ${
                     isDazn
                       ? 'hover:border-[#D4FF00]/65 focus-visible:ring-[#D4FF00]'
                       : 'hover:border-[#00A9E0]/65 focus-visible:ring-[#00A9E0]'
@@ -828,7 +828,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
                       className="absolute inset-0 w-full h-full object-cover opacity-15 group-hover:opacity-25 transition-opacity"
                     />
                   )}
-                  <div className="absolute inset-0 bg-gradient-to-r from-[#0D0D12] via-[#0D0D12]/92 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-surface)]/92 to-transparent" />
 
                   <div className="relative z-10 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
@@ -850,7 +850,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
                       <div className="min-w-0">
                         <div
                           className={`text-xs font-medium tabular-nums truncate ${
-                            isDazn ? 'text-[#D4FF00]' : 'text-[#38BDF8]'
+                            isDazn ? 'text-[#D4FF00]' : 'text-[var(--accent-cyan)]'
                           }`}
                         >
                           {isDazn ? 'DAZN' : 'Movistar+'} · Dial {ch.dial} · {ch.signalCount}{' '}
@@ -866,7 +866,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
                       className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
                         isDazn
                           ? 'bg-[#D4FF00]/15 group-hover:bg-[#D4FF00] text-[#D4FF00] group-hover:text-[#05060A]'
-                          : 'bg-[#00A9E0]/15 group-hover:bg-[#00A9E0] text-[#38BDF8] group-hover:text-white'
+                          : 'bg-[#00A9E0]/15 group-hover:bg-[#00A9E0] text-[var(--accent-cyan)] group-hover:text-white'
                       }`}
                     >
                       <Play className="w-4 h-4 fill-current ml-0.5" />
@@ -922,7 +922,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
                   className={`min-h-11 px-4 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap cursor-pointer transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00A9E0] ${
                     isActive
                       ? 'bg-[#00A9E0] text-white'
-                      : 'bg-[#0D0D12] text-zinc-300 hover:text-white border border-white/[0.08] hover:bg-white/[0.06]'
+                      : 'bg-[var(--bg-surface)] text-zinc-300 hover:text-white border border-white/[0.08] hover:bg-white/[0.06]'
                   }`}
                 >
                   {pickLang(lang, {
@@ -948,7 +948,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
             {Array.from({ length: 8 }).map((_, idx) => (
               <div
                 key={idx}
-                className="aspect-video rounded-2xl bg-[#0D0D12] border border-white/[0.06] animate-pulse"
+                className="aspect-video rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] animate-pulse"
               />
             ))}
           </div>
@@ -965,11 +965,11 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => handleOpenCatalogItem(item)}
-                  className={`group text-left rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] ${
+                  className={`group text-left rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] ${
                     isDazn ? 'hover:border-[#D4FF00]/60' : 'hover:border-[#00A9E0]/60'
                   } overflow-hidden cursor-pointer transition-all flex flex-col`}
                 >
-                  <div className="relative aspect-video w-full bg-gradient-to-br from-[#141926] to-[#0D0D12] overflow-hidden">
+                  <div className="relative aspect-video w-full bg-gradient-to-br from-[#141926] to-[var(--bg-surface)] overflow-hidden">
                     {!hideImage && (
                       <img
                         src={imgSrc}
@@ -1018,7 +1018,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
                       className={`text-sm sm:text-[15px] font-bold text-white line-clamp-1 transition-colors ${
                         isDazn
                           ? 'group-hover:text-[#D4FF00]'
-                          : 'group-hover:text-[#38BDF8]'
+                          : 'group-hover:text-[var(--accent-cyan)]'
                       }`}
                     >
                       {item.title}
@@ -1032,7 +1032,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
             })}
           </div>
         ) : (
-          <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-8 text-center space-y-3">
+          <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-8 text-center space-y-3">
             <p className="text-sm font-semibold text-white">
               {catalog.length === 0
                 ? 'El catálogo a la carta no está disponible temporalmente.'

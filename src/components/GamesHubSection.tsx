@@ -339,8 +339,8 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
                 void voiceChat.joinVoice();
               }}
               className={`${
-                ultraCompact ? 'h-7 px-2 text-[10px]' : 'h-7 px-2.5 text-[11px]'
-              } rounded-lg bg-[#9146FF] hover:bg-[#772CE8] disabled:opacity-65 font-bold text-white flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95 transition-all shrink-0`}
+                ultraCompact ? 'h-7 px-2.5 text-[10px]' : 'h-7 px-3 text-[11px]'
+              } rounded-full rtv-cta-primary disabled:opacity-65 font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95 transition-all shrink-0`}
             >
               {voiceChat.status === 'requesting' ? (
                 <Loader2 className="w-3 h-3 animate-spin shrink-0" />
@@ -369,7 +369,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
       >
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-1.5 sm:p-3 max-w-5xl w-full mx-auto gap-1.5">
           <div
-            className="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-2xl nc-arcade-glass border border-white/[0.12] shrink-0 min-w-0"
+            className="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg nc-arcade-glass border border-white/[0.12] shrink-0 min-w-0"
             style={{
               boxShadow: `0 4px 20px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1), 0 0 18px ${GAME_SIGNATURES[selectedGame].color}22`,
             }}
@@ -429,13 +429,13 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              <div className="flex items-center p-0.5 rounded-xl bg-zinc-950/80 border border-white/[0.1] shadow-inner">
+              <div className="flex items-center p-0.5 rounded-full bg-zinc-950/80 border border-white/[0.1] shadow-inner">
                 <button
                   type="button"
                   onClick={() => switchModeForActiveGame('online')}
-                  className={`h-6.5 px-2 rounded-lg text-[10px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-200 ${
+                  className={`h-6.5 px-2.5 rounded-full text-[10px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-200 ${
                     hubMode === 'online'
-                      ? 'bg-gradient-to-r from-[#E11D48] to-[#BE123C] text-white shadow-md'
+                      ? 'rtv-cta-primary shadow-sm'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -447,9 +447,9 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => switchModeForActiveGame('offline')}
-                  className={`h-6.5 px-2 rounded-lg text-[10px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-200 ${
+                  className={`h-6.5 px-2.5 rounded-full text-[10px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all duration-200 ${
                     hubMode === 'offline'
-                      ? 'bg-gradient-to-r from-[#9146FF] to-[#7E22CE] text-white shadow-md'
+                      ? 'rtv-cta-primary shadow-sm'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -469,10 +469,10 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
                 type="button"
                 onClick={() => void handleInviteGame(selectedGame)}
                 aria-label={pickLang(lang, { es: 'Compartir juego', ca: 'Compartir joc', en: 'Share game' })}
-                className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95 transition-all shrink-0 ${
+                className={`h-7 px-3 rounded-full border text-[11px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95 transition-all shrink-0 ${
                   inviteCopied
                     ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-100'
-                    : 'bg-[#9146FF] hover:bg-[#7C2AE8] border-[#9146FF] text-white shadow-[0_2px_12px_rgba(145,70,255,0.4)]'
+                    : 'bg-white/[0.08] hover:bg-white/[0.16] border-white/[0.12] text-white'
                 }`}
               >
                 {inviteCopied ? (
@@ -564,8 +564,8 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({
           <div className="flex-1 min-h-0 flex flex-col overflow-y-auto touch-pan-y custom-scrollbar">
             <React.Suspense
               fallback={
-                <div className="w-full h-[420px] rounded-3xl bg-[#070B14] border border-white/10 flex items-center justify-center gap-2 text-xs font-bold text-zinc-300">
-                  <Loader2 className="w-4 h-4 animate-spin text-[#9146FF]" />
+                <div className="w-full h-[420px] rounded-xl bg-[#070B14] border border-white/10 flex items-center justify-center gap-2 text-xs font-bold text-zinc-300">
+                  <Loader2 className="w-4 h-4 animate-spin text-[var(--brand-primary)]" />
                   <span>Cargando arena de juego...</span>
                 </div>
               }

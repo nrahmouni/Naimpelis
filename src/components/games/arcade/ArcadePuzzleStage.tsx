@@ -890,7 +890,7 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
 
   return (
     <div className="w-full max-w-4xl mx-auto space-y-3 select-none">
-      <div className="rounded-2xl bg-[#0d1220] border border-white/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-lg bg-[#0d1220] border border-white/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 text-xs font-bold text-zinc-300 tabular-nums">
           <span className="text-sm font-black text-white">{score} pts</span>
           <span aria-hidden="true" className="text-zinc-600">·</span>
@@ -935,7 +935,7 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
 
       <div
         onContextMenu={(e) => e.preventDefault()}
-        className="game-touch-surface relative rounded-3xl overflow-hidden border border-white/10 bg-[#070b14] shadow-2xl"
+        className="game-touch-surface relative rounded-xl overflow-hidden border border-white/10 bg-[#070b14] shadow-2xl"
       >
         <canvas
           ref={canvasRef}
@@ -958,7 +958,7 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
             <button
               type="button"
               onClick={() => { triggerHaptic('medium'); actionsRef.current.reset(); }}
-              className="game-touch-btn min-h-11 px-6 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-black text-white whitespace-nowrap cursor-pointer"
+              className="game-touch-btn min-h-11 px-6 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-black text-white whitespace-nowrap cursor-pointer"
             >
               {pickLang(lang, { es: 'Jugar otra vez', ca: 'Jugar altra vegada', en: 'Play Again' })}
             </button>
@@ -1013,7 +1013,7 @@ export const ArcadePuzzleStage: React.FC<ArcadePuzzleStageProps> = ({
             type="button"
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => { e.preventDefault(); triggerHaptic('medium'); actionsRef.current.primary(); }}
-            className="game-touch-btn min-h-11 px-4 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-black text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="game-touch-btn min-h-11 px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-black text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             {gameId === 'tetris' ? 'Caída rápida' : <><Undo2 className="w-4 h-4" /> Deshacer</>}
           </button>

@@ -119,22 +119,22 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
   };
 
   return (
-    <div className="min-h-dvh bg-[#07080D] text-zinc-100 p-4 sm:p-8 pb-24 font-sans select-none">
+    <div className="min-h-dvh bg-[var(--bg-obsidian)] text-[var(--text-primary)] p-4 sm:p-8 pb-24 font-sans select-none">
       <div className="max-w-6xl mx-auto space-y-8">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
           <div className="flex items-center gap-3">
             <RiffanBrandLogo size={42} withFrame frameStyle="glass" />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-white">
-                  RiffanTV (RTV) · Design System & Media Kit
+                <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
+                  Riffan OS v2 · Design System & Media Kit
                 </h1>
-                <span className="px-2 py-0.5 rounded-full bg-[#9146FF]/30 text-[#D8B4FE] text-[10px] font-bold uppercase tracking-wider">
-                  v3.5 PRO
+                <span className="px-2 py-0.5 rounded-full bg-[var(--brand-primary)]/25 text-[var(--brand-glow)] text-[10px] font-bold uppercase tracking-wider">
+                  OBSIDIAN v2
                 </span>
               </div>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Tokens @theme · Carteles Publicitarios (ES · EN · 中文) · Logos Descargables SVG/PNG · Google TV
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                Tokens @theme · Primitivos Accesibles · Carteles (ES · EN · 中文) · Logos SVG/PNG · Google TV
               </p>
             </div>
           </div>
@@ -146,7 +146,7 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
               rel="noopener noreferrer"
               className="min-h-10 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-mono font-bold text-[#D8B4FE] inline-flex items-center gap-1.5 transition-colors"
             >
-              <Globe className="w-3.5 h-3.5 text-[#00F0FF]" />
+              <Globe className="w-3.5 h-3.5 text-[var(--accent-cyan)]" />
               <span>riffan.ai.studio</span>
             </a>
             <button
@@ -173,7 +173,7 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
           </div>
         </header>
 
-        <nav className="flex items-center gap-1.5 p-1 rounded-2xl bg-white/[0.04] border border-white/10 overflow-x-auto no-scrollbar">
+        <nav className="flex items-center gap-1.5 p-1 rounded-lg bg-white/[0.04] border border-white/10 overflow-x-auto no-scrollbar">
           {[
             { id: 'posters', label: 'Carteles de Publicidad', icon: Film },
             { id: 'logos', label: 'Logos Oficiales (SVG / PNG)', icon: Sparkles },
@@ -189,7 +189,7 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
               }}
               className={`min-h-10 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-all ${
                 activeTab === id
-                  ? 'bg-[#9146FF] text-white shadow-[0_4px_16px_rgba(145,70,255,0.4)]'
+                  ? 'bg-[var(--brand-primary)] text-white shadow-[0_4px_16px_rgba(145,70,255,0.4)]'
                   : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
               }`}
             >

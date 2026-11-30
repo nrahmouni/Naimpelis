@@ -105,7 +105,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
   return (
     <div className="w-full space-y-4">
       {/* HEADER SUMMARY BAND + SEGMENTED CONTROL */}
-      <div className="rounded-[24px] bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+      <div className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <h1 className="font-display font-bold text-lg sm:text-xl text-white tracking-tight">
@@ -142,7 +142,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
             </span>
             <span className="text-zinc-600">·</span>
             <span>
-              <strong className="text-[#A78BFA] font-bold">{totalFormats}</strong>{' '}
+              <strong className="text-[var(--brand-glow)] font-bold">{totalFormats}</strong>{' '}
               {pickLang(lang, { es: 'Formatos', ca: 'Formats', en: 'Formats' })}
             </span>
           </div>
@@ -156,7 +156,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
             ca: 'Seccions de RBTV+',
             en: 'RBTV+ sections',
           })}
-          className="grid grid-cols-3 gap-2 p-1 rounded-2xl bg-[#000000] border border-white/[0.08]"
+          className="grid grid-cols-3 gap-2 p-1 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08]"
         >
           <button
             type="button"
@@ -220,19 +220,19 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
 
       {/* TAB BODY */}
       {loadingInventory && !inventory ? (
-        <div className="rounded-[24px] bg-[#0D0D12] border border-white/[0.08] p-6 space-y-3">
+        <div className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-6 space-y-3">
           <div className="h-5 w-48 rounded-lg bg-white/[0.08] animate-pulse" />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {Array.from({ length: 4 }).map((_, idx) => (
               <div
                 key={idx}
-                className="h-24 rounded-2xl bg-white/[0.04] border border-white/[0.06] animate-pulse"
+                className="h-24 rounded-lg bg-white/[0.04] border border-white/[0.06] animate-pulse"
               />
             ))}
           </div>
         </div>
       ) : loadError && !inventory ? (
-        <div className="rounded-[24px] bg-[#0D0D12] border border-red-500/30 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="rounded-[24px] bg-[var(--bg-surface)] border border-red-500/30 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
             <div className="space-y-1">

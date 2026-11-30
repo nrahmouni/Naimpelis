@@ -13,7 +13,7 @@ interface PlayerVoiceBannerProps {
 export const PlayerVoiceBanner: React.FC<PlayerVoiceBannerProps> = ({ lang, voiceChat }) => {
   if (voiceChat.audioPlaybackBlocked && voiceChat.isJoined) {
     return (
-      <div className="bg-[#161224] border-t border-[#9146FF]/35 px-3 sm:px-4 py-2 flex items-center justify-between gap-2 text-xs text-[#DFCCFF]">
+      <div className="bg-[var(--bg-surface)] border-t border-white/[0.1] px-3 sm:px-4 py-2 flex items-center justify-between gap-2 text-xs text-zinc-200">
         <div className="flex items-center gap-1.5 min-w-0">
           <RiffanVolumeIcon size={15} />
           <span className="truncate">
@@ -30,7 +30,7 @@ export const PlayerVoiceBanner: React.FC<PlayerVoiceBannerProps> = ({ lang, voic
             triggerHaptic('medium');
             voiceChat.resumeRemoteAudio();
           }}
-          className="px-3 py-1 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-[11px] font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
+          className="px-3.5 py-1 rounded-full rtv-cta-primary text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
         >
           {pickLang(lang, { es: 'Activar audio', ca: 'Activar àudio', en: 'Enable Audio' })}
         </button>
@@ -81,10 +81,10 @@ export const PlayerYoutubeStage: React.FC<PlayerYoutubeStageProps> = ({
         <button
           type="button"
           onClick={onToggleMute}
-          className={`min-h-[38px] px-3.5 rounded-2xl border text-xs font-bold flex items-center gap-1.5 backdrop-blur-md cursor-pointer active:scale-95 transition-all shadow-lg ${
+          className={`min-h-[38px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all shadow-lg ${
             isMuted
-              ? 'bg-[#9146FF] border-[#9146FF] text-white'
-              : 'bg-black/75 hover:bg-black border-white/20 text-white'
+              ? 'rtv-cta-primary border-white'
+              : 'bg-[var(--bg-surface)]/85 hover:bg-black border-white/20 text-white'
           }`}
         >
           {isMuted ? (
@@ -94,7 +94,7 @@ export const PlayerYoutubeStage: React.FC<PlayerYoutubeStageProps> = ({
             </>
           ) : (
             <>
-              <RiffanVolumeIcon size={16} muted={false} className="text-[#00F593]" />
+              <RiffanVolumeIcon size={16} muted={false} className="text-[var(--semantic-win)]" />
               <span>{pickLang(lang, { es: 'Sonido Activo', ca: 'So Actiu', en: 'Sound On' })}</span>
             </>
           )}

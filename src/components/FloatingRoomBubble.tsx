@@ -36,9 +36,10 @@ function getDefaultOrbPos(): { x: number; y: number } {
   if (typeof window === 'undefined') return { x: 280, y: 540 };
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+  const bottomOffset = vw < 768 ? 116 : 88;
   return {
     x: Math.max(MARGIN, vw - ORB_SIZE - 14),
-    y: Math.max(MARGIN, vh - ORB_SIZE - 88),
+    y: Math.max(MARGIN, vh - ORB_SIZE - bottomOffset),
   };
 }
 
@@ -203,21 +204,21 @@ export const FloatingRoomBubble: React.FC<FloatingRoomBubbleProps> = ({
             en: 'Tap to open · Drag to move',
             zh: '点击打开 · 拖动移动',
           })}
-          className="fixed z-[210] rounded-full bg-[#0B0B0F]/82 hover:bg-[#17122B]/90 backdrop-blur-xl border border-[#9146FF]/70 text-white shadow-[0_10px_30px_rgba(0,0,0,0.65),0_0_20px_rgba(145,70,255,0.32)] flex items-center justify-center touch-none select-none cursor-pointer active:scale-95 transition-colors"
+          className="fixed z-[210] rounded-full bg-[var(--bg-surface)]/90 hover:bg-[#141720]/95 border border-white/20 text-white shadow-[0_12px_34px_rgba(0,0,0,0.75)] flex items-center justify-center touch-none select-none cursor-pointer active:scale-95 transition-colors"
         >
           {voiceActive ? (
-            <Mic className="w-5 h-5 text-[#00F593]" />
+            <Mic className="w-5 h-5 text-emerald-400" />
           ) : (
-            <MessageSquare className="w-5 h-5 text-[#D8B4FE]" />
+            <MessageSquare className="w-5 h-5 text-white" />
           )}
 
           {/* Unread counter OR live participant badge */}
           {unreadCount > 0 ? (
-            <span className="absolute -top-1 -right-1 min-w-[20px] h-[20px] px-1 rounded-full bg-[#9146FF] border-2 border-[#0B0B0F] text-[10px] font-black text-white flex items-center justify-center tabular-nums shadow">
+            <span className="absolute -top-1 -right-1 min-w-[20px] h-[20px] px-1 rounded-full bg-rose-500 border-2 border-[#0B0C11] text-[10px] font-black text-white flex items-center justify-center tabular-nums shadow">
               {unreadCount > 99 ? '99+' : unreadCount}
             </span>
           ) : participantsCount > 0 ? (
-            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#9146FF] border border-[#0B0B0F] text-[9px] font-bold text-white flex items-center justify-center tabular-nums">
+            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full rtv-cta-primary border border-[#0B0C11] text-[9px] font-bold flex items-center justify-center tabular-nums">
               {participantsCount}
             </span>
           ) : null}
@@ -238,7 +239,7 @@ export const FloatingRoomBubble: React.FC<FloatingRoomBubbleProps> = ({
                 triggerHaptic('light');
                 onCloseSheet();
               }}
-              className="pointer-events-auto absolute inset-0 bg-black/75 backdrop-blur-md cursor-pointer"
+              className="pointer-events-auto absolute inset-0 bg-black/75 cursor-pointer"
               aria-hidden="true"
             />
 
@@ -255,12 +256,12 @@ export const FloatingRoomBubble: React.FC<FloatingRoomBubbleProps> = ({
                 en: 'Live room & chat',
                 zh: '房间与实时聊天',
               })}
-              className="pointer-events-auto relative z-10 h-full w-[96vw] sm:w-[88vw] max-w-[430px] bg-[#0B0D14]/96 backdrop-blur-2xl border-l border-[#9146FF]/35 shadow-[-24px_0_64px_rgba(0,0,0,0.88)] flex flex-col overflow-hidden"
+              className="pointer-events-auto relative z-10 h-full w-[96vw] sm:w-[88vw] max-w-[430px] bg-[var(--bg-surface)]/95 border-l border-white/[0.1] shadow-[-24px_0_64px_rgba(0,0,0,0.9)] flex flex-col overflow-hidden"
             >
               {/* Curtain Top Header */}
-              <div className="shrink-0 h-12 px-3.5 bg-[#0B0B0F]/80 border-b border-white/[0.1] flex items-center justify-between gap-2 select-none">
+              <div className="shrink-0 h-12 px-3.5 bg-white/[0.02] border-b border-white/[0.08] flex items-center justify-between gap-2 select-none">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <span className="w-7 h-7 rounded-lg bg-[#9146FF]/22 border border-[#9146FF]/45 flex items-center justify-center text-[#D8B4FE] shrink-0">
+                  <span className="w-7 h-7 rounded-full bg-white/[0.08] border border-white/[0.12] flex items-center justify-center text-zinc-200 shrink-0">
                     <Users className="w-3.5 h-3.5" />
                   </span>
                   <div className="min-w-0 flex-1">
@@ -283,7 +284,7 @@ export const FloatingRoomBubble: React.FC<FloatingRoomBubbleProps> = ({
                       onCloseSheet();
                       onOpenFullSala();
                     }}
-                    className="h-8 px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.14] text-zinc-200 hover:text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                    className="h-8 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.13] border border-white/[0.12] text-zinc-200 hover:text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
                     title={pickLang(lang, {
                       es: 'Abrir Sala completa',
                       ca: 'Obrir Sala completa',

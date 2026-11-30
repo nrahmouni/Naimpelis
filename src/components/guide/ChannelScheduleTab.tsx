@@ -44,7 +44,7 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <div className="lg:col-span-2 rounded-2xl bg-[#161822]/90 border border-white/[0.08] p-3.5 sm:p-4 flex flex-col sm:flex-row gap-3.5 relative overflow-hidden">
+        <div className="lg:col-span-2 rounded-lg bg-[#161822]/90 border border-white/[0.08] p-3.5 sm:p-4 flex flex-col sm:flex-row gap-3.5 relative overflow-hidden">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-12 -right-12 w-44 h-44 rounded-full blur-3xl opacity-25"
@@ -93,10 +93,10 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                 {activeNow ? (
                   <>
-                    <span className="font-mono font-bold text-[#BF94FF] tabular-nums">
+                    <span className="font-mono font-bold text-[var(--brand-glow)] tabular-nums">
                       {activeNow.startLabel} — {activeNow.stopLabel}
                     </span>
-                    <span className="px-2 py-0.5 rounded-md bg-[#9146FF]/20 border border-[#9146FF]/35 text-[#E9D5FF] font-semibold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--brand-primary)]/20 border border-[var(--brand-primary)]/35 text-[#E9D5FF] font-semibold tabular-nums">
                       {pickLang(lang, {
                         es: `Quedan ${inspectedEpg?.remainingMin || 1} min`,
                         ca: `Queden ${inspectedEpg?.remainingMin || 1} min`,
@@ -138,7 +138,7 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
                     <button
                       type="button"
                       onClick={onToggleSpotlightDesc}
-                      className="text-[11px] font-semibold text-[#BF94FF] hover:text-white cursor-pointer"
+                      className="text-[11px] font-semibold text-[var(--brand-glow)] hover:text-white cursor-pointer"
                     >
                       {spotlightDescExpanded
                         ? pickLang(lang, { es: 'Ocultar sinopsis', ca: 'Amagar sinopsi', en: 'Less' })
@@ -162,7 +162,7 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
               <div className="space-y-1 pt-1">
                 <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#9146FF] to-[#BF94FF] transition-all duration-500"
+                    className="h-full rounded-full bg-gradient-to-r from-[var(--brand-primary)] to-[#BF94FF] transition-all duration-500"
                     style={{ width: `${inspectedEpg?.progressPct || 10}%` }}
                   />
                 </div>
@@ -171,10 +171,10 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl bg-[#161822]/75 border border-white/[0.07] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
+        <div className="rounded-lg bg-[#161822]/75 border border-white/[0.07] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#BF94FF]">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[var(--brand-glow)]">
                 <Sparkles className="w-3.5 h-3.5" />
                 {pickLang(lang, {
                   es: 'A continuación',
@@ -220,7 +220,7 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
                     triggerHaptic('light');
                     onBrowseAllChannels();
                   }}
-                  className="min-h-8 px-3 rounded-xl bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border border-[#9146FF]/45 text-xs font-bold text-[#E9D5FF] cursor-pointer transition-colors"
+                  className="min-h-8 px-3 rounded-xl bg-[var(--brand-primary)]/20 hover:bg-[var(--brand-primary)]/35 border border-[var(--brand-primary)]/45 text-xs font-bold text-[#E9D5FF] cursor-pointer transition-colors"
                 >
                   {pickLang(lang, {
                     es: 'Explorar todos los canales',
@@ -249,7 +249,7 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
-              <CalendarClock className="w-3.5 h-3.5 text-[#BF94FF]" />
+              <CalendarClock className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
               {pickLang(lang, {
                 es: 'Programación completa de hoy',
                 ca: "Programació completa d'avui",
@@ -283,7 +283,7 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
                   }}
                   className={`w-full text-left rounded-xl px-3 py-2.5 border transition-all cursor-pointer ${
                     isLiveNow
-                      ? 'bg-[#9146FF]/16 border-[#9146FF]/55'
+                      ? 'bg-[var(--brand-primary)]/16 border-[var(--brand-primary)]/55'
                       : 'bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.06]'
                   }`}
                 >

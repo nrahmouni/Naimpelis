@@ -46,7 +46,7 @@ export const FriendNowPlayingCard: React.FC<FriendNowPlayingCardProps> = ({
   }
 
   return (
-    <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#161828] to-[#0D0F1A] border border-white/[0.12] space-y-2">
+    <div className="p-3.5 rounded-lg bg-gradient-to-br from-[#161828] to-[#0D0F1A] border border-white/[0.12] space-y-2">
       <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-zinc-400">
         <span>
           {pickLang(lang, {
@@ -55,7 +55,7 @@ export const FriendNowPlayingCard: React.FC<FriendNowPlayingCardProps> = ({
             en: 'Now playing in room',
           })}
         </span>
-        <span className="px-2 py-0.5 rounded-md bg-[#9146FF]/25 text-[#BF94FF] text-[10px] font-bold">
+        <span className="px-2 py-0.5 rounded-md bg-[var(--brand-primary)]/25 text-[var(--brand-glow)] text-[10px] font-bold">
           {activeSportsMatch
             ? pickLang(lang, { es: 'PARTIDAZO', ca: 'PARTIDÀS', en: 'BIG MATCH' })
             : activeMediaIsLive || activeChannel
@@ -87,7 +87,7 @@ export const FriendNowPlayingCard: React.FC<FriendNowPlayingCardProps> = ({
               </span>
             </div>
 
-            <div className="px-2.5 py-1 rounded-lg bg-[#9146FF]/30 text-[#D8B4FE] font-mono text-xs font-bold shrink-0">
+            <div className="px-2.5 py-1 rounded-lg bg-[var(--brand-primary)]/30 text-[#D8B4FE] font-mono text-xs font-bold shrink-0">
               {activeSportsMatch.score || 'VS'}
             </div>
 
@@ -129,7 +129,7 @@ export const FriendNowPlayingCard: React.FC<FriendNowPlayingCardProps> = ({
                 referrerPolicy="no-referrer"
               />
             ) : (
-              <Tv className="w-5 h-5 text-[#BF94FF]" />
+              <Tv className="w-5 h-5 text-[var(--brand-glow)]" />
             )}
           </div>
           <div className="min-w-0 flex-1">

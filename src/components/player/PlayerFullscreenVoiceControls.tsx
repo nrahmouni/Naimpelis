@@ -33,7 +33,7 @@ export const PlayerFullscreenVoiceControls: React.FC<PlayerFullscreenVoiceContro
                 ? pickLang(lang, { es: 'Activar micrófono', ca: 'Activar micròfon', en: 'Unmute mic' })
                 : pickLang(lang, { es: 'Silenciar micrófono', ca: 'Silenciar micròfon', en: 'Mute mic' })
             }
-            className={`min-h-[44px] px-3 rounded-2xl backdrop-blur-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+            className={`min-h-[44px] px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
               voiceChat.isMuted
                 ? 'bg-rose-500/25 border-rose-400/60 text-rose-100'
                 : voiceChat.localAudioLevel > 0.06 || voiceChat.speakingUserIds.length > 0
@@ -66,7 +66,7 @@ export const PlayerFullscreenVoiceControls: React.FC<PlayerFullscreenVoiceContro
             }}
             title={pickLang(lang, { es: 'Colgar llamada', ca: 'Penjar trucada', en: 'Leave voice call' })}
             aria-label={pickLang(lang, { es: 'Colgar llamada', ca: 'Penjar trucada', en: 'Leave voice call' })}
-            className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#141418]/80 hover:bg-rose-500/30 border border-white/15 hover:border-rose-400/60 text-zinc-100 flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+            className="min-h-[44px] min-w-[44px] rounded-full bg-[var(--bg-surface)]/80 hover:bg-rose-500/30 border border-white/15 hover:border-rose-400/60 text-zinc-100 flex items-center justify-center cursor-pointer active:scale-95 transition-all"
           >
             <PhoneOff className="w-4 h-4 shrink-0" />
           </button>
@@ -82,7 +82,7 @@ export const PlayerFullscreenVoiceControls: React.FC<PlayerFullscreenVoiceContro
           }}
           title={pickLang(lang, { es: 'Abrir llamada de voz', ca: 'Obrir trucada de veu', en: 'Open voice call' })}
           aria-label={pickLang(lang, { es: 'Abrir llamada de voz', ca: 'Obrir trucada de veu', en: 'Open voice call' })}
-          className="min-h-[44px] min-w-[44px] px-3 rounded-2xl bg-[#9146FF]/85 hover:bg-[#772CE8] border border-white/20 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+          className="min-h-[44px] min-w-[44px] px-3.5 rounded-full bg-[var(--bg-surface)]/80 hover:bg-white/[0.16] border border-white/20 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
         >
           <RiffanVoiceCallIcon size={16} tone="current" />
           <span className="hidden sm:inline">

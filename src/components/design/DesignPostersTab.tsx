@@ -90,7 +90,7 @@ export const DesignPostersTab: React.FC<DesignPostersTabProps> = ({
 
   return (
     <section className="space-y-6 animate-fade-in">
-      <div className="p-5 rounded-3xl bg-[#0F111D] border border-white/10 flex flex-wrap items-center justify-between gap-4">
+      <div className="p-5 rounded-[var(--radius-xl)] bg-[#0F111D] border border-white/10 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-base sm:text-lg font-display font-bold text-white flex items-center gap-2">
             <Film className="w-5 h-5 text-[#9146FF]" />
@@ -168,21 +168,21 @@ export const DesignPostersTab: React.FC<DesignPostersTabProps> = ({
       </div>
 
       {exportNotice && (
-        <div className="p-3 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-xs font-semibold text-emerald-200 flex items-center gap-2">
+        <div className="p-3 rounded-[var(--radius-lg)] bg-emerald-500/15 border border-emerald-500/40 text-xs font-semibold text-emerald-200 flex items-center gap-2">
           <Check className="w-4 h-4 text-emerald-400" />
           <span>{exportNotice}</span>
         </div>
       )}
 
-      <div className="flex justify-center p-4 sm:p-8 bg-black/70 rounded-3xl border border-white/10 overflow-x-auto">
+      <div className="flex justify-center p-4 sm:p-8 bg-black/70 rounded-[var(--radius-xl)] border border-white/10 overflow-x-auto">
         <div
           ref={posterPreviewRef}
           className={`relative overflow-hidden bg-gradient-to-br from-[#0A0B12] via-[#0E101B] to-[#06070B] border border-white/[0.14] shadow-[0_30px_100px_rgba(0,0,0,0.9),0_0_60px_rgba(145,70,255,0.2)] text-white flex flex-col justify-between ${
             posterFormat === 'vertical'
-              ? 'w-[520px] min-h-[650px] p-8 rounded-3xl'
+              ? 'w-[520px] min-h-[650px] p-8 rounded-[var(--radius-xl)]'
               : posterFormat === 'story'
-              ? 'w-[420px] min-h-[746px] p-7 rounded-3xl'
-              : 'w-[840px] min-h-[472px] p-9 rounded-3xl'
+              ? 'w-[420px] min-h-[746px] p-7 rounded-[var(--radius-xl)]'
+              : 'w-[840px] min-h-[472px] p-9 rounded-[var(--radius-xl)]'
           }`}
         >
           <div aria-hidden="true" className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[#9146FF]/25 blur-3xl" />
@@ -226,7 +226,7 @@ export const DesignPostersTab: React.FC<DesignPostersTabProps> = ({
               posterFormat === 'landscape' ? 'grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
             }`}
           >
-            <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-start gap-2.5">
+            <div className="p-3 rounded-[var(--radius-lg)] bg-white/[0.04] border border-white/10 flex items-start gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-violet-500/20 text-[#BF94FF] flex items-center justify-center shrink-0">
                 <Film className="w-4 h-4" />
               </div>
@@ -236,7 +236,7 @@ export const DesignPostersTab: React.FC<DesignPostersTabProps> = ({
               </div>
             </div>
 
-            <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-start gap-2.5">
+            <div className="p-3 rounded-[var(--radius-lg)] bg-white/[0.04] border border-white/10 flex items-start gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
                 <Trophy className="w-4 h-4" />
               </div>
@@ -246,7 +246,7 @@ export const DesignPostersTab: React.FC<DesignPostersTabProps> = ({
               </div>
             </div>
 
-            <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-start gap-2.5">
+            <div className="p-3 rounded-[var(--radius-lg)] bg-white/[0.04] border border-white/10 flex items-start gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
                 <Tv className="w-4 h-4" />
               </div>
@@ -256,7 +256,7 @@ export const DesignPostersTab: React.FC<DesignPostersTabProps> = ({
               </div>
             </div>
 
-            <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-start gap-2.5">
+            <div className="p-3 rounded-[var(--radius-lg)] bg-white/[0.04] border border-white/10 flex items-start gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-fuchsia-500/20 text-fuchsia-300 flex items-center justify-center shrink-0">
                 <Users className="w-4 h-4" />
               </div>
@@ -266,7 +266,7 @@ export const DesignPostersTab: React.FC<DesignPostersTabProps> = ({
               </div>
             </div>
 
-            <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-start gap-2.5 col-span-1 sm:col-span-2">
+            <div className="p-3 rounded-[var(--radius-lg)] bg-white/[0.04] border border-white/10 flex items-start gap-2.5 col-span-1 sm:col-span-2">
               <div className="w-8 h-8 rounded-xl bg-[#00F0FF]/20 text-[#00F0FF] flex items-center justify-center shrink-0">
                 <Mic className="w-4 h-4" />
               </div>

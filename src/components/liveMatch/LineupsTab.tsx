@@ -66,8 +66,8 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
               }}
               className={`min-h-10 px-3 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
                 lineupMetric === m.id
-                  ? 'bg-[#9146FF] text-white'
-                  : 'bg-[#242833] hover:bg-[#313746] text-zinc-300 border border-white/[0.08]'
+                  ? 'bg-[var(--brand-primary)] text-white'
+                  : 'bg-[var(--bg-elevated)] hover:bg-[#313746] text-zinc-300 border border-white/[0.08]'
               }`}
             >
               {pickLang(lang, m)}
@@ -89,7 +89,7 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
               onClick={() => setLineupTeamView(v.id)}
               className={`min-h-10 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                 lineupTeamView === v.id
-                  ? 'bg-[#9146FF] text-white'
+                  ? 'bg-[var(--brand-primary)] text-white'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -127,7 +127,7 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
             )}
         </div>
       ) : (
-        <div className="p-6 rounded-2xl bg-[#1A1E29] border border-white/[0.07] text-center space-y-1.5">
+        <div className="p-6 rounded-lg bg-[#1A1E29] border border-white/[0.07] text-center space-y-1.5">
           <Users className="w-6 h-6 text-zinc-500 mx-auto" />
           <p className="text-xs sm:text-sm font-semibold text-zinc-200">
             {resolvedState === 'upcoming'
@@ -147,7 +147,7 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
 
       {/* Selected Player Quick Bio Strip */}
       {selectedPlayer && (
-        <div className="p-3 rounded-2xl bg-[#1E2330] border border-[#9146FF]/45 flex flex-wrap items-center justify-between gap-3 animate-fade-in">
+        <div className="p-3 rounded-lg bg-[#1E2330] border border-[var(--brand-primary)]/45 flex flex-wrap items-center justify-between gap-3 animate-fade-in">
           <div className="flex items-center gap-3">
             <PlayerAvatarImg
               src={selectedPlayer.photoUrl}

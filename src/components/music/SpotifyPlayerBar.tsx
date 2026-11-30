@@ -39,11 +39,13 @@ export function formatMusicTime(sec: number): string {
 
 export interface SpotifyPlayerBarProps {
   dockedAboveMusicNav?: boolean;
+  dockedAboveMobileNav?: boolean;
   onOpenMusicWorld?: () => void;
 }
 
 export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
   dockedAboveMusicNav = false,
+  dockedAboveMobileNav = false,
   onOpenMusicWorld,
 }) => {
   const currentTrack = useMusicStore((s) => s.currentTrack);
@@ -118,9 +120,11 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
 
   return (
     <div
-      className={`fixed inset-x-0 z-40 bg-[#0C0C0F]/94 backdrop-blur-2xl border-t border-white/[0.1] px-3 sm:px-6 pt-2 shadow-[0_-18px_48px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)] ${
+      className={`fixed inset-x-0 z-40 bg-[#0C0C0F]/94 border-t border-white/[0.1] px-3 sm:px-6 pt-2 shadow-[0_-18px_48px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)] ${
         dockedAboveMusicNav
           ? 'bottom-[calc(64px+env(safe-area-inset-bottom,0px))] lg:bottom-0 pb-2 lg:pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
+          : dockedAboveMobileNav
+          ? 'bottom-[calc(54px+env(safe-area-inset-bottom,0px))] md:bottom-0 pb-2 md:pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
           : 'bottom-0 pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
       }`}
       role="region"
@@ -147,7 +151,7 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
             }}
             className="group flex items-center gap-2.5 sm:gap-3 min-w-0 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded-xl"
           >
-            <div className="relative w-11 h-11 sm:w-13 sm:h-13 rounded-xl overflow-hidden bg-[#131318] border border-[#3B82F6]/25 shrink-0 flex items-center justify-center shadow-[0_6px_18px_rgba(59,130,246,0.16)]">
+            <div className="relative w-11 h-11 sm:w-13 sm:h-13 rounded-xl overflow-hidden bg-[var(--bg-surface)] border border-[#3B82F6]/25 shrink-0 flex items-center justify-center shadow-[0_6px_18px_rgba(59,130,246,0.16)]">
               <CoverArt
                 src={coverSrc}
                 alt={titleText}

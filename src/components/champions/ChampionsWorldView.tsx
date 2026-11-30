@@ -422,14 +422,14 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
   return (
     <div className="space-y-5">
       {/* UEFA CHAMPIONS STARBALL HEADER HERO */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B1739] via-[#091128] to-[#050814] border border-sky-400/25 p-4 sm:p-5 shadow-[0_20px_50px_rgba(3,10,30,0.65)]">
+      <section className="relative overflow-hidden rounded-xl bg-gradient-to-br from-[#0B1739] via-[#091128] to-[#050814] border border-sky-400/25 p-4 sm:p-5 shadow-[0_20px_50px_rgba(3,10,30,0.65)]">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-12 -top-12 w-56 h-56 rounded-full bg-sky-500/15 blur-3xl"
         />
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-12 h-12 rounded-2xl bg-sky-500/20 border border-sky-300/35 flex items-center justify-center text-sky-200 shrink-0 shadow-[0_8px_24px_rgba(14,165,233,0.28)]">
+            <span className="w-12 h-12 rounded-lg bg-sky-500/20 border border-sky-300/35 flex items-center justify-center text-sky-200 shrink-0 shadow-[0_8px_24px_rgba(14,165,233,0.28)]">
               <Trophy className="w-6 h-6" />
             </span>
             <div className="min-w-0">
@@ -479,7 +479,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                 void loadChampionsHub({ forceRefresh: true });
               }}
               aria-label={pickLang(lang, { es: 'Actualizar Champions', ca: 'Actualitzar Champions', en: 'Refresh Champions' })}
-              className="min-w-11 min-h-11 rounded-2xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] flex items-center justify-center text-sky-100 cursor-pointer active:scale-95 transition-all"
+              className="min-w-11 min-h-11 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] flex items-center justify-center text-sky-100 cursor-pointer active:scale-95 transition-all"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -523,7 +523,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
       />
 
       {fetchError && championsMatches.length === 0 && multiplexChannels.length === 0 ? (
-        <div className="p-8 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center space-y-3">
+        <div className="p-8 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-center space-y-3">
           <p className="text-sm font-semibold text-zinc-200">
             {pickLang(lang, {
               es: 'No se pudo cargar el centro Champions ahora.',
@@ -534,7 +534,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
           <button
             type="button"
             onClick={() => void loadChampionsHub({ forceRefresh: true })}
-            className="min-h-11 px-5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold cursor-pointer active:scale-95 transition-all"
+            className="min-h-11 px-5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold cursor-pointer active:scale-95 transition-all"
           >
             {pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}
           </button>
@@ -542,7 +542,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
       ) : activeTab !== 'clasificacion' ? (
         <div className="space-y-5 pb-20 sm:pb-24">
           {/* PASO 1: TUS PANTALLAS ELEGIDAS (P1 - P4) */}
-          <section className="rounded-3xl bg-gradient-to-br from-[#0A1329] via-[#0B1020] to-[#0D0D12] border border-sky-400/30 p-4 sm:p-5 space-y-4 shadow-[0_18px_44px_rgba(3,10,30,0.55)]">
+          <section className="rounded-xl bg-gradient-to-br from-[#0A1329] via-[#0B1020] to-[var(--bg-surface)] border border-sky-400/30 p-4 sm:p-5 space-y-4 shadow-[0_18px_44px_rgba(3,10,30,0.55)]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -652,7 +652,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                 return (
                   <div
                     key={`builder-slot-${slotIdx}`}
-                    className={`rounded-2xl p-3 border min-h-[82px] flex flex-col justify-between gap-2 transition-all ${
+                    className={`rounded-lg p-3 border min-h-[82px] flex flex-col justify-between gap-2 transition-all ${
                       item
                         ? 'bg-emerald-500/[0.1] border-emerald-400/50'
                         : 'bg-white/[0.02] border-dashed border-white/[0.14]'
@@ -765,7 +765,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
             {loading && filteredPickerMatches.length === 0 && filteredMultiplexChannels.length === 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="h-24 rounded-2xl bg-[#0D0D12] border border-white/[0.08] skeleton-shimmer" />
+                  <div key={i} className="h-24 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] skeleton-shimmer" />
                 ))}
               </div>
             ) : (
@@ -790,12 +790,12 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                           toggleBuilderSource(src);
                         }
                       }}
-                      className={`rounded-2xl p-3.5 border flex items-center justify-between gap-3 transition-all text-left ${
+                      className={`rounded-lg p-3.5 border flex items-center justify-between gap-3 transition-all text-left ${
                         src ? 'cursor-pointer active:scale-[0.99]' : 'opacity-65'
                       } ${
                         selected
                           ? 'bg-emerald-500/[0.14] border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.18)]'
-                          : 'bg-[#0D0D12] border-white/[0.08] hover:border-sky-400/50'
+                          : 'bg-[var(--bg-surface)] border-white/[0.08] hover:border-sky-400/50'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -859,7 +859,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                             }}
                             title={pickLang(lang, { es: 'Ver solo este partido', ca: 'Veure només aquest partit', en: 'Watch only this match' })}
                             aria-label={pickLang(lang, { es: 'Ver solo', ca: 'Veure sol', en: 'Watch single' })}
-                            className="min-h-10 min-w-10 rounded-xl bg-white/[0.05] hover:bg-[#7C3AED] border border-white/[0.1] text-zinc-200 hover:text-white inline-flex items-center justify-center cursor-pointer transition-colors"
+                            className="min-h-10 min-w-10 rounded-xl bg-white/[0.05] hover:bg-white border border-white/[0.1] text-zinc-200 hover:text-black inline-flex items-center justify-center cursor-pointer transition-colors shadow-sm"
                           >
                             <Play className="w-3.5 h-3.5 fill-current" />
                           </button>
@@ -894,10 +894,10 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                             toggleBuilderSource(src);
                           }
                         }}
-                        className={`rounded-2xl p-3.5 border flex items-center justify-between gap-3 transition-all cursor-pointer active:scale-[0.99] text-left ${
+                        className={`rounded-lg p-3.5 border flex items-center justify-between gap-3 transition-all cursor-pointer active:scale-[0.99] text-left ${
                           selected
                             ? 'bg-emerald-500/[0.14] border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.18)]'
-                            : 'bg-[#0D0D12] border-white/[0.08] hover:border-sky-400/50'
+                            : 'bg-[var(--bg-surface)] border-white/[0.08] hover:border-sky-400/50'
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -955,7 +955,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                             }}
                             title={pickLang(lang, { es: 'Ver solo este canal', ca: 'Veure només aquest canal', en: 'Watch only this channel' })}
                             aria-label={pickLang(lang, { es: 'Ver solo', ca: 'Veure sol', en: 'Watch single' })}
-                            className="min-h-10 min-w-10 rounded-xl bg-white/[0.05] hover:bg-[#7C3AED] border border-white/[0.1] text-zinc-200 hover:text-white inline-flex items-center justify-center cursor-pointer transition-colors"
+                            className="min-h-10 min-w-10 rounded-xl bg-white/[0.05] hover:bg-white border border-white/[0.1] text-zinc-200 hover:text-black inline-flex items-center justify-center cursor-pointer transition-colors shadow-sm"
                           >
                             <Play className="w-3.5 h-3.5 fill-current" />
                           </button>
@@ -969,7 +969,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
 
           {/* STICKY FLOATING LAUNCH BAR WHEN 2+ MATCHES ARE SELECTED */}
           {selectedSources.length >= 2 && (
-            <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-2xl rounded-2xl bg-[#071324]/95 backdrop-blur-xl border border-emerald-400/50 p-3 shadow-[0_16px_48px_rgba(0,0,0,0.85)] flex items-center justify-between gap-3">
+            <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-2xl rounded-lg bg-[#071324]/95 border border-emerald-400/50 p-3 shadow-[0_16px_48px_rgba(0,0,0,0.85)] flex items-center justify-between gap-3">
               <div className="min-w-0 flex items-center gap-2">
                 <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-xs font-extrabold text-emerald-300 tabular-nums shrink-0">
                   {selectedSources.length}/4
@@ -1014,11 +1014,11 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
             {loading && filteredChampionsMatches.length === 0 ? (
               <div className="space-y-3">
                 {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="h-32 rounded-2xl bg-[#0D0D12] border border-white/[0.08] skeleton-shimmer" />
+                  <div key={i} className="h-32 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] skeleton-shimmer" />
                 ))}
               </div>
             ) : filteredChampionsMatches.length === 0 ? (
-              <div className="p-6 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center space-y-2">
+              <div className="p-6 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-center space-y-2">
                 <p className="text-sm font-semibold text-zinc-200">
                   {pickLang(lang, {
                     es: 'No hay partidos de Champions League programados hoy o con ese filtro.',

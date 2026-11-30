@@ -59,11 +59,11 @@ export const GlobalIncomingInviteBanner: React.FC<GlobalIncomingInviteBannerProp
   return (
     <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[240] w-[calc(100%-20px)] max-w-[440px] space-y-2 pointer-events-none">
       {invite && (
-        <div className="pointer-events-auto p-3.5 rounded-3xl bg-[#141418]/96 backdrop-blur-2xl nc-specular-surface border border-[#9146FF]/55 shadow-[0_24px_70px_rgba(145,70,255,0.42)] flex flex-col gap-3 animate-fade-in">
+        <div className="pointer-events-auto p-3.5 rounded-xl bg-[var(--bg-elevated)]/96 nc-specular-surface border border-[var(--brand-primary)]/55 shadow-[0_24px_70px_rgba(145,70,255,0.42)] flex flex-col gap-3 animate-fade-in">
           <div className="flex items-start justify-between gap-2.5">
             <div className="flex items-center gap-3 min-w-0">
               <div
-                className="w-11 h-11 rounded-2xl flex items-center justify-center text-base font-bold text-white border border-white/20 shrink-0 shadow-md"
+                className="w-11 h-11 rounded-lg flex items-center justify-center text-base font-bold text-white border border-white/20 shrink-0 shadow-md"
                 style={{ backgroundColor: invite.fromUserColor || '#9146FF' }}
               >
                 {invite.fromUserAvatar && invite.fromUserAvatar.length <= 2
@@ -72,7 +72,7 @@ export const GlobalIncomingInviteBanner: React.FC<GlobalIncomingInviteBannerProp
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded-full bg-[#9146FF]/25 text-[#BF94FF] text-[10px] font-bold uppercase tracking-wider">
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--brand-primary)]/25 text-[var(--brand-glow)] text-[10px] font-bold uppercase tracking-wider">
                     {pickLang(lang, {
                       es: 'Invitación en Directo',
                       ca: 'Invitació en Directe',
@@ -112,7 +112,7 @@ export const GlobalIncomingInviteBanner: React.FC<GlobalIncomingInviteBannerProp
             <button
               type="button"
               onClick={() => onAcceptInvite(invite)}
-              className="min-h-10 px-4 rounded-2xl bg-[#9146FF] hover:bg-[#772CE8] active:scale-95 text-xs font-bold text-white flex items-center justify-center gap-1.5 shadow-[0_8px_24px_rgba(145,70,255,0.4)] cursor-pointer transition-all"
+              className="min-h-10 px-4 rounded-lg bg-[var(--brand-primary)] hover:bg-[#772CE8] active:scale-95 text-xs font-bold text-white flex items-center justify-center gap-1.5 shadow-[0_8px_24px_rgba(145,70,255,0.4)] cursor-pointer transition-all"
             >
               <RiffanPlayIcon size={14} tone="current" />
               <span>
@@ -127,7 +127,7 @@ export const GlobalIncomingInviteBanner: React.FC<GlobalIncomingInviteBannerProp
             <button
               type="button"
               onClick={onDismissInvite}
-              className="min-h-10 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-zinc-300 flex items-center justify-center cursor-pointer transition-colors"
+              className="min-h-10 px-4 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-zinc-300 flex items-center justify-center cursor-pointer transition-colors"
             >
               {pickLang(lang, { es: 'Ahora no', ca: 'Ara no', en: 'Not now' })}
             </button>
@@ -142,7 +142,7 @@ export const GlobalIncomingInviteBanner: React.FC<GlobalIncomingInviteBannerProp
             triggerHaptic('light');
             onDismissFriendNotice();
           }}
-          className="pointer-events-auto p-3 rounded-2xl bg-[#141418]/98 backdrop-blur-2xl nc-specular-surface border border-emerald-500/45 shadow-[0_18px_50px_rgba(0,0,0,0.75)] flex items-center justify-between gap-2.5 animate-fade-in cursor-pointer"
+          className="pointer-events-auto p-3 rounded-lg bg-[var(--bg-elevated)]/98 nc-specular-surface border border-emerald-500/45 shadow-[0_18px_50px_rgba(0,0,0,0.75)] flex items-center justify-between gap-2.5 animate-fade-in cursor-pointer"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <div

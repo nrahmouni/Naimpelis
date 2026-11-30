@@ -79,7 +79,7 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
   };
 
   return (
-    <div className="rounded-2xl bg-white/[0.04] nc-specular-surface border border-white/[0.08] p-4 space-y-4">
+    <div className="rounded-lg bg-white/[0.04] nc-specular-surface border border-white/[0.08] p-4 space-y-4">
       <form onSubmit={handleSaveName} className="space-y-2">
         <label className="block text-xs font-medium text-zinc-400">
           {pickLang(lang, {
@@ -94,7 +94,7 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
             value={draftName}
             onChange={(e) => setDraftName(e.target.value)}
             maxLength={24}
-            className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-[#26262C] border border-white/12 focus:border-[#9146FF] text-base sm:text-xs text-white outline-none"
+            className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-[var(--bg-elevated)] border border-white/12 focus:border-[var(--brand-primary)] text-base sm:text-xs text-white outline-none"
           />
           <button
             type="submit"
@@ -174,7 +174,7 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
       {/* Theme, Density, Lite Mode & Language Preferences */}
       <div className="pt-3 border-t border-white/[0.06] space-y-3">
         <div className="flex items-center gap-1.5 text-xs font-medium text-white">
-          <Palette className="w-4 h-4 text-[#BF94FF]" />
+          <Palette className="w-4 h-4 text-[var(--brand-glow)]" />
           <span>
             {pickLang(lang, {
               es: 'Apariencia, Rendimiento e Idioma',
@@ -184,47 +184,49 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           {(
             [
               {
-                id: 'light',
-                label: pickLang(lang, { es: 'Tema Claro', ca: 'Tema Clar', en: 'Light Theme', rif: 'Mod Acemlal', zh: '浅色主题' }),
-              },
-              {
-                id: 'dark',
-                label: pickLang(lang, { es: 'Tema Oscuro', ca: 'Tema Fosc', en: 'Dark Theme', rif: 'Mod Aberkan', zh: '深色主题' }),
+                id: 'obsidian',
+                label: pickLang(lang, { es: 'Obsidian', ca: 'Obsidian', en: 'Obsidian', rif: 'Obsidian', zh: '黑曜石 Obsidian' }),
               },
               {
                 id: 'oled',
-                label: pickLang(lang, { es: 'OLED Negro', ca: 'OLED Negre', en: 'OLED Black', rif: 'Aberkan OLED', zh: 'OLED 纯黑' }),
+                label: pickLang(lang, { es: 'Obsidian OLED', ca: 'Obsidian OLED', en: 'Obsidian OLED', rif: 'Aberkan OLED', zh: 'OLED 纯黑' }),
               },
               {
-                id: 'soft-dark',
-                label: pickLang(lang, { es: 'Noche Suave', ca: 'Nit Suau', en: 'Soft Night', rif: 'Iḍ Aḥlawan', zh: '柔和夜间' }),
+                id: 'daylight',
+                label: pickLang(lang, { es: 'Daylight', ca: 'Daylight', en: 'Daylight', rif: 'Mod Acemlal', zh: '日间 Daylight' }),
               },
               {
                 id: 'high-contrast',
                 label: pickLang(lang, { es: 'Alto Contraste', ca: 'Alt Contrast', en: 'High Contrast', rif: 'Kontrast Ameqqran', zh: '高对比度' }),
               },
             ] as { id: AppTheme; label: string }[]
-          ).map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setTheme(opt.id);
-              }}
-              className={`min-h-9 px-2.5 rounded-xl text-[11px] font-semibold border cursor-pointer transition-colors ${
-                theme === opt.id
-                  ? 'bg-[#9146FF] text-white border-[#9146FF]'
-                  : 'bg-[#26262C] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+          ).map((opt) => {
+            const isSelected =
+              theme === opt.id ||
+              (opt.id === 'obsidian' && (theme === 'dark' || theme === 'soft-dark')) ||
+              (opt.id === 'daylight' && theme === 'light');
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setTheme(opt.id);
+                }}
+                className={`min-h-9 px-2.5 rounded-[var(--radius-md)] text-[11px] font-semibold border cursor-pointer transition-colors ${
+                  isSelected
+                    ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-glow)]/50'
+                    : 'bg-[var(--bg-elevated)] hover:bg-white/[0.1] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -236,8 +238,8 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
                 onClick={() => setDensity(d)}
                 className={`min-h-8 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
                   density === d
-                    ? 'bg-[#9146FF] text-white border-[#9146FF]'
-                    : 'bg-[#26262C] border-white/[0.08] text-zinc-300'
+                    ? 'bg-[var(--brand-primary)] text-white border-[var(--brand-primary)]'
+                    : 'bg-[var(--bg-elevated)] border-white/[0.08] text-zinc-300'
                 }`}
               >
                 {d === 'comfortable'
@@ -251,7 +253,7 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
               className={`min-h-8 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
                 liteMode
                   ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
-                  : 'bg-[#26262C] border-white/[0.08] text-zinc-300'
+                  : 'bg-[var(--bg-elevated)] border-white/[0.08] text-zinc-300'
               }`}
             >
               {pickLang(lang, {
@@ -296,8 +298,8 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
                   }}
                   className={`min-h-10 px-1.5 rounded-xl text-[11px] font-semibold border cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
                     lang === l.id
-                      ? 'bg-[#9146FF] text-white border-[#A970FF]/70 shadow-[0_4px_12px_rgba(145,70,255,0.35)]'
-                      : 'bg-[#26262C] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300'
+                      ? 'bg-[var(--brand-primary)] text-white border-[#A970FF]/70 shadow-[0_4px_12px_rgba(145,70,255,0.35)]'
+                      : 'bg-[var(--bg-elevated)] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300'
                   }`}
                 >
                   <FlagBadgeSvg code={l.flag} className="w-4 h-3 shrink-0" />
@@ -371,7 +373,7 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
       {/* Google Cloud Account */}
       <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
         <div className="flex items-center gap-2 text-xs font-medium text-white">
-          <Cloud className={`w-4 h-4 ${authUser ? 'text-[#00F593]' : 'text-zinc-400'}`} />
+          <Cloud className={`w-4 h-4 ${authUser ? 'text-[var(--semantic-win)]' : 'text-zinc-400'}`} />
           <span>
             {authUser
               ? pickLang(lang, {
@@ -413,7 +415,7 @@ export const ProfileAccountSettingsCard: React.FC<ProfileAccountSettingsCardProp
                 triggerHaptic('medium');
                 await onSignIn();
               }}
-              className="w-full min-h-[42px] px-4 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              className="w-full min-h-[42px] px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#772CE8] text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>

@@ -430,7 +430,7 @@ export const RoomBoardGamePanel: React.FC<RoomBoardGamePanelProps> = ({
                 title={chessTheme === 'classic' ? 'Tema Neón' : 'Tema Clásico'}
                 className="h-8 px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] flex items-center gap-1 text-[11px] font-bold text-zinc-300 cursor-pointer"
               >
-                <Sparkles className="w-3 h-3 text-[#BF94FF]" />
+                <Sparkles className="w-3 h-3 text-[var(--brand-glow)]" />
                 <span className="hidden sm:inline">{chessTheme === 'classic' ? 'Clásico' : 'Neón'}</span>
               </button>
             )}
@@ -457,7 +457,7 @@ export const RoomBoardGamePanel: React.FC<RoomBoardGamePanelProps> = ({
                 type="button"
                 onClick={() => setIsExpanded((v) => !v)}
                 title={largeMode ? 'Reducir' : 'Ampliar'}
-                className="w-8 h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] flex items-center justify-center text-[#BF94FF] cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] flex items-center justify-center text-[var(--brand-glow)] cursor-pointer"
               >
                 {largeMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
               </button>
@@ -502,7 +502,7 @@ export const RoomBoardGamePanel: React.FC<RoomBoardGamePanelProps> = ({
             : gameState.inCheck
             ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
             : canInteractCurrentTurn
-            ? 'bg-[#9146FF]/15 border-[#9146FF]/40 text-[#DFCCFF]'
+            ? 'bg-[var(--brand-primary)]/15 border-[var(--brand-primary)]/40 text-[#DFCCFF]'
             : 'bg-white/[0.03] border-white/[0.06] text-zinc-300'
         }`}
       >
@@ -525,7 +525,7 @@ export const RoomBoardGamePanel: React.FC<RoomBoardGamePanelProps> = ({
                 triggerHaptic('medium');
                 onStartMatch();
               }}
-              className="h-7 px-3 rounded-lg bg-gradient-to-r from-[#9146FF] to-emerald-500 text-[11px] font-extrabold text-white flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95 shrink-0 shadow-md"
+              className="h-7 px-3 rounded-lg bg-gradient-to-r from-[var(--brand-primary)] to-emerald-500 text-[11px] font-extrabold text-white flex items-center gap-1 whitespace-nowrap cursor-pointer active:scale-95 shrink-0 shadow-md"
             >
               <Play className="w-3 h-3 fill-current" />
               <span>Play</span>
@@ -625,11 +625,11 @@ export const RoomBoardGamePanel: React.FC<RoomBoardGamePanelProps> = ({
 
       {isExpanded && (
         <div
-          className="fixed inset-0 z-[195] bg-black/85 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6"
+          className="fixed inset-0 z-[195] bg-black/85 flex items-center justify-center p-3 sm:p-6"
           onClick={() => setIsExpanded(false)}
         >
           <div
-            className="w-full max-w-[580px] rounded-3xl bg-[#141418] border border-white/[0.12] p-4 sm:p-5 shadow-[0_24px_80px_rgba(0,0,0,0.9)] max-h-[94dvh] overflow-y-auto"
+            className="w-full max-w-[580px] rounded-xl bg-[var(--bg-elevated)] border border-white/[0.12] p-4 sm:p-5 shadow-[0_24px_80px_rgba(0,0,0,0.9)] max-h-[94dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {renderBoardContent(true)}

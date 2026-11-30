@@ -197,29 +197,29 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
 
   return (
     <article
-      className={`cv-row-auto relative rounded-2xl p-4 space-y-3 border transition-colors ${
+      className={`cv-row-auto relative rounded-lg p-4 space-y-3 border transition-colors ${
         isPlayingThisMatch
-          ? 'bg-[#7C3AED]/[0.14] border-[#7C3AED] shadow-[0_8px_28px_rgba(124,58,237,0.22)]'
+          ? 'bg-white/[0.08] border-white/50 shadow-[0_8px_28px_rgba(255,255,255,0.1)]'
           : isFeaturedClub
-          ? 'bg-[#0D0D12] border-[#7C3AED]/35 hover:border-[#7C3AED]/70'
-          : 'bg-[#0D0D12] border-white/[0.08] hover:border-white/20'
+          ? 'bg-[var(--bg-surface)] border-white/20 hover:border-white/40'
+          : 'bg-[var(--bg-surface)] border-white/[0.08] hover:border-white/20'
       }`}
     >
       <button
         type="button"
         onClick={() => onOpenMatchSheet(item)}
         aria-label={`${item.homeTeam} vs ${item.awayTeam} (${localKickoffTime})`}
-        className="absolute inset-0 z-0 rounded-2xl cursor-pointer"
+        className="absolute inset-0 z-0 rounded-lg cursor-pointer"
       />
 
       {/* NIVEL 1: Cabecera (Horario / Vivo pulsante + Estrella Favorito con pop spring) */}
       <div className="relative z-[1] flex items-center justify-between gap-2 min-w-0">
         <div className="pointer-events-none flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0 text-xs leading-snug">
           {item.statusState === 'live' ? (
-            <span className="inline-flex items-center gap-1.5 text-[#EF4444] font-bold tracking-wide">
+            <span className="inline-flex items-center gap-1.5 text-[var(--semantic-live)] font-bold tracking-wide">
               <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#EF4444] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#EF4444]" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--semantic-live)] opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--semantic-live)]" />
               </span>
               <span>
                 {pickLang(lang, { es: 'EN VIVO', ca: 'EN DIRECTE', en: 'LIVE', zh: '直播中', rif: 'Srid' })}
@@ -227,7 +227,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
               </span>
             </span>
           ) : (
-            <span className="font-bold tabular-nums text-[#A78BFA]">
+            <span className="font-bold tabular-nums text-[var(--brand-glow)]">
               {localKickoffDateLabel && localKickoffDateLabel !== 'Hoy'
                 ? `${localKickoffDateLabel} · ${localKickoffTime}`
                 : `${pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Assa' })} · ${localKickoffTime}`}
@@ -274,7 +274,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
           })}
           className={`relative z-10 min-w-11 min-h-11 -my-1.5 -mr-1.5 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-colors shrink-0 ${
             isSaved
-              ? 'text-[#A78BFA] bg-[#7C3AED]/18'
+              ? 'text-[var(--brand-glow)] bg-[var(--brand-primary)]/18'
               : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
           }`}
         >
@@ -347,12 +347,13 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
               <button
                 type="button"
+                data-tv-focusable="true"
                 disabled={Boolean(loadingItemId)}
                 onClick={(e) => onQuickWatch(e, item, primaryEntry.idx)}
                 className={`min-h-[44px] w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl text-xs sm:text-[13px] font-semibold inline-flex items-center justify-between gap-2.5 cursor-pointer transition-colors active:scale-[0.99] border ${
                   activeVideoRawUrl && primaryEntry.ch.sourceUrl === activeVideoRawUrl
-                    ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_6px_20px_rgba(124,58,237,0.38)]'
-                    : 'bg-[#7C3AED]/90 hover:bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_4px_14px_rgba(124,58,237,0.24)]'
+                    ? 'bg-white border-white text-black shadow-md'
+                    : 'bg-white/[0.12] hover:bg-white text-white hover:text-black border-white/20 shadow-sm'
                 }`}
               >
                 <span className="inline-flex items-center gap-2 min-w-0">
@@ -363,7 +364,9 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                   )}
                   <span className="truncate">{primaryEntry.displayTitle}</span>
                 </span>
-                <span className="text-[11px] font-medium text-white/85 whitespace-nowrap shrink-0 tabular-nums">
+                <span className={`text-[11px] font-medium whitespace-nowrap shrink-0 tabular-nums ${
+                  activeVideoRawUrl && primaryEntry.ch.sourceUrl === activeVideoRawUrl ? 'text-black/80' : 'text-white/85'
+                }`}>
                   {primaryEntry.info.badgeText}
                 </span>
               </button>
@@ -385,7 +388,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                         : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.09] text-zinc-200 hover:text-white'
                     }`}
                   >
-                    <Tv className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                    <Tv className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
                     <span className="tabular-nums">
                       {pickLang(lang, {
                         es: `Señales (${formattedSignals.length})`,
@@ -475,7 +478,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                       }}
                       className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                         signalLangFilter === 'ALL'
-                          ? 'bg-[#7C3AED] text-white'
+                          ? 'bg-white text-black shadow-sm'
                           : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
                       }`}
                     >
@@ -501,7 +504,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                           }}
                           className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                             signalLangFilter === tabGroup
-                              ? 'bg-[#7C3AED] text-white'
+                              ? 'bg-white text-black shadow-sm'
                               : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
                           }`}
                         >
@@ -528,15 +531,15 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                         }}
                         className={`w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${
                           isFeedPlaying
-                            ? 'bg-[#7C3AED]/18 text-white'
+                            ? 'bg-white/[0.12] text-white font-bold'
                             : 'hover:bg-white/[0.06] text-zinc-100'
                         }`}
                       >
                         <span className="inline-flex items-center gap-2.5 min-w-0">
                           {isFeedPlaying ? (
-                            <Check className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                            <Check className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />
                           ) : (
-                            <Play className="w-3.5 h-3.5 text-[#A78BFA] fill-current shrink-0" />
+                            <Play className="w-3.5 h-3.5 text-[var(--brand-glow)] fill-current shrink-0" />
                           )}
                           <span className="text-xs font-semibold truncate">{entry.displayTitle}</span>
                         </span>
@@ -590,7 +593,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 zh: '查看赛前详情',
                 rif: 'Wali tfassil',
               })}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer bg-white/[0.05] hover:bg-[#7C3AED] border border-white/[0.08] hover:border-[#7C3AED] text-zinc-200 hover:text-white transition-all active:scale-95"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer bg-white/[0.05] hover:bg-[var(--brand-primary)] border border-white/[0.08] hover:border-[var(--brand-primary)] text-zinc-200 hover:text-white transition-all active:scale-95"
             >
               <span>{pickLang(lang, { es: 'Previa', ca: 'Prèvia', en: 'Preview', zh: '赛前', rif: 'Qbel' })}</span>
               <ChevronRight className="w-3.5 h-3.5" />

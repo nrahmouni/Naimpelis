@@ -226,7 +226,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
     <div
       className={
         variant === 'docked'
-          ? 'rounded-3xl nc-specular-surface border border-white/[0.11] shadow-[0_24px_60px_rgba(0,0,0,0.84)] overflow-hidden'
+          ? 'rounded-xl nc-specular-surface border border-white/[0.11] shadow-[0_24px_60px_rgba(0,0,0,0.84)] overflow-hidden'
           : 'space-y-4'
       }
     >
@@ -275,7 +275,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                   })}
                   className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
                 >
-                  <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#9146FF]' : ''}`} />
+                  <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-white' : ''}`} />
                 </button>
               )}
               <button
@@ -367,7 +367,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
           {tracks && tracks.length > 0 && onSelectTrack && (
             <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
               <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                <Radio className="w-3.5 h-3.5 text-[#BF94FF]" />
+                <Radio className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
                 <span>
                   {pickLang(lang, {
                     es: 'Canales de emisión disponibles',
@@ -389,13 +389,13 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                       }}
                       className={`min-h-9 px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border flex items-center gap-1.5 ${
                         isActiveSignal
-                          ? 'bg-[#9146FF] border-[#9146FF] text-white shadow-[0_4px_14px_rgba(145,70,255,0.35)]'
+                          ? 'bg-white border-white text-black shadow-sm'
                           : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.09] text-zinc-300 hover:text-white'
                       }`}
                     >
                       <span
                         className={`w-1.5 h-1.5 rounded-full ${
-                          isActiveSignal ? 'bg-[#00F593]' : 'bg-zinc-500'
+                          isActiveSignal ? 'bg-emerald-400' : 'bg-zinc-500'
                         }`}
                       />
                       <span>{tr.label || `Canal ${idx + 1}`}</span>
@@ -456,7 +456,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                 }}
                 className={`min-h-12 px-3.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition-all flex items-center gap-1.5 ${
                   activeTab === tab.key
-                    ? 'bg-[#9146FF] text-white shadow-sm'
+                    ? 'bg-white text-black shadow-sm'
                     : 'bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300 hover:text-white'
                 }`}
               >
@@ -471,7 +471,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
               type="button"
               disabled={matchAiBusy}
               onClick={() => void handleAskMatchAi()}
-              className="min-h-12 px-3.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition-all flex items-center gap-1.5 bg-[#00F593]/15 hover:bg-[#00F593]/25 border border-[#00F593]/35 text-[#00F593] shrink-0"
+              className="min-h-12 px-3.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition-all flex items-center gap-1.5 bg-[var(--semantic-win)]/15 hover:bg-[var(--semantic-win)]/25 border border-[var(--semantic-win)]/35 text-[var(--semantic-win)] shrink-0"
             >
               {matchAiBusy ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -495,16 +495,16 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                   className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
                   title={pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Refresh' })}
                 >
-                  <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#9146FF]' : ''}`} />
+                  <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-white' : ''}`} />
                 </button>
               )}
             </div>
           </div>
 
           {matchAiAnswer && (
-            <div className="rounded-2xl bg-[#141724] border border-[#00F593]/25 p-3.5 space-y-2 text-xs text-zinc-200 leading-relaxed">
+            <div className="rounded-lg bg-[#141724] border border-[var(--semantic-win)]/25 p-3.5 space-y-2 text-xs text-zinc-200 leading-relaxed">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-[#00F593] inline-flex items-center gap-1.5">
+                <span className="font-bold text-[var(--semantic-win)] inline-flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>
                     {pickLang(lang, {
@@ -531,7 +531,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                       href={s.uri}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-2 py-1 rounded-lg bg-white/[0.06] text-[11px] text-[#00F593] inline-flex items-center gap-1"
+                      className="px-2 py-1 rounded-lg bg-white/[0.06] text-[11px] text-[var(--semantic-win)] inline-flex items-center gap-1"
                     >
                       <span className="max-w-[160px] truncate">{s.title}</span>
                       <ExternalLink className="w-2.5 h-2.5" />
@@ -544,7 +544,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
 
           {loading && !details ? (
             <div className="py-10 flex items-center justify-center gap-2.5 text-xs text-zinc-300">
-              <Loader2 className="w-5 h-5 animate-spin text-[#9146FF]" />
+              <Loader2 className="w-5 h-5 animate-spin text-white" />
               <span>
                 {pickLang(lang, {
                   es: 'Sincronizando datos en tiempo real del partido...',

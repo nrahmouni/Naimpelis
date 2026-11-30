@@ -252,6 +252,15 @@ export interface AdminOverviewSnapshot {
   }>;
   improvementsTotal: number;
   improvementsByPhase: Record<string, number>;
+  featureFlags?: Array<{
+    key: string;
+    label: string;
+    description: string;
+    phase: string;
+    enabled: boolean;
+    updatedAt: number;
+    updatedBy?: string;
+  }>;
 }
 
 export interface PlatformQoeSummary {

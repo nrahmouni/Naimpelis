@@ -574,7 +574,7 @@ export const PinturilloStage: React.FC<PinturilloStageProps> = ({
       </div>
 
       {/* Warm Artist Paper Easel Canvas Viewport */}
-      <div className="relative flex-1 min-h-0 rounded-2xl p-1.5 sm:p-2 bg-gradient-to-b from-[#2E241D] to-[#18120E] border-2 border-[#544131] shadow-[0_12px_32px_rgba(0,0,0,0.75),inset_0_1px_1px_rgba(255,255,255,0.18)] flex flex-col overflow-hidden">
+      <div className="relative flex-1 min-h-0 rounded-lg p-1.5 sm:p-2 bg-gradient-to-b from-[#2E241D] to-[#18120E] border-2 border-[#544131] shadow-[0_12px_32px_rgba(0,0,0,0.75),inset_0_1px_1px_rgba(255,255,255,0.18)] flex flex-col overflow-hidden">
         <div
           ref={containerRef}
           className="relative flex-1 min-h-0 rounded-xl overflow-hidden bg-[#FAF6EE] shadow-[inset_0_2px_8px_rgba(0,0,0,0.18),inset_0_-2px_6px_rgba(0,0,0,0.09)] select-none"
@@ -595,7 +595,7 @@ export const PinturilloStage: React.FC<PinturilloStageProps> = ({
             {latestGuesses.map((g) => (
               <div
                 key={g.id}
-                className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold backdrop-blur-md shadow-sm truncate ${
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold shadow-sm truncate ${
                   g.kind === 'correct'
                     ? 'bg-emerald-600/90 text-white'
                     : g.kind === 'close'

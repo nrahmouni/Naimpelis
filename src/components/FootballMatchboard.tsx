@@ -660,7 +660,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
   return (
     <>
       <div className="space-y-4">
-        <section className="rounded-2xl overflow-hidden bg-[#0D0D12] border border-white/[0.08]">
+        <section className="rounded-lg overflow-hidden bg-[var(--bg-surface)] border border-white/[0.08]">
           <div className="px-4 py-3 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-1.5 flex-wrap">
               {statusOptions.map((opt) => {
@@ -675,12 +675,12 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                     }}
                     className={`min-h-10 px-3.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5 ${
                       active
-                        ? 'bg-[#7C3AED] text-white shadow-[0_6px_18px_rgba(124,58,237,0.35)]'
+                        ? 'bg-[var(--brand-primary)] text-white shadow-[0_6px_18px_rgba(124,58,237,0.35)]'
                         : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300'
                     }`}
                   >
                     {opt.id === 'live' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#EF4444]" aria-hidden="true" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--semantic-live)]" aria-hidden="true" />
                     )}
                     <span>{opt.label}</span>
                   </button>
@@ -700,7 +700,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                     onSearchQueryChange('');
                   }
                 }}
-                className="min-h-10 px-3.5 rounded-xl bg-[#7C3AED]/18 hover:bg-[#7C3AED]/28 border border-[#7C3AED]/45 text-xs font-bold text-[#E9D5FF] whitespace-nowrap cursor-pointer shrink-0 ml-auto active:scale-95 transition-all"
+                className="min-h-10 px-3.5 rounded-xl bg-[var(--brand-primary)]/18 hover:bg-[var(--brand-primary)]/28 border border-[var(--brand-primary)]/45 text-xs font-bold text-[#E9D5FF] whitespace-nowrap cursor-pointer shrink-0 ml-auto active:scale-95 transition-all"
               >
                 {pickLang(lang, { es: 'Volver a Hoy', ca: 'Tornar a Avui', en: 'Back to Today', zh: '返回今天', rif: 'Uɣal ar Assa' })}
               </button>
@@ -725,7 +725,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <label className="relative px-2.5 min-h-10 flex items-center gap-1.5 text-xs font-bold text-white whitespace-nowrap cursor-pointer hover:text-[#C4B5FD] transition-colors">
-                  <Calendar className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                  <Calendar className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />
                   <span>{activeDateLabel}</span>
                   <input
                     type="date"
@@ -771,7 +771,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
           </div>
 
           {/* Full-Season Navigable Calendar Bar */}
-          <div className="px-3 sm:px-4 py-2 bg-[#0D0D12] flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+          <div className="px-3 sm:px-4 py-2 bg-[var(--bg-surface)] flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
             {(
               [
                 {
@@ -840,7 +840,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                   }}
                   className={`min-h-9 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
                     isScopeActive
-                      ? 'bg-[#7C3AED] border-[#7C3AED] text-white'
+                      ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white'
                       : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300 hover:text-white'
                   }`}
                 >
@@ -851,7 +851,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
           </div>
 
           {calendarScope && (
-            <div className="px-4 py-2 bg-[#7C3AED]/[0.12] border-t border-[#7C3AED]/25 text-xs">
+            <div className="px-4 py-2 bg-[var(--brand-primary)]/[0.12] border-t border-[var(--brand-primary)]/25 text-xs">
               <span className="text-[#E9D5FF] font-semibold leading-snug">
                 {pickLang(lang, {
                   es: 'Calendario completo · Toda la temporada navegable de la competición',
@@ -867,8 +867,8 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
 
         {loading && matches.length === 0 ? (
           <div className="space-y-3">
-            <div className="px-4 py-3 rounded-2xl bg-[#0D0D12] border border-white/[0.08] flex items-center gap-2.5 text-xs font-semibold text-[#C4B5FD]">
-              <span className="w-2 h-2 rounded-full bg-[#7C3AED] animate-pulse shrink-0" />
+            <div className="px-4 py-3 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center gap-2.5 text-xs font-semibold text-[#C4B5FD]">
+              <span className="w-2 h-2 rounded-full bg-[var(--brand-primary)] animate-pulse shrink-0" />
               <span>
                 {calendarScope
                   ? pickLang(lang, {
@@ -887,7 +887,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
               {Array.from({ length: 5 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="h-32 rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 flex flex-col justify-between skeleton-shimmer"
+                  className="h-32 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 flex flex-col justify-between skeleton-shimmer"
                 >
                   <div className="w-28 h-3.5 rounded bg-white/[0.06]" />
                   <div className="space-y-2">
@@ -900,7 +900,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
             </div>
           </div>
         ) : groupedCompetitions.length === 0 ? (
-          <div className="p-8 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center space-y-3">
+          <div className="p-8 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-center space-y-3">
             <p className="text-sm text-zinc-200 font-semibold">
               {fetchError
                 ? pickLang(lang, {
@@ -937,7 +937,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setStatusTab('all')}
-                  className="min-h-11 px-4 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-white text-xs font-bold cursor-pointer active:scale-95 transition-all"
+                  className="min-h-11 px-4 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-white text-xs font-bold cursor-pointer active:scale-95 transition-all"
                 >
                   {pickLang(lang, {
                     es: 'Ver todos los partidos',
@@ -966,7 +966,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                       onSearchQueryChange('');
                     }
                   }}
-                  className="min-h-11 px-4 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-white text-xs font-bold cursor-pointer active:scale-95 transition-all"
+                  className="min-h-11 px-4 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-white text-xs font-bold cursor-pointer active:scale-95 transition-all"
                 >
                   {pickLang(lang, {
                     es: 'Limpiar filtros',
@@ -981,7 +981,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                   triggerHaptic('light');
                   void fetchBoard(false);
                 }}
-                className="min-h-11 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-100 text-xs font-bold cursor-pointer active:scale-95 transition-all"
+                className="min-h-11 px-4 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-100 text-xs font-bold cursor-pointer active:scale-95 transition-all"
               >
                 {pickLang(lang, {
                   es: 'Reintentar',
@@ -995,7 +995,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
           <div className="space-y-5">
             {groupedCompetitions.map((group) => (
               <section key={group.key} className="space-y-3">
-                <div className="px-4 py-2.5 rounded-2xl bg-[#0D0D12] border border-white/[0.08] flex items-center gap-2.5">
+                <div className="px-4 py-2.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center gap-2.5">
                   <RegionFlagImg
                     src={group.regionFlagUrl}
                     alt={group.regionName}

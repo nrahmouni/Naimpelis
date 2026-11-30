@@ -107,7 +107,7 @@ export const MusicLanguageDropdown: React.FC = () => {
         <div
           role="listbox"
           aria-label="Language"
-          className="absolute right-0 mt-2 w-44 rounded-2xl bg-[#0C0C0F]/98 backdrop-blur-2xl border border-[#3B82F6]/25 shadow-[0_18px_48px_rgba(0,0,0,0.85)] p-1.5 space-y-0.5 z-50 animate-fade-in"
+          className="absolute right-0 mt-2 w-44 rounded-lg bg-[#0C0C0F]/98 border border-[#3B82F6]/25 shadow-[0_18px_48px_rgba(0,0,0,0.85)] p-1.5 space-y-0.5 z-50 animate-fade-in"
         >
           {MUSIC_LANGUAGES.map((item) => {
             const selected = item.id === musicLang;

@@ -82,7 +82,7 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
   };
 
   return (
-    <div className="rounded-2xl bg-white/[0.04] nc-specular-surface border border-white/[0.08] p-4 space-y-4">
+    <div className="rounded-lg bg-white/[0.04] nc-specular-surface border border-white/[0.08] p-4 space-y-4">
       <div className="flex items-center justify-between gap-2">
         <div>
           <div className="text-xs font-medium text-zinc-400">
@@ -109,7 +109,7 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
         >
           {copiedInvite ? (
             <>
-              <Check className="w-3.5 h-3.5 text-[#00F593]" />
+              <Check className="w-3.5 h-3.5 text-[var(--semantic-win)]" />
               <span>
                 {pickLang(lang, {
                   es: 'Copiado',
@@ -120,7 +120,7 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
             </>
           ) : (
             <>
-              <Share2 className="w-3.5 h-3.5 text-[#BF94FF]" />
+              <Share2 className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
               <span>
                 {pickLang(lang, {
                   es: 'Copiar link',
@@ -141,7 +141,7 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
             onCreateNewRoom();
             onClose();
           }}
-          className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-xs font-semibold text-white flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+          className="flex-1 min-h-[44px] px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#772CE8] text-xs font-semibold text-white flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
         >
           <Plus className="w-4 h-4" />
           <span>
@@ -191,9 +191,9 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
               onClose();
               onLeaveRoom();
             }}
-            className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-[#9146FF]/15 border border-white/12 hover:border-[#9146FF]/35 text-xs font-semibold text-zinc-200 hover:text-white flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+            className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-[var(--brand-primary)]/15 border border-white/12 hover:border-[var(--brand-primary)]/35 text-xs font-semibold text-zinc-200 hover:text-white flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
           >
-            <LogOut className="w-4 h-4 text-[#BF94FF]" />
+            <LogOut className="w-4 h-4 text-[var(--brand-glow)]" />
             <span>
               {pickLang(lang, {
                 es: 'Salir al Inicio',
@@ -215,7 +215,7 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
             ca: "Unir-se a codi o enllaç d'amic...",
             en: 'Join friend code or link...',
           })}
-          className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-[#26262C] border border-white/10 focus:border-[#9146FF] text-base sm:text-xs font-mono text-white placeholder:text-zinc-500 outline-none"
+          className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-[var(--bg-elevated)] border border-white/10 focus:border-[var(--brand-primary)] text-base sm:text-xs font-mono text-white placeholder:text-zinc-500 outline-none"
         />
         <button
           type="submit"
@@ -247,8 +247,8 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
                   key={sr.roomCode}
                   className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
                     isCurrent
-                      ? 'bg-[#9146FF]/15 border-[#9146FF]/45'
-                      : 'bg-[#26262C] border-white/[0.08]'
+                      ? 'bg-[var(--brand-primary)]/15 border-[var(--brand-primary)]/45'
+                      : 'bg-[var(--bg-elevated)] border-white/[0.08]'
                   }`}
                 >
                   <button
@@ -329,7 +329,7 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
                     onSwitchRoom(r.id, r.name);
                     onClose();
                   }}
-                  className="h-9 px-3 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors bg-[#26262C] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300"
+                  className="h-9 px-3 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors bg-[var(--bg-elevated)] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300"
                 >
                   <span className="truncate max-w-[130px]">{r.name}</span>
                   <span className="font-mono text-[10px] text-zinc-500">#{r.id}</span>
@@ -342,7 +342,7 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
       {/* Scheduled Room Reminder Builder */}
       <div className="pt-2.5 border-t border-white/[0.06] space-y-2">
         <div className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5">
-          <CalendarPlus className="w-3.5 h-3.5 text-[#BF94FF]" />
+          <CalendarPlus className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
           <span>
             {pickLang(lang, {
               es: 'Programar sesión en sala',
@@ -361,13 +361,13 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
               ca: 'Pel·lícula o partit avui...',
               en: 'Movie or match tonight...',
             })}
-            className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#26262C] border border-white/10 focus:border-[#9146FF] text-xs text-white placeholder:text-zinc-500 outline-none"
+            className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[var(--bg-elevated)] border border-white/10 focus:border-[var(--brand-primary)] text-xs text-white placeholder:text-zinc-500 outline-none"
           />
           <input
             type="time"
             value={scheduleTime}
             onChange={(e) => setScheduleTime(e.target.value)}
-            className="h-9 px-2 rounded-xl bg-[#26262C] border border-white/10 text-xs text-white outline-none"
+            className="h-9 px-2 rounded-xl bg-[var(--bg-elevated)] border border-white/10 text-xs text-white outline-none"
           />
           <button
             type="button"
@@ -391,7 +391,7 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
               });
               setScheduleTitle('');
             }}
-            className="h-9 px-3 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-xs font-semibold text-white cursor-pointer shrink-0"
+            className="h-9 px-3 rounded-xl bg-[var(--brand-primary)] hover:bg-[#772CE8] text-xs font-semibold text-white cursor-pointer shrink-0"
           >
             +
           </button>
@@ -401,7 +401,7 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
             {scheduledRooms.slice(0, 3).map((sr) => (
               <div
                 key={sr.id}
-                className="px-2.5 py-2 rounded-xl bg-[#26262C] border border-white/[0.08] flex items-center justify-between gap-2 text-xs"
+                className="px-2.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-white/[0.08] flex items-center justify-between gap-2 text-xs"
               >
                 <div className="min-w-0">
                   <span className="font-semibold text-white truncate block">{sr.title}</span>

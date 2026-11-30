@@ -177,7 +177,7 @@ export const ClipBoxHostsVaultTab: React.FC<ClipBoxHostsVaultTabProps> = ({
               ca: 'Filtrar per host, idioma, extractor o ruta...',
               en: 'Filter by host, language, extractor or URL...',
             })}
-            className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-[#0D0D12] border border-white/[0.1] focus:border-[#06B6D4] text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+            className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-[var(--bg-surface)] border border-white/[0.1] focus:border-[#06B6D4] text-sm text-white placeholder:text-zinc-500 focus:outline-none"
           />
         </div>
 
@@ -185,7 +185,7 @@ export const ClipBoxHostsVaultTab: React.FC<ClipBoxHostsVaultTabProps> = ({
           type="button"
           onClick={() => void probeVisibleBatch()}
           disabled={batchProbing}
-          className="min-h-11 px-4 rounded-xl bg-[#0D0D12] hover:bg-white/[0.08] border border-white/[0.12] text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-60"
+          className="min-h-11 px-4 rounded-xl bg-[var(--bg-surface)] hover:bg-white/[0.08] border border-white/[0.12] text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-60"
         >
           {batchProbing ? (
             <Loader2 className="w-4 h-4 animate-spin text-[#22D3EE]" />
@@ -215,8 +215,8 @@ export const ClipBoxHostsVaultTab: React.FC<ClipBoxHostsVaultTabProps> = ({
               }}
               className={`min-h-11 px-3.5 rounded-xl border text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
                 active
-                  ? 'bg-[#7C3AED] border-[#7C3AED] text-white'
-                  : 'bg-[#0D0D12] border-white/[0.08] text-zinc-300 hover:text-white hover:bg-white/[0.06]'
+                  ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white'
+                  : 'bg-[var(--bg-surface)] border-white/[0.08] text-zinc-300 hover:text-white hover:bg-white/[0.06]'
               }`}
             >
               <span>{cat.label}</span>
@@ -235,7 +235,7 @@ export const ClipBoxHostsVaultTab: React.FC<ClipBoxHostsVaultTabProps> = ({
           return (
             <div
               key={h.host}
-              className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-white/[0.16] transition-colors overflow-hidden"
+              className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-white/[0.16] transition-colors overflow-hidden"
             >
               <div className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <button
@@ -299,7 +299,7 @@ export const ClipBoxHostsVaultTab: React.FC<ClipBoxHostsVaultTabProps> = ({
                     onClick={() => onSendToDecoder(h.urls[0] || h.host)}
                     className="min-h-11 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer"
                   >
-                    <KeyRound className="w-3.5 h-3.5 text-[#A78BFA]" />
+                    <KeyRound className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
                     <span>Descifrar</span>
                   </button>
 
@@ -340,14 +340,14 @@ export const ClipBoxHostsVaultTab: React.FC<ClipBoxHostsVaultTabProps> = ({
                           onClick={() => onSendToDecoder(u)}
                           className="min-h-10 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[11px] font-semibold text-zinc-200 flex items-center gap-1 cursor-pointer"
                         >
-                          <Code2 className="w-3.5 h-3.5 text-[#A78BFA]" />
+                          <Code2 className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
                           <span>Analizar</span>
                         </button>
                         {isPlayableUrl(u) && (
                           <button
                             type="button"
                             onClick={() => onPlayCustomUrl(u)}
-                            className="min-h-10 px-3 rounded-lg bg-[#7C3AED] hover:bg-[#8B5CF6] text-[11px] font-semibold text-white flex items-center gap-1 cursor-pointer"
+                            className="min-h-10 px-3 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-[11px] font-semibold text-white flex items-center gap-1 cursor-pointer"
                           >
                             <Play className="w-3 h-3 fill-current" />
                             <span>Abrir</span>
@@ -368,7 +368,7 @@ export const ClipBoxHostsVaultTab: React.FC<ClipBoxHostsVaultTabProps> = ({
           <button
             type="button"
             onClick={() => setVisibleLimit((n) => n + 80)}
-            className="min-h-11 px-5 rounded-xl bg-[#0D0D12] hover:bg-white/[0.08] border border-white/[0.12] text-xs font-semibold text-white cursor-pointer tabular-nums"
+            className="min-h-11 px-5 rounded-xl bg-[var(--bg-surface)] hover:bg-white/[0.08] border border-white/[0.12] text-xs font-semibold text-white cursor-pointer tabular-nums"
           >
             Mostrar más ({filteredHosts.length - visibleLimit} restantes)
           </button>

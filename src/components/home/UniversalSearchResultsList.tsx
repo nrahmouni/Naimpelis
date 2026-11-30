@@ -153,7 +153,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                     onDismissSearch();
                     onOpenMusicWorld?.();
                   }}
-                  className="shrink-0 min-h-11 px-3 py-2 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#3B82F6]/50 flex items-center gap-2.5 cursor-pointer transition-all"
+                  className="shrink-0 min-h-11 px-3 py-2 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#3B82F6]/50 flex items-center gap-2.5 cursor-pointer transition-all"
                 >
                   <CoverArt
                     src={artist.picture}
@@ -192,10 +192,10 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                         mStore.playTrack(track, matchedMusic.tracks);
                       }
                     }}
-                    className={`flex items-center justify-between gap-3 p-2.5 rounded-2xl border text-left cursor-pointer transition-all active:scale-95 ${
+                    className={`flex items-center justify-between gap-3 p-2.5 rounded-lg border text-left cursor-pointer transition-all active:scale-95 ${
                       isActive
                         ? 'bg-[#3B82F6]/16 border-[#3B82F6]/60'
-                        : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.08] hover:border-[#3B82F6]/45'
+                        : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border-white/[0.08] hover:border-[#3B82F6]/45'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -248,10 +248,10 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                       if (isActive) mStore.togglePlayPause();
                       else mStore.playRadio(station);
                     }}
-                    className={`flex items-center justify-between gap-3 p-2.5 rounded-2xl border text-left cursor-pointer transition-all ${
+                    className={`flex items-center justify-between gap-3 p-2.5 rounded-lg border text-left cursor-pointer transition-all ${
                       isActive
                         ? 'bg-[#3B82F6]/16 border-[#3B82F6]/60'
-                        : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.08] hover:border-[#3B82F6]/45'
+                        : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border-white/[0.08] hover:border-[#3B82F6]/45'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -284,7 +284,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
       {(activeCategory === 'all' || activeCategory === 'sports') &&
         matchedSports.length > 0 && (
           <div className="space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#00F593]">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--semantic-win)]">
               <RiffanFootballIcon size={14} animate="hover" />
               <span>
                 {pickLang(lang, {
@@ -305,7 +305,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                     onBeforeDirectPlay?.();
                     onPlayMatch(match);
                   }}
-                  className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#00F593]/50 text-left cursor-pointer transition-all active:scale-95"
+                  className="flex items-center justify-between gap-3 p-3.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[var(--semantic-win)]/50 text-left cursor-pointer transition-all active:scale-95"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400 font-medium">
@@ -358,7 +358,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                   onBeforeDirectPlay?.();
                   onPlayChannel(ch);
                 }}
-                className="flex items-center gap-2.5 p-3 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-sky-400/50 text-left cursor-pointer transition-all active:scale-95"
+                className="flex items-center gap-2.5 p-3 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-sky-400/50 text-left cursor-pointer transition-all active:scale-95"
               >
                 <ChannelLogoBadge channel={ch} size="sm" />
                 <div className="min-w-0">
@@ -397,7 +397,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                     onDismissSearch();
                     onSelectGame(game.id);
                   }}
-                  className="flex items-center justify-between gap-2.5 p-3.5 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#7C3AED]/60 text-left cursor-pointer transition-all active:scale-95"
+                  className="flex items-center justify-between gap-2.5 p-3.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 text-left cursor-pointer transition-all active:scale-95"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="text-2xl shrink-0">{game.icon}</span>
@@ -406,7 +406,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                       <p className="text-[11px] text-zinc-400 leading-snug mt-0.5">{game.desc}</p>
                     </div>
                   </div>
-                  <span className="px-3 py-1.5 rounded-xl bg-[#7C3AED]/20 text-[#C4A7FF] text-[11px] font-bold shrink-0">
+                  <span className="px-3 py-1.5 rounded-xl bg-[var(--brand-primary)]/20 text-[#C4A7FF] text-[11px] font-bold shrink-0">
                     {pickLang(lang, { es: 'Jugar', ca: 'Jugar', en: 'Play' })}
                   </span>
                 </button>
@@ -419,7 +419,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
       {(activeCategory === 'all' || activeCategory === 'movies') &&
         matchedMovies.length > 0 && (
           <div className="space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#BF94FF]">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--brand-glow)]">
               <Film className="w-3.5 h-3.5" />
               <span>
                 {pickLang(lang, {
@@ -439,9 +439,9 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                     triggerHaptic('light');
                     onOpenMovieDetails(movie);
                   }}
-                  className="group rounded-2xl overflow-hidden bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#7C3AED]/60 text-left cursor-pointer transition-all active:scale-95 flex flex-col"
+                  className="group rounded-lg overflow-hidden bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 text-left cursor-pointer transition-all active:scale-95 flex flex-col"
                 >
-                  <div className="relative aspect-[2/3] w-full bg-[#000000]">
+                  <div className="relative aspect-[2/3] w-full bg-[var(--bg-obsidian)]">
                     <PosterImage
                       src={movie.poster}
                       alt={movie.title}
@@ -454,7 +454,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                       movie.is4k ||
                         (movie.tmdbId && FOUR_K_FEATURED_TMDB_IDS.includes(movie.tmdbId))
                     ) && (
-                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/85 backdrop-blur-md border border-amber-400/80 text-[9px] font-black tracking-wider text-amber-300 shadow-sm flex items-center gap-1">
+                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/85 border border-amber-400/80 text-[9px] font-black tracking-wider text-amber-300 shadow-sm flex items-center gap-1">
                         <span>4K</span>
                         <span className="text-[8px] text-cyan-300">HDR</span>
                       </span>
@@ -511,9 +511,9 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                     triggerHaptic('light');
                     onOpenSeriesPage(s);
                   }}
-                  className="group rounded-2xl overflow-hidden bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#7C3AED]/60 text-left cursor-pointer transition-all active:scale-95 flex flex-col"
+                  className="group rounded-lg overflow-hidden bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 text-left cursor-pointer transition-all active:scale-95 flex flex-col"
                 >
-                  <div className="relative aspect-[2/3] w-full bg-[#000000]">
+                  <div className="relative aspect-[2/3] w-full bg-[var(--bg-obsidian)]">
                     <PosterImage
                       src={s.poster}
                       alt={s.title}

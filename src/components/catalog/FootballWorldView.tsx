@@ -159,10 +159,10 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
     return (
       <div
         key={ch.id}
-        className={`relative group min-h-[76px] p-4 rounded-2xl border flex items-center justify-between gap-3 transition-all ${
+        className={`relative group min-h-[76px] p-4 rounded-lg border flex items-center justify-between gap-3 transition-all ${
           isPlaying
-            ? 'border-[#7C3AED] bg-[#7C3AED]/[0.14] shadow-[0_8px_24px_rgba(124,58,237,0.2)]'
-            : 'bg-[#0D0D12] border-white/[0.08] hover:border-white/20'
+            ? 'border-white/35 bg-white/[0.09] shadow-[0_8px_24px_rgba(0,0,0,0.45)]'
+            : 'bg-white/[0.03] border-white/[0.07] hover:border-white/[0.18] hover:bg-white/[0.06]'
         }`}
       >
         <button
@@ -172,7 +172,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             onPlayTdtChannel(ch, 0);
           }}
           aria-label={`${pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })} ${ch.name}`}
-          className="absolute inset-0 z-0 rounded-2xl cursor-pointer"
+          className="absolute inset-0 z-0 rounded-lg cursor-pointer"
         />
 
         <div className="relative z-10 flex-1 min-w-0 flex items-center gap-3 pointer-events-none">
@@ -213,9 +213,9 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             }}
             aria-pressed={faved}
             aria-label={pickLang(lang, { es: 'Favorito', ca: 'Favorit', en: 'Favorite' })}
-            className={`min-w-11 min-h-11 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+            className={`min-w-11 min-h-11 rounded-full flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
               faved
-                ? 'text-[#A78BFA] bg-[#7C3AED]/18'
+                ? 'text-amber-300 bg-amber-400/15'
                 : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
             }`}
           >
@@ -229,7 +229,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   return (
     <div ref={pull.containerRef} {...pull.pullHandlers} className="space-y-4">
       {pull.pullDistance > 10 && (
-        <div className="text-center text-xs text-[#A78BFA] font-semibold py-1">
+        <div className="text-center text-xs text-[var(--brand-glow)] font-semibold py-1">
           {pull.isRefreshing
             ? pickLang(lang, {
                 es: 'Actualizando...',
@@ -266,18 +266,16 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             triggerHaptic('light');
             setFutbolFiltersOpen(true);
           }}
-          className={`min-h-12 px-4 rounded-2xl border text-xs font-bold inline-flex items-center gap-2 shrink-0 cursor-pointer active:scale-95 transition-all ${
+          className={`min-h-11 px-4 rounded-full border text-xs font-semibold inline-flex items-center gap-2 shrink-0 cursor-pointer active:scale-95 transition-all ${
             activeFilterCount > 0
-              ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_6px_20px_rgba(124,58,237,0.38)]'
-              : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
+              ? 'rtv-cta-primary border-transparent shadow-[0_8px_22px_rgba(0,0,0,0.4)]'
+              : 'bg-white/[0.06] hover:bg-white/[0.11] border-white/[0.1] text-zinc-200'
           }`}
         >
-          <SlidersHorizontal
-            className={`w-4 h-4 ${activeFilterCount > 0 ? 'text-white' : 'text-[#A78BFA]'}`}
-          />
+          <SlidersHorizontal className="w-4 h-4" />
           <span>{pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}</span>
           {activeFilterCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-white font-mono text-[11px] tabular-nums leading-none">
+            <span className="px-1.5 py-0.5 rounded-full bg-black/20 font-mono text-[11px] tabular-nums leading-none">
               {activeFilterCount}
             </span>
           )}
@@ -293,7 +291,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
               triggerHaptic('light');
               onNavigateWorld('champions');
             }}
-            className="min-h-11 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-sky-400/50 text-xs font-semibold text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            className="min-h-11 px-3.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-sky-400/50 text-xs font-semibold text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
             {pickLang(lang, {
               es: `MultiChampions (1–${maxMultiScreens} pantallas)`,
@@ -308,7 +306,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
               triggerHaptic('light');
               onNavigateWorld('movistardazn');
             }}
-            className="min-h-11 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#00A9E0]/55 text-xs font-semibold text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            className="min-h-11 px-3.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#00A9E0]/55 text-xs font-semibold text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
             DAZN & Movistar+
           </button>
@@ -319,7 +317,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
         <React.Suspense
           fallback={
             <div className="py-10 flex justify-center">
-              <Loader2 className="w-6 h-6 animate-spin text-[#7C3AED]" />
+              <Loader2 className="w-6 h-6 animate-spin text-zinc-300" />
             </div>
           }
         >
@@ -375,10 +373,10 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
         <div className="space-y-4">
           {loadingTdt && footballSectionLiveChannels.length === 0 ? (
             <div className="py-10 flex justify-center">
-              <Loader2 className="w-6 h-6 animate-spin text-[#7C3AED]" />
+              <Loader2 className="w-6 h-6 animate-spin text-[var(--brand-primary)]" />
             </div>
           ) : favChannels.length === 0 && regularChannels.length === 0 ? (
-            <div className="py-10 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center text-sm text-zinc-400">
+            <div className="py-10 px-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-center text-sm text-zinc-400">
               {futbolFavOnly
                 ? pickLang(lang, {
                     es: 'No tienes canales de fútbol favoritos todavía.',
@@ -396,7 +394,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
               {favChannels.length > 0 && (
                 <section className="space-y-3">
                   <div className="flex items-center gap-2 px-1">
-                    <Star className="w-4 h-4 text-[#A78BFA] fill-current" />
+                    <Star className="w-4 h-4 text-[var(--brand-glow)] fill-current" />
                     <h3 className="text-sm font-bold text-white">
                       {pickLang(lang, { es: 'Favoritos', ca: 'Favorits', en: 'Favorites' })}
                     </h3>
@@ -440,7 +438,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
                 setFootballLiveBrand('all');
                 setFutbolFavOnly(false);
               }}
-              className="flex-1 min-h-12 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all"
+              className="flex-1 min-h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-white cursor-pointer active:scale-95 transition-all"
             >
               {pickLang(lang, { es: 'Limpiar', ca: 'Netejar', en: 'Reset' })}
             </button>
@@ -450,7 +448,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
                 triggerHaptic('light');
                 setFutbolFiltersOpen(false);
               }}
-              className="flex-1 min-h-12 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(124,58,237,0.35)]"
+              className="flex-1 min-h-11 rounded-full rtv-cta-primary text-xs font-bold cursor-pointer active:scale-95 transition-all"
             >
               {pickLang(lang, { es: 'Aplicar', ca: 'Aplicar', en: 'Apply' })}
             </button>
@@ -490,10 +488,10 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
                       setEffectiveFutbolTab('matches');
                     }
                   }}
-                  className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold border cursor-pointer active:scale-95 transition-all ${
+                  className={`min-h-10 px-3.5 rounded-full text-xs font-semibold border cursor-pointer active:scale-95 transition-all ${
                     futbolLeagueFilter === lg.id
-                      ? 'bg-[#7C3AED] border-[#7C3AED] text-white'
-                      : 'bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.09]'
+                      ? 'rtv-cta-primary border-transparent'
+                      : 'bg-white/[0.05] border-white/[0.09] text-zinc-200 hover:bg-white/[0.1]'
                   }`}
                 >
                   {lg.label}
@@ -540,17 +538,17 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
                         setFutbolLangFilter('all');
                       }
                     }}
-                    className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all ${
+                    className={`min-h-10 px-3.5 rounded-full text-xs font-semibold border inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all ${
                       active
-                        ? 'bg-[#7C3AED] border-[#7C3AED] text-white'
-                        : 'bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.09]'
+                        ? 'rtv-cta-primary border-transparent'
+                        : 'bg-white/[0.05] border-white/[0.09] text-zinc-200 hover:bg-white/[0.1]'
                     }`}
                   >
                     <FlagBadgeSvg code={br.flagCode} className="w-4 h-2.5 shrink-0" />
                     <span>{br.label}</span>
                     <span
                       className={`text-[11px] font-mono tabular-nums ${
-                        active ? 'text-white/90' : 'text-zinc-400'
+                        active ? 'opacity-80' : 'text-zinc-400'
                       }`}
                     >
                       ({netCount})

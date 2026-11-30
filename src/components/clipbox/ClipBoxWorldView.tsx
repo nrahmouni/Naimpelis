@@ -116,7 +116,7 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
   return (
     <div className="w-full space-y-4">
       {/* HEADER SUMMARY BAND + SEGMENTED CONTROL */}
-      <div className="rounded-[24px] bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+      <div className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <h1 className="font-display font-bold text-lg sm:text-xl text-white tracking-tight">
@@ -145,7 +145,7 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
             </span>
             <span className="text-zinc-600">·</span>
             <span>
-              <strong className="text-[#A78BFA] font-bold">{totalRoutes}</strong>{' '}
+              <strong className="text-[var(--brand-glow)] font-bold">{totalRoutes}</strong>{' '}
               {pickLang(lang, { es: 'Rutas', ca: 'Rutes', en: 'Routes' })}
             </span>
             {streamingHosts > 0 && (
@@ -168,7 +168,7 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
             ca: 'Seccions de ClipBox',
             en: 'ClipBox sections',
           })}
-          className="grid grid-cols-3 gap-2 p-1 rounded-2xl bg-[#000000] border border-white/[0.08]"
+          className="grid grid-cols-3 gap-2 p-1 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08]"
         >
           <button
             type="button"
@@ -180,7 +180,7 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
             }}
             className={`min-h-11 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
               activeTab === 'search'
-                ? 'bg-[#7C3AED] text-white shadow-[0_6px_18px_rgba(124,58,237,0.35)]'
+                ? 'bg-[var(--brand-primary)] text-white shadow-[0_6px_18px_rgba(124,58,237,0.35)]'
                 : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
             }`}
           >
@@ -200,7 +200,7 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
             }}
             className={`min-h-11 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all tabular-nums ${
               activeTab === 'vault'
-                ? 'bg-[#7C3AED] text-white shadow-[0_6px_18px_rgba(124,58,237,0.35)]'
+                ? 'bg-[var(--brand-primary)] text-white shadow-[0_6px_18px_rgba(124,58,237,0.35)]'
                 : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
             }`}
           >
@@ -224,7 +224,7 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
             }}
             className={`min-h-11 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all tabular-nums ${
               activeTab === 'decoder'
-                ? 'bg-[#7C3AED] text-white shadow-[0_6px_18px_rgba(124,58,237,0.35)]'
+                ? 'bg-[var(--brand-primary)] text-white shadow-[0_6px_18px_rgba(124,58,237,0.35)]'
                 : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
             }`}
           >
@@ -251,19 +251,19 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
           onInspectHostInVault={handleInspectHostInVault}
         />
       ) : loadingInventory && !inventory ? (
-        <div className="rounded-[24px] bg-[#0D0D12] border border-white/[0.08] p-6 space-y-3">
+        <div className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-6 space-y-3">
           <div className="h-5 w-48 rounded-lg bg-white/[0.08] animate-pulse" />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {Array.from({ length: 6 }).map((_, idx) => (
               <div
                 key={idx}
-                className="h-24 rounded-2xl bg-white/[0.04] border border-white/[0.06] animate-pulse"
+                className="h-24 rounded-lg bg-white/[0.04] border border-white/[0.06] animate-pulse"
               />
             ))}
           </div>
         </div>
       ) : loadError && !inventory ? (
-        <div className="rounded-[24px] bg-[#0D0D12] border border-red-500/30 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="rounded-[24px] bg-[var(--bg-surface)] border border-red-500/30 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
             <div className="space-y-1">
@@ -280,7 +280,7 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
           <button
             type="button"
             onClick={() => void fetchInventory()}
-            className="min-h-11 px-4 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer shrink-0"
+            className="min-h-11 px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#6D28D9] text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer shrink-0"
           >
             <RefreshCw className="w-4 h-4" />
             <span>{pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}</span>

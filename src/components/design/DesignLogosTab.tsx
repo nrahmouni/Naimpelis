@@ -20,7 +20,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
 
   return (
     <section className="space-y-6 animate-fade-in">
-      <div className="p-5 rounded-3xl bg-[#0F111D] border border-white/10 space-y-1">
+      <div className="p-5 rounded-[var(--radius-xl)] bg-[#0F111D] border border-white/10 space-y-1">
         <h2 className="text-base sm:text-lg font-display font-bold text-white flex items-center gap-2">
           <Sparkles className="w-5 h-5 text-[#9146FF]" />
           <span>Identidad Animada & Kit de Logos Oficiales</span>
@@ -31,7 +31,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="p-6 rounded-3xl bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#C084FC]">
@@ -52,7 +52,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
             </button>
           </div>
 
-          <div className="py-5 flex items-center justify-center bg-black/60 rounded-2xl border border-white/10 min-h-[190px]">
+          <div className="py-5 flex items-center justify-center bg-black/60 rounded-[var(--radius-lg)] border border-white/10 min-h-[190px]">
             <div key={introReplayKey} className="w-36 h-36">
               <RiffanIntroLogoSvg />
             </div>
@@ -63,7 +63,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </p>
         </div>
 
-        <div className="p-6 rounded-3xl bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">
@@ -84,7 +84,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
             </button>
           </div>
 
-          <div className="py-5 px-4 flex items-center justify-center bg-black/60 rounded-2xl border border-white/10 min-h-[190px]">
+          <div className="py-5 px-4 flex items-center justify-center bg-black/60 rounded-[var(--radius-lg)] border border-white/10 min-h-[190px]">
             <RiffanIcons.RiffanAnimatedLogo key={wordmarkReplayKey} width={260} height={74} animate="always" />
           </div>
 
@@ -93,7 +93,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </p>
         </div>
 
-        <div className="p-6 rounded-3xl bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#00F593]">
@@ -116,7 +116,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
 
           <div
             key={loaderReplayKey}
-            className="py-5 px-4 flex items-center justify-center gap-6 bg-black/60 rounded-2xl border border-white/10 min-h-[190px]"
+            className="py-5 px-4 flex items-center justify-center gap-6 bg-black/60 rounded-[var(--radius-lg)] border border-white/10 min-h-[190px]"
           >
             <div className="flex flex-col items-center gap-2">
               <RiffanIcons.RiffanLoaderR size={78} animate="always" />
@@ -139,12 +139,12 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div id="logo-box-full" className="p-6 rounded-3xl bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div id="logo-box-full" className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#BF94FF]">Variante Principal</span>
             <h3 className="text-base font-bold text-white mt-1">Logo Completo Horizontal (R + Wordmark)</h3>
           </div>
-          <div className="py-6 flex items-center justify-center bg-black/50 rounded-2xl border border-white/10">
+          <div className="py-6 flex items-center justify-center bg-black/50 rounded-[var(--radius-lg)] border border-white/10">
             <div className="flex items-center gap-3">
               <RiffanBrandLogo size={52} withFrame frameStyle="glass" />
               <div>
@@ -180,12 +180,12 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </div>
         </div>
 
-        <div id="logo-box-mark" className="p-6 rounded-3xl bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div id="logo-box-mark" className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#00F0FF]">Icono de Aplicación</span>
             <h3 className="text-base font-bold text-white mt-1">Isotipo Oficial (Cresta de Cinta 3D)</h3>
           </div>
-          <div className="py-6 flex items-center justify-center bg-black/50 rounded-2xl border border-white/10">
+          <div className="py-6 flex items-center justify-center bg-black/50 rounded-[var(--radius-lg)] border border-white/10">
             <RiffanBrandLogo size={68} withFrame frameStyle="glass" />
           </div>
           <div className="flex items-center gap-2">
@@ -213,13 +213,13 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </div>
         </div>
 
-        <div id="logo-box-tv" className="p-6 rounded-3xl bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div id="logo-box-tv" className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">Google TV Edition</span>
             <h3 className="text-base font-bold text-white mt-1">Emblema Google TV & Smart TV 10-Foot</h3>
           </div>
-          <div className="py-6 flex items-center justify-center bg-black/50 rounded-2xl border border-white/10">
-            <div className="flex items-center gap-3 px-5 py-2.5 rounded-2xl bg-[#181A2A] border border-amber-400/30 shadow-[0_0_24px_rgba(251,191,36,0.15)]">
+          <div className="py-6 flex items-center justify-center bg-black/50 rounded-[var(--radius-lg)] border border-white/10">
+            <div className="flex items-center gap-3 px-5 py-2.5 rounded-[var(--radius-lg)] bg-[#181A2A] border border-amber-400/30 shadow-[0_0_24px_rgba(251,191,36,0.15)]">
               <RiffanBrandLogo size={42} withFrame frameStyle="glass" />
               <div>
                 <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
@@ -255,12 +255,12 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </div>
         </div>
 
-        <div id="logo-box-mono" className="p-6 rounded-3xl bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div id="logo-box-mono" className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Monocromo Puro</span>
             <h3 className="text-base font-bold text-white mt-1">Versión Blanco / Negro Alto Contraste</h3>
           </div>
-          <div className="py-6 flex items-center justify-center bg-black/50 rounded-2xl border border-white/10">
+          <div className="py-6 flex items-center justify-center bg-black/50 rounded-[var(--radius-lg)] border border-white/10">
             <div className="flex items-center gap-3">
               <RiffanBrandLogo size={48} variant="monochrome" withFrame={false} />
               <span className="font-display font-black text-2xl tracking-tight text-white">RIFFANTV</span>

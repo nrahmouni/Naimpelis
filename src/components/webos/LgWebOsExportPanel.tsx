@@ -118,7 +118,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
       tier: 'universal',
       title: 'Universal (webOS 3 – 24+)',
       subtitle: 'Recomendada para LG antiguas (2016+) y nuevas OLED/QNED sin bloqueos.',
-      icon: <Tv className="w-4 h-4 text-[#00F593] shrink-0" />,
+      icon: <Tv className="w-4 h-4 text-[var(--semantic-win)] shrink-0" />,
     },
     {
       tier: 'legacy',
@@ -130,7 +130,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
       tier: 'modern',
       title: 'Nuevas Offline (webOS 6 – 24+)',
       subtitle: 'Incluye dist/ completo en el .ipk (TVs LG 2021–2025+ modernas).',
-      icon: <FileArchive className="w-4 h-4 text-[#A78BFA] shrink-0" />,
+      icon: <FileArchive className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />,
     },
   ];
 
@@ -149,10 +149,10 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
                 triggerHaptic('light');
                 setTargetTier(card.tier);
               }}
-              className={`min-h-[76px] p-3.5 rounded-2xl border text-left transition-all duration-150 cursor-pointer ${
+              className={`min-h-[76px] p-3.5 rounded-lg border text-left transition-all duration-150 cursor-pointer ${
                 selected
-                  ? 'bg-[#7C3AED]/18 border-[#8B5CF6] text-white'
-                  : 'bg-[#0A0A0E] border-white/[0.08] text-zinc-300 hover:bg-white/[0.04]'
+                  ? 'bg-[var(--brand-primary)]/18 border-[#8B5CF6] text-white'
+                  : 'bg-[var(--bg-surface)] border-white/[0.08] text-zinc-300 hover:bg-white/[0.04]'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -160,7 +160,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
                   {card.icon}
                   <span>{card.title}</span>
                 </span>
-                {selected && <Check className="w-4 h-4 text-[#00F593] shrink-0" />}
+                {selected && <Check className="w-4 h-4 text-[var(--semantic-win)] shrink-0" />}
               </div>
               <p className="text-[11px] text-zinc-400 mt-1.5 leading-snug">{card.subtitle}</p>
             </button>
@@ -169,12 +169,12 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
       </div>
 
       {/* Destination server selector (defaults to Publish riffan.ai.studio) */}
-      <div className="p-3 rounded-2xl bg-[#0A0A0E] border border-white/[0.08] flex items-center justify-between gap-2.5 flex-wrap">
+      <div className="p-3 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center justify-between gap-2.5 flex-wrap">
         <div className="min-w-0">
           <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
             Servidor al que abrirá tu LG TV
           </div>
-          <div className="text-xs font-mono font-bold text-[#00F593] truncate">{targetOrigin}</div>
+          <div className="text-xs font-mono font-bold text-[var(--semantic-win)] truncate">{targetOrigin}</div>
         </div>
         <div className="flex items-center gap-1.5 flex-wrap shrink-0">
           <button
@@ -186,7 +186,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
             }}
             className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
               targetOrigin === PUBLISHED_RIFFAN_ORIGIN
-                ? 'bg-[#7C3AED] border-[#A78BFA] text-white'
+                ? 'bg-[var(--brand-primary)] border-[var(--brand-glow)] text-white'
                 : 'bg-black border-white/10 text-zinc-300 hover:text-white'
             }`}
           >
@@ -202,7 +202,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
               }}
               className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
                 targetOrigin === currentOrigin
-                  ? 'bg-[#7C3AED] border-[#A78BFA] text-white'
+                  ? 'bg-[var(--brand-primary)] border-[var(--brand-glow)] text-white'
                   : 'bg-black border-white/10 text-zinc-300 hover:text-white'
               }`}
             >
@@ -213,7 +213,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
       </div>
 
       {/* Advanced options toggle */}
-      <div className="rounded-2xl bg-[#0A0A0E] border border-white/[0.08] overflow-hidden">
+      <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] overflow-hidden">
         <button
           type="button"
           data-tv-focusable="true"
@@ -224,7 +224,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
           className="w-full min-h-11 px-4 flex items-center justify-between gap-2 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/[0.03] cursor-pointer transition-colors"
         >
           <span className="flex items-center gap-2">
-            <Settings2 className="w-4 h-4 text-[#A78BFA]" />
+            <Settings2 className="w-4 h-4 text-[var(--brand-glow)]" />
             <span>Parámetros de appinfo.json (App ID LG, nombre y servidor)</span>
           </span>
           <span className="font-mono text-zinc-400 truncate max-w-[160px]">{appId}</span>
@@ -279,7 +279,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
           data-tv-focusable="true"
           disabled={building}
           onClick={() => void handleBuildAndDownload('ipk')}
-          className="w-full min-h-[52px] px-5 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] transition-all duration-150 shadow-[0_12px_36px_-6px_rgba(124,58,237,0.55)]"
+          className="w-full min-h-[52px] px-5 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.98] transition-all duration-150 shadow-[0_12px_36px_-6px_rgba(124,58,237,0.55)]"
         >
           {building ? (
             <>
@@ -313,7 +313,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
         )}
 
         {lastResult && !building && (
-          <div className="p-3.5 rounded-2xl bg-[#0B1210] border border-emerald-500/30 flex items-center justify-between gap-3 flex-wrap">
+          <div className="p-3.5 rounded-lg bg-[#0B1210] border border-emerald-500/30 flex items-center justify-between gap-3 flex-wrap">
             <div className="min-w-0">
               <p className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -342,9 +342,9 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
             data-tv-focusable="true"
             disabled={building}
             onClick={() => void handleBuildAndDownload('zip')}
-            className="min-h-10 px-3.5 rounded-xl bg-[#0A0A0E] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="min-h-10 px-3.5 rounded-xl bg-[var(--bg-surface)] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <FolderArchive className="w-3.5 h-3.5 text-[#00F593]" />
+            <FolderArchive className="w-3.5 h-3.5 text-[var(--semantic-win)]" />
             <span>Descargar .zip (Ares CLI)</span>
           </button>
 
@@ -352,9 +352,9 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
             type="button"
             data-tv-focusable="true"
             onClick={handleDownloadAppInfoOnly}
-            className="min-h-10 px-3.5 rounded-xl bg-[#0A0A0E] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="min-h-10 px-3.5 rounded-xl bg-[var(--bg-surface)] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <FileCode2 className="w-3.5 h-3.5 text-[#A78BFA]" />
+            <FileCode2 className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
             <span>Descargar appinfo.json</span>
           </button>
 
@@ -366,7 +366,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
                 triggerHaptic('light');
                 onOpenFullGuide();
               }}
-              className="min-h-10 px-3.5 rounded-xl bg-[#0A0A0E] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-10 px-3.5 rounded-xl bg-[var(--bg-surface)] hover:bg-white/[0.06] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Monitor className="w-3.5 h-3.5 text-[#60A5FA]" />
               <span>Abrir guía completa /webos</span>
@@ -377,8 +377,8 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
 
       {/* Compact inline quick visual steps */}
       {compact && (
-        <div className="p-4 rounded-2xl bg-[#0A0A0E] border border-white/[0.08] space-y-2.5">
-          <h5 className="text-xs font-bold uppercase tracking-wider text-[#00F593]">
+        <div className="p-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] space-y-2.5">
+          <h5 className="text-xs font-bold uppercase tracking-wider text-[var(--semantic-win)]">
             Guía fácil: Activar Dev Mode e instalar en LG (Antiguas y Nuevas)
           </h5>
           <ol className="text-xs text-zinc-300 space-y-2 pl-5 list-decimal leading-relaxed">
@@ -389,19 +389,19 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
             </li>
             <li>
               <strong className="text-white">Inicia sesión:</strong> entra con tu cuenta gratis de{' '}
-              <code className="text-[#A78BFA]">webostv.developer.lge.com</code> dentro de la app.
+              <code className="text-[var(--brand-glow)]">webostv.developer.lge.com</code> dentro de la app.
             </li>
             <li>
               <strong className="text-white">Activa 2 interruptores:</strong> pon{' '}
-              <strong className="text-[#00F593]">Dev Mode Status: ON</strong> (la TV reinicia) y vuelve para activar{' '}
-              <strong className="text-[#00F593]">Key Server: ON</strong>. Copia la <strong className="text-white">IP</strong> y la <strong className="text-white">Passphrase</strong>.
+              <strong className="text-[var(--semantic-win)]">Dev Mode Status: ON</strong> (la TV reinicia) y vuelve para activar{' '}
+              <strong className="text-[var(--semantic-win)]">Key Server: ON</strong>. Copia la <strong className="text-white">IP</strong> y la <strong className="text-white">Passphrase</strong>.
             </li>
             <li>
               <strong className="text-white">Descarga e instala desde PC:</strong> abre{' '}
-              <code className="text-[#00F593]">{PUBLISHED_RIFFAN_ORIGIN}/webos</code> en tu PC/Mac para bajar el{' '}
+              <code className="text-[var(--semantic-win)]">{PUBLISHED_RIFFAN_ORIGIN}/webos</code> en tu PC/Mac para bajar el{' '}
               <code className="text-white">.ipk</code> y envíalo a la tele con <strong className="text-white">webOS Dev Manager</strong>.{' '}
               <span className="text-zinc-400">(El navegador de la TV LG no permite instalar archivos .ipk descargados ahí; si no quieres usar PC, abre directo{' '}
-              <code className="text-[#A78BFA]">{PUBLISHED_RIFFAN_ORIGIN}/tvlg</code> en la tele sin descargar nada).</span>
+              <code className="text-[var(--brand-glow)]">{PUBLISHED_RIFFAN_ORIGIN}/tvlg</code> en la tele sin descargar nada).</span>
             </li>
           </ol>
         </div>

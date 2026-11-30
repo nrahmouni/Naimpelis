@@ -228,7 +228,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
     <div className="w-full space-y-7 pb-6">
       {/* HERO SPOTLIGHT (PASAPALABRA / PROGRAMA DESTACADO) */}
       {spotlightItem && (
-        <section className="relative rounded-[24px] overflow-hidden bg-[#0D0D12] border border-white/[0.08]">
+        <section className="relative rounded-[24px] overflow-hidden bg-[var(--bg-surface)] border border-white/[0.08]">
           {spotlightItem.imageUrl && !failedImgs[`spot-${spotlightItem.id}`] && (
             <img
               src={spotlightItem.imageUrl}
@@ -240,7 +240,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
               className="absolute inset-0 w-full h-full object-cover opacity-45"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-r from-[#000000] via-[#000000]/80 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-obsidian)] via-[var(--bg-obsidian)]/80 to-transparent" />
           <div className="relative z-10 p-5 sm:p-8 max-w-2xl space-y-4">
             <div className="text-xs font-semibold text-[#FF8A4C] tracking-wide">
               Atresmedia Destacado · {spotlightItem.channelName} · {spotlightItem.genre}
@@ -308,7 +308,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
 
       {/* ERROR BANNER */}
       {loadError && catalog.length === 0 && (
-        <div className="rounded-[24px] bg-[#0D0D12] border border-red-500/30 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="rounded-[24px] bg-[var(--bg-surface)] border border-red-500/30 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
             <div className="space-y-1">
@@ -359,7 +359,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
                 triggerHaptic('light');
                 window.dispatchEvent(new CustomEvent('riffan:open-vpn-gateway'));
               }}
-              className="min-h-9 px-3 rounded-xl bg-[#00F593]/12 hover:bg-[#00F593]/20 border border-[#00F593]/35 text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-9 px-3 rounded-xl bg-[var(--semantic-win)]/12 hover:bg-[var(--semantic-win)]/20 border border-[var(--semantic-win)]/35 text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Globe className="w-3.5 h-3.5" />
               <span>VPN España</span>
@@ -388,7 +388,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
         </div>
 
         {showBackupDrawer && (
-          <div className="rounded-2xl bg-[#0D0D12] border border-[#FF5E1A]/35 p-4 space-y-3">
+          <div className="rounded-lg bg-[var(--bg-surface)] border border-[#FF5E1A]/35 p-4 space-y-3">
             <div className="space-y-1">
               <h3 className="text-xs sm:text-sm font-bold text-white">
                 Señal Directa España 1080p + Pasarela VPN Multi-Fuente
@@ -505,7 +505,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
             {Array.from({ length: 6 }).map((_, idx) => (
               <div
                 key={idx}
-                className="h-32 rounded-2xl bg-[#0D0D12] border border-white/[0.06] animate-pulse"
+                className="h-32 rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] animate-pulse"
               />
             ))}
           </div>
@@ -519,7 +519,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
                   triggerHaptic('light');
                   onPlayTdtChannel(ch.tdtChannel, 0, ch.nowTitle);
                 }}
-                className="group relative rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#FF5E1A]/60 p-4 text-left overflow-hidden cursor-pointer transition-all flex flex-col justify-between gap-3"
+                className="group relative rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#FF5E1A]/60 p-4 text-left overflow-hidden cursor-pointer transition-all flex flex-col justify-between gap-3"
               >
                 {ch.programArtwork && !failedImgs[`live-${ch.id}`] && (
                   <img
@@ -533,7 +533,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
                     className="absolute inset-0 w-full h-full object-cover opacity-20 group-hover:opacity-30 transition-opacity"
                   />
                 )}
-                <div className="absolute inset-0 bg-gradient-to-r from-[#0D0D12] via-[#0D0D12]/90 to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-surface)]/90 to-transparent" />
 
                 <div className="relative z-10 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -606,7 +606,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
                   className={`min-h-11 px-4 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap cursor-pointer transition-all ${
                     isActive
                       ? 'bg-[#FF5E1A] text-white shadow-[0_6px_18px_rgba(255,94,26,0.3)]'
-                      : 'bg-[#0D0D12] text-zinc-300 hover:text-white border border-white/[0.08] hover:bg-white/[0.06]'
+                      : 'bg-[var(--bg-surface)] text-zinc-300 hover:text-white border border-white/[0.08] hover:bg-white/[0.06]'
                   }`}
                 >
                   {pickLang(lang, {
@@ -630,7 +630,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
             {Array.from({ length: 8 }).map((_, idx) => (
               <div
                 key={idx}
-                className="aspect-video rounded-2xl bg-[#0D0D12] border border-white/[0.06] animate-pulse"
+                className="aspect-video rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] animate-pulse"
               />
             ))}
           </div>
@@ -641,9 +641,9 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => handleOpenCatalogItem(item)}
-                className="group text-left rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#FF5E1A]/60 overflow-hidden cursor-pointer transition-all flex flex-col"
+                className="group text-left rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#FF5E1A]/60 overflow-hidden cursor-pointer transition-all flex flex-col"
               >
-                <div className="relative aspect-video w-full bg-[#14141C] overflow-hidden">
+                <div className="relative aspect-video w-full bg-[var(--bg-elevated)] overflow-hidden">
                   {item.imageUrl && !failedImgs[item.id] ? (
                     <img
                       src={item.imageUrl}
@@ -656,7 +656,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
                       className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FF5E1A]/25 via-[#18121E] to-[#0D0D12] px-4">
+                    <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FF5E1A]/25 via-[#18121E] to-[var(--bg-surface)] px-4">
                       <span className="font-display font-bold text-base text-white text-center">
                         {item.title}
                       </span>
@@ -690,7 +690,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
             ))}
           </div>
         ) : (
-          <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-8 text-center space-y-2">
+          <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-8 text-center space-y-2">
             <p className="text-sm font-semibold text-white">
               No encontramos programas con «{externalSearchQuery}»
             </p>

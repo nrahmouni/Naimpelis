@@ -65,7 +65,7 @@ export const PoolEmptySetupCard: React.FC<{
   difficulty: PoolDifficulty;
   onStartOnline?: (difficulty?: PoolDifficulty) => void;
 }> = ({ lang, isOffline, difficulty, onStartOnline }) => (
-  <div className="flex-1 min-h-0 rounded-2xl nc-tabletop-slate border border-white/[0.1] flex flex-col items-center justify-center gap-3 p-4 text-center">
+  <div className="flex-1 min-h-0 rounded-lg nc-tabletop-slate border border-white/[0.1] flex flex-col items-center justify-center gap-3 p-4 text-center">
     <span className="text-3xl" aria-hidden="true">🎱</span>
     <p className="text-sm font-bold text-white">
       {pickLang(lang, {
@@ -111,7 +111,7 @@ export const PoolTableCanvasOverlays: React.FC<{
 }) => (
   <>
     {activeState.status === 'waiting' && (
-      <div className="absolute inset-x-3 bottom-3 z-20 rounded-xl bg-black/85 backdrop-blur-md border border-white/15 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="absolute inset-x-3 bottom-3 z-20 rounded-xl bg-black/85 border border-white/15 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-zinc-200">
           {pickLang(lang, {
             es: 'Esperando respuestas o rival en la mesa…',

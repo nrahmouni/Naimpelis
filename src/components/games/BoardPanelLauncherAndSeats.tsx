@@ -103,8 +103,8 @@ export const BoardLauncherView: React.FC<BoardLauncherViewProps> = ({
 
     {isOnlineRoom && !hideVoiceBar && voiceChat && <GameVoiceBar lang={lang} voice={voiceChat} />}
 
-    <div className="p-3.5 rounded-2xl nc-specular-surface border border-white/[0.1] space-y-2.5">
-      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#BF94FF]">
+    <div className="p-3.5 rounded-lg nc-specular-surface border border-white/[0.1] space-y-2.5">
+      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--brand-glow)]">
         <Swords className="w-4 h-4" />
         <span>
           {pickLang(lang, {
@@ -116,7 +116,7 @@ export const BoardLauncherView: React.FC<BoardLauncherViewProps> = ({
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1 mr-1">
-          <Clock className="w-3.5 h-3.5 text-[#BF94FF]" />
+          <Clock className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
         </span>
         {BOARD_CLOCK_OPTIONS.map((mins) => (
           <button
@@ -128,7 +128,7 @@ export const BoardLauncherView: React.FC<BoardLauncherViewProps> = ({
             }}
             className={`h-7 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               selectedClockMin === mins
-                ? 'bg-[#9146FF] text-white'
+                ? 'bg-[var(--brand-primary)] text-white'
                 : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300'
             }`}
           >
@@ -148,7 +148,7 @@ export const BoardLauncherView: React.FC<BoardLauncherViewProps> = ({
       ]).map((item) => (
         <div
           key={item.gt}
-          className="p-3 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-between gap-2"
+          className="p-3 rounded-lg bg-white/[0.04] border border-white/[0.08] flex items-center justify-between gap-2"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="text-lg shrink-0">{item.icon}</span>
@@ -163,7 +163,7 @@ export const BoardLauncherView: React.FC<BoardLauncherViewProps> = ({
                 triggerHaptic('medium');
                 onStartGame(item.gt, false, selectedClockMin);
               }}
-              className="min-h-9 px-3 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95"
+              className="min-h-9 px-3 rounded-xl bg-[var(--brand-primary)] hover:bg-[#772CE8] text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95"
             >
               <Users className="w-3.5 h-3.5" />
               <span>Online</span>
@@ -176,7 +176,7 @@ export const BoardLauncherView: React.FC<BoardLauncherViewProps> = ({
               }}
               className="min-h-9 px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1 whitespace-nowrap cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#BF94FF]" />
+              <Sparkles className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
               <span>Libre</span>
             </button>
           </div>
@@ -236,7 +236,7 @@ export const BoardPlayerSeatsRow: React.FC<BoardPlayerSeatsRowProps> = ({
             isSpeaking
               ? 'ring-2 ring-emerald-400 bg-emerald-500/15 border-emerald-400/60 shadow-[0_0_12px_rgba(16,185,129,0.35)]'
               : isTurn
-              ? 'bg-[#9146FF]/15 border-[#9146FF]/60 shadow-[0_0_16px_rgba(145,70,255,0.2)]'
+              ? 'bg-[var(--brand-primary)]/15 border-[var(--brand-primary)]/60 shadow-[0_0_16px_rgba(145,70,255,0.2)]'
               : 'bg-white/[0.03] border-white/[0.08]'
           }`}
         >
@@ -258,7 +258,7 @@ export const BoardPlayerSeatsRow: React.FC<BoardPlayerSeatsRowProps> = ({
               <div className="min-w-0">
                 <div className="text-[11px] font-bold text-white truncate flex items-center gap-1">
                   <span className="truncate">{seat.name}</span>
-                  {isMe && <span className="text-[10px] text-[#BF94FF] shrink-0">· Tú</span>}
+                  {isMe && <span className="text-[10px] text-[var(--brand-glow)] shrink-0">· Tú</span>}
                   {!seat.isBot && (
                     <VoiceSpeakerIndicator
                       inVoice={Boolean(voiceInfo)}
@@ -313,7 +313,7 @@ export const BoardPlayerSeatsRow: React.FC<BoardPlayerSeatsRowProps> = ({
                 isLowClock
                   ? 'bg-rose-500/25 text-rose-200 animate-pulse'
                   : isTurn
-                  ? 'bg-[#9146FF]/35 text-white'
+                  ? 'bg-[var(--brand-primary)]/35 text-white'
                   : 'bg-white/[0.06] text-zinc-300'
               }`}
             >
@@ -327,7 +327,7 @@ export const BoardPlayerSeatsRow: React.FC<BoardPlayerSeatsRowProps> = ({
                   triggerHaptic('medium');
                   onJoinSeat(side);
                 }}
-                className="h-7 px-2.5 rounded-lg bg-[#9146FF] hover:bg-[#772CE8] text-[10px] font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-7 px-2.5 rounded-lg bg-[var(--brand-primary)] hover:bg-[#772CE8] text-[10px] font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {pickLang(lang, { es: 'Elegir', ca: 'Triar', en: 'Pick' })}
               </button>

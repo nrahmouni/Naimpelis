@@ -1,17 +1,47 @@
-import React from 'react';
-import { Check, Palette, Play, Share2, Trophy, Tv, Zap } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, Palette, Play, Search, Share2, Trophy, Tv, Zap } from 'lucide-react';
 import { useThemeStore } from '../../store/useThemeStore';
 import type { AppTheme } from '../../types';
-import { PrimaryButton, SecondaryButton } from '../ui/DesignSystem';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Checkbox,
+  Chip,
+  CommandPalette,
+  Divider,
+  EmptyState,
+  Input,
+  LiveBadge,
+  MediaCard,
+  Modal,
+  PrimaryButton,
+  ProgressBar,
+  Radio,
+  Rail,
+  SecondaryButton,
+  Segmented,
+  Select,
+  Switch,
+  Tabs,
+  Tag,
+  toast,
+} from '../ui/DesignSystem';
+import {
+  RIFFAN_GLASS_BOUNDARY_SURFACES,
+  RIFFAN_OFFICIAL_COLORS,
+  RIFFAN_RADII_SCALE,
+} from '../../design-system/catalog';
 import { triggerHaptic } from '../../utils/haptics';
 import { FlagBadgeSvg, type FlagCode } from '../ui/LanguageBadge';
 import * as RiffanIcons from '../ui/RiffanIcons';
 import { WORLD_SPECS, WorldEmblemTile, type WorldPortalKind } from '../home/WorldPortalTransition';
 
 const THEME_OPTIONS: Array<{ id: AppTheme; label: string; desc: string }> = [
-  { id: 'oled', label: 'OLED Negro Puro', desc: '#08090d · Contraste máximo' },
-  { id: 'soft-dark', label: 'Soft Dark', desc: '#10131c · Pizarra cinematográfica' },
-  { id: 'high-contrast', label: 'Alto Contraste', desc: '#000000 · Texto ≥7:1 AAA' },
+  { id: 'obsidian', label: 'Obsidian (Oficial)', desc: '#08080C · Electric Violet + Cyan' },
+  { id: 'oled', label: 'Obsidian OLED', desc: '#000000 · Variante Negro Puro' },
+  { id: 'daylight', label: 'Daylight (Oficial)', desc: '#F7F6F2 · Modo diurno WCAG AA' },
+  { id: 'high-contrast', label: 'Alto Contraste (a11y)', desc: '#000000 · Texto ≥7:1 AAA' },
 ];
 
 export const DesignTokensTab: React.FC = () => {
@@ -26,29 +56,29 @@ export const DesignTokensTab: React.FC = () => {
 
   return (
     <section className="space-y-6 animate-fade-in">
-      <div className="p-5 rounded-3xl bg-[#0F111D] border border-white/10 space-y-4">
-        <div className="flex items-center gap-2 text-sm font-bold text-white">
-          <Palette className="w-4 h-4 text-[#BF94FF]" />
-          <span>Temas Semánticos & Rendimiento</span>
+      <div className="p-5 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-4">
+        <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+          <Palette className="w-4 h-4 text-[var(--brand-glow)]" />
+          <span>Temas Oficiales & Rendimiento</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {THEME_OPTIONS.map((opt) => (
             <button
               key={opt.id}
               type="button"
               onClick={() => setTheme(opt.id)}
-              className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+              className={`p-3.5 rounded-[var(--radius-lg)] border text-left transition-all cursor-pointer ${
                 theme === opt.id
-                  ? 'border-[#9146FF] bg-[#9146FF]/15'
-                  : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
+                  ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)]/15'
+                  : 'border-[var(--border-subtle)] bg-white/[0.03] hover:bg-white/[0.06]'
               }`}
             >
-              <div className="flex items-center justify-between text-xs font-bold text-white">
+              <div className="flex items-center justify-between text-xs font-bold text-[var(--text-primary)]">
                 <span>{opt.label}</span>
-                {theme === opt.id && <Check className="w-4 h-4 text-[#BF94FF]" />}
+                {theme === opt.id && <Check className="w-4 h-4 text-[var(--brand-glow)]" />}
               </div>
-              <p className="text-[11px] text-zinc-400 mt-1">{opt.desc}</p>
+              <p className="text-[11px] text-[var(--text-secondary)] mt-1">{opt.desc}</p>
             </button>
           ))}
         </div>
@@ -61,7 +91,7 @@ export const DesignTokensTab: React.FC = () => {
             <span>Densidad: {density === 'compact' ? 'Compacta' : 'Cómoda'}</span>
           </SecondaryButton>
           <SecondaryButton onClick={() => setLiteMode(!liteMode, true)} active={liteMode}>
-            <Zap className="w-4 h-4 text-amber-400" />
+            <Zap className="w-4 h-4 text-[var(--semantic-warn)]" />
             <span>Modo Lite GPU: {liteMode ? 'ON' : 'OFF'}</span>
           </SecondaryButton>
           <SecondaryButton onClick={() => setReducedMotion(!reducedMotion)} active={reducedMotion}>
@@ -71,26 +101,62 @@ export const DesignTokensTab: React.FC = () => {
       </div>
 
       <div className="space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-          Paleta Cromática Obsidian (60-30-10)
+        <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+          Paleta Oficial Obsidian Cinematic
         </h3>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          {[
-            { name: 'Canvas Obsidian', hex: '#0B0C12', role: '60% Fondo general' },
-            { name: 'Elevated Surface', hex: '#10121C', role: '30% Tarjetas' },
-            { name: 'Electric Violet', hex: '#9146FF', role: '10% Acción primaria' },
-            { name: 'Cyber Cyan', hex: '#00F0FF', role: 'Acentos 4K / Estreno' },
-            { name: 'Live Emerald', hex: '#00F593', role: 'Emisión en directo' },
-          ].map(({ name, hex, role }) => (
-            <div key={name} className="p-3 rounded-2xl bg-[#10121C] border border-white/10 space-y-2">
-              <div className="h-14 rounded-xl border border-white/15" style={{ backgroundColor: hex }} />
+          {RIFFAN_OFFICIAL_COLORS.map(({ token, hex, role }) => (
+            <div
+              key={token}
+              className="p-3 rounded-[var(--radius-lg)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2"
+            >
+              <div className="h-14 rounded-[var(--radius-md)] border border-white/15" style={{ backgroundColor: hex }} />
               <div>
-                <p className="text-xs font-bold text-white">{name}</p>
-                <p className="font-mono text-[11px] text-[#BF94FF]">{hex}</p>
-                <p className="text-[10px] text-zinc-400">{role}</p>
+                <p className="text-xs font-bold text-[var(--text-primary)] truncate">{token}</p>
+                <p className="font-mono text-[11px] text-[var(--brand-glow)]">{hex}</p>
+                <p className="text-[10px] text-[var(--text-secondary)] line-clamp-2">{role}</p>
               </div>
             </div>
           ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="p-5 rounded-[var(--radius-lg)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+            4 Radios Oficiales (Riffan OS v2)
+          </h3>
+          <div className="grid grid-cols-2 gap-2.5">
+            {RIFFAN_RADII_SCALE.map((r) => (
+              <div
+                key={r.token}
+                className="p-3 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-2"
+                style={{ borderRadius: r.px }}
+              >
+                <div>
+                  <div className="font-mono text-xs font-bold text-[var(--text-primary)]">{r.px}</div>
+                  <div className="text-[10px] text-[var(--text-secondary)]">{r.use}</div>
+                </div>
+                <span className="font-mono text-[10px] text-[var(--accent-cyan)]">{r.token.replace('--radius-', '')}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="p-5 rounded-[var(--radius-lg)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+            Superficies Glassmorphism Permitidas (Máx. 4)
+          </h3>
+          <ul className="space-y-2 text-xs text-[var(--text-secondary)]">
+            {RIFFAN_GLASS_BOUNDARY_SURFACES.map((surface) => (
+              <li
+                key={surface}
+                className="px-3 py-2 rounded-[var(--radius-md)] glass-panel text-[var(--text-primary)] font-medium"
+              >
+                {surface}
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </section>
@@ -112,37 +178,176 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
   onChangeIconAnimMode,
   onTriggerPortalPreview,
 }) => {
+  const [segValue, setSegValue] = useState<'cine' | 'directo' | 'futbol'>('cine');
+  const [tabValue, setTabValue] = useState<'all' | 'live' | '4k'>('all');
+  const [switchVal, setSwitchVal] = useState(true);
+  const [checkVal, setCheckVal] = useState(true);
+  const [radioVal, setRadioVal] = useState<'es' | 'vose'>('es');
+  const [selectVal, setSelectVal] = useState('auto');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
   return (
     <section className="space-y-6 animate-fade-in">
-      <div className="p-5 rounded-3xl bg-[#0F111D] border border-white/10 space-y-4">
-        <h3 className="text-sm font-bold text-white">Botones y Acciones de la Plataforma</h3>
+      <div className="p-5 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-[var(--text-primary)]">
+            Primitivos Riffan OS v2 (Botones, Badges, Inputs y Estados)
+          </h3>
+          <LiveBadge viewers={14820} telemetry="60fps" />
+        </div>
+
         <div className="flex flex-wrap items-center gap-3">
-          <PrimaryButton size="md">
+          <PrimaryButton size="md" onClick={() => toast.success('Reproduciendo en Obsidian 4K')}>
             <Play className="w-4 h-4 fill-current" />
             <span>Reproducir en HD</span>
           </PrimaryButton>
-          <SecondaryButton>
+          <SecondaryButton onClick={() => setModalOpen(true)}>
             <Share2 className="w-4 h-4" />
-            <span>Compartir Sala</span>
+            <span>Abrir Modal</span>
           </SecondaryButton>
-          <button
-            type="button"
-            className="min-h-10 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-          >
+          <Button variant="glass" onClick={() => setPaletteOpen(true)}>
+            <Search className="w-4 h-4" />
+            <span>Command Palette (Cmd+K)</span>
+          </Button>
+          <Button variant="danger" size="sm" onClick={() => toast.warn('Aviso de señal alternativa')}>
             <Trophy className="w-3.5 h-3.5" />
-            <span>Partido en Directo</span>
-          </button>
-          <button
-            type="button"
-            className="min-h-10 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-xs font-bold text-zinc-200 flex items-center gap-1.5 cursor-pointer"
-          >
+            <span>Alerta Directo</span>
+          </Button>
+          <Button variant="ghost" size="sm">
             <Tv className="w-3.5 h-3.5" />
             <span>Google TV Mando</span>
-          </button>
+          </Button>
         </div>
+
+        <Divider label="Chips, Tags, Badges y Avatar" />
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Chip active>Estrenos 4K</Chip>
+          <Chip>Cine Español</Chip>
+          <Tag tone="brand">Obsidian Violet</Tag>
+          <Tag tone="cyan">Ultra HD</Tag>
+          <Tag tone="live">Directo</Tag>
+          <Badge tone="win">Online</Badge>
+          <Badge tone="warn">HDR10+</Badge>
+          <Avatar name="Naim" size="sm" online />
+          <Avatar name="Riffan" size="md" color="#7C3AED" online={false} />
+        </div>
+
+        <Divider label="Controles y Formularios" />
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-3">
+            <Input
+              icon={<Search className="w-4 h-4" />}
+              placeholder="Buscar películas, canales o salas..."
+              label="Búsqueda Global"
+            />
+            <Select
+              label="Calidad de vídeo"
+              value={selectVal}
+              onChange={(e) => setSelectVal(e.target.value)}
+              options={[
+                { value: 'auto', label: 'Automática (Direct-Play First)' },
+                { value: '4k', label: '4K Ultra HD 60fps' },
+                { value: '1080p', label: 'Full HD 1080p' },
+              ]}
+            />
+            <ProgressBar value={68} tone="brand" label="Progreso de reproducción" />
+          </div>
+          <div className="space-y-3">
+            <Segmented
+              value={segValue}
+              onChange={setSegValue}
+              options={[
+                { id: 'cine', label: 'Cine & Series' },
+                { id: 'directo', label: 'Directo', badge: 278 },
+                { id: 'futbol', label: 'Fútbol' },
+              ]}
+            />
+            <Tabs
+              value={tabValue}
+              onChange={setTabValue}
+              items={[
+                { id: 'all', label: 'Todos' },
+                { id: 'live', label: 'En vivo', badge: 12 },
+                { id: '4k', label: 'Ultra HD' },
+              ]}
+            />
+            <Switch
+              checked={switchVal}
+              onChange={setSwitchVal}
+              label="Precarga predictiva TV"
+              description="Negocia manifiesto HLS en foco"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Checkbox checked={checkVal} onChange={setCheckVal} label="Subtítulos automáticos" />
+              <Radio
+                name="demo-audio"
+                value={radioVal}
+                onChange={setRadioVal}
+                options={[
+                  { value: 'es', label: 'Castellano' },
+                  { value: 'vose', label: 'VOSE' },
+                ]}
+              />
+            </div>
+          </div>
+        </div>
+
+        <Divider label="MediaCard & Rail Horizontal 60fps" />
+
+        <Rail title="Carril de Muestra Obsidian" subtitle="Navegable con flechas izquierda/derecha">
+          {(['2/3', '16/9', '1/1'] as const).map((aspect, i) => (
+            <div key={aspect} className={aspect === '2/3' ? 'w-36 shrink-0' : aspect === '16/9' ? 'w-60 shrink-0' : 'w-40 shrink-0'}>
+              <MediaCard
+                aspect={aspect}
+                title={`Título Muestra ${i + 1}`}
+                subtitle={`Aspect ${aspect} · 4K HDR`}
+                badge={i === 1 ? <LiveBadge compact /> : <Tag tone="brand">TOP</Tag>}
+                progressPercent={i === 0 ? 55 : undefined}
+              />
+            </div>
+          ))}
+        </Rail>
+
+        <EmptyState
+          icon={<RiffanIcons.RiffanSearchIcon size={26} />}
+          title="Estado Vacío Unificado"
+          description="Sin contenido en este filtro todavía. Cambia de categoría o explora todo el catálogo."
+          actionLabel="Explorar Cine"
+          onAction={() => toast.info('Volviendo al catálogo Cine')}
+        />
       </div>
 
-      <div className="p-5 sm:p-6 rounded-3xl bg-[#0F111D] border border-white/10 space-y-5">
+      <Modal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="Modal Riffan OS v2"
+        subtitle="Diálogo accesible con trampa de foco y tecla Escape"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setModalOpen(false)}>Cerrar</Button>
+            <Button onClick={() => setModalOpen(false)}>Confirmar</Button>
+          </>
+        }
+      >
+        <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+          Todos los modales y bottom sheets comparten foco accesible, bloqueo de scroll y soporte nativo de botón Atrás.
+        </p>
+      </Modal>
+
+      <CommandPalette
+        isOpen={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        items={[
+          { id: 'home', label: 'Ir a Inicio (Home v2)', group: 'Navegación', shortcut: 'G H', onSelect: () => toast.info('Home') },
+          { id: 'cine', label: 'Abrir Mundo Cine & Series', group: 'Mundos', shortcut: 'G C', onSelect: () => toast.info('Cine') },
+          { id: 'tv', label: 'Modo 10-Foot TV', group: 'Superficies', shortcut: 'G T', onSelect: () => toast.info('TV Mode') },
+        ]}
+      />
+
+      <div className="p-5 sm:p-6 rounded-[var(--radius-xl)] bg-[#0F111D] border border-white/10 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="text-sm sm:text-base font-display font-bold text-white">
@@ -176,7 +381,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
               }}
               className={`min-h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                 emblemAnimMode === 'hover'
-                  ? 'bg-[#9146FF] text-white'
+                  ? 'rtv-cta-primary'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -191,7 +396,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
             return (
               <div
                 key={kind}
-                className="group relative rounded-2xl bg-[#0A0C14] border border-white/[0.09] hover:border-white/25 overflow-hidden flex flex-col justify-between transition-all duration-200"
+                className="group relative rounded-[var(--radius-lg)] bg-[#0A0C14] border border-white/[0.09] hover:border-white/25 overflow-hidden flex flex-col justify-between transition-all duration-200"
               >
                 <div className="relative pt-7 pb-5 px-4 flex flex-col items-center justify-center overflow-hidden">
                   <div
@@ -252,7 +457,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
         </div>
       </div>
 
-      <div className="p-5 rounded-3xl bg-[#0F111D] border border-white/10 space-y-4">
+      <div className="p-5 rounded-[var(--radius-xl)] bg-[#0F111D] border border-white/10 space-y-4">
         <div>
           <h3 className="text-sm font-bold text-white">Banderas SVG de Idiomas y Regiones</h3>
           <p className="text-xs text-zinc-400 mt-0.5">
@@ -269,7 +474,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
               { code: 'zh', label: 'China (中文)' },
             ] as Array<{ code: FlagCode; label: string }>
           ).map(({ code, label }) => (
-            <div key={code} className="p-3.5 rounded-2xl bg-[#111320] border border-white/10 flex items-center gap-3">
+            <div key={code} className="p-3.5 rounded-[var(--radius-lg)] bg-[#111320] border border-white/10 flex items-center gap-3">
               <FlagBadgeSvg code={code} className="w-9 h-6 shrink-0 shadow-sm" />
               <span className="text-xs font-bold text-zinc-200 truncate">{label}</span>
             </div>
@@ -277,7 +482,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
         </div>
       </div>
 
-      <div className="p-5 rounded-3xl bg-[#0F111D] border border-white/10 space-y-5">
+      <div className="p-5 rounded-[var(--radius-xl)] bg-[#0F111D] border border-white/10 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="text-sm font-bold text-white">Kit Completo de Iconos y Animaciones SVG RiffanTV</h3>
@@ -394,7 +599,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
           ].map((item) => (
             <div
               key={item.label}
-              className="group p-2.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
+              className="group p-2.5 rounded-[var(--radius-lg)] bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
             >
               <div className="h-7 flex items-center justify-center">{item.el}</div>
               <span className="text-[10px] font-medium text-zinc-300 truncate w-full">

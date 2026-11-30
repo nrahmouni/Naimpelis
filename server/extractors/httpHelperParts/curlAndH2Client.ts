@@ -68,6 +68,26 @@ export interface ExtractedStreamResult {
   resolvedLabel?: string;
   languageFallbackUsed?: boolean;
   availableLanguages?: string[];
+  verification?: {
+    signalVerified: boolean;
+    signalReason?: string;
+    signalLatencyMs: number;
+    langVerified: boolean;
+    requestedLang: string;
+    resolvedLang: string;
+    detectedAudioLangs: string[];
+    languageFallbackUsed: boolean;
+    epgVerified: boolean;
+    epgMatched: boolean;
+    epgChannelId: string | null;
+    epgChannelName: string | null;
+    epgCurrentProgram: string | null;
+    epgNextProgram: string | null;
+    epgTimeWindow: string | null;
+    epgMismatchReason?: string;
+    epgSuggestedChannelId?: string | null;
+    epgSuggestedChannelName?: string | null;
+  };
   requestId?: string;
   expiresAt: number;
 }

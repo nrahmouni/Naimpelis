@@ -240,14 +240,6 @@ export const TDT_THEMATIC_AND_REGIONAL_CHANNELS: SpanishTdtChannelDef[] = [
         resolverType: 'direct_hls',
       },
       {
-        id: 'bom-oficial',
-        label: 'Señal Oficial Respaldo',
-        lang: 'ES',
-        quality: '576p',
-        sourceUrl: 'https://cdn78-at.azotosolutions.com/cdnedge39/Canale3/master.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: 'bom-dvb-hd',
         label: 'Señal Directa TDT FHD 1080p',
         lang: 'ES',

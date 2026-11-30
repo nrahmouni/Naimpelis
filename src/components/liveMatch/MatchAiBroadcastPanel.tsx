@@ -369,16 +369,16 @@ export const MatchAiBroadcastPanel: React.FC<MatchAiBroadcastPanelProps> = ({
         ca: 'Estadístiques avançades amb IA',
         en: 'AI Pro Match Analytics',
       })}
-      className="rounded-2xl bg-[#131722] border border-white/[0.08] p-3.5 sm:p-4 space-y-3.5"
+      className="rounded-lg bg-[#131722] border border-white/[0.08] p-3.5 sm:p-4 space-y-3.5"
     >
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="min-w-0 space-y-0.5">
           <div className="flex items-center gap-2">
             {isTelemetryEngine ? (
-              <Cpu className="w-4 h-4 text-[#00F593] shrink-0" />
+              <Cpu className="w-4 h-4 text-[var(--semantic-win)] shrink-0" />
             ) : (
-              <Sparkles className="w-4 h-4 text-[#00F593] shrink-0" />
+              <Sparkles className="w-4 h-4 text-[var(--semantic-win)] shrink-0" />
             )}
             <h3 className="font-display font-bold text-sm sm:text-base text-white tracking-tight truncate">
               {pickLang(lang, {
@@ -399,7 +399,7 @@ export const MatchAiBroadcastPanel: React.FC<MatchAiBroadcastPanelProps> = ({
             {isTelemetryEngine && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#00F593]">
+                <span className="text-[var(--semantic-win)]">
                   {pickLang(lang, {
                     es: 'Motor táctico local',
                     ca: 'Motor tàctic local',
@@ -435,7 +435,7 @@ export const MatchAiBroadcastPanel: React.FC<MatchAiBroadcastPanelProps> = ({
               }}
               className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 autoUpdateEnabled
-                  ? 'bg-[#00F593]/12 border-[#00F593]/35 text-[#00F593]'
+                  ? 'bg-[var(--semantic-win)]/12 border-[var(--semantic-win)]/35 text-[var(--semantic-win)]'
                   : 'bg-white/[0.04] border-white/[0.1] text-zinc-400 hover:text-white'
               }`}
             >
@@ -451,7 +451,7 @@ export const MatchAiBroadcastPanel: React.FC<MatchAiBroadcastPanelProps> = ({
               triggerHaptic('light');
               void fetchInsights(true);
             }}
-            className="min-h-[36px] px-3 rounded-lg bg-[#9146FF]/18 hover:bg-[#9146FF]/30 border border-[#9146FF]/40 text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+            className="min-h-[36px] px-3 rounded-lg bg-[var(--brand-primary)]/18 hover:bg-[var(--brand-primary)]/30 border border-[var(--brand-primary)]/40 text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>
@@ -500,7 +500,7 @@ export const MatchAiBroadcastPanel: React.FC<MatchAiBroadcastPanelProps> = ({
                   {pickLang(lang, { es: 'Inercia', ca: 'Inèrcia', en: 'Momentum' })} ·{' '}
                   {insights.momentum.intensity}/100
                 </span>
-                <span className="font-semibold text-[#BF94FF] truncate max-w-[38%] text-right">
+                <span className="font-semibold text-[var(--brand-glow)] truncate max-w-[38%] text-right">
                   {awayTeam}
                 </span>
               </div>
@@ -511,7 +511,7 @@ export const MatchAiBroadcastPanel: React.FC<MatchAiBroadcastPanelProps> = ({
                 />
                 <div
                   style={{ width: `${Math.max(18, Math.min(82, 100 - momentumHomePct))}%` }}
-                  className="bg-[#9146FF] h-full transition-all duration-500"
+                  className="bg-[var(--brand-primary)] h-full transition-all duration-500"
                 />
               </div>
               {insights.momentum.summary && (
@@ -561,7 +561,7 @@ export const MatchAiBroadcastPanel: React.FC<MatchAiBroadcastPanelProps> = ({
           {/* Watch Next Callout */}
           {insights.watchNext && (
             <div className="rounded-xl bg-[#151A27] border border-white/[0.08] px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-zinc-200">
-              <TrendingUp className="w-4 h-4 text-[#00F593] shrink-0 mt-0.5" />
+              <TrendingUp className="w-4 h-4 text-[var(--semantic-win)] shrink-0 mt-0.5" />
               <div className="min-w-0 leading-relaxed">
                 <span className="font-semibold text-white mr-1.5">
                   {pickLang(lang, {
@@ -584,7 +584,7 @@ export const MatchAiBroadcastPanel: React.FC<MatchAiBroadcastPanelProps> = ({
                   href={src.uri}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[#00F593] hover:underline"
+                  className="inline-flex items-center gap-1 text-[var(--semantic-win)] hover:underline"
                 >
                   <span className="max-w-[170px] truncate">{src.title}</span>
                   <ExternalLink className="w-2.5 h-2.5 shrink-0" />

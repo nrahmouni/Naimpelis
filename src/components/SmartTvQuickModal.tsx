@@ -257,12 +257,12 @@ export const SmartTvQuickModal: React.FC<SmartTvQuickModalProps> = ({
         </p>
 
         {castFeedback && (
-          <div className="rounded-xl bg-[#7C3AED]/12 border border-[#7C3AED]/35 px-3.5 py-2.5 text-xs text-[#DDD6FE] leading-relaxed">
+          <div className="rounded-xl bg-white/[0.08] border border-white/20 px-3.5 py-2.5 text-xs text-white leading-relaxed">
             {castFeedback}
           </div>
         )}
 
-        <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] overflow-hidden">
+        <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] overflow-hidden">
           <button
             type="button"
             onClick={() => {
@@ -318,7 +318,7 @@ export const SmartTvQuickModal: React.FC<SmartTvQuickModalProps> = ({
                 <button
                   type="submit"
                   disabled={tvCodeInput.length !== 4}
-                  className="min-h-12 px-4 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] disabled:opacity-45 text-sm font-bold text-white shrink-0 cursor-pointer transition-colors"
+                  className="min-h-12 px-5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-30 text-sm font-bold text-black shrink-0 cursor-pointer transition-colors shadow-sm"
                 >
                   {pickLang(lang, {
                     es: 'Vincular',
@@ -346,11 +346,11 @@ export const SmartTvQuickModal: React.FC<SmartTvQuickModalProps> = ({
               )}
 
               <div className="flex flex-col items-center gap-2 pt-1">
-                <div className="p-3 rounded-2xl bg-white shadow-lg">
+                <div className="p-3 rounded-lg bg-white shadow-lg">
                   <QRCodeSVG value={tvUrl} size={136} level="M" includeMargin={false} />
                 </div>
                 <span className="text-xs text-zinc-400 flex items-center gap-1.5 text-center">
-                  <QrCode className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                  <QrCode className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                   <span>
                     {pickLang(lang, {
                       es: `O abre ${tvShortLabel} en el navegador de tu TV`,
@@ -367,8 +367,8 @@ export const SmartTvQuickModal: React.FC<SmartTvQuickModalProps> = ({
         {/* Separated M3U + EPG XML quick setup box for Smart TV IPTV Apps */}
         <div className="pt-2 border-t border-white/[0.08] space-y-2.5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div className="p-2.5 rounded-xl bg-[#0D0D12] border border-white/[0.08] space-y-1.5">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#A78BFA]">
+            <div className="p-2.5 rounded-xl bg-[var(--bg-surface)] border border-white/[0.08] space-y-1.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                 Lista M3U
               </div>
               <div className="text-[11px] font-mono text-zinc-300 break-all">{m3uUrl}</div>
@@ -377,7 +377,7 @@ export const SmartTvQuickModal: React.FC<SmartTvQuickModalProps> = ({
                   href={m3uDownloadUrl}
                   download="RIFFANTV-IPTV.m3u"
                   onClick={() => triggerHaptic('light')}
-                  className="flex-1 min-h-9 px-2 rounded-lg bg-[#7C3AED] hover:bg-[#8B5CF6] text-white text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
+                  className="flex-1 min-h-9 px-2 rounded-lg bg-white hover:bg-zinc-200 text-black text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
                 >
                   <Download className="w-3 h-3" />
                   <span>.m3u</span>
@@ -392,7 +392,7 @@ export const SmartTvQuickModal: React.FC<SmartTvQuickModalProps> = ({
               </div>
             </div>
 
-            <div className="p-2.5 rounded-xl bg-[#0D0D12] border border-emerald-400/20 space-y-1.5">
+            <div className="p-2.5 rounded-xl bg-[var(--bg-surface)] border border-emerald-400/20 space-y-1.5">
               <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
                 Guía EPG (XML)
               </div>
@@ -421,7 +421,7 @@ export const SmartTvQuickModal: React.FC<SmartTvQuickModalProps> = ({
           <a
             href={`/volante${roomId ? `?room=${encodeURIComponent(roomId)}` : ''}`}
             onClick={() => triggerHaptic('medium')}
-            className="w-full min-h-11 px-3.5 py-2.5 rounded-2xl bg-[#7C3AED]/15 hover:bg-[#7C3AED]/25 border border-[#7C3AED]/45 text-xs font-bold text-[#DDD6FE] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+            className="w-full min-h-11 px-3.5 py-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-bold text-white flex items-center justify-between gap-2 cursor-pointer transition-colors"
           >
             <span className="flex items-center gap-2.5">
               <RiffanMobileIcon size={17} animate="hover" />
@@ -442,7 +442,7 @@ export const SmartTvQuickModal: React.FC<SmartTvQuickModalProps> = ({
               triggerHaptic('light');
               setShowTizenGuide(true);
             }}
-            className="w-full min-h-11 px-3.5 py-2.5 rounded-2xl bg-[#0D0D12] hover:bg-[#14141D] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center justify-between gap-2 cursor-pointer transition-colors"
+            className="w-full min-h-11 px-3.5 py-2.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[#14141D] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center justify-between gap-2 cursor-pointer transition-colors"
           >
             <span className="flex items-center gap-2.5">
               <RiffanTvRemoteIcon size={17} animate="hover" />

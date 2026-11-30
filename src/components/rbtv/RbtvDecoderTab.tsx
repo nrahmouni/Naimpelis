@@ -141,7 +141,7 @@ export const RbtvDecoderTab: React.FC<RbtvDecoderTabProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. INTERACTIVE INSPECTOR & DOH RESOLVER */}
-      <section className="rounded-[24px] bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+      <section className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h2 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
@@ -189,13 +189,13 @@ export const RbtvDecoderTab: React.FC<RbtvDecoderTabProps> = ({
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             placeholder="https://apis-live.ta2mnt200stayr2.cfd"
-            className="flex-1 min-h-11 px-4 rounded-2xl bg-[#000000] border border-white/[0.1] focus:border-[#F59E0B] text-xs sm:text-sm font-mono text-white focus:outline-none"
+            className="flex-1 min-h-11 px-4 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.1] focus:border-[#F59E0B] text-xs sm:text-sm font-mono text-white focus:outline-none"
           />
           <button
             type="button"
             onClick={() => void runDecode(inputValue, runDoh, fetchLiveSample)}
             disabled={decoding}
-            className="min-h-11 px-5 rounded-2xl bg-[#F59E0B] hover:bg-[#D97706] text-black text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50"
+            className="min-h-11 px-5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-black text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50"
           >
             {decoding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
             <span>{pickLang(lang, { es: 'Analizar', ca: 'Analitzar', en: 'Inspect' })}</span>
@@ -224,13 +224,13 @@ export const RbtvDecoderTab: React.FC<RbtvDecoderTabProps> = ({
         </div>
 
         {decodedResult && (
-          <div className="rounded-2xl bg-black/60 border border-white/[0.08] p-4 space-y-3">
+          <div className="rounded-lg bg-black/60 border border-white/[0.08] p-4 space-y-3">
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <span className="font-bold text-[#FBBF24]">{decodedResult.detectedType}</span>
               {decodedResult.componentRef && (
                 <>
                   <span className="text-zinc-600">·</span>
-                  <span className="font-mono text-[#A78BFA]">{decodedResult.componentRef}</span>
+                  <span className="font-mono text-[var(--brand-glow)]">{decodedResult.componentRef}</span>
                 </>
               )}
             </div>
@@ -244,7 +244,7 @@ export const RbtvDecoderTab: React.FC<RbtvDecoderTabProps> = ({
             )}
 
             {decodedResult.urlBreakdown && (
-              <pre className="text-[11px] font-mono text-sky-300 bg-[#0D0D12] p-3 rounded-xl overflow-x-auto border border-white/[0.06]">
+              <pre className="text-[11px] font-mono text-sky-300 bg-[var(--bg-surface)] p-3 rounded-xl overflow-x-auto border border-white/[0.06]">
                 {JSON.stringify(decodedResult.urlBreakdown, null, 2)}
               </pre>
             )}
@@ -258,7 +258,7 @@ export const RbtvDecoderTab: React.FC<RbtvDecoderTabProps> = ({
                     {decodedResult.dohLookup.latencyMs}ms)
                   </span>
                 </div>
-                <pre className="text-[11px] font-mono text-emerald-300 bg-[#0D0D12] p-3 rounded-xl overflow-x-auto border border-emerald-500/20">
+                <pre className="text-[11px] font-mono text-emerald-300 bg-[var(--bg-surface)] p-3 rounded-xl overflow-x-auto border border-emerald-500/20">
                   {JSON.stringify(decodedResult.dohLookup, null, 2)}
                 </pre>
               </div>
@@ -270,7 +270,7 @@ export const RbtvDecoderTab: React.FC<RbtvDecoderTabProps> = ({
                   <div className="text-xs font-semibold text-amber-300">
                     Respuesta en vivo del endpoint:
                   </div>
-                  <pre className="text-[11px] font-mono text-amber-200 bg-[#0D0D12] p-3 rounded-xl overflow-x-auto max-h-60 border border-amber-500/20">
+                  <pre className="text-[11px] font-mono text-amber-200 bg-[var(--bg-surface)] p-3 rounded-xl overflow-x-auto max-h-60 border border-amber-500/20">
                     {JSON.stringify(decodedResult.livePayloadPreview, null, 2)}
                   </pre>
                 </div>
@@ -282,19 +282,19 @@ export const RbtvDecoderTab: React.FC<RbtvDecoderTabProps> = ({
       {/* 2. RECONSTRUCTED JAVA/SMALI ARCHITECTURE */}
       <section className="space-y-3">
         <h3 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
-          <Cpu className="w-4 h-4 text-[#A78BFA]" />
+          <Cpu className="w-4 h-4 text-[var(--brand-glow)]" />
           <span>Arquitectura Reconstruida de RBTV+ ({architectureNodes.length} componentes)</span>
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {architectureNodes.map((node) => (
             <div
               key={node.component}
-              className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 space-y-2"
+              className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 space-y-2"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-white">{node.component}</p>
-                  <p className="text-[11px] font-mono text-[#A78BFA] truncate">{node.javaRef}</p>
+                  <p className="text-[11px] font-mono text-[var(--brand-glow)] truncate">{node.javaRef}</p>
                 </div>
               </div>
               <p className="text-xs text-zinc-300">{node.role}</p>
@@ -322,7 +322,7 @@ export const RbtvDecoderTab: React.FC<RbtvDecoderTabProps> = ({
       </section>
 
       {/* 3. SECTION 3: 14 MEDIA FORMATS */}
-      <section className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 space-y-3">
+      <section className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 space-y-3">
         <h3 className="font-display font-bold text-sm text-white flex items-center gap-2">
           <FileVideo className="w-4 h-4 text-[#06B6D4]" />
           <span>Formatos Multimedia Soportados (Sección 3 · {mediaFormats.length})</span>
@@ -346,7 +346,7 @@ export const RbtvDecoderTab: React.FC<RbtvDecoderTabProps> = ({
       </section>
 
       {/* 4. SECTION 2: ALL PATHS BY HOST */}
-      <section className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 space-y-3">
+      <section className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <h3 className="font-display font-bold text-sm text-white">
             Sección 2 · Rutas y Paths Extraídos ({filteredPaths.length} hosts)

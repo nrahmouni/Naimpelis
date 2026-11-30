@@ -81,7 +81,7 @@ export const SportsbookPitchDiagram: React.FC<SportsbookPitchDiagramProps> = ({
           ) : attackDir === 'home' ? (
             <ArrowRight className="w-3.5 h-3.5 shrink-0 animate-pulse" style={{ color: attackAccent }} />
           ) : (
-            <CircleDot className="w-3.5 h-3.5 text-[#00F593] shrink-0" />
+            <CircleDot className="w-3.5 h-3.5 text-[var(--semantic-win)] shrink-0" />
           )}
           <span className="text-[11px] font-extrabold uppercase tracking-wide text-white truncate">
             {phaseHeadline}

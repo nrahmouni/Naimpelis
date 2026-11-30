@@ -47,8 +47,8 @@ export const MiniPlayerHud: React.FC<MiniPlayerHudProps> = ({
     <div className="pointer-events-none absolute inset-0 z-40 flex flex-col justify-between p-2 bg-gradient-to-b from-black/75 via-transparent to-black/80">
       {/* Top Row: Drag Grip + Title + Expand & Close Buttons */}
       <div className="flex items-center justify-between gap-1.5">
-        <div className="flex items-center gap-1.5 min-w-0 px-2 py-0.5 rounded-full bg-black/65 backdrop-blur-md border border-white/15">
-          <span className="text-[10px] text-[#BF94FF] font-bold leading-none">⠿</span>
+        <div className="flex items-center gap-1.5 min-w-0 px-2 py-0.5 rounded-full bg-black/65 border border-white/15">
+          <span className="text-[10px] text-zinc-300 font-bold leading-none">⠿</span>
           <span className="font-display font-bold text-[10px] text-white truncate max-w-[115px] sm:max-w-[155px]">
             {title}
           </span>
@@ -67,7 +67,7 @@ export const MiniPlayerHud: React.FC<MiniPlayerHudProps> = ({
                 triggerHaptic('light');
                 onToggleMinimize();
               }}
-              className="w-7 h-7 rounded-full bg-[#9146FF] hover:bg-[#772CE8] flex items-center justify-center text-white shadow-lg active:scale-90 transition-transform cursor-pointer"
+              className="w-7 h-7 rounded-full rtv-cta-primary flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer"
               title={pickLang(lang, {
                 es: 'Ampliar reproductor',
                 ca: 'Ampliar reproductor',
@@ -144,7 +144,7 @@ export const MiniPlayerHud: React.FC<MiniPlayerHudProps> = ({
           )}
         </div>
 
-        <span className="text-[9px] font-semibold text-zinc-300/90 bg-black/55 px-2 py-0.5 rounded-full backdrop-blur-sm">
+        <span className="text-[9px] font-semibold text-zinc-300/90 bg-black/55 px-2 py-0.5 rounded-full">
           {pickLang(lang, {
             es: 'Arrastra a 4 esquinas',
             ca: 'Arrossega a 4 cantonades',
@@ -157,7 +157,7 @@ export const MiniPlayerHud: React.FC<MiniPlayerHudProps> = ({
       {!isLive && duration > 0 && (
         <div className="absolute bottom-0 inset-x-0 h-[3px] bg-white/20">
           <div
-            className="h-full bg-[#9146FF]"
+            className="h-full bg-white"
             style={{
               width: `${Math.min(100, Math.max(4, Math.round((currentTime / duration) * 100)))}%`,
             }}

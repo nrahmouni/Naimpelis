@@ -294,7 +294,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
   return (
     <div
       onClick={onCloseAll}
-      className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4 animate-fade-in"
+      className="fixed inset-0 z-[65] bg-black/85 flex items-end sm:items-center justify-center sm:p-4 animate-fade-in"
     >
       <div
         ref={modalRef}
@@ -303,7 +303,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
         aria-label={selectedSeries.title}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[940px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#0D0D12] border-t sm:border border-white/[0.08] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden outline-none"
+        className="w-full sm:max-w-[940px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-xl sm:rounded-xl bg-[var(--bg-surface)] border-t sm:border border-white/[0.08] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden outline-none"
       >
         <SeriesPickerHeader
           lang={lang}
@@ -340,7 +340,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
         />
 
         {showEpisodeSearchBar && (
-          <div className="px-4 py-2.5 sm:px-6 bg-[#0D0D12] border-b border-white/[0.08] space-y-2 shrink-0">
+          <div className="px-4 py-2.5 sm:px-6 bg-[var(--bg-surface)] border-b border-white/[0.08] space-y-2 shrink-0">
             <div className="relative flex-1 min-w-0">
               <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -393,7 +393,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                       }}
                       className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
                         isCurrentChunk
-                          ? 'bg-[#7C3AED] text-white shadow-sm'
+                          ? 'bg-[var(--brand-primary)] text-white shadow-sm'
                           : 'bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 border border-white/[0.08]'
                       }`}
                     >
@@ -417,12 +417,12 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="h-24 rounded-2xl bg-white/[0.04] border border-white/[0.07] skeleton-shimmer"
+                  className="h-24 rounded-lg bg-white/[0.04] border border-white/[0.07] skeleton-shimmer"
                 />
               ))}
             </div>
           ) : allSeasonEpisodes.length === 0 ? (
-            <div className="py-12 text-center rounded-2xl bg-white/[0.03] border border-white/[0.07] px-4 space-y-2">
+            <div className="py-12 text-center rounded-lg bg-white/[0.03] border border-white/[0.07] px-4 space-y-2">
               <Tv className="w-7 h-7 text-zinc-500 mx-auto" />
               <p className="text-sm font-semibold text-white">
                 {pickLang(lang, {
@@ -433,7 +433,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
               </p>
             </div>
           ) : visibleEpisodes.length === 0 ? (
-            <div className="py-10 text-center rounded-2xl bg-white/[0.03] border border-white/[0.07] px-4 space-y-2">
+            <div className="py-10 text-center rounded-lg bg-white/[0.03] border border-white/[0.07] px-4 space-y-2">
               <Search className="w-6 h-6 text-zinc-500 mx-auto" />
               <p className="text-sm font-semibold text-white">
                 {pickLang(lang, {
@@ -502,12 +502,12 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                   return (
                     <div
                       key={ep.id}
-                      className={`group relative min-w-0 text-left rounded-2xl border p-3.5 flex items-start gap-3 transition-colors ${
+                      className={`group relative min-w-0 text-left rounded-lg border p-3.5 flex items-start gap-3 transition-colors ${
                         isHighlightedEp
-                          ? 'ring-2 ring-[#8B5CF6] bg-[#7C3AED]/12 border-[#8B5CF6]/60'
+                          ? 'ring-2 ring-[#8B5CF6] bg-[var(--brand-primary)]/12 border-[#8B5CF6]/60'
                           : isUnreleasedEp
-                          ? 'bg-[#0D0D12]/80 hover:bg-[#14141C] border-amber-400/20 opacity-85'
-                          : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.08] hover:border-white/25'
+                          ? 'bg-[var(--bg-surface)]/80 hover:bg-[var(--bg-elevated)] border-amber-400/20 opacity-85'
+                          : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border-white/[0.08] hover:border-white/25'
                       }`}
                     >
                       <button
@@ -526,7 +526,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                           );
                         }}
                         aria-label={`${pickLang(lang, { es: 'Reproducir', ca: 'Reproduir', en: 'Play' })} ${displayEpHeading}`}
-                        className="absolute inset-0 z-0 cursor-pointer rounded-2xl focus-visible:outline-2 focus-visible:outline-[#8B5CF6]"
+                        className="absolute inset-0 z-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-[#8B5CF6]"
                       />
 
                       {/* Thumbnail 16:9 */}
@@ -540,7 +540,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                         />
 
                         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent flex items-center justify-center">
-                          <div className="w-8 h-8 rounded-full bg-[#7C3AED]/95 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                          <div className="w-8 h-8 rounded-full bg-[var(--brand-primary)]/95 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
                             {isExtractingEp ? (
                               <Loader2 className="w-4 h-4 animate-spin" />
                             ) : (
@@ -557,7 +557,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                           <div className="absolute bottom-0 inset-x-0 h-1 bg-white/20">
                             <div
                               className={`h-full ${
-                                epProgressPct >= 88 ? 'bg-emerald-400' : 'bg-[#7C3AED]'
+                                epProgressPct >= 88 ? 'bg-emerald-400' : 'bg-[var(--brand-primary)]'
                               }`}
                               style={{
                                 width: `${epProgressPct >= 88 ? 100 : epProgressPct}%`,
@@ -596,7 +596,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
 
                         <div className="flex items-center justify-between gap-2 pt-0.5">
                           <div className="min-w-0 flex-1 text-[11px] text-zinc-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
-                            <span className="text-[#A78BFA] font-semibold">
+                            <span className="text-[var(--brand-glow)] font-semibold">
                               T{ep.seasonNumber}
                             </span>
                             {ep.runtime ? (
@@ -662,7 +662,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                               })}
                               className="min-h-[38px] min-w-[38px] rounded-xl bg-white/[0.06] hover:bg-white/[0.15] border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
                             >
-                              <Share2 className="w-3.5 h-3.5 text-[#A78BFA]" />
+                              <Share2 className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
                             </button>
 
                             <button

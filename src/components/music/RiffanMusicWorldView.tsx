@@ -209,7 +209,7 @@ const PlaylistCollageArt: React.FC<{
 
   if (covers.length >= 4) {
     return (
-      <div className={`grid grid-cols-2 grid-rows-2 overflow-hidden bg-[#131318] shrink-0 ${sizeClassName}`}>
+      <div className={`grid grid-cols-2 grid-rows-2 overflow-hidden bg-[var(--bg-surface)] shrink-0 ${sizeClassName}`}>
         {covers.slice(0, 4).map((src, i) => (
           <CoverArt key={i} src={src} alt={title} fallbackLabel={title} className="w-full h-full object-cover" />
         ))}
@@ -260,7 +260,7 @@ const TrackRow: React.FC<{
 }) => (
   <div
     className={`group flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2 rounded-xl transition-colors ${
-      isActive ? 'bg-[#3B82F6]/14 border border-[#3B82F6]/30' : 'hover:bg-white/[0.05]'
+      isActive ? 'bg-white/[0.09] border border-white/25' : 'hover:bg-white/[0.05]'
     }`}
   >
     <button
@@ -1279,7 +1279,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
               }}
               className="group shrink-0 w-[144px] sm:w-[168px] text-left cursor-pointer snap-start focus-visible:outline-none"
             >
-              <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#131318] mb-2">
+              <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[var(--bg-surface)] mb-2">
                 <CoverArt
                   src={t.album.cover}
                   alt={t.title}
@@ -1333,7 +1333,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
               className="group shrink-0 w-[156px] sm:w-[176px] text-left cursor-pointer snap-start"
             >
               <div
-                className={`relative aspect-square w-full rounded-2xl overflow-hidden bg-gradient-to-br ${cardGradient} border border-white/[0.1] p-3 flex flex-col justify-between mb-2 shadow-lg group-hover:border-[#60A5FA]/50 transition-colors`}
+                className={`relative aspect-square w-full rounded-lg overflow-hidden bg-gradient-to-br ${cardGradient} border border-white/[0.1] p-3 flex flex-col justify-between mb-2 shadow-lg group-hover:border-[#60A5FA]/50 transition-colors`}
               >
                 <div className="flex items-center justify-between">
                   <RiffanMusicLogo variant="mark" size={18} frameStyle="none" />
@@ -1397,7 +1397,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             onClick={() => openArtistDetail(art.id, art)}
             className="group shrink-0 w-[124px] sm:w-[148px] text-center cursor-pointer snap-start"
           >
-            <div className="aspect-square w-full rounded-full overflow-hidden bg-[#131318] border border-white/[0.1] group-hover:border-[#60A5FA]/60 mb-2 shadow-lg transition-colors">
+            <div className="aspect-square w-full rounded-full overflow-hidden bg-[var(--bg-surface)] border border-white/[0.1] group-hover:border-[#60A5FA]/60 mb-2 shadow-lg transition-colors">
               <CoverArt
                 src={art.picture}
                 alt={art.name}
@@ -1424,7 +1424,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             onClick={() => openAlbumDetail(alb.id, alb)}
             className="group shrink-0 w-[144px] sm:w-[168px] text-left cursor-pointer snap-start"
           >
-            <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#131318] mb-2">
+            <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[var(--bg-surface)] mb-2">
               <CoverArt
                 src={alb.cover}
                 alt={alb.title}
@@ -1457,7 +1457,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             onClick={() => openPlaylistDetail(pl.id, pl)}
             className="group shrink-0 w-[144px] sm:w-[168px] text-left cursor-pointer snap-start"
           >
-            <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#131318] mb-2">
+            <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[var(--bg-surface)] mb-2">
               <CoverArt
                 src={pl.cover}
                 alt={pl.title}
@@ -1569,10 +1569,10 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             key={c.id}
             type="button"
             onClick={c.onClick}
-            className="group flex items-center gap-2.5 h-14 rounded-xl bg-[#131318] hover:bg-[#1B1B24] border border-white/[0.06] hover:border-[#3B82F6]/35 overflow-hidden text-left cursor-pointer transition-colors pr-2.5"
+            className="group flex items-center gap-2.5 h-14 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 overflow-hidden text-left cursor-pointer transition-colors pr-2.5"
           >
             {c.isHeart ? (
-              <div className="w-14 h-14 bg-gradient-to-br from-[#7C3AED] via-[#3B82F6] to-[#60A5FA] flex items-center justify-center shrink-0">
+              <div className="w-14 h-14 bg-gradient-to-br from-rose-500/80 via-rose-600/70 to-[var(--bg-elevated)] flex items-center justify-center shrink-0">
                 <Heart className="w-6 h-6 text-white fill-current" />
               </div>
             ) : (
@@ -1599,17 +1599,17 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
           <button
             type="button"
             onClick={() => popMusicDetail()}
-            className="min-h-11 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-10 px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" /> {m.back}
           </button>
 
-          <div className="flex flex-col sm:flex-row sm:items-end gap-5 p-5 sm:p-7 rounded-3xl bg-gradient-to-br from-[#7C3AED]/25 via-[#131318] to-[#000000] border border-[#3B82F6]/22">
-            <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-2xl bg-gradient-to-br from-[#7C3AED] via-[#3B82F6] to-[#60A5FA] flex items-center justify-center shadow-2xl shrink-0">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-5 p-5 sm:p-7 rounded-xl bg-gradient-to-br from-[#161924] via-[var(--bg-surface)] to-[var(--bg-obsidian)] border border-white/[0.09]">
+            <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-lg bg-gradient-to-br from-rose-500/80 via-rose-600/65 to-[var(--bg-elevated)] flex items-center justify-center shadow-2xl shrink-0">
               <Heart className="w-16 h-16 text-white fill-current" />
             </div>
             <div className="space-y-2 min-w-0">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#60A5FA]">{m.playlistLabel}</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-zinc-400">{m.playlistLabel}</p>
               <h1 className="font-display text-3xl sm:text-5xl font-black text-white tracking-tight">
                 {m.likedSongs}
               </h1>
@@ -1621,7 +1621,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                   <button
                     type="button"
                     onClick={() => playTrack(likedTracks[0], likedTracks)}
-                    className="h-11 px-6 rounded-full bg-gradient-to-r from-[#2563EB] to-[#3B82F6] text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer shadow-lg"
+                    className="h-11 px-6 rounded-full rtv-cta-primary font-bold text-sm inline-flex items-center gap-2 cursor-pointer shadow-lg"
                   >
                     <Play className="w-4 h-4 fill-current" /> {m.playAll}
                   </button>
@@ -1670,7 +1670,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
           </div>
 
           {likedTracks.length === 0 ? (
-            <div className="py-16 text-center rounded-3xl bg-[#131318] border border-white/[0.06]">
+            <div className="py-16 text-center rounded-xl bg-[var(--bg-surface)] border border-white/[0.06]">
               <Heart className="w-10 h-10 text-zinc-600 mx-auto mb-2" />
               <p className="text-base font-bold text-white">{m.noLikedTitle}</p>
               <p className="text-xs text-zinc-400 mt-1">{m.noLikedSub}</p>
@@ -1708,11 +1708,11 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             </button>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-end gap-5 p-5 sm:p-7 rounded-3xl bg-gradient-to-br from-[#3B82F6]/18 via-[#131318] to-[#000000] border border-[#3B82F6]/22">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-5 p-5 sm:p-7 rounded-xl bg-gradient-to-br from-[#3B82F6]/18 via-[var(--bg-surface)] to-[var(--bg-obsidian)] border border-[#3B82F6]/22">
             <PlaylistCollageArt
               tracks={pl.tracks}
               title={pl.name}
-              sizeClassName="w-36 h-36 sm:w-44 sm:h-44 rounded-2xl shadow-2xl"
+              sizeClassName="w-36 h-36 sm:w-44 sm:h-44 rounded-lg shadow-2xl"
             />
             <div className="space-y-2 min-w-0">
               <p className="text-xs font-bold uppercase tracking-wider text-[#60A5FA]">{m.yourPlaylist}</p>
@@ -1776,7 +1776,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
           </div>
 
           {pl.tracks.length === 0 ? (
-            <div className="py-16 text-center rounded-3xl bg-[#131318] border border-white/[0.06]">
+            <div className="py-16 text-center rounded-xl bg-[var(--bg-surface)] border border-white/[0.06]">
               <p className="text-sm text-zinc-400">{m.emptyPlaylistSub}</p>
             </div>
           ) : (
@@ -1797,12 +1797,12 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             <ArrowLeft className="w-4 h-4" /> {m.back}
           </button>
 
-          <div className="flex flex-col sm:flex-row sm:items-end gap-5 p-5 sm:p-7 rounded-3xl bg-gradient-to-br from-[#3B82F6]/18 via-[#131318] to-[#000000] border border-[#3B82F6]/22">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-5 p-5 sm:p-7 rounded-xl bg-gradient-to-br from-[#3B82F6]/18 via-[var(--bg-surface)] to-[var(--bg-obsidian)] border border-[#3B82F6]/22">
             <CoverArt
               src={detail.cover}
               alt={detail.title}
               fallbackLabel={detail.title}
-              className="w-36 h-36 sm:w-44 sm:h-44 rounded-2xl object-cover shadow-2xl shrink-0"
+              className="w-36 h-36 sm:w-44 sm:h-44 rounded-lg object-cover shadow-2xl shrink-0"
             />
             <div className="space-y-2 min-w-0">
               <p className="text-xs font-bold uppercase tracking-wider text-[#60A5FA]">{m.curatedSelection}</p>
@@ -1852,8 +1852,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             <ArrowLeft className="w-4 h-4" /> {m.back}
           </button>
 
-          <div className="flex flex-col sm:flex-row sm:items-end gap-5 p-5 sm:p-7 rounded-3xl bg-gradient-to-br from-[#3B82F6]/18 via-[#131318] to-[#000000] border border-[#3B82F6]/22">
-            <div className="w-40 h-40 sm:w-48 sm:h-48 rounded-2xl overflow-hidden bg-[#1B1B22] shadow-2xl shrink-0">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-5 p-5 sm:p-7 rounded-xl bg-gradient-to-br from-[#3B82F6]/18 via-[var(--bg-surface)] to-[var(--bg-obsidian)] border border-[#3B82F6]/22">
+            <div className="w-40 h-40 sm:w-48 sm:h-48 rounded-lg overflow-hidden bg-[#1B1B22] shadow-2xl shrink-0">
               <CoverArt
                 src={alb?.coverXl || alb?.cover}
                 alt={alb?.title || m.albumLabel}
@@ -1942,8 +1942,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             <ArrowLeft className="w-4 h-4" /> {m.back}
           </button>
 
-          <div className="flex flex-col sm:flex-row sm:items-end gap-5 p-5 sm:p-7 rounded-3xl bg-gradient-to-br from-[#3B82F6]/18 via-[#131318] to-[#000000] border border-[#3B82F6]/22">
-            <div className="w-40 h-40 sm:w-48 sm:h-48 rounded-2xl overflow-hidden bg-[#1B1B22] shadow-2xl shrink-0">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-5 p-5 sm:p-7 rounded-xl bg-gradient-to-br from-[#3B82F6]/18 via-[var(--bg-surface)] to-[var(--bg-obsidian)] border border-[#3B82F6]/22">
+            <div className="w-40 h-40 sm:w-48 sm:h-48 rounded-lg overflow-hidden bg-[#1B1B22] shadow-2xl shrink-0">
               <CoverArt
                 src={pl?.cover}
                 alt={pl?.title || m.playlistLabel}
@@ -2012,7 +2012,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
           </button>
 
           <div
-            className="p-6 sm:p-8 rounded-3xl border border-white/10"
+            className="p-6 sm:p-8 rounded-xl border border-white/10"
             style={{
               background: `linear-gradient(135deg, ${detail.genre.color}66 0%, #131318 75%)`,
             }}
@@ -2073,7 +2073,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
           <ArrowLeft className="w-4 h-4" /> {m.back}
         </button>
 
-        <div className="flex flex-col sm:flex-row sm:items-end gap-5 p-5 sm:p-7 rounded-3xl bg-gradient-to-br from-[#3B82F6]/18 via-[#131318] to-[#000000] border border-[#3B82F6]/22">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-5 p-5 sm:p-7 rounded-xl bg-gradient-to-br from-[#3B82F6]/18 via-[var(--bg-surface)] to-[var(--bg-obsidian)] border border-[#3B82F6]/22">
           <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden bg-[#1B1B22] border-2 border-[#3B82F6]/35 shadow-2xl shrink-0">
             <CoverArt
               src={art?.picture}
@@ -2187,13 +2187,13 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
 
   return (
     <div
-      className={`min-h-screen w-full bg-[#000000] flex flex-col lg:flex-row gap-4 lg:gap-6 px-3.5 sm:px-6 lg:px-8 pt-3 sm:pt-5 ${
+      className={`min-h-screen w-full bg-[var(--bg-obsidian)] flex flex-col lg:flex-row gap-4 lg:gap-6 px-3.5 sm:px-6 lg:px-8 pt-3 sm:pt-5 ${
         hasBottomBar ? 'pb-40 sm:pb-44 lg:pb-28' : 'pb-24 lg:pb-12'
       }`}
     >
-      {/* Desktop Spotify-inspired Sidebar */}
+      {/* Desktop Obsidian Sidebar */}
       <aside className="hidden lg:flex flex-col w-[256px] shrink-0 gap-3 self-start sticky top-12">
-        <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-2.5 space-y-1">
+        <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-2.5 space-y-1">
           <div className="px-3 py-2 flex items-center justify-between">
             <RiffanMusicLogo variant="full" size={26} />
           </div>
@@ -2215,11 +2215,11 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 }}
                 className={`w-full min-h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-bold cursor-pointer transition-all ${
                   active
-                    ? 'bg-gradient-to-r from-[#2563EB]/24 to-[#7C3AED]/14 text-white border border-[#3B82F6]/35'
+                    ? 'bg-white/[0.11] text-white border border-white/20'
                     : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
                 }`}
               >
-                <Icon className={`w-5 h-5 ${active ? 'text-[#60A5FA]' : ''}`} />
+                <Icon className={`w-5 h-5 ${active ? 'text-white' : ''}`} />
                 <span className="truncate">{item.label}</span>
               </button>
             );
@@ -2227,7 +2227,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
         </div>
 
         {/* Tu Biblioteca Sidebar Shortcuts */}
-        <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-3 space-y-2 max-h-[40vh] overflow-y-auto no-scrollbar">
+        <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-3 space-y-2 max-h-[40vh] overflow-y-auto no-scrollbar">
           <div className="flex items-center justify-between px-1.5 pt-0.5">
             <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
               {m.navLibrary}
@@ -2248,7 +2248,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             onClick={() => pushMusicDetail({ kind: 'liked' })}
             className="w-full p-2 rounded-xl hover:bg-white/[0.05] flex items-center gap-3 text-left cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-[#7C3AED] via-[#3B82F6] to-[#60A5FA] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-rose-500/80 via-rose-600/70 to-[var(--bg-elevated)] flex items-center justify-center shrink-0">
               <Heart className="w-5 h-5 text-white fill-current" />
             </div>
             <div className="min-w-0">
@@ -2289,9 +2289,9 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
               triggerHaptic('light');
               setShowImportModal(true);
             }}
-            className="w-full rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-[#3B82F6]/30 hover:border-[#60A5FA]/55 p-3 flex items-center gap-3 text-left cursor-pointer transition-all"
+            className="w-full rounded-lg bg-[var(--bg-surface)] hover:bg-white/[0.06] border border-white/[0.08] hover:border-white/25 p-3 flex items-center gap-3 text-left cursor-pointer transition-all"
           >
-            <span className="w-9 h-9 rounded-xl bg-[#3B82F6]/18 text-[#60A5FA] flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-full bg-white/[0.07] text-zinc-200 flex items-center justify-center shrink-0">
               <Disc3 className="w-4 h-4" />
             </span>
             <div className="min-w-0">
@@ -2303,9 +2303,9 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
           <button
             type="button"
             onClick={() => setShowEqModal(true)}
-            className="w-full rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] p-3 flex items-center gap-3 text-left cursor-pointer transition-all"
+            className="w-full rounded-lg bg-[var(--bg-surface)] hover:bg-white/[0.06] border border-white/[0.08] p-3 flex items-center gap-3 text-left cursor-pointer transition-all"
           >
-            <span className="w-9 h-9 rounded-xl bg-[#7C3AED]/18 text-[#A78BFA] flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-full bg-white/[0.07] text-zinc-200 flex items-center justify-center shrink-0">
               <Headphones className="w-4 h-4" />
             </span>
             <div className="min-w-0">
@@ -2319,8 +2319,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 space-y-5">
         {isOffline && (
-          <div className="rounded-2xl bg-[#131318] border border-[#3B82F6]/35 px-4 py-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#93C5FD] min-w-0">
+          <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.12] px-4 py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-zinc-200 min-w-0">
               <WifiOff className="w-4 h-4 shrink-0" />
               <span className="truncate">{m.offlineBannerText}</span>
             </div>
@@ -2331,7 +2331,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 setNavTab('library');
                 setLibraryFilter('offline');
               }}
-              className="min-h-8 px-3 rounded-full bg-[#3B82F6] text-white text-[11px] font-bold shrink-0 cursor-pointer"
+              className="min-h-8 px-3.5 rounded-full rtv-cta-primary text-[11px] font-bold shrink-0 cursor-pointer"
             >
               Offline ({offlineTracks.length})
             </button>
@@ -2341,7 +2341,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
           renderDetailView()
         ) : navTab === 'home' ? (
           <div className="space-y-6 animate-fade-in">
-            {/* Spotify-Style Clean Top Row: Avatar + 6 Concise Primary Pills */}
+            {/* Clean Top Row: Avatar + 6 Concise Primary Pills */}
             <div className="space-y-2.5">
               <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
                 <button
@@ -2351,7 +2351,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                     setProfileDrawerOpen(true);
                   }}
                   aria-label="Abrir perfil y estudio de audio"
-                  className="w-10 h-10 rounded-full bg-gradient-to-br from-[#7C3AED] to-[#2563EB] border border-white/20 text-white font-display font-black text-sm flex items-center justify-center shrink-0 cursor-pointer shadow-md active:scale-95 transition-transform"
+                  className="w-10 h-10 rounded-full bg-white/[0.1] hover:bg-white/[0.18] border border-white/15 text-white font-display font-black text-sm flex items-center justify-center shrink-0 cursor-pointer shadow-md active:scale-95 transition-transform"
                 >
                   {userInitial}
                 </button>
@@ -2426,8 +2426,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                       }}
                       className={`min-h-9 px-4 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
                         pill.selected
-                          ? 'bg-gradient-to-r from-[#2563EB] to-[#3B82F6] text-white shadow-[0_6px_18px_rgba(37,99,235,0.35)]'
-                          : 'bg-[#131318] hover:bg-[#1B1B24] text-zinc-200 border border-white/[0.08]'
+                          ? 'rtv-cta-primary'
+                          : 'bg-white/[0.05] hover:bg-white/[0.11] text-zinc-200 border border-white/[0.08]'
                       }`}
                     >
                       {pill.label}
@@ -2454,7 +2454,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                           className={`min-h-8 px-3.5 rounded-full text-[11px] font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 snap-start ${
                             selected
                               ? 'bg-[#3B82F6] text-white'
-                              : 'bg-[#0D0D12] hover:bg-[#1B1B24] text-zinc-300 border border-white/[0.08]'
+                              : 'bg-[var(--bg-surface)] hover:bg-[#1B1B24] text-zinc-300 border border-white/[0.08]'
                           }`}
                         >
                           {mood.label}
@@ -2465,7 +2465,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
               )}
             </div>
 
-            {/* Instant 1-Tap Search Trigger (Always visible, never buried) */}
+            {/* Instant 1-Tap Search Trigger */}
             <button
               type="button"
               onClick={() => {
@@ -2473,24 +2473,24 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 clearMusicDetailStack();
                 setNavTab('search');
               }}
-              className="w-full min-h-12 px-4 rounded-2xl bg-[#131318] hover:bg-[#1A1A22] border border-white/[0.1] hover:border-[#3B82F6]/50 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
+              className="w-full min-h-11 px-4 rounded-full bg-white/[0.04] hover:bg-white/[0.07] border border-white/[0.08] hover:border-white/25 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
             >
               <span className="flex items-center gap-3 min-w-0 text-sm text-zinc-400">
-                <Search className="w-4 h-4 text-[#60A5FA] shrink-0" />
+                <Search className="w-4 h-4 text-zinc-300 shrink-0" />
                 <span className="truncate">
                   {searchQuery.trim()
                     ? `Seguir buscando: «${searchQuery.trim()}»`
                     : '¿Qué quieres escuchar? Artistas, canciones o radios...'}
                 </span>
               </span>
-              <span className="hidden sm:inline text-xs font-semibold text-[#60A5FA] shrink-0">
+              <span className="hidden sm:inline text-xs font-semibold text-zinc-300 shrink-0">
                 Buscar
               </span>
             </button>
 
             {/* #89 AI Mood Playlist Generator Panel */}
             {aiMoodSectionOpen && (
-              <section className="rounded-3xl bg-gradient-to-br from-[#2563EB]/18 via-[#131318] to-[#0C0C0F] border border-[#3B82F6]/35 p-4 sm:p-5 space-y-3.5 animate-fade-in">
+              <section className="rounded-xl bg-gradient-to-br from-[#2563EB]/18 via-[var(--bg-surface)] to-[#0C0C0F] border border-[#3B82F6]/35 p-4 sm:p-5 space-y-3.5 animate-fade-in">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h2 className="font-display text-base sm:text-lg font-extrabold text-white flex items-center gap-2">
@@ -2597,25 +2597,25 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
               <div className="space-y-4">
                 <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
                   {Array.from({ length: 6 }).map((_, i) => (
-                    <div key={i} className="h-14 rounded-xl bg-[#131318] border border-white/[0.05]" />
+                    <div key={i} className="h-14 rounded-xl bg-[var(--bg-surface)] border border-white/[0.05]" />
                   ))}
                 </div>
                 <div className="flex gap-3 overflow-hidden">
                   {Array.from({ length: 4 }).map((_, i) => (
-                    <div key={i} className="w-[156px] h-[200px] rounded-2xl bg-[#131318] shrink-0" />
+                    <div key={i} className="w-[156px] h-[200px] rounded-lg bg-[var(--bg-surface)] shrink-0" />
                   ))}
                 </div>
               </div>
             ) : homeData ? (
               activeMoodSelection ? (
                 <section className="space-y-5 animate-fade-in">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-3xl bg-gradient-to-r from-[#3B82F6]/18 via-[#131318] to-[#131318] border border-[#3B82F6]/25">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-xl bg-gradient-to-r from-[#3B82F6]/18 via-[var(--bg-surface)] to-[var(--bg-surface)] border border-[#3B82F6]/25">
                     <div className="flex items-center gap-4 min-w-0">
                       <CoverArt
                         src={activeMoodSelection.cover}
                         alt={activeMoodSelection.title}
                         fallbackLabel={activeMoodSelection.title}
-                        className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover shrink-0 shadow-lg"
+                        className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg object-cover shrink-0 shadow-lg"
                       />
                       <div className="min-w-0">
                         <h2 className="font-display text-xl sm:text-2xl font-black text-white truncate">
@@ -2720,7 +2720,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 </>
               )
             ) : (
-              <div className="py-16 px-4 rounded-3xl bg-[#131318] border border-white/[0.06] text-center space-y-3">
+              <div className="py-16 px-4 rounded-xl bg-[var(--bg-surface)] border border-white/[0.06] text-center space-y-3">
                 <p className="text-sm text-zinc-300">{m.catalogLoadError}</p>
                 <button
                   type="button"
@@ -2743,7 +2743,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                   setProfileDrawerOpen(true);
                 }}
                 aria-label="Abrir perfil"
-                className="w-11 h-11 rounded-full bg-gradient-to-br from-[#7C3AED] to-[#2563EB] border border-white/20 text-white font-display font-black text-sm flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-11 h-11 rounded-full bg-gradient-to-br from-[var(--brand-primary)] to-[#2563EB] border border-white/20 text-white font-display font-black text-sm flex items-center justify-center shrink-0 cursor-pointer"
               >
                 {userInitial}
               </button>
@@ -2760,7 +2760,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                     }
                   }}
                   placeholder="¿Qué quieres escuchar?"
-                  className="w-full h-12 pl-12 pr-12 rounded-2xl bg-[#131318] border border-white/15 focus:border-[#3B82F6] text-sm sm:text-base text-white placeholder:text-zinc-500 outline-none transition-colors"
+                  className="w-full h-12 pl-12 pr-12 rounded-lg bg-[var(--bg-surface)] border border-white/15 focus:border-[#3B82F6] text-sm sm:text-base text-white placeholder:text-zinc-500 outline-none transition-colors"
                 />
                 {searchQuery && (
                   <button
@@ -2795,7 +2795,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                         className={`min-h-10 px-4 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
                           selected
                             ? 'bg-gradient-to-r from-[#2563EB] to-[#3B82F6] text-white'
-                            : 'bg-[#131318] hover:bg-[#1B1B24] text-zinc-300 border border-white/[0.08]'
+                            : 'bg-[var(--bg-surface)] hover:bg-[#1B1B24] text-zinc-300 border border-white/[0.08]'
                         }`}
                       >
                         {ft.label}
@@ -2816,7 +2816,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                   searchResults.albums.length === 0 &&
                   searchResults.playlists.length === 0 &&
                   searchResults.radios.length === 0 ? (
-                    <div className="py-14 text-center rounded-3xl bg-[#131318] border border-white/[0.06]">
+                    <div className="py-14 text-center rounded-xl bg-[var(--bg-surface)] border border-white/[0.06]">
                       <p className="text-base font-bold text-white">
                         {m.noResultsTitle} “{searchQuery}”
                       </p>
@@ -2836,13 +2836,13 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                                     addSearchHistory(searchQuery.trim());
                                     playTrack(searchResults.tracks[0], searchResults.tracks);
                                   }}
-                                  className="group w-full p-5 rounded-3xl bg-gradient-to-br from-[#3B82F6]/20 via-[#131318] to-[#0A0B10] hover:border-[#3B82F6]/50 border border-white/[0.08] text-left cursor-pointer transition-all relative overflow-hidden"
+                                  className="group w-full p-5 rounded-xl bg-gradient-to-br from-[#3B82F6]/20 via-[var(--bg-surface)] to-[#0A0B10] hover:border-[#3B82F6]/50 border border-white/[0.08] text-left cursor-pointer transition-all relative overflow-hidden"
                                 >
                                   <CoverArt
                                     src={searchResults.tracks[0].album.coverXl || searchResults.tracks[0].album.cover}
                                     alt={searchResults.tracks[0].title}
                                     fallbackLabel={searchResults.tracks[0].artist.name}
-                                    className="w-24 h-24 rounded-2xl object-cover shadow-xl mb-4"
+                                    className="w-24 h-24 rounded-lg object-cover shadow-xl mb-4"
                                   />
                                   <h3 className="font-display text-2xl font-black text-white truncate">
                                     {searchResults.tracks[0].title}
@@ -2859,7 +2859,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
 
                             <div className={`${searchFilter === 'all' ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-2.5`}>
                               <h2 className="font-display text-lg font-bold text-white">{m.songsSection}</h2>
-                              <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.06] p-2">
+                              <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] p-2">
                                 {renderTrackList(
                                   searchFilter === 'all'
                                     ? searchResults.tracks.slice(0, 6)
@@ -2893,10 +2893,10 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                                       if (active) togglePlayPause();
                                       else playRadio(station);
                                     }}
-                                    className={`p-3 rounded-2xl border flex items-center gap-3 text-left cursor-pointer transition-all ${
+                                    className={`p-3 rounded-lg border flex items-center gap-3 text-left cursor-pointer transition-all ${
                                       active
                                         ? 'bg-[#3B82F6]/16 border-[#3B82F6]/60'
-                                        : 'bg-[#131318] hover:bg-[#1B1B22] border-white/[0.06]'
+                                        : 'bg-[var(--bg-surface)] hover:bg-[#1B1B22] border-white/[0.06]'
                                     }`}
                                   >
                                     <div className="w-12 h-12 rounded-xl overflow-hidden bg-[#101826] border border-white/10 shrink-0 flex items-center justify-center">
@@ -2958,7 +2958,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                       {searchHistory.map((term) => (
                         <div
                           key={term}
-                          className="inline-flex items-center rounded-full bg-[#131318] border border-white/[0.08]"
+                          className="inline-flex items-center rounded-full bg-[var(--bg-surface)] border border-white/[0.08]"
                         >
                           <button
                             type="button"
@@ -2982,7 +2982,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 )}
 
                 {/* #89 AI Mood Playlist Quick Generator inside Idle Search */}
-                <section className="rounded-2xl bg-gradient-to-r from-[#2563EB]/16 via-[#131318] to-[#0D0D12] border border-[#3B82F6]/25 p-4 space-y-2.5">
+                <section className="rounded-lg bg-gradient-to-r from-[#2563EB]/16 via-[var(--bg-surface)] to-[var(--bg-surface)] border border-[#3B82F6]/25 p-4 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-[#60A5FA]" />
@@ -3039,7 +3039,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                             setSearchQuery(artist);
                             addSearchHistory(artist);
                           }}
-                          className="min-h-10 px-4 rounded-full bg-[#131318] hover:bg-[#3B82F6]/18 border border-white/[0.08] hover:border-[#3B82F6]/45 text-xs font-semibold text-zinc-100 cursor-pointer transition-colors"
+                          className="min-h-10 px-4 rounded-full bg-[var(--bg-surface)] hover:bg-[#3B82F6]/18 border border-white/[0.08] hover:border-[#3B82F6]/45 text-xs font-semibold text-zinc-100 cursor-pointer transition-colors"
                         >
                           {artist}
                         </button>
@@ -3062,7 +3062,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                         style={{
                           background: `linear-gradient(135deg, ${g.color} 0%, #09111B 115%)`,
                         }}
-                        className="group relative h-26 sm:h-30 rounded-2xl p-4 text-left overflow-hidden cursor-pointer border border-white/10 shadow-lg hover:brightness-110 transition-all"
+                        className="group relative h-26 sm:h-30 rounded-lg p-4 text-left overflow-hidden cursor-pointer border border-white/10 shadow-lg hover:brightness-110 transition-all"
                       >
                         <span className="relative z-10 font-display text-base sm:text-lg font-extrabold text-white drop-shadow">
                           {g.name}
@@ -3103,8 +3103,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                     onClick={() => setRadioFilterId(rt.id)}
                     className={`min-h-10 px-4 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 snap-start ${
                       selected
-                        ? 'bg-gradient-to-r from-[#2563EB] to-[#3B82F6] text-white'
-                        : 'bg-[#131318] hover:bg-[#1B1B24] text-zinc-200 border border-white/[0.08]'
+                        ? 'rtv-cta-primary'
+                        : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-200 border border-white/[0.08]'
                     }`}
                   >
                     {m[rt.labelKey]}
@@ -3128,13 +3128,13 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                         if (active) togglePlayPause();
                         else playRadio(station);
                       }}
-                      className={`p-3.5 rounded-2xl border flex items-center gap-3.5 text-left cursor-pointer transition-all ${
+                      className={`p-3.5 rounded-lg border flex items-center gap-3.5 text-left cursor-pointer transition-all ${
                         active
-                          ? 'bg-[#3B82F6]/16 border-[#3B82F6]/60'
-                          : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.08]'
+                          ? 'bg-white/[0.08] border-white/30'
+                          : 'bg-[var(--bg-surface)] hover:bg-white/[0.06] border-white/[0.08]'
                       }`}
                     >
-                      <div className="w-13 h-13 rounded-xl overflow-hidden bg-[#101826] border border-white/10 shrink-0">
+                      <div className="w-13 h-13 rounded-xl overflow-hidden bg-white/[0.06] border border-white/10 shrink-0">
                         <CoverArt
                           src={station.favicon}
                           alt={station.name}
@@ -3143,14 +3143,14 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                         />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className={`text-sm font-bold truncate ${active ? 'text-[#60A5FA]' : 'text-white'}`}>
+                        <p className="text-sm font-bold truncate text-white">
                           {station.name}
                         </p>
                         <p className="text-xs text-zinc-400 truncate mt-0.5">
                           {station.country} · {station.tags.slice(0, 2).join(' · ')}
                         </p>
                       </div>
-                      <span className="w-10 h-10 rounded-full bg-gradient-to-br from-[#2563EB] to-[#3B82F6] text-white flex items-center justify-center shrink-0">
+                      <span className="w-10 h-10 rounded-full rtv-cta-primary flex items-center justify-center shrink-0">
                         {active && isPlaying ? (
                           <Pause className="w-4 h-4 fill-current" />
                         ) : (
@@ -3173,7 +3173,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                   type="button"
                   onClick={() => setProfileDrawerOpen(true)}
                   aria-label="Abrir perfil"
-                  className="w-10 h-10 rounded-full bg-gradient-to-br from-[#7C3AED] to-[#2563EB] border border-white/20 text-white font-display font-black text-sm flex items-center justify-center shrink-0 cursor-pointer"
+                  className="w-10 h-10 rounded-full bg-white/[0.09] hover:bg-white/[0.15] border border-white/15 text-white font-display font-black text-sm flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 >
                   {userInitial}
                 </button>
@@ -3190,7 +3190,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                     setShowImportModal(true);
                   }}
                   title="Importar Spotify / Exportify"
-                  className="h-10 px-3 rounded-full bg-[#131318] hover:bg-[#1B1B24] border border-[#3B82F6]/35 text-[#93C5FD] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-10 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Disc3 className="w-4 h-4" />
                   <span className="hidden sm:inline">Spotify / Exportify</span>
@@ -3234,8 +3234,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                     onClick={() => setLibraryFilter(chip.id)}
                     className={`min-h-9 px-4 rounded-full text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                       active
-                        ? 'bg-gradient-to-r from-[#2563EB] to-[#3B82F6] text-white'
-                        : 'bg-[#131318] hover:bg-[#1B1B24] text-zinc-200 border border-white/[0.08]'
+                        ? 'rtv-cta-primary'
+                        : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-200 border border-white/[0.08]'
                     }`}
                   >
                     {chip.label}
@@ -3267,7 +3267,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
 
             {libraryFilter === 'offline' ? (
               offlineTracks.length === 0 ? (
-                <div className="py-14 px-4 text-center rounded-2xl bg-[#0D0D12] border border-white/[0.06] space-y-2">
+                <div className="py-14 px-4 text-center rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] space-y-2">
                   <FolderDown className="w-8 h-8 text-[#60A5FA] mx-auto" />
                   <p className="text-sm font-bold text-white">{m.offlineLibTitle}</p>
                   <p className="text-xs text-zinc-400">{m.offlineLibEmpty}</p>
@@ -3290,14 +3290,14 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                     onClick={() => pushMusicDetail({ kind: 'liked' })}
                     className={
                       libraryLayout === 'grid'
-                        ? 'p-2.5 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.06] text-left cursor-pointer space-y-2.5'
-                        : 'w-full p-2 rounded-2xl hover:bg-white/[0.05] flex items-center gap-3.5 text-left cursor-pointer'
+                        ? 'p-2.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.06] text-left cursor-pointer space-y-2.5'
+                        : 'w-full p-2 rounded-lg hover:bg-white/[0.05] flex items-center gap-3.5 text-left cursor-pointer'
                     }
                   >
                     <div
                       className={`${
                         libraryLayout === 'grid' ? 'w-full aspect-square rounded-xl' : 'w-14 h-14 rounded-xl shrink-0'
-                      } bg-gradient-to-br from-[#7C3AED] via-[#3B82F6] to-[#60A5FA] flex items-center justify-center`}
+                      } bg-gradient-to-br from-[var(--brand-primary)] via-[#3B82F6] to-[#60A5FA] flex items-center justify-center`}
                     >
                       <Heart className={`${libraryLayout === 'grid' ? 'w-12 h-12' : 'w-6 h-6'} text-white fill-current`} />
                     </div>
@@ -3319,8 +3319,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                       onClick={() => pushMusicDetail({ kind: 'user_playlist', playlistId: pl.id })}
                       className={
                         libraryLayout === 'grid'
-                          ? 'p-2.5 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.06] text-left cursor-pointer space-y-2.5'
-                          : 'w-full p-2 rounded-2xl hover:bg-white/[0.05] flex items-center gap-3.5 text-left cursor-pointer'
+                          ? 'p-2.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.06] text-left cursor-pointer space-y-2.5'
+                          : 'w-full p-2 rounded-lg hover:bg-white/[0.05] flex items-center gap-3.5 text-left cursor-pointer'
                       }
                     >
                       <PlaylistCollageArt
@@ -3348,8 +3348,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                       onClick={() => openPlaylistDetail(pl.id, pl)}
                       className={
                         libraryLayout === 'grid'
-                          ? 'p-2.5 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.06] text-left cursor-pointer space-y-2.5'
-                          : 'w-full p-2 rounded-2xl hover:bg-white/[0.05] flex items-center gap-3.5 text-left cursor-pointer'
+                          ? 'p-2.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.06] text-left cursor-pointer space-y-2.5'
+                          : 'w-full p-2 rounded-lg hover:bg-white/[0.05] flex items-center gap-3.5 text-left cursor-pointer'
                       }
                     >
                       <CoverArt
@@ -3380,8 +3380,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                       onClick={() => openAlbumDetail(alb.id, alb)}
                       className={
                         libraryLayout === 'grid'
-                          ? 'p-2.5 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.06] text-left cursor-pointer space-y-2.5'
-                          : 'w-full p-2 rounded-2xl hover:bg-white/[0.05] flex items-center gap-3.5 text-left cursor-pointer'
+                          ? 'p-2.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.06] text-left cursor-pointer space-y-2.5'
+                          : 'w-full p-2 rounded-lg hover:bg-white/[0.05] flex items-center gap-3.5 text-left cursor-pointer'
                       }
                     >
                       <CoverArt
@@ -3416,8 +3416,8 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                       }
                       className={
                         libraryLayout === 'grid'
-                          ? 'p-2.5 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.06] text-center cursor-pointer space-y-2.5'
-                          : 'w-full p-2 rounded-2xl hover:bg-white/[0.05] flex items-center gap-3.5 text-left cursor-pointer'
+                          ? 'p-2.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.06] text-center cursor-pointer space-y-2.5'
+                          : 'w-full p-2 rounded-lg hover:bg-white/[0.05] flex items-center gap-3.5 text-left cursor-pointer'
                       }
                     >
                       <CoverArt
@@ -3452,7 +3452,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
       {/* Slide-Over Studio & Account Tools Drawer (Opened by User Avatar) */}
       {profileDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex justify-start"
+          className="fixed inset-0 z-50 bg-black/75 flex justify-start"
           onClick={() => setProfileDrawerOpen(false)}
         >
           <aside
@@ -3461,7 +3461,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-11 h-11 rounded-full bg-gradient-to-br from-[#7C3AED] to-[#2563EB] text-white font-display font-black text-base flex items-center justify-center shrink-0">
+                <span className="w-11 h-11 rounded-full bg-gradient-to-br from-[var(--brand-primary)] to-[#2563EB] text-white font-display font-black text-base flex items-center justify-center shrink-0">
                   {userInitial}
                 </span>
                 <div className="min-w-0">
@@ -3480,7 +3480,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             </div>
 
             {/* #90 Riffan Wrapped Visual Recap Card */}
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-[#2563EB]/24 via-[#131318] to-[#7C3AED]/16 border border-[#3B82F6]/35 space-y-3">
+            <div className="p-4 rounded-lg bg-gradient-to-br from-[#2563EB]/24 via-[var(--bg-surface)] to-[var(--brand-primary)]/16 border border-[#3B82F6]/35 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-black tracking-wide uppercase text-[#93C5FD] inline-flex items-center gap-1.5">
                   <Award className="w-4 h-4" />
@@ -3526,7 +3526,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             </div>
 
             {/* #84 Riffan Jam & #85 Auto-DJ Quick Switches */}
-            <div className="p-3 rounded-2xl bg-[#131318] border border-white/[0.08] space-y-2.5">
+            <div className="p-3 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -3596,7 +3596,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 {
                   label: 'Estudio 8D & Ecualizador',
                   sub: '10 bandas, FX, Slowed/Nightcore, MP3',
-                  icon: <Headphones className="w-4 h-4 text-[#A78BFA]" />,
+                  icon: <Headphones className="w-4 h-4 text-[var(--brand-glow)]" />,
                   onClick: () => {
                     setProfileDrawerOpen(false);
                     setShowEqModal(true);
@@ -3625,7 +3625,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                   key={tool.label}
                   type="button"
                   onClick={tool.onClick}
-                  className="w-full min-h-12 p-3 rounded-2xl bg-[#131318] hover:bg-[#1B1B24] border border-white/[0.06] flex items-center gap-3 text-left cursor-pointer transition-colors"
+                  className="w-full min-h-12 p-3 rounded-lg bg-[var(--bg-surface)] hover:bg-[#1B1B24] border border-white/[0.06] flex items-center gap-3 text-left cursor-pointer transition-colors"
                 >
                   <span className="w-9 h-9 rounded-xl bg-white/[0.06] flex items-center justify-center shrink-0">
                     {tool.icon}
@@ -3665,12 +3665,12 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
       {/* Clean Unified Track Action Sheet (...) including #87 Seed Radio */}
       {actionSheetTrack && (
         <div
-          className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[80] bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setActionSheetTrack(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-[#0C0C0F] border border-white/[0.12] p-5 pb-[calc(env(safe-area-inset-bottom,0px)+20px)] space-y-4 shadow-2xl"
+            className="w-full sm:max-w-sm rounded-t-xl sm:rounded-xl bg-[#0C0C0F] border border-white/[0.12] p-5 pb-[calc(env(safe-area-inset-bottom,0px)+20px)] space-y-4 shadow-2xl"
           >
             <div className="flex items-center gap-3 pb-3 border-b border-white/[0.08]">
               <CoverArt
@@ -3774,7 +3774,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 }}
                 className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.06] flex items-center gap-3 text-sm font-semibold text-white cursor-pointer"
               >
-                <Sliders className="w-4 h-4 text-[#A78BFA]" />
+                <Sliders className="w-4 h-4 text-[var(--brand-glow)]" />
                 <span>{m.studioTitle}</span>
               </button>
 
@@ -3798,10 +3798,10 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
         </div>
       )}
 
-      {/* Mobile Fixed Spotify-Inspired 5-Tab Bottom Nav */}
+      {/* Mobile Fixed Unified 5-Tab Bottom Nav */}
       <nav
         aria-label={m.playerRegionAria}
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 bg-[#07080D]/95 backdrop-blur-2xl border-t border-white/[0.08] pb-safe flex items-center justify-around px-1"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 bg-[var(--bg-obsidian)]/95 border-t border-white/[0.08] pb-safe flex items-center justify-around px-1"
       >
         {[
           { id: 'home' as const, label: 'Inicio', icon: Home },
@@ -3821,10 +3821,10 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                 setNavTab(tab.id);
               }}
               className={`flex-1 min-h-11 flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-                active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                active ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
               }`}
             >
-              <Icon className={`w-5 h-5 ${active ? 'text-[#60A5FA]' : ''}`} />
+              <Icon className={`w-5 h-5 ${active ? 'text-white' : ''}`} />
               <span className="text-[10px] font-semibold leading-none truncate">{tab.label}</span>
             </button>
           );
@@ -3836,9 +3836,9 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
             triggerHaptic('light');
             setShowImportModal(true);
           }}
-          className="flex-1 min-h-11 flex flex-col items-center justify-center gap-0.5 cursor-pointer text-zinc-400 hover:text-[#60A5FA] transition-colors"
+          className="flex-1 min-h-11 flex flex-col items-center justify-center gap-0.5 cursor-pointer text-zinc-500 hover:text-white transition-colors"
         >
-          <Disc3 className="w-5 h-5 text-[#60A5FA]" />
+          <Disc3 className="w-5 h-5" />
           <span className="text-[10px] font-semibold leading-none truncate">Importar</span>
         </button>
       </nav>

@@ -131,9 +131,9 @@ export class AppErrorBoundary extends React.Component<
         <div
           role="status"
           aria-live="polite"
-          className="min-h-full w-full bg-[#000000] text-[#F4F5F8] flex items-center justify-center p-6"
+          className="min-h-full w-full bg-[var(--bg-obsidian)] text-[var(--text-primary)] flex items-center justify-center p-6"
         >
-          <div className="max-w-sm w-full rounded-3xl bg-[#0D0D12] border border-white/[0.08] p-6 text-center space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.9)]">
+          <div className="max-w-sm w-full rounded-xl bg-[var(--bg-surface)] border border-white/[0.08] p-6 text-center space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.9)]">
             <Loader2 className="w-7 h-7 text-[#8B5CF6] animate-spin mx-auto" />
             <h2 className="font-display font-bold text-base text-white">
               {pickLang(lang, {
@@ -159,9 +159,9 @@ export class AppErrorBoundary extends React.Component<
       <div
         role="alert"
         aria-live="assertive"
-        className="min-h-full w-full bg-[#000000] text-[#F4F5F8] flex items-center justify-center p-6"
+        className="min-h-full w-full bg-[var(--bg-obsidian)] text-[var(--text-primary)] flex items-center justify-center p-6"
       >
-        <div className="max-w-md w-full rounded-3xl bg-[#0D0D12] border border-white/[0.08] p-6 text-center space-y-4 shadow-[0_24px_64px_rgba(0,0,0,0.9)]">
+        <div className="max-w-md w-full rounded-xl bg-[var(--bg-surface)] border border-white/[0.08] p-6 text-center space-y-4 shadow-[0_24px_64px_rgba(0,0,0,0.9)]">
           <div className="text-[11px] font-mono text-zinc-400">
             {this.state.diagCode}
           </div>
@@ -229,7 +229,7 @@ export class AppErrorBoundary extends React.Component<
                 }
                 this.setState({ hasError: false, message: '', copied: false });
               }}
-              className="min-h-[44px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs sm:text-sm font-semibold text-zinc-200 inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-transform"
+              className="min-h-[44px] px-4 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs sm:text-sm font-semibold text-zinc-200 inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-transform"
             >
               <span>
                 {pickLang(lang, {
@@ -243,7 +243,7 @@ export class AppErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={() => void this.handleCopyDiagnostics()}
-              className="min-h-[44px] px-3.5 rounded-2xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.08] text-xs font-semibold text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform"
+              className="min-h-[44px] px-3.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.08] text-xs font-semibold text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform"
             >
               {this.state.copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               <span>
@@ -261,7 +261,7 @@ export class AppErrorBoundary extends React.Component<
                   bypassCooldown: true,
                 })
               }
-              className="min-h-[44px] px-5 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-transform"
+              className="min-h-[44px] px-5 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-transform"
             >
               <RefreshCw className="w-4 h-4" />
               <span>

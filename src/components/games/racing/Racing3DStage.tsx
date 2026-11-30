@@ -410,7 +410,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
-      className="game-touch-surface relative w-full h-[520px] sm:h-[640px] rounded-3xl overflow-hidden bg-[#070a14] border border-white/10 select-none"
+      className="game-touch-surface relative w-full h-[520px] sm:h-[640px] rounded-xl overflow-hidden bg-[#070a14] border border-white/10 select-none"
     >
       {/* Three.js PBR Urban GP 3D Engine */}
       <div ref={stageRef} className="w-full h-full" />
@@ -538,7 +538,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
             triggerHaptic('light');
             setShowQrModal((v) => !v);
           }}
-          className="game-touch-btn min-h-10 px-2.5 sm:px-3 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-lg"
+          className="game-touch-btn min-h-10 px-2.5 sm:px-3 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-lg"
         >
           <QrCode className="w-4 h-4" />
           <span className="hidden sm:inline">
@@ -620,7 +620,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
                   key={car.id}
                   type="button"
                   onClick={() => handleSelectCar(car.id)}
-                  className={`text-left rounded-2xl border p-3 transition-all cursor-pointer flex flex-col gap-2 ${
+                  className={`text-left rounded-lg border p-3 transition-all cursor-pointer flex flex-col gap-2 ${
                     active
                       ? 'bg-[#181f38] border-cyan-400 shadow-[0_0_24px_rgba(34,211,238,0.28)]'
                       : 'bg-[#0e1324] border-white/10 hover:border-white/30'
@@ -719,7 +719,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
                   key={track.id}
                   type="button"
                   onClick={() => handleSelectTrack(track.id)}
-                  className={`text-left rounded-2xl border p-3 transition-all cursor-pointer flex items-center gap-3 ${
+                  className={`text-left rounded-lg border p-3 transition-all cursor-pointer flex items-center gap-3 ${
                     active
                       ? 'bg-[#181f38] border-cyan-400 shadow-[0_0_24px_rgba(34,211,238,0.28)]'
                       : 'bg-[#0e1324] border-white/10 hover:border-white/30'
@@ -772,7 +772,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
       {/* Countdown Lights */}
       {telemetry.raceState === 'countdown' && telemetry.countdownValue > 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="px-8 py-4 rounded-3xl bg-[#090c16]/90 border-2 border-[#7C3AED]/70 text-6xl font-black text-white shadow-2xl">
+          <div className="px-8 py-4 rounded-xl bg-[#090c16]/90 border-2 border-[var(--brand-primary)]/70 text-6xl font-black text-white shadow-2xl">
             {telemetry.countdownValue}
           </div>
         </div>
@@ -785,14 +785,14 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
       )}
 
       {/* Bottom Right Digital Speedometer & Nitro */}
-      <div className="pointer-events-none absolute bottom-16 sm:bottom-3 right-3 px-3.5 py-2.5 rounded-2xl bg-[#090c16]/92 border border-white/15 flex items-center gap-4">
+      <div className="pointer-events-none absolute bottom-16 sm:bottom-3 right-3 px-3.5 py-2.5 rounded-lg bg-[#090c16]/92 border border-white/15 flex items-center gap-4">
         <div className="text-right">
           <div className="text-2xl sm:text-3xl font-mono font-black text-cyan-300 tabular-nums leading-none">
             {telemetry.speedKmh}
           </div>
           <div className="text-[10px] font-bold text-zinc-400">KM/H</div>
         </div>
-        <div className="px-2.5 py-1 rounded-lg bg-[#7C3AED]/30 border border-[#7C3AED]/60 text-sm font-black">
+        <div className="px-2.5 py-1 rounded-lg bg-[var(--brand-primary)]/30 border border-[var(--brand-primary)]/60 text-sm font-black">
           M{telemetry.gear || 'R'}
         </div>
         <div className="w-20">
@@ -825,7 +825,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
             onPointerUp={() => engineRef.current?.setKeyboardState({ left: false })}
             onPointerCancel={() => engineRef.current?.setKeyboardState({ left: false })}
             onLostPointerCapture={() => engineRef.current?.setKeyboardState({ left: false })}
-            className="game-touch-btn w-14 h-12 rounded-2xl bg-[#090c16]/92 border-2 border-white/25 text-white text-lg font-black"
+            className="game-touch-btn w-14 h-12 rounded-lg bg-[#090c16]/92 border-2 border-white/25 text-white text-lg font-black"
           >
             ◀
           </button>
@@ -840,7 +840,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
             onPointerUp={() => engineRef.current?.setKeyboardState({ right: false })}
             onPointerCancel={() => engineRef.current?.setKeyboardState({ right: false })}
             onLostPointerCapture={() => engineRef.current?.setKeyboardState({ right: false })}
-            className="game-touch-btn w-14 h-12 rounded-2xl bg-[#090c16]/92 border-2 border-white/25 text-white text-lg font-black"
+            className="game-touch-btn w-14 h-12 rounded-lg bg-[#090c16]/92 border-2 border-white/25 text-white text-lg font-black"
           >
             ▶
           </button>
@@ -858,7 +858,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
             onPointerUp={() => engineRef.current?.setKeyboardState({ down: false })}
             onPointerCancel={() => engineRef.current?.setKeyboardState({ down: false })}
             onLostPointerCapture={() => engineRef.current?.setKeyboardState({ down: false })}
-            className="game-touch-btn px-3 h-12 rounded-2xl bg-rose-600/90 text-white text-xs font-black"
+            className="game-touch-btn px-3 h-12 rounded-lg bg-rose-600/90 text-white text-xs font-black"
           >
             FRENO
           </button>
@@ -884,7 +884,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
                 pressedKeysRef.current.delete('TouchUp');
                 engineRef.current?.setKeyboardState({ up: false });
               }}
-              className="game-touch-btn px-3.5 h-12 rounded-2xl bg-emerald-600/95 text-white text-xs font-black"
+              className="game-touch-btn px-3.5 h-12 rounded-lg bg-emerald-600/95 text-white text-xs font-black"
             >
               GAS
             </button>
@@ -910,7 +910,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
               pressedKeysRef.current.delete('TouchNitro');
               engineRef.current?.setKeyboardState({ nitro: false });
             }}
-            className="game-touch-btn px-3 h-12 rounded-2xl bg-cyan-500/95 text-slate-950 text-xs font-black inline-flex items-center gap-1"
+            className="game-touch-btn px-3 h-12 rounded-lg bg-cyan-500/95 text-slate-950 text-xs font-black inline-flex items-center gap-1"
           >
             <Flame className="w-3.5 h-3.5" /> NITRO
           </button>
@@ -934,7 +934,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
       {/* Race Finished Overlay */}
       {finishSummary && (
         <div className="absolute inset-0 bg-[#05070e]/90 flex items-center justify-center p-4 z-20">
-          <div className="w-full max-w-sm rounded-3xl bg-[#111526] border border-[#7C3AED]/60 p-6 text-center space-y-4 shadow-2xl">
+          <div className="w-full max-w-sm rounded-xl bg-[#111526] border border-[var(--brand-primary)]/60 p-6 text-center space-y-4 shadow-2xl">
             <Trophy className="w-12 h-12 text-amber-400 mx-auto" />
             <div>
               <div className="text-xs font-bold uppercase tracking-widest text-cyan-300">
@@ -967,7 +967,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
                   setFinishSummary(null);
                   engineRef.current?.resetRace();
                 }}
-                className="flex-1 min-h-11 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-black text-white cursor-pointer"
+                className="flex-1 min-h-11 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-black text-white cursor-pointer"
               >
                 Volver a correr
               </button>
@@ -989,7 +989,7 @@ export const Racing3DStage: React.FC<Racing3DStageProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-11 px-5 rounded-xl bg-[#7C3AED] text-xs font-black text-white cursor-pointer"
+            className="min-h-11 px-5 rounded-xl bg-[var(--brand-primary)] text-xs font-black text-white cursor-pointer"
           >
             Volver al menú de juegos
           </button>

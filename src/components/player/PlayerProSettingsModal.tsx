@@ -140,7 +140,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
       }}
       className={`${
         inStageFullscreen
-          ? 'absolute inset-0 z-[150] bg-black/50 backdrop-blur-[2px] flex items-end justify-end p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))] pb-[max(0.65rem,env(safe-area-inset-bottom))]'
+          ? 'absolute inset-0 z-[150] bg-black/50] flex items-end justify-end p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))] pb-[max(0.65rem,env(safe-area-inset-bottom))]'
           : 'fixed inset-0 z-[260] bg-black/35 flex items-end justify-end p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))] pb-[max(0.65rem,env(safe-area-inset-bottom))]'
       } pointer-events-auto animate-fade-in`}
     >
@@ -151,7 +151,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
         aria-labelledby="naim-player-pro-settings-title"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className={`pointer-events-auto rounded-2xl bg-[#0D0D12]/96 backdrop-blur-2xl nc-specular-surface border border-white/[0.12] shadow-[0_14px_40px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col animate-sheet-up sm:animate-scale-in outline-none ${
+        className={`pointer-events-auto rounded-lg bg-[var(--bg-surface)]/96 nc-specular-surface border border-white/[0.12] shadow-[0_14px_40px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col animate-sheet-up sm:animate-scale-in outline-none ${
           inStageFullscreen
             ? 'w-[min(320px,calc(100%-0.5rem))] max-h-[calc(100%-0.75rem)] sm:max-h-[86%]'
             : 'w-[min(312px,calc(100vw-1.25rem))] max-h-[min(72vh,520px)]'
@@ -159,7 +159,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
       >
         <div className="px-3 py-2 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1.5 min-w-0">
-            <div className="w-6 h-6 rounded-lg bg-[#7C3AED]/20 border border-[#8B5CF6]/35 flex items-center justify-center text-[#A78BFA] shrink-0">
+            <div className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.12] flex items-center justify-center text-white shrink-0">
               <SlidersHorizontal className="w-3 h-3" />
             </div>
             <div className="min-w-0">
@@ -217,11 +217,11 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                 }}
                 className={`min-h-[34px] px-2 py-1 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer ${
                   isInPiP
-                    ? 'bg-[#7C3AED]/25 border-[#8B5CF6]/60 text-white'
+                    ? 'rtv-cta-primary border-white'
                     : 'bg-white/[0.05] hover:bg-white/[0.09] border-white/[0.08] text-zinc-200'
                 }`}
               >
-                <PictureInPicture2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <PictureInPicture2 className={`w-3.5 h-3.5 shrink-0 ${isInPiP ? 'text-black' : 'text-zinc-300'}`} />
                 <span>PiP</span>
               </button>
             )}
@@ -230,7 +230,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
           {(videoState.tracks.length > 0 || hlsAudioTracks.length > 0 || !videoState.isLive) && (
             <div className="p-2 rounded-xl bg-white/[0.035] border border-white/[0.08] space-y-1.5">
               <div className="text-[11px] font-bold text-white flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-[#8B5CF6]" />
+                <Globe className="w-3.5 h-3.5 text-zinc-300" />
                 <span>
                   {pickLang(lang, {
                     es: 'Audio y Servidor',
@@ -270,7 +270,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                             }}
                             className={`min-h-[34px] px-2 rounded-lg text-[11px] font-bold cursor-pointer active:scale-95 transition-all border inline-flex items-center justify-center gap-1.5 ${
                               isCurrent
-                                ? 'bg-[#7C3AED] border-[#8B5CF6] text-white'
+                                ? 'bg-white border-white text-black'
                                 : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-200'
                             }`}
                           >
@@ -292,10 +292,10 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                     aria-label={t.audioTrackEmbedded}
                     value={selectedHlsAudioTrack}
                     onChange={(e) => onSelectHlsAudioTrack(Number(e.target.value))}
-                    className="w-full min-h-[36px] px-3 rounded-lg bg-[#26262C] border border-white/15 text-xs font-semibold text-white outline-none cursor-pointer"
+                    className="w-full min-h-[36px] px-3 rounded-lg bg-[var(--bg-elevated)] border border-white/15 text-xs font-semibold text-white outline-none cursor-pointer"
                   >
                     {hlsAudioTracks.map((tr) => (
-                      <option key={tr.id} value={tr.id} className="bg-[#18181B]">
+                      <option key={tr.id} value={tr.id} className="bg-[var(--bg-elevated)]">
                         {tr.name}{tr.lang ? ` (${tr.lang})` : ''}
                       </option>
                     ))}
@@ -332,10 +332,10 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                     onSelectTrack(nextIdx, currentTime);
                     onClose();
                   }}
-                  className="w-full min-h-[36px] px-3 rounded-lg bg-[#26262C] border border-white/15 text-xs font-semibold text-white outline-none cursor-pointer"
+                  className="w-full min-h-[36px] px-3 rounded-lg bg-[var(--bg-elevated)] border border-white/15 text-xs font-semibold text-white outline-none cursor-pointer"
                 >
                   {videoState.tracks.map((track, idx) => (
-                    <option key={`${track.id || 'srv'}-${idx}`} value={idx} className="bg-[#18181B]">
+                    <option key={`${track.id || 'srv'}-${idx}`} value={idx} className="bg-[var(--bg-elevated)]">
                       {track.label}
                     </option>
                   ))}
@@ -370,7 +370,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
               aria-label={pickLang(lang, { es: 'Pista de subtítulos', ca: 'Pista de subtítols', en: 'Subtitle track' })}
               value={activeSubId}
               onChange={(e) => onSelectSubtitleTrack(e.target.value)}
-              className="w-full min-h-[34px] px-2.5 rounded-lg bg-[#26262C] border border-white/15 text-[11px] font-semibold text-white outline-none cursor-pointer"
+              className="w-full min-h-[34px] px-2.5 rounded-lg bg-[var(--bg-elevated)] border border-white/15 text-[11px] font-semibold text-white outline-none cursor-pointer"
             >
               <option value="off">
                 {pickLang(lang, {
@@ -417,7 +417,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                         onClick={() => setSubtitleSize(sz)}
                         className={`min-h-[30px] min-w-[30px] rounded-lg text-[10px] font-bold uppercase cursor-pointer ${
                           subtitleSize === sz
-                            ? 'bg-[#7C3AED] text-white'
+                            ? 'bg-white text-black'
                             : 'bg-white/[0.06] text-zinc-300'
                         }`}
                       >
@@ -509,7 +509,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                 className={`min-h-[34px] px-2.5 rounded-xl border text-[10px] font-bold flex items-center justify-between cursor-pointer ${
                   vocalBoostEnabled
                     ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                    : 'bg-[#26262C] border-white/[0.08] text-zinc-300'
+                    : 'bg-[var(--bg-elevated)] border-white/[0.08] text-zinc-300'
                 }`}
               >
                 <span>{pickLang(lang, { es: 'Voces +', ca: 'Veus +', en: 'Vocal +' })}</span>
@@ -533,7 +533,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                 }
                 className={`min-h-[34px] px-2.5 rounded-xl border text-[10px] font-bold flex items-center justify-between cursor-pointer ${
                   ambilightEnabled
-                    ? 'bg-[#7C3AED]/20 border-[#8B5CF6]/50 text-white'
+                    ? 'bg-white text-black border-white'
                     : 'bg-white/[0.06] border-white/[0.08] text-zinc-300'
                 }`}
               >
@@ -561,7 +561,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       onClick={() => onSelectSpeed(spd)}
                       className={`min-h-[28px] rounded-lg font-mono text-[10px] font-bold cursor-pointer ${
                         playbackSpeed === spd
-                          ? 'bg-[#7C3AED] text-white'
+                          ? 'bg-white text-black'
                           : 'bg-white/[0.06] hover:bg-white/15 text-zinc-300'
                       }`}
                     >

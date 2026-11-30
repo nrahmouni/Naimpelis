@@ -120,7 +120,7 @@ export const GameVoiceBar: React.FC<GameVoiceBarProps> = ({
                   : isLocalSpeaking
                   ? 'bg-emerald-500/30 border-emerald-300 text-emerald-100 ring-2 ring-emerald-400/60'
                   : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-300'
-                : 'bg-[#9146FF]/15 border-[#9146FF]/35 text-[#DFCCFF]'
+                : 'bg-[var(--brand-primary)]/15 border-[var(--brand-primary)]/35 text-[#DFCCFF]'
             }`}
           >
             {voice.status === 'requesting' ? (
@@ -272,7 +272,7 @@ export const GameVoiceBar: React.FC<GameVoiceBarProps> = ({
                 triggerHaptic('medium');
                 void voice.joinVoice();
               }}
-              className="min-h-8 px-3 rounded-lg bg-[#9146FF] hover:bg-[#772CE8] disabled:opacity-60 text-[11px] font-bold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+              className="min-h-8 px-3 rounded-lg bg-[var(--brand-primary)] hover:bg-[#772CE8] disabled:opacity-60 text-[11px] font-bold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
             >
               {voice.status === 'requesting' ? (
                 <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
@@ -300,10 +300,10 @@ export const GameVoiceBar: React.FC<GameVoiceBarProps> = ({
       {voice.audioPlaybackBlocked && voice.isJoined && (
         <div
           role="status"
-          className="rounded-xl border border-[#9146FF]/45 bg-[#9146FF]/15 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-[#DFCCFF]"
+          className="rounded-xl border border-[var(--brand-primary)]/45 bg-[var(--brand-primary)]/15 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-[#DFCCFF]"
         >
           <div className="flex items-center gap-1.5 min-w-0">
-            <Volume2 className="w-3.5 h-3.5 text-[#BF94FF] shrink-0" />
+            <Volume2 className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />
             <span className="leading-snug">
               {pickLang(lang, {
                 es: 'Toca para activar el audio de los miembros en este dispositivo.',
@@ -318,7 +318,7 @@ export const GameVoiceBar: React.FC<GameVoiceBarProps> = ({
               triggerHaptic('medium');
               voice.resumeRemoteAudio();
             }}
-            className="px-2.5 py-1 rounded-lg bg-[#9146FF] hover:bg-[#772CE8] text-[10px] font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-2.5 py-1 rounded-lg bg-[var(--brand-primary)] hover:bg-[#772CE8] text-[10px] font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             {pickLang(lang, { es: 'Activar audio', ca: 'Activar àudio', en: 'Enable Audio' })}
           </button>

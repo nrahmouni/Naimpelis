@@ -666,7 +666,7 @@ export const SpotifyYtmImportModal: React.FC<{
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-[90] max-w-[92vw] px-4 py-2.5 rounded-2xl bg-[#131318]/95 backdrop-blur-2xl border border-[#3B82F6]/45 text-white text-xs font-bold shadow-[0_14px_40px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.14)] flex items-center gap-2 pointer-events-none animate-fade-in"
+          className="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-[90] max-w-[92vw] px-4 py-2.5 rounded-lg bg-[var(--bg-surface)]/95 border border-[#3B82F6]/45 text-white text-xs font-bold shadow-[0_14px_40px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.14)] flex items-center gap-2 pointer-events-none animate-fade-in"
         >
           <Sparkles className="w-4 h-4 text-[#60A5FA] shrink-0" />
           <span className="truncate">{musicToast}</span>
@@ -675,7 +675,7 @@ export const SpotifyYtmImportModal: React.FC<{
 
       {showImportModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/82 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
+          className="fixed inset-0 z-50 bg-black/82 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
           onClick={dismissModal}
         >
           <div
@@ -683,10 +683,10 @@ export const SpotifyYtmImportModal: React.FC<{
             aria-modal="true"
             aria-label={m.importTitle}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-xl max-h-[92dvh] rounded-t-3xl sm:rounded-3xl bg-[#0C0C0F] border border-white/[0.12] shadow-[0_28px_90px_rgba(0,0,0,0.94),inset_0_1px_0_rgba(255,255,255,0.14)] flex flex-col overflow-hidden"
+            className="w-full sm:max-w-xl max-h-[92dvh] rounded-t-xl sm:rounded-xl bg-[#0C0C0F] border border-white/[0.12] shadow-[0_28px_90px_rgba(0,0,0,0.94),inset_0_1px_0_rgba(255,255,255,0.14)] flex flex-col overflow-hidden"
           >
             {/* Header */}
-            <div className="shrink-0 px-4 sm:px-6 pt-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-2 bg-[#131318]">
+            <div className="shrink-0 px-4 sm:px-6 pt-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-2 bg-[var(--bg-surface)]">
               <div className="flex items-center gap-3 min-w-0">
                 <RiffanMusicLogo variant="mark" size={38} frameStyle="obsidian" />
                 <div className="min-w-0">
@@ -737,7 +737,7 @@ export const SpotifyYtmImportModal: React.FC<{
                       className={`h-9 px-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                         active
                           ? 'bg-[#3B82F6]/20 border border-[#3B82F6]/60 text-[#93C5FD] shadow-[0_0_18px_rgba(59,130,246,0.2)]'
-                          : 'bg-[#131318] hover:bg-[#1B1B22] border border-white/[0.08] text-zinc-400 hover:text-white'
+                          : 'bg-[var(--bg-surface)] hover:bg-[#1B1B22] border border-white/[0.08] text-zinc-400 hover:text-white'
                       }`}
                     >
                       <Icon className={`w-3.5 h-3.5 shrink-0 ${active && item.id === 'taste' ? 'text-[#FF2D55]' : ''}`} />
@@ -751,7 +751,7 @@ export const SpotifyYtmImportModal: React.FC<{
             {/* Body */}
             <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
               {errorMsg && (
-                <div className="p-3 rounded-2xl bg-[#FF2D55]/12 border border-[#FF2D55]/40 text-xs text-rose-200 space-y-2.5">
+                <div className="p-3 rounded-lg bg-[#FF2D55]/12 border border-[#FF2D55]/40 text-xs text-rose-200 space-y-2.5">
                   <div className="flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 text-[#FF2D55] shrink-0 mt-0.5" />
                     <span>{errorMsg}</span>
@@ -793,14 +793,14 @@ export const SpotifyYtmImportModal: React.FC<{
               {tab === 'connect' && (
                 <div className="space-y-3.5">
                   {oauthLoadingProvider && (
-                    <div className="p-4 rounded-2xl bg-[#3B82F6]/12 border border-[#3B82F6]/45 flex items-center gap-3 text-xs text-blue-100">
+                    <div className="p-4 rounded-lg bg-[#3B82F6]/12 border border-[#3B82F6]/45 flex items-center gap-3 text-xs text-blue-100">
                       <Loader2 className="w-5 h-5 text-[#60A5FA] animate-spin shrink-0" />
                       <span className="font-semibold">{m.oauthImportingAll}</span>
                     </div>
                   )}
 
                   {/* YouTube / YouTube Music Google Sign-In Card */}
-                  <div className="p-4 rounded-2xl bg-[#131318] border border-white/[0.1] space-y-3">
+                  <div className="p-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.1] space-y-3">
                     <div className="flex items-start gap-3">
                       <div className="w-10 h-10 rounded-xl bg-[#FF0033]/15 border border-[#FF0033]/35 flex items-center justify-center shrink-0">
                         <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
@@ -864,7 +864,7 @@ export const SpotifyYtmImportModal: React.FC<{
                   </div>
 
                   {/* Spotify Login Card */}
-                  <div className="p-4 rounded-2xl bg-[#131318] border border-white/[0.1] space-y-3">
+                  <div className="p-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.1] space-y-3">
                     <div className="flex items-start gap-3">
                       <div className="w-10 h-10 rounded-xl bg-[#1DB954]/15 border border-[#1DB954]/35 flex items-center justify-center shrink-0">
                         <svg viewBox="0 0 24 24" className="w-5 h-5" fill="#1DB954">
@@ -978,7 +978,7 @@ export const SpotifyYtmImportModal: React.FC<{
                       value={linkUrl}
                       onChange={(e) => setLinkUrl(e.target.value)}
                       placeholder={m.importLinkPlaceholder}
-                      className="w-full h-11 px-3.5 rounded-xl bg-[#131318] border border-white/[0.12] focus:border-[#3B82F6] text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
+                      className="w-full h-11 px-3.5 rounded-xl bg-[var(--bg-surface)] border border-white/[0.12] focus:border-[#3B82F6] text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
                     />
                     <p className="text-[11px] text-zinc-400 leading-relaxed">{m.importLinkHelp}</p>
                   </div>
@@ -1001,7 +1001,7 @@ export const SpotifyYtmImportModal: React.FC<{
                     )}
                   </button>
 
-                  <div className="p-3 rounded-2xl bg-[#131318] border border-white/[0.08] text-[11px] text-zinc-400 leading-relaxed">
+                  <div className="p-3 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-[11px] text-zinc-400 leading-relaxed">
                     Soporta playlists públicas, álbumes, perfiles de Spotify (`open.spotify.com/user/...`) y canales/playlists de YouTube (`@usuario` o `playlist?list=...`).
                   </div>
                 </form>
@@ -1020,7 +1020,7 @@ export const SpotifyYtmImportModal: React.FC<{
                     type="button"
                     disabled={loading || matching}
                     onClick={() => fileInputRef.current?.click()}
-                    className="w-full p-4 rounded-2xl border border-dashed border-[#3B82F6]/45 bg-[#3B82F6]/10 hover:bg-[#3B82F6]/16 text-center space-y-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+                    className="w-full p-4 rounded-lg border border-dashed border-[#3B82F6]/45 bg-[#3B82F6]/10 hover:bg-[#3B82F6]/16 text-center space-y-1.5 cursor-pointer disabled:opacity-60 transition-colors"
                   >
                     {loading || matching ? (
                       <>
@@ -1045,7 +1045,7 @@ export const SpotifyYtmImportModal: React.FC<{
                       value={pasteText}
                       onChange={(e) => setPasteText(e.target.value)}
                       placeholder={m.importFilePastePlaceholder}
-                      className="w-full p-3 rounded-xl bg-[#131318] border border-white/[0.12] focus:border-[#3B82F6] text-xs text-white placeholder:text-zinc-500 outline-none resize-none transition-colors"
+                      className="w-full p-3 rounded-xl bg-[var(--bg-surface)] border border-white/[0.12] focus:border-[#3B82F6] text-xs text-white placeholder:text-zinc-500 outline-none resize-none transition-colors"
                     />
                     <button
                       type="button"
@@ -1064,7 +1064,7 @@ export const SpotifyYtmImportModal: React.FC<{
                     </button>
                   </div>
 
-                  <div className="p-3.5 rounded-2xl bg-[#131318] border border-white/[0.08] space-y-1.5">
+                  <div className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] space-y-1.5">
                     <p className="text-[11px] font-bold text-[#60A5FA] uppercase tracking-wider">
                       {m.importHowToTitle}
                     </p>
@@ -1076,7 +1076,7 @@ export const SpotifyYtmImportModal: React.FC<{
 
               {tab === 'exportify' && (
                 <div className="space-y-3.5">
-                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#1DB954]/14 via-[#131318] to-[#0C0C0F] border border-[#1DB954]/30 space-y-1.5">
+                  <div className="p-3.5 rounded-lg bg-gradient-to-br from-[#1DB954]/14 via-[var(--bg-surface)] to-[#0C0C0F] border border-[#1DB954]/30 space-y-1.5">
                     <div className="flex items-center gap-2">
                       <FileSpreadsheet className="w-4 h-4 text-[#1DB954]" />
                       <h4 className="text-xs sm:text-sm font-extrabold text-white">
@@ -1158,7 +1158,7 @@ export const SpotifyYtmImportModal: React.FC<{
 
                     if (exportSets.length === 0) {
                       return (
-                        <div className="p-4 rounded-2xl bg-[#131318] border border-white/[0.08] text-xs text-zinc-400 text-center space-y-2">
+                        <div className="p-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-xs text-zinc-400 text-center space-y-2">
                           <p>Todavía no tienes canciones en Me Gusta o Playlists para exportar.</p>
                           <button
                             type="button"
@@ -1192,7 +1192,7 @@ export const SpotifyYtmImportModal: React.FC<{
                                 className={`w-full px-3 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors ${
                                   checked
                                     ? 'bg-[#1DB954]/14 border-[#1DB954]/50 text-white'
-                                    : 'bg-[#131318] border-white/[0.08] text-zinc-400'
+                                    : 'bg-[var(--bg-surface)] border-white/[0.08] text-zinc-400'
                                 }`}
                               >
                                 <span className="truncate">{s.label}</span>
@@ -1238,7 +1238,7 @@ export const SpotifyYtmImportModal: React.FC<{
                       value={artistInput}
                       onChange={(e) => setArtistInput(e.target.value)}
                       placeholder={m.addArtistPlaceholder}
-                      className="flex-1 h-10 px-3 rounded-xl bg-[#131318] border border-white/[0.12] focus:border-[#3B82F6] text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none"
+                      className="flex-1 h-10 px-3 rounded-xl bg-[var(--bg-surface)] border border-white/[0.12] focus:border-[#3B82F6] text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none"
                     />
                     <button
                       type="submit"
@@ -1264,7 +1264,7 @@ export const SpotifyYtmImportModal: React.FC<{
                             className={`h-8 px-3 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
                               active
                                 ? 'bg-[#2563EB]/25 border-[#3B82F6] text-white shadow-[0_0_12px_rgba(59,130,246,0.28)]'
-                                : 'bg-[#131318] hover:bg-[#1B1B22] border-white/[0.08] text-zinc-300'
+                                : 'bg-[var(--bg-surface)] hover:bg-[#1B1B22] border-white/[0.08] text-zinc-300'
                             }`}
                           >
                             {active ? `✓ ${genre}` : `+ ${genre}`}
@@ -1342,7 +1342,7 @@ export const SpotifyYtmImportModal: React.FC<{
 
               {/* Full Account OAuth Import Preview */}
               {oauthPreview && (
-                <div className="rounded-2xl bg-[#131318] border border-[#3B82F6]/50 p-4 space-y-3.5 shadow-[0_12px_36px_rgba(37,99,235,0.18)]">
+                <div className="rounded-lg bg-[var(--bg-surface)] border border-[#3B82F6]/50 p-4 space-y-3.5 shadow-[0_12px_36px_rgba(37,99,235,0.18)]">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#60A5FA] font-bold">
@@ -1476,7 +1476,7 @@ export const SpotifyYtmImportModal: React.FC<{
 
               {/* Matched Preview (Link / File) & Destination Selector */}
               {preview && (
-                <div className="rounded-2xl bg-[#131318] border border-[#3B82F6]/40 p-3.5 space-y-3">
+                <div className="rounded-lg bg-[var(--bg-surface)] border border-[#3B82F6]/40 p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-xs font-extrabold text-white truncate">{preview.title}</p>

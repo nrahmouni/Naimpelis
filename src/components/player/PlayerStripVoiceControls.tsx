@@ -27,7 +27,7 @@ export const PlayerStripVoiceControls: React.FC<PlayerStripVoiceControlsProps> =
             triggerHaptic('light');
             voiceChat.toggleMute();
           }}
-          className={`min-h-[38px] px-3 rounded-2xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
+          className={`min-h-[38px] px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
             voiceChat.isMuted
               ? 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-400/50 text-rose-200'
               : voiceChat.localAudioLevel > 0.06 || voiceChat.speakingUserIds.length > 0
@@ -60,7 +60,7 @@ export const PlayerStripVoiceControls: React.FC<PlayerStripVoiceControlsProps> =
           }}
           title={pickLang(lang, { es: 'Colgar llamada', ca: 'Penjar trucada', en: 'Leave voice call' })}
           aria-label={pickLang(lang, { es: 'Colgar llamada', ca: 'Penjar trucada', en: 'Leave voice call' })}
-          className="min-h-[38px] px-2.5 rounded-2xl bg-[#26262C] hover:bg-rose-500/25 border border-white/[0.09] hover:border-rose-400/50 text-xs font-bold text-zinc-200 hover:text-rose-200 flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+          className="min-h-[38px] px-2.5 rounded-full bg-white/[0.06] hover:bg-rose-500/25 border border-white/[0.1] hover:border-rose-400/50 text-xs font-bold text-zinc-200 hover:text-rose-200 flex items-center justify-center cursor-pointer active:scale-95 transition-all"
         >
           <PhoneOff className="w-3.5 h-3.5 shrink-0" />
         </button>
@@ -76,7 +76,7 @@ export const PlayerStripVoiceControls: React.FC<PlayerStripVoiceControlsProps> =
         triggerHaptic('medium');
         void voiceChat.joinVoice();
       }}
-      className="min-h-[38px] px-3.5 rounded-2xl bg-[#9146FF]/18 hover:bg-[#9146FF]/30 border border-[#9146FF]/45 text-xs font-bold text-[#DFCCFF] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+      className="min-h-[38px] px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.14] text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
       title={pickLang(lang, {
         es: 'Abrir llamada de voz mientras ves la película',
         ca: 'Obrir trucada de veu mentre veus la pel·lícula',

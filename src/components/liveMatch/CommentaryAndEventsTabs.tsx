@@ -21,7 +21,7 @@ export const CommentaryTab: React.FC<CommentaryTabProps> = ({
   return (
     <div className="space-y-4">
       {details?.momentum && details.momentum.length > 0 && (
-        <div className="rounded-2xl bg-[#1A1E29] border border-white/[0.07] p-3.5 space-y-2">
+        <div className="rounded-lg bg-[#1A1E29] border border-white/[0.07] p-3.5 space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="font-bold text-white flex items-center gap-1.5">
               <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
@@ -102,7 +102,7 @@ export const CommentaryTab: React.FC<CommentaryTabProps> = ({
             ))}
           </div>
         ) : (
-          <p className="text-xs text-zinc-400 p-4 rounded-2xl bg-[#1A1E29] border border-white/[0.06]">
+          <p className="text-xs text-zinc-400 p-4 rounded-lg bg-[#1A1E29] border border-white/[0.06]">
             {resolvedState === 'upcoming'
               ? pickLang(lang, {
                   es: 'La narración minuto a minuto comenzará cuando el árbitro pite el inicio.',
@@ -143,7 +143,7 @@ export const EventsTab: React.FC<EventsTabProps> = ({
   return (
     <div className="space-y-2">
       <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1 flex items-center gap-1.5">
-        <Clock className="w-3.5 h-3.5 text-[#9146FF]" />
+        <Clock className="w-3.5 h-3.5 text-[var(--brand-primary)]" />
         <span>
           {pickLang(lang, {
             es: 'Incidencias del Partido',
@@ -154,7 +154,7 @@ export const EventsTab: React.FC<EventsTabProps> = ({
       </h4>
 
       {details?.events && details.events.length > 0 ? (
-        <div className="divide-y divide-white/[0.06] rounded-2xl bg-[#1A1E29] border border-white/[0.07] max-h-80 overflow-y-auto">
+        <div className="divide-y divide-white/[0.06] rounded-lg bg-[#1A1E29] border border-white/[0.07] max-h-80 overflow-y-auto">
           {details.events.map((ev) => (
             <div
               key={ev.id}
@@ -201,7 +201,7 @@ export const EventsTab: React.FC<EventsTabProps> = ({
           ))}
         </div>
       ) : (
-        <p className="text-xs text-zinc-400 p-4 rounded-2xl bg-[#1A1E29] border border-white/[0.06]">
+        <p className="text-xs text-zinc-400 p-4 rounded-lg bg-[#1A1E29] border border-white/[0.06]">
           {resolvedState === 'upcoming'
             ? pickLang(lang, {
                 es: 'Aún no ha comenzado el encuentro.',

@@ -83,7 +83,7 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
               triggerHaptic('medium');
               onPlayMatch(match, preferredIdx);
             }}
-            className="w-full text-left rounded-2xl bg-gradient-to-r from-[#11121E] via-[#0E1019] to-[#0D1624] hover:from-[#16182A] hover:to-[#111D30] border border-[#7C3AED]/45 hover:border-[#8B5CF6]/80 p-3.5 sm:p-4 shadow-[0_14px_36px_rgba(0,0,0,0.55)] cursor-pointer transition-all group tv-focus-ring"
+            className="w-full text-left rounded-lg bg-gradient-to-r from-white/[0.06] via-white/[0.035] to-white/[0.025] hover:from-white/[0.09] hover:to-white/[0.045] border border-white/[0.1] hover:border-white/[0.22] p-4 shadow-[0_14px_36px_rgba(0,0,0,0.45)] cursor-pointer transition-all group tv-focus-ring"
           >
             {/* Top status + broadcaster bar */}
             <div className="flex items-center justify-between gap-2 mb-3">
@@ -91,13 +91,13 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
                     display.isLiveNow
-                      ? 'bg-[#FF4B4B] shadow-[0_0_8px_#FF4B4B] animate-pulse'
-                      : 'bg-emerald-400 shadow-[0_0_8px_#34D399] animate-pulse'
+                      ? 'bg-rose-500 shadow-[0_0_8px_#f43f5e]'
+                      : 'bg-emerald-400 shadow-[0_0_8px_#34D399]'
                   }`}
                 />
                 <span
                   className={`text-[11px] font-bold tracking-wide truncate ${
-                    display.isLiveNow ? 'text-[#FF7A7A]' : 'text-emerald-300'
+                    display.isLiveNow ? 'text-rose-400' : 'text-emerald-300'
                   }`}
                 >
                   {display.statusHeadline}
@@ -105,7 +105,7 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
               </div>
 
               <span className="text-[11px] font-semibold text-zinc-300 truncate shrink-0 max-w-[48%] flex items-center gap-1.5">
-                <Radio className="w-3 h-3 text-[#60A5FA] shrink-0" />
+                <Radio className="w-3 h-3 text-sky-400 shrink-0" />
                 <span className="truncate">{display.channelLabel}</span>
               </span>
             </div>
@@ -124,7 +124,7 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
                   </span>
                 </div>
 
-                <div className="shrink-0 px-2.5 py-1 rounded-xl bg-black/55 border border-white/[0.08] text-center min-w-[54px]">
+                <div className="shrink-0 px-2.5 py-1 rounded-xl bg-black/50 border border-white/[0.08] text-center min-w-[54px]">
                   {display.isLiveNow && display.hasScore ? (
                     <span className="font-display font-extrabold text-sm sm:text-base text-white tabular-nums">
                       {display.homeScore} - {display.awayScore}
@@ -148,7 +148,7 @@ export const BarcaMadridDirectBanner: React.FC<BarcaMadridDirectBannerProps> = (
                 </div>
               </div>
 
-              <span className="shrink-0 min-h-11 px-3.5 sm:px-4 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#3B82F6] group-hover:from-[#8B5CF6] group-hover:to-[#60A5FA] text-white font-display font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-[0_6px_20px_rgba(124,58,237,0.4)] transition-all whitespace-nowrap">
+              <span className="shrink-0 min-h-10 px-4 rounded-full rtv-cta-primary font-display font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-all whitespace-nowrap">
                 {isStarting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (

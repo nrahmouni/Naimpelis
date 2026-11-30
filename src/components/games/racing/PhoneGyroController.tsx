@@ -919,10 +919,10 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
   if (!activeRoomId) {
     return (
       <div className="min-h-[100dvh] bg-[#070910] text-white flex flex-col items-center justify-center p-5">
-        <div className="w-full max-w-sm rounded-3xl bg-[#10131e] border border-cyan-400/25 p-6 space-y-5 text-center shadow-2xl">
+        <div className="w-full max-w-sm rounded-xl bg-[#10131e] border border-cyan-400/25 p-6 space-y-5 text-center shadow-2xl">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5 text-left">
-              <div className="w-11 h-11 rounded-2xl bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center text-cyan-300 shrink-0">
+              <div className="w-11 h-11 rounded-lg bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center text-cyan-300 shrink-0">
                 <Smartphone className="w-6 h-6" />
               </div>
               <div>
@@ -942,7 +942,7 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
             </button>
           </div>
 
-          <div className="rounded-2xl bg-[#070a14] border border-white/10 p-5 space-y-3">
+          <div className="rounded-lg bg-[#070a14] border border-white/10 p-5 space-y-3">
             <RefreshCw className="w-9 h-9 text-cyan-300 mx-auto animate-spin" />
             <p className="text-sm font-bold text-white leading-snug">{searchingStatus}</p>
             <p className="text-xs text-zinc-400 leading-relaxed">
@@ -953,7 +953,7 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
           <button
             type="button"
             onClick={() => setSearchTick((n) => n + 1)}
-            className="w-full min-h-12 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] font-bold text-sm text-white cursor-pointer flex items-center justify-center gap-2"
+            className="w-full min-h-12 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] font-bold text-sm text-white cursor-pointer flex items-center justify-center gap-2"
           >
             <RefreshCw className="w-4 h-4" />
             <span>Buscar partida ahora</span>
@@ -1008,7 +1008,7 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
       className="game-touch-surface h-[100dvh] w-full max-w-md mx-auto bg-[#06080f] text-white flex flex-col justify-between p-3 select-none touch-none overflow-hidden"
     >
       {/* Compact Vertical Top Bar */}
-      <header className="flex items-center justify-between gap-1.5 rounded-2xl bg-[#0f1320] border border-white/10 px-2.5 py-1.5 shrink-0">
+      <header className="flex items-center justify-between gap-1.5 rounded-lg bg-[#0f1320] border border-white/10 px-2.5 py-1.5 shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
@@ -1045,7 +1045,7 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
                 return GYRO_MODE_ORDER[(idx + 1) % GYRO_MODE_ORDER.length];
               });
             }}
-            className="h-9 px-2.5 rounded-xl bg-[#7C3AED]/25 hover:bg-[#7C3AED]/40 border border-[#7C3AED]/50 text-[11px] font-black text-purple-200 cursor-pointer whitespace-nowrap"
+            className="h-9 px-2.5 rounded-xl bg-[var(--brand-primary)]/25 hover:bg-[var(--brand-primary)]/40 border border-[var(--brand-primary)]/50 text-[11px] font-black text-purple-200 cursor-pointer whitespace-nowrap"
           >
             {modeBadgeLabel}
           </button>
@@ -1069,7 +1069,7 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
             className="h-9 px-2 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
             aria-label="Sensibilidad"
           >
-            <SlidersHorizontal className="w-3 h-3 text-[#A78BFA]" />
+            <SlidersHorizontal className="w-3 h-3 text-[var(--brand-glow)]" />
             <span>{sensitivity === 'soft' ? 'Suave' : sensitivity === 'pro' ? 'Pro' : 'Norm'}</span>
           </button>
 
@@ -1183,7 +1183,7 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
       )}
 
       {gyroState === 'idle' && (
-        <div className="my-1 rounded-xl bg-[#7C3AED]/20 border border-[#7C3AED]/60 px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
+        <div className="my-1 rounded-xl bg-[var(--brand-primary)]/20 border border-[var(--brand-primary)]/60 px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
             <Compass className="w-4 h-4 text-cyan-300 shrink-0" />
             <span>Activa los sensores del móvil</span>
@@ -1191,7 +1191,7 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
           <button
             type="button"
             onClick={() => void handleActivateGyro()}
-            className="h-8 px-3 rounded-lg bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-black text-white shrink-0 cursor-pointer"
+            className="h-8 px-3 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-black text-white shrink-0 cursor-pointer"
           >
             Activar
           </button>
@@ -1207,7 +1207,7 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
           onPointerCancel={handleWheelPointerUp}
           onLostPointerCapture={handleWheelPointerUp}
           onContextMenu={(e) => e.preventDefault()}
-          className="game-touch-btn relative w-56 h-56 sm:w-64 sm:h-64 rounded-3xl bg-[#0b101d] border border-white/10 flex items-center justify-center cursor-grab active:cursor-grabbing shadow-inner overflow-hidden"
+          className="game-touch-btn relative w-56 h-56 sm:w-64 sm:h-64 rounded-xl bg-[#0b101d] border border-white/10 flex items-center justify-center cursor-grab active:cursor-grabbing shadow-inner overflow-hidden"
         >
           {gyroGameMode === 'gyrobowling' ? (
             <svg viewBox="0 0 200 200" className="w-full h-full">
@@ -1462,7 +1462,7 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
             l1Ref.current = false;
             setL1Pressed(false);
           }}
-          className={`game-touch-btn min-h-14 py-2.5 px-3 rounded-2xl border-2 font-black text-xs tracking-wide flex flex-col items-center justify-center transition-transform cursor-pointer ${
+          className={`game-touch-btn min-h-14 py-2.5 px-3 rounded-lg border-2 font-black text-xs tracking-wide flex flex-col items-center justify-center transition-transform cursor-pointer ${
             l1Pressed
               ? 'bg-amber-500/35 border-amber-400 text-amber-100 scale-95'
               : 'bg-[#121625] border-white/15 text-amber-300'
@@ -1497,7 +1497,7 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
             r1Ref.current = false;
             setR1Pressed(false);
           }}
-          className={`game-touch-btn min-h-14 py-2.5 px-3 rounded-2xl border-2 font-black text-xs tracking-wide flex flex-col items-center justify-center transition-transform cursor-pointer ${
+          className={`game-touch-btn min-h-14 py-2.5 px-3 rounded-lg border-2 font-black text-xs tracking-wide flex flex-col items-center justify-center transition-transform cursor-pointer ${
             r1Pressed
               ? 'bg-cyan-500/40 border-cyan-300 text-white scale-95'
               : 'bg-[#0d1926] border-cyan-500/45 text-cyan-200'
@@ -1535,7 +1535,7 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
             l2Ref.current = false;
             setL2Pressed(false);
           }}
-          className={`game-touch-btn min-h-16 py-3 px-3 rounded-3xl border-2 font-black text-sm tracking-wider flex flex-col items-center justify-center transition-transform cursor-pointer ${
+          className={`game-touch-btn min-h-16 py-3 px-3 rounded-xl border-2 font-black text-sm tracking-wider flex flex-col items-center justify-center transition-transform cursor-pointer ${
             l2Pressed
               ? 'bg-rose-600/45 border-rose-400 text-white scale-95'
               : 'bg-[#15101b] border-rose-500/45 text-rose-200'
@@ -1570,7 +1570,7 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
             r2Ref.current = false;
             setR2Pressed(false);
           }}
-          className={`game-touch-btn min-h-16 py-3 px-3 rounded-3xl border-2 font-black text-sm tracking-wider flex flex-col items-center justify-center transition-transform cursor-pointer ${
+          className={`game-touch-btn min-h-16 py-3 px-3 rounded-xl border-2 font-black text-sm tracking-wider flex flex-col items-center justify-center transition-transform cursor-pointer ${
             r2Pressed
               ? 'bg-emerald-500/45 border-emerald-300 text-white scale-95'
               : 'bg-[#0c1b18] border-emerald-500/50 text-emerald-200'

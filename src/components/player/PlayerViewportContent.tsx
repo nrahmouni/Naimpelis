@@ -198,11 +198,11 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
 
   const gridContainerClass =
     totalScreens >= 4
-      ? 'grid grid-cols-2 grid-rows-2 gap-1 bg-[#06070B]'
+      ? 'grid grid-cols-2 grid-rows-2 gap-1 bg-[var(--bg-obsidian)]'
       : totalScreens === 3
-      ? 'grid grid-cols-1 md:grid-cols-2 grid-rows-3 md:grid-rows-2 gap-1 bg-[#06070B]'
+      ? 'grid grid-cols-1 md:grid-cols-2 grid-rows-3 md:grid-rows-2 gap-1 bg-[var(--bg-obsidian)]'
       : isMultiGrid
-      ? 'grid grid-cols-1 md:grid-cols-2 grid-rows-2 md:grid-rows-1 gap-1 bg-[#06070B]'
+      ? 'grid grid-cols-1 md:grid-cols-2 grid-rows-2 md:grid-rows-1 gap-1 bg-[var(--bg-obsidian)]'
       : 'block';
 
   return (

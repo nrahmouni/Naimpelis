@@ -137,7 +137,7 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
 }) => (
   <>
     {(swUpdate || nativeApkUpdate || deferredAppUpdateVersion) && (
-      <div className="fixed bottom-20 sm:bottom-6 right-4 z-[70] max-w-xs px-4 py-3 rounded-2xl bg-[#18181B]/95 backdrop-blur-xl border border-[#9146FF]/40 shadow-2xl flex items-center justify-between gap-3">
+      <div className="fixed bottom-20 sm:bottom-6 right-4 z-[70] max-w-xs px-4 py-3 rounded-lg bg-[var(--bg-elevated)]/95 border border-[var(--brand-primary)]/40 shadow-2xl flex items-center justify-between gap-3">
         <div className="text-xs text-white font-semibold">
           {nativeApkUpdate
             ? pickLang(lang, {
@@ -164,7 +164,7 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
               void triggerApkDownload(nativeApkUpdate.apkUrl, filename);
               setNativeApkUpdate(null);
             }}
-            className="min-h-8 px-3 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            className="min-h-8 px-3 rounded-xl bg-[var(--brand-primary)] hover:bg-[#772CE8] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{pickLang(lang, { es: 'Instalar', ca: 'Instal·lar', en: 'Install' })}</span>
@@ -179,7 +179,7 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
                 void clearStaleCachesAndReload();
               }
             }}
-            className="min-h-8 px-3 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            className="min-h-8 px-3 rounded-xl bg-[var(--brand-primary)] hover:bg-[#772CE8] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>{pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Update' })}</span>

@@ -39,9 +39,9 @@ export const RiffanMusicLogo: React.FC<RiffanMusicLogoProps> = ({
 
   const frameClass =
     resolvedFrame === 'glass'
-      ? 'rounded-[26%] bg-gradient-to-br from-[#18181F] via-[#0B0B0E] to-[#030304] backdrop-blur-xl border border-white/[0.16] shadow-[0_8px_24px_rgba(0,0,0,0.65),0_0_24px_rgba(59,130,246,0.22),inset_0_1px_0_rgba(255,255,255,0.16)] group-hover:border-[#3B82F6]/50 transition-all'
+      ? 'rounded-[26%] bg-gradient-to-br from-[#18181F] via-[var(--bg-obsidian)] to-[#030304] border border-white/[0.16] shadow-[0_8px_24px_rgba(0,0,0,0.65),0_0_24px_rgba(59,130,246,0.22),inset_0_1px_0_rgba(255,255,255,0.16)] group-hover:border-[#3B82F6]/50 transition-all'
       : resolvedFrame === 'obsidian'
-      ? 'rounded-[26%] bg-gradient-to-br from-[#18181F] via-[#0B0B0E] to-[#030304] border border-white/[0.16] shadow-[0_14px_38px_rgba(0,0,0,0.8)]'
+      ? 'rounded-[26%] bg-gradient-to-br from-[#18181F] via-[var(--bg-obsidian)] to-[#030304] border border-white/[0.16] shadow-[0_14px_38px_rgba(0,0,0,0.8)]'
       : 'bg-transparent';
 
   const markEl = (
@@ -179,7 +179,7 @@ export const RiffanMusicLogo: React.FC<RiffanMusicLogoProps> = ({
       className="font-display font-extrabold tracking-[-0.025em] leading-none inline-flex items-baseline select-none whitespace-nowrap"
       style={{ fontSize: fontSizeRem }}
     >
-      <span className="text-[#F4F5F8]">Riffan</span>
+      <span className="text-[var(--text-primary)]">Riffan</span>
       <span className="ml-[3px] font-black bg-gradient-to-r from-[#93C5FD] via-[#60A5FA] to-[#3B82F6] bg-clip-text text-transparent">
         Music
       </span>

@@ -94,14 +94,14 @@ export const PreviewAutoEscapeBanner: React.FC<PreviewAutoEscapeBannerProps> = (
       aria-label="Aviso de reproducción en pestaña propia"
       className={
         variant === 'floating'
-          ? 'fixed top-0 inset-x-0 z-[120] bg-[#18122B]/95 backdrop-blur-xl border-b border-[#9146FF]/45 px-3 py-2 shadow-[0_8px_30px_rgba(0,0,0,0.65)]'
-          : 'shrink-0 w-full z-[90] bg-[#18122B]/95 backdrop-blur-xl border-b border-[#9146FF]/45 px-3 py-2 shadow-[0_6px_24px_rgba(0,0,0,0.45)]'
+          ? 'fixed top-0 inset-x-0 z-[120] bg-[var(--bg-surface)]/95 border-b border-white/[0.1] px-3 py-2 shadow-[0_8px_30px_rgba(0,0,0,0.65)]'
+          : 'shrink-0 w-full z-[90] bg-[var(--bg-surface)]/95 border-b border-white/[0.1] px-3 py-2 shadow-[0_6px_24px_rgba(0,0,0,0.45)]'
       }
     >
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-2.5 flex-wrap sm:flex-nowrap">
         <div className="flex items-center gap-2 min-w-0">
-          <ShieldAlert className="w-4 h-4 text-[#BF94FF] shrink-0" />
-          <p className="text-xs font-medium text-zinc-100 leading-snug">
+          <ShieldAlert className="w-4 h-4 text-zinc-300 shrink-0" />
+          <p className="text-xs font-medium text-zinc-200 leading-snug">
             Para reproducir sin bloqueos, abre la app en su propia pestaña
           </p>
         </div>
@@ -112,7 +112,7 @@ export const PreviewAutoEscapeBanner: React.FC<PreviewAutoEscapeBannerProps> = (
             onClick={() => {
               openStandaloneTab();
             }}
-            className="min-h-8 px-3 rounded-lg bg-[#9146FF] hover:bg-[#772CE8] active:scale-95 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all shadow-sm"
+            className="min-h-8 px-3.5 rounded-full rtv-cta-primary active:scale-95 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all shadow-sm"
           >
             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             <span>Abrir app</span>
@@ -122,7 +122,7 @@ export const PreviewAutoEscapeBanner: React.FC<PreviewAutoEscapeBannerProps> = (
             type="button"
             onClick={() => setDismissed(true)}
             aria-label="Ocultar aviso"
-            className="w-7 h-7 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+            className="w-7 h-7 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
           >
             <X className="w-3.5 h-3.5" />
           </button>

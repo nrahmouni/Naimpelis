@@ -20,7 +20,6 @@ export const TS_FIRST_PROVIDER_IDS = new Set<string>([
   'octopus-tv',
   'vod-4k',
   '24tv',
-  'adtupac',
   'ultra-vip',
 ]);
 
@@ -176,13 +175,8 @@ export const PROVIDER_RELIABILITY_SCORE: Record<string, number> = {
   'shark-pro': 190,
   '24tv': 175,
   'vod-4k': 170,
-  adtupac: 150,
-  'dana-4k-pro': 125,
+  'ultra-vip': 130,
   'sult-vo': 115,
-  '2m2h': 110,
-  '2m2h-alt': 105,
-  'active-cdns': 100,
-  'ultra-vip': 60,
 };
 
 export function getProviderReliabilityScore(providerId: string): number {

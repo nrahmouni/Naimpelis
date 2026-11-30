@@ -288,15 +288,15 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
           ca: 'Guia del canal i programació',
           en: 'Channel Guide & TV Schedule',
         })}
-        className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] overflow-hidden shadow-[0_16px_42px_rgba(0,0,0,0.65)]"
+        className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] overflow-hidden shadow-[0_16px_42px_rgba(0,0,0,0.65)]"
       >
         <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-white/[0.015]">
           <div className="flex items-center gap-2.5 min-w-0">
             {headerChannel ? (
               <ChannelLogoBadge channel={headerChannel} size="sm" />
             ) : (
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#7C3AED]/20 border border-[#7C3AED]/40 shrink-0">
-                <Tv className="w-4 h-4 text-[#A78BFA]" />
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-white/[0.08] border border-white/[0.1] text-zinc-100 shrink-0">
+                <Tv className="w-4 h-4 text-white" />
               </div>
             )}
 
@@ -324,7 +324,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             {madridClockLabel && (
               <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/[0.05] border border-white/[0.08] text-[11px] font-mono font-semibold text-zinc-300 tabular-nums">
-                <Clock className="w-3 h-3 text-[#A78BFA]" />
+                <Clock className="w-3 h-3 text-zinc-400" />
                 {madridClockLabel}
               </span>
             )}
@@ -333,6 +333,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
               <div className="inline-flex items-center gap-1">
                 <button
                   type="button"
+                  data-tv-focusable="true"
                   onClick={() => handleStepZap(-1)}
                   aria-label={pickLang(lang, {
                     es: 'Canal anterior',
@@ -344,12 +345,13 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                     ca: 'Canal anterior',
                     en: 'Previous channel',
                   })}
-                  className="w-9 h-9 rounded-xl bg-white/[0.05] hover:bg-[#7C3AED]/25 border border-white/[0.08] hover:border-[#7C3AED]/60 text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+                  className="w-9 h-9 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] hover:border-white/25 text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
+                  data-tv-focusable="true"
                   onClick={() => handleStepZap(1)}
                   aria-label={pickLang(lang, {
                     es: 'Canal siguiente',
@@ -361,7 +363,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                     ca: 'Canal següent',
                     en: 'Next channel',
                   })}
-                  className="w-9 h-9 rounded-xl bg-white/[0.05] hover:bg-[#7C3AED]/25 border border-white/[0.08] hover:border-[#7C3AED]/60 text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+                  className="w-9 h-9 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] hover:border-white/25 text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -370,6 +372,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
 
             <button
               type="button"
+              data-tv-focusable="true"
               onClick={() => {
                 triggerHaptic('light');
                 void fetchLiveEpg(true);
@@ -381,11 +384,12 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
               })}
               className="w-9 h-9 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingEpg ? 'animate-spin text-[#A78BFA]' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingEpg ? 'animate-spin text-zinc-200' : ''}`} />
             </button>
 
             <button
               type="button"
+              data-tv-focusable="true"
               onClick={() => {
                 triggerHaptic('light');
                 setCollapsed((v) => !v);
@@ -405,7 +409,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
         {!collapsed && (
           <div className="p-3.5 sm:p-4 space-y-4">
             {isPreviewingOtherChannel && inspectedChannel && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#7C3AED]/15 border border-[#7C3AED]/40">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.06] border border-white/[0.1]">
                 <div className="text-xs text-zinc-200 min-w-0">
                   {pickLang(lang, {
                     es: 'Consultando programación de',
@@ -418,6 +422,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                   {playingChannel && (
                     <button
                       type="button"
+                      data-tv-focusable="true"
                       onClick={() => {
                         triggerHaptic('light');
                         setInspectedChannelId(playingChannel.id);
@@ -433,8 +438,9 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                   )}
                   <button
                     type="button"
+                    data-tv-focusable="true"
                     onClick={() => handleZap(inspectedChannel)}
-                    className="min-h-8 px-3 rounded-lg bg-[#7C3AED] hover:bg-[#8B5CF6] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    className="min-h-8 px-3 rounded-lg rtv-cta-primary text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <Play className="w-3 h-3 fill-current" />
                     <span>{pickLang(lang, { es: 'Ver ahora', ca: 'Veure ara', en: 'Watch now' })}</span>
@@ -444,16 +450,17 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
             )}
 
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="inline-flex items-center p-1 rounded-xl bg-[#000000] border border-white/[0.08] gap-1">
+              <div className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] gap-1">
                 <button
                   type="button"
+                  data-tv-focusable="true"
                   onClick={() => {
                     triggerHaptic('light');
                     setActiveTab('channel');
                   }}
                   className={`min-h-10 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
                     activeTab === 'channel'
-                      ? 'bg-[#7C3AED] text-white shadow-[0_4px_14px_rgba(124,58,237,0.4)]'
+                      ? 'rtv-cta-primary shadow-sm'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -468,13 +475,14 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                 </button>
                 <button
                   type="button"
+                  data-tv-focusable="true"
                   onClick={() => {
                     triggerHaptic('light');
                     setActiveTab('all');
                   }}
                   className={`min-h-10 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
                     activeTab === 'all'
-                      ? 'bg-[#7C3AED] text-white shadow-[0_4px_14px_rgba(124,58,237,0.4)]'
+                      ? 'rtv-cta-primary shadow-sm'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >

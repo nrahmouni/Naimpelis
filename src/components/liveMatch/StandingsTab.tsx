@@ -92,7 +92,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
 
   if (!standings || rawRows.length === 0) {
     return (
-      <div className="rounded-2xl bg-[#10131C] border border-white/[0.08] py-10 px-4 text-center space-y-2">
+      <div className="rounded-lg bg-[#10131C] border border-white/[0.08] py-10 px-4 text-center space-y-2">
         <Trophy className="w-7 h-7 text-zinc-500 mx-auto" />
         <p className="text-xs sm:text-sm font-semibold text-zinc-300">
           {pickLang(lang, {
@@ -123,7 +123,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
       {/* Competition header + scope & focus controls */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2 min-w-0">
-          <Trophy className="w-4 h-4 text-[#BF94FF] shrink-0" />
+          <Trophy className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
           <span className="text-xs sm:text-sm font-bold text-white truncate">
             {standings.leagueName || details?.tournamentName || pickLang(lang, { es: 'Clasificación', ca: 'Classificació', en: 'Standings' })}
           </span>
@@ -148,7 +148,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
               }}
               className={`min-h-8 px-2.5 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                 focusKeyTeams
-                  ? 'bg-[#7C3AED]/25 border-[#8B5CF6]/55 text-white'
+                  ? 'bg-[var(--brand-primary)]/25 border-[#8B5CF6]/55 text-white'
                   : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
               }`}
             >
@@ -183,7 +183,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                   }}
                   className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
                     scope === opt.key
-                      ? 'bg-[#9146FF] text-white'
+                      ? 'bg-[var(--brand-primary)] text-white'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -197,7 +197,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
 
       {/* Match Duel Compact Standing Strip */}
       {homeRow && awayRow && (
-        <div className="grid grid-cols-3 items-center gap-2 rounded-2xl bg-[#10131C] border border-white/[0.08] px-3 py-2.5 text-xs">
+        <div className="grid grid-cols-3 items-center gap-2 rounded-lg bg-[#10131C] border border-white/[0.08] px-3 py-2.5 text-xs">
           <div className="min-w-0 flex items-center gap-2">
             <span className="font-mono font-black text-[#C4B5FD] tabular-nums shrink-0">
               #{homeRow.rank}
@@ -254,11 +254,11 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                 }}
                 className={`min-h-9 px-3 rounded-xl text-[11px] font-bold whitespace-nowrap cursor-pointer transition-all border flex items-center gap-1.5 ${
                   active
-                    ? 'bg-[#9146FF] border-[#9146FF] text-white'
+                    ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white'
                     : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300'
                 }`}
               >
-                {hasMatchTeam && <span className="w-1.5 h-1.5 rounded-full bg-[#00F593]" />}
+                {hasMatchTeam && <span className="w-1.5 h-1.5 rounded-full bg-[var(--semantic-win)]" />}
                 <span>{grp.groupName}</span>
               </button>
             );
@@ -267,7 +267,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
       )}
 
       {/* Responsive Table */}
-      <div className="rounded-2xl bg-[#10131C] border border-white/[0.08] overflow-hidden">
+      <div className="rounded-lg bg-[#10131C] border border-white/[0.08] overflow-hidden">
         <div className="overflow-x-auto no-scrollbar">
           <table className="w-full border-collapse text-left">
             <thead>
@@ -317,7 +317,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                     ref={isHome ? highlightedRowRef : undefined}
                     className={`relative transition-colors ${
                       isHighlighted
-                        ? 'bg-[#9146FF]/15 hover:bg-[#9146FF]/20'
+                        ? 'bg-[var(--brand-primary)]/15 hover:bg-[var(--brand-primary)]/20'
                         : 'hover:bg-white/[0.03]'
                     }`}
                   >
@@ -397,7 +397,7 @@ export const StandingsTab: React.FC<StandingsTabProps> = ({
                       <span
                         className={`inline-flex items-center justify-center min-w-[26px] px-1.5 py-0.5 rounded-lg ${
                           isHighlighted
-                            ? 'bg-[#9146FF] text-white'
+                            ? 'bg-[var(--brand-primary)] text-white'
                             : 'bg-white/[0.06] text-white'
                         }`}
                       >

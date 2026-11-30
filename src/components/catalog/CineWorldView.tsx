@@ -367,10 +367,10 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 ca: isSeriesTab ? 'Veure sèries en 4K Ultra HD' : 'Veure pel·lícules en 4K Ultra HD',
                 en: isSeriesTab ? 'View 4K Ultra HD series' : 'View 4K Ultra HD movies',
               })}
-              className={`min-h-12 px-4 rounded-2xl text-xs font-bold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
+              className={`min-h-11 px-4 rounded-full text-xs font-semibold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
                 (isSeriesTab ? seriesSort === '4k' : movieSort === '4k')
-                  ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_6px_20px_rgba(124,58,237,0.38)]'
-                  : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
+                  ? 'rtv-cta-primary border-transparent shadow-[0_8px_22px_rgba(0,0,0,0.4)]'
+                  : 'bg-white/[0.06] hover:bg-white/[0.11] border-white/[0.1] text-zinc-200'
               }`}
             >
               <span>4K UHD</span>
@@ -382,15 +382,15 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 triggerHaptic('light');
                 onChangeCineFiltersOpen(true);
               }}
-              className={`min-h-12 px-4 rounded-2xl text-xs font-bold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
+              className={`min-h-11 px-4 rounded-full text-xs font-semibold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
                 activeFilterCount > 0
-                  ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_6px_20px_rgba(124,58,237,0.38)]'
-                  : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
+                  ? 'rtv-cta-primary border-transparent shadow-[0_8px_22px_rgba(0,0,0,0.4)]'
+                  : 'bg-white/[0.06] hover:bg-white/[0.11] border-white/[0.1] text-zinc-200'
               }`}
             >
               <RiffanSlidersIcon
                 size={15}
-                tone={activeFilterCount > 0 ? 'current' : 'brand'}
+                tone="current"
                 animate="hover"
               />
               <FlagBadgeSvg code={activeAudioFlag} className="w-3.5 h-2.5 shrink-0" />
@@ -398,7 +398,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 {pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}
               </span>
               {activeFilterCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-white font-mono text-[11px] tabular-nums leading-none">
+                <span className="px-1.5 py-0.5 rounded-full bg-black/20 font-mono text-[11px] tabular-nums leading-none">
                   {activeFilterCount}
                 </span>
               )}
@@ -415,7 +415,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 triggerHaptic('light');
                 onNavigateWorld('clipbox');
               }}
-              className="min-h-11 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-cyan-400/50 text-xs font-semibold text-zinc-200 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              className="min-h-11 px-3.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-cyan-400/50 text-xs font-semibold text-zinc-200 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               ClipBox Vault
             </button>
@@ -426,7 +426,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 triggerHaptic('light');
                 onNavigateWorld('server', { serverId: 'all' });
               }}
-              className="min-h-11 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#7C3AED]/55 text-xs font-semibold text-zinc-200 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              className="min-h-11 px-3.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[var(--brand-primary)]/55 text-xs font-semibold text-zinc-200 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               {pickLang(lang, {
                 es: 'Multi-Servidor VOD (11 fuentes)',
@@ -472,7 +472,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 onChangeSeriesGenre('');
                 onResetSeriesPage();
               }}
-              className="min-h-9 px-2.5 rounded-xl text-xs font-semibold text-[#C4A7FF] hover:text-white inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+              className="min-h-9 px-3 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/[0.08] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
             >
               <X className="w-3.5 h-3.5" />
               <span>{pickLang(lang, { es: 'Limpiar', ca: 'Netejar', en: 'Reset' })}</span>
@@ -483,9 +483,9 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
 
       {/* Direct URL Launch */}
       {isUrlSearch && (
-        <div className="p-4 rounded-2xl bg-[#0D0D12] border border-[#7C3AED]/45 flex flex-wrap items-center justify-between gap-3">
+        <div className="p-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.12] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0 text-xs text-zinc-200">
-            <Link2 className="w-4 h-4 text-[#A78BFA] shrink-0" />
+            <Link2 className="w-4 h-4 text-zinc-300 shrink-0" />
             <span className="font-mono break-all">
               {trimmedSearch}
             </span>
@@ -498,7 +498,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 onPlayCustomUrl(trimmedSearch);
                 onClearExternalSearch?.();
               }}
-              className="min-h-11 px-4 rounded-2xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+              className="min-h-11 px-4 rounded-full rtv-cta-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               <span>{pickLang(lang, { es: 'Reproducir', ca: 'Reproduir', en: 'Play' })}</span>
@@ -510,7 +510,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 onOpenCloudBrowser(trimmedSearch);
                 onClearExternalSearch?.();
               }}
-              className="min-h-11 px-4 rounded-2xl bg-white/[0.07] hover:bg-white/[0.12] text-xs font-semibold text-white cursor-pointer active:scale-95 transition-all"
+              className="min-h-11 px-4 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-xs font-semibold text-white cursor-pointer active:scale-95 transition-all"
             >
               {t.openWebBtn}
             </button>

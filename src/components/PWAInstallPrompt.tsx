@@ -53,7 +53,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         onClick={handleClick}
         className={`min-h-12 ${
           compact ? 'px-3' : 'px-4'
-        } rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-xs font-semibold text-white flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer`}
+        } rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-xs font-semibold text-white flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer`}
       >
         <RiffanDownloadIcon size={16} />
         <span>
@@ -303,7 +303,7 @@ export const OfflineIndicator: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
         role="status"
         aria-live="polite"
         data-testid="force-offline-banner"
-        className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] max-w-[calc(100vw-1.5rem)] flex items-center gap-2.5 rounded-2xl bg-amber-400/96 border border-amber-200/60 px-3.5 py-2 text-xs font-bold text-zinc-950 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md"
+        className="fixed top-3 left-1/2 -translate-x-1/2 z-[150] max-w-[calc(100vw-1.5rem)] flex items-center gap-2.5 rounded-lg bg-amber-400/96 border border-amber-200/60 px-3.5 py-2 text-xs font-bold text-zinc-950 shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
       >
         <WifiOff className="w-4 h-4 text-zinc-950 shrink-0" />
         <span className="leading-snug truncate">
@@ -343,7 +343,7 @@ export const OfflineIndicator: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-16 left-1/2 -translate-x-1/2 z-[125] flex items-center gap-2.5 rounded-2xl bg-amber-500/95 px-3.5 py-2 text-xs font-bold text-zinc-950 shadow-xl"
+      className="fixed top-16 left-1/2 -translate-x-1/2 z-[125] flex items-center gap-2.5 rounded-lg bg-amber-500/95 px-3.5 py-2 text-xs font-bold text-zinc-950 shadow-xl"
     >
       <span className="h-2 w-2 rounded-full bg-zinc-950 shrink-0" />
       <span className="whitespace-nowrap">

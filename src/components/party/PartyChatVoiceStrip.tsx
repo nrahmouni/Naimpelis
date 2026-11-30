@@ -32,7 +32,7 @@ export const PartyChatVoiceStrip: React.FC<PartyChatVoiceStripProps> = ({
 }) => {
   const t = UI_COPY[lang];
   return (
-    <div className="mx-3 mt-2 px-2.5 py-1.5 rounded-2xl bg-white/[0.03] border border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
+    <div className="mx-3 mt-2 px-2.5 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
       <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
         <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 shrink-0">
           {pickLang(lang, { es: 'En sala', ca: 'A la sala', en: 'In room' })}:
@@ -63,7 +63,7 @@ export const PartyChatVoiceStrip: React.FC<PartyChatVoiceStripProps> = ({
                 {p.avatar === '📺' ? '📺' : getParticipantInitials(p.name)}
                 <span
                   className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-[#12131C] ${
-                    inVoice ? 'bg-emerald-400 animate-pulse' : 'bg-[#00F593]'
+                    inVoice ? 'bg-emerald-400 animate-pulse' : 'bg-[var(--semantic-win)]'
                   }`}
                 />
               </div>
@@ -195,7 +195,7 @@ export const PartyChatVoiceStrip: React.FC<PartyChatVoiceStripProps> = ({
             ca: 'Convidar a la sala',
             en: 'Invite to room',
           })}
-          className="min-h-[26px] px-2 rounded-lg bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border border-[#9146FF]/40 text-[#D8B4FE] text-[11px] font-bold flex items-center gap-1 cursor-pointer active:scale-95 transition-all shrink-0"
+          className="min-h-[26px] px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] border border-white/20 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer active:scale-95 transition-all shrink-0"
         >
           <UserPlus className="w-3 h-3 shrink-0" />
           <span>{pickLang(lang, { es: 'Invitar', ca: 'Convidar', en: 'Invite' })}</span>

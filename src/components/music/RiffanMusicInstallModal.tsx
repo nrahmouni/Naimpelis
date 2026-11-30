@@ -105,7 +105,7 @@ export const RiffanMusicInstallModal: React.FC<RiffanMusicInstallModalProps> = (
 
   return (
     <div
-      className="fixed inset-0 z-[75] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
+      className="fixed inset-0 z-[75] bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
       onClick={onClose}
     >
       <div
@@ -113,7 +113,7 @@ export const RiffanMusicInstallModal: React.FC<RiffanMusicInstallModalProps> = (
         aria-modal="true"
         aria-label="Riffan Music"
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto no-scrollbar rounded-t-3xl sm:rounded-3xl bg-[#0C0C0F] border border-[#3B82F6]/30 p-5 sm:p-6 space-y-4 shadow-[0_28px_80px_rgba(0,0,0,0.85)]"
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto no-scrollbar rounded-t-xl sm:rounded-xl bg-[#0C0C0F] border border-[#3B82F6]/30 p-5 sm:p-6 space-y-4 shadow-[0_28px_80px_rgba(0,0,0,0.85)]"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
@@ -154,7 +154,7 @@ export const RiffanMusicInstallModal: React.FC<RiffanMusicInstallModalProps> = (
         </div>
 
         {pwa.isInstalled && (
-          <div className="rounded-2xl bg-[#3B82F6]/14 border border-[#3B82F6]/35 p-3.5 flex items-center gap-3">
+          <div className="rounded-lg bg-[#3B82F6]/14 border border-[#3B82F6]/35 p-3.5 flex items-center gap-3">
             <Check className="w-5 h-5 text-[#60A5FA] shrink-0" />
             <p className="text-xs font-semibold text-[#BFDBFE] leading-snug">
               {pickLang(lang, {
@@ -169,7 +169,7 @@ export const RiffanMusicInstallModal: React.FC<RiffanMusicInstallModalProps> = (
         <div className="space-y-2.5">
           {/* 1. Chrome / Android / Desktop Standalone PWA */}
           {!pwa.isInstalled && (
-            <div className="rounded-2xl border border-[#3B82F6]/45 bg-gradient-to-r from-[#3B82F6]/16 via-[#131318] to-[#60A5FA]/14 overflow-hidden">
+            <div className="rounded-lg border border-[#3B82F6]/45 bg-gradient-to-r from-[#3B82F6]/16 via-[var(--bg-surface)] to-[#60A5FA]/14 overflow-hidden">
               <button
                 type="button"
                 onClick={handleChromeInstall}
@@ -257,10 +257,10 @@ export const RiffanMusicInstallModal: React.FC<RiffanMusicInstallModalProps> = (
           <button
             type="button"
             onClick={handleDownloadMusicApk}
-            className={`w-full p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-left cursor-pointer transition-all ${
+            className={`w-full p-3.5 rounded-lg border flex items-center justify-between gap-3 text-left cursor-pointer transition-all ${
               pwa.isAndroid
-                ? 'bg-[#131318] border-[#60A5FA]/55 hover:bg-[#1B1B22]'
-                : 'bg-[#131318] border-white/10 hover:bg-[#1B1B22]'
+                ? 'bg-[var(--bg-surface)] border-[#60A5FA]/55 hover:bg-[#1B1B22]'
+                : 'bg-[var(--bg-surface)] border-white/10 hover:bg-[#1B1B22]'
             }`}
           >
             <span className="flex items-center gap-3 min-w-0">
@@ -297,10 +297,10 @@ export const RiffanMusicInstallModal: React.FC<RiffanMusicInstallModalProps> = (
 
           {/* 3. iPhone / iPad Safari Guide */}
           <div
-            className={`rounded-2xl border overflow-hidden transition-colors ${
+            className={`rounded-lg border overflow-hidden transition-colors ${
               pwa.isIOS
-                ? 'bg-[#131318] border-[#3B82F6]/50'
-                : 'bg-[#131318] border-white/10'
+                ? 'bg-[var(--bg-surface)] border-[#3B82F6]/50'
+                : 'bg-[var(--bg-surface)] border-white/10'
             }`}
           >
             <button
@@ -362,7 +362,7 @@ export const RiffanMusicInstallModal: React.FC<RiffanMusicInstallModalProps> = (
                       en: 'Tap the Share icon',
                     })}
                   </span>
-                  <Share className="w-3.5 h-3.5 text-[#38BDF8] inline shrink-0" />
+                  <Share className="w-3.5 h-3.5 text-[var(--accent-cyan)] inline shrink-0" />
                   <span>
                     {pickLang(lang, {
                       es: 'en la barra inferior de Safari.',

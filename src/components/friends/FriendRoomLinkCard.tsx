@@ -26,7 +26,7 @@ export const FriendRoomLinkCard: React.FC<FriendRoomLinkCardProps> = ({
   onCopyRoomCode,
   onCopyInviteLink,
 }) => (
-  <div className="p-3.5 rounded-2xl bg-[#9146FF]/10 border border-[#9146FF]/30 space-y-2.5">
+  <div className="p-3.5 rounded-lg bg-[var(--brand-primary)]/10 border border-[var(--brand-primary)]/30 space-y-2.5">
     <div className="flex items-center justify-between gap-2">
       <div className="min-w-0">
         <span className="text-[11px] font-bold uppercase tracking-wider text-[#D8B4FE] block">
@@ -52,7 +52,7 @@ export const FriendRoomLinkCard: React.FC<FriendRoomLinkCardProps> = ({
           </>
         ) : (
           <>
-            <Copy className="w-3.5 h-3.5 text-[#BF94FF]" />
+            <Copy className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
             <span>{roomId}</span>
           </>
         )}
@@ -66,7 +66,7 @@ export const FriendRoomLinkCard: React.FC<FriendRoomLinkCardProps> = ({
         className={`min-h-11 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all border ${
           copiedRoomLink
             ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-            : 'bg-[#9146FF] hover:bg-[#7C2AE8] border-[#9146FF] text-white'
+            : 'bg-[var(--brand-primary)] hover:bg-[#7C2AE8] border-[var(--brand-primary)] text-white'
         }`}
       >
         {copiedRoomLink ? (

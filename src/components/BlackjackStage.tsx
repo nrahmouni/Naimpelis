@@ -242,7 +242,7 @@ export const BlackjackStage: React.FC<BlackjackStageProps> = ({
 
   if (!isOffline && !state) {
     return (
-      <div className="w-full max-w-3xl mx-auto rounded-2xl bg-[#07211a] border border-emerald-400/25 p-5 flex flex-col items-center text-center gap-4 shadow-2xl">
+      <div className="w-full max-w-3xl mx-auto rounded-lg bg-[#07211a] border border-emerald-400/25 p-5 flex flex-col items-center text-center gap-4 shadow-2xl">
         <div className="flex items-center gap-2">
           <BjCardVisual card={{ id: 'bj-1', rank: 1, suit: 'spades' }} foil />
           <BjCardVisual card={{ id: 'bj-2', rank: 11, suit: 'hearts' }} foil />
@@ -287,7 +287,7 @@ export const BlackjackStage: React.FC<BlackjackStageProps> = ({
   return (
     <div className="w-full max-w-4xl mx-auto flex flex-col gap-3 select-none">
       {/* Top Status Bar */}
-      <div className="rounded-2xl bg-[#0a231c] border border-emerald-400/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="rounded-lg bg-[#0a231c] border border-emerald-400/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-[11px] font-black text-emerald-200">
             Ronda #{state.roundNumber || 1}
@@ -392,7 +392,7 @@ export const BlackjackStage: React.FC<BlackjackStageProps> = ({
             return (
               <div
                 key={seat.seatIndex}
-                className={`rounded-2xl p-3 border transition-all flex flex-col gap-2.5 ${
+                className={`rounded-lg p-3 border transition-all flex flex-col gap-2.5 ${
                   seatTurn
                     ? 'bg-amber-400/10 border-amber-300 shadow-[0_0_24px_rgba(250,204,21,0.25)]'
                     : 'bg-black/35 border-white/10'
@@ -515,7 +515,7 @@ export const BlackjackStage: React.FC<BlackjackStageProps> = ({
 
       {/* Betting Tray & Action Controls */}
       {mySeat && (state.phase === 'betting' || state.phase === 'settled') && (
-        <div className="rounded-2xl bg-[#0a231c] border border-emerald-400/20 p-3 space-y-3">
+        <div className="rounded-lg bg-[#0a231c] border border-emerald-400/20 p-3 space-y-3">
           {/* Chip Buttons */}
           <div className="flex flex-wrap items-center justify-center gap-2.5">
             {CHIP_VALUES.map((chip) => (

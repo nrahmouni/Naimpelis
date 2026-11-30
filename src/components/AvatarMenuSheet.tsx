@@ -124,7 +124,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
       onClick: onOpenNotifications,
       badge:
         unreadNotificationsCount > 0 ? (
-          <span className="min-w-6 h-6 px-1.5 rounded-full bg-[#7C3AED] text-white text-xs font-bold flex items-center justify-center tabular-nums">
+          <span className="min-w-6 h-6 px-1.5 rounded-full bg-[var(--brand-primary)] text-white text-xs font-bold flex items-center justify-center tabular-nums">
             {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
           </span>
         ) : null,
@@ -150,7 +150,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
       }),
       onClick: onOpenSmartTv,
       badge: hasConnectedSmartTv ? (
-        <span className="w-2.5 h-2.5 rounded-full bg-[#00F593] shadow-[0_0_8px_#00F593]" />
+        <span className="w-2.5 h-2.5 rounded-full bg-[var(--semantic-win)] shadow-[0_0_8px_#00F593]" />
       ) : null,
     },
     {
@@ -191,7 +191,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
       ? [
           {
             id: 'admin-console',
-            iconEl: <ShieldCheck className="w-5 h-5 text-[#A78BFA] shrink-0" />,
+            iconEl: <ShieldCheck className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />,
             label: pickLang(lang, {
               es: 'Consola Admin / Telemetría',
               ca: 'Consola Admin / Telemetria',
@@ -199,7 +199,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
             }),
             onClick: onOpenAdminConsole,
             badge: (
-              <span className="px-1.5 py-0.5 rounded bg-[#7C3AED]/20 text-[#C4B5FD] text-[10px] font-bold">
+              <span className="px-1.5 py-0.5 rounded bg-[var(--brand-primary)]/20 text-[#C4B5FD] text-[10px] font-bold">
                 /admin
               </span>
             ) as React.ReactNode,
@@ -227,14 +227,14 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
       <div className="space-y-3 pb-2">
         <div className="flex items-center gap-3 px-2 pb-2 border-b border-white/[0.06]">
           <div
-            className="w-12 h-12 rounded-2xl flex items-center justify-center text-base font-bold text-white shrink-0 border border-white/15"
+            className="w-12 h-12 rounded-lg flex items-center justify-center text-base font-bold text-white shrink-0 border border-white/15"
             style={{ backgroundColor: color || '#7C3AED' }}
           >
             {authUser?.photoURL ? (
               <img
                 src={authUser.photoURL}
                 alt={displayName}
-                className="w-full h-full object-cover rounded-2xl"
+                className="w-full h-full object-cover rounded-lg"
               />
             ) : (
               (() => {
@@ -283,7 +283,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
               <button
                 type="button"
                 onClick={() => runAction(onUpgradeSoloToParty)}
-                className="w-full min-h-11 px-3.5 rounded-xl bg-[#7C3AED]/18 hover:bg-[#7C3AED]/28 border border-[#8B5CF6]/45 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all duration-150"
+                className="w-full min-h-11 px-3.5 rounded-xl bg-[var(--brand-primary)]/18 hover:bg-[var(--brand-primary)]/28 border border-[#8B5CF6]/45 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all duration-150"
               >
                 <span className="flex items-center gap-3 min-w-0">
                   <RiffanUsersIcon size={16} animate="hover" className="shrink-0" />

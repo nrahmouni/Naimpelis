@@ -148,7 +148,7 @@ export const ClipBoxDecoderTab: React.FC<ClipBoxDecoderTabProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. LIVE INTERACTIVE DECODER */}
-      <section className="rounded-3xl bg-[#0D0D12] border border-white/[0.1] p-4 sm:p-5 space-y-4">
+      <section className="rounded-xl bg-[var(--bg-surface)] border border-white/[0.1] p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display font-bold text-base sm:text-lg text-white flex items-center gap-2">
@@ -202,7 +202,7 @@ export const ClipBoxDecoderTab: React.FC<ClipBoxDecoderTabProps> = ({
           <button
             type="submit"
             disabled={decoding}
-            className="min-h-11 px-5 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs sm:text-sm font-semibold text-white flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-60"
+            className="min-h-11 px-5 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs sm:text-sm font-semibold text-white flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-60"
           >
             {decoding ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -214,7 +214,7 @@ export const ClipBoxDecoderTab: React.FC<ClipBoxDecoderTabProps> = ({
         </form>
 
         {decodedResult && (
-          <div className="rounded-2xl bg-black/55 border border-white/[0.08] p-4 space-y-3">
+          <div className="rounded-lg bg-black/55 border border-white/[0.08] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-bold text-[#22D3EE]">{decodedResult.detectedType}</span>
               {decodedResult.extractorFamily && (
@@ -268,7 +268,7 @@ export const ClipBoxDecoderTab: React.FC<ClipBoxDecoderTabProps> = ({
           {decodedTokens.map((tok) => (
             <div
               key={tok.rawUrl}
-              className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-3.5 space-y-2"
+              className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-3.5 space-y-2"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -302,9 +302,9 @@ export const ClipBoxDecoderTab: React.FC<ClipBoxDecoderTabProps> = ({
 
       {/* 3. RECONSTRUCTED SMALI PROVIDERS & EXTRACTORS */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 space-y-3">
+        <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 space-y-3">
           <h3 className="font-display font-bold text-sm text-white flex items-center gap-2">
-            <Cpu className="w-4 h-4 text-[#A78BFA]" />
+            <Cpu className="w-4 h-4 text-[var(--brand-glow)]" />
             <span>Proveedores Reconstruidos (Smali/Kotlin · {decodedProviders.length})</span>
           </h3>
           <div className="space-y-1.5">
@@ -320,7 +320,7 @@ export const ClipBoxDecoderTab: React.FC<ClipBoxDecoderTabProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 space-y-3">
+        <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 space-y-3">
           <h3 className="font-display font-bold text-sm text-white flex items-center gap-2">
             <Code2 className="w-4 h-4 text-[#22D3EE]" />
             <span>Extractores Reconstruidos (Smali · {decodedExtractors.length})</span>
@@ -340,7 +340,7 @@ export const ClipBoxDecoderTab: React.FC<ClipBoxDecoderTabProps> = ({
       </section>
 
       {/* 4. SECTION 3: HLS & MP4 DIRECT REFERENCES */}
-      <section className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 space-y-3">
+      <section className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 space-y-3">
         <h3 className="font-display font-bold text-sm text-white flex items-center gap-2">
           <FileVideo className="w-4 h-4 text-emerald-400" />
           <span>Referencias Directas HLS / MP4 ({mediaRefs.length})</span>
@@ -364,7 +364,7 @@ export const ClipBoxDecoderTab: React.FC<ClipBoxDecoderTabProps> = ({
                 <button
                   type="button"
                   onClick={() => onPlayCustomUrl(ref.url)}
-                  className="min-h-10 px-3.5 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-semibold text-white flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="min-h-10 px-3.5 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-semibold text-white flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>Probar MP4</span>
@@ -376,7 +376,7 @@ export const ClipBoxDecoderTab: React.FC<ClipBoxDecoderTabProps> = ({
       </section>
 
       {/* 5. SECTION 2: 954 ROUTE & ENDPOINT PATTERNS */}
-      <section className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 space-y-3">
+      <section className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h3 className="font-display font-bold text-sm sm:text-base text-white">
@@ -421,7 +421,7 @@ export const ClipBoxDecoderTab: React.FC<ClipBoxDecoderTabProps> = ({
               }}
               className={`min-h-10 px-3 rounded-xl border text-xs font-semibold whitespace-nowrap cursor-pointer ${
                 routeKindFilter === tab.id
-                  ? 'bg-[#7C3AED] border-[#7C3AED] text-white'
+                  ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white'
                   : 'bg-black/45 border-white/[0.08] text-zinc-300 hover:text-white'
               }`}
             >

@@ -35,7 +35,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderConfig[] = [
     id: 'vod-4k',
     name: 'VOD 4K',
     baseUrl: 'http://vod4k.cc:80',
-    accentColor: '#8B5CF6',
+    accentColor: '#38BDF8',
     accounts: [
       { username: '3143047387607546', password: '7791912648' },
       { username: '4413658251491390', password: '4413658251491390' },
@@ -52,43 +52,6 @@ export const DEFAULT_PROVIDERS: DefaultProviderConfig[] = [
     ],
   },
   {
-    id: '2m2h',
-    name: '2M2H',
-    baseUrl: 'http://2kzbmq.2m2h.im:80',
-    accentColor: '#10B981',
-    accounts: [
-      { username: 'rA591kp61 W', password: 'R50oaYrEk C' },
-    ],
-  },
-  {
-    id: '2m2h-alt',
-    name: '2M2H Alt',
-    baseUrl: 'http://3jrg5v.2m2h.im:80',
-    accentColor: '#06B6D4',
-    accounts: [
-      { username: 'NBA00382', password: '9100177277' },
-    ],
-  },
-  {
-    id: 'dana-4k-pro',
-    name: 'Dana 4K Pro',
-    baseUrl: 'http://dana4kpro.com:8080',
-    accentColor: '#F59E0B',
-    accounts: [
-      { username: 'heshamxyo ussefx1', password: 'da945184f' },
-      { username: 'imane2026', password: '3b06216cc' },
-    ],
-  },
-  {
-    id: 'active-cdns',
-    name: 'Active CDNS',
-    baseUrl: 'http://active.cdns.today:80',
-    accentColor: '#6366F1',
-    accounts: [
-      { username: 'abdoali2024', password: 'abdoali2024' },
-    ],
-  },
-  {
     id: 'octopus-tv',
     name: 'Octopus TV',
     baseUrl: 'http://octopustv.xyz:80',
@@ -98,19 +61,10 @@ export const DEFAULT_PROVIDERS: DefaultProviderConfig[] = [
     ],
   },
   {
-    id: 'adtupac',
-    name: 'Adtupac',
-    baseUrl: 'http://a.adtupac.top:80',
-    accentColor: '#EAB308',
-    accounts: [
-      { username: 'Ricardo-alves@2023@R', password: '7X4EuvXdEdYr2C' },
-    ],
-  },
-  {
     id: 'ultra-vip',
     name: 'Ultra VIP',
     baseUrl: 'http://ultra-vip.net:8080',
-    accentColor: '#A855F7',
+    accentColor: '#E5E7EB',
     accounts: [
       { username: 'GzheRdD6J', password: 'c78sXxk15' },
     ],
@@ -121,9 +75,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderConfig[] = [
     baseUrl: 'http://sult-vo.xyz:80',
     accentColor: '#14B8A6',
     accounts: [
-      { username: '4426530274896970', password: '4426530274896970' },
       { username: '2225190801115579', password: '2225190801115579' },
-      { username: '4453758394245202', password: '4453758394245202' },
     ],
   },
 ];

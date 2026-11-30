@@ -31,6 +31,7 @@ export function resolveMainPillar(world: WorldId): MainPillarId {
 interface MobileBottomNavProps {
   lang: AppLanguage;
   activeWorld: WorldId;
+  liveMatchesCount?: number;
   onSelectPillar: (target: 'entry' | PrimaryWorldId) => void;
   onPreloadWorld?: (world: PrimaryWorldId) => void;
 }
@@ -38,6 +39,7 @@ interface MobileBottomNavProps {
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   lang,
   activeWorld,
+  liveMatchesCount = 0,
   onSelectPillar,
   onPreloadWorld,
 }) => {
@@ -48,6 +50,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     target: 'entry' | PrimaryWorldId;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
+    hasLiveDot?: boolean;
   }> = [
     {
       id: 'entry',
@@ -66,6 +69,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       target: 'futbol',
       label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football', zh: '足球' }),
       icon: Trophy,
+      hasLiveDot: liveMatchesCount > 0,
     },
     {
       id: 'cine',
@@ -89,7 +93,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         en: 'Mobile primary navigation',
       })}
       data-testid="mobile-bottom-nav"
-      className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-[#040406]/95 backdrop-blur-2xl border-t border-white/[0.08] pb-safe"
+      className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-[var(--bg-obsidian)]/96 border-t border-white/[0.08] pb-safe shadow-[0_-12px_32px_rgba(0,0,0,0.65)]"
     >
       <div className="grid grid-cols-5 items-center h-[54px] max-w-xl mx-auto px-1">
         {items.map((item) => {
@@ -118,14 +122,22 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-[2px] rounded-full bg-[#7C3AED]"
+                  className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-[2px] rounded-full bg-[var(--brand-primary)]"
                 />
               )}
-              <Icon
-                className={`w-[19px] h-[19px] shrink-0 transition-colors ${
-                  isActive ? 'text-[#A78BFA]' : 'text-zinc-400'
-                }`}
-              />
+              <span className="relative inline-flex items-center justify-center">
+                <Icon
+                  className={`w-[19px] h-[19px] shrink-0 transition-colors ${
+                    isActive ? 'text-[var(--brand-glow)]' : 'text-zinc-400'
+                  }`}
+                />
+                {item.hasLiveDot && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-rose-500 ring-2 ring-[var(--bg-obsidian)]"
+                  />
+                )}
+              </span>
               <span
                 className={`text-[10px] leading-none tracking-tight ${
                   isActive ? 'font-bold text-white' : 'font-medium text-zinc-400'

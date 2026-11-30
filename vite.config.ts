@@ -245,9 +245,7 @@ export default defineConfig(() => {
       assetsInlineLimit: 4096,
       chunkSizeWarningLimit: 900,
       rollupOptions: {
-        treeshake: {
-          preset: 'recommended',
-        },
+        treeshake: true,
         output: {
           manualChunks(id) {
             if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {

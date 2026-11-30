@@ -211,7 +211,7 @@ export const UnoTableView: React.FC<UnoTableViewProps> = ({
                 isSpeaking
                   ? 'ring-2 ring-emerald-400 bg-emerald-500/15 border-emerald-400/60'
                   : isTurn
-                  ? 'bg-[#9146FF]/20 border-[#9146FF]/65 ring-1 ring-[#9146FF]/45'
+                  ? 'bg-[var(--brand-primary)]/20 border-[var(--brand-primary)]/65 ring-1 ring-[var(--brand-primary)]/45'
                   : 'bg-white/[0.03] border-white/[0.07]'
               }`}
             >
@@ -244,7 +244,7 @@ export const UnoTableView: React.FC<UnoTableViewProps> = ({
 
       {/* Matte Slate UNO Felt Tabletop */}
       <div
-        className="relative p-3 sm:p-4 rounded-2xl nc-tabletop-slate border border-white/[0.14] flex flex-col items-center justify-center gap-2.5 flex-1 min-h-0 overflow-hidden"
+        className="relative p-3 sm:p-4 rounded-lg nc-tabletop-slate border border-white/[0.14] flex flex-col items-center justify-center gap-2.5 flex-1 min-h-0 overflow-hidden"
         style={{
           backgroundImage: `radial-gradient(circle at 50% 44%, ${activeCs.hex}2b 0%, rgba(15,17,28,0.45) 56%, rgba(8,9,16,0.85) 100%)`,
           boxShadow: `inset 0 0 46px ${activeCs.hex}2e, inset 0 1px 0 rgba(255,255,255,0.1)`,
@@ -254,7 +254,7 @@ export const UnoTableView: React.FC<UnoTableViewProps> = ({
         {unoWaveColor && unoWaveKey > 0 && (
           <div
             key={`wave-${unoWaveKey}`}
-            className="pointer-events-none absolute inset-2 rounded-2xl nc-uno-wave z-10"
+            className="pointer-events-none absolute inset-2 rounded-lg nc-uno-wave z-10"
             style={{
               border: `3px solid ${PARTY_COLOR_STYLES[unoWaveColor].hex}`,
               boxShadow: `0 0 32px ${PARTY_COLOR_STYLES[unoWaveColor].hex}, inset 0 0 28px ${PARTY_COLOR_STYLES[unoWaveColor].hex}88`,
@@ -292,7 +292,7 @@ export const UnoTableView: React.FC<UnoTableViewProps> = ({
                   drawPileShakeKey > 0 ? 'nc-uno-shake' : ''
                 } ${
                   isMyTurn && !uState.pendingWild4Challenge
-                    ? 'cursor-pointer hover:-translate-y-1.5 active:scale-95 ring-2 ring-[#9146FF]/75'
+                    ? 'cursor-pointer hover:-translate-y-1.5 active:scale-95 ring-2 ring-[var(--brand-primary)]/75'
                     : 'opacity-80 cursor-default'
                 }`}
               >
@@ -431,7 +431,7 @@ export const UnoTableView: React.FC<UnoTableViewProps> = ({
 
         {/* Wild +4 Official Challenge Overlay */}
         {challengePrompt && uState.pendingWild4Challenge && (
-          <div className="absolute inset-0 z-25 rounded-2xl bg-black/90 backdrop-blur-md flex flex-col items-center justify-center gap-3 p-4 text-center">
+          <div className="absolute inset-0 z-25 rounded-lg bg-black/90 flex flex-col items-center justify-center gap-3 p-4 text-center">
             <ShieldAlert className="w-7 h-7 text-amber-400" />
             <div className="text-xs sm:text-sm font-bold text-white max-w-xs">
               {pickLang(lang, {
@@ -461,7 +461,7 @@ export const UnoTableView: React.FC<UnoTableViewProps> = ({
 
         {/* 4-Color Radial Picker Overlay for Wild Cards */}
         {pendingWildCardId && (
-          <div className="absolute inset-0 z-25 rounded-2xl bg-black/82 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-4">
+          <div className="absolute inset-0 z-25 rounded-lg bg-black/82 flex flex-col items-center justify-center gap-3 p-4">
             <div className="relative w-44 h-44 rounded-full p-1 bg-white/10 shadow-[0_18px_48px_rgba(0,0,0,0.85)]">
               <div className="grid grid-cols-2 grid-rows-2 w-full h-full rounded-full overflow-hidden gap-1.5">
                 {(['red', 'blue', 'green', 'yellow'] as PartyColor[]).map((col, qIdx) => {
@@ -491,7 +491,7 @@ export const UnoTableView: React.FC<UnoTableViewProps> = ({
               <button
                 type="button"
                 onClick={() => setPendingWildCardId(null)}
-                className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full bg-[#11131b] border-2 border-white/75 text-[10px] font-extrabold uppercase text-white flex items-center justify-center shadow-xl cursor-pointer hover:bg-zinc-800"
+                className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full bg-[var(--bg-surface)] border-2 border-white/75 text-[10px] font-extrabold uppercase text-white flex items-center justify-center shadow-xl cursor-pointer hover:bg-zinc-800"
               >
                 {pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Cancel' })}
               </button>

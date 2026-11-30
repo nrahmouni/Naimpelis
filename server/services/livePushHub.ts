@@ -7,6 +7,7 @@ export type PublicPushEventName =
   | 'scores:update'
   | 'football-board:update'
   | 'channels:health'
+  | 'feature-flags:update'
   | 'heartbeat';
 
 interface SseClient {

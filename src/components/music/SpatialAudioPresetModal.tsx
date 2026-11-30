@@ -153,7 +153,7 @@ export const SpatialAudioPresetModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/85 flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={() => setShowEqModal(false)}
     >
       <div
@@ -161,13 +161,13 @@ export const SpatialAudioPresetModal: React.FC = () => {
         aria-modal="true"
         aria-label={labels.headerTitle}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[460px] rounded-t-3xl sm:rounded-3xl bg-[#000000] border border-white/12 shadow-[0_24px_80px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-fade-in"
+        className="w-full sm:max-w-[460px] rounded-t-xl sm:rounded-xl bg-[var(--bg-obsidian)] border border-white/12 shadow-[0_24px_80px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-fade-in"
       >
         {/* Header with Master Switch & Live Spatial Radar Ring */}
         <header className="px-5 pt-5 pb-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             <div
-              className={`relative w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border transition-colors duration-200 ${
+              className={`relative w-11 h-11 rounded-lg flex items-center justify-center shrink-0 border transition-colors duration-200 ${
                 spatial8dEnabled
                   ? 'bg-[#3B82F6]/15 border-[#3B82F6]/50 text-[#60A5FA]'
                   : 'bg-white/[0.04] border-white/10 text-zinc-400'
@@ -239,7 +239,7 @@ export const SpatialAudioPresetModal: React.FC = () => {
                 type="button"
                 onClick={() => handleSelectPreset(preset.id)}
                 aria-pressed={isActiveNow}
-                className={`w-full min-h-[60px] px-4 py-3 rounded-2xl border text-left flex items-center gap-3.5 cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+                className={`w-full min-h-[60px] px-4 py-3 rounded-lg border text-left flex items-center gap-3.5 cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
                   isActiveNow
                     ? 'bg-[#3B82F6]/14 border-[#3B82F6] shadow-[0_8px_28px_rgba(59,130,246,0.18)]'
                     : isSelected

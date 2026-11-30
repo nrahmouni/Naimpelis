@@ -315,7 +315,7 @@ export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({
               ca: 'Filtrar canals estables Belix, TDT o esports...',
               en: 'Filter stable Belix channels, DTT or live sports...',
             })}
-            className="w-full min-h-11 pl-10 pr-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] focus:border-[#F43F5E]/60 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+            className="w-full min-h-11 pl-10 pr-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] focus:border-[#F43F5E]/60 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
           />
         </div>
 
@@ -326,7 +326,7 @@ export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({
             void fetchOverview();
           }}
           disabled={loading}
-          className="min-h-11 px-4 rounded-2xl bg-[#0D0D12] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-zinc-200 inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50 whitespace-nowrap"
+          className="min-h-11 px-4 rounded-lg bg-[var(--bg-surface)] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-zinc-200 inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50 whitespace-nowrap"
         >
           {loading ? (
             <Loader2 className="w-4 h-4 animate-spin text-[#F43F5E]" />
@@ -344,7 +344,7 @@ export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({
       </div>
 
       {/* SECTION A: XTREAM CODES SESSION (CREDENTIAL-FREE OPAQUE PROXY) */}
-      <section className="rounded-[24px] bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+      <section className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div className="space-y-0.5">
             <h2 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
@@ -373,7 +373,7 @@ export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({
         </div>
 
         {belixStatus?.connected ? (
-          <div className="rounded-2xl bg-emerald-500/[0.06] border border-emerald-500/25 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="rounded-lg bg-emerald-500/[0.06] border border-emerald-500/25 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -437,7 +437,7 @@ export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({
                 onChange={(e) => setServerUrl(e.target.value)}
                 placeholder="https://servidor-xtream"
                 autoComplete="off"
-                className="w-full min-h-11 px-3 rounded-xl bg-[#000000] border border-white/[0.08] focus:border-[#F43F5E]/60 text-xs font-mono text-white focus:outline-none"
+                className="w-full min-h-11 px-3 rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] focus:border-[#F43F5E]/60 text-xs font-mono text-white focus:outline-none"
               />
             </div>
 
@@ -452,7 +452,7 @@ export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Usuario Xtream"
                 autoComplete="username"
-                className="w-full min-h-11 px-3 rounded-xl bg-[#000000] border border-white/[0.08] focus:border-[#F43F5E]/60 text-xs font-mono text-white focus:outline-none"
+                className="w-full min-h-11 px-3 rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] focus:border-[#F43F5E]/60 text-xs font-mono text-white focus:outline-none"
               />
             </div>
 
@@ -467,7 +467,7 @@ export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 autoComplete="current-password"
-                className="w-full min-h-11 px-3 rounded-xl bg-[#000000] border border-white/[0.08] focus:border-[#F43F5E]/60 text-xs font-mono text-white focus:outline-none"
+                className="w-full min-h-11 px-3 rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] focus:border-[#F43F5E]/60 text-xs font-mono text-white focus:outline-none"
               />
             </div>
 
@@ -498,7 +498,7 @@ export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({
         )}
 
         {showBackupForm && belixStatus?.connected && (
-          <div className="rounded-2xl bg-black/50 border border-white/[0.1] p-4 space-y-3">
+          <div className="rounded-lg bg-black/50 border border-white/[0.1] p-4 space-y-3">
             <p className="text-xs text-zinc-300">
               Añade una línea Xtream de respaldo en RAM: si la principal se satura o falla en Antena 3 / TDT, Riffan TV rota automáticamente al servidor de reserva sin cortes.
             </p>
@@ -657,7 +657,7 @@ export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({
                     return (
                       <div
                         key={ch.id}
-                        className="rounded-2xl bg-[#000000] border border-white/[0.08] hover:border-[#F43F5E]/50 p-3.5 flex items-center justify-between gap-3 transition-colors"
+                        className="rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] hover:border-[#F43F5E]/50 p-3.5 flex items-center justify-between gap-3 transition-colors"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           {ch.logoUrl ? (
@@ -757,7 +757,7 @@ export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({
           {filteredTdt.map((ch) => (
             <div
               key={ch.id}
-              className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#F43F5E]/45 p-3.5 flex items-center justify-between gap-3 transition-colors"
+              className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-[#F43F5E]/45 p-3.5 flex items-center justify-between gap-3 transition-colors"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <span className="w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold text-rose-200 bg-white/[0.06] shrink-0 border border-white/10">
@@ -809,7 +809,7 @@ export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({
           {filteredMatches.slice(0, 8).map((match) => (
             <div
               key={match.id}
-              className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#F43F5E]/45 p-4 flex items-center justify-between gap-3 transition-colors"
+              className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-[#F43F5E]/45 p-4 flex items-center justify-between gap-3 transition-colors"
             >
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center gap-2 text-[11px] font-semibold text-zinc-400">
@@ -843,7 +843,7 @@ export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({
           {filtered247.slice(0, 6).map((ch) => (
             <div
               key={ch.id}
-              className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-emerald-500/45 p-4 flex items-center justify-between gap-3 transition-colors"
+              className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-emerald-500/45 p-4 flex items-center justify-between gap-3 transition-colors"
             >
               <div className="min-w-0 space-y-0.5">
                 <p className="text-sm font-bold text-white truncate">{ch.title}</p>

@@ -198,7 +198,7 @@ export const ChinaWorldView: React.FC<ChinaWorldViewProps> = ({
   return (
     <div className="space-y-4 pb-20 sm:pb-8">
       {/* HEADER */}
-      <section className="rounded-3xl streamvid-surface p-4 sm:p-5 space-y-3">
+      <section className="rounded-xl streamvid-surface p-4 sm:p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2.5 flex-wrap">
@@ -306,8 +306,8 @@ export const ChinaWorldView: React.FC<ChinaWorldViewProps> = ({
                 }}
                 className={`min-h-10 px-3.5 rounded-xl border text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                   active
-                    ? 'bg-[#DC2626] border-[#EF4444] text-white shadow-[0_4px_14px_rgba(220,38,38,0.35)]'
-                    : 'bg-[#0D0D12] border-white/[0.08] text-zinc-300 hover:bg-white/[0.08]'
+                    ? 'bg-[#DC2626] border-[var(--semantic-live)] text-white shadow-[0_4px_14px_rgba(220,38,38,0.35)]'
+                    : 'bg-[var(--bg-surface)] border-white/[0.08] text-zinc-300 hover:bg-white/[0.08]'
                 }`}
               >
                 {tab.flag && <FlagBadgeSvg code={tab.flag} className="w-4 h-2.5 shrink-0" />}
@@ -332,7 +332,7 @@ export const ChinaWorldView: React.FC<ChinaWorldViewProps> = ({
               en: 'Search CCTV-5, Fengyun, Guangdong Sports, CGTN, Hunan TV...',
               zh: '搜索 CCTV-5、风云足球、广东体育、咪咕、湖南卫视、CGTN...',
             })}
-            className="w-full min-h-11 pl-10 pr-10 rounded-2xl bg-[#0D0D12] border border-white/[0.08] focus:border-[#EF4444] text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
+            className="w-full min-h-11 pl-10 pr-10 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] focus:border-[var(--semantic-live)] text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
           />
           {localQuery && (
             <button
@@ -350,10 +350,10 @@ export const ChinaWorldView: React.FC<ChinaWorldViewProps> = ({
       {/* CHANNELS GRID */}
       {loading && filteredChannels.length === 0 ? (
         <div className="py-12 flex justify-center">
-          <Loader2 className="w-6 h-6 animate-spin text-[#EF4444]" />
+          <Loader2 className="w-6 h-6 animate-spin text-[var(--semantic-live)]" />
         </div>
       ) : filteredChannels.length === 0 ? (
-        <div className="py-10 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center space-y-3">
+        <div className="py-10 px-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-center space-y-3">
           <p className="text-sm font-semibold text-zinc-200">
             {channels.length === 0
               ? pickLang(lang, {
@@ -380,7 +380,7 @@ export const ChinaWorldView: React.FC<ChinaWorldViewProps> = ({
                 setActiveTab('all');
               }
             }}
-            className="min-h-11 px-4 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all whitespace-nowrap shrink-0"
+            className="min-h-11 px-4 rounded-xl bg-[#DC2626] hover:bg-[var(--semantic-live)] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all whitespace-nowrap shrink-0"
           >
             {channels.length === 0
               ? pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry', zh: '重试' })
@@ -401,10 +401,10 @@ export const ChinaWorldView: React.FC<ChinaWorldViewProps> = ({
             return (
               <div
                 key={ch.id}
-                className={`rounded-2xl border p-3 flex items-center justify-between gap-3 transition-all ${
+                className={`rounded-lg border p-3 flex items-center justify-between gap-3 transition-all ${
                   isPlaying
-                    ? 'bg-[#DC2626]/20 border-[#EF4444] text-white'
-                    : 'bg-[#0D0D12] hover:bg-[#141724] border-white/[0.08] hover:border-[#EF4444]/50 text-white'
+                    ? 'bg-[#DC2626]/20 border-[var(--semantic-live)] text-white'
+                    : 'bg-[var(--bg-surface)] hover:bg-[#141724] border-white/[0.08] hover:border-[var(--semantic-live)]/50 text-white'
                 }`}
               >
                 <button
@@ -452,7 +452,7 @@ export const ChinaWorldView: React.FC<ChinaWorldViewProps> = ({
                     aria-label={faved ? 'Quitar favorito' : 'Añadir favorito'}
                     className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
                       faved
-                        ? 'bg-[#EF4444]/20 border-[#EF4444]/50 text-[#FCA5A5]'
+                        ? 'bg-[var(--semantic-live)]/20 border-[var(--semantic-live)]/50 text-[#FCA5A5]'
                         : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white'
                     }`}
                   >
@@ -466,7 +466,7 @@ export const ChinaWorldView: React.FC<ChinaWorldViewProps> = ({
                       onPlayTdtChannel(ch, 0);
                     }}
                     aria-label={`Reproducir ${ch.name}`}
-                    className="w-9 h-9 rounded-xl bg-[#DC2626] hover:bg-[#EF4444] text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+                    className="w-9 h-9 rounded-xl bg-[#DC2626] hover:bg-[var(--semantic-live)] text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
                   >
                     <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                   </button>

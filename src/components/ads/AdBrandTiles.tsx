@@ -7,7 +7,7 @@ export const BrandTile: React.FC<{
   children: React.ReactNode;
 }> = ({ name, sub, accent, children }) => (
   <div
-    className="relative rounded-2xl p-4 bg-[#18181B] border border-white/[0.09] flex flex-col justify-between gap-3 overflow-hidden"
+    className="relative rounded-lg p-4 bg-[var(--bg-elevated)] border border-white/[0.09] flex flex-col justify-between gap-3 overflow-hidden"
     style={{
       background: `linear-gradient(155deg, ${accent}1A 0%, #1F1F23 58%, #0E0E10 100%)`,
     }}
@@ -30,7 +30,7 @@ export const ProAdLogoPill: React.FC<{
   name: string;
   detail: string;
 }> = ({ bg, textColor = '#FFFFFF', badge, name, detail }) => (
-  <div className="p-2.5 rounded-2xl bg-[#1F1F23]/95 border border-white/[0.11] flex items-center gap-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.45)]">
+  <div className="p-2.5 rounded-lg bg-[#1F1F23]/95 border border-white/[0.11] flex items-center gap-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.45)]">
     <div
       className="w-9 h-9 rounded-xl shrink-0 flex items-center justify-center font-display font-black text-[11px] tracking-tight shadow-inner"
       style={{ backgroundColor: bg, color: textColor }}

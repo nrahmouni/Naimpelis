@@ -298,7 +298,7 @@ export const SurpriseMeModal: React.FC<SurpriseMeModalProps> = ({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: -8, scale: 0.98 }}
       transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-      className="p-3.5 sm:p-4 rounded-2xl nc-specular-surface border border-white/[0.09] flex gap-3.5 sm:gap-4 items-center min-w-0"
+      className="p-3.5 sm:p-4 rounded-lg nc-specular-surface border border-white/[0.09] flex gap-3.5 sm:gap-4 items-center min-w-0"
     >
       <div className="w-20 sm:w-24 shrink-0 rounded-xl overflow-hidden shadow-[0_12px_30px_rgba(0,0,0,0.6)]">
         <PosterImage
@@ -309,7 +309,7 @@ export const SurpriseMeModal: React.FC<SurpriseMeModalProps> = ({
       </div>
       <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono text-zinc-400 tabular-nums">
-          <span className="text-[#BF94FF] font-semibold">
+          <span className="text-[var(--brand-glow)] font-semibold">
             {item.mediaType === 'tv'
               ? pickLang(lang, { es: 'Serie', ca: 'Sèrie', en: 'Series' })
               : pickLang(lang, { es: 'Película', ca: 'Pel·lícula', en: 'Movie' })}
@@ -373,7 +373,7 @@ export const SurpriseMeModal: React.FC<SurpriseMeModalProps> = ({
       maxWidth="sm:max-w-lg"
     >
       {/* Top 2-Mode Switcher: Sorpréndeme | Pedir película */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#0B0C13] border border-white/[0.08]">
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#0B0C13] border border-white/[0.08]">
         <button
           type="button"
           onClick={() => setMode('surprise')}
@@ -524,7 +524,7 @@ export const SurpriseMeModal: React.FC<SurpriseMeModalProps> = ({
                   onClick={() => setRequestType(tOpt)}
                   className={`h-8 px-3 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                     requestType === tOpt
-                      ? 'bg-[#9146FF] text-white shadow-sm'
+                      ? 'bg-white text-black shadow-sm'
                       : 'bg-white/[0.05] text-zinc-300 hover:text-white border border-white/[0.08]'
                   }`}
                 >
@@ -589,7 +589,7 @@ export const SurpriseMeModal: React.FC<SurpriseMeModalProps> = ({
             <div className="space-y-3">
               {/* Live Progress Status Box */}
               {aiJob.status !== 'found' && (
-                <div className="p-3.5 rounded-2xl bg-white/[0.035] border border-white/[0.08] space-y-2">
+                <div className="p-3.5 rounded-lg bg-white/[0.035] border border-white/[0.08] space-y-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-white">
                     {isSearchingAi ? (
                       <RiffanSpinner size={16} className="shrink-0" />

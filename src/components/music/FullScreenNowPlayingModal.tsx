@@ -289,7 +289,7 @@ export const FullScreenNowPlayingModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#000000] text-white flex flex-col overflow-hidden animate-fade-in"
+      className="fixed inset-0 z-50 bg-[var(--bg-obsidian)] text-white flex flex-col overflow-hidden animate-fade-in"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
@@ -326,7 +326,7 @@ export const FullScreenNowPlayingModal: React.FC<{
         </button>
 
         {/* Segmented Mode Switch: Cover / Lyrics */}
-        <div className="inline-flex items-center p-0.5 sm:p-1 rounded-full bg-white/[0.08] border border-white/12 backdrop-blur-md shrink min-w-0">
+        <div className="inline-flex items-center p-0.5 sm:p-1 rounded-full bg-white/[0.08] border border-white/12 shrink min-w-0">
           <button
             type="button"
             onClick={() => setNowPlayingTab('artwork')}
@@ -414,7 +414,7 @@ export const FullScreenNowPlayingModal: React.FC<{
               />
               <div
                 ref={artWrapperRef}
-                className="relative w-56 h-56 sm:w-76 sm:h-76 rounded-3xl overflow-hidden bg-gradient-to-br from-[#0B1622] to-[#070D14] border border-white/20 shadow-[0_28px_72px_rgba(0,0,0,0.88)] flex items-center justify-center will-change-transform"
+                className="relative w-56 h-56 sm:w-76 sm:h-76 rounded-xl overflow-hidden bg-gradient-to-br from-[#0B1622] to-[#070D14] border border-white/20 shadow-[0_28px_72px_rgba(0,0,0,0.88)] flex items-center justify-center will-change-transform"
               >
                 <CoverArt
                   src={coverSrc}
@@ -429,7 +429,7 @@ export const FullScreenNowPlayingModal: React.FC<{
                   <Radio className="w-16 h-16 text-[#60A5FA] absolute pointer-events-none opacity-85" />
                 )}
                 {spatial8dEnabled && (
-                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#000000]/80 backdrop-blur-md border border-[#3B82F6]/45 text-[11px] font-bold text-[#93C5FD] inline-flex items-center gap-1.5">
+                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[var(--bg-obsidian)]/80 border border-[#3B82F6]/45 text-[11px] font-bold text-[#93C5FD] inline-flex items-center gap-1.5">
                     <Headphones className="w-3.5 h-3.5 text-[#60A5FA]" />
                     {activeSpatialPreset.names[musicLang]}
                   </span>
@@ -518,7 +518,7 @@ export const FullScreenNowPlayingModal: React.FC<{
                       onClick={() => {
                         if (lyrics.synced) requestSeek(line.timeSec);
                       }}
-                      className={`block w-full text-center px-3 py-2 rounded-2xl transition-all duration-300 cursor-pointer ${
+                      className={`block w-full text-center px-3 py-2 rounded-lg transition-all duration-300 cursor-pointer ${
                         isActive
                           ? `text-white ${lyricSizeClasses.active} font-extrabold scale-[1.03] drop-shadow-[0_0_24px_rgba(59,130,246,0.55)] bg-white/[0.04]`
                           : isPast
@@ -614,7 +614,7 @@ export const FullScreenNowPlayingModal: React.FC<{
               aria-pressed={vocalCancel && nowPlayingTab === 'lyrics'}
               className={`h-8 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-all ${
                 vocalCancel && nowPlayingTab === 'lyrics'
-                  ? 'bg-gradient-to-r from-[#7C3AED] to-[#3B82F6] text-white shadow-[0_4px_16px_rgba(124,58,237,0.4)]'
+                  ? 'bg-gradient-to-r from-[var(--brand-primary)] to-[#3B82F6] text-white shadow-[0_4px_16px_rgba(124,58,237,0.4)]'
                   : 'bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-zinc-200'
               }`}
             >

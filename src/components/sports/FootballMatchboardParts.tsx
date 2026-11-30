@@ -305,9 +305,9 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                 ca: 'Compartir partit',
                 en: 'Share match',
               })}
-              className="min-h-11 px-3 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+              className="min-h-11 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
             >
-              <Share2 className="w-3.5 h-3.5 text-[#A78BFA]" />
+              <Share2 className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
               <span className="hidden sm:inline">
                 {pickLang(lang, { es: 'Compartir partido', ca: 'Compartir partit', en: 'Share match' })}
               </span>
@@ -416,9 +416,9 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                               onPlaySportsMatch(selectedSportsMatch, idx);
                               onClose();
                             }}
-                            className={`flex-1 min-h-14 px-3.5 py-2 rounded-2xl text-xs font-bold flex items-center justify-between gap-2.5 cursor-pointer active:scale-95 transition-all border ${
+                            className={`flex-1 min-h-14 px-3.5 py-2 rounded-lg text-xs font-bold flex items-center justify-between gap-2.5 cursor-pointer active:scale-95 transition-all border ${
                               isActiveSignal
-                                ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-lg'
+                                ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white shadow-lg'
                                 : isSpanish
                                 ? 'bg-amber-500/[0.08] hover:bg-amber-500/[0.16] border-amber-500/30 text-white'
                                 : isEn
@@ -429,7 +429,7 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                             }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <Play className="w-3.5 h-3.5 fill-current shrink-0 text-[#A78BFA]" />
+                              <Play className="w-3.5 h-3.5 fill-current shrink-0 text-[var(--brand-glow)]" />
                               <div className="text-left min-w-0">
                                 <p className="text-xs font-bold text-white leading-snug break-words">
                                   {ch.label ||
@@ -524,7 +524,7 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                                 zh: '双屏观看',
                                 rif: 'Caca tis snat',
                               })}
-                              className="min-w-12 min-h-12 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-200 flex items-center justify-center cursor-pointer"
+                              className="min-w-12 min-h-12 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-200 flex items-center justify-center cursor-pointer"
                             >
                               <Columns2 className="w-4 h-4" />
                             </button>

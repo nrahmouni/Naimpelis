@@ -43,11 +43,11 @@ export const DualGyroQrPanel: React.FC<DualGyroQrPanelProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[210] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-[210] bg-black/80 flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-3xl bg-[#0e1324] border border-cyan-400/40 p-5 sm:p-6 space-y-4 shadow-2xl"
+        className="w-full max-w-xl rounded-xl bg-[#0e1324] border border-cyan-400/40 p-5 sm:p-6 space-y-4 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
@@ -74,7 +74,7 @@ export const DualGyroQrPanel: React.FC<DualGyroQrPanelProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {/* Jugador 1 QR */}
           <div
-            className={`rounded-2xl p-4 border text-center space-y-2.5 ${
+            className={`rounded-lg p-4 border text-center space-y-2.5 ${
               p1Peer
                 ? 'bg-cyan-500/15 border-cyan-400/70'
                 : 'bg-white/[0.03] border-cyan-400/30'
@@ -93,7 +93,7 @@ export const DualGyroQrPanel: React.FC<DualGyroQrPanelProps> = ({
                 )}
               </span>
             </div>
-            <div className="inline-block p-2.5 rounded-2xl bg-white shadow-inner">
+            <div className="inline-block p-2.5 rounded-lg bg-white shadow-inner">
               <QRCodeSVG value={p1Url} size={146} level="M" includeMargin={false} />
             </div>
             <div className="text-[10px] font-mono text-cyan-200/90 break-all leading-snug">
@@ -103,7 +103,7 @@ export const DualGyroQrPanel: React.FC<DualGyroQrPanelProps> = ({
 
           {/* Jugador 2 QR */}
           <div
-            className={`rounded-2xl p-4 border text-center space-y-2.5 ${
+            className={`rounded-lg p-4 border text-center space-y-2.5 ${
               p2Peer
                 ? 'bg-rose-500/15 border-rose-400/70'
                 : 'bg-white/[0.03] border-rose-400/30'
@@ -122,7 +122,7 @@ export const DualGyroQrPanel: React.FC<DualGyroQrPanelProps> = ({
                 )}
               </span>
             </div>
-            <div className="inline-block p-2.5 rounded-2xl bg-white shadow-inner">
+            <div className="inline-block p-2.5 rounded-lg bg-white shadow-inner">
               <QRCodeSVG value={p2Url} size={146} level="M" includeMargin={false} />
             </div>
             <div className="text-[10px] font-mono text-rose-200/90 break-all leading-snug">

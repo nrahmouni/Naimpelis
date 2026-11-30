@@ -104,7 +104,7 @@ export const ChapasGoalBannerOverlay: React.FC<{
   scores: { A: number; B: number };
 }> = ({ goalBanner, scores }) => (
   <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center p-4 overflow-hidden">
-    <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center">
+    <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
       <div className="w-[360px] h-[360px] nc-ray-spin opacity-45 bg-[radial-gradient(ellipse_at_center,rgba(251,191,36,0.6)_0%,transparent_70%)]" />
     </div>
     <div className="relative z-10 flex flex-col items-center justify-center text-center space-y-2">

@@ -320,49 +320,6 @@ export const INTERNATIONAL_EURO_AND_NEWS_CHANNELS: InternationalTdtChannelDef[] 
       },
     ],
   },
-  {
-    id: 'eu-rtp1',
-    dial: 395,
-    name: 'RTP 1 (Portugal)',
-    shortMark: 'RTP 1',
-    brandTone: '#0284C7',
-    network: 'RTP Portugal',
-    category: 'europa_tv',
-    quality: '1080p HD',
-    description: 'Primer canal generalista público de Portugal en directo',
-    channels: [
-      {
-        id: 'eu-rtp1-1',
-        label: 'Señal Oficial RTP 1 HD',
-        lang: 'PT',
-        quality: '1080p',
-        sourceUrl: 'https://streaming-live.rtp.pt/liverepeater/smil:rtp1HD.smil/playlist.m3u8',
-        resolverType: 'tdt_hls',
-      },
-    ],
-  },
-  {
-    id: 'eu-rtp3',
-    dial: 396,
-    name: 'RTP Notícias (Portugal)',
-    shortMark: 'RTP 3',
-    brandTone: '#DC2626',
-    network: 'RTP Portugal',
-    category: 'europa_tv',
-    quality: '1080p HD',
-    description: 'Canal de noticias continuas, deporte y actualidad de Portugal',
-    channels: [
-      {
-        id: 'eu-rtp3-1',
-        label: 'Señal Oficial RTP Notícias HD',
-        lang: 'PT',
-        quality: '1080p',
-        sourceUrl: 'https://streaming-live.rtp.pt/liverepeater/smil:rtpnHD.smil/playlist.m3u8',
-        resolverType: 'tdt_hls',
-      },
-    ],
-  },
-
   // =========================================================================
   // NOTICIAS INTERNACIONALES (AL JAZEERA · AL ARABIYA · SKY ARABIA · CNBC)
   // =========================================================================

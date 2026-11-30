@@ -15,7 +15,7 @@ interface AdFlyerProps {
 export const FullSalesSheetAd: React.FC<AdFlyerProps> = ({ captureRef, publicUrl, displayHost }) => (
   <div
     ref={captureRef}
-    className="w-full max-w-[1160px] rounded-[36px] bg-[#0E0E10] border border-white/[0.1] overflow-hidden shadow-[0_40px_120px_rgba(0,0,0,0.92)] relative"
+    className="w-full max-w-[1160px] rounded-[36px] bg-[var(--bg-obsidian)] border border-white/[0.1] overflow-hidden shadow-[0_40px_120px_rgba(0,0,0,0.92)] relative"
   >
     <div
       className="pointer-events-none absolute -top-36 left-1/2 -translate-x-1/2 w-[880px] h-[420px] rounded-full opacity-35 blur-[120px]"
@@ -31,7 +31,7 @@ export const FullSalesSheetAd: React.FC<AdFlyerProps> = ({ captureRef, publicUrl
           <NaimBrandLogo size={48} />
           <div>
             <div className="font-display font-extrabold text-xl tracking-tight text-white leading-none">
-              Riffan<span className="text-[#A78BFA]">TV</span>
+              Riffan<span className="text-[var(--brand-glow)]">TV</span>
             </div>
             <div className="text-xs text-zinc-400 mt-1">
               Private Cinema · Live Sports · Social Watch Party
@@ -70,7 +70,7 @@ export const FullSalesSheetAd: React.FC<AdFlyerProps> = ({ captureRef, publicUrl
           { value: '0 ms', label: 'Desfase en Sala Común', detail: 'Play, pausa y chat sincronizados' },
           { value: '100%', label: 'Limpio Sin Publicidad', detail: 'Señal nativa HLS / MP4 1080p' },
         ].map((stat) => (
-          <div key={stat.label} className="p-4 sm:p-5 rounded-2xl bg-white/[0.035] border border-white/[0.08]">
+          <div key={stat.label} className="p-4 sm:p-5 rounded-lg bg-white/[0.035] border border-white/[0.08]">
             <div className="font-display font-extrabold text-2xl sm:text-3xl text-white tabular-nums tracking-tight">
               {stat.value}
             </div>
@@ -101,9 +101,9 @@ export const FullSalesSheetAd: React.FC<AdFlyerProps> = ({ captureRef, publicUrl
 
     <section className="px-7 sm:px-14 py-12 border-b border-white/[0.07] space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-        <div className="md:col-span-7 relative rounded-3xl overflow-hidden border border-white/[0.1] bg-[#18181B] min-h-[250px] p-6 sm:p-7 flex flex-col justify-between">
+        <div className="md:col-span-7 relative rounded-xl overflow-hidden border border-white/[0.1] bg-[var(--bg-elevated)] min-h-[250px] p-6 sm:p-7 flex flex-col justify-between">
           <img src={stadiumBackdrop} alt="Deportes en vivo" className="absolute inset-0 w-full h-full object-cover opacity-35" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0E0E10] via-[#0E0E10]/75 to-[#0E0E10]/30" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-obsidian)] via-[var(--bg-obsidian)]/75 to-[var(--bg-obsidian)]/30" />
           <div className="relative z-10 flex items-center justify-between gap-2">
             <div className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-400">
               <Radio className="w-4 h-4" />
@@ -124,9 +124,9 @@ export const FullSalesSheetAd: React.FC<AdFlyerProps> = ({ captureRef, publicUrl
           </div>
         </div>
 
-        <div className="md:col-span-5 relative rounded-3xl overflow-hidden border border-white/[0.1] bg-[#18181B] min-h-[250px] p-6 sm:p-7 flex flex-col justify-between">
+        <div className="md:col-span-5 relative rounded-xl overflow-hidden border border-white/[0.1] bg-[var(--bg-elevated)] min-h-[250px] p-6 sm:p-7 flex flex-col justify-between">
           <img src={f1Backdrop} alt="Smart TV" className="absolute inset-0 w-full h-full object-cover opacity-25" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0E0E10] via-[#0E0E10]/85 to-[#0E0E10]/40" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-obsidian)] via-[var(--bg-obsidian)]/85 to-[var(--bg-obsidian)]/40" />
           <div className="relative z-10 flex items-center gap-2 text-xs font-semibold text-sky-300">
             <Tv className="w-4 h-4" />
             <span>Modo Receptor Smart TV (/tv)</span>
@@ -144,12 +144,12 @@ export const FullSalesSheetAd: React.FC<AdFlyerProps> = ({ captureRef, publicUrl
       </div>
     </section>
 
-    <footer className="px-7 sm:px-14 py-10 bg-[#18181B] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+    <footer className="px-7 sm:px-14 py-10 bg-[var(--bg-elevated)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
       <div className="space-y-2 max-w-xl">
         <div className="flex items-center gap-3">
           <NaimBrandLogo size={42} />
           <span className="font-display font-extrabold text-2xl text-white tracking-tight">
-            Riffan<span className="text-[#A78BFA]">TV</span>
+            Riffan<span className="text-[var(--brand-glow)]">TV</span>
           </span>
         </div>
         <p className="text-xs sm:text-sm text-zinc-400">
@@ -163,8 +163,8 @@ export const FullSalesSheetAd: React.FC<AdFlyerProps> = ({ captureRef, publicUrl
         </div>
       </div>
 
-      <div className="flex items-center gap-5 p-4 rounded-3xl bg-white/[0.05] border border-white/[0.14] shrink-0">
-        <div className="p-2.5 rounded-2xl bg-white shadow-lg">
+      <div className="flex items-center gap-5 p-4 rounded-xl bg-white/[0.05] border border-white/[0.14] shrink-0">
+        <div className="p-2.5 rounded-lg bg-white shadow-lg">
           <QRCodeSVG value={publicUrl} size={120} level="H" />
         </div>
         <div className="pr-2">
@@ -185,17 +185,17 @@ export const LandscapeBillboardAd: React.FC<AdFlyerProps> = ({ captureRef, publi
   <div className="w-full overflow-x-auto pb-4 flex justify-center">
     <div
       ref={captureRef}
-      className="w-[1120px] min-w-[1120px] aspect-[16/9] rounded-[32px] bg-[#0E0E10] border border-white/[0.12] p-11 flex flex-col justify-between relative overflow-hidden shadow-[0_40px_120px_rgba(0,0,0,0.92)]"
+      className="w-[1120px] min-w-[1120px] aspect-[16/9] rounded-[32px] bg-[var(--bg-obsidian)] border border-white/[0.12] p-11 flex flex-col justify-between relative overflow-hidden shadow-[0_40px_120px_rgba(0,0,0,0.92)]"
     >
       <img src={stadiumBackdrop} alt="" className="absolute inset-0 w-full h-full object-cover opacity-20" />
-      <div className="absolute inset-0 bg-gradient-to-r from-[#0E0E10] via-[#0E0E10]/90 to-[#0E0E10]/70" />
+      <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-obsidian)] via-[var(--bg-obsidian)]/90 to-[var(--bg-obsidian)]/70" />
 
       <div className="relative z-10 flex items-center justify-between">
         <div className="flex items-center gap-3.5">
           <NaimBrandLogo size={46} />
           <div>
             <div className="font-display font-extrabold text-xl text-white tracking-tight">
-              Riffan<span className="text-[#A78BFA]">TV</span>
+              Riffan<span className="text-[var(--brand-glow)]">TV</span>
             </div>
             <div className="text-xs text-zinc-400">
               El Cine, las Series y el Deporte en Vivo · Todo en Uno
@@ -246,7 +246,7 @@ export const LandscapeBillboardAd: React.FC<AdFlyerProps> = ({ captureRef, publi
           ].map((b) => (
             <div
               key={b.mark}
-              className="p-3 rounded-2xl bg-[#18181B]/95 border border-white/[0.1] flex flex-col items-center justify-center text-center"
+              className="p-3 rounded-lg bg-[var(--bg-elevated)]/95 border border-white/[0.1] flex flex-col items-center justify-center text-center"
             >
               <span className="font-display font-black text-sm tracking-tight leading-none" style={{ color: b.color }}>
                 {b.mark}

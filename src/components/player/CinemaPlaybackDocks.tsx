@@ -136,7 +136,7 @@ export const CinemaPlaybackDocks: React.FC<CinemaPlaybackDocksProps> = ({
             />
           </React.Suspense>
         ) : (
-          <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-[#161922] border border-white/[0.08]">
+          <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-lg bg-[var(--bg-elevated)] border border-white/[0.08]">
             <span className="text-xs font-bold text-zinc-200 truncate">
               {activeMatchDetails?.homeTeam || activeSportsMatch.homeTeam} vs{' '}
               {activeMatchDetails?.awayTeam || activeSportsMatch.awayTeam}
@@ -147,7 +147,7 @@ export const CinemaPlaybackDocks: React.FC<CinemaPlaybackDocksProps> = ({
                 triggerHaptic('light');
                 onShowMatchDock();
               }}
-              className="min-h-8 px-3 rounded-xl bg-[#9146FF] hover:bg-[#7C2AE8] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer transition-colors"
+              className="min-h-8 px-3.5 rounded-full rtv-cta-primary text-xs font-extrabold whitespace-nowrap cursor-pointer transition-colors"
             >
               {pickLang(lang, {
                 es: 'Ver estadísticas en vivo',
@@ -229,9 +229,9 @@ export const CinemaPlaybackDocks: React.FC<CinemaPlaybackDocksProps> = ({
 
       {/* 5. LOCALLY CLOSED PLAYER BANNER */}
       {isPlayerClosedLocally && videoState.mode !== 'idle' && (
-        <div className="p-3.5 rounded-2xl bg-[#18181B] border border-white/[0.1] flex flex-wrap items-center justify-between gap-3">
+        <div className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.1] flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-xs font-medium text-[#BF94FF]">
+            <div className="text-xs font-medium text-zinc-400">
               {pickLang(lang, {
                 es: 'Reproduciendo en la sala',
                 ca: 'Reproduint a la sala',
@@ -246,7 +246,7 @@ export const CinemaPlaybackDocks: React.FC<CinemaPlaybackDocksProps> = ({
             <button
               type="button"
               onClick={onReopenPlayer}
-              className="min-h-11 px-4 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+              className="min-h-11 px-4 rounded-full rtv-cta-primary text-xs font-semibold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               <span>
@@ -277,7 +277,7 @@ export const CinemaPlaybackDocks: React.FC<CinemaPlaybackDocksProps> = ({
 
       {/* 6. EXTRACTION ERROR BANNER */}
       {extractionError && !isPlayerActive && (
-        <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-2 animate-fade-in">
+        <div className="p-3.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-2 animate-fade-in">
           <span>{extractionError}</span>
           <button
             type="button"

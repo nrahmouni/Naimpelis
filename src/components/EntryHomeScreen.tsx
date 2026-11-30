@@ -9,17 +9,25 @@ import type {
   WatchHistoryItem,
 } from '../types';
 import type { PrimaryWorldId } from '../store/useAppStore';
+import { useAppStore } from '../store/useAppStore';
+import { useFeatureFlag } from '../hooks/useFeatureFlag';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { generateRandomGuestName } from '../utils/storage';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import { PosterImage } from './ui/PosterImage';
+import { VirtualizedRail } from './ui/VirtualizedRail';
 import { UniversalHomeSearch } from './home/UniversalHomeSearch';
 import { EntryHomeBentoGrid } from './home/EntryHomeBentoGrid';
 import { HomeHeroSpotlight } from './home/HomeHeroSpotlight';
 import { CinePosterCard } from './catalog/CinePosterCard';
 import { ChannelLogoBadge, getChannelRegionMeta } from './ui/ChannelLogoBadge';
+import { ServersPortalHub } from './providers/ServersPortalHub';
 import { BarcaMadridDirectBanner } from './home/BarcaMadridDirectBanner';
+import {
+  cancelFocusDwellPrewarm,
+  scheduleFocusDwellPrewarm,
+} from '../utils/predictivePrefetch';
 import {
   getBarcaMadridHomeMatches,
   hasPendingBarcaMadridMatchToday,
@@ -107,6 +115,32 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   const [nameDraft, setNameDraft] = useState(displayName);
   const [surprisePulse, setSurprisePulse] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [uiManifest, setUiManifest] = useState<{
+    tier: 'full' | 'lite';
+    cardSize: 'compact' | 'standard' | 'tv-large';
+    sections?: Array<{ id: string; cardWidthPx: number; itemLimit: number }>;
+  } | null>(null);
+  const useV2Home = useFeatureFlag('v2_home', true);
+  const useV2CommandPalette = useFeatureFlag('v2_command_palette', true);
+  const setShowCommandSearch = useAppStore((s) => s.setShowCommandSearch);
+
+  // Server-Driven UI manifest: adjusts layout sizing & lite/full performance tier per device
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/ui/home-manifest')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((manifest) => {
+        if (cancelled || !manifest) return;
+        setUiManifest(manifest);
+        if (typeof document !== 'undefined') {
+          document.body.classList.toggle('rtv-perf-lite', manifest.tier === 'lite');
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const hasPendingFeaturedMatch = useMemo(
     () => hasPendingBarcaMadridMatchToday(liveMatches, nowMs),
@@ -234,35 +268,41 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
 
   return (
     <div className="relative w-full overflow-x-clip">
-      <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-16 space-y-5 @container">
-        {/* 1. COMPACT EDITORIAL GREETING */}
-        <section className="flex items-end justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            {editingName ? (
-              <form onSubmit={handleSaveName} className="flex items-center gap-2 max-w-sm">
-                <input
-                  type="text"
-                  value={nameDraft}
-                  onChange={(e) => setNameDraft(e.target.value)}
-                  maxLength={24}
-                  autoFocus
-                  aria-label={pickLang(lang, {
-                    es: 'Tu nombre',
-                    ca: 'El teu nom',
-                    en: 'Your name',
-                  })}
-                  className="flex-1 min-h-11 px-3.5 rounded-xl bg-[#0D0D12] border border-[#7C3AED] text-base font-display font-bold text-white focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="min-h-11 min-w-11 px-3.5 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-white font-bold flex items-center justify-center cursor-pointer active:scale-95 transition-all"
-                  aria-label={pickLang(lang, { es: 'Guardar', ca: 'Desar', en: 'Save' })}
-                >
-                  <Check className="w-4 h-4" />
-                </button>
-              </form>
-            ) : (
-              <div className="flex items-center gap-2">
+      <div
+        className={
+          useV2Home
+            ? 'w-full max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-10 pt-4 sm:pt-6 pb-16 space-y-7 @container'
+            : 'w-full max-w-6xl mx-auto px-4 sm:px-6 pt-3 sm:pt-5 pb-16 space-y-6 @container'
+        }
+      >
+        {/* 1. COMPACT GREETING & INLINE VOICE / SEARCH BAR */}
+        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3 min-w-0">
+            <div className="min-w-0">
+              {editingName ? (
+                <form onSubmit={handleSaveName} className="flex items-center gap-2 max-w-sm">
+                  <input
+                    type="text"
+                    value={nameDraft}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    maxLength={24}
+                    autoFocus
+                    aria-label={pickLang(lang, {
+                      es: 'Tu nombre',
+                      ca: 'El teu nom',
+                      en: 'Your name',
+                    })}
+                    className="flex-1 min-h-10 px-3.5 rounded-full bg-white/[0.06] border border-white/25 text-base font-display font-bold text-white focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-10 min-w-10 px-3 rounded-full rtv-cta-primary font-bold flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+                    aria-label={pickLang(lang, { es: 'Guardar', ca: 'Desar', en: 'Save' })}
+                  >
+                    <Check className="w-4 h-4" />
+                  </button>
+                </form>
+              ) : (
                 <button
                   type="button"
                   onClick={() => {
@@ -270,83 +310,112 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     setNameDraft(displayName);
                     setEditingName(true);
                   }}
-                  className="group inline-flex items-center gap-2.5 text-left cursor-pointer rounded-xl focus:outline-none active:scale-95 transition-transform"
+                  className="group inline-flex items-center gap-2 text-left cursor-pointer rounded-xl focus:outline-none active:scale-95 transition-transform"
                   title={pickLang(lang, {
                     es: isGuestName ? 'Toca para cambiar tu nombre' : 'Editar apodo',
                     ca: isGuestName ? 'Toca per canviar el teu nom' : 'Editar sobrenom',
                     en: isGuestName ? 'Tap to change your name' : 'Edit nickname',
                   })}
                 >
-                  <h1 className="font-display font-bold text-[1.45rem] sm:text-[1.85rem] leading-tight tracking-tight text-white">
+                  <h1 className="font-display font-bold text-[1.35rem] sm:text-[1.75rem] leading-tight tracking-tight text-white">
                     {greetingWord}, {displayName}
                   </h1>
-                  <span className="w-8 h-8 rounded-full bg-[#0D0D12] group-hover:bg-white/[0.1] border border-white/[0.08] flex items-center justify-center text-zinc-400 group-hover:text-white transition-colors shrink-0">
-                    <Pencil className="w-3.5 h-3.5" />
-                  </span>
+                  <Pencil className="w-3.5 h-3.5 text-zinc-500 group-hover:text-zinc-200 transition-colors shrink-0" />
                 </button>
-              </div>
-            )}
+              )}
+            </div>
 
-            <p className="text-xs sm:text-sm text-zinc-400 font-normal">
-              {pickLang(lang, {
-                es: '¿Qué te apetece hoy?',
-                ca: 'Què et ve de gust avui?',
-                en: 'What do you want to enjoy today?',
-                zh: '今天想看点什么或听点什么？',
-              })}
-            </p>
+            {onOpenVoiceAssistant && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('medium');
+                  onOpenVoiceAssistant();
+                }}
+                aria-label={pickLang(lang, {
+                  es: 'Asistente de voz',
+                  ca: 'Assistent de veu',
+                  en: 'Voice Assistant',
+                  zh: '语音助手',
+                })}
+                title={pickLang(lang, {
+                  es: 'Asistente de voz',
+                  ca: 'Assistent de veu',
+                  en: 'Voice assistant',
+                })}
+                className="sm:hidden w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+              >
+                <Mic className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
-          {onOpenVoiceAssistant && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('medium');
-                onOpenVoiceAssistant();
-              }}
-              aria-label={pickLang(lang, {
-                es: 'Asistente de voz',
-                ca: 'Assistent de veu',
-                en: 'Voice Assistant',
-                zh: '语音助手',
-              })}
-              title={pickLang(lang, {
-                es: 'Asistente de voz',
-                ca: 'Assistent de veu',
-                en: 'Voice assistant',
-              })}
-              className="w-11 h-11 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#7C3AED]/50 text-[#A78BFA] hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
-            >
-              <Mic className="w-4.5 h-4.5" />
-            </button>
-          )}
+          <div
+            aria-label={pickLang(lang, {
+              es: 'Buscador universal',
+              ca: 'Cercador universal',
+              en: 'Universal search',
+            })}
+            className="flex items-center gap-2 w-full sm:max-w-md"
+          >
+            <div className="flex-1 min-w-0">
+              <UniversalHomeSearch
+                lang={lang}
+                movies={movies}
+                series={series}
+                tdtChannels={tdtChannels}
+                liveMatches={liveMatches}
+                suppressOverlay={suppressSearchOverlay}
+                onOpenMovieDetails={onOpenMovieDetails}
+                onOpenSeriesPage={onOpenSeriesPage}
+                onPlayChannel={onPlayChannel}
+                onPlayMatch={onPlayMatch}
+                onSelectGame={onSelectGame}
+                onOpenMusicWorld={() => onSelectWorld('music')}
+              />
+            </div>
+
+            {useV2Home && useV2CommandPalette && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setShowCommandSearch(true);
+                }}
+                aria-label={pickLang(lang, {
+                  es: 'Paleta de comandos',
+                  ca: 'Paleta de comandes',
+                  en: 'Command palette',
+                })}
+                title="⌘K / Ctrl+K"
+                className="hidden lg:inline-flex items-center gap-1.5 min-h-11 px-3 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:text-white cursor-pointer transition-colors shrink-0"
+              >
+                <kbd className="font-mono text-[11px] text-[var(--text-muted)]">⌘K</kbd>
+              </button>
+            )}
+
+            {onOpenVoiceAssistant && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('medium');
+                  onOpenVoiceAssistant();
+                }}
+                aria-label={pickLang(lang, {
+                  es: 'Asistente de voz',
+                  ca: 'Assistent de veu',
+                  en: 'Voice Assistant',
+                  zh: '语音助手',
+                })}
+                className="hidden sm:flex w-11 h-11 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-200 hover:text-white items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+              >
+                <Mic className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </section>
 
-        {/* 2. UNIVERSAL SMART SEARCH (INCLUDING RIFFAN MUSIC) */}
-        <section
-          aria-label={pickLang(lang, {
-            es: 'Buscador universal',
-            ca: 'Cercador universal',
-            en: 'Universal search',
-          })}
-        >
-          <UniversalHomeSearch
-            lang={lang}
-            movies={movies}
-            series={series}
-            tdtChannels={tdtChannels}
-            liveMatches={liveMatches}
-            suppressOverlay={suppressSearchOverlay}
-            onOpenMovieDetails={onOpenMovieDetails}
-            onOpenSeriesPage={onOpenSeriesPage}
-            onPlayChannel={onPlayChannel}
-            onPlayMatch={onPlayMatch}
-            onSelectGame={onSelectGame}
-            onOpenMusicWorld={() => onSelectWorld('music')}
-          />
-        </section>
-
-        {/* 2B. STREAMVID HERO SPOTLIGHT SHOWCASE */}
+        {/* 2. APPLE TV+ FULL-BLEED HERO SPOTLIGHT */}
         <HomeHeroSpotlight
           lang={lang}
           movies={movies}
@@ -357,17 +426,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           onPlayMatch={(m) => onPlayMatch(m, 0)}
         />
 
-        {/* 3. DIRECT BARÇA / REAL MADRID PLAY CARD (ONLY 30 MIN BEFORE KICKOFF OR LIVE; REMOVED WHEN FINISHED) */}
-        <BarcaMadridDirectBanner
-          lang={lang}
-          matches={directBarcaMadridMatches}
-          nowMs={nowMs}
-          loadingItemId={loadingItemId}
-          onPlayMatch={onPlayMatch}
-        />
-
-        {/* 4. STREAMVID QUICK ACCESS HUB & RIFFAN MUSIC */}
+        {/* 3. SLEEK HORIZONTAL QUICK WORLDS DOCK + NOW PLAYING */}
         <EntryHomeBentoGrid
+          section="worlds"
           lang={lang}
           sessionMode={sessionMode}
           lastUsedWorld={lastUsedWorld}
@@ -380,260 +441,371 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           onCardClick={handleCardClick}
         />
 
-        {/* 4B. STREAMVID DISCOVERY RAILS (MOVIES, SERIES & LIVE TV) */}
-        {movies.length > 0 && (
-          <section className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-sm sm:text-base text-white tracking-tight">
-                {pickLang(lang, {
-                  es: 'Películas destacadas · ES & 4K',
-                  ca: 'Pel·lícules destacades · ES & 4K',
-                  en: 'Featured Movies · 4K',
-                })}
-              </h2>
-              <button
-                type="button"
-                onClick={() => handleCardClick('cine')}
-                className="min-h-10 px-2.5 rounded-xl text-xs font-semibold text-[#C4A7FF] hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                <span>{pickLang(lang, { es: 'Explorar cine', ca: 'Explorar cinema', en: 'See all' })}</span>
-                <RiffanChevronRightIcon size={14} animate="hover" />
-              </button>
-            </div>
-            <div className="streamvid-rail no-scrollbar">
-              {movies.slice(0, 14).map((mov) => (
-                <CinePosterCard
-                  key={`home-mov-${mov.id}`}
-                  item={mov}
-                  forcedKind="movie"
-                  onSelect={onOpenMovieDetails}
-                  className="scroll-snap-item w-[132px] sm:w-[152px] shrink-0"
-                />
-              ))}
-            </div>
-          </section>
-        )}
+        {/* 4. DIRECT BARÇA / REAL MADRID LIVE MATCH BANNER (WHEN APPLICABLE) */}
+        <BarcaMadridDirectBanner
+          lang={lang}
+          matches={directBarcaMadridMatches}
+          nowMs={nowMs}
+          loadingItemId={loadingItemId}
+          onPlayMatch={onPlayMatch}
+        />
 
-        {series.length > 0 && (
-          <section className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-sm sm:text-base text-white tracking-tight">
-                {pickLang(lang, {
-                  es: 'Series del momento',
-                  ca: 'Sèries del moment',
-                  en: 'Trending Series',
-                })}
-              </h2>
-              <button
-                type="button"
-                onClick={() => handleCardClick('cine')}
-                className="min-h-10 px-2.5 rounded-xl text-xs font-semibold text-[#C4A7FF] hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                <span>{pickLang(lang, { es: 'Ver series', ca: 'Veure sèries', en: 'See all' })}</span>
-                <RiffanChevronRightIcon size={14} animate="hover" />
-              </button>
-            </div>
-            <div className="streamvid-rail no-scrollbar">
-              {series.slice(0, 14).map((ser) => (
-                <CinePosterCard
-                  key={`home-ser-${ser.id}`}
-                  item={ser}
-                  forcedKind="tv"
-                  onSelect={onOpenSeriesPage}
-                  className="scroll-snap-item w-[132px] sm:w-[152px] shrink-0"
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {recommendedTdtChannels.length > 0 && (
-          <section className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-sm sm:text-base text-white tracking-tight">
-                {pickLang(lang, {
-                  es: 'TV en Directo · Canales Destacados',
-                  ca: 'TV en Directe · Canals Destacats',
-                  en: 'Live TV · Featured Channels',
-                  zh: '推荐中文频道 · CCTV & 体育',
-                })}
-              </h2>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {lang === 'zh' && (
+        {/* 5. NETFLIX-STYLE VIRTUALIZED CONTINUE WATCHING RAIL */}
+        {watchHistory.length > 0 && (() => {
+          const cwSection = uiManifest?.sections?.find((s) => s.id === 'continue_watching');
+          const cwWidth = cwSection?.cardWidthPx || 212;
+          const cwLimit = cwSection?.itemLimit || 14;
+          return (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display font-bold text-sm sm:text-base text-white tracking-tight flex items-center gap-2">
+                  <RiffanClockIcon size={16} animate="hover" />
+                  <span>
+                    {pickLang(lang, {
+                      es: 'Continuar viendo',
+                      ca: 'Continuar veient',
+                      en: 'Continue watching',
+                    })}
+                  </span>
+                </h2>
+                {watchHistory.length > 4 && (
                   <button
                     type="button"
-                    onClick={(e) => handleCardClick('china', e)}
-                    className="min-h-10 px-2.5 rounded-xl text-xs font-semibold text-red-300 hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                    data-tv-focusable="true"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onOpenContinueWatchingAll();
+                    }}
+                    className="min-h-10 px-2.5 rounded-full text-xs font-semibold text-zinc-300 hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors group"
                   >
-                    <span>中国频道</span>
+                    <span>{pickLang(lang, { es: 'Ver todo', ca: 'Veure-ho tot', en: 'See all' })}</span>
                     <RiffanChevronRightIcon size={14} animate="hover" />
                   </button>
                 )}
+              </div>
+
+              <VirtualizedRail
+                items={watchHistory.slice(0, cwLimit)}
+                itemWidth={cwWidth}
+                gap={12}
+                overscan={3}
+                ariaLabel={pickLang(lang, { es: 'Continuar viendo', ca: 'Continuar veient', en: 'Continue watching' })}
+                getKey={(item) => `${item.id}-${item.watchedAt}`}
+                getImageUrl={(item) => item.backdrop || item.poster}
+                renderItem={(item) => {
+                  const pct =
+                    item.durationSec && item.durationSec > 0 && item.resumeTimeSec
+                      ? Math.min(96, Math.max(8, Math.round((item.resumeTimeSec / item.durationSec) * 100)))
+                      : 24;
+                  const epBadge =
+                    item.mediaType === 'tv' && item.season && item.episode
+                      ? `T${item.season}·E${item.episode}`
+                      : null;
+                  const minsLeft =
+                    item.durationSec &&
+                    item.resumeTimeSec &&
+                    item.durationSec > item.resumeTimeSec
+                      ? Math.max(1, Math.round((item.durationSec - item.resumeTimeSec) / 60))
+                      : null;
+                  const cleanedSubtitle = item.subtitle
+                    ? epBadge
+                      ? item.subtitle
+                          .replace(/^(?:\d+\s*x\s*\d+|T\d+\s*[·:\-]?\s*E\d+)\s*(?:[·\-:|]\s*)?/i, '')
+                          .trim() || item.subtitle
+                      : item.subtitle
+                    : '';
+
+                  return (
+                    <button
+                      type="button"
+                      data-tv-focusable="true"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onResumeHistoryItem(item);
+                      }}
+                      className={
+                        useV2Home
+                          ? 'rtv-gpu-card w-full rounded-[var(--radius-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-glow)]/45 overflow-hidden text-left group active:scale-[0.98] cursor-pointer shadow-[var(--shadow-elevation-1)] hover:shadow-[var(--shadow-elevation-2)]'
+                          : 'rtv-gpu-card w-full rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-white/25 overflow-hidden text-left group active:scale-[0.98] cursor-pointer'
+                      }
+                    >
+                      <div className="relative aspect-video w-full bg-black">
+                        <PosterImage
+                          src={item.backdrop || item.poster}
+                          alt={item.title}
+                          aspect="video"
+                          fallbackTitle={item.title}
+                          imgClassName="sm:group-hover:scale-105 transition-transform duration-300"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
+                        <span className="absolute inset-0 flex items-center justify-center">
+                          <span className="w-10 h-10 rounded-full bg-white/90 text-[#050507] flex items-center justify-center opacity-90 group-hover:scale-110 transition-transform shadow-lg">
+                            <RiffanPlayIcon size={16} tone="current" animate="hover" />
+                          </span>
+                        </span>
+                        {epBadge && (
+                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-bold text-white tabular-nums">
+                            {epBadge}
+                          </span>
+                        )}
+                        {minsLeft !== null && (
+                          <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-semibold text-zinc-200 tabular-nums">
+                            ~{minsLeft}m
+                          </span>
+                        )}
+                        <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
+                          <div className="h-full bg-white" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                      <div className="p-2.5 sm:p-3">
+                        <p className="text-xs font-bold text-white leading-snug truncate">
+                          {item.title}
+                        </p>
+                        {cleanedSubtitle ? (
+                          <p className="text-[11px] text-zinc-400 leading-snug mt-0.5 truncate">
+                            {cleanedSubtitle}
+                          </p>
+                        ) : minsLeft !== null ? (
+                          <p className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
+                            {pickLang(lang, {
+                              es: `Quedan ~${minsLeft} min`,
+                              ca: `Queden ~${minsLeft} min`,
+                              en: `~${minsLeft} min left`,
+                            })}
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-zinc-500 mt-0.5">
+                            {item.year ? `${item.year}` : ''}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  );
+                }}
+              />
+            </section>
+          );
+        })()}
+
+        {/* 6. VIRTUALIZED LIVE TV CHANNELS RAIL WITH PREDICTIVE FOCUS-DWELL PREWARM */}
+        {recommendedTdtChannels.length > 0 && (() => {
+          const tvSection = uiManifest?.sections?.find((s) => s.id === 'live_tv');
+          const chWidth = tvSection?.cardWidthPx || 222;
+          const chLimit = tvSection?.itemLimit || 20;
+          return (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display font-bold text-sm sm:text-base text-white tracking-tight">
+                  {pickLang(lang, {
+                    es: 'En Directo · TV',
+                    ca: 'En Directe · TV',
+                    en: 'Live Now · TV',
+                    zh: '推荐中文频道 · CCTV & 体育',
+                  })}
+                </h2>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {lang === 'zh' && (
+                    <button
+                      type="button"
+                      data-tv-focusable="true"
+                      onClick={(e) => handleCardClick('china', e)}
+                      className="min-h-10 px-2.5 rounded-full text-xs font-semibold text-red-300 hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <span>中国频道</span>
+                      <RiffanChevronRightIcon size={14} animate="hover" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-tv-focusable="true"
+                    onClick={() => handleCardClick('tv')}
+                    className="min-h-10 px-2.5 rounded-full text-xs font-semibold text-zinc-300 hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span>{pickLang(lang, { es: 'Ver guía', ca: 'Veure guia', en: 'Live guide', zh: '全部直播' })}</span>
+                    <RiffanChevronRightIcon size={14} animate="hover" />
+                  </button>
+                </div>
+              </div>
+              <VirtualizedRail
+                items={recommendedTdtChannels.slice(0, chLimit)}
+                itemWidth={chWidth}
+                gap={12}
+                overscan={3}
+                ariaLabel={pickLang(lang, { es: 'Canales de TV en directo', ca: 'Canals TV en directe', en: 'Live TV channels' })}
+                getKey={(ch) => `home-ch-${ch.id}`}
+                getImageUrl={(ch) => ch.logoUrl}
+                renderItem={(ch) => {
+                  const prewarm = () =>
+                    scheduleFocusDwellPrewarm({
+                      id: ch.id,
+                      kind: 'channel',
+                      channelId: ch.id,
+                      channelName: ch.name,
+                      streamUrl: ch.channels?.[0]?.sourceUrl,
+                    });
+                  return (
+                    <button
+                      type="button"
+                      data-tv-focusable="true"
+                      onFocus={prewarm}
+                      onBlur={() => cancelFocusDwellPrewarm(ch.id)}
+                      onPointerEnter={prewarm}
+                      onPointerLeave={() => cancelFocusDwellPrewarm(ch.id)}
+                      onClick={() => {
+                        triggerHaptic('medium');
+                        onPlayChannel(ch);
+                      }}
+                      className={
+                        useV2Home
+                          ? 'rtv-gpu-card w-full p-3 rounded-[var(--radius-md)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--brand-glow)]/45 text-left flex items-center gap-3 cursor-pointer active:scale-[0.98] shadow-[var(--shadow-elevation-1)]'
+                          : 'rtv-gpu-card w-full p-3 rounded-lg bg-[var(--bg-surface)] hover:bg-white/[0.07] border border-white/[0.08] hover:border-white/25 text-left flex items-center gap-3 cursor-pointer active:scale-[0.98]'
+                      }
+                    >
+                      <ChannelLogoBadge channel={ch} size="md" />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
+                          {ch.name}
+                        </p>
+                        <p className="text-[11px] text-zinc-400 truncate mt-0.5">{ch.network}</p>
+                        <p className="text-[10px] font-semibold text-rose-400 tabular-nums mt-0.5 inline-flex items-center gap-1.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" aria-hidden="true" />
+                          <span>{ch.quality || 'HD'} · {lang === 'zh' ? '直播中' : 'EN VIVO'}</span>
+                        </p>
+                      </div>
+                    </button>
+                  );
+                }}
+              />
+            </section>
+          );
+        })()}
+
+        {/* 7. VIRTUALIZED GPU MOVIES & SERIES POSTER RAILS */}
+        {movies.length > 0 && (() => {
+          const movSection = uiManifest?.sections?.find((s) => s.id === 'movies');
+          const movWidth = movSection?.cardWidthPx || 152;
+          const movLimit = movSection?.itemLimit || 20;
+          return (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display font-bold text-sm sm:text-base text-white tracking-tight">
+                  {pickLang(lang, {
+                    es: 'Cine destacado · 4K',
+                    ca: 'Cinema destacat · 4K',
+                    en: 'Featured Movies · 4K',
+                  })}
+                </h2>
                 <button
                   type="button"
-                  onClick={() => handleCardClick('tv')}
-                  className="min-h-10 px-2.5 rounded-xl text-xs font-semibold text-[#C4A7FF] hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  data-tv-focusable="true"
+                  onClick={() => handleCardClick('cine')}
+                  className="min-h-10 px-2.5 rounded-full text-xs font-semibold text-zinc-300 hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
                 >
-                  <span>{pickLang(lang, { es: 'Abrir TV en vivo', ca: 'Obrir TV en directe', en: 'Open Live TV', zh: '全部直播' })}</span>
+                  <span>{pickLang(lang, { es: 'Explorar cine', ca: 'Explorar cinema', en: 'See all' })}</span>
                   <RiffanChevronRightIcon size={14} animate="hover" />
                 </button>
               </div>
-            </div>
-            <div className="streamvid-rail no-scrollbar">
-              {recommendedTdtChannels.slice(0, 12).map((ch) => (
-                <button
-                  key={`home-ch-${ch.id}`}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('medium');
-                    onPlayChannel(ch);
-                  }}
-                  className="scroll-snap-item w-[210px] sm:w-[235px] p-3 rounded-2xl streamvid-surface hover:border-[#7C3AED]/60 text-left flex items-center gap-3 shrink-0 cursor-pointer active:scale-[0.98] transition-all"
-                >
-                  <ChannelLogoBadge channel={ch} size="md" />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
-                      {ch.name}
-                    </p>
-                    <p className="text-[11px] text-zinc-400 truncate mt-0.5">{ch.network}</p>
-                    <p className="text-[10px] font-mono text-[#A78BFA] tabular-nums mt-0.5">
-                      {ch.quality || 'HD'} · {lang === 'zh' ? '直播中' : 'EN DIRECTO'}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
+              <VirtualizedRail
+                items={movies.slice(0, movLimit)}
+                itemWidth={movWidth}
+                gap={12}
+                overscan={3}
+                ariaLabel={pickLang(lang, { es: 'Cine destacado', ca: 'Cinema destacat', en: 'Featured movies' })}
+                getKey={(mov) => `home-mov-${mov.id}`}
+                getImageUrl={(mov) => mov.poster || mov.backdrop}
+                renderItem={(mov) => (
+                  <CinePosterCard
+                    item={mov}
+                    forcedKind="movie"
+                    onSelect={onOpenMovieDetails}
+                    className="w-full"
+                  />
+                )}
+              />
+            </section>
+          );
+        })()}
 
-        {/* 5. CONDITIONAL CONTINUE WATCHING RAIL */}
-        {watchHistory.length > 0 && (
-          <section className="space-y-2.5 pt-1">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-semibold text-sm sm:text-base text-white flex items-center gap-2">
-                <RiffanClockIcon size={16} animate="hover" />
-                <span>
+        {series.length > 0 && (() => {
+          const serSection = uiManifest?.sections?.find((s) => s.id === 'series');
+          const serWidth = serSection?.cardWidthPx || 152;
+          const serLimit = serSection?.itemLimit || 20;
+          return (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display font-bold text-sm sm:text-base text-white tracking-tight">
                   {pickLang(lang, {
-                    es: 'Continuar viendo',
-                    ca: 'Continuar veient',
-                    en: 'Continue watching',
+                    es: 'Series del momento',
+                    ca: 'Sèries del moment',
+                    en: 'Trending Series',
                   })}
-                </span>
-              </h2>
-              {watchHistory.length > 4 && (
+                </h2>
                 <button
                   type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    onOpenContinueWatchingAll();
-                  }}
-                  className="min-h-11 px-2.5 rounded-xl text-xs font-semibold text-[#C4A7FF] hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors group"
+                  data-tv-focusable="true"
+                  onClick={() => handleCardClick('cine')}
+                  className="min-h-10 px-2.5 rounded-full text-xs font-semibold text-zinc-300 hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
                 >
-                  <span>{pickLang(lang, { es: 'Ver todo', ca: 'Veure-ho tot', en: 'See all' })}</span>
+                  <span>{pickLang(lang, { es: 'Ver series', ca: 'Veure sèries', en: 'See all' })}</span>
                   <RiffanChevronRightIcon size={14} animate="hover" />
                 </button>
-              )}
-            </div>
+              </div>
+              <VirtualizedRail
+                items={series.slice(0, serLimit)}
+                itemWidth={serWidth}
+                gap={12}
+                overscan={3}
+                ariaLabel={pickLang(lang, { es: 'Series del momento', ca: 'Sèries del moment', en: 'Trending series' })}
+                getKey={(ser) => `home-ser-${ser.id}`}
+                getImageUrl={(ser) => ser.poster || ser.backdrop}
+                renderItem={(ser) => (
+                  <CinePosterCard
+                    item={ser}
+                    forcedKind="tv"
+                    onSelect={onOpenSeriesPage}
+                    className="w-full"
+                  />
+                )}
+              />
+            </section>
+          );
+        })()}
 
-            <div className="scroll-snap-x flex gap-3 overflow-x-auto pb-1 no-scrollbar">
-              {watchHistory.slice(0, 10).map((item) => {
-                const pct =
-                  item.durationSec && item.durationSec > 0 && item.resumeTimeSec
-                    ? Math.min(96, Math.max(8, Math.round((item.resumeTimeSec / item.durationSec) * 100)))
-                    : 24;
-                const epBadge =
-                  item.mediaType === 'tv' && item.season && item.episode
-                    ? `T${item.season}·E${item.episode}`
-                    : null;
-                const minsLeft =
-                  item.durationSec &&
-                  item.resumeTimeSec &&
-                  item.durationSec > item.resumeTimeSec
-                    ? Math.max(1, Math.round((item.durationSec - item.resumeTimeSec) / 60))
-                    : null;
-                const cleanedSubtitle = item.subtitle
-                  ? epBadge
-                    ? item.subtitle
-                        .replace(/^(?:\d+\s*x\s*\d+|T\d+\s*[·:\-]?\s*E\d+)\s*(?:[·\-:|]\s*)?/i, '')
-                        .trim() || item.subtitle
-                    : item.subtitle
-                  : '';
+        {/* 8. PLATFORMS & DEDICATED SERVERS (LOWER FOLD) */}
+        <EntryHomeBentoGrid
+          section="platforms"
+          lang={lang}
+          sessionMode={sessionMode}
+          lastUsedWorld={lastUsedWorld}
+          heroPosters={heroPosters}
+          featuredChannels={featuredChannels}
+          liveMatchesCount={directBarcaMadridLiveCount}
+          featuredLiveMatch={featuredLiveMatch}
+          roomParticipantsCount={roomParticipantsCount}
+          onPreloadWorld={onPreloadWorld}
+          onCardClick={handleCardClick}
+        />
 
-                return (
-                  <button
-                    key={`${item.id}-${item.watchedAt}`}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      onResumeHistoryItem(item);
-                    }}
-                    className="scroll-snap-item w-[160px] sm:w-[180px] shrink-0 rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#7C3AED]/60 overflow-hidden text-left group active:scale-95 transition-all cursor-pointer"
-                  >
-                    <div className="relative aspect-video w-full bg-[#000000]">
-                      <PosterImage
-                        src={item.backdrop || item.poster}
-                        alt={item.title}
-                        aspect="video"
-                        fallbackTitle={item.title}
-                        imgClassName="sm:group-hover:scale-105 transition-transform duration-300"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
-                      <span className="absolute inset-0 flex items-center justify-center">
-                        <span className="w-9 h-9 rounded-full bg-black/65 backdrop-blur-md border border-white/20 flex items-center justify-center text-white group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
-                          <RiffanPlayIcon size={16} tone="current" animate="hover" />
-                        </span>
-                      </span>
-                      {epBadge && (
-                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/80 text-[10px] font-bold text-white tabular-nums">
-                          {epBadge}
-                        </span>
-                      )}
-                      {minsLeft !== null && (
-                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[10px] font-semibold text-zinc-200 tabular-nums">
-                          ~{minsLeft}m
-                        </span>
-                      )}
-                      <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
-                        <div className="h-full bg-[#7C3AED]" style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                    <div className="p-3">
-                      <p className="text-xs font-semibold text-white leading-snug truncate">
-                        {item.title}
-                      </p>
-                      {cleanedSubtitle ? (
-                        <p className="text-[11px] text-zinc-400 leading-snug mt-0.5 truncate">
-                          {cleanedSubtitle}
-                        </p>
-                      ) : minsLeft !== null ? (
-                        <p className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
-                          {pickLang(lang, {
-                            es: `Quedan ~${minsLeft} min`,
-                            ca: `Queden ~${minsLeft} min`,
-                            en: `~${minsLeft} min left`,
-                          })}
-                        </p>
-                      ) : (
-                        <p className="text-[11px] text-zinc-500 mt-0.5">
-                          {item.year ? `${item.year}` : ''}
-                        </p>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        )}
+        <ServersPortalHub
+          lang={lang}
+          onPreloadServer={() => onPreloadWorld?.('server')}
+          onSelectServer={(serverId, originRect) => {
+            if (onOpenServerPortal) {
+              onOpenServerPortal(serverId, originRect);
+            } else {
+              onSelectWorld('server', originRect);
+            }
+          }}
+        />
 
-        {/* 5. BOTTOM RANDOM PICKER BAR: SORPRÉNDEME */}
+        {/* 9. SURPRISE ME FOOTER BAR */}
         <section>
           <motion.button
             type="button"
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.14 }}
-            whileTap={{ scale: 0.96 }}
+            whileTap={{ scale: 0.98 }}
             onClick={() => {
               triggerHaptic('light');
               setSurprisePulse(true);
@@ -642,13 +814,17 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 onOpenSurpriseMe();
               }, 160);
             }}
-            className="w-full min-h-12 px-4 py-3 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#7C3AED]/55 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-95 transition-all duration-200 group"
+            className={
+              useV2Home
+                ? 'w-full min-h-12 px-4 py-3 rounded-[var(--radius-md)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--brand-glow)]/45 flex items-center justify-between gap-3 text-left cursor-pointer transition-all duration-200 group'
+                : 'w-full min-h-12 px-4 py-3 rounded-lg bg-white/[0.035] hover:bg-white/[0.07] border border-white/[0.08] hover:border-white/20 flex items-center justify-between gap-3 text-left cursor-pointer transition-all duration-200 group'
+            }
           >
             <div className="flex items-center gap-3 min-w-0">
               <motion.div
                 animate={surprisePulse ? { rotate: 360, scale: 1.15 } : { rotate: 0, scale: 1 }}
                 transition={{ duration: 0.22 }}
-                className="w-9 h-9 rounded-xl bg-[#7C3AED]/15 text-[#A78BFA] border border-[#7C3AED]/30 flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-xl bg-white/[0.08] text-white flex items-center justify-center shrink-0"
               >
                 <RiffanSurpriseIcon size={16} animate="always" />
               </motion.div>

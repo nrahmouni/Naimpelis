@@ -137,7 +137,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
           }}
           className="min-h-10 flex items-center gap-1.5 text-xs font-semibold text-zinc-300 hover:text-white transition-colors cursor-pointer"
         >
-          <ArrowLeft className="w-4 h-4 text-[#A78BFA]" />
+          <ArrowLeft className="w-4 h-4 text-[var(--brand-glow)]" />
           <span>
             {pickLang(lang, {
               es: 'Volver a opciones',
@@ -147,7 +147,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
           </span>
         </button>
 
-        <span className="px-2.5 py-1 rounded-full bg-[#7C3AED]/20 border border-[#7C3AED]/40 text-[#DDD6FE] text-[11px] font-bold flex items-center gap-1.5 tabular-nums">
+        <span className="px-2.5 py-1 rounded-full bg-[var(--brand-primary)]/20 border border-[var(--brand-primary)]/40 text-[#DDD6FE] text-[11px] font-bold flex items-center gap-1.5 tabular-nums">
           <RiffanLiveIcon size={14} animate="always" />
           <span>+{totalCount} Canales en Directo</span>
         </span>
@@ -155,9 +155,9 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
 
       {/* Separated Download & Copy Cards: PASO 1 M3U & PASO 2 EPG XML */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <div className="p-3.5 rounded-2xl bg-[#0D0D12] border border-white/[0.08] flex flex-col justify-between gap-2.5">
+        <div className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex flex-col justify-between gap-2.5">
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#A78BFA]">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--brand-glow)]">
               {pickLang(lang, {
                 es: 'Paso 1 · Lista de Canales (M3U)',
                 ca: 'Pas 1 · Llista de Canals (M3U)',
@@ -172,7 +172,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
               href={m3uDownloadUrl}
               download="RIFFANTV-IPTV.m3u"
               onClick={() => triggerHaptic('medium')}
-              className="flex-1 min-h-10 px-2.5 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors"
+              className="flex-1 min-h-10 px-2.5 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors"
             >
               <RiffanDownloadIcon size={14} />
               <span>{pickLang(lang, { es: 'Descargar .m3u', ca: 'Descarregar .m3u', en: 'Download .m3u' })}</span>
@@ -188,7 +188,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
           </div>
         </div>
 
-        <div className="p-3.5 rounded-2xl bg-[#0D0D12] border border-emerald-400/25 flex flex-col justify-between gap-2.5">
+        <div className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-emerald-400/25 flex flex-col justify-between gap-2.5">
           <div>
             <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
               {pickLang(lang, {
@@ -223,7 +223,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
       </div>
 
       {/* What is EPG / XML explainer */}
-      <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/20 text-[11px] text-zinc-200 leading-relaxed">
+      <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-400/20 text-[11px] text-zinc-200 leading-relaxed">
         <strong className="text-emerald-300">
           {pickLang(lang, {
             es: '¿Por qué a veces tu app pide un EPG o XML? ',
@@ -239,7 +239,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
       </div>
 
       {/* Sub Navigation Tabs */}
-      <div className="flex items-center p-1 rounded-xl bg-[#0D0D12] border border-white/[0.08] text-xs font-semibold gap-1">
+      <div className="flex items-center p-1 rounded-xl bg-[var(--bg-surface)] border border-white/[0.08] text-xs font-semibold gap-1">
         <button
           type="button"
           onClick={() => {
@@ -247,7 +247,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
             onChangeTizenTab('guide');
           }}
           className={`flex-1 min-h-9 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-            tizenTab === 'guide' ? 'bg-[#7C3AED] text-white shadow-md' : 'text-zinc-400 hover:text-white'
+            tizenTab === 'guide' ? 'bg-[var(--brand-primary)] text-white shadow-md' : 'text-zinc-400 hover:text-white'
           }`}
         >
           <BookOpen className="w-3.5 h-3.5" />
@@ -261,7 +261,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
             onChangeTizenTab('channels');
           }}
           className={`flex-1 min-h-9 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-            tizenTab === 'channels' ? 'bg-[#7C3AED] text-white shadow-md' : 'text-zinc-400 hover:text-white'
+            tizenTab === 'channels' ? 'bg-[var(--brand-primary)] text-white shadow-md' : 'text-zinc-400 hover:text-white'
           }`}
         >
           <ListOrdered className="w-3.5 h-3.5" />
@@ -275,7 +275,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
             onChangeTizenTab('urls');
           }}
           className={`flex-1 min-h-9 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-            tizenTab === 'urls' ? 'bg-[#7C3AED] text-white shadow-md' : 'text-zinc-400 hover:text-white'
+            tizenTab === 'urls' ? 'bg-[var(--brand-primary)] text-white shadow-md' : 'text-zinc-400 hover:text-white'
           }`}
         >
           <LinkIcon className="w-3.5 h-3.5" />
@@ -286,9 +286,9 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
       {/* TAB 1: STEP-BY-STEP SETUP GUIDE */}
       {tizenTab === 'guide' && (
         <div className="space-y-3">
-          <div className="p-3.5 rounded-2xl bg-[#0D0D12] border border-white/[0.08] space-y-2">
+          <div className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] space-y-2">
             <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-lg bg-[#7C3AED]/20 text-[#A78BFA] text-xs font-black flex items-center justify-center">
+              <span className="w-6 h-6 rounded-lg bg-[var(--brand-primary)]/20 text-[var(--brand-glow)] text-xs font-black flex items-center justify-center">
                 1
               </span>
               <h4 className="text-xs font-bold text-white uppercase tracking-wider">
@@ -303,7 +303,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
               </li>
               <li>
                 En <strong className="text-white">Playlist / M3U URL</strong> pega:{' '}
-                <code className="text-[#A78BFA] break-all">{m3uUrl}</code> (o sube el archivo <code className="text-white">RIFFANTV-IPTV.m3u</code>).
+                <code className="text-[var(--brand-glow)] break-all">{m3uUrl}</code> (o sube el archivo <code className="text-white">RIFFANTV-IPTV.m3u</code>).
               </li>
               <li>
                 En <strong className="text-white">EPG / XMLTV URL</strong> pega:{' '}
@@ -312,7 +312,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
             </ol>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-[#0D0D12] border border-white/[0.08] space-y-2">
+          <div className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] space-y-2">
             <div className="flex items-center gap-2">
               <span className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 text-xs font-black flex items-center justify-center">
                 2
@@ -326,7 +326,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
                 Abre <strong className="text-white">TiviMate</strong>, <strong className="text-white">Televizo</strong>, <strong className="text-white">GSE Smart IPTV</strong> o <strong className="text-white">VLC</strong>.
               </li>
               <li>
-                Elige <strong className="text-white">Añadir Lista M3U</strong> → introduce <code className="text-[#A78BFA] break-all">{m3uUrl}</code>.
+                Elige <strong className="text-white">Añadir Lista M3U</strong> → introduce <code className="text-[var(--brand-glow)] break-all">{m3uUrl}</code>.
               </li>
               <li>
                 En <strong className="text-white">Fuente EPG (XMLTV)</strong> añade <code className="text-emerald-300 break-all">{epgUrl}</code> y pulsa <em>Actualizar guía</em>.
@@ -334,15 +334,15 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
             </ol>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#7C3AED]/15 to-[#0D0D12] border border-[#7C3AED]/30 space-y-2">
+          <div className="p-3.5 rounded-lg bg-gradient-to-br from-[var(--brand-primary)]/15 to-[var(--bg-surface)] border border-[var(--brand-primary)]/30 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#A78BFA]" />
+                <Sparkles className="w-4 h-4 text-[var(--brand-glow)]" />
                 <h4 className="text-xs font-bold text-white uppercase tracking-wider">
                   Receptor Web Directo · /tv
                 </h4>
               </div>
-              <span className="text-[11px] font-semibold text-[#A78BFA]">Sin apps extra</span>
+              <span className="text-[11px] font-semibold text-[var(--brand-glow)]">Sin apps extra</span>
             </div>
             <p className="text-xs text-zinc-300 leading-relaxed">
               Abre el navegador de tu Smart TV y ve a{' '}
@@ -352,19 +352,19 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
               href={tvReceiverUrl}
               target="_blank"
               rel="noreferrer"
-              className="w-full min-h-10 px-3 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="w-full min-h-10 px-3 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <span>Abrir {tvReceiverUrl}</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
-          <div className="p-3.5 rounded-2xl bg-[#000000] border border-[#7C3AED]/35 space-y-2">
+          <div className="p-3.5 rounded-lg bg-[var(--bg-obsidian)] border border-[var(--brand-primary)]/35 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                <Download className="w-4 h-4 text-[#A78BFA]" />
+                <Download className="w-4 h-4 text-[var(--brand-glow)]" />
                 <span>App Nativa Samsung TV (.wgt)</span>
               </h4>
-              <span className="text-[11px] font-mono text-[#00F593]">/samsung</span>
+              <span className="text-[11px] font-mono text-[var(--semantic-win)]">/samsung</span>
             </div>
             <p className="text-xs text-zinc-300 leading-relaxed">
               Genera el paquete <strong className="text-white">.wgt</strong> directamente desde tu navegador o móvil con <code className="text-zinc-200">config.xml</code>, icono y navegación 10-Foot completa.
@@ -388,13 +388,13 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
-          <div className="p-3.5 rounded-2xl bg-[#000000] border border-[#00F593]/35 space-y-2">
+          <div className="p-3.5 rounded-lg bg-[var(--bg-obsidian)] border border-[var(--semantic-win)]/35 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                <Download className="w-4 h-4 text-[#00F593]" />
+                <Download className="w-4 h-4 text-[var(--semantic-win)]" />
                 <span>App Nativa LG webOS TV (.ipk)</span>
               </h4>
-              <span className="text-[11px] font-mono text-[#00F593]">/webos</span>
+              <span className="text-[11px] font-mono text-[var(--semantic-win)]">/webos</span>
             </div>
             <p className="text-xs text-zinc-300 leading-relaxed">
               Genera el paquete <strong className="text-white">.ipk</strong> compatible con LG antiguas (webOS 3–5) y nuevas OLED/QNED (webOS 6–24+) con Magic Remote y <code className="text-zinc-200">appinfo.json</code>.
@@ -431,7 +431,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
               value={channelSearch}
               onChange={(e) => onChangeChannelSearch(e.target.value)}
               placeholder="Buscar canal: La 1, Movistar, DAZN, Nat Geo, beIN..."
-              className="w-full min-h-11 pl-10 pr-3 rounded-xl bg-[#000000] border border-white/[0.08] text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#7C3AED]"
+              className="w-full min-h-11 pl-10 pr-3 rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[var(--brand-primary)]"
             />
           </div>
 
@@ -446,8 +446,8 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
                 }}
                 className={`min-h-8 px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   selectedCategory === cat.id
-                    ? 'bg-[#7C3AED] text-white'
-                    : 'bg-[#0D0D12] border border-white/[0.08] hover:bg-white/[0.08] text-zinc-300'
+                    ? 'bg-[var(--brand-primary)] text-white'
+                    : 'bg-[var(--bg-surface)] border border-white/[0.08] hover:bg-white/[0.08] text-zinc-300'
                 }`}
               >
                 {cat.label}
@@ -474,7 +474,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
                   {displayedChannels.map((ch) => (
                     <div
                       key={ch.id}
-                      className="p-2.5 rounded-xl bg-[#0D0D12] border border-white/[0.08] flex items-start justify-between gap-2.5 text-left"
+                      className="p-2.5 rounded-xl bg-[var(--bg-surface)] border border-white/[0.08] flex items-start justify-between gap-2.5 text-left"
                     >
                       <div className="flex items-start gap-2.5 min-w-0 flex-1">
                         <span
@@ -513,7 +513,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
                         triggerHaptic('light');
                         setVisibleLimit((prev) => prev + GUIDE_PREVIEW_BATCH);
                       }}
-                      className="min-h-10 px-4 rounded-xl bg-[#0D0D12] hover:bg-[#171722] border border-white/[0.12] text-xs font-bold text-white cursor-pointer transition-colors"
+                      className="min-h-10 px-4 rounded-xl bg-[var(--bg-surface)] hover:bg-[#171722] border border-white/[0.12] text-xs font-bold text-white cursor-pointer transition-colors"
                     >
                       Ver más canales (+{Math.min(GUIDE_PREVIEW_BATCH, hiddenCount)} de {hiddenCount})
                     </button>
@@ -528,7 +528,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
       {/* TAB 3: COPYABLE URLS & IPTV SERVERS */}
       {tizenTab === 'urls' && (
         <div className="space-y-3.5">
-          <div className="p-3.5 rounded-2xl bg-[#0D0D12] border border-white/[0.08] space-y-2">
+          <div className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-white flex items-center gap-1.5">
                 <RiffanLiveIcon size={14} />
@@ -537,7 +537,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
               <button
                 type="button"
                 onClick={() => onCopy(m3uUrl, 'm3u')}
-                className="flex items-center gap-1 text-[11px] font-bold text-[#A78BFA] hover:text-[#DDD6FE] transition-colors cursor-pointer"
+                className="flex items-center gap-1 text-[11px] font-bold text-[var(--brand-glow)] hover:text-[#DDD6FE] transition-colors cursor-pointer"
               >
                 {copiedType === 'm3u' ? (
                   <>
@@ -552,7 +552,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
                 )}
               </button>
             </div>
-            <div className="p-2.5 rounded-xl bg-[#000000] border border-white/[0.08] font-mono text-xs text-zinc-200 select-all break-all">
+            <div className="p-2.5 rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] font-mono text-xs text-zinc-200 select-all break-all">
               {m3uUrl}
             </div>
             <p className="text-[11px] text-zinc-400">
@@ -561,7 +561,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
             </p>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-[#0D0D12] border border-white/[0.08] space-y-2">
+          <div className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-white flex items-center gap-1.5">
                 <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
@@ -585,7 +585,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
                 )}
               </button>
             </div>
-            <div className="p-2.5 rounded-xl bg-[#000000] border border-white/[0.08] font-mono text-xs text-zinc-200 select-all break-all">
+            <div className="p-2.5 rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] font-mono text-xs text-zinc-200 select-all break-all">
               {epgUrl}
             </div>
             <p className="text-[11px] text-zinc-400">
@@ -594,7 +594,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
             </p>
           </div>
 
-          <div className="p-3 rounded-2xl bg-[#0D0D12] border border-white/[0.08] flex items-center justify-between gap-2">
+          <div className="p-3 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center justify-between gap-2">
             <div className="min-w-0">
               <span className="block text-xs font-bold text-white">Receptor Web TV (/tv)</span>
               <span className="block text-[11px] text-zinc-400 break-all">{tvReceiverUrl}</span>
@@ -607,7 +607,7 @@ export const PwaSmartTvGuideSection: React.FC<PwaSmartTvGuideSectionProps> = ({
               {copiedType === 'tv' ? (
                 <CheckCheck className="w-3.5 h-3.5 text-emerald-400" />
               ) : (
-                <Copy className="w-3.5 h-3.5 text-[#A78BFA]" />
+                <Copy className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
               )}
               <span>{copiedType === 'tv' ? '¡Listo!' : 'Copiar'}</span>
             </button>

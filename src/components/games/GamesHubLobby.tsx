@@ -388,7 +388,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       {/* 1. CLEAN HEADER + ONLINE/AI SEGMENTED SWITCH */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0 flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#0D0D12] border border-white/[0.08] flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center justify-center shrink-0">
             <RiffanGamesIcon size={24} animate="hover" />
           </div>
           <div className="min-w-0">
@@ -411,16 +411,16 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center p-1 rounded-2xl bg-[#0D0D12] border border-white/[0.08] self-start sm:self-auto shrink-0">
+        <div className="flex items-center p-1 rounded-full bg-[var(--bg-surface)] border border-white/[0.08] self-start sm:self-auto shrink-0">
           <button
             type="button"
             onClick={() => {
               triggerHaptic('light');
               onChangeHubMode('online');
             }}
-            className={`min-h-[44px] px-4 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
+            className={`min-h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
               hubMode === 'online'
-                ? 'bg-[#7C3AED] text-white shadow-[0_4px_14px_rgba(124,58,237,0.35)]'
+                ? 'rtv-cta-primary'
                 : 'text-zinc-300 hover:text-white'
             }`}
           >
@@ -433,9 +433,9 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
               triggerHaptic('light');
               onChangeHubMode('offline');
             }}
-            className={`min-h-[44px] px-4 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
+            className={`min-h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${
               hubMode === 'offline'
-                ? 'bg-[#7C3AED] text-white shadow-[0_4px_14px_rgba(124,58,237,0.35)]'
+                ? 'rtv-cta-primary'
                 : 'text-zinc-300 hover:text-white'
             }`}
           >
@@ -464,10 +464,10 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                 triggerHaptic('light');
                 setActiveCategory(tab.id);
               }}
-              className={`min-h-[44px] px-4 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border tabular-nums ${
+              className={`min-h-10 px-4 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border tabular-nums ${
                 active
-                  ? 'bg-[#7C3AED] text-white border-[#8B5CF6] shadow-[0_6px_18px_rgba(124,58,237,0.35)]'
-                  : 'bg-[#0D0D12] hover:bg-white/[0.08] text-zinc-300 border-white/[0.08]'
+                  ? 'rtv-cta-primary border-transparent'
+                  : 'bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300 border-white/[0.08]'
               }`}
             >
               {tab.label} ({categoryCounts[tab.id]})
@@ -488,15 +488,15 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
               onOpenGame(featuredGame.id);
             }
           }}
-          className={`group relative rounded-3xl overflow-hidden bg-gradient-to-br ${featuredGame.backdropClass} border ${
-            activeLiveGame ? 'border-[#00F593]/50' : 'border-white/[0.08]'
-          } hover:border-[#8B5CF6] p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-[1fr_240px] lg:grid-cols-[1fr_300px] items-stretch gap-4 cursor-pointer active:scale-[0.99] transition-all shadow-[0_18px_46px_rgba(0,0,0,0.5)]`}
+          className={`group relative rounded-xl overflow-hidden bg-gradient-to-br ${featuredGame.backdropClass} border ${
+            activeLiveGame ? 'border-emerald-400/45' : 'border-white/[0.09]'
+          } hover:border-white/25 p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-[1fr_240px] lg:grid-cols-[1fr_300px] items-stretch gap-4 cursor-pointer active:scale-[0.99] transition-all shadow-[0_18px_46px_rgba(0,0,0,0.5)]`}
         >
           <div className="flex flex-col justify-between gap-4 min-w-0">
             <div className="space-y-1.5">
               <p
                 className={`text-[11px] font-bold uppercase tracking-wider ${
-                  activeLiveGame ? 'text-[#00F593]' : 'text-[#A78BFA]'
+                  activeLiveGame ? 'text-emerald-400' : 'text-zinc-400'
                 }`}
               >
                 {activeLiveGame
@@ -512,7 +512,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="min-h-[44px] px-5 rounded-xl bg-[#7C3AED] group-hover:bg-[#8B5CF6] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 shadow-[0_8px_22px_rgba(124,58,237,0.4)] transition-colors">
+              <span className="min-h-11 px-6 rounded-full rtv-cta-primary text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-transform group-hover:scale-[1.02]">
                 <Play className="w-4 h-4 fill-current shrink-0" />
                 <span>
                   {activeLiveGame
@@ -528,10 +528,10 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                     e.stopPropagation();
                     void onInviteGame(featuredGame.id);
                   }}
-                  className="min-h-[44px] px-4 rounded-xl bg-black/45 hover:bg-black/65 border border-white/15 text-xs font-semibold text-zinc-100 inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-11 px-4 rounded-full bg-black/45 hover:bg-black/65 border border-white/15 text-xs font-semibold text-zinc-100 inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {inviteCopied ? (
-                    <Check className="w-4 h-4 text-[#00F593] shrink-0" />
+                    <Check className="w-4 h-4 text-emerald-400 shrink-0" />
                   ) : (
                     <Share2 className="w-4 h-4 shrink-0" />
                   )}
@@ -545,7 +545,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
             </div>
           </div>
 
-          <div className="relative w-full h-36 sm:h-40 rounded-2xl bg-black/40 border border-white/[0.1] overflow-hidden shrink-0">
+          <div className="relative w-full h-36 sm:h-40 rounded-lg bg-black/40 border border-white/[0.1] overflow-hidden shrink-0">
             <GameLogoArtwork
               gameId={featuredGame.id}
               className="w-full h-full group-hover:scale-[1.03] transition-transform duration-300"
@@ -574,7 +574,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
               key={game.id}
               type="button"
               onClick={() => onOpenGame(game.id)}
-              className={`nc-game-card group rounded-2xl sm:rounded-3xl bg-[#0D0D12] border border-white/[0.08] ${game.accentBorder} overflow-hidden text-left flex flex-col cursor-pointer active:scale-95 transition-all shadow-[0_12px_28px_rgba(0,0,0,0.42)] hover:shadow-[0_16px_34px_rgba(124,58,237,0.22)]`}
+              className="nc-game-card group rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-white/25 overflow-hidden text-left flex flex-col cursor-pointer active:scale-95 transition-all shadow-[0_12px_28px_rgba(0,0,0,0.42)]"
             >
               <div
                 className={`relative w-full aspect-[16/10] bg-gradient-to-br ${game.backdropClass} border-b border-white/[0.06] overflow-hidden`}
@@ -584,7 +584,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
                   className="w-full h-full group-hover:scale-[1.04] transition-transform duration-300"
                 />
                 {live && (
-                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#00F593] text-zinc-950 text-[10px] font-black uppercase tracking-wider shadow-md">
+                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-emerald-400 text-zinc-950 text-[10px] font-black uppercase tracking-wider shadow-md">
                     {pickLang(lang, { es: 'En sala', ca: 'En sala', en: 'Live' })}
                   </span>
                 )}
@@ -592,7 +592,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
 
               <div className="p-4 flex-1 flex flex-col justify-between gap-1.5 w-full min-w-0">
                 <div className="flex items-start justify-between gap-2 min-w-0">
-                  <h3 className="font-display font-bold text-sm sm:text-base text-white tracking-tight leading-snug break-words group-hover:text-[#A78BFA] transition-colors">
+                  <h3 className="font-display font-bold text-sm sm:text-base text-white tracking-tight leading-snug break-words">
                     {game.title}
                   </h3>
                   <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />

@@ -220,7 +220,7 @@ export const AtresmediaProgramPanel: React.FC<AtresmediaProgramPanelProps> = ({
   return (
     <div className="w-full space-y-6">
       {/* HERO HEADER WITH BACK BUTTON */}
-      <div className="relative rounded-[24px] overflow-hidden bg-[#0D0D12] border border-white/[0.08]">
+      <div className="relative rounded-[24px] overflow-hidden bg-[var(--bg-surface)] border border-white/[0.08]">
         {program.imageUrl && !failedImgs[program.id] && (
           <img
             src={program.imageUrl}
@@ -230,7 +230,7 @@ export const AtresmediaProgramPanel: React.FC<AtresmediaProgramPanelProps> = ({
             className="absolute inset-0 w-full h-full object-cover opacity-35"
           />
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/75 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-obsidian)] via-[var(--bg-obsidian)]/75 to-transparent" />
 
         <div className="relative z-10 p-5 sm:p-7 flex flex-col gap-5">
           <div className="flex items-center justify-between gap-3">
@@ -304,7 +304,7 @@ export const AtresmediaProgramPanel: React.FC<AtresmediaProgramPanelProps> = ({
       {resolveError && (
         <div
           role="alert"
-          className="rounded-2xl bg-[#190D0D] border border-red-500/30 px-4 py-3 text-xs sm:text-sm text-red-200"
+          className="rounded-lg bg-[#190D0D] border border-red-500/30 px-4 py-3 text-xs sm:text-sm text-red-200"
         >
           {resolveError}
         </div>
@@ -319,12 +319,12 @@ export const AtresmediaProgramPanel: React.FC<AtresmediaProgramPanelProps> = ({
               value={chapterQuery}
               onChange={(e) => setChapterQuery(e.target.value)}
               placeholder={`Buscar capítulos de ${program.title} (fecha, rosco, programa)...`}
-              className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-[#0D0D12] border border-white/[0.1] focus:border-[#FF5E1A]/70 outline-none text-xs sm:text-sm text-white placeholder:text-zinc-500"
+              className="w-full min-h-11 pl-10 pr-4 rounded-xl bg-[var(--bg-surface)] border border-white/[0.1] focus:border-[#FF5E1A]/70 outline-none text-xs sm:text-sm text-white placeholder:text-zinc-500"
             />
           </div>
 
           {playable.length > 0 && (
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0D0D12] border border-white/[0.08] self-start sm:self-auto">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-white/[0.08] self-start sm:self-auto">
               {(
                 [
                   { id: 'all', label: 'Todos' },
@@ -375,7 +375,7 @@ export const AtresmediaProgramPanel: React.FC<AtresmediaProgramPanelProps> = ({
             {Array.from({ length: 6 }).map((_, idx) => (
               <div
                 key={idx}
-                className="aspect-video rounded-2xl bg-[#0D0D12] border border-white/[0.06] animate-pulse"
+                className="aspect-video rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] animate-pulse"
               />
             ))}
           </div>
@@ -389,9 +389,9 @@ export const AtresmediaProgramPanel: React.FC<AtresmediaProgramPanelProps> = ({
                   type="button"
                   disabled={isBusy}
                   onClick={() => void handlePlayPlayable(ep)}
-                  className="group text-left rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#FF5E1A]/60 overflow-hidden cursor-pointer transition-all flex flex-col disabled:opacity-60"
+                  className="group text-left rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#FF5E1A]/60 overflow-hidden cursor-pointer transition-all flex flex-col disabled:opacity-60"
                 >
-                  <div className="relative aspect-video w-full bg-[#14141C] overflow-hidden">
+                  <div className="relative aspect-video w-full bg-[var(--bg-elevated)] overflow-hidden">
                     {ep.thumbnail && !failedImgs[ep.id] ? (
                       <img
                         src={ep.thumbnail}
@@ -402,7 +402,7 @@ export const AtresmediaProgramPanel: React.FC<AtresmediaProgramPanelProps> = ({
                         className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FF5E1A]/20 to-[#0D0D12]">
+                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FF5E1A]/20 to-[var(--bg-surface)]">
                         <Tv className="w-8 h-8 text-[#FF5E1A]/60" />
                       </div>
                     )}
@@ -435,7 +435,7 @@ export const AtresmediaProgramPanel: React.FC<AtresmediaProgramPanelProps> = ({
             })}
           </div>
         ) : (
-          <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-5 text-xs sm:text-sm text-zinc-400">
+          <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-5 text-xs sm:text-sm text-zinc-400">
             Selecciona cualquiera de los programas emitidos abajo para buscar y reproducir su emisión disponible.
           </div>
         )}
@@ -463,9 +463,9 @@ export const AtresmediaProgramPanel: React.FC<AtresmediaProgramPanelProps> = ({
                   type="button"
                   disabled={isBusy}
                   onClick={() => void handlePlayOfficialEpisode(ep)}
-                  className="group text-left rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#FF5E1A]/50 overflow-hidden cursor-pointer transition-all flex flex-col disabled:opacity-60"
+                  className="group text-left rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#FF5E1A]/50 overflow-hidden cursor-pointer transition-all flex flex-col disabled:opacity-60"
                 >
-                  <div className="relative aspect-video w-full bg-[#14141C] overflow-hidden">
+                  <div className="relative aspect-video w-full bg-[var(--bg-elevated)] overflow-hidden">
                     {ep.thumbnail && !failedImgs[`off-${ep.id}`] ? (
                       <img
                         src={ep.thumbnail}
@@ -476,7 +476,7 @@ export const AtresmediaProgramPanel: React.FC<AtresmediaProgramPanelProps> = ({
                         className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FF5E1A]/20 to-[#0D0D12]">
+                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FF5E1A]/20 to-[var(--bg-surface)]">
                         <Tv className="w-7 h-7 text-[#FF5E1A]/60" />
                       </div>
                     )}

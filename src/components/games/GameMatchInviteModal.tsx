@@ -304,7 +304,7 @@ export const GameMatchInviteModal: React.FC<GameMatchInviteModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[210] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 z-[210] flex items-center justify-center p-4 bg-black/70 animate-fade-in"
       role="presentation"
       onClick={onDismiss}
     >
@@ -315,7 +315,7 @@ export const GameMatchInviteModal: React.FC<GameMatchInviteModalProps> = ({
         aria-labelledby="game-invite-heading"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-3xl nc-specular-surface bg-[#18181F]/95 border border-white/15 shadow-[0_28px_80px_rgba(0,0,0,0.85)] p-5 sm:p-6 space-y-5 animate-sheet-up relative overflow-hidden"
+        className="w-full max-w-md rounded-xl nc-specular-surface bg-[#18181F]/95 border border-white/15 shadow-[0_28px_80px_rgba(0,0,0,0.85)] p-5 sm:p-6 space-y-5 animate-sheet-up relative overflow-hidden"
       >
         {/* Subtle ambient accent glow */}
         <div
@@ -327,7 +327,7 @@ export const GameMatchInviteModal: React.FC<GameMatchInviteModalProps> = ({
         {/* Header: Inviter + Close */}
         <div className="flex items-start justify-between gap-3 relative z-10">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-white/[0.08] border border-white/15 flex items-center justify-center text-xl shrink-0">
+            <div className="w-11 h-11 rounded-lg bg-white/[0.08] border border-white/15 flex items-center justify-center text-xl shrink-0">
               {invite.inviterAvatar || '🎮'}
             </div>
             <div className="min-w-0">
@@ -361,9 +361,9 @@ export const GameMatchInviteModal: React.FC<GameMatchInviteModalProps> = ({
         </div>
 
         {/* Selected Game Showcase */}
-        <div className="rounded-2xl bg-white/[0.04] border border-white/[0.1] p-4 flex items-center gap-3.5 relative z-10">
+        <div className="rounded-lg bg-white/[0.04] border border-white/[0.1] p-4 flex items-center gap-3.5 relative z-10">
           <div
-            className="w-13 h-13 rounded-2xl border flex items-center justify-center text-3xl shrink-0 shadow-inner"
+            className="w-13 h-13 rounded-lg border flex items-center justify-center text-3xl shrink-0 shadow-inner"
             style={{
               backgroundColor: `${meta.accent}22`,
               borderColor: `${meta.accent}55`,
@@ -395,7 +395,7 @@ export const GameMatchInviteModal: React.FC<GameMatchInviteModalProps> = ({
               triggerHaptic('light');
               onDismiss();
             }}
-            className="min-h-[44px] sm:flex-1 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs sm:text-sm font-bold text-zinc-200 flex items-center justify-center whitespace-nowrap cursor-pointer active:scale-95 transition-all"
+            className="min-h-[44px] sm:flex-1 px-4 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs sm:text-sm font-bold text-zinc-200 flex items-center justify-center whitespace-nowrap cursor-pointer active:scale-95 transition-all"
           >
             {pickLang(lang, { es: 'Ahora no', ca: 'Ara no', en: 'Not now' })}
           </button>
@@ -406,7 +406,7 @@ export const GameMatchInviteModal: React.FC<GameMatchInviteModalProps> = ({
               triggerHaptic('success');
               onAccept(invite);
             }}
-            className="min-h-[44px] sm:flex-[1.35] px-5 rounded-2xl bg-gradient-to-b from-[#9E5CFF] to-[#772CE8] hover:from-[#AA70FF] hover:to-[#8438F5] text-xs sm:text-sm font-black text-white flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all shadow-[0_10px_28px_rgba(145,70,255,0.42),inset_0_1px_0_rgba(255,255,255,0.28)]"
+            className="min-h-[44px] sm:flex-[1.35] px-5 rounded-lg bg-gradient-to-b from-[#9E5CFF] to-[#772CE8] hover:from-[#AA70FF] hover:to-[#8438F5] text-xs sm:text-sm font-black text-white flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all shadow-[0_10px_28px_rgba(145,70,255,0.42),inset_0_1px_0_rgba(255,255,255,0.28)]"
           >
             <span>
               {pickLang(lang, {

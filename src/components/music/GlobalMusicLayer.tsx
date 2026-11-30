@@ -26,11 +26,13 @@ import { CoverArt } from './CoverArt';
 
 interface GlobalMusicLayerProps {
   isFullscreenVideoActive: boolean;
+  dockedAboveMobileNav?: boolean;
   onOpenMusicWorld: () => void;
 }
 
 export const GlobalMusicLayer: React.FC<GlobalMusicLayerProps> = ({
   isFullscreenVideoActive,
+  dockedAboveMobileNav = false,
   onOpenMusicWorld,
 }) => {
   const activeWorld = useAppStore((s) => s.activeWorld);
@@ -147,6 +149,7 @@ export const GlobalMusicLayer: React.FC<GlobalMusicLayerProps> = ({
       {showMiniBar && (
         <SpotifyPlayerBar
           dockedAboveMusicNav={activeWorld === 'music'}
+          dockedAboveMobileNav={dockedAboveMobileNav}
           onOpenMusicWorld={activeWorld !== 'music' ? onOpenMusicWorld : undefined}
         />
       )}
@@ -163,7 +166,7 @@ export const GlobalMusicLayer: React.FC<GlobalMusicLayerProps> = ({
 
       {/* Global Queue Drawer */}
       {showQueueDrawer && (
-        <aside className="fixed right-0 top-0 bottom-0 z-[85] w-full max-w-sm bg-[#0C0C0F]/98 backdrop-blur-2xl border-l border-white/[0.1] p-5 flex flex-col gap-3.5 shadow-2xl">
+        <aside className="fixed right-0 top-0 bottom-0 z-[85] w-full max-w-sm bg-[#0C0C0F]/98 border-l border-white/[0.1] p-5 flex flex-col gap-3.5 shadow-2xl">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <ListMusic className="w-5 h-5 text-[#60A5FA] shrink-0" />
@@ -224,7 +227,7 @@ export const GlobalMusicLayer: React.FC<GlobalMusicLayerProps> = ({
             </div>
           </div>
 
-          <div className="p-3 rounded-2xl bg-[#131318] border border-white/[0.08] space-y-2 shrink-0">
+          <div className="p-3 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] space-y-2 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -409,7 +412,7 @@ export const GlobalMusicLayer: React.FC<GlobalMusicLayerProps> = ({
       {/* Global Create Playlist Modal */}
       {showCreatePlaylistModal && (
         <div
-          className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-[90] bg-black/75 flex items-center justify-center p-4"
           onClick={() => setShowCreatePlaylistModal(false)}
         >
           <form
@@ -426,7 +429,7 @@ export const GlobalMusicLayer: React.FC<GlobalMusicLayerProps> = ({
               }
               showMusicToast(m.playlistCreated);
             }}
-            className="w-full max-w-sm rounded-3xl bg-[#0C0C0F] border border-[#3B82F6]/25 p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-sm rounded-xl bg-[#0C0C0F] border border-[#3B82F6]/25 p-6 space-y-4 shadow-2xl"
           >
             <h3 className="font-display text-lg font-bold text-white">{m.createPlaylistTitle}</h3>
             <input
@@ -459,12 +462,12 @@ export const GlobalMusicLayer: React.FC<GlobalMusicLayerProps> = ({
       {/* Global Add-to-Playlist Picker Modal */}
       {playlistPickerTrack && !showCreatePlaylistModal && (
         <div
-          className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[90] bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setPlaylistPickerTrack(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-[#0C0C0F] border border-[#3B82F6]/25 p-5 space-y-4 shadow-2xl"
+            className="w-full sm:max-w-sm rounded-t-xl sm:rounded-xl bg-[#0C0C0F] border border-[#3B82F6]/25 p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-bold text-white truncate pr-3">
@@ -482,7 +485,7 @@ export const GlobalMusicLayer: React.FC<GlobalMusicLayerProps> = ({
             <button
               type="button"
               onClick={() => setShowCreatePlaylistModal(true)}
-              className="w-full min-h-11 px-4 rounded-2xl bg-[#3B82F6]/15 border border-[#3B82F6]/40 text-sm font-bold text-[#93C5FD] flex items-center gap-2 cursor-pointer"
+              className="w-full min-h-11 px-4 rounded-lg bg-[#3B82F6]/15 border border-[#3B82F6]/40 text-sm font-bold text-[#93C5FD] flex items-center gap-2 cursor-pointer"
             >
               <Plus className="w-4 h-4" /> {m.createNewPlaylistBtn}
             </button>
@@ -514,7 +517,7 @@ export const GlobalMusicLayer: React.FC<GlobalMusicLayerProps> = ({
           role="status"
           aria-live="polite"
           className={`fixed left-1/2 -translate-x-1/2 z-[95] px-4 py-2 rounded-full bg-gradient-to-r from-[#2563EB] to-[#3B82F6] text-white text-xs font-bold shadow-[0_8px_24px_rgba(59,130,246,0.42)] pointer-events-none ${
-            activeWorld === 'music' ? 'bottom-36 lg:bottom-24' : 'bottom-24'
+            activeWorld === 'music' ? 'bottom-36 lg:bottom-24' : 'bottom-32 md:bottom-24'
           }`}
         >
           {musicToast}

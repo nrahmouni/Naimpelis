@@ -156,16 +156,16 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
             void loadWarmSummary(undefined, true);
           }}
           disabled={refreshing}
-          className="min-h-10 px-3 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
+          className="min-h-9 px-3 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
         >
           <RefreshCw
-            className={`w-3.5 h-3.5 text-[#A78BFA] ${refreshing ? 'animate-spin' : ''}`}
+            className={`w-3.5 h-3.5 text-zinc-300 ${refreshing ? 'animate-spin' : ''}`}
           />
           <span>{pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Refresh', zh: '刷新' })}</span>
         </button>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+      <div className="streamvid-rail sm:grid sm:grid-cols-3 lg:grid-cols-4 sm:overflow-visible no-scrollbar">
         {DEFAULT_PROVIDER_SUMMARIES.map((server) => {
           const warm = summaries[server.id];
           const subtitle = warm
@@ -184,17 +184,16 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
               onPointerEnter={() => onPreloadServer?.()}
               onTouchStart={() => onPreloadServer?.()}
               onClick={(e) => handleOpen(server.id, e)}
-              className="group flex items-center gap-2.5 min-h-[64px] p-2.5 sm:px-3 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-white/25 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
+              className="scroll-snap-item group flex items-center gap-2.5 min-w-[205px] sm:min-w-0 min-h-[58px] p-2.5 sm:px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.065] border border-white/[0.07] hover:border-white/22 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring shrink-0"
             >
               <span
-                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border"
+                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
                 style={{
-                  backgroundColor: `${server.accentColor}1A`,
-                  borderColor: `${server.accentColor}45`,
+                  backgroundColor: `${server.accentColor}1E`,
                   color: server.accentColor,
                 }}
               >
-                <Server className="w-4.5 h-4.5" />
+                <Server className="w-4 h-4" />
               </span>
 
               <div className="min-w-0 flex-1">
@@ -217,10 +216,10 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
           onPointerEnter={() => onPreloadServer?.()}
           onTouchStart={() => onPreloadServer?.()}
           onClick={(e) => handleOpen('all', e)}
-          className="group flex items-center gap-2.5 min-h-[64px] p-2.5 sm:px-3 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-[#7C3AED]/35 hover:border-[#7C3AED]/70 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
+          className="scroll-snap-item group flex items-center gap-2.5 min-w-[205px] sm:min-w-0 min-h-[58px] p-2.5 sm:px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] hover:border-white/25 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring shrink-0"
         >
-          <span className="w-10 h-10 rounded-xl bg-[#7C3AED]/18 border border-[#7C3AED]/45 text-[#C4A7FF] flex items-center justify-center shrink-0">
-            <Layers className="w-4.5 h-4.5" />
+          <span className="w-9 h-9 rounded-xl bg-white/[0.09] text-zinc-100 flex items-center justify-center shrink-0">
+            <Layers className="w-4 h-4" />
           </span>
 
           <div className="min-w-0 flex-1">
@@ -235,9 +234,9 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
               {hasAnyWarm
                 ? `${totals.live.toLocaleString('es-ES')} TV · ${totals.movies.toLocaleString('es-ES')} Cine · ${totals.series.toLocaleString('es-ES')} Series`
                 : pickLang(lang, {
-                    es: '11 servidores unidos',
-                    ca: '11 servidors units',
-                    en: '11 servers combined',
+                    es: `${DEFAULT_PROVIDER_SUMMARIES.length} servidores verificados`,
+                    ca: `${DEFAULT_PROVIDER_SUMMARIES.length} servidors verificats`,
+                    en: `${DEFAULT_PROVIDER_SUMMARIES.length} verified servers`,
                   })}
             </p>
           </div>
@@ -252,10 +251,10 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
           onPointerEnter={() => onPreloadServer?.()}
           onTouchStart={() => onPreloadServer?.()}
           onClick={(e) => handleOpen('china_sport', e)}
-          className="group flex items-center gap-2.5 min-h-[64px] p-2.5 sm:px-3 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-red-500/35 hover:border-red-400/70 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
+          className="scroll-snap-item group flex items-center gap-2.5 min-w-[205px] sm:min-w-0 min-h-[58px] p-2.5 sm:px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.065] border border-red-500/25 hover:border-red-400/55 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring shrink-0"
         >
-          <span className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/40 text-red-400 flex items-center justify-center shrink-0">
-            <Globe className="w-4.5 h-4.5" />
+          <span className="w-9 h-9 rounded-xl bg-red-500/18 text-red-400 flex items-center justify-center shrink-0">
+            <Globe className="w-4 h-4" />
           </span>
 
           <div className="min-w-0 flex-1">

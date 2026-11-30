@@ -143,7 +143,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
               ca: 'Filtrar partits, canals 24/7 o nodes .cfd/.bond...',
               en: 'Filter matches, 24/7 channels or .cfd/.bond nodes...',
             })}
-            className="w-full min-h-11 pl-10 pr-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] focus:border-[#F59E0B]/60 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+            className="w-full min-h-11 pl-10 pr-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] focus:border-[#F59E0B]/60 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
           />
         </div>
 
@@ -154,7 +154,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
             void fetchOverview();
           }}
           disabled={loading}
-          className="min-h-11 px-4 rounded-2xl bg-[#0D0D12] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-zinc-200 inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50"
+          className="min-h-11 px-4 rounded-lg bg-[var(--bg-surface)] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-zinc-200 inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50"
         >
           {loading ? (
             <Loader2 className="w-4 h-4 animate-spin text-[#F59E0B]" />
@@ -175,7 +175,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
-            <Radio className="w-4 h-4 text-[#EF4444]" />
+            <Radio className="w-4 h-4 text-[var(--semantic-live)]" />
             <span>
               {pickLang(lang, {
                 es: 'Señales Deportivas y Canales 24/7 en Directo',
@@ -195,12 +195,12 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
             {Array.from({ length: 4 }).map((_, i) => (
               <div
                 key={i}
-                className="h-24 rounded-2xl bg-[#0D0D12] border border-white/[0.06] animate-pulse"
+                className="h-24 rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] animate-pulse"
               />
             ))}
           </div>
         ) : filteredMatches.length === 0 && filtered247.length === 0 ? (
-          <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-5 text-xs text-zinc-400">
+          <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-5 text-xs text-zinc-400">
             {pickLang(lang, {
               es: 'Sin coincidencias directas en este filtro. Prueba otro equipo o explora los nodos del cluster abajo.',
               ca: 'Sense coincidències directes amb aquest filtre.',
@@ -212,7 +212,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
             {filteredMatches.slice(0, 12).map((match) => (
               <div
                 key={match.id}
-                className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#F59E0B]/50 p-4 flex items-center justify-between gap-3 transition-colors"
+                className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-[#F59E0B]/50 p-4 flex items-center justify-between gap-3 transition-colors"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-2 text-[11px] font-semibold">
@@ -251,7 +251,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
             {filtered247.slice(0, 10).map((ch) => (
               <div
                 key={ch.id}
-                className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-emerald-500/45 p-4 flex items-center justify-between gap-3 transition-colors"
+                className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-emerald-500/45 p-4 flex items-center justify-between gap-3 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-9 h-9 rounded-xl bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-emerald-400 shrink-0">
@@ -271,7 +271,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
                     triggerHaptic('medium');
                     onPlaySportsMatch(ch, 0);
                   }}
-                  className="min-h-11 px-4 rounded-xl bg-white/[0.07] hover:bg-[#10B981] hover:text-black text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 transition-all"
+                  className="min-h-11 px-4 rounded-xl bg-white/[0.07] hover:bg-[var(--semantic-win)] hover:text-black text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 transition-all"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>{pickLang(lang, { es: 'Abrir', ca: 'Obrir', en: 'Open' })}</span>
@@ -286,7 +286,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
-              <Tv className="w-4 h-4 text-[#10B981]" />
+              <Tv className="w-4 h-4 text-[var(--semantic-win)]" />
               <span>
                 {pickLang(lang, {
                   es: 'Canales Estables RBTV+ (Reproducción Directa)',
@@ -304,7 +304,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
             {filteredCuratedChannels.map((ch) => (
               <div
                 key={ch.id}
-                className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#F59E0B]/45 p-3.5 flex items-center justify-between gap-3 transition-colors"
+                className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-[#F59E0B]/45 p-3.5 flex items-center justify-between gap-3 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold text-amber-200 bg-white/[0.06] shrink-0 border border-white/10">
@@ -358,7 +358,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
             return (
               <div
                 key={node.host}
-                className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 space-y-2.5"
+                className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 space-y-2.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -435,7 +435,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
                     }}
                     className="min-h-11 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Code2 className="w-3.5 h-3.5 text-[#A78BFA]" />
+                    <Code2 className="w-3.5 h-3.5 text-[var(--brand-glow)]" />
                     <span>Descifrar</span>
                   </button>
                 </div>

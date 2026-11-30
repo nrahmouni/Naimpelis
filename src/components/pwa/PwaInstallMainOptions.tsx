@@ -44,10 +44,10 @@ export const PwaInstallMainOptions: React.FC<PwaInstallMainOptionsProps> = ({
   onInstallWeb,
 }) => {
   const cardClass = (highlighted: boolean) =>
-    `w-full min-h-14 px-4 py-3 rounded-2xl border flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.98] transition-all duration-150 ${
+    `w-full min-h-14 px-4 py-3 rounded-lg border flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.98] transition-all duration-150 ${
       highlighted
-        ? 'bg-[#7C3AED]/16 border-[#7C3AED]/60 text-white'
-        : 'bg-[#0D0D12] hover:bg-[#14141D] border-white/[0.08] text-white'
+        ? 'bg-[var(--brand-primary)]/16 border-[var(--brand-primary)]/60 text-white'
+        : 'bg-[var(--bg-surface)] hover:bg-[#14141D] border-white/[0.08] text-white'
     }`;
 
   return (
@@ -57,7 +57,7 @@ export const PwaInstallMainOptions: React.FC<PwaInstallMainOptionsProps> = ({
         <button
           type="button"
           onClick={onInstallPwa}
-          className="w-full min-h-14 px-4 py-3 rounded-2xl border bg-gradient-to-r from-[#FF3366]/20 via-[#7C3AED]/20 to-[#F59E0B]/15 border-[#FF3366]/55 text-white flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.98] transition-all"
+          className="w-full min-h-14 px-4 py-3 rounded-lg border bg-gradient-to-r from-[#FF3366]/20 via-[#7C3AED]/20 to-[#F59E0B]/15 border-[#FF3366]/55 text-white flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.98] transition-all"
         >
           <span className="flex items-center gap-3 min-w-0">
             <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF3366] to-[#FF6B4A] flex items-center justify-center shrink-0 shadow-[0_6px_18px_rgba(255,51,102,0.4)]">
@@ -101,7 +101,7 @@ export const PwaInstallMainOptions: React.FC<PwaInstallMainOptionsProps> = ({
             ) : apkDone === 'mobile' ? (
               <Check className="w-5 h-5 text-emerald-400" />
             ) : (
-              <Smartphone className="w-5 h-5 text-[#A78BFA]" />
+              <Smartphone className="w-5 h-5 text-[var(--brand-glow)]" />
             )}
           </span>
           <span className="min-w-0">
@@ -116,7 +116,7 @@ export const PwaInstallMainOptions: React.FC<PwaInstallMainOptionsProps> = ({
           </span>
         </span>
         {recommendedDevice === 'android' && (
-          <span className="px-2.5 py-1 rounded-full bg-[#7C3AED] text-[10px] font-bold text-white shrink-0">
+          <span className="px-2.5 py-1 rounded-full bg-[var(--brand-primary)] text-[10px] font-bold text-white shrink-0">
             {pickLang(lang, { es: 'Tu dispositivo', ca: 'El teu dispositiu', en: 'Your device' })}
           </span>
         )}
@@ -134,7 +134,7 @@ export const PwaInstallMainOptions: React.FC<PwaInstallMainOptionsProps> = ({
               {isIOS ? (
                 <Share className="w-5 h-5 text-[#FF6B4A]" />
               ) : (
-                <Monitor className="w-5 h-5 text-[#A78BFA]" />
+                <Monitor className="w-5 h-5 text-[var(--brand-glow)]" />
               )}
             </span>
             <span className="min-w-0">
@@ -151,14 +151,14 @@ export const PwaInstallMainOptions: React.FC<PwaInstallMainOptionsProps> = ({
             </span>
           </span>
           {(recommendedDevice === 'ios' || recommendedDevice === 'web') && (
-            <span className="px-2.5 py-1 rounded-full bg-[#7C3AED] text-[10px] font-bold text-white shrink-0">
+            <span className="px-2.5 py-1 rounded-full bg-[var(--brand-primary)] text-[10px] font-bold text-white shrink-0">
               {pickLang(lang, { es: 'Tu dispositivo', ca: 'El teu dispositiu', en: 'Your device' })}
             </span>
           )}
         </button>
 
         {(showWebSteps || isIOS) && (
-          <div className="p-3.5 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-xs text-zinc-300 space-y-2">
+          <div className="p-3.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-xs text-zinc-300 space-y-2">
             {isIOS ? (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-white font-semibold">
@@ -181,7 +181,7 @@ export const PwaInstallMainOptions: React.FC<PwaInstallMainOptionsProps> = ({
               </div>
             ) : (
               <div className="flex items-center gap-2">
-                <MoreVertical className="w-4 h-4 text-[#A78BFA] shrink-0" />
+                <MoreVertical className="w-4 h-4 text-[var(--brand-glow)] shrink-0" />
                 <span>
                   {pickLang(lang, {
                     es: 'En Chrome o Edge, pulsa el icono de instalar en la barra de direcciones o abre el menú (⋮) → «Instalar aplicación».',
@@ -210,7 +210,7 @@ export const PwaInstallMainOptions: React.FC<PwaInstallMainOptionsProps> = ({
             ) : apkDone === 'tv' ? (
               <Check className="w-5 h-5 text-emerald-400" />
             ) : (
-              <Tv className="w-5 h-5 text-[#A78BFA]" />
+              <Tv className="w-5 h-5 text-[var(--brand-glow)]" />
             )}
           </span>
           <span className="min-w-0">
@@ -225,7 +225,7 @@ export const PwaInstallMainOptions: React.FC<PwaInstallMainOptionsProps> = ({
           </span>
         </span>
         {recommendedDevice === 'tv' && (
-          <span className="px-2.5 py-1 rounded-full bg-[#7C3AED] text-[10px] font-bold text-white shrink-0">
+          <span className="px-2.5 py-1 rounded-full bg-[var(--brand-primary)] text-[10px] font-bold text-white shrink-0">
             {pickLang(lang, { es: 'Tu dispositivo', ca: 'El teu dispositiu', en: 'Your device' })}
           </span>
         )}
@@ -241,8 +241,8 @@ export const PwaInstallMainOptions: React.FC<PwaInstallMainOptionsProps> = ({
         className={cardClass(recommendedDevice === 'samsung')}
       >
         <span className="flex items-center gap-3 min-w-0">
-          <span className="w-10 h-10 rounded-xl bg-[#7C3AED]/20 border border-[#7C3AED]/40 flex items-center justify-center shrink-0">
-            <Tv className="w-5 h-5 text-[#A78BFA]" />
+          <span className="w-10 h-10 rounded-xl bg-[var(--brand-primary)]/20 border border-[var(--brand-primary)]/40 flex items-center justify-center shrink-0">
+            <Tv className="w-5 h-5 text-[var(--brand-glow)]" />
           </span>
           <span className="min-w-0">
             <span className="flex items-center gap-2 flex-wrap">
@@ -262,7 +262,7 @@ export const PwaInstallMainOptions: React.FC<PwaInstallMainOptionsProps> = ({
             </span>
           </span>
         </span>
-        <div className="flex items-center gap-1 shrink-0 text-[#A78BFA]">
+        <div className="flex items-center gap-1 shrink-0 text-[var(--brand-glow)]">
           <span className="text-xs font-bold hidden sm:inline">Ver Guía</span>
           <ChevronRight className="w-4 h-4" />
         </div>

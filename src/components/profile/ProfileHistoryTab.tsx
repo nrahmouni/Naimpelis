@@ -39,7 +39,7 @@ export const ProfileHistoryTab: React.FC<ProfileHistoryTabProps> = ({
       {latestWatched ? (
         <>
           {/* Spotlight Resume Card */}
-          <div className="relative rounded-2xl overflow-hidden border border-white/[0.09] bg-white/[0.04] nc-specular-surface p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="relative rounded-lg overflow-hidden border border-white/[0.09] bg-white/[0.04] nc-specular-surface p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
               <PosterImage
                 src={latestWatched.poster}
@@ -49,7 +49,7 @@ export const ProfileHistoryTab: React.FC<ProfileHistoryTabProps> = ({
                 fallbackIcon={<Film className="w-6 h-6 text-zinc-500" />}
               />
               <div className="min-w-0 space-y-1">
-                <div className="text-[11px] font-medium text-[#BF94FF]">
+                <div className="text-[11px] font-medium text-[var(--brand-glow)]">
                   {pickLang(lang, {
                     es: 'Última reproducción',
                     ca: 'Última reproducció',
@@ -77,7 +77,7 @@ export const ProfileHistoryTab: React.FC<ProfileHistoryTabProps> = ({
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
                       <div
-                        className="h-full bg-[#9146FF] rounded-full"
+                        className="h-full bg-[var(--brand-primary)] rounded-full"
                         style={{
                           width: `${
                             latestWatched.durationSec && latestWatched.durationSec > 0
@@ -110,7 +110,7 @@ export const ProfileHistoryTab: React.FC<ProfileHistoryTabProps> = ({
                   onReplayHistoryItem(latestWatched, false);
                   onClose();
                 }}
-                className="flex-1 sm:flex-initial min-h-[44px] px-4 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-xs sm:text-sm font-semibold text-white flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
+                className="flex-1 sm:flex-initial min-h-[44px] px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#772CE8] text-xs sm:text-sm font-semibold text-white flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>
@@ -224,7 +224,7 @@ export const ProfileHistoryTab: React.FC<ProfileHistoryTabProps> = ({
               return (
                 <div
                   key={item.id}
-                  className="rounded-2xl bg-white/[0.04] border border-white/[0.08] hover:border-[#9146FF]/40 p-3 flex items-center gap-3 transition-colors"
+                  className="rounded-lg bg-white/[0.04] border border-white/[0.08] hover:border-[var(--brand-primary)]/40 p-3 flex items-center gap-3 transition-colors"
                 >
                   <button
                     type="button"
@@ -235,7 +235,7 @@ export const ProfileHistoryTab: React.FC<ProfileHistoryTabProps> = ({
                     }}
                     className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
                   >
-                    <div className="relative w-12 h-16 rounded-lg overflow-hidden bg-[#26262C] shrink-0">
+                    <div className="relative w-12 h-16 rounded-lg overflow-hidden bg-[var(--bg-elevated)] shrink-0">
                       <PosterImage
                         src={item.poster}
                         alt={item.title}
@@ -246,7 +246,7 @@ export const ProfileHistoryTab: React.FC<ProfileHistoryTabProps> = ({
                       {pct > 0 && (
                         <div className="absolute bottom-0 inset-x-0 h-1 bg-black/70">
                           <div
-                            className="h-full bg-[#9146FF]"
+                            className="h-full bg-[var(--brand-primary)]"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -260,7 +260,7 @@ export const ProfileHistoryTab: React.FC<ProfileHistoryTabProps> = ({
                       <div className="text-[11px] text-zinc-400 truncate mt-0.5">
                         {item.subtitle}
                       </div>
-                      <div className="text-[11px] font-mono tabular-nums text-[#BF94FF] mt-1">
+                      <div className="text-[11px] font-mono tabular-nums text-[var(--brand-glow)] mt-1">
                         {item.resumeTimeSec && item.resumeTimeSec > 5
                           ? `${pickLang(lang, {
                               es: 'Seguir en',

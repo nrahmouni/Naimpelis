@@ -1066,7 +1066,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
       className="game-touch-surface w-full max-w-5xl mx-auto space-y-3 select-none"
     >
       {/* Top Bar Header (Zero-Pill clean unboxed metadata) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[#0e1222] border border-white/10">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-[#0e1222] border border-white/10">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="text-sm sm:text-base font-black text-white truncate">{titleText}</span>
           <span className="text-zinc-600 hidden sm:inline">·</span>
@@ -1171,7 +1171,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
           labDragTiltRef.current.ax = 0;
           labDragTiltRef.current.ay = 0;
         }}
-        className={`relative rounded-3xl overflow-hidden bg-[#050811] border border-white/12 shadow-2xl ${
+        className={`relative rounded-xl overflow-hidden bg-[#050811] border border-white/12 shadow-2xl ${
           gameId === 'gyrolab' ? 'touch-none' : ''
         }`}
       >
@@ -1184,7 +1184,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
         )}
 
         {arenaBanner && !finishSummary && (
-          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 px-5 py-2 rounded-2xl bg-[#090d1a]/92 border-2 border-amber-400/75 text-sm sm:text-lg font-black text-amber-200 shadow-2xl text-center">
+          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 px-5 py-2 rounded-lg bg-[#090d1a]/92 border-2 border-amber-400/75 text-sm sm:text-lg font-black text-amber-200 shadow-2xl text-center">
             {arenaBanner}
           </div>
         )}
@@ -1207,7 +1207,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
 
       {/* Bowling USBC 6-Frame Scoreboard & Hook/Power Dock */}
       {gameId === 'gyrobowling' && (
-        <div className="rounded-2xl bg-[#0e1222] border border-white/10 p-3 space-y-2.5">
+        <div className="rounded-lg bg-[#0e1222] border border-white/10 p-3 space-y-2.5">
           <div className="grid grid-cols-6 gap-1.5">
             {bowlFramesUi.map((f, idx) => (
               <div
@@ -1284,7 +1284,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
                 e.preventDefault();
                 bowlManualActionRef.current = true;
               }}
-              className="game-touch-btn min-h-11 px-5 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-black text-white cursor-pointer"
+              className="game-touch-btn min-h-11 px-5 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-black text-white cursor-pointer"
             >
               🎳 LANZAR
             </button>
@@ -1294,7 +1294,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
 
       {/* Tennis Court Surface & Shot Style Controls */}
       {gameId === 'gyrotennis' && (
-        <div className="rounded-2xl bg-[#0e1222] border border-white/10 p-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-lg bg-[#0e1222] border border-white/10 p-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <span className="text-[11px] font-bold text-zinc-400">Pista:</span>
             {(
@@ -1341,7 +1341,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
                 }}
                 className={`game-touch-btn min-h-10 px-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
                   tennisShotMode === m.id
-                    ? 'bg-[#7C3AED] border-purple-400 text-white'
+                    ? 'bg-[var(--brand-primary)] border-purple-400 text-white'
                     : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/[0.1]'
                 }`}
               >
@@ -1368,7 +1368,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
               onPointerUp={() => { keysRef.current.up = false; }}
               onPointerCancel={() => { keysRef.current.up = false; }}
               onLostPointerCapture={() => { keysRef.current.up = false; }}
-              className="game-touch-btn h-14 rounded-2xl bg-[#11172a] border-2 border-cyan-400/35 font-black text-white text-lg"
+              className="game-touch-btn h-14 rounded-lg bg-[#11172a] border-2 border-cyan-400/35 font-black text-white text-lg"
             >
               ▲
             </button>
@@ -1384,7 +1384,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
               onPointerUp={() => { keysRef.current.left = false; }}
               onPointerCancel={() => { keysRef.current.left = false; }}
               onLostPointerCapture={() => { keysRef.current.left = false; }}
-              className="game-touch-btn h-14 rounded-2xl bg-[#11172a] border-2 border-cyan-400/35 font-black text-white text-lg"
+              className="game-touch-btn h-14 rounded-lg bg-[#11172a] border-2 border-cyan-400/35 font-black text-white text-lg"
             >
               ◀
             </button>
@@ -1399,7 +1399,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
               onPointerUp={() => { keysRef.current.down = false; }}
               onPointerCancel={() => { keysRef.current.down = false; }}
               onLostPointerCapture={() => { keysRef.current.down = false; }}
-              className="game-touch-btn h-14 rounded-2xl bg-[#11172a] border-2 border-cyan-400/35 font-black text-white text-lg"
+              className="game-touch-btn h-14 rounded-lg bg-[#11172a] border-2 border-cyan-400/35 font-black text-white text-lg"
             >
               ▼
             </button>
@@ -1414,7 +1414,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
               onPointerUp={() => { keysRef.current.right = false; }}
               onPointerCancel={() => { keysRef.current.right = false; }}
               onLostPointerCapture={() => { keysRef.current.right = false; }}
-              className="game-touch-btn h-14 rounded-2xl bg-[#11172a] border-2 border-cyan-400/35 font-black text-white text-lg"
+              className="game-touch-btn h-14 rounded-lg bg-[#11172a] border-2 border-cyan-400/35 font-black text-white text-lg"
             >
               ▶
             </button>
@@ -1436,7 +1436,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
             onPointerUp={() => { keysRef.current.left = false; }}
             onPointerCancel={() => { keysRef.current.left = false; }}
             onLostPointerCapture={() => { keysRef.current.left = false; }}
-            className="game-touch-btn flex-1 min-h-12 rounded-2xl bg-[#111525] border border-white/15 font-black text-white"
+            className="game-touch-btn flex-1 min-h-12 rounded-lg bg-[#111525] border border-white/15 font-black text-white"
           >
             ◀ IZQ
           </button>
@@ -1452,7 +1452,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
             onPointerUp={() => { keysRef.current.action = false; }}
             onPointerCancel={() => { keysRef.current.action = false; }}
             onLostPointerCapture={() => { keysRef.current.action = false; }}
-            className="game-touch-btn flex-1 min-h-12 rounded-2xl bg-[#7C3AED] font-black text-white"
+            className="game-touch-btn flex-1 min-h-12 rounded-lg bg-[var(--brand-primary)] font-black text-white"
           >
             {gameId === 'gyrobowling' ? '🎳 LANZAR' : '🎾 GOLPEAR'}
           </button>
@@ -1467,7 +1467,7 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
             onPointerUp={() => { keysRef.current.right = false; }}
             onPointerCancel={() => { keysRef.current.right = false; }}
             onLostPointerCapture={() => { keysRef.current.right = false; }}
-            className="game-touch-btn flex-1 min-h-12 rounded-2xl bg-[#111525] border border-white/15 font-black text-white"
+            className="game-touch-btn flex-1 min-h-12 rounded-lg bg-[#111525] border border-white/15 font-black text-white"
           >
             DER ▶
           </button>

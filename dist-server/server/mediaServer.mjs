@@ -2891,6 +2891,104 @@ function remuxDvbTsToAacWithHealth(options) {
   return jobPromise;
 }
 
+// server/services/videoTranscodeGuard.ts
+var MAX_CONCURRENT_VIDEO_TRANSCODES = 2;
+var TRANSCODE_INACTIVITY_TTL_MS = 2e4;
+var VideoTranscodeGuardRegistry = class {
+  slots = /* @__PURE__ */ new Map();
+  maxConcurrent;
+  inactivityTtlMs;
+  constructor(opts) {
+    this.maxConcurrent = opts?.maxConcurrent ?? MAX_CONCURRENT_VIDEO_TRANSCODES;
+    this.inactivityTtlMs = opts?.inactivityTtlMs ?? TRANSCODE_INACTIVITY_TTL_MS;
+  }
+  acquireSlot(key, killFn, opts) {
+    const cleanKey = String(key || "").trim();
+    if (!cleanKey) return { granted: false };
+    const now = opts?.now ?? Date.now();
+    if (opts?.evictStale !== false) {
+      this.sweepStale(now);
+    }
+    const existing = this.slots.get(cleanKey);
+    if (existing) {
+      existing.lastActiveAt = now;
+      existing.kill = killFn;
+      return { granted: true };
+    }
+    let evictedKey;
+    if (this.slots.size >= this.maxConcurrent) {
+      let oldestIdleKey = "";
+      let oldestLastActive = Infinity;
+      for (const [k, s] of this.slots.entries()) {
+        if (s.lastActiveAt < oldestLastActive) {
+          oldestLastActive = s.lastActiveAt;
+          oldestIdleKey = k;
+        }
+      }
+      if (oldestIdleKey && now - oldestLastActive >= Math.floor(this.inactivityTtlMs * 0.5)) {
+        const victim = this.slots.get(oldestIdleKey);
+        this.slots.delete(oldestIdleKey);
+        evictedKey = oldestIdleKey;
+        try {
+          victim?.kill();
+        } catch {
+        }
+      } else {
+        return { granted: false };
+      }
+    }
+    this.slots.set(cleanKey, {
+      key: cleanKey,
+      label: opts?.label,
+      startedAt: now,
+      lastActiveAt: now,
+      kill: killFn
+    });
+    return { granted: true, evictedKey };
+  }
+  touchSlot(key, now = Date.now()) {
+    const cleanKey = String(key || "").trim();
+    const slot = this.slots.get(cleanKey);
+    if (!slot) return false;
+    slot.lastActiveAt = now;
+    return true;
+  }
+  releaseSlot(key) {
+    const cleanKey = String(key || "").trim();
+    return this.slots.delete(cleanKey);
+  }
+  sweepStale(now = Date.now()) {
+    const killedKeys = [];
+    for (const [k, slot] of this.slots.entries()) {
+      if (now - slot.lastActiveAt >= this.inactivityTtlMs) {
+        this.slots.delete(k);
+        killedKeys.push(k);
+        try {
+          slot.kill();
+        } catch {
+        }
+      }
+    }
+    return killedKeys;
+  }
+  getActiveCount() {
+    return this.slots.size;
+  }
+  hasSlot(key) {
+    return this.slots.has(String(key || "").trim());
+  }
+  clear() {
+    for (const slot of this.slots.values()) {
+      try {
+        slot.kill();
+      } catch {
+      }
+    }
+    this.slots.clear();
+  }
+};
+var videoTranscodeGuard = new VideoTranscodeGuardRegistry();
+
 // server/routes/proxies/dvbTranscoder.ts
 var dvbRollingPlaylistMap = new LruTtlCache(45, 9e4);
 var dvbHostDownCache = new LruTtlCache(64, 45e3);
@@ -2994,6 +3092,7 @@ function buildDvbSessionKey(rawUpstreamUrl, profile = "hd") {
 }
 function destroyLiveDvbSession(key) {
   const sess = liveDvbSessions.get(key);
+  videoTranscodeGuard.releaseSlot(`dvb:${key}`);
   if (!sess) return;
   sess.dead = true;
   liveDvbSessions.delete(key);
@@ -3020,6 +3119,7 @@ function getActiveDvbSessionCount() {
 }
 setInterval(() => {
   const now = Date.now();
+  videoTranscodeGuard.sweepStale(now);
   for (const [key, sess] of liveDvbSessions.entries()) {
     if (sess.dead || now - sess.lastAccessAt > DVB_SESSION_IDLE_MS) {
       destroyLiveDvbSession(key);
@@ -3037,7 +3137,7 @@ setInterval(() => {
       }
     }
   }
-}, 1e4).unref();
+}, 5e3).unref();
 async function ensureLiveDvbCleanHlsSession(rawUpstreamUrl, profile = "hd", referer = "", attempt = 0) {
   const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
   const sessionKey = buildDvbSessionKey(cleanUpstream, profile);
@@ -3166,6 +3266,22 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     disableAudio: optionsOverride.disableAudio,
     disableAudioCopy: optionsOverride.disableAudioCopy
   });
+  const isFullVideoTranscode = ffArgs.includes("libx264");
+  if (isFullVideoTranscode) {
+    const slotAttempt = videoTranscodeGuard.acquireSlot(
+      `dvb:${sessionKey}`,
+      () => destroyLiveDvbSession(sessionKey),
+      { label: cleanUpstream }
+    );
+    if (!slotAttempt.granted) {
+      try {
+        mpegTsPipe?.abortController.abort();
+      } catch {
+      }
+      logger.warn({ key: sessionKey }, "dvb_transcode_guard_capacity_reached");
+      return null;
+    }
+  }
   const proc = spawn3(FFMPEG_BIN, ffArgs);
   const session = {
     key: sessionKey,
@@ -3330,6 +3446,7 @@ var handleDvbLive = async (req, res) => {
     return;
   }
   sess.lastAccessAt = Date.now();
+  videoTranscodeGuard.touchSlot(`dvb:${sessionKey}`, sess.lastAccessAt);
   const filePath = path2.join(sess.dir, filename);
   let fileStat = await fs2.promises.stat(filePath).catch(() => null);
   if (!fileStat && filename === "index.m3u8") {

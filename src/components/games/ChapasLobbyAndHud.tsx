@@ -152,7 +152,7 @@ export const ChapasWaitingLobbyBar: React.FC<ChapasWaitingLobbyBarProps> = ({
   onJoinSeat,
   onStartMatch,
 }) => (
-  <div className="absolute inset-x-2.5 bottom-2.5 z-20 rounded-2xl bg-[#0D1310]/94 backdrop-blur-md border border-emerald-400/35 p-2.5 flex flex-wrap items-center justify-between gap-2 shadow-2xl">
+  <div className="absolute inset-x-2.5 bottom-2.5 z-20 rounded-lg bg-[#0D1310]/94 border border-emerald-400/35 p-2.5 flex flex-wrap items-center justify-between gap-2 shadow-2xl">
     <div className="flex items-center gap-1.5 flex-wrap">
       <button
         type="button"
@@ -244,7 +244,7 @@ export const ChapasEmojiReactionDock: React.FC<{
 }> = ({ lang, emojiMenuOpen, onToggleOpen, onSendEmoji }) => (
   <div className="absolute right-2 top-1/2 -translate-y-1/2 z-10 flex flex-col items-end gap-1.5">
     {emojiMenuOpen && (
-      <div className="p-1.5 rounded-2xl bg-black/80 backdrop-blur-md border border-white/15 flex flex-col gap-1 shadow-xl">
+      <div className="p-1.5 rounded-lg bg-black/80 border border-white/15 flex flex-col gap-1 shadow-xl">
         {CHAPAS_QUICK_EMOJIS.map((em) => (
           <button
             key={em}

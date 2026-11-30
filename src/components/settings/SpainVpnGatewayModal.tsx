@@ -367,13 +367,13 @@ export const SpainVpnGatewayModal: React.FC<SpainVpnGatewayModalProps> = ({
     >
       <div className="space-y-4">
         {/* Direct Connection to Antena 3 & laSexta */}
-        <div className="rounded-2xl bg-[#14141C] border border-[#00F593]/25 p-4 space-y-3">
+        <div className="rounded-lg bg-[var(--bg-elevated)] border border-[var(--semantic-win)]/25 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               {activeGeo?.isSpain ? (
-                <ShieldCheck className="w-5 h-5 text-[#00F593] shrink-0" />
+                <ShieldCheck className="w-5 h-5 text-[var(--semantic-win)] shrink-0" />
               ) : (
-                <Server className="w-5 h-5 text-[#A78BFA] shrink-0" />
+                <Server className="w-5 h-5 text-[var(--brand-glow)] shrink-0" />
               )}
               <div className="min-w-0">
                 <div className="text-sm font-bold text-white truncate">
@@ -404,7 +404,7 @@ export const SpainVpnGatewayModal: React.FC<SpainVpnGatewayModalProps> = ({
             <div className="rounded-xl bg-black/30 border border-white/[0.06] px-3 py-2">
               <div className="text-zinc-400">TDT España 1080p (Directa)</div>
               <div className="mt-0.5 font-semibold text-white flex items-center gap-1.5">
-                <Tv className="w-3.5 h-3.5 text-[#00F593] shrink-0" />
+                <Tv className="w-3.5 h-3.5 text-[var(--semantic-win)] shrink-0" />
                 <span>
                   {overview?.spanishDvbHeadend.antena3Ready && overview?.spanishDvbHeadend.lasextaReady
                     ? 'Antena 3 y laSexta HD activas'
@@ -419,7 +419,7 @@ export const SpainVpnGatewayModal: React.FC<SpainVpnGatewayModalProps> = ({
               <div className="mt-0.5 font-semibold text-white flex items-center gap-1.5">
                 <Wifi
                   className={`w-3.5 h-3.5 shrink-0 ${
-                    overview?.atresplayerApi.reachable ? 'text-[#00F593]' : 'text-amber-400'
+                    overview?.atresplayerApi.reachable ? 'text-[var(--semantic-win)]' : 'text-amber-400'
                   }`}
                 />
                 <span>
@@ -481,7 +481,7 @@ export const SpainVpnGatewayModal: React.FC<SpainVpnGatewayModalProps> = ({
                   <span
                     className={`px-2 py-0.5 rounded-lg text-[11px] font-bold shrink-0 ${
                       ch.ok
-                        ? 'bg-[#00F593]/15 text-[#00F593]'
+                        ? 'bg-[var(--semantic-win)]/15 text-[var(--semantic-win)]'
                         : 'bg-amber-500/15 text-amber-300'
                     }`}
                   >
@@ -496,7 +496,7 @@ export const SpainVpnGatewayModal: React.FC<SpainVpnGatewayModalProps> = ({
         {/* Configure Spain Egress Proxy (All Devices) */}
         <form
           onSubmit={(e) => void handleSaveProxy(e)}
-          className="rounded-2xl bg-[#14141C] border border-white/[0.08] p-4 space-y-3"
+          className="rounded-lg bg-[var(--bg-elevated)] border border-white/[0.08] p-4 space-y-3"
         >
           <div>
             <h4 className="text-sm font-bold text-white">
@@ -509,7 +509,7 @@ export const SpainVpnGatewayModal: React.FC<SpainVpnGatewayModalProps> = ({
           </div>
 
           {overview?.config.configured && (
-            <div className="rounded-xl bg-[#00F593]/10 border border-[#00F593]/25 px-3 py-2 text-xs text-emerald-200 flex items-center justify-between gap-2">
+            <div className="rounded-xl bg-[var(--semantic-win)]/10 border border-[var(--semantic-win)]/25 px-3 py-2 text-xs text-emerald-200 flex items-center justify-between gap-2">
               <span className="truncate font-mono">{overview.config.maskedProxyUrl}</span>
               <span className="font-bold shrink-0">
                 {overview.config.enabled ? 'ACTIVO' : 'PAUSADO'}
@@ -539,7 +539,7 @@ export const SpainVpnGatewayModal: React.FC<SpainVpnGatewayModalProps> = ({
                 onClick={() => setScope(opt.id)}
                 className={`min-h-10 px-2.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                   scope === opt.id
-                    ? 'bg-[#7C3AED]/25 border-[#A78BFA]/60 text-white'
+                    ? 'bg-[var(--brand-primary)]/25 border-[var(--brand-glow)]/60 text-white'
                     : 'bg-black/25 border-white/[0.08] text-zinc-400 hover:text-white'
                 }`}
               >
@@ -552,12 +552,12 @@ export const SpainVpnGatewayModal: React.FC<SpainVpnGatewayModalProps> = ({
             <div
               className={`rounded-xl px-3 py-2 text-xs flex items-start gap-2 border ${
                 testResult.ok
-                  ? 'bg-[#00F593]/10 border-[#00F593]/30 text-emerald-200'
+                  ? 'bg-[var(--semantic-win)]/10 border-[var(--semantic-win)]/30 text-emerald-200'
                   : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
               }`}
             >
               {testResult.ok ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#00F593]" />
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[var(--semantic-win)]" />
               ) : (
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
               )}
@@ -595,7 +595,7 @@ export const SpainVpnGatewayModal: React.FC<SpainVpnGatewayModalProps> = ({
         </form>
 
         {/* Urban VPN 1.0.97 Technical Audit & All 8 Active Spain Nodes */}
-        <div className="rounded-2xl bg-[#14141C] border border-white/[0.08] p-4 space-y-3">
+        <div className="rounded-lg bg-[var(--bg-elevated)] border border-white/[0.08] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 className="text-sm font-bold text-white">
@@ -682,8 +682,8 @@ export const SpainVpnGatewayModal: React.FC<SpainVpnGatewayModalProps> = ({
                         item.severity === 'critical'
                           ? 'text-amber-400'
                           : item.severity === 'warning'
-                            ? 'text-[#A78BFA]'
-                            : 'text-[#00F593]'
+                            ? 'text-[var(--brand-glow)]'
+                            : 'text-[var(--semantic-win)]'
                       }`}
                     />
                     <span>{item.title}</span>

@@ -74,7 +74,7 @@ export const AllChannelsGuideTab: React.FC<AllChannelsGuideTabProps> = ({
             ca: 'Cercar canal, pel·lícula, sèrie o partit en emissió...',
             en: 'Search channel, movie, show, or live match...',
           })}
-          className="w-full min-h-10 pl-10 pr-10 rounded-xl bg-[#000000] border border-white/[0.08] focus:border-[#7C3AED] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+          className="w-full min-h-10 pl-10 pr-10 rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] focus:border-[var(--brand-primary)] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
         />
         {guideSearch && (
           <button
@@ -102,8 +102,8 @@ export const AllChannelsGuideTab: React.FC<AllChannelsGuideTabProps> = ({
               }}
               className={`min-h-8 px-3 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition-all active:scale-95 border shrink-0 inline-flex items-center gap-1.5 ${
                 active
-                  ? 'bg-[#7C3AED] border-[#8B5CF6] text-white shadow-[0_3px_12px_rgba(124,58,237,0.35)]'
-                  : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.08] text-zinc-300'
+                  ? 'bg-[var(--brand-primary)] border-[#8B5CF6] text-white shadow-[0_3px_12px_rgba(124,58,237,0.35)]'
+                  : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border-white/[0.08] text-zinc-300'
               }`}
             >
               <FlagBadgeSvg code={reg.flagCode} className="w-4 h-2.5" />
@@ -126,8 +126,8 @@ export const AllChannelsGuideTab: React.FC<AllChannelsGuideTabProps> = ({
               }}
               className={`min-h-8 px-3 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition-all active:scale-95 border shrink-0 ${
                 isSelected
-                  ? 'bg-[#7C3AED] border-[#8B5CF6] text-white shadow-[0_3px_12px_rgba(124,58,237,0.35)]'
-                  : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.08] text-zinc-300'
+                  ? 'bg-[var(--brand-primary)] border-[#8B5CF6] text-white shadow-[0_3px_12px_rgba(124,58,237,0.35)]'
+                  : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border-white/[0.08] text-zinc-300'
               }`}
             >
               {pickLang(lang, cat.label)}
@@ -155,10 +155,10 @@ export const AllChannelsGuideTab: React.FC<AllChannelsGuideTabProps> = ({
               return (
                 <div
                   key={ch.id}
-                  className={`cv-row-auto rounded-2xl p-3.5 sm:p-4 border transition-[border-color,background-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  className={`cv-row-auto rounded-lg p-3.5 sm:p-4 border transition-[border-color,background-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                     isCurrentlyPlaying
-                      ? 'bg-[#7C3AED]/15 border-[#8B5CF6]/60'
-                      : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.08]'
+                      ? 'bg-[var(--brand-primary)]/15 border-[#8B5CF6]/60'
+                      : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border-white/[0.08]'
                   }`}
                 >
                   <button
@@ -169,7 +169,7 @@ export const AllChannelsGuideTab: React.FC<AllChannelsGuideTabProps> = ({
                     <div className="relative shrink-0">
                       <ChannelLogoBadge channel={ch} size="md" />
                       {isLoadingThis && (
-                        <span className="absolute inset-0 rounded-2xl bg-black/70 flex items-center justify-center">
+                        <span className="absolute inset-0 rounded-lg bg-black/70 flex items-center justify-center">
                           <RiffanSpinner size={16} />
                         </span>
                       )}
@@ -177,11 +177,11 @@ export const AllChannelsGuideTab: React.FC<AllChannelsGuideTabProps> = ({
 
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-display font-bold text-xs sm:text-sm text-white group-hover:text-[#A78BFA] transition-colors break-words">
+                        <span className="font-display font-bold text-xs sm:text-sm text-white group-hover:text-[var(--brand-glow)] transition-colors break-words">
                           {ch.name}
                         </span>
                         {isCurrentlyPlaying && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#7C3AED] text-white text-[9px] font-extrabold uppercase">
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--brand-primary)] text-white text-[9px] font-extrabold uppercase">
                             {pickLang(lang, { es: 'Viendo', ca: 'Veient', en: 'Playing' })}
                           </span>
                         )}
@@ -193,7 +193,7 @@ export const AllChannelsGuideTab: React.FC<AllChannelsGuideTabProps> = ({
                       {snap?.now ? (
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-200 min-w-0">
-                            <span className="font-mono text-[10px] font-bold text-[#A78BFA] shrink-0 tabular-nums">
+                            <span className="font-mono text-[10px] font-bold text-[var(--brand-glow)] shrink-0 tabular-nums">
                               {snap.now.startLabel}
                             </span>
                             <span className="font-semibold break-words leading-snug">{snap.now.title}</span>
@@ -247,8 +247,8 @@ export const AllChannelsGuideTab: React.FC<AllChannelsGuideTabProps> = ({
                       onClick={() => onZapChannel(ch)}
                       className={`min-h-10 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                         isCurrentlyPlaying
-                          ? 'bg-[#7C3AED] text-white'
-                          : 'bg-[#7C3AED]/20 hover:bg-[#7C3AED] text-[#A78BFA] hover:text-white border border-[#8B5CF6]/40'
+                          ? 'bg-[var(--brand-primary)] text-white'
+                          : 'bg-[var(--brand-primary)]/20 hover:bg-[var(--brand-primary)] text-[var(--brand-glow)] hover:text-white border border-[#8B5CF6]/40'
                       }`}
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
@@ -270,7 +270,7 @@ export const AllChannelsGuideTab: React.FC<AllChannelsGuideTabProps> = ({
                   triggerHaptic('light');
                   setVisibleLimit((prev) => prev + GUIDE_BATCH_SIZE);
                 }}
-                className="min-h-11 px-5 rounded-xl bg-[#0D0D12] hover:bg-[#161622] border border-white/[0.12] hover:border-[#7C3AED]/60 text-xs font-bold text-white cursor-pointer active:scale-95 transition-all"
+                className="min-h-11 px-5 rounded-xl bg-[var(--bg-surface)] hover:bg-[#161622] border border-white/[0.12] hover:border-[var(--brand-primary)]/60 text-xs font-bold text-white cursor-pointer active:scale-95 transition-all"
               >
                 {pickLang(lang, {
                   es: `Mostrar más canales (+${Math.min(GUIDE_BATCH_SIZE, hiddenCount)} de ${hiddenCount} restantes)`,

@@ -548,7 +548,7 @@ export const FutbolChapasStage: React.FC<FutbolChapasStageProps> = ({
 
   if (!activeState) {
     return (
-      <div className="flex-1 min-h-0 rounded-2xl nc-tabletop-slate border border-white/[0.1] flex flex-col items-center justify-center gap-3 p-4 text-center">
+      <div className="flex-1 min-h-0 rounded-lg nc-tabletop-slate border border-white/[0.1] flex flex-col items-center justify-center gap-3 p-4 text-center">
         <span className="text-3xl" aria-hidden="true">⚽</span>
         <p className="text-sm font-bold text-white">
           {pickLang(lang, {
@@ -606,7 +606,7 @@ export const FutbolChapasStage: React.FC<FutbolChapasStageProps> = ({
       {/* Main High-DPI Stadium Canvas */}
       <div
         ref={containerRef}
-        className="relative flex-1 min-h-0 rounded-2xl bg-[#2E5218] border border-white/[0.14] overflow-hidden shadow-inner"
+        className="relative flex-1 min-h-0 rounded-lg bg-[#2E5218] border border-white/[0.14] overflow-hidden shadow-inner"
       >
         <canvas
           ref={canvasRef}
@@ -651,7 +651,7 @@ export const FutbolChapasStage: React.FC<FutbolChapasStageProps> = ({
           <div
             key={floatingReaction.id}
             aria-live="polite"
-            className="pointer-events-none select-none absolute right-3 top-3 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-[#0D1017]/82 backdrop-blur-md border border-white/15 shadow-xl animate-bounce"
+            className="pointer-events-none select-none absolute right-3 top-3 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0D1017]/82 border border-white/15 shadow-xl animate-bounce"
           >
             <span className="text-2xl leading-none">{floatingReaction.emoji}</span>
             {floatingReaction.senderName && (

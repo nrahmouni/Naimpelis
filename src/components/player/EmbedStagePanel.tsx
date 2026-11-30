@@ -115,8 +115,8 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
   // 1) Controlled External Window Active Panel
   if (externalWinState === 'open') {
     return (
-      <div className="relative w-full h-full bg-gradient-to-b from-[#171226] via-[#0F0F15] to-black flex flex-col items-center justify-center pt-14 sm:pt-12 pb-4 px-3 sm:px-5 text-center overflow-y-auto">
-        <div className="w-full max-w-lg rounded-2xl bg-[#14141B]/95 border border-[#9146FF]/45 p-3.5 sm:p-4 shadow-2xl space-y-3">
+      <div className="relative w-full h-full bg-gradient-to-b from-[#0E1017] via-[var(--bg-obsidian)] to-black flex flex-col items-center justify-center pt-14 sm:pt-12 pb-4 px-3 sm:px-5 text-center overflow-y-auto">
+        <div className="w-full max-w-lg rounded-lg bg-[var(--bg-surface)]/95 border border-white/[0.12] p-3.5 sm:p-4 shadow-2xl space-y-3">
           <div className="flex items-center justify-between gap-2 text-left">
             <div className="min-w-0">
               <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold uppercase tracking-wider mb-1">
@@ -143,7 +143,7 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
                 triggerHaptic('light');
                 onFocusExternalWindow();
               }}
-              className="min-h-9 px-3.5 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-9 px-4 rounded-full rtv-cta-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>Traer al frente</span>
@@ -215,9 +215,9 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
                           triggerHaptic('light');
                           onSelectExternalServer(idx);
                         }}
-                        className={`min-h-7 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                        className={`min-h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
                           isAct
-                            ? 'bg-[#9146FF] text-white'
+                            ? 'bg-white text-black'
                             : 'bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200'
                         }`}
                       >
@@ -237,8 +237,8 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
   // 2) Controlled External Window Closed State
   if (externalWinState === 'closed') {
     return (
-      <div className="relative w-full h-full bg-[#0E0E14] flex flex-col items-center justify-center pt-14 sm:pt-12 pb-4 px-4 text-center gap-3 overflow-y-auto">
-        <div className="w-11 h-11 rounded-2xl bg-white/[0.07] border border-white/15 flex items-center justify-center text-zinc-200">
+      <div className="relative w-full h-full bg-[var(--bg-obsidian)] flex flex-col items-center justify-center pt-14 sm:pt-12 pb-4 px-4 text-center gap-3 overflow-y-auto">
+        <div className="w-11 h-11 rounded-lg bg-white/[0.07] border border-white/15 flex items-center justify-center text-zinc-200">
           <ExternalLink className="w-5 h-5" />
         </div>
         <div className="space-y-1 max-w-md">
@@ -254,7 +254,7 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
               triggerHaptic('medium');
               onOpenControlledExternalWindow(activeTrackUrl);
             }}
-            className="min-h-10 px-4 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-10 px-4 rounded-full rtv-cta-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RiffanPlayIcon size={14} tone="current" />
             <span>Reabrir</span>
@@ -262,7 +262,7 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
           <button
             type="button"
             onClick={onRetryInlineEmbed}
-            className="min-h-10 px-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-100 text-xs font-semibold cursor-pointer"
+            className="min-h-10 px-4 rounded-full bg-white/10 hover:bg-white/15 text-zinc-100 text-xs font-semibold cursor-pointer"
           >
             Reintentar inline
           </button>
@@ -275,7 +275,7 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
   if (externalWinState === 'blocked') {
     const fallbackHref = externalTargetUrl || activeTrackUrl || externalVidfastHref;
     return (
-      <div className="relative w-full h-full bg-[#120E18] flex flex-col items-center justify-center pt-14 sm:pt-12 pb-4 px-4 text-center gap-3 overflow-y-auto">
+      <div className="relative w-full h-full bg-[var(--bg-obsidian)] flex flex-col items-center justify-center pt-14 sm:pt-12 pb-4 px-4 text-center gap-3 overflow-y-auto">
         <RiffanWarningIcon size={32} animate="always" className="text-amber-400" />
         <div className="space-y-1 max-w-md">
           <h4 className="font-display font-bold text-sm sm:text-base text-white">
@@ -292,7 +292,7 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
               triggerHaptic('medium');
               onOpenControlledExternalWindow(fallbackHref);
             }}
-            className="min-h-10 px-4 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-10 px-4 rounded-full rtv-cta-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RiffanRetryIcon size={14} tone="current" />
             <span>Reintentar</span>
@@ -301,7 +301,7 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
             href={fallbackHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-10 px-4 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-100 text-xs font-bold inline-flex items-center gap-1.5"
+            className="min-h-10 px-4 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-100 text-xs font-bold inline-flex items-center gap-1.5"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             <span>Abrir fuera</span>
@@ -309,7 +309,7 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
           <button
             type="button"
             onClick={onRetryInlineEmbed}
-            className="min-h-10 px-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 text-xs font-semibold cursor-pointer"
+            className="min-h-10 px-4 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 text-xs font-semibold cursor-pointer"
           >
             Reintentar inline
           </button>
@@ -321,9 +321,9 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
   // 4) Watchdog Exhausted OR Server Persisted as window_required
   if (embedWatchdogPhase === 'exhausted' || embedWatchdogPhase === 'window_preferred') {
     return (
-      <div className="relative w-full h-full bg-gradient-to-b from-[#171224] to-black flex flex-col items-center justify-center pt-14 sm:pt-12 pb-4 px-4 text-center gap-3 overflow-y-auto">
+      <div className="relative w-full h-full bg-gradient-to-b from-[var(--bg-surface)] to-black flex flex-col items-center justify-center pt-14 sm:pt-12 pb-4 px-4 text-center gap-3 overflow-y-auto">
         <div className="space-y-1 max-w-md">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#BF94FF]">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
             {activeTrack?.label || 'Servidor Web'}
           </div>
           <h4 className="font-display font-bold text-sm sm:text-base text-white">
@@ -342,7 +342,7 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
               triggerHaptic('success');
               onOpenControlledExternalWindow(lastAttemptedUrl);
             }}
-            className="min-h-11 px-5 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 shadow-[0_10px_28px_rgba(145,70,255,0.45)] cursor-pointer transition-all"
+            className="min-h-11 px-5 rounded-full rtv-cta-primary text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer transition-all"
           >
             <RiffanPlayIcon size={16} tone="current" />
             <span>Reproducir en ventana externa</span>
@@ -385,14 +385,14 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
 
       {!isMinimized && embedRescueDismissedUrl !== videoState.url && (
         <div className="absolute top-2.5 left-2.5 z-20 max-w-[calc(100%-9.5rem)] flex items-center pointer-events-none opacity-90 hover:opacity-100 transition-opacity">
-          <div className="pointer-events-auto flex items-center gap-1 px-1.5 py-1 rounded-xl bg-black/75 backdrop-blur-md border border-white/[0.12] shadow-lg text-[10px] text-zinc-200 overflow-x-auto no-scrollbar">
+          <div className="pointer-events-auto flex items-center gap-1 px-1.5 py-1 rounded-xl bg-black/75 border border-white/[0.12] shadow-lg text-[10px] text-zinc-200 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('medium');
                 onOpenControlledExternalWindow(activeTrackUrl);
               }}
-              className="min-h-7 px-2.5 rounded-lg bg-[#9146FF] hover:bg-[#772CE8] text-white font-bold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+              className="min-h-7 px-3 rounded-full rtv-cta-primary font-bold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
             >
               <RiffanPlayIcon size={12} tone="current" />
               <span>{pickLang(lang, { es: 'Ventana', ca: 'Finestra', en: 'Window' })}</span>

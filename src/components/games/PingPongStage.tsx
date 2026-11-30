@@ -509,7 +509,7 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
       onContextMenu={(e) => e.preventDefault()}
       className="game-touch-surface w-full max-w-5xl mx-auto flex flex-col gap-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#0D0E17] border border-white/10 px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0D0E17] border border-white/10 px-3.5 py-2.5">
         <div className="flex items-center gap-3">
           <span className="text-lg">🏓</span>
           <div>
@@ -597,7 +597,7 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
         </div>
       </div>
 
-      <div className="relative rounded-3xl overflow-hidden bg-[#050915] border border-white/12 shadow-2xl">
+      <div className="relative rounded-xl overflow-hidden bg-[#050915] border border-white/12 shadow-2xl">
         <PingPong3DViewport
           simRef={simRef}
           onPointerMoveX={(nx) => {
@@ -646,7 +646,7 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
           onPointerUp={() => { keysRef.current.p1Left = false; }}
           onPointerCancel={() => { keysRef.current.p1Left = false; }}
           onLostPointerCapture={() => { keysRef.current.p1Left = false; }}
-          className="game-touch-btn flex-1 min-h-12 rounded-2xl bg-[#111525] border border-white/15 font-black text-white"
+          className="game-touch-btn flex-1 min-h-12 rounded-lg bg-[#111525] border border-white/15 font-black text-white"
         >
           ◀ IZQ
         </button>
@@ -662,7 +662,7 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
           onPointerUp={() => { keysRef.current.p1Smash = false; }}
           onPointerCancel={() => { keysRef.current.p1Smash = false; }}
           onLostPointerCapture={() => { keysRef.current.p1Smash = false; }}
-          className="game-touch-btn flex-1 min-h-12 rounded-2xl bg-[#7C3AED] font-black text-white"
+          className="game-touch-btn flex-1 min-h-12 rounded-lg bg-[var(--brand-primary)] font-black text-white"
         >
           ⚡ SMASH
         </button>
@@ -678,7 +678,7 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
           onPointerUp={() => { keysRef.current.p1Right = false; }}
           onPointerCancel={() => { keysRef.current.p1Right = false; }}
           onLostPointerCapture={() => { keysRef.current.p1Right = false; }}
-          className="game-touch-btn flex-1 min-h-12 rounded-2xl bg-[#111525] border border-white/15 font-black text-white"
+          className="game-touch-btn flex-1 min-h-12 rounded-lg bg-[#111525] border border-white/15 font-black text-white"
         >
           DER ▶
         </button>

@@ -87,8 +87,8 @@ export const ProfileSavedTab: React.FC<ProfileSavedTabProps> = ({
             onClick={() => setFavFilter(f.id)}
             className={`min-h-9 px-3.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
               favFilter === f.id
-                ? 'bg-[#9146FF] text-white shadow-sm'
-                : 'bg-[#1F1F23] hover:bg-[#26262C] border border-white/[0.08] text-zinc-300'
+                ? 'bg-[var(--brand-primary)] text-white shadow-sm'
+                : 'bg-[#1F1F23] hover:bg-[var(--bg-elevated)] border border-white/[0.08] text-zinc-300'
             }`}
           >
             {f.label}
@@ -116,7 +116,7 @@ export const ProfileSavedTab: React.FC<ProfileSavedTabProps> = ({
               {favoriteChannels.map((ch) => (
                 <div
                   key={ch.favId}
-                  className="rounded-2xl bg-white/[0.04] border border-white/[0.08] hover:border-[#9146FF]/40 p-3.5 flex items-center justify-between gap-3 transition-colors"
+                  className="rounded-lg bg-white/[0.04] border border-white/[0.08] hover:border-[var(--brand-primary)]/40 p-3.5 flex items-center justify-between gap-3 transition-colors"
                 >
                   <button
                     type="button"
@@ -148,7 +148,7 @@ export const ProfileSavedTab: React.FC<ProfileSavedTabProps> = ({
                         onPlayFavoriteChannel(ch);
                         onClose();
                       }}
-                      className="min-h-9 px-3 rounded-xl bg-[#9146FF] hover:bg-[#772CE8] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-9 px-3 rounded-xl bg-[var(--brand-primary)] hover:bg-[#772CE8] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
                     >
                       <Play className="w-3 h-3 fill-current" />
                       <span>
@@ -187,7 +187,7 @@ export const ProfileSavedTab: React.FC<ProfileSavedTabProps> = ({
         <div className="space-y-2.5">
           {favFilter === 'all' && favoriteChannels.length > 0 && (
             <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-              <Film className="w-3.5 h-3.5 text-[#9146FF]" />
+              <Film className="w-3.5 h-3.5 text-[var(--brand-primary)]" />
               <span>
                 {pickLang(lang, {
                   es: `Películas y Series en Mi Lista (${filteredWatchlist.length})`,
@@ -203,7 +203,7 @@ export const ProfileSavedTab: React.FC<ProfileSavedTabProps> = ({
               return (
                 <div
                   key={`${item.mediaType || 'movie'}-${item.tmdbId || item.id}`}
-                  className="group relative rounded-2xl overflow-hidden bg-white/[0.04] nc-card-sheen border border-white/[0.08] hover:border-[#9146FF]/50 flex flex-col transition-all"
+                  className="group relative rounded-lg overflow-hidden bg-white/[0.04] nc-card-sheen border border-white/[0.08] hover:border-[var(--brand-primary)]/50 flex flex-col transition-all"
                 >
                   <button
                     type="button"
@@ -213,7 +213,7 @@ export const ProfileSavedTab: React.FC<ProfileSavedTabProps> = ({
                       onClose();
                     }}
                     aria-label={item.title}
-                    className="relative aspect-[2/3] w-full overflow-hidden bg-[#26262C] text-left cursor-pointer"
+                    className="relative aspect-[2/3] w-full overflow-hidden bg-[var(--bg-elevated)] text-left cursor-pointer"
                   >
                     <PosterImage
                       src={item.poster}
@@ -266,7 +266,7 @@ export const ProfileSavedTab: React.FC<ProfileSavedTabProps> = ({
                       ca: 'Treure de favorits',
                       en: 'Remove favorite',
                     })}
-                    className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/70 hover:bg-[#9146FF] flex items-center justify-center text-[#BF94FF] hover:text-white cursor-pointer transition-colors"
+                    className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/70 hover:bg-[var(--brand-primary)] flex items-center justify-center text-[var(--brand-glow)] hover:text-white cursor-pointer transition-colors"
                   >
                     <Heart className="w-3.5 h-3.5 fill-current" />
                   </button>

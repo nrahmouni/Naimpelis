@@ -545,7 +545,6 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
             onRetryTdtCatalog={() => {
               void liveTv.fetchTdtCatalog();
             }}
-            onNavigateWorld={onNavigateWorld}
           />
         </React.Suspense>
       )}

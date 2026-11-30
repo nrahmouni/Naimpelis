@@ -908,7 +908,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
       className="game-touch-surface w-full max-w-5xl mx-auto space-y-3 select-none"
     >
       {/* World Cup Scoreboard & Mode Bar */}
-      <div className="rounded-2xl bg-[#0d1220] border border-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="rounded-lg bg-[#0d1220] border border-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -921,7 +921,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
             <span>{p1Country.code}</span>
           </button>
 
-          <div className="px-3 py-1.5 rounded-xl bg-[#7C3AED]/25 border border-[#7C3AED]/50 text-sm font-black text-white tabular-nums">
+          <div className="px-3 py-1.5 rounded-xl bg-[var(--brand-primary)]/25 border border-[var(--brand-primary)]/50 text-sm font-black text-white tabular-nums">
             {p1Score} — {p2Score}
           </div>
 
@@ -956,7 +956,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
                 resetMatch();
               }}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
-                matchMode === 'cpu' ? 'bg-[#7C3AED] text-white' : 'text-zinc-400'
+                matchMode === 'cpu' ? 'bg-[var(--brand-primary)] text-white' : 'text-zinc-400'
               }`}
             >
               1 vs IA
@@ -1010,7 +1010,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
 
       {/* 10 World Cup Countries Picker Drawer (when clicking P1 or P2 flag) */}
       {pickingSlot !== null && (
-        <div className="rounded-2xl bg-[#101628] border border-cyan-400/35 p-3 space-y-2">
+        <div className="rounded-lg bg-[#101628] border border-cyan-400/35 p-3 space-y-2">
           <div className="flex items-center justify-between text-xs font-black text-cyan-200">
             <span>
               Elige selección Top Mundial para Jugador {pickingSlot}
@@ -1037,7 +1037,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
                   }}
                   className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
                     active
-                      ? 'bg-[#7C3AED]/35 border-[#7C3AED] text-white'
+                      ? 'bg-[var(--brand-primary)]/35 border-[var(--brand-primary)] text-white'
                       : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/10 text-zinc-200'
                   }`}
                 >
@@ -1107,7 +1107,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
       </div>
 
       {/* Three.js 3D WebGL Stadium Arena + Animated GLB Athletes */}
-      <div className="relative rounded-3xl overflow-hidden border border-white/10 bg-[#060b16] shadow-2xl">
+      <div className="relative rounded-xl overflow-hidden border border-white/10 bg-[#060b16] shadow-2xl">
         <Penalty3DViewport
           stateRef={stateRef}
           p1Country={p1Country}
@@ -1130,7 +1130,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
 
         {banner && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="px-7 py-3 rounded-2xl bg-[#090d1a]/92 border-2 border-cyan-400/70 text-xl sm:text-3xl font-black text-white shadow-2xl text-center">
+            <div className="px-7 py-3 rounded-lg bg-[#090d1a]/92 border-2 border-cyan-400/70 text-xl sm:text-3xl font-black text-white shadow-2xl text-center">
               {banner}
             </div>
           </div>
@@ -1150,7 +1150,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
       </div>
 
       {/* Shot Style + Curve (Rosca) + Sweet-Spot Power + Kick / Keeper Controls */}
-      <div className="rounded-2xl bg-[#0d1220] border border-white/10 p-3 space-y-2.5">
+      <div className="rounded-lg bg-[#0d1220] border border-white/10 p-3 space-y-2.5">
         {matchMode === 'cpu' && attacker === 2 ? (
           <div className="flex flex-wrap items-center justify-center gap-2 w-full">
             <button
@@ -1165,7 +1165,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
               type="button"
               onContextMenu={(e) => e.preventDefault()}
               onPointerDown={(e) => { e.preventDefault(); lockKeeperDive(0, true); }}
-              className="game-touch-btn min-h-11 px-4 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-black text-white cursor-pointer"
+              className="game-touch-btn min-h-11 px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-black text-white cursor-pointer"
             >
               Centro (▲)
             </button>
@@ -1203,7 +1203,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
                     }}
                     className={`game-touch-btn min-h-10 px-2.5 rounded-xl border text-[11px] font-black cursor-pointer transition-colors ${
                       shotStyleUi === s.id
-                        ? 'bg-[#7C3AED] border-purple-400 text-white'
+                        ? 'bg-[var(--brand-primary)] border-purple-400 text-white'
                         : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/[0.1]'
                     }`}
                   >

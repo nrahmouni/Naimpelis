@@ -489,8 +489,8 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
               }}
               className={`min-h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 isCurrent
-                  ? 'bg-[#14141C] text-white border-white/30'
-                  : 'bg-[#0D0D12] text-zinc-400 border-white/[0.07] hover:text-white hover:border-white/20'
+                  ? 'bg-[var(--bg-elevated)] text-white border-white/30'
+                  : 'bg-[var(--bg-surface)] text-zinc-400 border-white/[0.07] hover:text-white hover:border-white/20'
               }`}
               style={isCurrent ? { borderColor: `${srv.accentColor}99` } : undefined}
             >
@@ -509,8 +509,8 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
           }}
           className={`min-h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             serverId === 'all'
-              ? 'bg-[#7C3AED]/20 text-white border-[#7C3AED]/70'
-              : 'bg-[#0D0D12] text-zinc-400 border-white/[0.07] hover:text-white hover:border-white/20'
+              ? 'bg-[var(--brand-primary)]/20 text-white border-[var(--brand-primary)]/70'
+              : 'bg-[var(--bg-surface)] text-zinc-400 border-white/[0.07] hover:text-white hover:border-white/20'
           }`}
         >
           <span>Catálogo Total</span>
@@ -518,11 +518,11 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
       </nav>
 
       {/* DEDICATED MINI-APP HERO & SEGMENTED NAVIGATION */}
-      <section className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+      <section className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span
-              className="w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0"
+              className="w-12 h-12 rounded-lg border flex items-center justify-center shrink-0"
               style={{
                 backgroundColor: `${serverMeta.accentColor}1C`,
                 borderColor: `${serverMeta.accentColor}50`,
@@ -593,7 +593,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
             onClick={() => handleTabSwitch('overview')}
             className={`min-h-10 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               serverTab === 'overview'
-                ? 'bg-[#7C3AED] text-white'
+                ? 'bg-[var(--brand-primary)] text-white'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -608,7 +608,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
             onClick={() => handleTabSwitch('live')}
             className={`min-h-10 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               serverTab === 'live'
-                ? 'bg-[#7C3AED] text-white'
+                ? 'bg-[var(--brand-primary)] text-white'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -626,7 +626,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
             onClick={() => handleTabSwitch('movies')}
             className={`min-h-10 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               serverTab === 'movies'
-                ? 'bg-[#7C3AED] text-white'
+                ? 'bg-[var(--brand-primary)] text-white'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -644,7 +644,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
             onClick={() => handleTabSwitch('series')}
             className={`min-h-10 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               serverTab === 'series'
-                ? 'bg-[#7C3AED] text-white'
+                ? 'bg-[var(--brand-primary)] text-white'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -682,8 +682,8 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
       {serverTab === 'overview' && (
         <div className="space-y-6">
           {overviewLoading && !overview ? (
-            <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] py-12 px-4 flex flex-col items-center justify-center gap-3 text-center">
-              <Loader2 className="w-6 h-6 animate-spin text-[#A78BFA]" />
+            <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] py-12 px-4 flex flex-col items-center justify-center gap-3 text-center">
+              <Loader2 className="w-6 h-6 animate-spin text-[var(--brand-glow)]" />
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-white">
                   Conectando con {serverMeta.name}
@@ -694,12 +694,12 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
               </div>
             </div>
           ) : overviewError && overview?.status !== 'ready' ? (
-            <div className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] py-10 px-4 flex flex-col items-center justify-center gap-3 text-center">
+            <div className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] py-10 px-4 flex flex-col items-center justify-center gap-3 text-center">
               <p className="text-sm font-semibold text-white">{overviewError}</p>
               <button
                 type="button"
                 onClick={() => setRefreshSeq((n) => n + 1)}
-                className="min-h-10 px-4 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-xs font-semibold text-white cursor-pointer"
+                className="min-h-10 px-4 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-semibold text-white cursor-pointer"
               >
                 Reintentar conexión
               </button>
@@ -710,10 +710,10 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
               {(overview.categories.live.length > 0 ||
                 overview.categories.movies.length > 0 ||
                 overview.categories.series.length > 0) && (
-                <section className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+                <section className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5 space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
-                      <FolderOpen className="w-4 h-4 text-[#A78BFA]" />
+                      <FolderOpen className="w-4 h-4 text-[var(--brand-glow)]" />
                       <span>Directorio por categorías</span>
                     </h2>
                     <span className="text-xs text-zinc-400 tabular-nums">
@@ -806,7 +806,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => handlePlayLive(item)}
-                        className="scroll-snap-item w-[210px] sm:w-[230px] rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#7C3AED]/60 overflow-hidden text-left group shrink-0 cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                        className="scroll-snap-item w-[210px] sm:w-[230px] rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group shrink-0 cursor-pointer active:scale-[0.98] transition-all flex flex-col"
                       >
                         <div className="relative w-full aspect-video bg-black">
                           <PosterImage
@@ -817,7 +817,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                             fallbackTitle={item.name}
                             fallbackIcon={<Tv className="w-4 h-4" />}
                           />
-                          <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                          <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
                             <Play className="w-3.5 h-3.5 fill-current" />
                           </span>
                         </div>
@@ -859,7 +859,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => handlePlayMovie(item)}
-                        className="scroll-snap-item w-[140px] sm:w-[158px] rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#7C3AED]/60 overflow-hidden text-left group shrink-0 cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                        className="scroll-snap-item w-[140px] sm:w-[158px] rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group shrink-0 cursor-pointer active:scale-[0.98] transition-all flex flex-col"
                       >
                         <div className="relative w-full">
                           <PosterImage
@@ -869,7 +869,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                             fallbackTitle={item.name}
                             fallbackIcon={<Film className="w-4 h-4" />}
                           />
-                          <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                          <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
                             <Play className="w-3.5 h-3.5 fill-current" />
                           </span>
                         </div>
@@ -914,7 +914,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                           triggerHaptic('light');
                           setActiveSeriesModal(item);
                         }}
-                        className="scroll-snap-item w-[140px] sm:w-[158px] rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#7C3AED]/60 overflow-hidden text-left group shrink-0 cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                        className="scroll-snap-item w-[140px] sm:w-[158px] rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group shrink-0 cursor-pointer active:scale-[0.98] transition-all flex flex-col"
                       >
                         <div className="relative w-full">
                           <PosterImage
@@ -924,7 +924,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                             fallbackTitle={item.name}
                             fallbackIcon={<Clapperboard className="w-4 h-4" />}
                           />
-                          <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                          <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
                             <Play className="w-3.5 h-3.5 fill-current" />
                           </span>
                         </div>
@@ -950,7 +950,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
 
       {/* DEDICATED CHINA SPORT VIEW (HONG KONG · TAIWÁN · CHINA) */}
       {serverTab === 'china_sport' && (
-        <section className="space-y-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5">
+        <section className="space-y-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="space-y-0.5">
               <h2 className="font-display font-bold text-base text-white flex items-center gap-2">
@@ -1030,7 +1030,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                     triggerHaptic('medium');
                     onPlayChannel(ch);
                   }}
-                  className="rounded-2xl bg-black border border-white/[0.08] hover:border-red-500/60 p-3 text-left group cursor-pointer active:scale-[0.98] transition-all flex items-center gap-3"
+                  className="rounded-lg bg-black border border-white/[0.08] hover:border-red-500/60 p-3 text-left group cursor-pointer active:scale-[0.98] transition-all flex items-center gap-3"
                 >
                   <div
                     className="w-12 h-12 rounded-xl border border-white/[0.08] flex items-center justify-center shrink-0 overflow-hidden font-mono font-bold text-[11px] text-white"
@@ -1076,7 +1076,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
 
       {/* FULL ORGANIZED CATALOG VIEW (LIVE / MOVIES / SERIES) */}
       {serverTab !== 'overview' && serverTab !== 'china_sport' && (
-        <section className="space-y-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5">
+        <section className="space-y-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5">
           {/* SEARCH + CATEGORY SELECT */}
           <div className="flex flex-col md:flex-row md:items-center gap-2.5">
             <div className="relative flex-1 min-w-0">
@@ -1087,7 +1087,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                 onChange={(e) => setLocalSearch(e.target.value)}
                 placeholder={`Buscar en ${serverMeta.name}...`}
                 aria-label={`Buscar en ${serverMeta.name}`}
-                className="w-full min-h-11 pl-10 pr-9 rounded-xl bg-black border border-white/[0.08] focus:border-[#7C3AED] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+                className="w-full min-h-11 pl-10 pr-9 rounded-xl bg-black border border-white/[0.08] focus:border-[var(--brand-primary)] text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
               />
               {localSearch && (
                 <button
@@ -1106,7 +1106,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                 value={selectedCategoryId}
                 onChange={(e) => setSelectedCategoryId(e.target.value)}
                 aria-label="Filtrar por categoría"
-                className="min-h-11 px-3 rounded-xl bg-black border border-white/[0.08] focus:border-[#7C3AED] text-xs font-medium text-zinc-200 focus:outline-none max-w-full md:max-w-[260px] shrink-0 cursor-pointer"
+                className="min-h-11 px-3 rounded-xl bg-black border border-white/[0.08] focus:border-[var(--brand-primary)] text-xs font-medium text-zinc-200 focus:outline-none max-w-full md:max-w-[260px] shrink-0 cursor-pointer"
               >
                 <option value="all">Todas las categorías ({activeTabCategories.length})</option>
                 {activeTabCategories.map((cat) => (
@@ -1127,7 +1127,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                 onClick={() => setSelectedCategoryId('all')}
                 className={`min-h-9 px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   selectedCategoryId === 'all'
-                    ? 'bg-[#7C3AED] text-white'
+                    ? 'bg-[var(--brand-primary)] text-white'
                     : 'bg-black border border-white/[0.07] text-zinc-300 hover:text-white'
                 }`}
               >
@@ -1140,7 +1140,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                   onClick={() => setSelectedCategoryId(cat.id)}
                   className={`min-h-9 px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums ${
                     selectedCategoryId === cat.id
-                      ? 'bg-[#7C3AED] text-white'
+                      ? 'bg-[var(--brand-primary)] text-white'
                       : 'bg-black border border-white/[0.07] text-zinc-300 hover:text-white'
                   }`}
                 >
@@ -1172,7 +1172,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                   onClick={() => setLangFilter(lf.id)}
                   className={`min-h-9 px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     langFilter === lf.id
-                      ? 'bg-[#7C3AED] text-white'
+                      ? 'bg-[var(--brand-primary)] text-white'
                       : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
                   }`}
                 >
@@ -1198,7 +1198,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                 onClick={() => setSortMode('castellano')}
                 className={`min-h-8 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                   sortMode === 'castellano'
-                    ? 'bg-[#7C3AED]/30 text-[#DDD6FE]'
+                    ? 'bg-[var(--brand-primary)]/30 text-[#DDD6FE]'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -1221,7 +1221,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => handlePlayLive(item)}
-                      className="rounded-2xl bg-black border border-white/[0.08] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                      className="rounded-lg bg-black border border-white/[0.08] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
                     >
                       <div className="relative w-full aspect-video bg-black">
                         <PosterImage
@@ -1232,7 +1232,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                           fallbackTitle={item.name}
                           fallbackIcon={<Tv className="w-4 h-4" />}
                         />
-                        <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                        <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
                           <Play className="w-3.5 h-3.5 fill-current" />
                         </span>
                       </div>
@@ -1258,7 +1258,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => handlePlayMovie(item)}
-                      className="rounded-2xl bg-black border border-white/[0.08] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                      className="rounded-lg bg-black border border-white/[0.08] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
                     >
                       <div className="relative w-full">
                         <PosterImage
@@ -1268,7 +1268,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                           fallbackTitle={item.name}
                           fallbackIcon={<Film className="w-4 h-4" />}
                         />
-                        <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                        <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
                           <Play className="w-3.5 h-3.5 fill-current" />
                         </span>
                       </div>
@@ -1297,7 +1297,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                         triggerHaptic('light');
                         setActiveSeriesModal(item);
                       }}
-                      className="rounded-2xl bg-black border border-white/[0.08] hover:border-[#7C3AED]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
+                      className="rounded-lg bg-black border border-white/[0.08] hover:border-[var(--brand-primary)]/60 overflow-hidden text-left group cursor-pointer active:scale-[0.98] transition-all flex flex-col"
                     >
                       <div className="relative w-full">
                         <PosterImage
@@ -1307,7 +1307,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                           fallbackTitle={item.name}
                           fallbackIcon={<Clapperboard className="w-4 h-4" />}
                         />
-                        <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[#7C3AED] group-hover:border-[#7C3AED] transition-colors">
+                        <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full bg-black/75 border border-white/15 flex items-center justify-center text-white opacity-90 group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors">
                           <Play className="w-3.5 h-3.5 fill-current" />
                         </span>
                       </div>
@@ -1344,7 +1344,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
             <div className="py-10 text-center text-xs text-zinc-400 flex flex-col items-center gap-2">
               {browseState.loading ? (
                 <>
-                  <Loader2 className="w-5 h-5 animate-spin text-[#A78BFA]" />
+                  <Loader2 className="w-5 h-5 animate-spin text-[var(--brand-glow)]" />
                   <span>Cargando catálogo de {serverMeta.name}...</span>
                 </>
               ) : (

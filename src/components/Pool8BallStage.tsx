@@ -453,7 +453,7 @@ export const Pool8BallStage: React.FC<PoolStageProps> = ({
 
       <div
         ref={containerRef}
-        className="relative flex-1 min-h-0 rounded-2xl bg-[#07090E] border border-white/[0.09] overflow-hidden"
+        className="relative flex-1 min-h-0 rounded-lg bg-[#07090E] border border-white/[0.09] overflow-hidden"
       >
         <canvas
           ref={canvasRef}

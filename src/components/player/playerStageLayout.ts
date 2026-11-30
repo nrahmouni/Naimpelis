@@ -152,10 +152,10 @@ export function getPlayerSectionClass(opts: {
   if (opts.isStageFullscreen) return 'w-full bg-black overflow-visible';
   if (opts.isTvMode) return 'w-full h-screen h-full overflow-hidden bg-black';
   if (opts.isMinimized) {
-    return 'w-full overflow-hidden bg-black rounded-2xl border border-white/20 shadow-[0_24px_70px_rgba(0,0,0,0.9)]';
+    return 'w-full overflow-hidden bg-black rounded-lg border border-white/20 shadow-[0_24px_70px_rgba(0,0,0,0.9)]';
   }
   if (opts.isCinemaMode) return 'w-full bg-transparent';
-  return 'w-full overflow-hidden bg-black lg:rounded-2xl lg:border lg:border-white/[0.08] lg:shadow-2xl lg:shadow-black/60';
+  return 'w-full overflow-hidden bg-black lg:rounded-lg lg:border lg:border-white/[0.08] lg:shadow-2xl lg:shadow-black/60';
 }
 
 export function getStageWrapperStyle(isStageFullscreen: boolean): React.CSSProperties | undefined {
@@ -207,7 +207,7 @@ export function getStageWrapperClass(opts: {
     !opts.isMinimized &&
     !opts.isCompressed &&
     !opts.isTvMode
-      ? 'z-50 lg:rounded-2xl ring-1 ring-white/15 shadow-[0_24px_90px_rgba(0,0,0,0.96)]'
+      ? 'z-50 lg:rounded-lg ring-1 ring-white/15 shadow-[0_24px_90px_rgba(0,0,0,0.96)]'
       : '';
 
   return `relative w-full bg-black overflow-hidden select-none transition-[height] duration-200 ${heightCls} ${cinemaRingCls}`;

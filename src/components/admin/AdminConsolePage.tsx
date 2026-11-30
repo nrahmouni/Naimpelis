@@ -282,6 +282,33 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
     }
   };
 
+  const toggleFeatureFlag = async (key: string, enabled: boolean) => {
+    if (!adminToken || busyAction) return;
+    setBusyAction(`ff-${key}`);
+    setActionFeedback(null);
+    try {
+      const res = await fetch('/api/admin/feature-flags', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ key, enabled }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setActionFeedback(data?.error || `Error al actualizar flag: ${key}`);
+      } else {
+        setActionFeedback(`Feature flag "${key}" ${enabled ? 'activada' : 'desactivada'}`);
+        await fetchOverviewOnce(adminToken);
+      }
+    } catch {
+      setActionFeedback(`Error de red al cambiar flag: ${key}`);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleExportSnapshotJson = () => {
     if (!snapshot) return;
     const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
@@ -329,7 +356,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
         </header>
 
         <main className="flex-1 flex items-center justify-center p-6">
-          <div className="w-full max-w-md border border-white/10 bg-[#10121A] rounded-xl p-6 space-y-6">
+          <div className="w-full max-w-md border border-white/10 bg-[var(--bg-surface)] rounded-xl p-6 space-y-6">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-violet-300 text-xs font-medium">
                 <Lock className="w-4 h-4" />
@@ -483,7 +510,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar Contract */}
-        <header className="px-6 py-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-4 bg-[#0B0C11]">
+        <header className="px-6 py-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-4 bg-[var(--bg-surface)]">
           <div className="text-sm text-zinc-400 flex items-center gap-2 whitespace-nowrap">
             <span>Admin</span>
             <span aria-hidden="true">/</span>
@@ -531,7 +558,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
           {!snapshot ? (
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-24 rounded-lg border border-white/10 bg-[#10121A] animate-pulse" />
+                <div key={i} className="h-24 rounded-lg border border-white/10 bg-[var(--bg-surface)] animate-pulse" />
               ))}
             </div>
           ) : (
@@ -540,7 +567,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                 <div className="space-y-6">
                   {/* Top KPI Strip */}
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A]">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)]">
                       <div className="text-xs text-zinc-400 flex items-center justify-between">
                         <span>Event Loop p95</span>
                         <Activity className="w-3.5 h-3.5 text-zinc-500" />
@@ -553,7 +580,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A]">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)]">
                       <div className="text-xs text-zinc-400 flex items-center justify-between">
                         <span>Memoria y CPU</span>
                         <Cpu className="w-3.5 h-3.5 text-zinc-500" />
@@ -566,7 +593,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A]">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)]">
                       <div className="text-xs text-zinc-400 flex items-center justify-between">
                         <span>Canales en Salud</span>
                         <Radio className="w-3.5 h-3.5 text-zinc-500" />
@@ -579,7 +606,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A]">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)]">
                       <div className="text-xs text-zinc-400 flex items-center justify-between">
                         <span>Persistencia y Tiempo Activo</span>
                         <Database className="w-3.5 h-3.5 text-zinc-500" />
@@ -594,7 +621,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                   </div>
 
                   {/* Quick Operations */}
-                  <div className="flex flex-wrap items-center gap-3 p-4 rounded-lg border border-white/10 bg-[#10121A]">
+                  <div className="flex flex-wrap items-center gap-3 p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)]">
                     <span className="text-xs font-medium text-zinc-300 mr-2">Acciones operativas:</span>
                     <button
                       type="button"
@@ -634,12 +661,64 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                     </button>
                   </div>
 
+                  {/* Feature Flags Riffan OS v2 */}
+                  {Array.isArray(snapshot.featureFlags) && snapshot.featureFlags.length > 0 && (
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-semibold text-white">
+                            Feature Flags · Riffan OS v2 (Redis / SSE live push)
+                          </div>
+                          <div className="text-[11px] text-zinc-400">
+                            Activa o desactiva superficies v2 al instante sin redespliegue.
+                          </div>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        {snapshot.featureFlags.map((flag) => (
+                          <div
+                            key={flag.key}
+                            className="p-3 rounded-lg border border-white/[0.08] bg-[var(--bg-obsidian)] flex items-start justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-semibold text-white truncate">{flag.label}</span>
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-zinc-300">
+                                  {flag.phase}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-zinc-400 mt-1 line-clamp-2">{flag.description}</p>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={flag.enabled}
+                              disabled={Boolean(busyAction)}
+                              onClick={() => void toggleFeatureFlag(flag.key, !flag.enabled)}
+                              className={`relative w-10 h-5 rounded-full shrink-0 cursor-pointer transition-colors border ${
+                                flag.enabled
+                                  ? 'bg-[var(--brand-primary)] border-[var(--brand-glow)]/50'
+                                  : 'bg-white/10 border-white/15'
+                              }`}
+                            >
+                              <span
+                                className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${
+                                  flag.enabled ? 'translate-x-5' : 'translate-x-0.5'
+                                }`}
+                              />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Live Chart */}
                   <TelemetryTrendChart history={snapshot.latencyHistory} />
 
                   {/* Architecture Planes Grid */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A] space-y-2">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
                       <div className="font-semibold text-white">Plano Media & Streaming</div>
                       <div className="flex justify-between text-zinc-400">
                         <span>Modo</span>
@@ -661,7 +740,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A] space-y-2">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
                       <div className="font-semibold text-white">Worker & Push en Tiempo Real</div>
                       <div className="flex justify-between text-zinc-400">
                         <span>Worker Aislado</span>
@@ -685,7 +764,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A] space-y-2">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
                       <div className="font-semibold text-white">Salas & Clientes Live</div>
                       <div className="flex justify-between text-zinc-400">
                         <span>Salas activas</span>
@@ -713,7 +792,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                   </div>
 
                   {/* Service Mesh Table */}
-                  <div className="border border-white/10 rounded-lg bg-[#10121A] overflow-x-auto">
+                  <div className="border border-white/10 rounded-lg bg-[var(--bg-surface)] overflow-x-auto">
                     <div className="px-4 py-3 border-b border-white/10 text-sm font-medium text-white">
                       Malla de Servicios Internos (8 Dominios)
                     </div>
@@ -754,7 +833,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
               {activeTab === 'platforms' && (
                 <div className="space-y-6">
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A] space-y-2">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
                       <div className="flex items-center justify-between text-white font-semibold">
                         <span>RiffanTV Web & PWA</span>
                         <StatusLabel state={snapshot.verticals.riffanTvWeb.status === 'healthy' ? 'up' : 'degraded'} />
@@ -767,7 +846,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A] space-y-2">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
                       <div className="flex items-center justify-between text-white font-semibold">
                         <span>Google TV & /tv</span>
                         <Tv className="w-4 h-4 text-zinc-500" />
@@ -781,7 +860,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A] space-y-2">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
                       <div className="flex items-center justify-between text-white font-semibold">
                         <span>Android Mobile APK</span>
                         <Smartphone className="w-4 h-4 text-zinc-500" />
@@ -795,7 +874,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A] space-y-2">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
                       <div className="flex items-center justify-between text-white font-semibold">
                         <span>Riffan Music APK / PWA</span>
                         <Music2 className="w-4 h-4 text-zinc-500" />
@@ -811,7 +890,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                   </div>
 
                   {/* Client Web Vitals & QoE Table */}
-                  <div className="border border-white/10 rounded-lg bg-[#10121A] overflow-x-auto">
+                  <div className="border border-white/10 rounded-lg bg-[var(--bg-surface)] overflow-x-auto">
                     <div className="px-4 py-3 border-b border-white/10 text-sm font-medium text-white">
                       Telemetría Real por Plataforma (Web Vitals y Arranque de Reproductor)
                     </div>
@@ -856,25 +935,25 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
               {activeTab === 'channels' && (
                 <div className="space-y-6">
                   <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-xs">
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A]">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)]">
                       <div className="text-zinc-400">TDT España</div>
                       <div className="mt-1 text-xl font-mono font-semibold tabular-nums">{ch?.tdtChannelsCount}</div>
                     </div>
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A]">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)]">
                       <div className="text-zinc-400">Canales Català</div>
                       <div className="mt-1 text-xl font-mono font-semibold tabular-nums">{ch?.catalaChannelsCount}</div>
                     </div>
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A]">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)]">
                       <div className="text-zinc-400">Belix / RBTV</div>
                       <div className="mt-1 text-xl font-mono font-semibold tabular-nums">
                         {(ch?.belixChannelsCount || 0) + (ch?.rbtvChannelsCount || 0)}
                       </div>
                     </div>
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A]">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)]">
                       <div className="text-zinc-400">World IPTV</div>
                       <div className="mt-1 text-xl font-mono font-semibold tabular-nums">{ch?.worldChannelsCount}</div>
                     </div>
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A]">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)]">
                       <div className="text-zinc-400">HLS / TS Proxy Req</div>
                       <div className="mt-1 text-xl font-mono font-semibold tabular-nums">
                         {(mp?.metrics.hlsRequests || 0) + (mp?.metrics.tsRequests || 0)}
@@ -882,7 +961,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                     </div>
                   </div>
 
-                  <div className="border border-white/10 rounded-lg bg-[#10121A]">
+                  <div className="border border-white/10 rounded-lg bg-[var(--bg-surface)]">
                     <div className="px-4 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
                       <div className="text-sm font-medium text-white">
                         Señales Degradadas, Caídas o Solo-Audio ({filteredProblemTracks.length})
@@ -961,7 +1040,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
               {activeTab === 'content_ai' && (
                 <div className="space-y-6">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A] space-y-2">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
                       <div className="font-semibold text-white">Fútbol y Agenda 24/7</div>
                       <div className="flex justify-between text-zinc-400">
                         <span>Partidos en tablero</span>
@@ -983,7 +1062,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A] space-y-2">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
                       <div className="font-semibold text-white">Índice VOD y Catálogos</div>
                       <div className="flex justify-between text-zinc-400">
                         <span>Scheduler activo</span>
@@ -1008,7 +1087,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-lg border border-white/10 bg-[#10121A] space-y-2">
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
                       <div className="font-semibold text-white">Motor IA Gemini & Fallback</div>
                       <div className="flex justify-between text-zinc-400">
                         <span>API Key configurada</span>
@@ -1036,7 +1115,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
 
               {activeTab === 'rooms_logs' && (
                 <div className="space-y-6">
-                  <div className="border border-white/10 rounded-lg bg-[#10121A]">
+                  <div className="border border-white/10 rounded-lg bg-[var(--bg-surface)]">
                     <div className="px-4 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
                       <div className="text-sm font-medium text-white">
                         Eventos Operativos en Tiempo Real ({filteredRuntimeEvents.length})
@@ -1094,7 +1173,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                     </div>
                   </div>
 
-                  <div className="border border-white/10 rounded-lg bg-[#10121A] overflow-x-auto">
+                  <div className="border border-white/10 rounded-lg bg-[var(--bg-surface)] overflow-x-auto">
                     <div className="px-4 py-3 border-b border-white/10 text-sm font-medium text-white">
                       Registro Persistente de Auditoría Admin ({snapshot.auditEvents.length})
                     </div>
@@ -1126,7 +1205,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
 
               {activeTab === 'traceability' && (
                 <div className="space-y-6 text-xs">
-                  <div className="p-4 rounded-lg border border-white/10 bg-[#10121A] space-y-2">
+                  <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
                     <div className="text-sm font-medium text-white">
                       Registro de Trazabilidad y Fases Completadas
                     </div>
@@ -1137,7 +1216,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
 
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {Object.entries(snapshot.improvementsByPhase).map(([phase, count]) => (
-                      <div key={phase} className="p-4 rounded-lg border border-white/10 bg-[#10121A] flex items-center justify-between">
+                      <div key={phase} className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] flex items-center justify-between">
                         <span className="text-zinc-200 font-medium">{phase}</span>
                         <span className="font-mono tabular-nums text-violet-300">{count} mejoras</span>
                       </div>

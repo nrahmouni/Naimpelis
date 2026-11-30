@@ -117,8 +117,8 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
   if (tracks.length === 0) return null;
 
   return (
-    <div ref={containerRef} className="relative flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
-      <div className="flex flex-wrap items-center gap-1 bg-white/[0.04] p-1 rounded-2xl border border-white/[0.08] max-w-full">
+    <div ref={containerRef} className="relative flex items-center gap-1.5 min-w-0 max-w-full">
+      <div className="flex items-center gap-1 bg-white/[0.05] p-0.5 rounded-full border border-white/[0.08] max-w-full">
         {quickSlots.map(({ tr, idx, resLabel, langCode }, slotIdx) => {
           const isActive = idx === activeTrackIndex;
           const langInfo =
@@ -132,12 +132,12 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                 triggerHaptic('light');
                 onSelectTrack(idx, 0);
               }}
-              className={`min-h-[36px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap cursor-pointer active:scale-95 transition-all ${
+              className={`min-h-8 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap cursor-pointer active:scale-95 transition-all ${
                 slotIdx > 0 && tracks.length > 2 ? 'hidden sm:inline-flex' : 'inline-flex'
               } items-center gap-1.5 ${
                 isActive
-                  ? 'bg-[#7C3AED] text-white shadow-[0_4px_14px_rgba(124,58,237,0.4)]'
-                  : 'text-zinc-200 hover:bg-white/10'
+                  ? 'bg-white/[0.15] text-white'
+                  : 'text-zinc-300 hover:bg-white/[0.08] hover:text-white'
               }`}
             >
               <FlagBadgeSvg code={langInfo.flag} className="w-3.5 h-2.5 shrink-0" />
@@ -149,7 +149,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                   resLabel === '4K'
                     ? 'text-amber-300'
                     : isActive
-                    ? 'text-white/90'
+                    ? 'text-zinc-200'
                     : 'text-zinc-400'
                 }`}
               >
@@ -168,14 +168,15 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
             }}
             aria-expanded={drawerOpen}
             aria-haspopup="dialog"
-            className={`min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5 ${
+            className={`min-h-8 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1 ${
               drawerOpen
-                ? 'bg-white/[0.14] text-white'
-                : 'text-[#C4B5FD] hover:bg-white/10 hover:text-white'
+                ? 'bg-white/[0.16] text-white'
+                : 'text-zinc-300 hover:bg-white/[0.08] hover:text-white'
             }`}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-            <span className="tabular-nums">
+            <SlidersHorizontal className="w-3 h-3 shrink-0" />
+            <span className="tabular-nums sm:hidden">{tracks.length}</span>
+            <span className="tabular-nums hidden sm:inline">
               {pickLang(lang, {
                 es: `Alternativas (${tracks.length})`,
                 ca: `Alternatives (${tracks.length})`,
@@ -201,7 +202,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
             <div
               aria-hidden="true"
               onClick={() => setDrawerOpen(false)}
-              className="fixed inset-0 z-[10049] bg-black/65 backdrop-blur-[2px]"
+              className="fixed inset-0 z-[10049] bg-black/65"
             />
             <div
               ref={drawerRef}
@@ -211,12 +212,12 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                 ca: 'Tots els senyals disponibles',
                 en: 'All available live feeds',
               })}
-              className="fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-md sm:w-[440px] max-h-[78dvh] flex flex-col rounded-2xl bg-[#0D0F17]/98 backdrop-blur-2xl border border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden z-[10050] animate-fade-in"
+              className="fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-md sm:w-[440px] max-h-[78dvh] flex flex-col rounded-xl bg-[var(--bg-surface)]/95 border border-white/[0.12] shadow-[0_28px_72px_rgba(0,0,0,0.92)] overflow-hidden z-[10050] animate-fade-in"
             >
-          <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <Radio className="w-4 h-4 text-[#EB0400] shrink-0" />
-              <span className="text-xs font-extrabold tracking-wide text-white truncate">
+              <Radio className="w-4 h-4 text-rose-500 shrink-0" />
+              <span className="text-xs font-bold tracking-wide text-white truncate">
                 {pickLang(lang, {
                   es: `Señales en directo (${tracks.length})`,
                   ca: `Senyals en directe (${tracks.length})`,
@@ -228,20 +229,20 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
               type="button"
               onClick={() => setDrawerOpen(false)}
               aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
-              className="min-w-8 min-h-8 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+              className="min-w-8 min-h-8 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
           {availableLangs.length > 1 && (
-            <div className="px-3 py-2 border-b border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+            <div className="px-3.5 py-2.5 border-b border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
               <button
                 type="button"
                 onClick={() => setLangFilter('ALL')}
-                className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                className={`min-h-8 px-3 rounded-full text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                   langFilter === 'ALL'
-                    ? 'bg-[#7C3AED] text-white'
+                    ? 'rtv-cta-primary'
                     : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
                 }`}
               >
@@ -255,9 +256,9 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                     key={code}
                     type="button"
                     onClick={() => setLangFilter(code)}
-                    className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    className={`min-h-8 px-3 rounded-full text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                       active
-                        ? 'bg-[#7C3AED] text-white'
+                        ? 'rtv-cta-primary'
                         : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
                     }`}
                   >
@@ -270,7 +271,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
             </div>
           )}
 
-          <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
             {filteredSignals.map(({ tr, idx, langCode, resLabel, displayTitle }) => {
               const active = idx === activeTrackIndex;
               const info = LANGUAGE_LABELS[langCode] || LANGUAGE_LABELS.ES;
@@ -283,16 +284,16 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                     onSelectTrack(idx, 0);
                     setDrawerOpen(false);
                   }}
-                  className={`w-full min-h-12 px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2.5 cursor-pointer transition-all border ${
+                  className={`w-full min-h-12 px-3.5 py-2.5 rounded-lg text-left flex items-center justify-between gap-2.5 cursor-pointer transition-all border ${
                     active
-                      ? 'bg-[#7C3AED]/25 border-[#8B5CF6] text-white'
-                      : 'bg-white/[0.03] hover:bg-white/[0.08] border-white/[0.06] text-zinc-200'
+                      ? 'bg-white/[0.11] border-white/30 text-white'
+                      : 'bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.06] text-zinc-200'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <FlagBadgeSvg code={info.flag} className="w-4 h-3 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-xs font-bold leading-snug text-white break-words">
+                      <div className="text-xs font-semibold leading-snug text-white break-words">
                         {displayTitle}
                       </div>
                       <div className="text-[11px] text-zinc-400 font-mono tabular-nums flex items-center gap-1.5">
@@ -309,7 +310,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                       </div>
                     </div>
                   </div>
-                  {active && <Check className="w-4 h-4 text-[#A78BFA] shrink-0" />}
+                  {active && <Check className="w-4 h-4 text-white shrink-0" />}
                 </button>
               );
             })}

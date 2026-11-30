@@ -90,7 +90,7 @@ export const CatalaEpisodePickerModal: React.FC<CatalaEpisodePickerModalProps> =
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4 animate-fade-in"
+      className="fixed inset-0 z-[65] bg-black/85 flex items-end sm:items-center justify-center sm:p-4 animate-fade-in"
     >
       <div
         ref={modalRef}
@@ -99,16 +99,16 @@ export const CatalaEpisodePickerModal: React.FC<CatalaEpisodePickerModalProps> =
         aria-label={selectedSeries.title}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[940px] max-h-[93dvh] sm:max-h-[89dvh] rounded-t-3xl sm:rounded-3xl bg-[#0D0D12] border-t sm:border border-white/[0.08] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden outline-none"
+        className="w-full sm:max-w-[940px] max-h-[93dvh] sm:max-h-[89dvh] rounded-t-xl sm:rounded-xl bg-[var(--bg-surface)] border-t sm:border border-white/[0.08] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden outline-none"
       >
         <div className="sm:hidden pt-2 flex justify-center shrink-0">
           <div className="w-10 h-1.5 rounded-full bg-white/25" />
         </div>
 
         {/* Header */}
-        <div className="relative px-4 py-3.5 sm:px-6 sm:py-4 bg-gradient-to-b from-[#161224] to-[#0D0D12] border-b border-white/[0.08] space-y-2.5 shrink-0">
+        <div className="relative px-4 py-3.5 sm:px-6 sm:py-4 bg-gradient-to-b from-[#161224] to-[var(--bg-surface)] border-b border-white/[0.08] space-y-2.5 shrink-0">
           <div className="flex items-center justify-between gap-2">
-            <div className="text-xs text-[#A78BFA] font-semibold break-words">
+            <div className="text-xs text-[var(--brand-glow)] font-semibold break-words">
               <span>Anime en Català</span>
               <span className="mx-1.5 text-zinc-500">·</span>
               <span className="text-zinc-300 font-normal">
@@ -143,7 +143,7 @@ export const CatalaEpisodePickerModal: React.FC<CatalaEpisodePickerModalProps> =
                   onPlayEpisode(selectedSeries, orderedCatEps[0]);
                   onClose();
                 }}
-                className="min-h-[44px] px-4 rounded-2xl bg-[#E11D48] hover:bg-[#BE123C] text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="min-h-[44px] px-4 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>Reproduir Cap. 1</span>
@@ -184,8 +184,8 @@ export const CatalaEpisodePickerModal: React.FC<CatalaEpisodePickerModalProps> =
                     }}
                     className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
                       active
-                        ? 'bg-[#7C3AED] text-white border-[#8B5CF6] shadow-[0_4px_16px_rgba(124,58,237,0.35)]'
-                        : 'bg-[#000000] text-zinc-300 border-white/[0.08] hover:bg-[#14141C]'
+                        ? 'bg-[var(--brand-primary)] text-white border-[#8B5CF6] shadow-[0_4px_16px_rgba(124,58,237,0.35)]'
+                        : 'bg-[var(--bg-obsidian)] text-zinc-300 border-white/[0.08] hover:bg-[var(--bg-elevated)]'
                     }`}
                   >
                     {sn.name}
@@ -285,7 +285,7 @@ export const CatalaEpisodePickerModal: React.FC<CatalaEpisodePickerModalProps> =
               {visibleCatEps.map((ep) => (
                 <div
                   key={ep.id}
-                  className="group relative min-w-0 text-left rounded-2xl bg-[#000000] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#8B5CF6]/45 p-3 sm:p-3.5 flex items-center gap-3 transition-colors"
+                  className="group relative min-w-0 text-left rounded-lg bg-[var(--bg-obsidian)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[#8B5CF6]/45 p-3 sm:p-3.5 flex items-center gap-3 transition-colors"
                 >
                   <button
                     type="button"
@@ -295,9 +295,9 @@ export const CatalaEpisodePickerModal: React.FC<CatalaEpisodePickerModalProps> =
                       onClose();
                     }}
                     aria-label={`${pickLang(lang, { es: 'Reproducir', ca: 'Reproduir', en: 'Play' })} ${ep.episodeNumber}. ${ep.title}`}
-                    className="absolute inset-0 z-0 cursor-pointer rounded-2xl focus-visible:outline-2 focus-visible:outline-[#7C3AED]"
+                    className="absolute inset-0 z-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-[#7C3AED]"
                   />
-                  <div className="relative w-28 sm:w-36 aspect-video rounded-xl overflow-hidden bg-[#0D0D12] shrink-0 pointer-events-none z-[1]">
+                  <div className="relative w-28 sm:w-36 aspect-video rounded-xl overflow-hidden bg-[var(--bg-surface)] shrink-0 pointer-events-none z-[1]">
                     <PosterImage
                       src={ep.still || selectedSeries.backdrop}
                       alt={ep.title}
@@ -306,7 +306,7 @@ export const CatalaEpisodePickerModal: React.FC<CatalaEpisodePickerModalProps> =
                       fallbackIcon={<Tv className="w-5 h-5 text-zinc-500" />}
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent flex items-center justify-center">
-                      <div className="w-8 h-8 rounded-full bg-[#7C3AED]/95 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                      <div className="w-8 h-8 rounded-full bg-[var(--brand-primary)]/95 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
                         <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                       </div>
                     </div>
@@ -320,7 +320,7 @@ export const CatalaEpisodePickerModal: React.FC<CatalaEpisodePickerModalProps> =
                       {ep.episodeNumber}. {ep.title}
                     </h4>
                     <div className="text-[11px] text-zinc-400 flex flex-wrap items-center gap-1.5 tabular-nums">
-                      <span className="text-[#A78BFA] font-semibold">Català</span>
+                      <span className="text-[var(--brand-glow)] font-semibold">Català</span>
                       {ep.runtime ? (
                         <>
                           <span aria-hidden="true">·</span>

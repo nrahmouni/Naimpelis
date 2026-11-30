@@ -30,7 +30,7 @@ export const TacticalPitchHalf: React.FC<{
   return (
     <div className="space-y-2.5">
       {/* Team Header Strip matching Sofascore screenshots */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-[#1A1E29] border border-white/[0.08]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[#1A1E29] border border-white/[0.08]">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="font-display font-bold text-sm text-white truncate">
             {lineup.teamName}
@@ -59,7 +59,7 @@ export const TacticalPitchHalf: React.FC<{
 
       {/* Vertical Tactical Pitch */}
       <div
-        className={`relative w-full h-[390px] sm:h-[430px] rounded-2xl overflow-hidden border border-white/[0.1] shadow-inner select-none ${
+        className={`relative w-full h-[390px] sm:h-[430px] rounded-lg overflow-hidden border border-white/[0.1] shadow-inner select-none ${
           side === 'home'
             ? 'bg-gradient-to-b from-[#16271D] via-[#132018] to-[#101816]'
             : 'bg-gradient-to-b from-[#101816] via-[#131C26] to-[#13202B]'
@@ -162,7 +162,7 @@ export const TacticalPitchHalf: React.FC<{
       </div>
 
       {/* Coach + Substitutes */}
-      <div className="rounded-2xl bg-[#1A1E29] border border-white/[0.07] p-3 space-y-2.5">
+      <div className="rounded-lg bg-[#1A1E29] border border-white/[0.07] p-3 space-y-2.5">
         <div className="flex items-center justify-between text-xs border-b border-white/[0.06] pb-2">
           <span className="font-bold uppercase tracking-wider text-zinc-400 text-[10px]">
             {pickLang(lang, { es: 'Suplentes', ca: 'Suplents', en: 'Substitutes' })} ({lineup.substitutes.length})
@@ -186,7 +186,7 @@ export const TacticalPitchHalf: React.FC<{
                   triggerHaptic('light');
                   onSelectPlayer(sub);
                 }}
-                className="p-2 rounded-xl bg-[#242833] hover:bg-[#2C313E] flex items-center justify-between gap-2 text-left text-xs cursor-pointer transition-colors"
+                className="p-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-[#2C313E] flex items-center justify-between gap-2 text-left text-xs cursor-pointer transition-colors"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <PlayerAvatarImg

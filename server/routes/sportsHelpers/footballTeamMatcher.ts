@@ -740,46 +740,10 @@ function mapConfirmedEnglishBroadcasterToTracks(
 ): void {
   const b = broadcasterName.toLowerCase();
 
-  if (/sky sports premier league/.test(b)) {
-    pushTrack({
-      id: `${matchId}-en-sky-pl`,
-      label: 'Sky Sports Premier League (UK)',
-      lang: 'EN',
-      quality: '1080p',
-      sourceUrl: 'https://cdn.stmify.com/out/v1/SKY_SPORTS_PREMIER_LEAGUE/index.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    return;
-  }
-
-  if (/sky sports main event|sky sports football|sky sports 1/.test(b)) {
-    pushTrack({
-      id: `${matchId}-en-sky1`,
-      label: 'Sky Sports 1 / Main Event (UK)',
-      lang: 'EN',
-      quality: '1080p',
-      sourceUrl: 'http://45.228.234.9:8000/play/a06b/index.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    return;
-  }
-
-  if (/sky sports mix|sky sports action|sky sports 2/.test(b)) {
-    pushTrack({
-      id: `${matchId}-en-sky2`,
-      label: 'Sky Sports 2 / Action (UK)',
-      lang: 'EN',
-      quality: '1080p',
-      sourceUrl: 'http://200.115.120.1:8000/play/ca82266/index.m3u8',
-      resolverType: 'tdt_hls',
-    });
-    return;
-  }
-
-  if (/tnt sports/.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
+  if (/sky sports|tnt sports/.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
     pushTrack({
       id: `${matchId}-en-tnt`,
-      label: 'TNT Sports UK HD',
+      label: 'TNT Sports / UK Football HD',
       lang: 'EN',
       quality: '1080p',
       sourceUrl: 'https://streamxhd.sbs/live2.php?stream=tntsports',

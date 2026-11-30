@@ -48,7 +48,7 @@ export const RiffanBrandLogo: React.FC<RiffanBrandLogoProps> = ({
 
   const frameClasses =
     resolvedFrame === 'glass'
-      ? 'rounded-[28%] bg-gradient-to-br from-[#191B2C]/95 via-[#0E1019]/95 to-[#07080C] backdrop-blur-xl border border-white/[0.14] shadow-[0_6px_22px_rgba(0,0,0,0.48),0_0_24px_rgba(145,70,255,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] group-hover:border-[#A78BFA]/45 transition-all'
+      ? 'rounded-[28%] bg-gradient-to-br from-[#191B2C]/95 via-[#0E1019]/95 to-[#07080C] border border-white/[0.14] shadow-[0_6px_22px_rgba(0,0,0,0.48),0_0_24px_rgba(145,70,255,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] group-hover:border-[#A78BFA]/45 transition-all'
       : resolvedFrame === 'obsidian'
       ? 'rounded-[26%] bg-gradient-to-br from-[#171A2B] via-[#090B12] to-[#020306] border border-white/15 shadow-[0_12px_36px_rgba(0,0,0,0.75)]'
       : 'bg-transparent';

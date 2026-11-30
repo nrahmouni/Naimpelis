@@ -61,7 +61,7 @@ export const SportsbookLiveTrackerPanel: React.FC<SportsbookLiveTrackerPanelProp
       })}
       className="bg-[#07090F] border-t border-white/[0.08] px-2 sm:px-3.5 py-2"
     >
-      <div className="max-w-6xl mx-auto rounded-2xl bg-[#0E131F] border border-white/[0.09] p-2 sm:p-3 space-y-2 shadow-[0_12px_34px_rgba(0,0,0,0.6)]">
+      <div className="max-w-6xl mx-auto rounded-lg bg-[#0E131F] border border-white/[0.09] p-2 sm:p-3 space-y-2 shadow-[0_12px_34px_rgba(0,0,0,0.6)]">
         {/* Single-Row Slim Sportsbook Scoreboard + AI Status + Refresh/Close Controls */}
         <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-[#080B12] border border-white/[0.07]">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
@@ -102,7 +102,7 @@ export const SportsbookLiveTrackerPanel: React.FC<SportsbookLiveTrackerPanelProp
             />
 
             {(analysis?.tvClock || statusLabel) && (
-              <span className="ml-0.5 px-1.5 py-0.5 rounded bg-[#00F593]/15 text-[#00F593] font-mono font-bold text-[10px] tabular-nums shrink-0 flex items-center gap-1">
+              <span className="ml-0.5 px-1.5 py-0.5 rounded bg-[var(--semantic-win)]/15 text-[var(--semantic-win)] font-mono font-bold text-[10px] tabular-nums shrink-0 flex items-center gap-1">
                 <span>{analysis?.tvClock || statusLabel}</span>
                 {typeof analysis?.streamDelaySec === 'number' && analysis.streamDelaySec >= 12 && (
                   <span className="text-[9px] text-zinc-300/80 font-normal">
@@ -119,7 +119,7 @@ export const SportsbookLiveTrackerPanel: React.FC<SportsbookLiveTrackerPanelProp
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <span className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#00F593]/10 text-[#00F593] text-[10px] font-bold">
+            <span className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--semantic-win)]/10 text-[var(--semantic-win)] text-[10px] font-bold">
               <Activity className={`w-3 h-3 ${isAnalyzing ? 'animate-pulse' : ''}`} />
               <span>
                 {analysis?.engineMode === 'gemini'
@@ -143,7 +143,7 @@ export const SportsbookLiveTrackerPanel: React.FC<SportsbookLiveTrackerPanelProp
               })}
               className="min-h-[32px] min-w-[32px] px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-[11px] font-semibold text-zinc-200 flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isAnalyzing ? 'animate-spin text-[#00F593]' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${isAnalyzing ? 'animate-spin text-[var(--semantic-win)]' : ''}`} />
             </button>
             <button
               type="button"

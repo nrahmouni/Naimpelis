@@ -135,27 +135,6 @@ export const INTERNATIONAL_DOC_AND_US_CHANNELS: InternationalTdtChannelDef[] = [
     ],
   },
   {
-    id: 'doc-lovenature-es',
-    dial: 345,
-    name: 'Love Nature en Español',
-    shortMark: 'LOVE NAT',
-    brandTone: '#16A34A',
-    network: 'Love Nature',
-    category: 'documentales',
-    quality: '1080p HD',
-    description: 'Documentales de naturaleza y fauna salvaje en ultra alta definición en español',
-    channels: [
-      {
-        id: 'doc-lovenature-es-1',
-        label: 'Señal Love Nature Español HD',
-        lang: 'ES',
-        quality: '1080p',
-        sourceUrl: 'https://bantel-cdn1.iptvperu.tv:1936/ZyphraCast/love-nature/chunks.m3u8',
-        resolverType: 'tdt_hls',
-      },
-    ],
-  },
-  {
     id: 'doc-naturetime',
     dial: 346,
     name: 'NatureTime Global',

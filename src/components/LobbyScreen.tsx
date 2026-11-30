@@ -72,10 +72,10 @@ const TV_FOCUS_CLASS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:shadow-[0_0_24px_rgba(124,58,237,0.85)]';
 
 const AVATAR_GRADIENTS = [
-  'from-[#7C3AED] to-[#4F46E5]',
+  'from-[var(--brand-primary)] to-[#4F46E5]',
   'from-[#8B5CF6] to-[#EC4899]',
   'from-[#6366F1] to-[#06B6D4]',
-  'from-[#7C3AED] to-[#10B981]',
+  'from-[var(--brand-primary)] to-[#10B981]',
   'from-[#9333EA] to-[#2563EB]',
   'from-[#A855F7] to-[#E11D48]',
 ];
@@ -274,7 +274,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 zh: '安装 PWA / 智能电视',
                 rif: 'Sbedd PWA / Smart TV',
               })}
-              className={`min-h-[44px] min-w-[44px] rounded-xl bg-[#0A0A0E]/85 hover:bg-[#14141C] backdrop-blur-xl border border-white/[0.1] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all ${TV_FOCUS_CLASS}`}
+              className={`min-h-[44px] min-w-[44px] rounded-xl bg-[var(--bg-surface)]/85 hover:bg-[var(--bg-elevated)] border border-white/[0.1] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all ${TV_FOCUS_CLASS}`}
             >
               <Download className="w-4 h-4 shrink-0" />
             </button>
@@ -297,7 +297,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   zh: '切换语言',
                   rif: 'Beddel tutlayt',
                 })}
-                className={`min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-[#0A0A0E]/85 hover:bg-[#14141C] backdrop-blur-xl border border-white/[0.1] flex items-center gap-1.5 text-xs font-mono font-bold text-white whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${TV_FOCUS_CLASS}`}
+                className={`min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-[var(--bg-surface)]/85 hover:bg-[var(--bg-elevated)] border border-white/[0.1] flex items-center gap-1.5 text-xs font-mono font-bold text-white whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all ${TV_FOCUS_CLASS}`}
               >
                 <FlagBadgeSvg code={currentLangMeta.flag} className="w-4 h-3 shrink-0" />
                 <span>{currentLangMeta.short}</span>
@@ -318,7 +318,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     zh: '语言',
                     rif: 'Tutlayin',
                   })}
-                  className="absolute right-0 top-full mt-2 w-44 p-1.5 rounded-xl bg-[#0A0A0E]/98 backdrop-blur-2xl border border-white/[0.12] shadow-[0_24px_60px_rgba(0,0,0,0.92)] z-50 space-y-0.5"
+                  className="absolute right-0 top-full mt-2 w-44 p-1.5 rounded-xl bg-[var(--bg-surface)]/98 border border-white/[0.12] shadow-[0_24px_60px_rgba(0,0,0,0.92)] z-50 space-y-0.5"
                 >
                   {LANG_OPTIONS.map((opt) => {
                     const active = opt.code === lang;
@@ -369,7 +369,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 zh: '设置',
                 rif: 'Iseɣzanen',
               })}
-              className={`min-h-[44px] min-w-[44px] rounded-xl bg-[#0A0A0E]/85 hover:bg-[#14141C] backdrop-blur-xl border border-white/[0.1] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all ${TV_FOCUS_CLASS}`}
+              className={`min-h-[44px] min-w-[44px] rounded-xl bg-[var(--bg-surface)]/85 hover:bg-[var(--bg-elevated)] border border-white/[0.1] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all ${TV_FOCUS_CLASS}`}
             >
               <Settings className="w-4 h-4 shrink-0" />
             </button>
@@ -390,7 +390,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <p className="rtv-kicker text-zinc-400">
                   RIFFAN TV · STREAMING ARCHITECTURE
                 </p>
-                <h1 className="font-display font-bold text-[2.4rem] sm:text-[3.1rem] lg:text-[3.6rem] leading-[0.98] tracking-[-0.04em] text-balance text-[#F4F5F8]">
+                <h1 className="font-display font-bold text-[2.4rem] sm:text-[3.1rem] lg:text-[3.6rem] leading-[0.98] tracking-[-0.04em] text-balance text-[var(--text-primary)]">
                   {pickLang(lang, {
                     es: 'Cine y TV juntos.',
                     ca: 'Cinema i TV junts.',
@@ -413,7 +413,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.34, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-                className="relative overflow-hidden rounded-2xl bg-[#0A0A0E]/92 backdrop-blur-2xl border border-white/[0.1] shadow-[0_28px_80px_rgba(0,0,0,0.92)] p-4 sm:p-5 space-y-3.5"
+                className="relative overflow-hidden rounded-lg bg-[var(--bg-surface)]/92 border border-white/[0.1] shadow-[0_28px_80px_rgba(0,0,0,0.92)] p-4 sm:p-5 space-y-3.5"
               >
                 {/* Sliding Mode Tabs */}
                 <div
@@ -701,7 +701,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.38, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
               aria-hidden="true"
-              className="hidden lg:grid lg:col-span-6 grid-cols-2 border border-white/[0.1] rounded-2xl overflow-hidden bg-[#08080C]/80 backdrop-blur-xl divide-x divide-y divide-white/[0.08]"
+              className="hidden lg:grid lg:col-span-6 grid-cols-2 border border-white/[0.1] rounded-lg overflow-hidden bg-[var(--bg-obsidian)]/80 divide-x divide-y divide-white/[0.08]"
             >
               {[
                 {

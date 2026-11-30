@@ -197,7 +197,7 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
 
           {loadingDiscover && discoverItems.length === 0 ? (
             <div className="py-10 flex items-center justify-center gap-2 text-xs text-zinc-400">
-              <Loader2 className="w-5 h-5 animate-spin text-[#9146FF]" />
+              <Loader2 className="w-5 h-5 animate-spin text-[var(--brand-primary)]" />
               <span>
                 {pickLang(lang, {
                   es: 'Cargando títulos...',
@@ -241,7 +241,7 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
                     type="button"
                     disabled={loadingDiscover}
                     onClick={() => fetchDiscoveryGrid(discoverPage + 1, true)}
-                    className="min-h-12 px-6 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-bold text-white flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="min-h-12 px-6 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-bold text-white flex items-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {loadingDiscover ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -269,7 +269,7 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-2xl bg-white/[0.04] skeleton-shimmer"
+              className="w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-lg bg-white/[0.04] skeleton-shimmer"
             />
           ))}
         </div>

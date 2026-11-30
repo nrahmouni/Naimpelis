@@ -223,22 +223,16 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
     sourceUrl: 'https://rmtv.akamaized.net/hls/live/2043153/rmtv-es-web/master.m3u8',
     resolverType: 'tdt_hls',
   },
-  'uk-sky-premier': {
-    label: 'Sky Sports Premier League (UK)',
+  'uk-eurosport-1': {
+    label: 'Eurosport 1 UK / Europe',
     lang: 'EN',
-    sourceUrl: 'https://cdn.stmify.com/out/v1/SKY_SPORTS_PREMIER_LEAGUE/index.m3u8',
+    sourceUrl: 'https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1/live.livx/playlist.m3u8',
     resolverType: 'tdt_hls',
   },
-  'uk-sky-sports-1': {
-    label: 'Sky Sports 1 (UK 1080p)',
+  'uk-eurosport-2': {
+    label: 'Eurosport 2 UK / Europe',
     lang: 'EN',
-    sourceUrl: 'http://45.228.234.9:8000/play/a06b/index.m3u8',
-    resolverType: 'tdt_hls',
-  },
-  'uk-sky-sports-2': {
-    label: 'Sky Sports 2 (UK 1080p)',
-    lang: 'EN',
-    sourceUrl: 'http://200.115.120.1:8000/play/ca82266/index.m3u8',
+    sourceUrl: 'https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_2/live.livx/playlist.m3u8',
     resolverType: 'tdt_hls',
   },
   'tnt-sports': {

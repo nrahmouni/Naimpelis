@@ -43,11 +43,11 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
         ca: 'Canals similars',
         en: 'Similar Channels',
       })}
-      className="rounded-2xl bg-[#111218]/90 border border-white/[0.08] p-3.5 sm:p-4 space-y-3 shadow-[0_12px_34px_rgba(0,0,0,0.45)]"
+      className="rounded-lg bg-[#111218]/90 border border-white/[0.08] p-3.5 sm:p-4 space-y-3 shadow-[0_12px_34px_rgba(0,0,0,0.45)]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-start gap-2 min-w-0">
-          <Tv className="w-4 h-4 text-[#BF94FF] shrink-0 mt-0.5" />
+          <Tv className="w-4 h-4 text-[var(--brand-glow)] shrink-0 mt-0.5" />
           <div className="min-w-0">
             <h3 className="font-display font-bold text-xs sm:text-sm text-white leading-tight">
               {pickLang(lang, {
@@ -71,7 +71,7 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
             type="button"
             onClick={() => scrollCarouselBy(-1)}
             aria-label={pickLang(lang, { es: 'Anterior', ca: 'Anterior', en: 'Previous' })}
-            className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-[#9146FF] border border-white/[0.08] hover:border-[#9146FF] text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+            className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-[var(--brand-primary)] border border-white/[0.08] hover:border-[var(--brand-primary)] text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -79,7 +79,7 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
             type="button"
             onClick={() => scrollCarouselBy(1)}
             aria-label={pickLang(lang, { es: 'Siguiente', ca: 'Següent', en: 'Next' })}
-            className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-[#9146FF] border border-white/[0.08] hover:border-[#9146FF] text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+            className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-[var(--brand-primary)] border border-white/[0.08] hover:border-[var(--brand-primary)] text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -97,7 +97,7 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
               key={ch.id}
               type="button"
               onClick={() => onZapChannel(ch)}
-              className="scroll-snap-item group w-[264px] sm:w-[284px] shrink-0 rounded-2xl bg-[#161822] hover:bg-[#1D2030] border border-white/[0.08] hover:border-[#9146FF]/65 overflow-hidden text-left active:scale-[0.97] transition-all cursor-pointer shadow-md flex flex-col justify-between"
+              className="scroll-snap-item group w-[264px] sm:w-[284px] shrink-0 rounded-lg bg-[#161822] hover:bg-[#1D2030] border border-white/[0.08] hover:border-[var(--brand-primary)]/65 overflow-hidden text-left active:scale-[0.97] transition-all cursor-pointer shadow-md flex flex-col justify-between"
             >
               <div
                 className="relative min-h-[82px] px-3.5 py-2.5 flex items-center justify-between gap-2.5 border-b border-white/[0.06]"
@@ -125,7 +125,7 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
                   </div>
                 </div>
 
-                <span className="w-8 h-8 rounded-full bg-black/55 border border-white/20 flex items-center justify-center text-white group-hover:bg-[#9146FF] group-hover:border-[#9146FF] transition-colors shrink-0">
+                <span className="w-8 h-8 rounded-full bg-black/55 border border-white/20 flex items-center justify-center text-white group-hover:bg-[var(--brand-primary)] group-hover:border-[var(--brand-primary)] transition-colors shrink-0">
                   {isZapping ? (
                     <RiffanSpinner size={14} tone="current" />
                   ) : (
@@ -137,7 +137,7 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
               <div className="p-3 space-y-2 flex-1 flex flex-col justify-between bg-[#131520]/80">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                    <span className="text-[#BF94FF] font-bold tabular-nums">
+                    <span className="text-[var(--brand-glow)] font-bold tabular-nums">
                       {pickLang(lang, { es: 'AHORA', ca: 'ARA', en: 'NOW' })} · {miniGuide.startLabel} — {miniGuide.stopLabel}
                     </span>
                     <span className="text-zinc-400 tabular-nums shrink-0">
@@ -152,7 +152,7 @@ export const SimilarChannelsCarousel: React.FC<SimilarChannelsCarouselProps> = (
                 <div className="space-y-1.5">
                   <div className="w-full h-1 rounded-full bg-white/[0.08] overflow-hidden">
                     <div
-                      className="h-full bg-[#9146FF]"
+                      className="h-full bg-[var(--brand-primary)]"
                       style={{ width: `${miniGuide.progressPct}%` }}
                     />
                   </div>

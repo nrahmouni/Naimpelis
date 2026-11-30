@@ -49,8 +49,8 @@ export const VoiceHeaderBar: React.FC<VoiceHeaderBarProps> = ({
   return (
     <div className="relative z-10 px-4 sm:px-5 pt-4 pb-3 flex items-center justify-between gap-2 border-b border-white/[0.08]">
       <div className="flex items-center gap-2.5 min-w-0">
-        <div className="w-9 h-9 rounded-2xl bg-gradient-to-tr from-[#9146FF] to-[#00F0FF] p-[1.5px] shadow-[0_0_16px_rgba(145,70,255,0.45)] shrink-0">
-          <div className="w-full h-full rounded-[14px] bg-[#10121C] flex items-center justify-center text-[#BF94FF]">
+        <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-[var(--brand-primary)] to-[#00F0FF] p-[1.5px] shadow-[0_0_16px_rgba(145,70,255,0.45)] shrink-0">
+          <div className="w-full h-full rounded-[14px] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--brand-glow)]">
             <RiffanVoiceMicIcon
               size={20}
               animate={liveStatus === 'live' || isListening ? 'always' : 'hover'}
@@ -91,16 +91,16 @@ export const VoiceHeaderBar: React.FC<VoiceHeaderBarProps> = ({
             useLiveApi
               ? liveStatus === 'live'
                 ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.3)]'
-                : 'bg-[#9146FF]/25 border border-[#9146FF]/50 text-[#E9D5FF]'
-              : 'bg-[#10121C] hover:bg-white/[0.08] text-zinc-400 border border-white/[0.08]'
+                : 'bg-[var(--brand-primary)]/25 border border-[var(--brand-primary)]/50 text-[#E9D5FF]'
+              : 'bg-[var(--bg-surface)] hover:bg-white/[0.08] text-zinc-400 border border-white/[0.08]'
           }`}
         >
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
               liveStatus === 'live'
-                ? 'bg-[#00F593] animate-pulse'
+                ? 'bg-[var(--semantic-win)] animate-pulse'
                 : useLiveApi
-                ? 'bg-[#BF94FF]'
+                ? 'bg-[var(--brand-glow)]'
                 : 'bg-zinc-500'
             }`}
           />
@@ -118,8 +118,8 @@ export const VoiceHeaderBar: React.FC<VoiceHeaderBarProps> = ({
           })}
           className={`h-8 px-2.5 rounded-xl text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
             handsFree
-              ? 'bg-[#9146FF] text-white shadow-[0_0_14px_rgba(145,70,255,0.45)]'
-              : 'bg-[#10121C] hover:bg-white/[0.08] text-zinc-300 border border-white/[0.08]'
+              ? 'bg-[var(--brand-primary)] text-white shadow-[0_0_14px_rgba(145,70,255,0.45)]'
+              : 'bg-[var(--bg-surface)] hover:bg-white/[0.08] text-zinc-300 border border-white/[0.08]'
           }`}
         >
           <Radio className="w-3.5 h-3.5" />
@@ -132,7 +132,7 @@ export const VoiceHeaderBar: React.FC<VoiceHeaderBarProps> = ({
           type="button"
           onClick={onToggleMute}
           aria-label={voiceMuted ? 'Activar voz' : 'Silenciar voz'}
-          className="w-8 h-8 rounded-xl bg-[#10121C] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+          className="w-8 h-8 rounded-xl bg-[var(--bg-surface)] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
         >
           {voiceMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
         </button>
@@ -142,7 +142,7 @@ export const VoiceHeaderBar: React.FC<VoiceHeaderBarProps> = ({
             type="button"
             onClick={onClearMessages}
             aria-label={pickLang(lang, { es: 'Limpiar conversación', ca: 'Netejar xat', en: 'Clear chat', zh: '清空对话' })}
-            className="w-8 h-8 rounded-xl bg-[#10121C] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-xl bg-[var(--bg-surface)] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -155,7 +155,7 @@ export const VoiceHeaderBar: React.FC<VoiceHeaderBarProps> = ({
             onClose();
           }}
           aria-label={pickLang(lang, { es: 'Cerrar asistente', ca: 'Tancar', en: 'Close assistant', zh: '关闭' })}
-          className="w-8 h-8 rounded-xl bg-[#10121C] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+          className="w-8 h-8 rounded-xl bg-[var(--bg-surface)] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -195,15 +195,15 @@ export const VoiceOrbAndThread: React.FC<VoiceOrbAndThreadProps> = ({
         <div className="relative flex items-center justify-center">
           {isListening && (
             <>
-              <span className="absolute w-24 h-24 rounded-full bg-[#9146FF]/35 animate-ping opacity-65" />
-              <span className="absolute w-32 h-32 rounded-full bg-[#00F0FF]/18 blur-md animate-pulse" />
+              <span className="absolute w-24 h-24 rounded-full bg-[var(--brand-primary)]/35 animate-ping opacity-65" />
+              <span className="absolute w-32 h-32 rounded-full bg-[var(--accent-cyan)]/18 blur-md animate-pulse" />
             </>
           )}
           {isSpeaking && !isListening && (
-            <span className="absolute w-24 h-24 rounded-full border-2 border-[#9146FF]/60 animate-pulse" />
+            <span className="absolute w-24 h-24 rounded-full border-2 border-[var(--brand-primary)]/60 animate-pulse" />
           )}
           {isThinking && (
-            <span className="absolute w-24 h-24 rounded-full border-2 border-dashed border-[#BF94FF] animate-spin opacity-85" />
+            <span className="absolute w-24 h-24 rounded-full border-2 border-dashed border-[var(--brand-glow)] animate-spin opacity-85" />
           )}
 
           <motion.button
@@ -219,14 +219,14 @@ export const VoiceOrbAndThread: React.FC<VoiceOrbAndThreadProps> = ({
             }
             className={`relative z-10 w-18 h-18 rounded-full flex items-center justify-center transition-all duration-300 cursor-pointer ${
               isRecordingAudio
-                ? 'bg-gradient-to-tr from-rose-500 to-[#9146FF] text-white shadow-[0_0_32px_rgba(244,63,94,0.65)] scale-105'
+                ? 'bg-gradient-to-tr from-rose-500 to-[var(--brand-primary)] text-white shadow-[0_0_32px_rgba(244,63,94,0.65)] scale-105'
                 : isListening
-                ? 'bg-gradient-to-tr from-[#9146FF] to-[#00F0FF] text-white shadow-[0_0_32px_rgba(145,70,255,0.7)] scale-105'
+                ? 'bg-gradient-to-tr from-[var(--brand-primary)] to-[#00F0FF] text-white shadow-[0_0_32px_rgba(145,70,255,0.7)] scale-105'
                 : isThinking
-                ? 'bg-[#10121C] text-[#BF94FF] border border-[#9146FF]/50'
+                ? 'bg-[var(--bg-surface)] text-[var(--brand-glow)] border border-[var(--brand-primary)]/50'
                 : isSpeaking
-                ? 'bg-[#9146FF] text-white shadow-[0_0_24px_rgba(145,70,255,0.55)]'
-                : 'bg-[#10121C] hover:bg-[#191B2C] text-zinc-200 border border-white/15 hover:border-[#9146FF]/70'
+                ? 'bg-[var(--brand-primary)] text-white shadow-[0_0_24px_rgba(145,70,255,0.55)]'
+                : 'bg-[var(--bg-surface)] hover:bg-[#191B2C] text-zinc-200 border border-white/15 hover:border-[var(--brand-primary)]/70'
             }`}
           >
             {isThinking ? (
@@ -259,7 +259,7 @@ export const VoiceOrbAndThread: React.FC<VoiceOrbAndThreadProps> = ({
       </div>
 
       {interimText && (
-        <div className="px-3.5 py-2 rounded-2xl bg-[#9146FF]/15 border border-[#9146FF]/40 text-xs sm:text-sm text-[#E9D5FF] text-center">
+        <div className="px-3.5 py-2 rounded-lg bg-[var(--brand-primary)]/15 border border-[var(--brand-primary)]/40 text-xs sm:text-sm text-[#E9D5FF] text-center">
           “{interimText}”
         </div>
       )}
@@ -271,10 +271,10 @@ export const VoiceOrbAndThread: React.FC<VoiceOrbAndThreadProps> = ({
             className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
           >
             <div
-              className={`max-w-[88%] px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm leading-relaxed ${
+              className={`max-w-[88%] px-3.5 py-2.5 rounded-lg text-xs sm:text-sm leading-relaxed ${
                 msg.role === 'user'
-                  ? 'bg-[#9146FF] text-white rounded-br-sm shadow-[0_6px_20px_rgba(145,70,255,0.28)]'
-                  : 'bg-[#10121C] border border-white/[0.08] text-zinc-100 rounded-bl-sm'
+                  ? 'bg-[var(--brand-primary)] text-white rounded-br-sm shadow-[0_6px_20px_rgba(145,70,255,0.28)]'
+                  : 'bg-[var(--bg-surface)] border border-white/[0.08] text-zinc-100 rounded-bl-sm'
               }`}
             >
               {msg.text}

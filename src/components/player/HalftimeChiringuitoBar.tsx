@@ -41,7 +41,7 @@ export const HalftimeChiringuitoBar: React.FC<HalftimeChiringuitoBarProps> = ({ 
       )}
 
       {showPrompt && (
-        <div className="rounded-2xl bg-[#110F18] border border-rose-500/40 px-3.5 py-3 shadow-[0_12px_32px_rgba(225,29,72,0.16)] flex flex-col gap-2.5">
+        <div className="rounded-lg bg-[#110F18] border border-rose-500/40 px-3.5 py-3 shadow-[0_12px_32px_rgba(225,29,72,0.16)] flex flex-col gap-2.5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-2.5 min-w-0">
               <span className="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center shrink-0">
@@ -141,7 +141,7 @@ export const HalftimeChiringuitoBar: React.FC<HalftimeChiringuitoBarProps> = ({ 
       )}
 
       {isWatchingChiringuitoBreak && snapshot && (
-        <div className="rounded-2xl bg-[#111521] border border-emerald-500/35 px-3.5 py-3 flex flex-col gap-2.5">
+        <div className="rounded-lg bg-[#111521] border border-emerald-500/35 px-3.5 py-3 flex flex-col gap-2.5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
@@ -202,7 +202,7 @@ export const HalftimeChiringuitoBar: React.FC<HalftimeChiringuitoBarProps> = ({ 
                   triggerHaptic('success');
                   returnToSavedMatch();
                 }}
-                className="min-h-10 px-4 rounded-xl bg-[#7C3AED] hover:bg-[#8B5CF6] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                className="min-h-10 px-4 rounded-full rtv-cta-primary text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Volver al partido ahora</span>

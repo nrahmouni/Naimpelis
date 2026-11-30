@@ -520,11 +520,28 @@ export function useDeepLinkRouter({
       themeMeta.setAttribute('content', isMusic ? '#05080D' : '#060608');
     }
 
-    if (isMusic) {
-      document.title = 'Riffan Music — Audio 8D, Letras y Radios';
-    } else if (document.title.startsWith('Riffan Music')) {
-      document.title = 'RiffanTV';
-    }
+    const WORLD_TITLES: Partial<Record<WorldId, string>> = {
+      entry: 'RiffanTV',
+      cine: 'RiffanTV · Cine y Series',
+      tv: 'RiffanTV · TV en Directo',
+      futbol: 'RiffanTV · Fútbol en Directo',
+      champions: 'RiffanTV · Champions MultiView',
+      juegos: 'Riffan Play · Juegos',
+      sala: 'RiffanTV · Sala Watch Party',
+      music: 'Riffan Music — Audio 8D, Letras y Radios',
+      atresplayer: 'RiffanTV · Atresmedia',
+      movistardazn: 'RiffanTV · DAZN & Movistar+',
+      clipbox: 'RiffanTV · ClipBox',
+      rbtv: 'RiffanTV · RBTV+',
+      belix: 'RiffanTV · Belix TV',
+      hktw: 'RiffanTV · Hong Kong & Taiwán',
+      china: 'RiffanTV · China TV & Deportes',
+      server: 'RiffanTV · Catálogo de Servidores',
+      mas: 'RiffanTV · Más Mundos',
+      youtube: 'RiffanTV · YouTube',
+    };
+
+    document.title = WORLD_TITLES[activeWorld] || 'RiffanTV';
   }, [activeWorld, isTvMode, isTvPairLobby]);
 
   return {

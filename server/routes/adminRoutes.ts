@@ -40,6 +40,12 @@ import {
   verifyFirebaseAdminIdToken,
   type AdminSessionClaims,
 } from '../services/adminAuthService.ts';
+import {
+  getAllFeatureFlags,
+  getFeatureFlagMap,
+  isFeatureFlagKey,
+  setFeatureFlag,
+} from '../services/featureFlags.ts';
 
 export interface AdminRouteDeps {
   getRoomStats: () => { roomsCount: number; connectedClientsCount: number };
@@ -103,6 +109,7 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
   const qoeSummary = summarizeQoeByPlatform();
   const auditEvents = await loadRecentAdminAuditEvents(45);
   const improvements = getImprovementsSummary();
+  const featureFlags = await getAllFeatureFlags();
 
   return {
     ts: Date.now(),
@@ -195,6 +202,7 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
     auditEvents,
     improvementsTotal: improvements.total,
     improvementsByPhase: improvements.byPhase,
+    featureFlags,
   };
 }
 
@@ -205,6 +213,12 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     maxRequests: 20,
     windowMs: 60_000,
     keyPrefix: 'admin-auth',
+  });
+
+  app.get('/api/feature-flags', async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    const [flags, descriptors] = await Promise.all([getFeatureFlagMap(), getAllFeatureFlags()]);
+    res.json({ ok: true, flags, descriptors });
   });
 
   app.get('/api/admin/auth/status', async (_req: Request, res: Response) => {
@@ -378,5 +392,39 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       actor,
     });
     res.json({ ok: true });
+  });
+
+  app.get('/api/admin/feature-flags', requireAdminRequest, async (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const [flags, descriptors] = await Promise.all([getFeatureFlagMap(), getAllFeatureFlags()]);
+    res.json({ ok: true, flags, descriptors });
+  });
+
+  app.post('/api/admin/feature-flags', requireAdminRequest, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const key = String(req.body?.key || '').trim();
+    if (!isFeatureFlagKey(key)) {
+      res.status(400).json({ ok: false, error: `Feature flag desconocida: ${key}` });
+      return;
+    }
+    const enabled = Boolean(req.body?.enabled);
+    const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
+    const updated = await setFeatureFlag(key, enabled, actor);
+    const [flags, descriptors] = await Promise.all([getFeatureFlagMap(), getAllFeatureFlags()]);
+    livePushHub.broadcastPublic('feature-flags:update', { flags, descriptors, ts: Date.now() });
+    await persistAdminAuditEvent({
+      actor,
+      action: 'toggle_feature_flag',
+      target: key,
+      severity: 'info',
+      details: { enabled },
+    });
+    runtimeMetrics.pushAdminEvent({
+      severity: 'info',
+      category: 'system',
+      message: `Feature flag "${key}" ${enabled ? 'ACTIVADA' : 'DESACTIVADA'}`,
+      actor,
+    });
+    res.json({ ok: true, updated, flags, descriptors });
   });
 }

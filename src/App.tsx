@@ -1,10 +1,10 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { Check, Search } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import { RiffanBackIcon, RiffanLoaderR } from './components/ui/RiffanIcons';
 import { pickLang } from './utils/i18n';
 import { socketService } from './services/socket';
-import { triggerHaptic } from './utils/haptics';
+import { playTvFocusTick, triggerHaptic } from './utils/haptics';
 import { showAppShareToast } from './utils/shareDedicatedLink';
 import { NaimBrandLogo } from './components/NaimBrandLogo';
 import { getMonogramInitials } from './components/MobileViewportGuard';
@@ -19,7 +19,10 @@ import { useAppController } from './hooks/useAppController';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { GlobalMusicLayer } from './components/music/GlobalMusicLayer';
 import { useMusicStore } from './store/useMusicStore';
-import { MobileBottomNav, resolveMainPillar } from './components/navigation/MobileBottomNav';
+import { ToastViewport } from './design-system/primitives/Toast';
+import { RiffanCommandPaletteHost } from './components/navigation/RiffanCommandPaletteHost';
+import { useFeatureFlag } from './hooks/useFeatureFlag';
+import { useAppStore } from './store/useAppStore';
 
 const PartySidebar = lazyWithRetry(() =>
   import('./components/PartySidebar').then((m) => ({ default: m.PartySidebar }))
@@ -58,7 +61,7 @@ export function App() {
     activeSportsMatch, activeMatchDetails, loadingActiveMatchDetails,
     showLiveMatchDock, setShowLiveMatchDock, refreshActiveMatchDetails,
     currentUser, canChangeMedia, canControlRoom, voiceChat,
-    activePortalTransition, portalOriginRect, preloadWorld, enterWorld, goHome,
+    activePortalTransition, portalOriginRect, enterWorld,
     showHostLockNotice, isCurrentRoomPermanent, currentHostPin, roomHasPin,
     socialActions, isOnMobileSocialTab, effectiveVideoState,
     isPlayerActive, isDockedMini, miniDrag,
@@ -71,6 +74,45 @@ export function App() {
   } = c;
 
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
+  const useV2CommandPalette = useFeatureFlag('v2_command_palette', true);
+
+  // Two-layer video/OSD compositor separation: disable expensive blurs & live diffused shadows while video plays
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.body.classList.toggle('rtv-video-playing', Boolean(isPlayerActive && !isDockedMini));
+    return () => {
+      document.body.classList.remove('rtv-video-playing');
+    };
+  }, [isPlayerActive, isDockedMini]);
+
+  // Subtle 10-foot Smart TV / keyboard focus sound tick
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    let keyboardNavActive = false;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.key)) {
+        keyboardNavActive = true;
+      }
+    };
+    const onPointerDown = () => {
+      keyboardNavActive = false;
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if (!keyboardNavActive && !document.documentElement.classList.contains('tv-dpad-active')) return;
+      const target = e.target as HTMLElement | null;
+      if (target && target.getAttribute('data-tv-focusable') === 'true') {
+        playTvFocusTick();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('focusin', onFocusIn, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('focusin', onFocusIn, true);
+    };
+  }, []);
 
   const handleDismissLanguageNotice = useCallback(() => {
     playback.setLanguageNotice(null);
@@ -122,19 +164,6 @@ export function App() {
 
   const isEarlyRoute =
     isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
-
-  const showMobileBottomNav =
-    !isDesktopLayout &&
-    !isEarlyRoute &&
-    !isMobileKeyboardOpen &&
-    !isAutoImmersiveLandscape &&
-    !(isPlayerActive && !isDockedMini && !isPlayerClosedLocally) &&
-    !roomState.isInActiveGame &&
-    !profileHubOpen &&
-    !settingsSheetOpen &&
-    !showCommandSearch;
-
-  const activeMainPillar = resolveMainPillar(activeWorld);
 
   const handleOpenMusicWorldFromBar = useCallback(() => {
     if (!inRoom && !hasEnteredApp) {
@@ -344,8 +373,8 @@ export function App() {
         <div
           className={`h-full w-full flex flex-col overflow-hidden pt-safe animate-room-warp ${
             isFramedMobileOnPc
-              ? 'max-w-[27rem] mx-auto bg-[#000000] border-x border-white/[0.08] shadow-[0_0_120px_rgba(0,0,0,0.96)]'
-              : 'bg-[#000000]'
+              ? 'max-w-[27rem] mx-auto bg-[var(--bg-obsidian)] border-x border-white/[0.08] shadow-[0_0_120px_rgba(0,0,0,0.96)]'
+              : 'bg-[var(--bg-obsidian)]'
           }`}
         >
           <PreviewAutoEscapeBanner variant="bar" />
@@ -358,110 +387,82 @@ export function App() {
             />
           )}
 
-          {(isDesktopLayout || activeWorld === 'entry') &&
-            !isMobileChatWithKeyboard &&
-            !isAutoImmersiveLandscape && (
-            <header className="shrink-0 z-30 h-12 md:h-14 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 bg-[#040406]/92 backdrop-blur-2xl border-b border-white/[0.08] flex items-center justify-between gap-4 md:gap-8">
-              {/* ZONE 1: Brand + contextual back */}
-              <div className="flex items-center gap-2 shrink-0">
-                {activeWorld !== 'entry' && (
-                  <button
-                    type="button"
-                    data-tv-focusable="true"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      c.triggerBackStep();
-                    }}
-                    aria-label={pickLang(lang, {
-                      es: 'Volver atrás',
-                      ca: 'Tornar enrere',
-                      en: 'Go back',
-                      rif: 'Ɣer deffar',
-                      zh: '返回',
-                    })}
-                    title={pickLang(lang, {
-                      es: 'Volver atrás',
-                      ca: 'Tornar enrere',
-                      en: 'Go back',
-                      rif: 'Ɣer deffar',
-                      zh: '返回',
-                    })}
-                    className="w-10 h-10 md:w-10 md:h-10 rounded-xl bg-[#0D0D12] hover:bg-white/[0.08] border border-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all tv-focus-ring shrink-0"
-                  >
-                    <RiffanBackIcon size={18} animate="hover" />
-                  </button>
-                )}
+          {activeWorld === 'entry' && !isMobileChatWithKeyboard && !isAutoImmersiveLandscape && (
+            <header className="shrink-0 z-30 h-14 px-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 bg-[var(--bg-obsidian)]/82 border-b border-white/[0.06] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    c.triggerBackStep();
+                  }}
+                  aria-label={pickLang(lang, {
+                    es: 'Volver atrás',
+                    ca: 'Tornar enrere',
+                    en: 'Go back',
+                    rif: 'Ɣer deffar',
+                    zh: '返回',
+                  })}
+                  title={pickLang(lang, {
+                    es: 'Volver atrás',
+                    ca: 'Tornar enrere',
+                    en: 'Go back',
+                    rif: 'Ɣer deffar',
+                    zh: '返回',
+                  })}
+                  className="min-w-11 min-h-11 rounded-full hover:bg-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all tv-focus-ring shrink-0"
+                >
+                  <RiffanBackIcon size={18} animate="hover" />
+                </button>
 
                 <button
                   type="button"
                   data-tv-focusable="true"
                   onClick={() => {
                     triggerHaptic('light');
-                    if (activeWorld !== 'entry') {
-                      goHome();
-                    } else {
-                      catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                    }
+                    catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   aria-label="RiffanTV"
-                  className="flex items-center min-h-10 py-1 px-1 rounded-xl cursor-pointer active:scale-95 transition-transform group tv-focus-ring whitespace-nowrap shrink-0"
+                  className="flex items-center min-h-11 py-1 px-1.5 rounded-xl cursor-pointer active:scale-95 transition-transform group tv-focus-ring shrink-0"
                 >
                   <NaimBrandLogo variant="full" size={28} />
                 </button>
               </div>
 
-              {/* ZONE 2: Clean typographic 5-pillar links */}
               <nav
-                aria-label={pickLang(lang, {
-                  es: 'Navegación principal',
-                  ca: 'Navegació principal',
-                  en: 'Primary navigation',
-                })}
-                className="hidden md:flex items-center gap-8"
+                aria-label="Navegación rápida RiffanTV"
+                className="hidden md:flex items-center gap-1 lg:gap-2 min-w-0"
               >
                 {(
                   [
-                    { id: 'entry', target: 'entry', es: 'Inicio', ca: 'Inici', en: 'Home', zh: '首页' },
-                    { id: 'tv', target: 'tv', es: 'TV Directo', ca: 'TV Directe', en: 'Live TV', zh: '直播' },
-                    { id: 'futbol', target: 'futbol', es: 'Fútbol', ca: 'Futbol', en: 'Football', zh: '足球' },
-                    { id: 'cine', target: 'cine', es: 'Cine y Series', ca: 'Cine i Sèries', en: 'Movies & TV', zh: '影视' },
-                    { id: 'mas', target: 'mas', es: 'Salas y Más', ca: 'Sales i Més', en: 'More', zh: '更多' },
-                  ] as const
-                ).map((navItem) => {
-                  const isActive = activeMainPillar === navItem.id;
-                  return (
-                    <button
-                      key={navItem.id}
-                      type="button"
-                      data-tv-focusable="true"
-                      aria-current={isActive ? 'page' : undefined}
-                      onPointerEnter={() => {
-                        if (navItem.target !== 'entry') preloadWorld(navItem.target);
-                      }}
-                      onClick={() => {
-                        triggerHaptic('light');
-                        if (navItem.target === 'entry') goHome();
-                        else enterWorld(navItem.target, { withPortal: true });
-                      }}
-                      className={`relative py-2 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                        isActive ? 'text-white' : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      <span>{pickLang(lang, { es: navItem.es, ca: navItem.ca, en: navItem.en, zh: navItem.zh })}</span>
-                      {isActive && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-[#7C3AED]"
-                        />
-                      )}
-                    </button>
-                  );
-                })}
+                    { id: 'cine', es: 'Cine y Series', ca: 'Cine i Sèries', en: 'Movies & TV' },
+                    { id: 'tv', es: 'TV en Directo', ca: 'TV en Directe', en: 'Live TV' },
+                    { id: 'futbol', es: 'Fútbol', ca: 'Futbol', en: 'Football' },
+                    { id: 'champions', es: 'Champions', ca: 'Champions', en: 'Champions' },
+                    { id: 'music', es: 'Música', ca: 'Música', en: 'Music' },
+                  ] as ReadonlyArray<{ id: 'cine' | 'tv' | 'futbol' | 'champions' | 'music'; es: string; ca: string; en: string; isLive?: boolean }>
+                ).map((navItem) => (
+                  <button
+                    key={navItem.id}
+                    type="button"
+                    data-tv-focusable="true"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      enterWorld(navItem.id, { withPortal: true });
+                    }}
+                    className="min-h-10 px-2.5 lg:px-3 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
+                  >
+                    {navItem.isLive && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>{pickLang(lang, { es: navItem.es, ca: navItem.ca, en: navItem.en })}</span>
+                  </button>
+                ))}
               </nav>
 
-              {/* ZONE 3: Search & profile action */}
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   data-tv-focusable="true"
@@ -474,9 +475,9 @@ export function App() {
                     ca: 'Cercar a tota la plataforma',
                     en: 'Search catalog',
                   })}
-                  className="w-10 h-10 rounded-full bg-[#0D0D12] hover:bg-white/[0.1] border border-white/[0.09] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all tv-focus-ring"
+                  className="min-w-11 min-h-11 rounded-full hover:bg-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all tv-focus-ring"
                 >
-                  <Search className="w-4 h-4" />
+                  <Search className="w-[18px] h-[18px]" />
                 </button>
 
                 <button
@@ -493,8 +494,8 @@ export function App() {
                     rif: 'Umuɣ n uprufil',
                     zh: '个人菜单',
                   })}
-                  className="relative w-10 h-10 md:w-10 md:h-10 rounded-full border border-white/15 flex items-center justify-center text-sm font-bold text-white cursor-pointer active:scale-95 transition-transform shrink-0 overflow-visible shadow-[0_0_0_2px_rgba(124,58,237,0.22)] tv-focus-ring"
-                  style={{ backgroundColor: profile.color || '#7C3AED' }}
+                  className="relative w-9 h-9 rounded-full ring-1 ring-white/20 hover:ring-white/45 flex items-center justify-center text-xs font-bold text-white cursor-pointer active:scale-95 transition-all shrink-0 overflow-visible tv-focus-ring"
+                  style={{ backgroundColor: profile.color || '#27272A' }}
                 >
                   {authUser?.photoURL ? (
                     <img
@@ -508,7 +509,7 @@ export function App() {
                   {unreadNotificationsCount > 0 && (
                     <span
                       aria-hidden="true"
-                      className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#EB0400] ring-2 ring-[#07080C]"
+                      className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#EB0400] ring-2 ring-[#050507]"
                     />
                   )}
                 </button>
@@ -687,32 +688,12 @@ export function App() {
               />
 
               {hideBrowseBelowPlayer ? null : (
-                <div
-                  className={
-                    hasActiveMusicBar && activeWorld !== 'music'
-                      ? 'pb-32 sm:pb-28'
-                      : showMobileBottomNav
-                      ? 'pb-16 md:pb-0'
-                      : ''
-                  }
-                >
+                <div className={hasActiveMusicBar && activeWorld !== 'music' ? 'pb-24 sm:pb-28' : ''}>
                   <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
                 </div>
               )}
             </div>
           </div>
-
-          {showMobileBottomNav && (
-            <MobileBottomNav
-              lang={lang}
-              activeWorld={activeWorld}
-              onPreloadWorld={preloadWorld}
-              onSelectPillar={(target) => {
-                if (target === 'entry') goHome();
-                else enterWorld(target, { withPortal: true });
-              }}
-            />
-          )}
 
           <FloatingRoomBubble
             lang={lang}
@@ -803,7 +784,7 @@ export function App() {
             showGuestPopup={showGuestPopup}
             showNotificationCenter={showNotificationCenter}
             setShowNotificationCenter={setShowNotificationCenter}
-            showCommandSearch={showCommandSearch}
+            showCommandSearch={showCommandSearch && !useV2CommandPalette}
             setShowCommandSearch={setShowCommandSearch}
             showSurpriseModal={showSurpriseModal}
             setShowSurpriseModal={setShowSurpriseModal}
@@ -880,7 +861,7 @@ export function App() {
             <div
               role="status"
               aria-live="polite"
-              className="fixed top-16 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-2xl bg-[#0D0D12]/96 backdrop-blur-xl border border-[#7C3AED]/50 text-xs font-semibold text-white shadow-[0_14px_40px_rgba(0,0,0,0.85)] flex items-center gap-2.5 pointer-events-none animate-fade-in"
+              className="fixed top-16 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-full bg-[var(--bg-surface)]/95 border border-white/[0.14] text-xs font-semibold text-white shadow-[0_14px_40px_rgba(0,0,0,0.85)] flex items-center gap-2.5 pointer-events-none animate-fade-in"
             >
               <RiffanLoaderR size={20} />
               <span>
@@ -897,8 +878,8 @@ export function App() {
             <div
               role="status"
               aria-live="polite"
-              className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[135] w-auto max-w-[calc(100%-2rem)] px-4 py-2.5 rounded-2xl bg-[#0D0D12]/96 backdrop-blur-xl text-xs font-semibold text-white shadow-[0_20px_50px_rgba(0,0,0,0.9)] flex items-center gap-2 pointer-events-none animate-fade-in border ${
-                exitToastVisible ? 'border-white/20' : 'border-[#7C3AED]/55'
+              className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[135] w-auto max-w-[calc(100%-2rem)] px-4 py-2.5 rounded-full bg-[var(--bg-surface)]/95 text-xs font-semibold text-white shadow-[0_20px_50px_rgba(0,0,0,0.9)] flex items-center gap-2 pointer-events-none animate-fade-in border ${
+                exitToastVisible ? 'border-white/20' : 'border-white/[0.16]'
               }`}
             >
               {exitToastVisible ? (
@@ -911,7 +892,7 @@ export function App() {
                 </span>
               ) : (
                 <>
-                  <span className="w-5 h-5 rounded-full bg-[#7C3AED]/25 border border-[#8B5CF6]/45 flex items-center justify-center text-[#D8B4FE] shrink-0">
+                  <span className="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
                     <Check className="w-3 h-3" />
                   </span>
                   <span className="leading-snug">{shareToast}</span>
@@ -930,6 +911,42 @@ export function App() {
           onOpenMusicWorld={handleOpenMusicWorldFromBar}
         />
       )}
+      {useV2CommandPalette && !isEarlyRoute && (
+        <RiffanCommandPaletteHost
+          isOpen={showCommandSearch}
+          onClose={() => setShowCommandSearch(false)}
+          lang={lang}
+          movies={quickPool.movies}
+          series={quickPool.series}
+          tdtChannels={quickPool.tdt}
+          liveMatches={c.homeFootballMatches}
+          sessionMode={sessionMode}
+          onUpgradeSoloToParty={() =>
+            void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+          }
+          onEnterWorld={(w) => enterWorld(w, { withPortal: true })}
+          onOpenMovieDetails={(mov) => useAppStore.getState().setRequestedMovieModal(mov)}
+          onOpenSeriesPage={(ser) =>
+            useAppStore.getState().setRequestedSeriesModal({ series: ser, season: 1 })
+          }
+          onPlayChannel={(ch) => {
+            void playback.handlePlayTdtChannel(ch, 0);
+          }}
+          onPlayMatch={(m) => {
+            void playback.handlePlaySportsMatch(m, 0);
+          }}
+          onOpenSurpriseWithQuery={(q) => {
+            setAiSearchLaunch((prev) => ({
+              query: q,
+              mediaType: 'all',
+              mode: 'request',
+              seq: (prev?.seq || 0) + 1,
+            }));
+            setShowSurpriseModal(true);
+          }}
+        />
+      )}
+      <ToastViewport />
     </MotionConfig>
   );
 }

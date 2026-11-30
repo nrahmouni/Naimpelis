@@ -623,7 +623,7 @@ export const HeadSoccerStage: React.FC<HeadSoccerStageProps> = ({
   return (
     <div className="w-full max-w-4xl mx-auto flex flex-col gap-2 select-none">
       {/* Live Stadium Scoreboard */}
-      <div className="rounded-2xl bg-[#0e1120] border border-white/10 px-3 py-2 flex items-center justify-between gap-2 shadow-lg">
+      <div className="rounded-lg bg-[#0e1120] border border-white/10 px-3 py-2 flex items-center justify-between gap-2 shadow-lg">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <div
             className="w-8 h-8 rounded-xl border border-white/20 flex items-center justify-center text-xs font-black text-white shrink-0"
@@ -756,7 +756,7 @@ export const HeadSoccerStage: React.FC<HeadSoccerStageProps> = ({
                 }}
                 className={`min-h-8 px-2.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border cursor-pointer shrink-0 transition-all ${
                   offlineSkin === sk.id
-                    ? 'bg-[#9146FF]/25 border-[#BF94FF] text-white'
+                    ? 'bg-[var(--brand-primary)]/25 border-[var(--brand-glow)] text-white'
                     : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white'
                 }`}
               >
@@ -780,7 +780,7 @@ export const HeadSoccerStage: React.FC<HeadSoccerStageProps> = ({
       )}
 
       {/* Stadium Canvas */}
-      <div className="relative w-full aspect-[900/520] rounded-2xl overflow-hidden border border-white/15 bg-[#090b1a] shadow-[0_18px_45px_rgba(0,0,0,0.65)]">
+      <div className="relative w-full aspect-[900/520] rounded-lg overflow-hidden border border-white/15 bg-[#090b1a] shadow-[0_18px_45px_rgba(0,0,0,0.65)]">
         <canvas
           ref={canvasRef}
           width={HS_ARENA_W}

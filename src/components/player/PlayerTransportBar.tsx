@@ -143,7 +143,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
         >
           <div className="relative w-full h-1.5 rounded-full bg-white/25 overflow-hidden pointer-events-none shadow-inner">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#9146FF] to-[#BF94FF] transition-[width] duration-100"
+              className="h-full rounded-full bg-white transition-[width] duration-100"
               style={{
                 width: `${Math.min(100, Math.max(0, (Math.min(currentTime, duration) / Math.max(1, duration)) * 100))}%`,
               }}
@@ -177,7 +177,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
           <button
             type="button"
             onClick={onTogglePlay}
-            className="hidden sm:flex min-h-[42px] min-w-[42px] rounded-2xl hover:bg-white/12 items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
+            className="hidden sm:flex min-h-[42px] min-w-[42px] rounded-lg hover:bg-white/12 items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
             aria-label={
               localPlaying
                 ? pickLang(lang, { es: 'Pausar', ca: 'Pausar', en: 'Pause' })
@@ -195,7 +195,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
             <button
               type="button"
               onClick={onToggleMute}
-              className="min-h-[38px] sm:min-h-[42px] min-w-[34px] sm:min-w-[44px] rounded-2xl hover:bg-white/12 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer"
+              className="min-h-[38px] sm:min-h-[42px] min-w-[34px] sm:min-w-[44px] rounded-lg hover:bg-white/12 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer"
               aria-label={pickLang(lang, {
                 es: 'Silenciar',
                 ca: 'Silenciar',
@@ -252,9 +252,9 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 }}
                 aria-label={pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' })}
                 aria-expanded={activeHudMenu === 'cc'}
-                className={`min-h-[38px] sm:min-h-[40px] px-2 sm:px-2.5 rounded-2xl text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-full text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
                   activeHudMenu === 'cc' || activeSubTrack
-                    ? 'bg-[#9146FF] text-white'
+                    ? 'rtv-cta-primary'
                     : 'bg-white/10 hover:bg-white/18 text-zinc-100'
                 }`}
               >
@@ -270,7 +270,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 <div
                   role="menu"
                   aria-label={pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' })}
-                  className={`absolute bottom-full right-0 mb-2 w-64 max-w-[calc(100vw-2rem)] ${menuHeightClass} flex flex-col rounded-2xl bg-[#0E0F16] border border-white/20 shadow-[0_18px_45px_rgba(0,0,0,0.94)] z-50 overflow-hidden`}
+                  className={`absolute bottom-full right-0 mb-2 w-64 max-w-[calc(100vw-2rem)] ${menuHeightClass} flex flex-col rounded-lg bg-[var(--bg-surface)]/96 border border-white/[0.14] shadow-[0_18px_45px_rgba(0,0,0,0.94)] z-50 overflow-hidden`}
                 >
                   <div className="shrink-0 p-1.5 border-b border-white/[0.08]">
                     <button
@@ -284,7 +284,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                       }}
                       className={`w-full min-h-[36px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
                         activeSubId === 'off'
-                          ? 'bg-[#9146FF] text-white'
+                          ? 'bg-white text-black font-bold'
                           : 'text-zinc-200 hover:bg-white/10'
                       }`}
                     >
@@ -324,7 +324,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                             }}
                             className={`w-full min-h-[36px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
                               isSelected
-                                ? 'bg-[#9146FF] text-white'
+                                ? 'bg-white text-black font-bold'
                                 : 'text-zinc-200 hover:bg-white/10'
                             }`}
                           >
@@ -379,9 +379,9 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 }}
                 aria-label={t.audioTrackLabel}
                 aria-expanded={activeHudMenu === 'audio'}
-                className={`min-h-[40px] px-2.5 rounded-2xl text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-[40px] px-3 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                   activeHudMenu === 'audio'
-                    ? 'bg-[#9146FF] text-white'
+                    ? 'rtv-cta-primary'
                     : 'bg-white/10 hover:bg-white/18 text-zinc-100'
                 }`}
               >
@@ -397,7 +397,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 <div
                   role="menu"
                   aria-label={t.audioTrackLabel}
-                  className={`absolute bottom-full right-0 mb-2 w-48 ${menuHeightClass} overflow-y-auto overscroll-contain custom-scrollbar p-1.5 rounded-2xl bg-[#141418]/98 backdrop-blur-2xl border border-white/15 shadow-[0_18px_45px_rgba(0,0,0,0.85)] z-50 space-y-0.5`}
+                  className={`absolute bottom-full right-0 mb-2 w-48 ${menuHeightClass} overflow-y-auto overscroll-contain custom-scrollbar p-1.5 rounded-lg bg-[var(--bg-surface)]/96 border border-white/[0.14] shadow-[0_18px_45px_rgba(0,0,0,0.85)] z-50 space-y-0.5`}
                 >
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                     {t.audioTrackEmbedded}
@@ -413,7 +413,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                         onClick={() => onSelectHlsAudioTrack(tr.id)}
                         className={`w-full min-h-[36px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
                           isSelected
-                            ? 'bg-[#9146FF] text-white'
+                            ? 'bg-white text-black font-bold'
                             : 'text-zinc-200 hover:bg-white/10'
                         }`}
                       >
@@ -442,9 +442,9 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 }}
                 aria-label={t.qualityLabel}
                 aria-expanded={activeHudMenu === 'quality'}
-                className={`min-h-[38px] sm:min-h-[40px] px-2 sm:px-2.5 rounded-2xl text-[11px] font-mono font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-full text-[11px] font-mono font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
                   activeHudMenu === 'quality'
-                    ? 'bg-[#9146FF] text-white'
+                    ? 'rtv-cta-primary'
                     : 'bg-white/10 hover:bg-white/18 text-zinc-100'
                 }`}
               >
@@ -469,7 +469,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 <div
                   role="menu"
                   aria-label={t.qualityLabel}
-                  className={`absolute bottom-full right-0 mb-2 w-44 ${menuHeightClass} overflow-y-auto overscroll-contain custom-scrollbar p-1.5 rounded-2xl bg-[#141418]/98 backdrop-blur-2xl border border-white/15 shadow-[0_18px_45px_rgba(0,0,0,0.85)] z-50 space-y-0.5`}
+                  className={`absolute bottom-full right-0 mb-2 w-44 ${menuHeightClass} overflow-y-auto overscroll-contain custom-scrollbar p-1.5 rounded-lg bg-[var(--bg-surface)]/96 border border-white/[0.14] shadow-[0_18px_45px_rgba(0,0,0,0.85)] z-50 space-y-0.5`}
                 >
                   <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                     {t.qualityLabel}
@@ -481,7 +481,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                     onClick={() => onChangeQuality(-1)}
                     className={`w-full min-h-[36px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                       selectedQuality === -1
-                        ? 'bg-[#9146FF] text-white'
+                        ? 'bg-white text-black font-bold'
                         : 'text-zinc-200 hover:bg-white/10'
                     }`}
                   >
@@ -503,7 +503,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                         onClick={() => onChangeQuality(q.index)}
                         className={`w-full min-h-[36px] px-2.5 rounded-xl text-xs font-mono font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                           isSelected
-                            ? 'bg-[#9146FF] text-white'
+                            ? 'bg-white text-black font-bold'
                             : 'text-zinc-200 hover:bg-white/10'
                         }`}
                       >
@@ -523,9 +523,9 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
             <button
               type="button"
               onClick={onToggleLandscapeRotation}
-              className={`min-h-[38px] sm:min-h-[42px] min-w-[36px] sm:min-w-[42px] rounded-2xl flex items-center justify-center transition-all active:scale-90 cursor-pointer ${
+              className={`min-h-[38px] sm:min-h-[42px] min-w-[36px] sm:min-w-[42px] rounded-lg flex items-center justify-center transition-all active:scale-90 cursor-pointer ${
                 forceLandscapeRotation
-                  ? 'bg-[#9146FF]/25 text-[#BF94FF] border border-[#9146FF]/50'
+                  ? 'rtv-cta-primary'
                   : 'hover:bg-white/12 text-white'
               }`}
               title={pickLang(lang, {
@@ -546,7 +546,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
           <button
             type="button"
             onClick={onToggleFullscreen}
-            className="min-h-[38px] sm:min-h-[42px] min-w-[36px] sm:min-w-[42px] rounded-2xl hover:bg-white/12 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
+            className="min-h-[38px] sm:min-h-[42px] min-w-[36px] sm:min-w-[42px] rounded-lg hover:bg-white/12 flex items-center justify-center text-white active:scale-90 transition-all cursor-pointer shrink-0"
             title={pickLang(lang, {
               es: 'Pantalla completa horizontal',
               ca: 'Pantalla completa horitzontal',

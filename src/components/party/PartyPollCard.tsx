@@ -27,10 +27,10 @@ export const PartyPollCard: React.FC<PartyPollCardProps> = ({
     <motion.div
       initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="mx-3 mt-2.5 p-3.5 rounded-2xl nc-specular-surface border border-[#9146FF]/40 space-y-2.5 shrink-0 shadow-lg"
+      className="mx-3 mt-2.5 p-3.5 rounded-lg nc-specular-surface border border-white/15 space-y-2.5 shrink-0 shadow-lg"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#BF94FF]">
+        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-white">
           <BarChart2 className="w-3.5 h-3.5" />
           <span>
             {pickLang(lang, {
@@ -44,7 +44,7 @@ export const PartyPollCard: React.FC<PartyPollCardProps> = ({
           <button
             type="button"
             onClick={() => onClosePoll(activePoll.id)}
-            className="text-xs text-[#ADADB8] hover:text-white cursor-pointer"
+            className="text-xs text-[var(--text-secondary)] hover:text-white cursor-pointer"
           >
             {pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
           </button>
@@ -63,7 +63,7 @@ export const PartyPollCard: React.FC<PartyPollCardProps> = ({
               onClick={() => onVotePoll(activePoll.id, opt.id)}
               className={`w-full relative overflow-hidden rounded-xl border px-3 py-2 text-left transition-all cursor-pointer ${
                 voted
-                  ? 'border-[#9146FF]/65 bg-[#9146FF]/20'
+                  ? 'border-white/50 bg-white/[0.12]'
                   : 'border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08]'
               }`}
             >
@@ -71,7 +71,7 @@ export const PartyPollCard: React.FC<PartyPollCardProps> = ({
                 initial={{ scaleX: 0 }}
                 animate={{ scaleX: Math.max(0, pct / 100) }}
                 transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-                className="absolute inset-y-0 left-0 w-full origin-left bg-[#9146FF]/30"
+                className="absolute inset-y-0 left-0 w-full origin-left bg-white/20"
               />
               <div className="relative flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-white truncate">

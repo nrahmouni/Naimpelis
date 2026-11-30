@@ -1,9 +1,14 @@
 import React from 'react';
 import type { CatalogMovie } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
+import {
+  cancelFocusDwellPrewarm,
+  scheduleFocusDwellPrewarm,
+} from '../../utils/predictivePrefetch';
 import { PosterImage } from '../ui/PosterImage';
 import { RiffanBookmarkIcon } from '../ui/RiffanIcons';
 import { CURATED_4K_TMDB_SET } from './catalogConstants';
+import { useFeatureFlag } from '../../hooks/useFeatureFlag';
 
 export interface CinePosterCardProps {
   item: CatalogMovie;
@@ -31,6 +36,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = ({
   className = 'w-full',
 }) => {
   const normalized: CatalogMovie = forcedKind ? { ...item, mediaType: forcedKind } : item;
+  const useV2MediaCard = useFeatureFlag('v2_mediacard', true);
   const is4kCard = Boolean(
     normalized.is4k ||
       force4kGlow ||
@@ -43,22 +49,42 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = ({
     is4kCard ? '4K UHD' : '',
   ].filter(Boolean);
 
+  const handleDwellStart = () => {
+    if (!normalized.tmdbId) return;
+    scheduleFocusDwellPrewarm({
+      id: String(normalized.tmdbId),
+      kind: normalized.mediaType === 'tv' ? 'series' : 'movie',
+      tmdbId: normalized.tmdbId,
+    });
+  };
+
   return (
     <div className={`group relative flex flex-col gap-2 min-w-0 ${className}`}>
       <div className="relative">
         <button
           type="button"
+          data-tv-focusable="true"
+          onFocus={handleDwellStart}
+          onBlur={() => cancelFocusDwellPrewarm(normalized.tmdbId ? String(normalized.tmdbId) : undefined)}
+          onPointerEnter={handleDwellStart}
+          onPointerLeave={() => cancelFocusDwellPrewarm(normalized.tmdbId ? String(normalized.tmdbId) : undefined)}
           onClick={() => {
             triggerHaptic('light');
             onSelect(normalized);
           }}
-          className="w-full text-left cursor-pointer active:scale-[0.98] transition-transform block focus:outline-none"
+          className={
+            useV2MediaCard
+              ? 'rtv-gpu-card w-full text-left cursor-pointer active:scale-[0.98] block rounded-[var(--radius-md)] focus:outline-none'
+              : 'rtv-gpu-card w-full text-left cursor-pointer active:scale-[0.98] block rounded-xl focus:outline-none'
+          }
         >
           <div
             className={
               is4kCard
-                ? 'relative aspect-[2/3] w-full card-4k-border-beam shadow-[0_12px_28px_rgba(0,0,0,0.55)]'
-                : 'relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-[#0D0D12] border border-white/[0.08] group-hover:border-[#7C3AED]/65 shadow-[0_10px_24px_rgba(0,0,0,0.45)] group-hover:shadow-[0_14px_30px_rgba(124,58,237,0.22)] transition-all duration-200'
+                ? 'relative aspect-[2/3] w-full card-4k-border-beam shadow-[var(--shadow-elevation-2)]'
+                : useV2MediaCard
+                ? 'relative aspect-[2/3] w-full rounded-[var(--radius-md)] overflow-hidden bg-[var(--bg-surface)] border border-[var(--border-subtle)] group-hover:border-[var(--brand-glow)]/55 shadow-[var(--shadow-elevation-1)] group-hover:shadow-[var(--shadow-elevation-2)] transition-all duration-200'
+                : 'relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[var(--bg-surface)] border border-white/[0.08] group-hover:border-white/25 shadow-[0_10px_24px_rgba(0,0,0,0.5)] transition-all duration-200'
             }
           >
             <div className={is4kCard ? 'card-4k-inner' : 'w-full h-full'}>
@@ -71,13 +97,13 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = ({
                 fallbackIcon={fallbackIcon}
               />
 
-              {/* StreamVid Hover Reveal Play Overlay + Bottom Gradient */}
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent opacity-80 sm:opacity-65 sm:group-hover:opacity-100 transition-opacity duration-200" />
+              {/* Hover Reveal Play Overlay + Bottom Gradient */}
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent opacity-75 sm:opacity-60 sm:group-hover:opacity-95 transition-opacity duration-200" />
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 hidden sm:flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200"
               >
-                <span className="w-11 h-11 rounded-full bg-[#7C3AED]/95 text-white shadow-[0_8px_24px_rgba(124,58,237,0.6)] flex items-center justify-center scale-90 group-hover:scale-100 transition-transform duration-200">
+                <span className="w-11 h-11 rounded-full bg-white/95 text-[#050507] shadow-[0_8px_24px_rgba(0,0,0,0.65)] flex items-center justify-center scale-90 group-hover:scale-100 transition-transform duration-200">
                   <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current ml-0.5">
                     <path d="M8 5v14l11-7z" />
                   </svg>
@@ -85,19 +111,25 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = ({
               </span>
 
               {typeof rankIndex === 'number' && (
-                <span className="pointer-events-none absolute bottom-2 left-2.5 font-display font-black text-3xl leading-none text-white drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)] tabular-nums">
+                <span className="pointer-events-none absolute bottom-2 left-2.5 font-display font-black text-3xl leading-none text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.98)] tabular-nums">
                   {rankIndex}
+                </span>
+              )}
+
+              {is4kCard && (
+                <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-black/75 border border-amber-300/45 text-[10px] font-bold tracking-wider text-amber-200 shadow">
+                  4K
                 </span>
               )}
             </div>
           </div>
 
           <div className="px-0.5 pt-2 min-w-0">
-            <h4 className="font-display font-bold text-xs sm:text-[13px] text-white leading-snug break-words group-hover:text-[#C4B5FD] transition-colors">
+            <h4 className="font-display font-semibold text-xs sm:text-[13px] text-[var(--text-primary)] leading-snug break-words group-hover:text-white transition-colors">
               {normalized.title}
             </h4>
             {primaryMetaParts.length > 0 && (
-              <p className="text-[11px] text-zinc-400 mt-0.5 tabular-nums leading-snug">
+              <p className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums leading-snug">
                 {primaryMetaParts.join(' · ')}
               </p>
             )}
@@ -113,10 +145,10 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = ({
               onToggleBookmark(normalized, e);
             }}
             aria-label={isBookmarked ? 'Quitar de guardados' : 'Guardar título'}
-            className={`absolute top-2 right-2 z-20 w-9 h-9 rounded-xl backdrop-blur-md border flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+            className={`absolute top-2 right-2 z-20 w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked
-                ? 'bg-[#7C3AED] border-[#7C3AED] text-white opacity-100 shadow-lg'
-                : 'bg-black/75 border-white/20 text-white opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 hover:bg-[#7C3AED]'
+                ? 'rtv-cta-primary border-transparent opacity-100 shadow-lg'
+                : 'bg-black/65 border-white/15 text-white opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 hover:bg-white/20'
             }`}
           >
             <RiffanBookmarkIcon size={15} tone="current" active={isBookmarked} animate="none" />

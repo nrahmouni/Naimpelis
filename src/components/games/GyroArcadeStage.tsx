@@ -749,7 +749,7 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
       onContextMenu={(e) => e.preventDefault()}
       className="game-touch-surface w-full max-w-5xl mx-auto flex flex-col gap-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#0D0E17] border border-white/10 px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0D0E17] border border-white/10 px-3.5 py-2.5">
         <div className="flex items-center gap-2.5">
           <span className="text-lg">{gameId === 'gyrohockey' ? '🏒' : '🚀'}</span>
           <div>
@@ -821,7 +821,7 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
         </div>
       </div>
 
-      <div className="relative rounded-3xl overflow-hidden bg-[#050811] border border-white/12 shadow-2xl">
+      <div className="relative rounded-xl overflow-hidden bg-[#050811] border border-white/12 shadow-2xl">
         <canvas
           ref={canvasRef}
           width={920}
@@ -885,7 +885,7 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
           onPointerUp={() => { keysRef.current.left = false; }}
           onPointerCancel={() => { keysRef.current.left = false; }}
           onLostPointerCapture={() => { keysRef.current.left = false; }}
-          className="game-touch-btn flex-1 min-h-12 rounded-2xl bg-[#111525] border border-white/15 font-black text-white"
+          className="game-touch-btn flex-1 min-h-12 rounded-lg bg-[#111525] border border-white/15 font-black text-white"
         >
           ◀ IZQ
         </button>
@@ -901,7 +901,7 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
             onPointerUp={() => { keysRef.current.up = false; }}
             onPointerCancel={() => { keysRef.current.up = false; }}
             onLostPointerCapture={() => { keysRef.current.up = false; }}
-            className="game-touch-btn px-3 min-h-12 rounded-2xl bg-sky-600/80 font-black text-xs text-white"
+            className="game-touch-btn px-3 min-h-12 rounded-lg bg-sky-600/80 font-black text-xs text-white"
           >
             🛡 ESCUDO
           </button>
@@ -917,7 +917,7 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
           onPointerUp={() => { keysRef.current.action = false; }}
           onPointerCancel={() => { keysRef.current.action = false; }}
           onLostPointerCapture={() => { keysRef.current.action = false; }}
-          className="game-touch-btn flex-1 min-h-12 rounded-2xl bg-[#7C3AED] font-black text-white"
+          className="game-touch-btn flex-1 min-h-12 rounded-lg bg-[var(--brand-primary)] font-black text-white"
         >
           {gameId === 'gyrohockey' ? '⚡ SMASH' : '🔫 LÁSER'}
         </button>
@@ -933,7 +933,7 @@ export const GyroArcadeStage: React.FC<GyroArcadeStageProps> = ({
           onPointerUp={() => { keysRef.current.right = false; }}
           onPointerCancel={() => { keysRef.current.right = false; }}
           onLostPointerCapture={() => { keysRef.current.right = false; }}
-          className="game-touch-btn flex-1 min-h-12 rounded-2xl bg-[#111525] border border-white/15 font-black text-white"
+          className="game-touch-btn flex-1 min-h-12 rounded-lg bg-[#111525] border border-white/15 font-black text-white"
         >
           DER ▶
         </button>

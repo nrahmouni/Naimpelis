@@ -86,9 +86,9 @@ export const LegalPrivacyModal: React.FC<LegalPrivacyModalProps> = ({
       maxWidth="sm:max-w-2xl"
     >
       <div className="space-y-4 text-xs text-zinc-300 leading-relaxed">
-        <section className="p-4 rounded-2xl bg-white/[0.035] nc-specular-surface border border-white/[0.08] space-y-2">
+        <section className="p-4 rounded-lg bg-white/[0.035] nc-specular-surface border border-white/[0.08] space-y-2">
           <h4 className="font-bold text-white flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#BF94FF]" />
+            <FileText className="w-4 h-4 text-[var(--brand-glow)]" />
             <span>
               {pickLang(lang, {
                 es: '1. Datos almacenados y sincronización en la nube',
@@ -106,7 +106,7 @@ export const LegalPrivacyModal: React.FC<LegalPrivacyModalProps> = ({
           </p>
         </section>
 
-        <section className="p-4 rounded-2xl bg-white/[0.035] nc-specular-surface border border-white/[0.08] space-y-2">
+        <section className="p-4 rounded-lg bg-white/[0.035] nc-specular-surface border border-white/[0.08] space-y-2">
           <h4 className="font-bold text-white">
             {pickLang(lang, {
               es: '2. Metadatos e imágenes de catálogo (TMDB)',
@@ -123,7 +123,7 @@ export const LegalPrivacyModal: React.FC<LegalPrivacyModalProps> = ({
           </p>
         </section>
 
-        <section className="p-4 rounded-2xl bg-white/[0.035] nc-specular-surface border border-white/[0.08] space-y-2">
+        <section className="p-4 rounded-lg bg-white/[0.035] nc-specular-surface border border-white/[0.08] space-y-2">
           <h4 className="font-bold text-white">
             {pickLang(lang, {
               es: '3. Tus derechos (Exportación, Restauración GDPR y Borrado total)',
@@ -163,7 +163,7 @@ export const LegalPrivacyModal: React.FC<LegalPrivacyModalProps> = ({
               </span>
             </PrimaryButton>
             <SecondaryButton onClick={() => fileInputRef.current?.click()}>
-              <Upload className="w-4 h-4 text-[#BF94FF]" />
+              <Upload className="w-4 h-4 text-[var(--brand-glow)]" />
               <span className="truncate">
                 {pickLang(lang, {
                   es: 'Restaurar (.json)',
