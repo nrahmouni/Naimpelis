@@ -161,9 +161,59 @@ const GENERIC_TEAM_STOPWORDS = new Set([
   'fc', 'cf', 'sc', 'ac', 'cd', 'ud', 'sd', 'ca', 'rc', 'rcd', 'club', 'real', 'united', 'city',
   'sporting', 'atletico', 'deportivo', 'nacional', 'union', 'america', 'racing', 'independiente',
   'republica', 'san', 'santa', 'st', 'al', 'de', 'del', 'la', 'el', 'los', 'las', 'les', 'the',
+  'madrid', 'manchester', 'paris', 'milan', 'inter', 'athletic', 'barca',
   'women', 'w', 'femenino', 'femenina', 'fem', 'feminines', 'kvinder', 'damen', 'frauen', 'damer',
   'u21', 'u20', 'u19',
 ]);
+
+function escapeRegExpTeam(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasWholeWordOrPhrase(spaceText: string, phrase: string): boolean {
+  const clean = String(phrase || '').trim();
+  if (!clean) return false;
+  return new RegExp(`(?:^|\\s)${escapeRegExpTeam(clean)}(?:$|\\s)`).test(spaceText);
+}
+
+function hasAmbiguousClubConflict(boardSpace: string, candSpace: string): boolean {
+  const bIsRealMadrid = /\breal madrid\b/.test(boardSpace);
+  const cIsRealMadrid = /\breal madrid\b/.test(candSpace);
+  const bIsAtleti = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b/.test(boardSpace);
+  const cIsAtleti = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b/.test(candSpace);
+  if ((bIsRealMadrid && cIsAtleti && !cIsRealMadrid) || (cIsRealMadrid && bIsAtleti && !bIsRealMadrid)) {
+    return true;
+  }
+
+  const bIsManUtd = /\b(?:manchester united|manchester utd|man utd)\b/.test(boardSpace);
+  const cIsManUtd = /\b(?:manchester united|manchester utd|man utd)\b/.test(candSpace);
+  const bIsManCity = /\b(?:manchester city|man city)\b/.test(boardSpace);
+  const cIsManCity = /\b(?:manchester city|man city)\b/.test(candSpace);
+  if ((bIsManUtd && cIsManCity) || (cIsManUtd && bIsManCity)) return true;
+
+  const bIsInter = /\b(?:inter milan|internazionale)\b|^inter$/.test(boardSpace);
+  const cIsInter = /\b(?:inter milan|internazionale)\b|^inter$/.test(candSpace);
+  const bIsAcMilan = /\bac milan\b|^milan$/.test(boardSpace);
+  const cIsAcMilan = /\bac milan\b|^milan$/.test(candSpace);
+  if ((bIsInter && cIsAcMilan) || (cIsInter && bIsAcMilan)) return true;
+
+  const bIsPsg = /\b(?:psg|paris saint germain|paris st germain|paris sg)\b/.test(boardSpace);
+  const cIsPsg = /\b(?:psg|paris saint germain|paris st germain|paris sg)\b/.test(candSpace);
+  const bIsParisFc = /\bparis fc\b|\bpfc\b/.test(boardSpace);
+  const cIsParisFc = /\bparis fc\b|\bpfc\b/.test(candSpace);
+  if ((bIsPsg && cIsParisFc) || (cIsPsg && bIsParisFc)) return true;
+
+  const bIsWomen = /\b(?:women|femenino|femenina|femeni|fem|kvinder|damen|frauen|damer)\b/.test(boardSpace);
+  const cIsWomen = /\b(?:women|femenino|femenina|femeni|fem|kvinder|damen|frauen|damer)\b/.test(candSpace);
+  if (bIsWomen !== cIsWomen && (cIsWomen || bIsWomen)) {
+    // Only treat as conflict when one is explicitly flagged as a women's squad vs men's squad
+    if (/\b(?:barcelona|real madrid|atletico|arsenal|chelsea|bayern|lyon|psg|manchester|juventus|roma|milan)\b/.test(boardSpace)) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export function doesSingleTeamMatchCandidate(
   boardTeamRaw: string,
@@ -174,7 +224,13 @@ export function doesSingleTeamMatchCandidate(
   const candSpace = candSlug.replace(/_/g, ' ');
   const boardSpace = boardSlug.replace(/_/g, ' ');
   if (!boardSpace || !candSpace) return false;
-  if (candSpace === boardSpace || candSpace.includes(boardSpace) || boardSpace.includes(candSpace)) {
+  if (hasAmbiguousClubConflict(boardSpace, candSpace)) return false;
+
+  if (
+    candSpace === boardSpace ||
+    hasWholeWordOrPhrase(candSpace, boardSpace) ||
+    hasWholeWordOrPhrase(boardSpace, candSpace)
+  ) {
     if (GENERIC_TEAM_STOPWORDS.has(candSpace) || GENERIC_TEAM_STOPWORDS.has(boardSpace)) {
       return candSpace === boardSpace;
     }
@@ -182,11 +238,27 @@ export function doesSingleTeamMatchCandidate(
   }
 
   const boardAliases = BILINGUAL_TEAM_ALIASES[boardSlug];
-  if (boardAliases && boardAliases.some((al) => candSpace === al || candSpace.includes(al) || al.includes(candSpace))) {
+  if (
+    boardAliases &&
+    boardAliases.some(
+      (al) =>
+        candSpace === al ||
+        hasWholeWordOrPhrase(candSpace, al) ||
+        hasWholeWordOrPhrase(al, candSpace)
+    )
+  ) {
     return true;
   }
   const candAliases = BILINGUAL_TEAM_ALIASES[candSlug];
-  if (candAliases && candAliases.some((al) => boardSpace === al || boardSpace.includes(al) || al.includes(boardSpace))) {
+  if (
+    candAliases &&
+    candAliases.some(
+      (al) =>
+        boardSpace === al ||
+        hasWholeWordOrPhrase(boardSpace, al) ||
+        hasWholeWordOrPhrase(al, boardSpace)
+    )
+  ) {
     return true;
   }
 
@@ -196,7 +268,7 @@ export function doesSingleTeamMatchCandidate(
   if (distinctiveTokens.length === 0) return false;
   return distinctiveTokens.some((tok) => {
     const aliasList = BILINGUAL_TEAM_ALIASES[tok] || [tok];
-    return aliasList.some((al) => candSpace.includes(al));
+    return aliasList.some((al) => hasWholeWordOrPhrase(candSpace, al));
   });
 }
 
@@ -284,7 +356,7 @@ export function isFeaturedSpanishClubMatch(
 }
 
 export function sortTracksWithDaznPriority<
-  T extends { label?: string; lang?: string; resolverType?: string; quality?: string }
+  T extends { id?: string; label?: string; lang?: string; resolverType?: string; quality?: string }
 >(
   tracks: T[],
   leagueSlug?: string,
@@ -296,6 +368,7 @@ export function sortTracksWithDaznPriority<
 
   return tracks
     .map((tr, idx) => {
+      const idLow = String(tr.id || '').toLowerCase();
       const lbl = String(tr.label || '').toLowerCase();
       const trLang = String(tr.lang || '').toUpperCase();
       const isHk =
@@ -324,6 +397,8 @@ export function sortTracksWithDaznPriority<
         trLang === 'ES' ||
         trLang === 'CAT' ||
         (!trLang && !isZh && !isEn && !isHk && !isTw);
+      const isEpgVerifiedTrack = idLow.includes('-epg-') || lbl.includes('oficial · guía tv');
+      const isScrapedUnverified = /-live-\d+$/.test(idLow) || idLow.startsWith('sxhd-');
       const isDirectNative = tr.resolverType === 'tdt_hls' || tr.resolverType === 'direct_hls';
       const qualityScore = inferProviderQualityMeta(String(tr.quality || tr.label || '')).score;
 
@@ -365,9 +440,12 @@ export function sortTracksWithDaznPriority<
         }
       }
 
+      const sourceTrustRank = isEpgVerifiedTrack ? 0 : isScrapedUnverified ? 2 : 1;
+
       return {
         tr,
         tier,
+        sourceTrustRank,
         directBonus: isDirectNative ? 0 : 1,
         qualityScore,
         idx,
@@ -376,6 +454,7 @@ export function sortTracksWithDaznPriority<
     .sort(
       (a, b) =>
         a.tier - b.tier ||
+        a.sourceTrustRank - b.sourceTrustRank ||
         a.directBonus - b.directBonus ||
         b.qualityScore - a.qualityScore ||
         a.idx - b.idx
@@ -898,12 +977,27 @@ export function buildFootballMatchChannels(params: {
   if (allEsNames.length > 0) {
     const esKeywords = allEsNames.flatMap((name) => {
       const low = name.toLowerCase();
-      if (/dazn\s*laliga/.test(low)) return ['dazn laliga', 'dazn la liga'];
-      if (/m\+\s*laliga|movistar\s*laliga/.test(low)) return ['m+ laliga', 'movistar laliga', 'laliga tv'];
-      if (/campeones/.test(low)) return ['liga de campeones', 'm+ campeones', 'movistar liga de campeones'];
-      if (/hypermotion/.test(low)) return ['hypermotion', 'laliga smartbank'];
+      const numMatch = low.match(/\b([2-9]|1\d)\b/);
+      const numSuffix = numMatch ? numMatch[1] : '';
+      if (/dazn\s*laliga/.test(low)) {
+        return numSuffix ? [`dazn laliga ${numSuffix}`, `dazn la liga ${numSuffix}`] : ['dazn laliga', 'dazn la liga'];
+      }
+      if (/m\+\s*laliga|movistar\s*laliga/.test(low)) {
+        return numSuffix
+          ? [`m+ laliga ${numSuffix}`, `movistar laliga ${numSuffix}`, `laliga tv ${numSuffix}`]
+          : ['m+ laliga', 'movistar laliga', 'laliga tv'];
+      }
+      if (/campeones/.test(low)) {
+        return numSuffix
+          ? [`liga de campeones ${numSuffix}`, `campeones ${numSuffix}`]
+          : ['liga de campeones', 'm+ campeones', 'movistar liga de campeones'];
+      }
+      if (/hypermotion/.test(low)) {
+        return numSuffix ? [`hypermotion ${numSuffix}`] : ['hypermotion', 'laliga smartbank'];
+      }
       if (/dazn\s*[1-4]/.test(low)) return [low.replace(/\s+/g, ' ').trim()];
-      if (/movistar|m\+/.test(low)) return ['movistar plus', 'vamos'];
+      if (/vamos/.test(low)) return numSuffix ? [`vamos ${numSuffix}`] : ['movistar vamos', 'vamos'];
+      if (/movistar\s*plus|m\+\s*plus|movistar\+|#0/.test(low)) return ['movistar plus', 'm+'];
       if (/la 1/.test(low)) return ['la 1', 'tve 1'];
       if (/teledeporte|\btdp\b/.test(low)) return ['teledeporte', 'tdp'];
       return [name];

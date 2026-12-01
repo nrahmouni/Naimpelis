@@ -215,7 +215,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   };
 
   return (
-    <div ref={pull.containerRef} {...pull.pullHandlers} className="space-y-4">
+    <div ref={pull.containerRef} {...pull.pullHandlers} className="space-y-3">
       {pull.pullDistance > 10 && (
         <div className="text-center text-xs text-[#A78BFA] font-semibold py-1">
           {pull.isRefreshing
@@ -232,21 +232,20 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
         </div>
       )}
 
-      <div className="flex items-center gap-2.5">
-        <div className="flex-1 min-w-0">
-          <SegmentedControl
-            layoutId="futbol-main-tabs"
-            value={effectiveFutbolTab}
-            onChange={(tTab) => {
-              triggerHaptic('light');
-              setEffectiveFutbolTab(tTab);
-            }}
-            options={[
-              { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
-              { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
-            ]}
-          />
-        </div>
+      <div className="flex items-center justify-between gap-2">
+        <SegmentedControl
+          compact
+          layoutId="futbol-main-tabs"
+          value={effectiveFutbolTab}
+          onChange={(tTab) => {
+            triggerHaptic('light');
+            setEffectiveFutbolTab(tTab);
+          }}
+          options={[
+            { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
+            { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
+          ]}
+        />
 
         <button
           type="button"
@@ -254,21 +253,17 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             triggerHaptic('light');
             setFutbolFiltersOpen(true);
           }}
-          className={`min-h-12 px-4 rounded-2xl border text-xs font-bold inline-flex items-center gap-2 shrink-0 cursor-pointer active:scale-95 transition-all ${
+          className={`min-h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
             activeFilterCount > 0
-              ? 'bg-[#9146FF] border-[#9146FF] text-white shadow-[0_6px_20px_rgba(145,70,255,0.38)]'
+              ? 'bg-[#9146FF] border-[#9146FF] text-white'
               : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
           }`}
         >
           <SlidersHorizontal
-            className={`w-4 h-4 ${activeFilterCount > 0 ? 'text-white' : 'text-[#A78BFA]'}`}
+            className={`w-3.5 h-3.5 ${activeFilterCount > 0 ? 'text-white' : 'text-[#A78BFA]'}`}
           />
           <span>{pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}</span>
-          {activeFilterCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-white font-mono text-[11px] tabular-nums leading-none">
-              {activeFilterCount}
-            </span>
-          )}
+          {activeFilterCount > 0 && <span className="opacity-90">· {activeFilterCount}</span>}
         </button>
       </div>
 

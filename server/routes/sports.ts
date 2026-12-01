@@ -428,11 +428,16 @@ async function fetchAndCacheFootballBoard(opts: {
         const nowMs = Date.now();
         for (let idx = 0; idx < liveFeeds.streamXhdFootball.length; idx++) {
           const sx = liveFeeds.streamXhdFootball[idx];
-          const existingItem = items.find((it) =>
-            doesScrapedEventMatchFixture(it.homeTeam, it.awayTeam, sx) ||
-            (doFootballTeamNamesMatch(it.homeTeam, sx.homeTeam) && doFootballTeamNamesMatch(it.awayTeam, sx.awayTeam)) ||
-            (doFootballTeamNamesMatch(it.homeTeam, sx.awayTeam) && doFootballTeamNamesMatch(it.awayTeam, sx.homeTeam))
-          );
+          const existingItem = items.find((it) => {
+            if (it.kickoffMs && sx.kickoffMs && Math.abs(it.kickoffMs - sx.kickoffMs) > 6 * 3600_000) {
+              return false;
+            }
+            return (
+              doesScrapedEventMatchFixture(it.homeTeam, it.awayTeam, sx) ||
+              (doFootballTeamNamesMatch(it.homeTeam, sx.homeTeam) && doFootballTeamNamesMatch(it.awayTeam, sx.awayTeam)) ||
+              (doFootballTeamNamesMatch(it.homeTeam, sx.awayTeam) && doFootballTeamNamesMatch(it.awayTeam, sx.homeTeam))
+            );
+          });
           if (existingItem) {
             // Merge direct streams into existing non-finished item avoiding duplicate URLs
             if (existingItem.statusState !== 'finished' && Array.isArray(sx.channels)) {
@@ -764,6 +769,10 @@ async function fetchAndCacheFootballBoard(opts: {
 
 export function registerSportsRoutes(app: Express): void {
   registerChiringuitoRoutes(app);
+  channelHealthMonitor.onHealthChange(() => {
+    championsHubCache.clear();
+    footballBoardByTzDateCache.clear();
+  });
 
   app.get('/api/catalog/sports', async (_req, res) => {
     const isEligibleAgendaEvent = (ev: any): boolean => {

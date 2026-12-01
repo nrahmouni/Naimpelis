@@ -99,7 +99,8 @@ export async function unpackByseToHls(
 }
 
 export async function unpackVidhideToHls(
-  embedUrl: string
+  embedUrl: string,
+  customReferer?: string
 ): Promise<{ rawM3u8: string; proxyUrl: string } | null> {
   try {
     // 0. Byse (bysevepoin / filemoon fast native HLS AES-256-GCM unpacker)
@@ -172,7 +173,7 @@ export async function unpackVidhideToHls(
       ? 'https://www3.seriesmetro.net/'
       : embedUrl.includes('2vcdn')
       ? 'https://streamsrcs.2embed.cc/'
-      : 'https://embed69.org/';
+      : customReferer || 'https://embed69.org/';
     let html = '';
     if (embedUrl.includes('2vcdn')) {
       const curlRes = await curlGetText(

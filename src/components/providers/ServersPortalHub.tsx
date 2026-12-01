@@ -8,6 +8,7 @@ import {
   fetchWarmProviderSummaries,
   type WarmProviderServerSummary,
 } from '../../services/xtreamProvidersService';
+import { useXtreamProvidersCatalog } from '../../hooks/useXtreamProvidersCatalog';
 
 export interface PortalOriginRect {
   left: number;
@@ -29,27 +30,39 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
   onSelectServer,
   onPreloadServer,
 }) => {
+  const {
+    slots,
+    totals: catalogTotals,
+    isSyncingAny,
+    applyWarmServerSummaries,
+    refreshAllProviders,
+  } = useXtreamProvidersCatalog(true);
+
   const [summaries, setSummaries] = useState<Record<string, WarmProviderServerSummary>>({});
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
-  const loadWarmSummary = useCallback(async (signal?: AbortSignal, showSpinner = false) => {
-    if (showSpinner) setRefreshing(true);
-    try {
-      const list = await fetchWarmProviderSummaries(signal);
-      if (signal?.aborted) return;
-      if (list.length > 0) {
-        setSummaries((prev) => {
-          const next = { ...prev };
-          for (const item of list) {
-            next[item.providerId] = item;
-          }
-          return next;
-        });
+  const loadWarmSummary = useCallback(
+    async (signal?: AbortSignal, showSpinner = false) => {
+      if (showSpinner) setRefreshing(true);
+      try {
+        const list = await fetchWarmProviderSummaries(signal);
+        if (signal?.aborted) return;
+        if (list.length > 0) {
+          applyWarmServerSummaries(list);
+          setSummaries((prev) => {
+            const next = { ...prev };
+            for (const item of list) {
+              next[item.providerId] = item;
+            }
+            return next;
+          });
+        }
+      } finally {
+        if (showSpinner && !signal?.aborted) setRefreshing(false);
       }
-    } finally {
-      if (showSpinner && !signal?.aborted) setRefreshing(false);
-    }
-  }, []);
+    },
+    [applyWarmServerSummaries]
+  );
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -57,13 +70,27 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
     return () => ctrl.abort();
   }, [loadWarmSummary]);
 
+  const effectiveCountsById = useMemo(() => {
+    const map: Record<string, { live: number; movies: number; series: number }> = {};
+    for (const p of DEFAULT_PROVIDER_SUMMARIES) {
+      const slotData = slots[p.id]?.data;
+      const warm = summaries[p.id];
+      if (slotData?.status === 'ready') {
+        map[p.id] = slotData.counts;
+      } else if (warm) {
+        map[p.id] = warm.counts;
+      }
+    }
+    return map;
+  }, [slots, summaries]);
+
   const readyCount = useMemo(
     () =>
       DEFAULT_PROVIDER_SUMMARIES.reduce(
-        (acc, p) => (summaries[p.id] ? acc + 1 : acc),
+        (acc, p) => (effectiveCountsById[p.id] ? acc + 1 : acc),
         0
       ),
-    [summaries]
+    [effectiveCountsById]
   );
 
   useEffect(() => {
@@ -83,13 +110,20 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
     let live = 0;
     let movies = 0;
     let series = 0;
-    for (const item of Object.values(summaries)) {
-      live += item.counts.live;
-      movies += item.counts.movies;
-      series += item.counts.series;
+    for (const c of Object.values(effectiveCountsById)) {
+      live += c.live;
+      movies += c.movies;
+      series += c.series;
+    }
+    if (live + movies + series === 0 && catalogTotals.readyCount > 0) {
+      return {
+        live: catalogTotals.totalLive,
+        movies: catalogTotals.totalMovies,
+        series: catalogTotals.totalSeries,
+      };
     }
     return { live, movies, series };
-  }, [summaries]);
+  }, [effectiveCountsById, catalogTotals]);
 
   const handleOpen = (providerId: string, e: React.MouseEvent<HTMLButtonElement>) => {
     triggerHaptic('medium');
@@ -103,46 +137,41 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
   };
 
   const hasAnyWarm = readyCount > 0;
+  const isBusy = refreshing || isSyncingAny;
 
   return (
     <section
       data-testid="servers-portal-hub"
       aria-label={pickLang(lang, {
-        es: 'Servidores Privados',
-        ca: 'Servidors Privats',
-        en: 'Dedicated Servers',
-        zh: '私享服务器',
+        es: 'Servidores Precargados',
+        ca: 'Servidors Precarregats',
+        en: 'Preloaded Servers',
+        zh: '预加载服务器',
       })}
       className="space-y-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 space-y-0.5">
-          <h2 className="font-display font-bold text-sm sm:text-base text-white tracking-tight">
+          <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
             {pickLang(lang, {
-              es: 'Servidores Privados',
-              ca: 'Servidors Privats',
-              en: 'Dedicated Servers',
-              zh: '私享服务器',
+              es: 'Servidores Precargados',
+              ca: 'Servidors Precarregats',
+              en: 'Preloaded Servers',
+              zh: '预加载服务器',
             })}
           </h2>
           <p className="text-xs text-zinc-400 tabular-nums">
             <span>
               {readyCount}/{DEFAULT_PROVIDER_SUMMARIES.length}{' '}
-              {pickLang(lang, { es: 'activos', ca: 'actius', en: 'ready', zh: '已就绪' })}
+              {pickLang(lang, { es: 'listos', ca: 'llestos', en: 'ready', zh: '已就绪' })}
             </span>
             {hasAnyWarm && (
               <>
-                <span className="mx-1.5 text-zinc-600" aria-hidden="true">
-                  ·
-                </span>
+                <span className="mx-1.5 text-zinc-600" aria-hidden="true">·</span>
                 <span>{totals.live.toLocaleString('es-ES')} TV</span>
-                <span className="mx-1.5 text-zinc-600" aria-hidden="true">
-                  ·
-                </span>
+                <span className="mx-1.5 text-zinc-600" aria-hidden="true">·</span>
                 <span>{totals.movies.toLocaleString('es-ES')} Cine</span>
-                <span className="mx-1.5 text-zinc-600" aria-hidden="true">
-                  ·
-                </span>
+                <span className="mx-1.5 text-zinc-600" aria-hidden="true">·</span>
                 <span>{totals.series.toLocaleString('es-ES')} Series</span>
               </>
             )}
@@ -153,13 +182,14 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
           type="button"
           onClick={() => {
             triggerHaptic('light');
+            refreshAllProviders();
             void loadWarmSummary(undefined, true);
           }}
-          disabled={refreshing}
-          className="min-h-10 px-3 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
+          disabled={isBusy}
+          className="min-h-9 px-3 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
         >
           <RefreshCw
-            className={`w-3.5 h-3.5 text-[#A78BFA] ${refreshing ? 'animate-spin' : ''}`}
+            className={`w-3.5 h-3.5 text-[#A78BFA] ${isBusy ? 'animate-spin' : ''}`}
           />
           <span>{pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Refresh', zh: '刷新' })}</span>
         </button>
@@ -167,14 +197,13 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
         {DEFAULT_PROVIDER_SUMMARIES.map((server) => {
-          const warm = summaries[server.id];
-          const subtitle = warm
-            ? `${warm.counts.live.toLocaleString('es-ES')} TV · ${warm.counts.movies.toLocaleString('es-ES')} Cine · ${warm.counts.series.toLocaleString('es-ES')} Series`
-            : pickLang(lang, {
-                es: 'Disponible al abrir',
-                ca: 'Disponible en obrir',
-                en: 'Load on open',
-              });
+          const counts = effectiveCountsById[server.id];
+          const isLoadingSlot = slots[server.id]?.loading && !counts;
+          const subtitle = counts
+            ? `${counts.live.toLocaleString('es-ES')} TV · ${counts.movies.toLocaleString('es-ES')} Cine`
+            : isLoadingSlot
+            ? pickLang(lang, { es: 'Sincronizando...', ca: 'Sincronitzant...', en: 'Syncing...' })
+            : pickLang(lang, { es: 'Abrir catálogo', ca: 'Obrir catàleg', en: 'Open catalog' });
 
           return (
             <button
@@ -184,17 +213,16 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
               onPointerEnter={() => onPreloadServer?.()}
               onTouchStart={() => onPreloadServer?.()}
               onClick={(e) => handleOpen(server.id, e)}
-              className="group flex items-center gap-2.5 min-h-[64px] p-2.5 sm:px-3 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-white/25 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
+              className="group flex items-center gap-2.5 min-h-[60px] p-2.5 sm:px-3 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-white/25 text-left cursor-pointer active:scale-[0.98] transition-colors tv-focus-ring"
             >
               <span
-                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border"
+                className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
                 style={{
-                  backgroundColor: `${server.accentColor}1A`,
-                  borderColor: `${server.accentColor}45`,
+                  backgroundColor: `${server.accentColor}1F`,
                   color: server.accentColor,
                 }}
               >
-                <Server className="w-4.5 h-4.5" />
+                <Server className="w-4 h-4" />
               </span>
 
               <div className="min-w-0 flex-1">
@@ -217,32 +245,24 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
           onPointerEnter={() => onPreloadServer?.()}
           onTouchStart={() => onPreloadServer?.()}
           onClick={(e) => handleOpen('all', e)}
-          className="group flex items-center gap-2.5 min-h-[64px] p-2.5 sm:px-3 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-[#7C3AED]/35 hover:border-[#7C3AED]/70 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
+          className="group flex items-center gap-2.5 min-h-[60px] p-2.5 sm:px-3 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-[#9146FF]/40 hover:border-[#9146FF] text-left cursor-pointer active:scale-[0.98] transition-colors tv-focus-ring"
         >
-          <span className="w-10 h-10 rounded-xl bg-[#7C3AED]/18 border border-[#7C3AED]/45 text-[#C4A7FF] flex items-center justify-center shrink-0">
-            <Layers className="w-4.5 h-4.5" />
+          <span className="w-9 h-9 rounded-lg bg-[#9146FF]/20 text-[#C4B5FD] flex items-center justify-center shrink-0">
+            <Layers className="w-4 h-4" />
           </span>
 
           <div className="min-w-0 flex-1">
             <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
-              {pickLang(lang, {
-                es: 'Catálogo Total',
-                ca: 'Catàleg Total',
-                en: 'All Servers',
-              })}
+              {pickLang(lang, { es: 'Catálogo Total', ca: 'Catàleg Total', en: 'All Servers' })}
             </p>
             <p className="text-[11px] text-zinc-400 truncate tabular-nums mt-0.5">
               {hasAnyWarm
-                ? `${totals.live.toLocaleString('es-ES')} TV · ${totals.movies.toLocaleString('es-ES')} Cine · ${totals.series.toLocaleString('es-ES')} Series`
-                : pickLang(lang, {
-                    es: '11 servidores unidos',
-                    ca: '11 servidors units',
-                    en: '11 servers combined',
-                  })}
+                ? `${totals.live.toLocaleString('es-ES')} TV · ${totals.movies.toLocaleString('es-ES')} Cine`
+                : `${DEFAULT_PROVIDER_SUMMARIES.length} servidores`}
             </p>
           </div>
 
-          <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-white shrink-0 transition-colors" />
+          <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white shrink-0 transition-colors" />
         </button>
 
         <button
@@ -252,10 +272,10 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
           onPointerEnter={() => onPreloadServer?.()}
           onTouchStart={() => onPreloadServer?.()}
           onClick={(e) => handleOpen('china_sport', e)}
-          className="group flex items-center gap-2.5 min-h-[64px] p-2.5 sm:px-3 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-red-500/35 hover:border-red-400/70 text-left cursor-pointer active:scale-[0.98] transition-all tv-focus-ring"
+          className="group flex items-center gap-2.5 min-h-[60px] p-2.5 sm:px-3 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-red-400/60 text-left cursor-pointer active:scale-[0.98] transition-colors tv-focus-ring"
         >
-          <span className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/40 text-red-400 flex items-center justify-center shrink-0">
-            <Globe className="w-4.5 h-4.5" />
+          <span className="w-9 h-9 rounded-lg bg-red-500/15 text-red-400 flex items-center justify-center shrink-0">
+            <Globe className="w-4 h-4" />
           </span>
 
           <div className="min-w-0 flex-1">

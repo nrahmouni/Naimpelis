@@ -227,6 +227,7 @@ export async function handleCatalogMediaExtract(
 
   let bestFastDirectScore = 0;
   let movidySettled = false;
+  let spanishSeriesSettled = effectiveMediaType !== 'tv' || preferLang === 'EN';
   let fastDirectReadyResolve: (() => void) | null = null;
   let fastDirectReadyFired = false;
   const fastDirectReadyPromise = new Promise<void>((resolve) => {
@@ -234,19 +235,28 @@ export async function handleCatalogMediaExtract(
   });
   const signalFastDirectEsIfReady = (
     tracks: TrackRecord[],
-    sourceKind: 'movidy' | 'gnula' | 'provider' | 'other' = 'other'
+    sourceKind: 'movidy' | 'gnula' | 'provider' | 'spanish_series' | 'other' = 'other'
   ) => {
     if (!Array.isArray(tracks) || tracks.length === 0) return;
-    // Never let instant Xtream RAM cache preempt Movidy (movies) or Gnula Spanish HLS before they finish
-    if (sourceKind === 'provider' && !directPlaybackUrlParam) {
-      if (effectiveMediaType === 'movie' && !movidySettled) {
+    // Never let Xtream RAM cache or other sources preempt Movidy (movies) or SeriesMetro HD (TV) before they settle
+    if (!directPlaybackUrlParam && sourceKind !== 'spanish_series') {
+      if (effectiveMediaType === 'movie' && sourceKind === 'provider' && !movidySettled) {
+        return;
+      }
+      if (effectiveMediaType === 'tv' && !spanishSeriesSettled) {
         return;
       }
     }
     for (const t of tracks) {
       const isMovidyTrack = sourceKind === 'movidy' && t.resolverType === 'movidy_embed';
+      const isSeriesMetroPreferredTrack =
+        t.id.startsWith('seriesmetro-') &&
+        (t.resolverType === 'vidhide_hls' ||
+          t.resolverType === 'direct_hls' ||
+          t.resolverType === 'direct_mp4');
       if (
         !isMovidyTrack &&
+        !isSeriesMetroPreferredTrack &&
         ((t.resolverType !== 'direct_hls' && t.resolverType !== 'direct_mp4') ||
           !t.resolvedStreamUrl ||
           FORBIDDEN_EMBED_OR_VID_RE.test(String(t.resolvedStreamUrl || t.sourceUrl || '')))
@@ -255,7 +265,9 @@ export async function handleCatalogMediaExtract(
       }
       const langUp = String(t.lang || '').toUpperCase();
       const qRaw = `${t.quality || ''} ${t.label || ''}`.toUpperCase();
-      const qScore = isMovidyTrack
+      const qScore = isSeriesMetroPreferredTrack
+        ? 395
+        : isMovidyTrack
         ? 380
         : /4K|2160|UHD/.test(qRaw)
         ? 400
@@ -383,7 +395,7 @@ export async function handleCatalogMediaExtract(
   const spanishSeriesP =
     effectiveMediaType === 'tv' &&
     combinedTitleHints.length > 0 &&
-    (tmdbOriginalLanguage === 'es' || preferLang === 'ES' || String(resolvedTmdbId || '') === '35338')
+    (preferLang !== 'EN' || tmdbOriginalLanguage === 'es' || String(resolvedTmdbId || '') === '35338')
       ? withExtractTimeout(
           extractSpanishSeriesTracks({
             tmdbId: resolvedTmdbId,
@@ -391,14 +403,23 @@ export async function handleCatalogMediaExtract(
             season: effectiveSeason,
             episode: effectiveEpisode,
             titleHints: combinedTitleHints,
+            preferLang,
           }),
           6000,
           [] as TrackRecord[]
         ).then((res) => {
           spanishSeriesTracks = res;
-          signalFastDirectEsIfReady(res);
+          spanishSeriesSettled = true;
+          signalFastDirectEsIfReady(res, 'spanish_series');
+          if (res.length === 0) {
+            if (movidyTracks.length > 0) signalFastDirectEsIfReady(movidyTracks, 'movidy');
+            if (gnulaTracks.length > 0) signalFastDirectEsIfReady(gnulaTracks, 'gnula');
+            if (providerTracks.length > 0) signalFastDirectEsIfReady(providerTracks, 'other');
+          }
         })
-      : Promise.resolve();
+      : Promise.resolve().then(() => {
+          spanishSeriesSettled = true;
+        });
   const montepinarP =
     effectiveMediaType === 'tv' &&
     combinedTitleHints.length > 0 &&
@@ -526,37 +547,37 @@ export async function handleCatalogMediaExtract(
     ? [
         ...clickedProviderTracks,
         ...vestTracks,
+        ...spanishSeriesTracks,
         ...movidyTracks,
         ...providerTracks,
         ...gnulaTracks,
         ...montepinarTracks,
         ...dailymotionTracks,
         ...archiveOrgTracks,
-        ...spanishSeriesTracks,
         ...esTracks,
       ]
     : !hasExplicitMovidyUrl && hasExplicitGnulaUrl
     ? [
         ...clickedProviderTracks,
         ...gnulaTracks,
+        ...spanishSeriesTracks,
         ...providerTracks,
         ...montepinarTracks,
         ...dailymotionTracks,
         ...archiveOrgTracks,
-        ...spanishSeriesTracks,
         ...movidyTracks,
         ...esTracks,
         ...vestTracks,
       ]
     : [
         ...clickedProviderTracks,
+        ...spanishSeriesTracks,
         ...movidyTracks,
         ...providerTracks,
         ...gnulaTracks,
         ...montepinarTracks,
         ...dailymotionTracks,
         ...archiveOrgTracks,
-        ...spanishSeriesTracks,
         ...esTracks,
         ...vestTracks,
       ];

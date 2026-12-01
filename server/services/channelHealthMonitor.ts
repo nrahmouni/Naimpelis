@@ -37,12 +37,30 @@ const HEALTH_HYDRATE_MAX_AGE_MS = 20 * 60 * 1000;
 
 export class ChannelHealthMonitor {
   private readonly trackHealth = new Map<string, TrackHealthInfo>();
+  private readonly listeners = new Set<() => void>();
   private sweepPromise: Promise<void> | null = null;
   private schedulerTimer: ReturnType<typeof setInterval> | null = null;
   private initialTimer: ReturnType<typeof setTimeout> | null = null;
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private lastSweepAt: number | null = null;
   private lastSweepDurationMs = 0;
+
+  onHealthChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emitHealthChange(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {
+        // ignore listener failure
+      }
+    }
+  }
 
   constructor() {
     this.hydrateFromDisk();
@@ -137,6 +155,11 @@ export class ChannelHealthMonitor {
       qoeFailures,
     });
     this.schedulePersist();
+    this.emitHealthChange();
+  }
+
+  markLiveFailover(sourceUrl: string): void {
+    this.recordPlaybackFeedback(sourceUrl, { failed: true });
   }
 
   prioritizeTracks<T extends HealthProbeTrack>(
@@ -218,16 +241,19 @@ export class ChannelHealthMonitor {
       }
       const rankDiff = STATUS_RANK[a.status] - STATUS_RANK[b.status];
       if (rankDiff !== 0) return rankDiff;
+      if (a.isBelix && b.isBelix && a.status === b.status) {
+        return a.originalIndex - b.originalIndex;
+      }
       if (a.status === 'up' && b.status === 'up') {
         if (a.isHttpsCdn !== b.isHttpsCdn) {
           return a.isHttpsCdn ? -1 : 1;
         }
+        if (a.isBelix !== b.isBelix) {
+          return a.originalIndex - b.originalIndex;
+        }
         if (a.isResidentialDvb !== b.isResidentialDvb) {
           return a.isResidentialDvb ? -1 : 1;
         }
-      }
-      if (a.isBelix && b.isBelix && a.status === b.status) {
-        return a.originalIndex - b.originalIndex;
       }
       if (a.status !== 'unknown') {
         if (a.qualityTier !== b.qualityTier) return a.qualityTier - b.qualityTier;
@@ -363,6 +389,7 @@ export class ChannelHealthMonitor {
       this.lastSweepAt = Date.now();
       this.lastSweepDurationMs = this.lastSweepAt - startedAt;
       this.schedulePersist();
+      this.emitHealthChange();
 
       const summary = this.getSummary();
       logger.info(
@@ -435,6 +462,26 @@ export class ChannelHealthMonitor {
       triggerSweep();
     }, intervalMs);
     this.schedulerTimer.unref?.();
+  }
+
+  async prewarmFlagshipSignals(
+    channels: HealthProbeChannel[],
+    limit = 36,
+    options?: { fetchImpl?: FetchLike; force?: boolean }
+  ): Promise<void> {
+    if (!Array.isArray(channels) || channels.length === 0) return;
+    const subset = channels.slice(0, Math.max(1, limit)).map((ch) => ({
+      ...ch,
+      channels: (ch.channels || []).filter(
+        (tr) => !String(tr.sourceUrl || '').includes('90.163.85.113:8093')
+      ),
+    }));
+    await this.runSweep(subset, {
+      concurrency: 8,
+      timeoutMs: 3_000,
+      force: options?.force,
+      fetchImpl: options?.fetchImpl,
+    });
   }
 
   stopScheduler(): void {

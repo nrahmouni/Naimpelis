@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import {
+  buildHlsProxyUrl,
   curlGetText,
   getPreferredUpstreamUa,
   isChineseIptvStream,
@@ -8,6 +9,7 @@ import {
   resolveKnownUpstreamReferer,
 } from '../extractors/httpHelpers.ts';
 import {
+  doesEpgTextMatchFixture,
   EPG_CHANNEL_MAPPING,
   EPG_CHANNEL_STREAM_INFO,
   findEpgVerifiedBroadcastersForFixture,
@@ -146,8 +148,13 @@ export function resolveCanonicalEpgChannelId(opts: {
     [/\bcuatro\b/, 'tdt-cuatro', 'Cuatro'],
     [/\btelecinco\b|\btele\s*5\b/, 'tdt-telecinco', 'Telecinco'],
     [/\bla\s*sexta\b|\blasexta\b/, 'tdt-lasexta', 'laSexta'],
+    [/\bm\s*laliga\s*2\b|\bmovistar\s*laliga\s*2\b/, 'mplus-laliga2', 'M+ LaLiga 2'],
+    [/\bm\s*laliga\s*3\b|\bmovistar\s*laliga\s*3\b/, 'mplus-laliga3', 'M+ LaLiga 3'],
     [/\bm\s*laliga\b|\bmovistar\s*laliga\b/, 'mplus-laliga', 'M+ LaLiga'],
+    [/\bdazn\s*laliga\s*2\b/, 'dazn-laliga2', 'DAZN LaLiga 2'],
     [/\bdazn\s*laliga\b/, 'dazn-laliga', 'DAZN LaLiga'],
+    [/\bcampeones\s*2\b|\bchampions\s*2\b/, 'mplus-champions2', 'M+ Liga de Campeones 2'],
+    [/\bcampeones\s*3\b|\bchampions\s*3\b/, 'mplus-champions3', 'M+ Liga de Campeones 3'],
     [/\bcampeones\b|\bchampions\b/, 'mplus-champions', 'M+ Liga de Campeones'],
     [/\bdazn\s*f1\b/, 'dazn-f1', 'DAZN F1'],
     [/\bdazn\s*1\b/, 'dazn-1', 'DAZN 1'],
@@ -155,7 +162,9 @@ export function resolveCanonicalEpgChannelId(opts: {
     [/\bteledeporte\b|\btdp\b/, 'tdt-teledeporte', 'Teledeporte'],
     [/\besport3\b|\besport\s*3\b/, 'cat-esport3-live', 'Esport3'],
     [/\btv3\b|\b3cat\b/, 'tdt-3cat', 'TV3 (3Cat)'],
+    [/\bmovistar\s*vamos\s*2\b|\bvamos\s*2\b/, 'mplus-vamos2', 'M+ Vamos 2'],
     [/\bmovistar\s*vamos\b|\bvamos\b/, 'mplus-vamos', 'M+ Vamos'],
+    [/\bhypermotion\s*2\b/, 'mplus-hypermotion2', 'LaLiga Hypermotion 2'],
     [/\bhypermotion\b/, 'mplus-hypermotion', 'LaLiga Hypermotion'],
     [/\breal\s*madrid\s*tv\b|\brmtv\b/, 'tdt-rmtv', 'Real Madrid TV'],
   ];
@@ -403,7 +412,7 @@ export async function verifySignalHealth(opts: {
           };
         }
         let sportsMetrics: Partial<Awaited<ReturnType<typeof verifyM3u8AudioAndVideo>>> = {};
-        if (!extracted.isDirectMp4 && !extracted.verifiedClean) {
+        if (!extracted.isDirectMp4) {
           const m3uText = await fetchSportsHtmlHop(extracted.streamUrl, extracted.referer).catch(() => '');
           if (m3uText.includes('#EXTM3U')) {
             const avCheck = await Promise.race([
@@ -429,10 +438,14 @@ export async function verifySignalHealth(opts: {
             }
           }
         }
+        const safeSportsUrl =
+          !extracted.isDirectMp4 && /^https?:\/\//i.test(extracted.streamUrl)
+            ? buildHlsProxyUrl(extracted.streamUrl, extracted.referer || targetUrl)
+            : extracted.streamUrl;
         return {
           alive: true,
           latencyMs: Date.now() - t0,
-          resolvedStreamUrl: extracted.streamUrl,
+          resolvedStreamUrl: safeSportsUrl,
           detectedAudioLangs: sportsMetrics.detectedAudioLangs || [],
           width: sportsMetrics.width,
           height: sportsMetrics.height,
@@ -598,7 +611,25 @@ export async function verifySignalHealth(opts: {
           verifyM3u8AudioAndVideo(manifestText, cleanUrl, ref).catch(() => null),
           new Promise<null>((r) => setTimeout(() => r(null), 2_000)),
         ]);
-        if (avRes && typeof avRes === 'object' && avRes.ok) {
+        if (avRes && typeof avRes === 'object') {
+          if (!avRes.ok) {
+            return {
+              alive: false,
+              reason: sanitizeSignalErrorReason(
+                avRes.reason === 'silent_no_audio_track'
+                  ? 'Señal descartada por llegar sin pista de audio válida.'
+                  : avRes.reason || 'Señal descartada por vídeo dañado o inestable.'
+              ),
+              latencyMs: Date.now() - t0,
+              detectedAudioLangs: avRes.detectedAudioLangs || parseHlsAudioLanguages(manifestText),
+              width: avRes.width,
+              height: avRes.height,
+              fps: avRes.fps,
+              bitrateKbps: avRes.bitrateKbps,
+              qualityScore: avRes.qualityScore,
+              macroblockErrors: avRes.macroblockErrors,
+            };
+          }
           hlsMetrics = avRes;
         }
       }
@@ -708,14 +739,19 @@ export function verifyEpgProgramMatch(opts: {
     .filter((s) => s.length >= 2);
 
   if (vsParts.length === 2 && activeEv) {
-    const epgHay = normStr(`${activeEv.title} ${activeEv.subtitle || ''} ${activeEv.description || ''}`);
-    const t1 = normStr(vsParts[0]).split(' ').find((w) => w.length >= 3) || normStr(vsParts[0]);
-    const t2 = normStr(vsParts[1]).split(' ').find((w) => w.length >= 3) || normStr(vsParts[1]);
     const isNonLiveReplay = /\b(resumen|highlights|classic|retro|repeat|diferido)\b/i.test(
       activeEv.title
     );
+    const matchesFixture =
+      !isNonLiveReplay &&
+      doesEpgTextMatchFixture(
+        activeEv.title,
+        `${activeEv.subtitle || ''} ${activeEv.description || ''}`,
+        vsParts[0],
+        vsParts[1]
+      );
 
-    if (epgHay.includes(t1) && epgHay.includes(t2) && !isNonLiveReplay) {
+    if (matchesFixture) {
       return {
         epgVerified: true,
         epgMatched: true,
@@ -829,7 +865,7 @@ export async function runPrePlaybackVerification(opts: {
 }
 
 export function registerPrePlaybackRoutes(app: Express): void {
-  app.post('/api/verify/preplay', async (req: Request, res: Response) => {
+  app.post(['/api/verify/preplay', '/api/live/resolve-best'], async (req: Request, res: Response) => {
     try {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       const channelId = String(body.channelId || '').trim();
@@ -896,23 +932,34 @@ export function registerPrePlaybackRoutes(app: Express): void {
         expectedProgram,
       });
 
+      let belixProbeChain: Promise<any> = Promise.resolve();
+
       const verifyOne = async (entry: { tr: typeof rawTracks[number]; origIdx: number }) => {
-        const sig = await Promise.race([
+        const isBelix = entry.tr.sourceUrl.startsWith('/api/belix/');
+        const doVerify = async () =>
           verifySignalHealth({
             sourceUrl: entry.tr.sourceUrl,
             resolverType: entry.tr.resolverType || 'tdt_hls',
             belixSessionKey,
-          }),
+          });
+
+        const sigPromise = isBelix
+          ? (belixProbeChain = belixProbeChain.then(doVerify, doVerify))
+          : doVerify();
+
+        const timeoutMs = isBelix ? 4_800 : 3_600;
+        const sig = await Promise.race([
+          sigPromise,
           new Promise<Awaited<ReturnType<typeof verifySignalHealth>>>((resolve) =>
             setTimeout(
               () =>
                 resolve({
                   alive: false,
                   reason: 'Tiempo de espera agotado al comprobar la señal.',
-                  latencyMs: 3_600,
+                  latencyMs: timeoutMs,
                   detectedAudioLangs: [],
                 }),
-              3_600
+              timeoutMs
             )
           ),
         ]);
@@ -923,6 +970,16 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const langVerified =
           detected.includes(preferLang) || normalizeLangCode(entry.tr.lang || '') === preferLang;
         const resolvedLang = detected.includes(preferLang) ? preferLang : detected[0];
+
+        const trackEpg = expectedProgram
+          ? verifyEpgProgramMatch({
+              channelId: entry.tr.id || channelId,
+              channelName: entry.tr.label || channelName,
+              titleHint: entry.tr.label || channelName,
+              expectedProgram,
+            })
+          : emptyEpgBase;
+
         const verification: PrePlaybackVerificationResult = {
           signalVerified: sig.alive,
           signalReason: sig.reason ? sanitizeSignalErrorReason(sig.reason) : undefined,
@@ -938,7 +995,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           bitrateKbps: sig.bitrateKbps,
           qualityScore: sig.qualityScore,
           macroblockErrors: sig.macroblockErrors,
-          ...emptyEpgBase,
+          ...trackEpg,
         };
         if (!sig.alive) {
           channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, { failed: true });
@@ -977,13 +1034,34 @@ export function registerPrePlaybackRoutes(app: Express): void {
         );
 
       const runWave = async (entries: typeof workingList) => {
-        await Promise.all(
-          entries.map((entry) =>
-            verifyOne(entry).then((evaluated) => {
-              pushEvaluated(evaluated);
-            })
-          )
-        );
+        let waveResolved = false;
+        let graceTimer: ReturnType<typeof setTimeout> | null = null;
+        await new Promise<void>((resolveWave) => {
+          let pending = entries.length;
+          if (pending === 0) {
+            resolveWave();
+            return;
+          }
+          const finishWave = () => {
+            if (waveResolved) return;
+            waveResolved = true;
+            if (graceTimer) clearTimeout(graceTimer);
+            resolveWave();
+          };
+          for (const entry of entries) {
+            void verifyOne(entry)
+              .then((evaluated) => {
+                pushEvaluated(evaluated);
+                if (evaluated.alive && hasCleanHighDef([evaluated]) && !graceTimer) {
+                  graceTimer = setTimeout(finishWave, 350);
+                }
+              })
+              .finally(() => {
+                pending -= 1;
+                if (pending <= 0) finishWave();
+              });
+          }
+        });
       };
 
       const runBatchedPreplay = async () => {
@@ -1050,6 +1128,8 @@ export function registerPrePlaybackRoutes(app: Express): void {
           qualityScore: m.verification.qualityScore,
           height: m.verification.height,
           macroblockErrors: m.verification.macroblockErrors,
+          epgVerified: m.verification.epgVerified,
+          epgMatched: m.verification.epgMatched,
         }))
       );
 

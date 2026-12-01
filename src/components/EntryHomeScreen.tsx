@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
-import { ChevronRight, Landmark, Mic, Radio, Scale, Trophy, Users } from 'lucide-react';
+import { ChevronRight, Film, Music, Play, Radio, Sparkles, Trophy, Tv, Users } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AppLanguage,
@@ -22,11 +21,6 @@ import {
   getBarcaMadridHomeMatches,
   hasPendingBarcaMadridMatchToday,
 } from './home/barcaMadridHomeHelper';
-import {
-  RiffanChevronRightIcon,
-  RiffanPlayIcon,
-  RiffanSurpriseIcon,
-} from './ui/RiffanIcons';
 
 interface EntryHomeScreenProps {
   lang: AppLanguage;
@@ -70,24 +64,6 @@ interface EntryHomeScreenProps {
   sessionMode?: 'solo' | 'party';
 }
 
-const CLIPBOX_NETWORKS: Array<{ id: string; label: string; badge: string; accent: string }> = [
-  { id: 'netflix', label: 'Netflix', badge: 'N', accent: 'text-[#E50914]' },
-  { id: 'apple', label: 'Apple TV+', badge: 'tv+', accent: 'text-white' },
-  { id: 'prime', label: 'Prime Video', badge: 'prime', accent: 'text-sky-400' },
-  { id: 'hbomax', label: 'HBO Max', badge: 'HBO', accent: 'text-zinc-100' },
-  { id: 'disney', label: 'Disney+', badge: 'D+', accent: 'text-cyan-300' },
-  { id: 'movistar', label: 'Movistar+', badge: 'M+', accent: 'text-emerald-400' },
-];
-
-const CLIPBOX_STUDIOS: Array<{ id: string; label: string; query: string }> = [
-  { id: 'marvel', label: 'MARVEL', query: 'Marvel' },
-  { id: 'disney', label: 'Disney', query: 'Disney' },
-  { id: 'pixar', label: 'PIXAR', query: 'Pixar' },
-  { id: 'warner', label: 'Warner Bros.', query: 'Warner' },
-  { id: 'universal', label: 'Universal', query: 'Universal' },
-  { id: 'a24', label: 'A24', query: 'A24' },
-];
-
 export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   lang,
   watchHistory,
@@ -107,10 +83,10 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   onPlayChannel = () => {},
   onPlayMatch = () => {},
   loadingItemId = null,
-  onOpenVoiceAssistant,
   sessionMode = 'party',
 }) => {
-  const [surprisePulse, setSurprisePulse] = useState(false);
+  const [liveSectionTab, setLiveSectionTab] = useState<'tv' | 'futbol'>('tv');
+  const [vodSectionTab, setVodSectionTab] = useState<'movies' | 'series'>('movies');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const hasPendingFeaturedMatch = useMemo(
@@ -132,7 +108,37 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     [liveMatches, nowMs]
   );
 
-  const handleCardClick = (
+  const recommendedTdtChannels = useMemo(() => {
+    if (lang !== 'zh' || tdtChannels.length === 0) return tdtChannels;
+    return [...tdtChannels].sort((a, b) => {
+      const ra = getChannelRegionMeta(a).region;
+      const rb = getChannelRegionMeta(b).region;
+      const rank = (region: string) => (region === 'cn' ? 0 : region === 'hk_tw' ? 1 : 2);
+      return rank(ra) - rank(rb);
+    });
+  }, [lang, tdtChannels]);
+
+  const featuredFootballMatches = useMemo(() => {
+    const clean = liveMatches.filter(
+      (m) => !m.is247Channel && Array.isArray(m.channels) && m.channels.length > 0
+    );
+    return [...clean].sort((a, b) => {
+      const liveA = a.isLive || a.matchMeta?.statusState === 'live' ? 0 : 1;
+      const liveB = b.isLive || b.matchMeta?.statusState === 'live' ? 0 : 1;
+      return liveA - liveB;
+    });
+  }, [liveMatches]);
+
+  useEffect(() => {
+    const hasLiveNow = featuredFootballMatches.some(
+      (m) => m.isLive || m.matchMeta?.statusState === 'live'
+    );
+    if (hasLiveNow && recommendedTdtChannels.length === 0) {
+      setLiveSectionTab('futbol');
+    }
+  }, [featuredFootballMatches, recommendedTdtChannels.length]);
+
+  const handleWorldNavigate = (
     worldId: PrimaryWorldId,
     e?: React.MouseEvent<HTMLButtonElement>
   ) => {
@@ -148,48 +154,38 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     onSelectWorld(worldId, originRect);
   };
 
-  const recommendedTdtChannels = useMemo(() => {
-    if (lang !== 'zh' || tdtChannels.length === 0) return tdtChannels;
-    return [...tdtChannels].sort((a, b) => {
-      const ra = getChannelRegionMeta(a).region;
-      const rb = getChannelRegionMeta(b).region;
-      const rank = (region: string) => (region === 'cn' ? 0 : region === 'hk_tw' ? 1 : 2);
-      return rank(ra) - rank(rb);
-    });
-  }, [lang, tdtChannels]);
-
-  const featuredFootballMatches = useMemo(() => {
-    const clean = liveMatches.filter((m) => !m.is247Channel && Array.isArray(m.channels) && m.channels.length > 0);
-    return [...clean].sort((a, b) => {
-      const liveA = a.isLive || a.matchMeta?.statusState === 'live' ? 0 : 1;
-      const liveB = b.isLive || b.matchMeta?.statusState === 'live' ? 0 : 1;
-      return liveA - liveB;
-    });
-  }, [liveMatches]);
-
-  const openCineSection = (opts: { tab: 'movies' | 'series'; provider?: string; search?: string }) => {
+  const openCineSection = (tab: 'movies' | 'series') => {
     const store = useAppStore.getState();
-    store.setCineTab(opts.tab);
-    store.setCineProvider(opts.provider || 'all');
-    store.setWorldSearchQuery('cine', opts.search || '');
+    store.setCineTab(tab);
+    store.setCineProvider('all');
+    store.setWorldSearchQuery('cine', '');
     onSelectWorld('cine');
   };
 
-  return (
-    <div className="relative w-full bg-[#000000] nc-aurora-ambient overflow-x-clip">
-      <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-10 space-y-6">
-        {/* 1. CLIPBOX FULL-BLEED HERO CAROUSEL */}
-        <HomeHeroSpotlight
-          lang={lang}
-          movies={movies}
-          series={series}
-          liveMatches={liveMatches}
-          onPlayMovie={(m) => onOpenMovieDetails(m)}
-          onOpenSeries={(s) => onOpenSeriesPage(s)}
-          onPlayMatch={(m) => onPlayMatch(m, 0)}
-        />
+  const showHeroSkeleton =
+    movies.length === 0 && series.length === 0 && featuredFootballMatches.length === 0;
 
-        {/* CONDITIONAL DIRECT MATCH BANNER */}
+  return (
+    <div className="w-full bg-[#000000] overflow-x-clip">
+      <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-4 pb-12 space-y-8">
+        {/* 1. HERO SPOTLIGHT */}
+        {showHeroSkeleton ? (
+          <div
+            aria-hidden="true"
+            className="w-full min-h-[260px] sm:min-h-[340px] rounded-2xl bg-[#0D0D12] border border-white/[0.08] animate-pulse"
+          />
+        ) : (
+          <HomeHeroSpotlight
+            lang={lang}
+            movies={movies}
+            series={series}
+            liveMatches={liveMatches}
+            onPlayMovie={(m) => onOpenMovieDetails(m)}
+            onOpenSeries={(s) => onOpenSeriesPage(s)}
+            onPlayMatch={(m) => onPlayMatch(m, 0)}
+          />
+        )}
+
         <BarcaMadridDirectBanner
           lang={lang}
           matches={directBarcaMadridMatches}
@@ -198,7 +194,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           onPlayMatch={onPlayMatch}
         />
 
-        {/* 2. SEGUIR VIENDO */}
+        {/* 2. SEGUIR VIENDO (only rendered if user has history) */}
         {watchHistory.length > 0 && (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -215,9 +211,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                   triggerHaptic('light');
                   onOpenContinueWatchingAll();
                 }}
-                className="min-h-10 px-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                className="min-h-10 px-2 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
-                <span>{pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })}</span>
+                <span>{pickLang(lang, { es: 'Historial', ca: 'Historial', en: 'History' })}</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
@@ -228,7 +224,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                   item.durationSec && item.durationSec > 0 && item.resumeTimeSec
                     ? Math.min(96, Math.max(8, Math.round((item.resumeTimeSec / item.durationSec) * 100)))
                     : 24;
-                const epBadge =
+                const epMeta =
                   item.mediaType === 'tv' && item.season && item.episode
                     ? `T${item.season}·E${item.episode}`
                     : null;
@@ -236,8 +232,15 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                   item.durationSec &&
                   item.resumeTimeSec &&
                   item.durationSec > item.resumeTimeSec
-                    ? Math.max(1, Math.round((item.durationSec - item.resumeTimeSec) / 60))
+                    ? `${Math.max(1, Math.round((item.durationSec - item.resumeTimeSec) / 60))}m`
                     : null;
+                const metaLine = [
+                  epMeta,
+                  minsLeft,
+                  item.subtitle || (item.year ? String(item.year) : null),
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
 
                 return (
                   <button
@@ -247,9 +250,9 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       triggerHaptic('light');
                       onResumeHistoryItem(item);
                     }}
-                    className="scroll-snap-item w-[172px] sm:w-[196px] shrink-0 rounded-xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#9146FF]/70 overflow-hidden text-left group active:scale-95 transition-all cursor-pointer"
+                    className="scroll-snap-item w-[184px] sm:w-[210px] shrink-0 rounded-xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#9146FF]/65 overflow-hidden text-left group active:scale-[0.98] transition-colors cursor-pointer"
                   >
-                    <div className="relative aspect-video w-full bg-[#000000]">
+                    <div className="relative aspect-video w-full bg-[#060609]">
                       <PosterImage
                         src={item.backdrop || item.poster}
                         alt={item.title}
@@ -258,31 +261,23 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                         fallbackTitle={item.title}
                         imgClassName="sm:group-hover:scale-105 transition-transform duration-300"
                       />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
-                      <span className="absolute inset-0 flex items-center justify-center">
-                        <span className="w-9 h-9 rounded-full bg-black/70 backdrop-blur-md border border-white/25 flex items-center justify-center text-white group-hover:bg-[#9146FF] group-hover:border-[#9146FF] transition-colors">
-                          <RiffanPlayIcon size={16} tone="current" animate="hover" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
+                      <span className="absolute inset-0 flex items-center justify-center opacity-85 group-hover:opacity-100 transition-opacity">
+                        <span className="w-9 h-9 rounded-full bg-black/75 border border-white/20 flex items-center justify-center text-white group-hover:bg-[#9146FF] group-hover:border-[#9146FF] transition-colors">
+                          <Play className="w-4 h-4 fill-current ml-0.5" />
                         </span>
                       </span>
-                      {epBadge && (
-                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-bold text-white tabular-nums">
-                          {epBadge}
-                        </span>
-                      )}
-                      {minsLeft !== null && (
-                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-semibold text-zinc-200 tabular-nums">
-                          ~{minsLeft}m
-                        </span>
-                      )}
-                      <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
+                      <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15">
                         <div className="h-full bg-[#9146FF]" style={{ width: `${pct}%` }} />
                       </div>
                     </div>
                     <div className="p-2.5">
                       <p className="text-xs font-semibold text-white truncate">{item.title}</p>
-                      <p className="text-[11px] text-zinc-400 truncate mt-0.5">
-                        {item.subtitle || (item.year ? String(item.year) : '')}
-                      </p>
+                      {metaLine && (
+                        <p className="text-[11px] text-zinc-400 truncate mt-0.5 tabular-nums">
+                          {metaLine}
+                        </p>
+                      )}
                     </div>
                   </button>
                 );
@@ -291,241 +286,238 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           </section>
         )}
 
-        {/* 3. RECOMENDADO PARA TI (MOVIES) */}
-        {movies.length > 0 && (
+        {/* 3. EN DIRECTO: TV & FÚTBOL */}
+        {(recommendedTdtChannels.length > 0 || featuredFootballMatches.length > 0) && (
           <section className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
-                {pickLang(lang, {
-                  es: 'Recomendado para ti',
-                  ca: 'Recomanat per a tu',
-                  en: 'Recommended for you',
-                })}
-              </h2>
-              <button
-                type="button"
-                onClick={() => openCineSection({ tab: 'movies' })}
-                className="min-h-10 px-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-              >
-                <span>{pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })}</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="streamvid-rail no-scrollbar">
-              {movies.slice(0, 16).map((mov, idx) => (
-                <CinePosterCard
-                  key={`home-mov-${mov.id}`}
-                  item={mov}
-                  forcedKind="movie"
-                  priority={idx < 8}
-                  onSelect={onOpenMovieDetails}
-                  className="scroll-snap-item w-[124px] sm:w-[146px] shrink-0"
-                />
-              ))}
-            </div>
-          </section>
-        )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+                  {pickLang(lang, {
+                    es: 'En Directo',
+                    ca: 'En Directe',
+                    en: 'Live Now',
+                  })}
+                </h2>
 
-        {/* 4. TV EN VIVO */}
-        {recommendedTdtChannels.length > 0 && (
-          <section className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
-                {pickLang(lang, {
-                  es: 'TV en Vivo',
-                  ca: 'TV en Directe',
-                  en: 'Live TV',
-                })}
-              </h2>
-              <button
-                type="button"
-                onClick={(e) => handleCardClick('tv', e)}
-                onPointerEnter={() => onPreloadWorld?.('tv')}
-                className="min-h-10 px-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-              >
-                <span>{pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })}</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="streamvid-rail no-scrollbar">
-              {recommendedTdtChannels.slice(0, 14).map((ch) => (
-                <button
-                  key={`home-ch-${ch.id}`}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('medium');
-                    onPlayChannel(ch);
-                  }}
-                  className="scroll-snap-item w-[200px] sm:w-[228px] p-3 rounded-xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#9146FF]/70 text-left flex items-center gap-3 shrink-0 cursor-pointer active:scale-[0.98] transition-all"
+                <div
+                  role="tablist"
+                  aria-label={pickLang(lang, { es: 'Tipo de directo', ca: 'Tipus de directe', en: 'Live type' })}
+                  className="inline-flex items-center bg-[#0D0D12] border border-white/[0.08] rounded-lg p-0.5"
                 >
-                  <ChannelLogoBadge channel={ch} size="md" />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
-                      {ch.name}
-                    </p>
-                    <p className="text-[11px] text-zinc-400 truncate mt-0.5">{ch.network}</p>
-                    <p className="text-[10px] font-mono text-[#A78BFA] tabular-nums mt-0.5 inline-flex items-center gap-1">
-                      <Radio className="w-2.5 h-2.5 shrink-0" />
-                      <span>{ch.quality || 'HD'} · EN VIVO</span>
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={liveSectionTab === 'tv'}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setLiveSectionTab('tv');
+                    }}
+                    className={`min-h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                      liveSectionTab === 'tv'
+                        ? 'bg-[#9146FF] text-white'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Tv className="w-3.5 h-3.5 shrink-0" />
+                    <span>TV</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={liveSectionTab === 'futbol'}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setLiveSectionTab('futbol');
+                    }}
+                    className={`min-h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                      liveSectionTab === 'futbol'
+                        ? 'bg-[#9146FF] text-white'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Trophy className="w-3.5 h-3.5 shrink-0" />
+                    <span>{pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' })}</span>
+                  </button>
+                </div>
+              </div>
 
-        {/* 5. FÚTBOL EN DIRECTO */}
-        {featuredFootballMatches.length > 0 && (
-          <section className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
-                {pickLang(lang, {
-                  es: 'Fútbol en Directo',
-                  ca: 'Futbol en Directe',
-                  en: 'Live Football',
-                })}
-              </h2>
               <button
                 type="button"
-                onClick={(e) => handleCardClick('futbol', e)}
-                onPointerEnter={() => onPreloadWorld?.('futbol')}
-                className="min-h-10 px-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                onClick={(e) => handleWorldNavigate(liveSectionTab === 'tv' ? 'tv' : 'futbol', e)}
+                onPointerEnter={() => onPreloadWorld?.(liveSectionTab === 'tv' ? 'tv' : 'futbol')}
+                className="min-h-10 px-2 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
-                <span>{pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })}</span>
+                <span>{pickLang(lang, { es: 'Ver todos', ca: 'Veure tots', en: 'See all' })}</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
-            <div className="streamvid-rail no-scrollbar">
-              {featuredFootballMatches.slice(0, 12).map((match) => {
-                const isLive = Boolean(match.isLive || match.matchMeta?.statusState === 'live');
-                const homeTeam = match.matchMeta?.homeTeam || match.title.split(/\s+vs\s+/i)[0] || '';
-                const awayTeam = match.matchMeta?.awayTeam || match.title.split(/\s+vs\s+/i)[1] || '';
-                const score =
-                  isLive &&
-                  match.matchMeta?.homeScore !== undefined &&
-                  match.matchMeta?.awayScore !== undefined
-                    ? `${match.matchMeta.homeScore}-${match.matchMeta.awayScore}`
-                    : match.matchMeta?.kickoffTime || match.time || 'HOY';
-                return (
+
+            {liveSectionTab === 'tv' && recommendedTdtChannels.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {recommendedTdtChannels.slice(0, 8).map((ch) => (
                   <button
-                    key={`home-match-${match.id}`}
+                    key={`home-ch-${ch.id}`}
                     type="button"
                     onClick={() => {
                       triggerHaptic('medium');
-                      onPlayMatch(match, 0);
+                      onPlayChannel(ch);
                     }}
-                    className="scroll-snap-item w-[228px] sm:w-[252px] p-3 rounded-xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#9146FF]/70 text-left flex flex-col gap-2 shrink-0 cursor-pointer active:scale-[0.98] transition-all"
+                    className="min-h-[68px] p-3 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#9146FF]/65 text-left flex items-center gap-3 cursor-pointer active:scale-[0.98] transition-colors"
                   >
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                      <span className="text-zinc-400 truncate">
-                        {match.matchMeta?.leagueName || match.competition || 'Fútbol'}
-                      </span>
-                      <span className={`font-bold shrink-0 ${isLive ? 'text-[#A78BFA]' : 'text-zinc-300'}`}>
-                        {isLive ? '● EN VIVO' : score}
-                      </span>
+                    <ChannelLogoBadge channel={ch} size="md" />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-display font-bold text-sm text-white truncate">
+                        {ch.name}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 truncate mt-0.5 tabular-nums">
+                        {ch.network} · {ch.quality || 'HD'}
+                      </p>
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <p className="text-xs font-bold text-white truncate">{homeTeam || match.title}</p>
-                        {awayTeam && (
-                          <p className="text-xs font-bold text-zinc-300 truncate">{awayTeam}</p>
-                        )}
-                      </div>
-                      <span className="px-2 py-1 rounded-lg bg-white/[0.07] font-mono text-xs font-extrabold text-white tabular-nums shrink-0">
-                        {score}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[10px] text-zinc-400">
-                      <span className="truncate">{match.channels?.[0]?.label || 'Multi-señal HD'}</span>
-                      <span className="font-mono tabular-nums shrink-0">{match.channels.length} fuentes</span>
-                    </div>
+                    <Radio className="w-4 h-4 text-[#A78BFA] shrink-0" />
                   </button>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            ) : featuredFootballMatches.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {featuredFootballMatches.slice(0, 6).map((match) => {
+                  const isLive = Boolean(match.isLive || match.matchMeta?.statusState === 'live');
+                  const homeTeam = match.matchMeta?.homeTeam || match.title.split(/\s+vs\s+/i)[0] || '';
+                  const awayTeam = match.matchMeta?.awayTeam || match.title.split(/\s+vs\s+/i)[1] || '';
+                  const scoreOrTime =
+                    isLive &&
+                    match.matchMeta?.homeScore !== undefined &&
+                    match.matchMeta?.awayScore !== undefined
+                      ? `${match.matchMeta.homeScore} – ${match.matchMeta.awayScore}`
+                      : match.matchMeta?.kickoffTime || match.time || 'HOY';
+
+                  return (
+                    <button
+                      key={`home-match-${match.id}`}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('medium');
+                        onPlayMatch(match, 0);
+                      }}
+                      className="p-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] hover:border-[#9146FF]/65 text-left flex flex-col gap-2 cursor-pointer active:scale-[0.98] transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-zinc-400 truncate">
+                          {match.matchMeta?.leagueName || match.competition || 'Fútbol'}
+                        </span>
+                        <span className={`font-mono font-bold tabular-nums shrink-0 ${isLive ? 'text-[#A78BFA]' : 'text-zinc-300'}`}>
+                          {isLive ? `EN VIVO · ${scoreOrTime}` : scoreOrTime}
+                        </span>
+                      </div>
+                      <p className="font-display font-bold text-sm text-white truncate">
+                        {homeTeam && awayTeam ? `${homeTeam} vs ${awayTeam}` : match.title}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                        {(match.channels?.[0]?.label || 'Multi-señal HD')} · {match.channels.length} fuentes
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
           </section>
         )}
 
-        {/* 6. CADENAS */}
-        <section className="space-y-3">
-          <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
-            {pickLang(lang, { es: 'Cadenas', ca: 'Cadenes', en: 'Networks' })}
-          </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-            {CLIPBOX_NETWORKS.map((net) => (
-              <button
-                key={net.id}
-                type="button"
-                onClick={() => openCineSection({ tab: 'series', provider: net.id })}
-                className="min-h-[64px] px-3 py-2.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141B] border border-white/[0.08] hover:border-[#9146FF]/60 flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-[0.98] transition-all"
-              >
-                <span className={`font-display font-black text-lg tracking-tight leading-none ${net.accent}`}>
-                  {net.badge}
-                </span>
-                <span className="text-[11px] font-semibold text-zinc-300">{net.label}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* 7. ESTUDIOS */}
-        <section className="space-y-3">
-          <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
-            {pickLang(lang, { es: 'Estudios', ca: 'Estudis', en: 'Studios' })}
-          </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-            {CLIPBOX_STUDIOS.map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => openCineSection({ tab: 'movies', search: st.query })}
-                className="min-h-[58px] px-3 py-2.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141B] border border-white/[0.08] hover:border-[#9146FF]/60 flex items-center justify-center text-center cursor-pointer active:scale-[0.98] transition-all"
-              >
-                <span className="font-display font-black text-xs sm:text-sm tracking-wide text-white">
-                  {st.label}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* 8. TENDENCIAS (SERIES) */}
-        {series.length > 0 && (
+        {/* 4. CINE Y SERIES */}
+        {(movies.length > 0 || series.length > 0) && (
           <section className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
-                {pickLang(lang, {
-                  es: 'Tendencias',
-                  ca: 'Tendències',
-                  en: 'Trending',
-                })}
-              </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+                  {pickLang(lang, {
+                    es: 'Cartelera y Series',
+                    ca: 'Cartellera i Sèries',
+                    en: 'Movies & Series',
+                  })}
+                </h2>
+
+                <div
+                  role="tablist"
+                  aria-label={pickLang(lang, { es: 'Catálogo VOD', ca: 'Catàleg VOD', en: 'VOD Catalog' })}
+                  className="inline-flex items-center bg-[#0D0D12] border border-white/[0.08] rounded-lg p-0.5"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={vodSectionTab === 'movies'}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setVodSectionTab('movies');
+                    }}
+                    className={`min-h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                      vodSectionTab === 'movies'
+                        ? 'bg-[#9146FF] text-white'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Film className="w-3.5 h-3.5 shrink-0" />
+                    <span>{pickLang(lang, { es: 'Películas', ca: 'Pel·lícules', en: 'Movies' })}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={vodSectionTab === 'series'}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setVodSectionTab('series');
+                    }}
+                    className={`min-h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                      vodSectionTab === 'series'
+                        ? 'bg-[#9146FF] text-white'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <span>Series</span>
+                  </button>
+                </div>
+              </div>
+
               <button
                 type="button"
-                onClick={() => openCineSection({ tab: 'series' })}
-                className="min-h-10 px-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                onClick={() => openCineSection(vodSectionTab)}
+                onPointerEnter={() => onPreloadWorld?.('cine')}
+                className="min-h-10 px-2 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
-                <span>{pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })}</span>
+                <span>{pickLang(lang, { es: 'Explorar catálogo', ca: 'Explorar catàleg', en: 'Browse catalog' })}</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
-            <div className="streamvid-rail no-scrollbar">
-              {series.slice(0, 16).map((ser, idx) => (
-                <CinePosterCard
-                  key={`home-ser-${ser.id}`}
-                  item={ser}
-                  forcedKind="tv"
-                  priority={idx < 6}
-                  onSelect={onOpenSeriesPage}
-                  className="scroll-snap-item w-[124px] sm:w-[146px] shrink-0"
-                />
-              ))}
-            </div>
+
+            {vodSectionTab === 'movies' ? (
+              <div className="streamvid-rail no-scrollbar">
+                {movies.slice(0, 14).map((mov, idx) => (
+                  <CinePosterCard
+                    key={`home-mov-${mov.id}`}
+                    item={mov}
+                    forcedKind="movie"
+                    priority={idx < 7}
+                    onSelect={onOpenMovieDetails}
+                    className="scroll-snap-item w-[128px] sm:w-[152px] shrink-0"
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="streamvid-rail no-scrollbar">
+                {series.slice(0, 14).map((ser, idx) => (
+                  <CinePosterCard
+                    key={`home-ser-${ser.id}`}
+                    item={ser}
+                    forcedKind="tv"
+                    priority={idx < 7}
+                    onSelect={onOpenSeriesPage}
+                    className="scroll-snap-item w-[128px] sm:w-[152px] shrink-0"
+                  />
+                ))}
+              </div>
+            )}
           </section>
         )}
 
-        {/* 9. SERVIDORES VIP · CATÁLOGO TOTAL */}
+        {/* 5. SERVIDORES PRECARGADOS + ACCESOS RÁPIDOS */}
         <ServersPortalHub
           lang={lang}
           onPreloadServer={() => onPreloadWorld?.('server')}
@@ -538,125 +530,59 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           }}
         />
 
-        {/* 10. COMPACT ACCESS STRIP: ESPECIAL 29N · SALA · VOZ · SORPRÉNDEME */}
-        <section className="space-y-2.5 pt-1">
-          <div className="rounded-xl bg-[#0D0D12] border border-white/[0.08] p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="pt-2 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={(e) => {
-                useAppStore.getState().setEleccionesTab('escrutinio');
-                handleCardClick('elecciones29n', e);
-              }}
-              onPointerEnter={() => onPreloadWorld?.('elecciones29n')}
-              className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
+              onClick={(e) => handleWorldNavigate('sala', e)}
+              className="min-h-10 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
             >
-              <span className="w-10 h-10 rounded-xl bg-[#9146FF]/15 border border-[#9146FF]/35 flex items-center justify-center text-[#A78BFA] shrink-0">
-                <Landmark className="w-4 h-4" />
+              <Users className="w-3.5 h-3.5 text-[#A78BFA]" />
+              <span>
+                {sessionMode === 'party' && roomParticipantsCount > 1
+                  ? `Sala (${roomParticipantsCount})`
+                  : pickLang(lang, { es: 'Sala con Amigos', ca: 'Sala amb Amics', en: 'Watch Party' })}
               </span>
-              <div className="min-w-0">
-                <p className="text-[10px] font-mono font-bold text-[#A78BFA]">ESPECIAL 29N</p>
-                <p className="font-display font-bold text-xs sm:text-sm text-white truncate group-hover:text-[#A78BFA] transition-colors">
-                  Escrutinio en Directo y Pactómetro
-                </p>
-              </div>
             </button>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={(e) => {
-                  useAppStore.getState().setEleccionesTab('pactometro');
-                  handleCardClick('elecciones29n', e);
-                }}
-                className="min-h-10 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-              >
-                <Scale className="w-3.5 h-3.5" />
-                <span>Pactómetro</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleCardClick('sala', e)}
-                className="min-h-10 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.08] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-              >
-                <Users className="w-3.5 h-3.5 text-[#A78BFA]" />
-                <span>
-                  {sessionMode === 'party' && roomParticipantsCount > 1
-                    ? `Sala (${roomParticipantsCount})`
-                    : 'Sala'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleCardClick('champions', e)}
-                className="min-h-10 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.08] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-              >
-                <Trophy className="w-3.5 h-3.5 text-amber-400" />
-                <span>Champions</span>
-              </button>
-              {onOpenVoiceAssistant && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('medium');
-                    onOpenVoiceAssistant();
-                  }}
-                  aria-label={pickLang(lang, { es: 'Asistente de voz', ca: 'Assistent de veu', en: 'Voice assistant' })}
-                  className="min-h-10 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.08] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-                >
-                  <Mic className="w-3.5 h-3.5 text-[#A78BFA]" />
-                  <span>Voz</span>
-                </button>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={(e) => handleWorldNavigate('music', e)}
+              onPointerEnter={() => onPreloadWorld?.('music')}
+              className="min-h-10 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Music className="w-3.5 h-3.5 text-sky-400" />
+              <span>Riffan Music</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => handleWorldNavigate('mas', e)}
+              onPointerEnter={() => onPreloadWorld?.('mas')}
+              className="min-h-10 px-3.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <span>{pickLang(lang, { es: 'Más herramientas', ca: 'Més eines', en: 'More tools' })}</span>
+            </button>
           </div>
 
-          <motion.button
+          <button
             type="button"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.14 }}
-            whileTap={{ scale: 0.96 }}
             onClick={() => {
               triggerHaptic('light');
-              setSurprisePulse(true);
-              window.setTimeout(() => {
-                setSurprisePulse(false);
-                onOpenSurpriseMe();
-              }, 160);
+              onOpenSurpriseMe();
             }}
-            className="w-full min-h-12 px-4 py-3 rounded-xl bg-[#0D0D12] hover:bg-[#14141B] border border-white/[0.08] hover:border-[#9146FF]/55 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-95 transition-all duration-200 group"
+            className="min-h-10 px-4 rounded-xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
           >
-            <div className="flex items-center gap-3 min-w-0">
-              <motion.div
-                animate={surprisePulse ? { rotate: 360, scale: 1.15 } : { rotate: 0, scale: 1 }}
-                transition={{ duration: 0.22 }}
-                className="w-9 h-9 rounded-xl bg-[#9146FF]/15 text-[#A78BFA] border border-[#9146FF]/30 flex items-center justify-center shrink-0"
-              >
-                <RiffanSurpriseIcon size={16} animate="always" />
-              </motion.div>
-              <div className="min-w-0">
-                <span className="font-display font-semibold text-xs sm:text-sm text-white">
-                  {pickLang(lang, {
-                    es: 'Sorpréndeme',
-                    ca: 'Sorprèn-me',
-                    en: 'Surprise me',
-                    zh: '随机推荐',
-                  })}
-                </span>
-                <span className="text-xs text-zinc-400 ml-1.5">
-                  ·{' '}
-                  {pickLang(lang, {
-                    es: 'Elige algo al azar',
-                    ca: "Tria alguna cosa a l'atzar",
-                    en: 'Pick something at random',
-                    zh: '随机选一部播放',
-                  })}
-                </span>
-              </div>
-            </div>
-            <RiffanChevronRightIcon size={16} animate="hover" className="shrink-0" />
-          </motion.button>
-        </section>
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>
+              {pickLang(lang, {
+                es: 'Sorpréndeme',
+                ca: 'Sorprèn-me',
+                en: 'Surprise me',
+              })}
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   );

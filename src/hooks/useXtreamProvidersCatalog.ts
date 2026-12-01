@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_PROVIDER_SUMMARIES } from '../config/publicProviderSummaries';
 import type { ProviderCatalogData } from '../types/providers';
 import {
@@ -14,47 +14,70 @@ export interface ProviderSlotState {
   data: ProviderCatalogData | null;
 }
 
-export function useXtreamProvidersCatalog(enabled = true) {
-  const [slots, setSlots] = useState<Record<string, ProviderSlotState>>(() => {
-    const initial: Record<string, ProviderSlotState> = {};
-    for (const summary of DEFAULT_PROVIDER_SUMMARIES) {
-      initial[summary.id] = {
-        providerId: summary.id,
-        providerName: summary.name,
-        accentColor: summary.accentColor,
-        loading: true,
-        data: null,
-      };
-    }
-    return initial;
-  });
+interface SharedCatalogState {
+  slots: Record<string, ProviderSlotState>;
+  isSyncingAny: boolean;
+}
 
-  const [isSyncingAny, setIsSyncingAny] = useState<boolean>(false);
-  const abortRef = useRef<AbortController | null>(null);
-  const startedOnceRef = useRef<boolean>(false);
+function buildInitialSlots(): Record<string, ProviderSlotState> {
+  const initial: Record<string, ProviderSlotState> = {};
+  for (const summary of DEFAULT_PROVIDER_SUMMARIES) {
+    initial[summary.id] = {
+      providerId: summary.id,
+      providerName: summary.name,
+      accentColor: summary.accentColor,
+      loading: true,
+      data: null,
+    };
+  }
+  return initial;
+}
 
-  const applyWarmServerSummaries = useCallback((summaries: WarmProviderServerSummary[]) => {
-    if (!Array.isArray(summaries) || summaries.length === 0) return;
-    setSlots((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const s of summaries) {
-        const cur = next[s.providerId];
-        if (!cur) continue;
-        if (
-          cur.data?.status === 'ready' &&
-          cur.data.counts.live === s.counts.live &&
-          cur.data.counts.movies === s.counts.movies &&
-          cur.data.counts.series === s.counts.series &&
-          !cur.loading
-        ) {
-          continue;
-        }
-        changed = true;
-        next[s.providerId] = {
-          ...cur,
-          loading: false,
-          data: cur.data?.status === 'ready'
+let sharedState: SharedCatalogState = {
+  slots: buildInitialSlots(),
+  isSyncingAny: false,
+};
+
+const listeners = new Set<() => void>();
+let activeSyncCtrl: AbortController | null = null;
+let syncStartedOnce = false;
+
+function emitSharedState() {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function setSharedState(updater: (prev: SharedCatalogState) => SharedCatalogState) {
+  const next = updater(sharedState);
+  if (next === sharedState) return;
+  sharedState = next;
+  emitSharedState();
+}
+
+export function applySharedWarmServerSummaries(summaries: WarmProviderServerSummary[]) {
+  if (!Array.isArray(summaries) || summaries.length === 0) return;
+  setSharedState((prev) => {
+    let changed = false;
+    const nextSlots = { ...prev.slots };
+    for (const s of summaries) {
+      const cur = nextSlots[s.providerId];
+      if (!cur) continue;
+      if (
+        cur.data?.status === 'ready' &&
+        cur.data.counts.live === s.counts.live &&
+        cur.data.counts.movies === s.counts.movies &&
+        cur.data.counts.series === s.counts.series &&
+        !cur.loading
+      ) {
+        continue;
+      }
+      changed = true;
+      nextSlots[s.providerId] = {
+        ...cur,
+        loading: false,
+        data:
+          cur.data?.status === 'ready'
             ? {
                 ...cur.data,
                 syncedAt: s.syncedAt || cur.data.syncedAt,
@@ -73,64 +96,75 @@ export function useXtreamProvidersCatalog(enabled = true) {
                 vodStreams: [],
                 seriesList: [],
               },
-        };
-      }
-      return changed ? next : prev;
-    });
-  }, []);
-
-  const runSync = useCallback(async (forceRefresh = false) => {
-    if (abortRef.current) {
-      try {
-        abortRef.current.abort();
-      } catch {
-        // ignore
-      }
+      };
     }
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    setIsSyncingAny(true);
+    return changed ? { ...prev, slots: nextSlots } : prev;
+  });
+}
 
-    setSlots((prev) => {
-      const next: Record<string, ProviderSlotState> = {};
-      for (const summary of DEFAULT_PROVIDER_SUMMARIES) {
-        const existing = prev[summary.id];
-        const keepReady = !forceRefresh && existing?.data?.status === 'ready';
-        next[summary.id] = {
-          providerId: summary.id,
-          providerName: summary.name,
-          accentColor: summary.accentColor,
-          loading: !keepReady,
-          data: forceRefresh ? null : existing?.data ?? null,
-        };
-      }
-      return next;
-    });
-
+async function runSharedSync(forceRefresh = false): Promise<void> {
+  if (!forceRefresh && syncStartedOnce && activeSyncCtrl && !activeSyncCtrl.signal.aborted) {
+    return;
+  }
+  if (activeSyncCtrl) {
     try {
-      await syncAllDefaultProvidersProgressively({
-        forceRefresh,
-        signal: ctrl.signal,
-        onWarmSummaries: (summaries) => {
-          if (!ctrl.signal.aborted) {
-            applyWarmServerSummaries(summaries);
-          }
-        },
-        onProviderResolved: (catalog) => {
-          if (ctrl.signal.aborted) return;
-          setSlots((prev) => {
-            const existing = prev[catalog.providerId];
-            if (!forceRefresh && existing?.data?.status === 'ready' && catalog.status === 'error') {
-              return {
-                ...prev,
+      activeSyncCtrl.abort();
+    } catch {
+      // ignore
+    }
+  }
+  const ctrl = new AbortController();
+  activeSyncCtrl = ctrl;
+  syncStartedOnce = true;
+
+  setSharedState((prev) => {
+    const nextSlots: Record<string, ProviderSlotState> = {};
+    for (const summary of DEFAULT_PROVIDER_SUMMARIES) {
+      const existing = prev.slots[summary.id];
+      const keepReady = !forceRefresh && existing?.data?.status === 'ready';
+      nextSlots[summary.id] = {
+        providerId: summary.id,
+        providerName: summary.name,
+        accentColor: summary.accentColor,
+        loading: !keepReady,
+        data: forceRefresh ? null : existing?.data ?? null,
+      };
+    }
+    return {
+      slots: nextSlots,
+      isSyncingAny: true,
+    };
+  });
+
+  try {
+    await syncAllDefaultProvidersProgressively({
+      forceRefresh,
+      signal: ctrl.signal,
+      onWarmSummaries: (summaries) => {
+        if (!ctrl.signal.aborted) {
+          applySharedWarmServerSummaries(summaries);
+        }
+      },
+      onProviderResolved: (catalog) => {
+        if (ctrl.signal.aborted) return;
+        setSharedState((prev) => {
+          const existing = prev.slots[catalog.providerId];
+          if (!forceRefresh && existing?.data?.status === 'ready' && catalog.status === 'error') {
+            return {
+              ...prev,
+              slots: {
+                ...prev.slots,
                 [catalog.providerId]: {
                   ...existing,
                   loading: false,
                 },
-              };
-            }
-            return {
-              ...prev,
+              },
+            };
+          }
+          return {
+            ...prev,
+            slots: {
+              ...prev.slots,
               [catalog.providerId]: {
                 providerId: catalog.providerId,
                 providerName: catalog.providerName,
@@ -138,35 +172,52 @@ export function useXtreamProvidersCatalog(enabled = true) {
                 loading: false,
                 data: catalog,
               },
-            };
-          });
-        },
-      });
-    } finally {
-      if (abortRef.current === ctrl && !ctrl.signal.aborted) {
-        setIsSyncingAny(false);
-      }
+            },
+          };
+        });
+      },
+    });
+  } finally {
+    if (activeSyncCtrl === ctrl && !ctrl.signal.aborted) {
+      activeSyncCtrl = null;
+      setSharedState((prev) => ({ ...prev, isSyncingAny: false }));
     }
-  }, [applyWarmServerSummaries]);
+  }
+}
+
+export function ensureXtreamCatalogSyncStarted(forceRefresh = false): void {
+  if (!forceRefresh && syncStartedOnce) return;
+  void runSharedSync(forceRefresh);
+}
+
+export function useXtreamProvidersCatalog(enabled = true) {
+  const [snapshot, setSnapshot] = useState<SharedCatalogState>(sharedState);
 
   useEffect(() => {
-    if (!enabled || startedOnceRef.current) return;
-    startedOnceRef.current = true;
-    void runSync(false);
+    const syncLocal = () => setSnapshot(sharedState);
+    listeners.add(syncLocal);
+    syncLocal();
     return () => {
-      if (abortRef.current) {
-        try {
-          abortRef.current.abort();
-        } catch {
-          // ignore
-        }
-      }
+      listeners.delete(syncLocal);
     };
-  }, [enabled, runSync]);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
+    ensureXtreamCatalogSyncStarted(false);
+  }, [enabled]);
+
+  const applyWarmServerSummaries = useCallback((summaries: WarmProviderServerSummary[]) => {
+    applySharedWarmServerSummaries(summaries);
+  }, []);
+
+  const refreshAllProviders = useCallback(() => {
+    void runSharedSync(true);
+  }, []);
 
   const orderedSlots = useMemo(
-    () => DEFAULT_PROVIDER_SUMMARIES.map((s) => slots[s.id]).filter(Boolean),
-    [slots]
+    () => DEFAULT_PROVIDER_SUMMARIES.map((s) => snapshot.slots[s.id]).filter(Boolean),
+    [snapshot.slots]
   );
 
   const totals = useMemo(() => {
@@ -201,11 +252,11 @@ export function useXtreamProvidersCatalog(enabled = true) {
   }, [orderedSlots]);
 
   return {
-    slots,
+    slots: snapshot.slots,
     orderedSlots,
     totals,
-    isSyncingAny,
+    isSyncingAny: snapshot.isSyncingAny,
     applyWarmServerSummaries,
-    refreshAllProviders: () => void runSync(true),
+    refreshAllProviders,
   };
 }

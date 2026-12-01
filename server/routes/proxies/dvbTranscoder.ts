@@ -455,9 +455,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
   if (
     !isTestEnv &&
     probe &&
-    (!probe.hasAudio ||
-      (probe.audioSampleRate !== undefined && probe.audioSampleRate <= 0) ||
-      (probe.audioChannels !== undefined && probe.audioChannels <= 0))
+    !probe.hasAudio
   ) {
     try {
       mpegTsPipe?.abortController.abort();

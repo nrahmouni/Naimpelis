@@ -27,16 +27,22 @@ export const EPG_CHANNEL_MAPPING: Record<string, { xmltv: string[]; tdtJson: str
   'tdt-telecinco': { xmltv: ['Telecinco HD', 'Telecinco'], tdtJson: ['Telecinco.TV'] },
   'tdt-lasexta': { xmltv: ['La Sexta HD', 'La Sexta'], tdtJson: ['LaSexta.TV'] },
   'mplus-canal': { xmltv: ['Movistar Plus HD', 'M+ Cero'], tdtJson: [] },
-  'mplus-vamos': { xmltv: ['M+ Vamos HD', 'M+ Vamos 2'], tdtJson: [] },
-  'mplus-laliga': { xmltv: ['M+ LaLiga HD', 'M+ LaLiga HDR', 'M+ LaLiga 2 HD'], tdtJson: [] },
-  'mplus-hypermotion': { xmltv: ['LaLiga TV Hypermotion HD', 'LaLiga TV Hypermotion 2'], tdtJson: [] },
+  'mplus-vamos': { xmltv: ['M+ Vamos HD'], tdtJson: [] },
+  'mplus-vamos2': { xmltv: ['M+ Vamos 2'], tdtJson: [] },
+  'mplus-laliga': { xmltv: ['M+ LaLiga HD', 'M+ LaLiga HDR'], tdtJson: [] },
+  'mplus-laliga2': { xmltv: ['M+ LaLiga 2 HD', 'M+ LaLiga 2'], tdtJson: [] },
+  'mplus-hypermotion': { xmltv: ['LaLiga TV Hypermotion HD', 'LaLiga TV Hypermotion'], tdtJson: [] },
+  'mplus-hypermotion2': { xmltv: ['LaLiga TV Hypermotion 2'], tdtJson: [] },
   'mplus-champions': { xmltv: ['M+ Liga de Campeones HD'], tdtJson: [] },
+  'mplus-champions2': { xmltv: ['M+ Liga de Campeones 2 HD', 'M+ Liga de Campeones 2'], tdtJson: [] },
+  'mplus-champions3': { xmltv: ['M+ Liga de Campeones 3 HD', 'M+ Liga de Campeones 3'], tdtJson: [] },
   'mplus-deportes': { xmltv: ['M+ Deportes HD', 'M+ Baloncesto'], tdtJson: [] },
   'mplus-deportes2': { xmltv: ['M+ Deportes 2 HD', 'M+ Deportes 3'], tdtJson: [] },
   'mplus-golf': { xmltv: ['M+ Golf HD', 'M+ Golf 2 HD'], tdtJson: [] },
   'mplus-eurosport1': { xmltv: ['Eurosport 1 HD'], tdtJson: [] },
   'mplus-eurosport2': { xmltv: ['Eurosport 2'], tdtJson: [] },
-  'dazn-laliga': { xmltv: ['DAZN LALIGA EA SPORTS', 'DAZN LaLiga HD', 'DAZN LaLiga 2 HD'], tdtJson: [] },
+  'dazn-laliga': { xmltv: ['DAZN LALIGA EA SPORTS', 'DAZN LaLiga HD'], tdtJson: [] },
+  'dazn-laliga2': { xmltv: ['DAZN LaLiga 2 HD', 'DAZN LaLiga 2'], tdtJson: [] },
   'dazn-f1': { xmltv: ['DAZN F1 HD'], tdtJson: [] },
   'dazn-1': { xmltv: ['DAZN 1 HD', 'DAZN 1 BAR', 'DAZN MotoGP', 'DAZN Premier League'], tdtJson: [] },
   'dazn-2': { xmltv: ['DAZN 2 HD', 'DAZN 2 BAR', 'DAZN Baloncesto', 'DAZN Premier League 2'], tdtJson: [] },
@@ -246,21 +252,23 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
 const TEAM_EPG_KEYWORD_ALIASES: Record<string, string[]> = {
   vienna: ['vienna', 'austria wien', 'viena', 'fkv'],
   austria_wien: ['austria wien', 'vienna', 'viena', 'austria de viena'],
-  bayern: ['bayern', 'munchen', 'munich', 'fcb'],
-  bayern_munich: ['bayern', 'munchen', 'munich'],
-  bayern_munchen: ['bayern', 'munchen', 'munich'],
+  bayern: ['bayern', 'bayern munich', 'bayern munchen', 'fcb'],
+  bayern_munich: ['bayern', 'bayern munich', 'bayern munchen'],
+  bayern_munchen: ['bayern', 'bayern munich', 'bayern munchen'],
   koge: ['koge', 'hb koge', 'koege'],
   hb_koge: ['hb koge', 'koge', 'koege'],
   paris_fc: ['paris fc', 'pfc'],
-  lyon: ['lyon', 'olympique lyon'],
+  lyon: ['lyon', 'olympique lyon', 'olympique lyonnais'],
   servette: ['servette', 'chenois'],
-  real_madrid: ['real madrid', 'madrid'],
-  madrid: ['real madrid'],
+  real_madrid: ['real madrid', 'real madrid cf'],
+  real_madrid_cf: ['real madrid', 'real madrid cf'],
   barcelona: ['barcelona', 'barca', 'fc barcelona'],
-  barca: ['barcelona', 'barca'],
-  atletico_madrid: ['atletico madrid', 'atletico de madrid', 'at. madrid', 'atleti'],
+  fc_barcelona: ['barcelona', 'barca', 'fc barcelona'],
+  barca: ['barcelona', 'barca', 'fc barcelona'],
+  atletico_madrid: ['atletico madrid', 'atletico de madrid', 'at madrid', 'atletico', 'atleti'],
+  atletico_de_madrid: ['atletico madrid', 'atletico de madrid', 'at madrid', 'atletico', 'atleti'],
   celta: ['celta', 'celta vigo', 'celta de vigo', 'rc celta'],
-  celta_vigo: ['celta', 'celta vigo', 'rc celta'],
+  celta_vigo: ['celta', 'celta vigo', 'celta de vigo', 'rc celta'],
   alaves: ['alaves', 'deportivo alaves'],
   deportivo_alaves: ['alaves', 'deportivo alaves'],
   deportivo_la_coruna: ['deportivo la coruna', 'deportivo a coruna', 'coruna'],
@@ -268,36 +276,162 @@ const TEAM_EPG_KEYWORD_ALIASES: Record<string, string[]> = {
   rayo_vallecano: ['rayo', 'rayo vallecano'],
   osasuna: ['osasuna', 'ca osasuna'],
   betis: ['betis', 'real betis'],
+  real_betis: ['betis', 'real betis'],
   sevilla: ['sevilla', 'sevilla fc'],
   valencia: ['valencia', 'valencia cf'],
   espanyol: ['espanyol', 'rcd espanyol'],
   mallorca: ['mallorca', 'rcd mallorca'],
   athletic_club: ['athletic', 'athletic bilbao', 'athletic club'],
+  athletic_bilbao: ['athletic', 'athletic bilbao', 'athletic club'],
   real_sociedad: ['real sociedad', 'la real'],
+  real_oviedo: ['real oviedo', 'oviedo'],
   manchester_united: ['manchester united', 'manchester utd', 'man utd'],
+  manchester_utd: ['manchester united', 'manchester utd', 'man utd'],
+  man_utd: ['manchester united', 'manchester utd', 'man utd'],
   manchester_city: ['manchester city', 'man city'],
+  man_city: ['manchester city', 'man city'],
+  psg: ['psg', 'paris saint germain', 'paris st germain', 'paris sg'],
+  paris_saint_germain: ['psg', 'paris saint germain', 'paris st germain', 'paris sg'],
+  inter: ['inter', 'inter milan', 'internazionale'],
+  inter_milan: ['inter', 'inter milan', 'internazionale'],
+  milan: ['ac milan', 'milan'],
+  ac_milan: ['ac milan', 'milan'],
   eintracht_frankfurt: ['eintracht', 'frankfurt', 'eintracht frankfurt'],
   psv_eindhoven: ['psv', 'psv eindhoven'],
   espana: ['espana', 'spain'],
   spain: ['espana', 'spain'],
 };
 
-function extractTokensForEpgMatch(name: string): string[] {
-  const norm = String(name || '')
+const AMBIGUOUS_CITY_OR_PREFIX_TOKENS = new Set([
+  'club',
+  'real',
+  'city',
+  'united',
+  'madrid',
+  'manchester',
+  'paris',
+  'milan',
+  'athletic',
+  'atletico',
+  'sporting',
+  'deportivo',
+  'racing',
+  'union',
+  'nacional',
+  'america',
+  'inter',
+  'women',
+  'femenino',
+  'femenina',
+  'futbol',
+  'barca',
+  'fc',
+  'cf',
+  'sc',
+  'ac',
+]);
+
+function normalizeEpgMatchStr(raw: string): string {
+  return String(raw || '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+}
+
+function escapeRegExpEpg(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasWholePhrase(normHay: string, phrase: string): boolean {
+  const cleanPhrase = normalizeEpgMatchStr(phrase);
+  if (!cleanPhrase) return false;
+  return new RegExp(`(?:^|\\s)${escapeRegExpEpg(cleanPhrase)}(?:$|\\s)`).test(normHay);
+}
+
+function extractTokensForEpgMatch(name: string): string[] {
+  const norm = normalizeEpgMatchStr(name);
   if (!norm) return [];
   const key = norm.replace(/\s+/g, '_');
-  const aliases = TEAM_EPG_KEYWORD_ALIASES[key] || [];
-  const words = norm.split(' ').filter(
-    (w) =>
-      w.length >= 4 &&
-      !['club', 'real', 'city', 'united', 'women', 'femenino', 'deportivo', 'futbol'].includes(w)
+  const aliases = TEAM_EPG_KEYWORD_ALIASES[key];
+  if (aliases && aliases.length > 0) {
+    return Array.from(new Set([norm, ...aliases]));
+  }
+  const words = norm
+    .split(' ')
+    .filter((w) => w.length >= 4 && !AMBIGUOUS_CITY_OR_PREFIX_TOKENS.has(w));
+  return Array.from(new Set([norm, ...words]));
+}
+
+function doesSingleTeamMatchEpgHay(normHay: string, teamRaw: string): boolean {
+  const normTeam = normalizeEpgMatchStr(teamRaw);
+  if (!normHay || !normTeam) return false;
+  const key = normTeam.replace(/\s+/g, '_');
+
+  // Club-conflict disambiguation guards before generic phrase scan
+  if (/^real_madrid/.test(key)) {
+    return hasWholePhrase(normHay, 'real madrid') || hasWholePhrase(normHay, 'r madrid');
+  }
+  if (/^(?:club_)?atletico(?:_de)?_madrid$|^atl_madrid$|^atleti$/.test(key)) {
+    return (
+      hasWholePhrase(normHay, 'atletico madrid') ||
+      hasWholePhrase(normHay, 'atletico de madrid') ||
+      hasWholePhrase(normHay, 'at madrid') ||
+      hasWholePhrase(normHay, 'atleti') ||
+      (hasWholePhrase(normHay, 'atletico') && !hasWholePhrase(normHay, 'athletic'))
+    );
+  }
+  if (/^(?:manchester_united|manchester_utd|man_utd)$/.test(key)) {
+    return (
+      hasWholePhrase(normHay, 'manchester united') ||
+      hasWholePhrase(normHay, 'manchester utd') ||
+      hasWholePhrase(normHay, 'man utd')
+    );
+  }
+  if (/^(?:manchester_city|man_city)$/.test(key)) {
+    return hasWholePhrase(normHay, 'manchester city') || hasWholePhrase(normHay, 'man city');
+  }
+  if (/^(?:inter|inter_milan|fc_internazionale)$/.test(key)) {
+    return (
+      hasWholePhrase(normHay, 'inter milan') ||
+      hasWholePhrase(normHay, 'internazionale') ||
+      (hasWholePhrase(normHay, 'inter') &&
+        !hasWholePhrase(normHay, 'inter miami') &&
+        !hasWholePhrase(normHay, 'inter city'))
+    );
+  }
+  if (/^(?:ac_)?milan$/.test(key)) {
+    if (hasWholePhrase(normHay, 'ac milan')) return true;
+    return hasWholePhrase(normHay, 'milan') && !hasWholePhrase(normHay, 'inter milan');
+  }
+  if (/^(?:psg|paris_saint_germain|paris_sg|paris_st_germain)$/.test(key)) {
+    return (
+      hasWholePhrase(normHay, 'psg') ||
+      hasWholePhrase(normHay, 'paris saint germain') ||
+      hasWholePhrase(normHay, 'paris st germain') ||
+      hasWholePhrase(normHay, 'paris sg')
+    );
+  }
+  if (/^paris_fc$|^pfc$/.test(key)) {
+    return hasWholePhrase(normHay, 'paris fc') || hasWholePhrase(normHay, 'pfc');
+  }
+
+  const tokens = extractTokensForEpgMatch(teamRaw);
+  return tokens.some((tok) => hasWholePhrase(normHay, tok));
+}
+
+export function doesEpgTextMatchFixture(
+  rawText: string,
+  homeTeam: string,
+  awayTeam: string
+): boolean {
+  const normHay = normalizeEpgMatchStr(rawText);
+  if (!normHay || !homeTeam || !awayTeam) return false;
+  return (
+    doesSingleTeamMatchEpgHay(normHay, homeTeam) &&
+    doesSingleTeamMatchEpgHay(normHay, awayTeam)
   );
-  return Array.from(new Set([norm, ...aliases, ...words]));
 }
 
 export function getCachedEpgStore(): Map<string, RawEpgEvent[]> | null {
@@ -315,10 +449,7 @@ export function findEpgVerifiedBroadcastersForFixture(
 ): EpgVerifiedBroadcast[] {
   const store = epgStoreOverride || cachedEpgStore?.byChannel;
   if (!store || store.size === 0) return [];
-
-  const homeTokens = extractTokensForEpgMatch(homeTeam);
-  const awayTokens = extractTokensForEpgMatch(awayTeam);
-  if (homeTokens.length === 0 || awayTokens.length === 0) return [];
+  if (!normalizeEpgMatchStr(homeTeam) || !normalizeEpgMatchStr(awayTeam)) return [];
 
   const targetTime = kickoffMs > 0 ? kickoffMs : Date.now();
   // Live match program must actually overlap kickoff (+30m..+95m) and start within 60m before kickoff
@@ -357,15 +488,13 @@ export function findEpgVerifiedBroadcastersForFixture(
         continue;
       }
       if (EPG_NON_LIVE_REPLAY_RE.test(ev.title)) continue;
-      const hay = `${ev.title} ${ev.subtitle || ''} ${ev.description || ''}`
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '');
-
-      const matchHome = homeTokens.some((tok) => hay.includes(tok));
-      const matchAway = awayTokens.some((tok) => hay.includes(tok));
-
-      if (matchHome && matchAway) {
+      if (
+        doesEpgTextMatchFixture(
+          `${ev.title} ${ev.subtitle || ''} ${ev.description || ''}`,
+          homeTeam,
+          awayTeam
+        )
+      ) {
         found.push({
           channelId: chId,
           channelLabel: streamDef.label,

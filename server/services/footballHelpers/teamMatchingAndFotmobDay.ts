@@ -145,7 +145,7 @@ const TEAM_NORMALIZE_ALIASES: Record<string, string[]> = {
   corea_del_sur: ['corea del sur', 'south korea'],
   atletico_madrid: ['atletico madrid', 'atletico de madrid', 'atletico'],
   athletic_club: ['athletic club', 'athletic bilbao', 'athletic'],
-  real_madrid: ['real madrid', 'madrid'],
+  real_madrid: ['real madrid', 'real madrid cf'],
   fc_barcelona: ['fc barcelona', 'barcelona', 'barca'],
   psg: ['psg', 'paris saint germain', 'paris sg'],
   inter: ['inter', 'inter milan', 'internazionale'],
@@ -159,7 +159,7 @@ const TEAM_NORMALIZE_ALIASES: Record<string, string[]> = {
   austria_vienna: ['austria wien', 'vienna', 'viena', 'austria vienna'],
   koge: ['koge', 'hb koge', 'hb koege', 'koge kvinder'],
   hb_koge: ['hb koge', 'koge', 'hb koege', 'koge kvinder'],
-  paris_fc: ['paris fc', 'paris', 'pfc'],
+  paris_fc: ['paris fc', 'pfc'],
   lyon: ['lyon', 'olympique lyonnais', 'ol lyon'],
   servette: ['servette', 'servette chenois'],
   celta: ['celta', 'celta de vigo', 'celta vigo'],
@@ -231,6 +231,12 @@ const STOPWORDS = new Set([
   'united',
   'city',
   'sporting',
+  'madrid',
+  'manchester',
+  'paris',
+  'milan',
+  'inter',
+  'athletic',
   'san',
   'de',
   'la',
@@ -261,14 +267,52 @@ export function normalizeFootballToken(raw: string): string {
     .trim();
 }
 
+function escapeFotmobRe(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasFotmobWholePhrase(hay: string, phrase: string): boolean {
+  if (!phrase) return false;
+  return new RegExp(`(?:^|\\s)${escapeFotmobRe(phrase)}(?:$|\\s)`).test(hay);
+}
+
+function hasFotmobClubConflict(a: string, b: string): boolean {
+  const aRealMadrid = /\breal madrid\b/.test(a);
+  const bRealMadrid = /\breal madrid\b/.test(b);
+  const aAtleti = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b/.test(a);
+  const bAtleti = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b/.test(b);
+  if ((aRealMadrid && bAtleti && !bRealMadrid) || (bRealMadrid && aAtleti && !aRealMadrid)) return true;
+
+  const aManUtd = /\b(?:manchester united|manchester utd|man utd)\b/.test(a);
+  const bManUtd = /\b(?:manchester united|manchester utd|man utd)\b/.test(b);
+  const aManCity = /\b(?:manchester city|man city)\b/.test(a);
+  const bManCity = /\b(?:manchester city|man city)\b/.test(b);
+  if ((aManUtd && bManCity) || (bManUtd && aManCity)) return true;
+
+  const aInter = /\b(?:inter milan|internazionale)\b|^inter$/.test(a);
+  const bInter = /\b(?:inter milan|internazionale)\b|^inter$/.test(b);
+  const aMilan = /\bac milan\b|^milan$/.test(a);
+  const bMilan = /\bac milan\b|^milan$/.test(b);
+  if ((aInter && bMilan) || (bInter && aMilan)) return true;
+
+  const aPsg = /\b(?:psg|paris saint germain|paris st germain|paris sg)\b/.test(a);
+  const bPsg = /\b(?:psg|paris saint germain|paris st germain|paris sg)\b/.test(b);
+  const aParisFc = /\bparis fc\b|\bpfc\b/.test(a);
+  const bParisFc = /\bparis fc\b|\bpfc\b/.test(b);
+  if ((aPsg && bParisFc) || (bPsg && aParisFc)) return true;
+
+  return false;
+}
+
 export function doFootballTeamNamesMatch(aRaw: string, bRaw: string): boolean {
   const a = normalizeFootballToken(aRaw);
   const b = normalizeFootballToken(bRaw);
   if (!a || !b) return false;
+  if (hasFotmobClubConflict(a, b)) return false;
   if (a === b) return true;
 
   if (
-    (a.includes(b) || b.includes(a)) &&
+    (hasFotmobWholePhrase(a, b) || hasFotmobWholePhrase(b, a)) &&
     !STOPWORDS.has(a) &&
     !STOPWORDS.has(b) &&
     Math.min(a.length, b.length) >= 4
@@ -284,7 +328,7 @@ export function doFootballTeamNamesMatch(aRaw: string, bRaw: string): boolean {
     for (const bl of bAliases) {
       if (al === bl) return true;
       if (
-        (al.includes(bl) || bl.includes(al)) &&
+        (hasFotmobWholePhrase(al, bl) || hasFotmobWholePhrase(bl, al)) &&
         !STOPWORDS.has(al) &&
         !STOPWORDS.has(bl) &&
         Math.min(al.length, bl.length) >= 4

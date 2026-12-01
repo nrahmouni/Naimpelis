@@ -686,6 +686,7 @@ export function parseClipboxInventory(forceReload = false): ClipboxParsedInvento
     subtitles: 0,
     sdk: 0,
   };
+  const languageCounts: Record<string, number> = {};
 
   let literalUrlCount = 0;
 
@@ -694,12 +695,15 @@ export function parseClipboxInventory(forceReload = false): ClipboxParsedInvento
     const cls = classifyHost(grp.host, grp.urls);
     categoryCounts[cls.category] += 1;
 
+    const language = inferLanguage(grp.host, cls.category, grp.urls);
+    languageCounts[language] = (languageCounts[language] || 0) + 1;
+
     const entry: ClipboxHostEntry = {
       host: grp.host,
       urls: grp.urls,
       category: cls.category,
       categoryLabel: CATEGORY_LABELS[cls.category],
-      language: inferLanguage(grp.host, cls.category, grp.urls),
+      language,
       role: cls.role,
       isBoilerplate: cls.isBoilerplate,
       probeAllowed: cls.probeAllowed,
@@ -809,7 +813,7 @@ export function parseClipboxInventory(forceReload = false): ClipboxParsedInvento
   const streamingHosts = hosts.filter((h) => !h.isBoilerplate).length;
   const sdkHosts = hosts.filter((h) => h.isBoilerplate).length;
 
-  cachedInventory = {
+  const inventory: ClipboxParsedInventory = {
     sourceFile: 'rutas_clipbox_e2495d5e.txt',
     declaredSummary,
     actualCounts: {
@@ -820,6 +824,7 @@ export function parseClipboxInventory(forceReload = false): ClipboxParsedInvento
       sdkHosts,
     },
     categoryCounts,
+    languageCounts,
     hosts,
     decodedTokens,
     routePatterns,
@@ -827,6 +832,7 @@ export function parseClipboxInventory(forceReload = false): ClipboxParsedInvento
     decodedExtractors: Array.from(extractorMap.values()),
     mediaRefs,
   };
+  cachedInventory = inventory;
 
-  return cachedInventory;
+  return inventory;
 }

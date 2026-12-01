@@ -1,5 +1,5 @@
 import type { Express, Request } from 'express';
-import { DEFAULT_PROVIDER_SUMMARIES } from '../../src/config/defaultProviders.ts';
+import { DEFAULT_PROVIDER_SUMMARIES } from '../../src/config/publicProviderSummaries.ts';
 
 export type UiPerformanceTier = 'full' | 'lite';
 

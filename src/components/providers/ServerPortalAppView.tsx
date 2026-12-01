@@ -18,6 +18,7 @@ import {
   DEFAULT_PROVIDER_SUMMARIES,
   getPublicProviderSummaryById,
 } from '../../config/publicProviderSummaries';
+import { useXtreamProvidersCatalog } from '../../hooks/useXtreamProvidersCatalog';
 import { useAppStore, type ServerPortalTab } from '../../store/useAppStore';
 import type { AppLanguage, SpanishTdtChannel } from '../../types';
 import type {
@@ -116,6 +117,12 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
 }) => {
   const serverTab = useAppStore((s) => s.serverTab);
   const setServerTab = useAppStore((s) => s.setServerTab);
+  const {
+    slots: providerSlots,
+    totals: catalogTotals,
+    isSyncingAny,
+    refreshAllProviders,
+  } = useXtreamProvidersCatalog(true);
 
   const [overview, setOverview] = useState<ServerOverviewData | null>(null);
   const [overviewLoading, setOverviewLoading] = useState<boolean>(true);
@@ -475,7 +482,17 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
     [chinaSportState.channels, chinaSportRegion, debouncedQuery]
   );
 
-  const counts = overview?.counts || { live: 0, movies: 0, series: 0 };
+  const slotCounts =
+    serverId === 'all'
+      ? {
+          live: catalogTotals.totalLive,
+          movies: catalogTotals.totalMovies,
+          series: catalogTotals.totalSeries,
+        }
+      : providerSlots[serverId]?.data?.status === 'ready'
+      ? providerSlots[serverId].data!.counts
+      : null;
+  const counts = overview?.counts || slotCounts || { live: 0, movies: 0, series: 0 };
   const activeTabCategories = useMemo(() => {
     if (browseState.categories.length > 0) return browseState.categories;
     if (!overview) return [];
@@ -498,6 +515,11 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
       >
         {DEFAULT_PROVIDER_SUMMARIES.map((srv) => {
           const isCurrent = serverId === srv.id;
+          const srvSlot = providerSlots[srv.id]?.data;
+          const srvTotal =
+            srvSlot?.status === 'ready'
+              ? srvSlot.counts.live + srvSlot.counts.movies + srvSlot.counts.series
+              : 0;
           return (
             <button
               key={srv.id}
@@ -516,6 +538,11 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
             >
               <Server className="w-3.5 h-3.5 shrink-0" style={{ color: srv.accentColor }} aria-hidden="true" />
               <span>{srv.name}</span>
+              {srvTotal > 0 && (
+                <span className="font-mono text-[10px] text-zinc-400 tabular-nums">
+                  ({srvTotal.toLocaleString('es-ES')})
+                </span>
+              )}
             </button>
           );
         })}
@@ -534,6 +561,11 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
           }`}
         >
           <span>Catálogo Total</span>
+          {catalogTotals.readyCount > 0 && (
+            <span className="font-mono text-[10px] text-[#C4A7FF] tabular-nums">
+              ({(catalogTotals.totalLive + catalogTotals.totalMovies + catalogTotals.totalSeries).toLocaleString('es-ES')})
+            </span>
+          )}
         </button>
       </nav>
 
@@ -557,7 +589,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                 {overview?.providerName || serverMeta.name}
               </h1>
               <p className="text-xs text-zinc-400 tabular-nums mt-0.5">
-                {overviewLoading && !overview ? (
+                {overviewLoading && !overview && !slotCounts ? (
                   <span>
                     {pickLang(lang, {
                       es: 'Sincronizando servidor bajo demanda...',
@@ -579,6 +611,14 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                   </>
                 )}
               </p>
+              {catalogTotals.readyCount > 0 && (
+                <p className="text-[11px] text-zinc-500 tabular-nums mt-0.5">
+                  Catálogo Total ({catalogTotals.readyCount}/{catalogTotals.totalProviders} activos):{' '}
+                  {catalogTotals.totalLive.toLocaleString('es-ES')} TV ·{' '}
+                  {catalogTotals.totalMovies.toLocaleString('es-ES')} Cine ·{' '}
+                  {catalogTotals.totalSeries.toLocaleString('es-ES')} Series
+                </p>
+              )}
             </div>
           </div>
 
@@ -587,12 +627,13 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
             onClick={() => {
               triggerHaptic('light');
               setRefreshSeq((n) => n + 1);
+              refreshAllProviders();
             }}
-            disabled={overviewLoading}
+            disabled={overviewLoading || isSyncingAny}
             className="min-h-10 px-3.5 rounded-xl bg-black hover:bg-white/[0.06] border border-white/[0.08] text-xs font-semibold text-zinc-200 inline-flex items-center gap-2 self-start sm:self-auto cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 ${overviewLoading ? 'animate-spin' : ''}`}
+              className={`w-3.5 h-3.5 ${overviewLoading || isSyncingAny ? 'animate-spin' : ''}`}
               style={{ color: serverMeta.accentColor }}
             />
             <span>Sincronizar</span>

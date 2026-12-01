@@ -1944,6 +1944,11 @@ export function findWarmSportsChannelTracks(
     let keywordScore = 0;
     for (let j = 0; j < normKeywords.length; j++) {
       const kw = normKeywords[j];
+      const kwNumMatch = kw.match(/\b([1-9]|1[0-9])\b/);
+      const entryNumMatch = entry.hay.match(/\b([1-9]|1[0-9])\b/);
+      if (kwNumMatch && entryNumMatch && kwNumMatch[1] !== entryNumMatch[1]) {
+        continue;
+      }
       if (entry.hay === kw) keywordScore = Math.max(keywordScore, 400);
       else if (entry.hay.includes(kw)) keywordScore = Math.max(keywordScore, 240 + Math.min(80, kw.length * 4));
     }

@@ -63,6 +63,7 @@ import {
   prewarmAllDefaultProviders,
 } from './server/services/providers/xtreamMultiProviderService.ts';
 import { SPANISH_TDT_CHANNELS } from './server/data/tdtChannels.ts';
+import { TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS } from './server/data/tdtDaznSportsChannels.ts';
 import { CATALA_LIVE_CHANNELS } from './server/data/catalaRegistry.ts';
 import {
   CURATED_4K_MOVIE_IDS,
@@ -581,7 +582,17 @@ async function startServer() {
           // Stagger cold-start prewarm jobs to prevent simultaneous network/DNS congestion
           void resolveActiveGnulaMirrors().catch((err) => logger.warn({ err }, 'prewarm_gnula_failed'));
           setTimeout(() => {
-            void refreshLiveIptvRegistry(false).catch((err) => logger.warn({ err }, 'prewarm_iptv_failed'));
+            void refreshLiveIptvRegistry(false)
+              .then(() =>
+                channelHealthMonitor.prewarmFlagshipSignals(
+                  [
+                    ...TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS,
+                    ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
+                  ],
+                  36
+                )
+              )
+              .catch((err) => logger.warn({ err }, 'prewarm_iptv_failed'));
           }, 250).unref?.();
           setTimeout(() => {
             void refreshFamelackAndWorldCatalog(false).catch((err) => logger.warn({ err }, 'prewarm_world_failed'));
@@ -605,8 +616,8 @@ async function startServer() {
               ...getPermanent247SportsMatches(),
               ...getCachedSportsMatches(),
             ],
-            3 * 60 * 1000,
-            4_500
+            2 * 60 * 1000,
+            1_500
           );
           startCatalogRefreshScheduler(15 * 60 * 1000);
         } catch (err) {

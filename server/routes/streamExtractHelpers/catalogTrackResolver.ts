@@ -193,7 +193,7 @@ export async function resolveOrderedCandidateTracks(opts: {
 
     if (candidate.resolverType === 'vidhide_hls') {
       const unpacked = await withExtractTimeout(
-        unpackVidhideToHls(candidate.sourceUrl),
+        unpackVidhideToHls(candidate.sourceUrl, candidate.referer),
         3000,
         null
       );

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import { RiffanLoaderR } from './components/ui/RiffanIcons';
@@ -25,6 +25,8 @@ import {
   resolveActiveClipboxTab,
   type ClipboxTabKey,
 } from './components/AppClipboxNav';
+import { SectionErrorBoundary } from './components/ui/SectionErrorBoundary';
+import { ensureXtreamCatalogSyncStarted } from './hooks/useXtreamProvidersCatalog';
 
 const PartySidebar = lazyWithRetry(() =>
   import('./components/PartySidebar').then((m) => ({ default: m.PartySidebar }))
@@ -80,6 +82,13 @@ export function App() {
   const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      ensureXtreamCatalogSyncStarted(false);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const activeClipboxTab = resolveActiveClipboxTab({
     activeWorld,
     cineTab,
@@ -107,6 +116,14 @@ export function App() {
       } else if (tab === 'futbol') {
         setShowWatchlistOnly(false);
         enterWorld('futbol');
+      } else if (tab === 'music') {
+        setShowWatchlistOnly(false);
+        enterWorld('music');
+      } else if (tab === 'servidores') {
+        setShowWatchlistOnly(false);
+        useAppStore.getState().setActiveServerId('all');
+        useAppStore.getState().setServerTab('overview');
+        enterWorld('server');
       } else if (tab === 'mi_lista') {
         setCineTab('movies');
         setShowWatchlistOnly(true);
@@ -390,27 +407,37 @@ export function App() {
           )}
 
           {!isMobileChatWithKeyboard && !isAutoImmersiveLandscape && !isPlayerFullscreenStage && (
-            <ClipboxTopBar
-              lang={lang}
-              activeWorld={activeWorld}
-              profileName={profile.name}
-              profileColor={profile.color}
-              photoURL={authUser?.photoURL}
-              unreadNotificationsCount={unreadNotificationsCount}
-              onOpenDrawer={() => setClipboxDrawerOpen(true)}
-              onBackStep={() => c.triggerBackStep()}
-              onLogoClick={() => {
-                if (activeWorld === 'entry') {
-                  catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                  mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                } else {
+            <SectionErrorBoundary compact sectionName="Navegación" lang={lang} resetKey={activeWorld}>
+              <ClipboxTopBar
+                lang={lang}
+                activeWorld={activeWorld}
+                activeTab={activeClipboxTab}
+                profileName={profile.name}
+                profileColor={profile.color}
+                photoURL={authUser?.photoURL}
+                unreadNotificationsCount={unreadNotificationsCount}
+                sessionMode={sessionMode}
+                participantsCount={roomState.participants.length}
+                onSelectTab={handleSelectClipboxTab}
+                onOpenSala={() => {
                   setShowWatchlistOnly(false);
-                  enterWorld('entry');
-                }
-              }}
-              onOpenSearch={() => setShowCommandSearch(true)}
-              onOpenProfile={() => setAvatarMenuOpen(true)}
-            />
+                  enterWorld('sala');
+                }}
+                onOpenDrawer={() => setClipboxDrawerOpen(true)}
+                onBackStep={() => c.triggerBackStep()}
+                onLogoClick={() => {
+                  if (activeWorld === 'entry') {
+                    catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                  } else {
+                    setShowWatchlistOnly(false);
+                    enterWorld('entry');
+                  }
+                }}
+                onOpenSearch={() => setShowCommandSearch(true)}
+                onOpenProfile={() => setAvatarMenuOpen(true)}
+              />
+            </SectionErrorBoundary>
           )}
 
           <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
@@ -423,6 +450,11 @@ export function App() {
                   : 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-clip touch-pan-y smooth-scroll-area'
               }
             >
+              <SectionErrorBoundary
+                sectionName="Reproductor"
+                lang={lang}
+                resetKey={effectiveVideoState.rawSourceUrl || effectiveVideoState.mode}
+              >
               <PlayerStageContainer
                 lang={lang}
                 userName={currentUser.name}
@@ -582,21 +614,25 @@ export function App() {
                 onStopRoomPlayback={playback.handleStopRoomPlaybackForEveryone}
                 onClearExtractionError={handleClearExtractionError}
               />
+              </SectionErrorBoundary>
 
               {hideBrowseBelowPlayer ? null : (
                 <div
                   className={
                     hasActiveMusicBar && activeWorld !== 'music'
-                      ? 'pb-32 sm:pb-36'
+                      ? 'pb-32 md:pb-24'
                       : !isMobileChatWithKeyboard &&
                         !isAutoImmersiveLandscape &&
                         !isPlayerFullscreenStage &&
-                        !roomState.isInActiveGame
-                      ? 'pb-[68px]'
+                        !roomState.isInActiveGame &&
+                        !(isPlayerActive && !isDockedMini)
+                      ? 'pb-[64px] md:pb-6'
                       : ''
                   }
                 >
-                  <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
+                  <SectionErrorBoundary sectionName="Catálogo" lang={lang} resetKey={activeWorld}>
+                    <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
+                  </SectionErrorBoundary>
                 </div>
               )}
             </div>
@@ -636,7 +672,8 @@ export function App() {
             {renderPartySidebar()}
           </FloatingRoomBubble>
 
-          <AppGlobalModalsLayer
+          <SectionErrorBoundary compact sectionName="Modales" lang={lang} fallback={null}>
+            <AppGlobalModalsLayer
             lang={lang}
             onChangeLang={setLang}
             inRoom={inRoom}
@@ -762,7 +799,8 @@ export function App() {
             onNextEpisode={playback.handleNextEpisode}
             setCatalogSection={roomState.setCatalogSection}
             enterWorld={enterWorld}
-          />
+            />
+          </SectionErrorBoundary>
 
           <ClipboxDrawer
             open={clipboxDrawerOpen}
@@ -782,7 +820,8 @@ export function App() {
           {!isMobileChatWithKeyboard &&
             !isAutoImmersiveLandscape &&
             !isPlayerFullscreenStage &&
-            !roomState.isInActiveGame && (
+            !roomState.isInActiveGame &&
+            !(isPlayerActive && !isDockedMini) && (
               <ClipboxBottomNav
                 lang={lang}
                 activeTab={activeClipboxTab}

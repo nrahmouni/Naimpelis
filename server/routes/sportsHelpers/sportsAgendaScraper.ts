@@ -190,6 +190,17 @@ export async function fetchLiveSportsAgendaFeeds(): Promise<{
           const matchTitle = titleMatch[1].trim();
           const key = `${timeStr}-${matchTitle}`;
 
+          let kickoffMs = 0;
+          let isLiveComputed = true;
+          const timeParts = timeStr.match(/^(\d{1,2}):(\d{2})$/);
+          if (timeParts) {
+            const now = new Date();
+            const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(timeParts[1]), Number(timeParts[2]), 0);
+            kickoffMs = d.getTime();
+            const nowMs = Date.now();
+            isLiveComputed = nowMs >= (kickoffMs - 15 * 60_000) && nowMs <= (kickoffMs + 135 * 60_000);
+          }
+
           if (!liveGrouped.has(key)) {
             liveGrouped.set(key, {
               id: `live-${crypto.createHash('sha1').update(key).digest('base64url').slice(0, 16)}`,
@@ -197,7 +208,8 @@ export async function fetchLiveSportsAgendaFeeds(): Promise<{
               competition: compPrefix || 'Agenda en Directo',
               sport: detectSportKind(`${compPrefix} ${matchTitle}`),
               time: timeStr,
-              isLive: true,
+              kickoffMs,
+              isLive: isLiveComputed,
               is247Channel: false,
               channels: [],
             });

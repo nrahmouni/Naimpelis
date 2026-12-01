@@ -22,6 +22,7 @@ import {
   refreshLiveIptvRegistry,
 } from '../services/iptvPlaylistService.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
+import { livePushHub } from '../services/livePushHub.ts';
 import { loadSpanishEpgSchedule } from '../services/epgService.ts';
 import { getAllIptvChannels, getIptvChannelById, invalidateIptvChannelCache } from './iptvHelpers/iptvChannelRegistry.ts';
 import {
@@ -116,6 +117,12 @@ export function registerIptvAndTdtRoutes(
   deps: { getPublicOrigin: (req: Request) => string }
 ): void {
   const { getPublicOrigin } = deps;
+
+  channelHealthMonitor.onHealthChange(() => {
+    invalidateIptvChannelCache();
+    tdtCatalogResponseCache.clear();
+    livePushHub.broadcastPublic('channels:health', { updatedAt: Date.now() });
+  });
 
   app.get(['/api/catalog/tdt', '/api/tdt/channels'], async (req, res) => {
     const forceRefresh = req.query.refresh === '1';

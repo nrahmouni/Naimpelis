@@ -102,19 +102,24 @@ export function rankCandidateTracks({
     return 5;
   };
 
+  const isSeriesMetroTrack = (tr: TrackRecord): boolean =>
+    tr.id.startsWith('seriesmetro-') || /^SeriesMetro\b/i.test(tr.label || '');
+
   const sourcePriority = (tr: TrackRecord): number => {
     if (isVestLink && tr.resolverType === 'vest_hls') return 0;
     if (tr.id.startsWith('provider-clicked-')) return 0;
     if (!hasExplicitMovidyUrl && hasExplicitGnulaUrl && tr.id.startsWith('gnula-')) return 0;
-    if (tr.id.startsWith('cm-lqsa-') && tr.resolverType === 'direct_mp4') return 0;
-    if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 1;
-    if (tr.id.startsWith('gnula-')) return 2;
-    if (tr.id.startsWith('ia-')) return 2;
-    if (tr.id.startsWith('dm-') || tr.id.startsWith('seriesmetro-')) return 2;
-    if (tr.id.startsWith('provider-')) return 3;
-    if (tr.id.startsWith('archive-')) return 3;
-    if (tr.id.startsWith('cm-lqsa-')) return 3;
-    return 4;
+    if (hasExplicitMovidyUrl && (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed')) return 0;
+    if (isSeriesMetroTrack(tr)) return 1;
+    if (tr.id.startsWith('cm-lqsa-') && tr.resolverType === 'direct_mp4') return 2;
+    if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 3;
+    if (tr.id.startsWith('gnula-')) return 4;
+    if (tr.id.startsWith('ia-')) return 4;
+    if (tr.id.startsWith('dm-')) return 4;
+    if (tr.id.startsWith('provider-')) return 5;
+    if (tr.id.startsWith('archive-')) return 5;
+    if (tr.id.startsWith('cm-lqsa-')) return 5;
+    return 6;
   };
 
   const healthStatusRank = (status?: string): number => {

@@ -1087,15 +1087,16 @@ export function getFallbackBelixSessionCreds() {
 }
 
 const BELIX_SIBLING_STREAM_CANDIDATES: Record<string, string[]> = {
-  // Antena 3: fail over immediately to independent Edge-2 531071 before retrying same Edge-1 slots
-  '743056': ['531071', '743023', '743001', '742969'],
-  '743023': ['531071', '743056', '743001', '742969'],
-  '743001': ['531071', '743023', '743056', '742969'],
-  '742969': ['531071', '743056', '743023'],
+  // Antena 3: 743056 (HD AAC) leads, fail over to 743023 (FHD), 743001, 742969, and 531071
+  '743056': ['743023', '743001', '742969', '531071'],
+  '743023': ['743056', '743001', '742969', '531071'],
+  '743001': ['743056', '743023', '742969', '531071'],
+  '742969': ['743056', '743023', '531071'],
   '531071': ['743056', '743023'],
-  // laSexta: 743035 (FHD), 742989 (SD H.264+AAC)
-  '743035': ['742989'],
-  '742989': ['743035'],
+  // laSexta: 743002 (FHD AAC), 743035 (FHD), 742989 (SD H.264+AAC)
+  '743002': ['743035', '742989'],
+  '743035': ['743002', '742989'],
+  '742989': ['743002', '743035'],
   // Neox: 743053 (HD), 742985 (SD H.264+AAC), 743020 (FHD)
   '743020': ['742985', '743053'],
   '743053': ['742985', '743020'],
@@ -1217,7 +1218,7 @@ async function resolveBelixManifestInternal(
       ? 'telecinco'
       : streamId === '743022' || streamId === '743055' || streamId === '742970'
       ? 'cuatro'
-      : streamId === '743035' || streamId === '742989'
+      : streamId === '743002' || streamId === '743035' || streamId === '742989'
       ? 'lasexta'
       : streamId === '743020' || streamId === '743053' || streamId === '742985'
       ? 'neox'
@@ -1258,7 +1259,7 @@ export async function probeBelixTrackHealth(
   try {
     const manifest = await Promise.race([
       resolveBelixManifest(streamId, '', sessionKey),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_800)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_600)),
     ]);
     const ok = Boolean(manifest && manifest.includes('#EXTM3U'));
     return {

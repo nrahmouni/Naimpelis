@@ -12,7 +12,7 @@ import {
   Tv,
 } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../../types';
-import { DEFAULT_PROVIDER_SUMMARIES } from '../../config/defaultProviders';
+import { DEFAULT_PROVIDER_SUMMARIES } from '../../config/publicProviderSummaries';
 import type { PrimaryWorldId } from '../../store/useAppStore';
 import { useMusicStore } from '../../store/useMusicStore';
 import { pickLang } from '../../utils/i18n';

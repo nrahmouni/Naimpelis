@@ -145,8 +145,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     let videoWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
     let frameHealthInterval: ReturnType<typeof setInterval> | null = null;
     let liveAutoReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let cleanupUnmuteListener: (() => void) | null = null;
     let didTriggerBackupSwitch = false;
     let lastBackupSwitchAt = 0;
+    let manifestHasAudioCodec = false;
+    let liveAudioGuardTriggered = false;
     const isAndroidChrome = isAndroidChromeBrowser();
     const liveHealthMonitor = createLivePlaybackHealthMonitor();
     const targetResumeSec =
@@ -154,47 +157,107 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         ? Math.floor(videoState.currentTime)
         : 0;
 
+    const readSavedAbrBw = (): number => {
+      try {
+        const raw = Number(localStorage.getItem('riffan_abr_bw_bps') || 0);
+        return Number.isFinite(raw) && raw >= 400_000 && raw <= 25_000_000 ? raw : 7_500_000;
+      } catch {
+        return 7_500_000;
+      }
+    };
+
+    const saveAbrBw = (bw: number) => {
+      if (!Number.isFinite(bw) || bw < 400_000) return;
+      try {
+        localStorage.setItem('riffan_abr_bw_bps', String(Math.round(Math.min(25_000_000, bw))));
+      } catch {
+        // ignore storage restrictions
+      }
+    };
+
+    const reportQoeLiveFailover = (reason: string) => {
+      const target = videoState.rawSourceUrl || videoState.url;
+      if (!target || typeof fetch !== 'function') return;
+      try {
+        void fetch('/api/metrics/qoe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sourceUrl: target,
+            startupMs: 0,
+            stallFailoverUsed: true,
+            failed: true,
+            requestId: reason.slice(0, 64),
+          }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {
+        // ignore
+      }
+    };
+
     const triggerBackupSwitch = (reason: string, onExhausted?: () => void) => {
       const now = Date.now();
-      if (
-        cancelled ||
-        !onAutoSwitchBackupTrack ||
-        (videoState.tracks?.length || 0) <= 1 ||
-        (didTriggerBackupSwitch && now - lastBackupSwitchAt < 10_000)
-      ) {
+      if (cancelled || (didTriggerBackupSwitch && now - lastBackupSwitchAt < 10_000)) {
         return false;
       }
-      didTriggerBackupSwitch = true;
-      lastBackupSwitchAt = now;
-      setStreamRefreshPhase('switching');
-      setIsBuffering(true);
-      const liveOrCurrentSec = videoState.isLive
-        ? 0
-        : Math.max(targetResumeSec, Math.floor(video.currentTime || 0));
-      const res = onAutoSwitchBackupTrack(reason, liveOrCurrentSec);
-      if (res && typeof (res as Promise<boolean>).then === 'function') {
-        void (res as Promise<boolean>)
-          .then((switched) => {
-            if (!cancelled && switched === false) {
-              setIsBuffering(false);
-              setStreamRefreshPhase('idle');
-              onExhausted?.();
-            }
-          })
-          .catch(() => {
-            if (!cancelled) {
-              setIsBuffering(false);
-              setStreamRefreshPhase('idle');
-              onExhausted?.();
-            }
-          });
-      } else if (res === false) {
-        setIsBuffering(false);
-        setStreamRefreshPhase('idle');
-        onExhausted?.();
-        return false;
+      if (onAutoSwitchBackupTrack && (videoState.tracks?.length || 0) > 1) {
+        didTriggerBackupSwitch = true;
+        lastBackupSwitchAt = now;
+        setStreamRefreshPhase('switching');
+        setIsBuffering(true);
+        const liveOrCurrentSec = videoState.isLive
+          ? 0
+          : Math.max(targetResumeSec, Math.floor(video.currentTime || 0));
+        const res = onAutoSwitchBackupTrack(reason, liveOrCurrentSec);
+        if (res && typeof (res as Promise<boolean>).then === 'function') {
+          void (res as Promise<boolean>)
+            .then((switched) => {
+              if (!cancelled && switched === false) {
+                setIsBuffering(false);
+                setStreamRefreshPhase('idle');
+                onExhausted?.();
+              }
+            })
+            .catch(() => {
+              if (!cancelled) {
+                setIsBuffering(false);
+                setStreamRefreshPhase('idle');
+                onExhausted?.();
+              }
+            });
+        } else if (res === false) {
+          setIsBuffering(false);
+          setStreamRefreshPhase('idle');
+          onExhausted?.();
+          return false;
+        }
+        return true;
       }
-      return true;
+      if (videoState.backupStreamUrl && videoState.backupStreamUrl !== videoState.url) {
+        didTriggerBackupSwitch = true;
+        lastBackupSwitchAt = now;
+        setStreamRefreshPhase('switching');
+        setIsBuffering(true);
+        if (hlsRef.current) {
+          try {
+            hlsRef.current.loadSource(videoState.backupStreamUrl);
+            hlsRef.current.startLoad(-1);
+            video.play().catch(() => {});
+            return true;
+          } catch {
+            // fallback to direct src below
+          }
+        }
+        try {
+          video.src = videoState.backupStreamUrl;
+          video.play().catch(() => {});
+          return true;
+        } catch {
+          // exhausted
+        }
+      }
+      return false;
     };
     streamLoadStartRef.current = Date.now();
     rebufferCountRef.current = 0;
@@ -244,6 +307,34 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         video.muted = true;
         setIsMuted(true);
         onAutoplayBlockedMute?.();
+        showTransientToast(
+          pickLang(lang, {
+            es: 'Pulsa en la pantalla para activar el sonido',
+            ca: 'Toca la pantalla per activar el so',
+            en: 'Tap anywhere to enable sound',
+          })
+        );
+        cleanupUnmuteListener?.();
+        if (typeof window !== 'undefined') {
+          const handleUnlockSound = () => {
+            cleanupUnmuteListener?.();
+            if (cancelled || !video) return;
+            try {
+              video.muted = false;
+              setIsMuted(false);
+              onClearAutoplayBlockedMute?.();
+            } catch {
+              // ignore
+            }
+          };
+          window.addEventListener('pointerdown', handleUnlockSound, { once: true, passive: true });
+          window.addEventListener('keydown', handleUnlockSound, { once: true, passive: true });
+          cleanupUnmuteListener = () => {
+            window.removeEventListener('pointerdown', handleUnlockSound);
+            window.removeEventListener('keydown', handleUnlockSound);
+            cleanupUnmuteListener = null;
+          };
+        }
         try {
           await video.play();
           setLocalPlaying(true);
@@ -280,7 +371,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         nudgeMaxRetry: videoState.isLive ? 8 : 10,
         stretchShortVideoTrack: !videoState.isLive,
         maxAudioFramesDrift: videoState.isLive ? 3 : 4,
-        abrEwmaDefaultEstimate: 7_500_000,
+        abrEwmaDefaultEstimate: readSavedAbrBw(),
         manifestLoadingTimeOut: isDvbLiveUrl ? 9000 : 12000,
         manifestLoadingMaxRetry: isDvbLiveUrl ? 4 : 6,
         manifestLoadingRetryDelay: 200,
@@ -298,6 +389,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
         clearBufferingIndicator();
+        manifestHasAudioCodec =
+          (data.levels || []).some((lvl) =>
+            /mp4a|ac-3|ec-3|opus|flac/i.test(
+              String((lvl as { audioCodec?: string; codecSet?: string }).audioCodec || (lvl as { codecSet?: string }).codecSet || '')
+            )
+          ) ||
+          (data.audioTracks?.length || 0) > 0 ||
+          (hls.audioTracks?.length || 0) > 0;
         const bestByHeight = new Map<number, { index: number; height: number; bitrate: number }>();
         (data.levels || []).forEach((lvl, idx) => {
           const height = lvl.height || 0;
@@ -374,6 +473,29 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           liveHealthMonitor.reset();
           frameHealthInterval = setInterval(() => {
             if (cancelled || !video || video.paused || hlsRef.current !== hls) return;
+            const mediaAudioInfo = video as HTMLVideoElement & {
+              webkitAudioDecodedByteCount?: number;
+              mozHasAudio?: boolean;
+            };
+            const hasZeroDecodedAudio =
+              mediaAudioInfo.mozHasAudio === false ||
+              (typeof mediaAudioInfo.webkitAudioDecodedByteCount === 'number' &&
+                mediaAudioInfo.webkitAudioDecodedByteCount === 0);
+            if (
+              !liveAudioGuardTriggered &&
+              !video.muted &&
+              !userMuted &&
+              video.currentTime > 3 &&
+              hls.audioTracks.length === 0 &&
+              !manifestHasAudioCodec &&
+              hasZeroDecodedAudio
+            ) {
+              liveAudioGuardTriggered = true;
+              reportQoeLiveFailover('live_no_audio_decoded');
+              if (triggerBackupSwitch('live_no_audio_decoded')) {
+                return;
+              }
+            }
             const res = liveHealthMonitor.check(video, Date.now());
             if (res.isStalled) {
               setIsBuffering(true);
@@ -424,6 +546,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 // ignore
               }
             } else if (res.action === 'switch_backup') {
+              reportQoeLiveFailover(res.reason || 'live_corruption');
               const switched = triggerBackupSwitch(res.reason || 'live_corruption');
               if (!switched) {
                 // Single-track live stream: softly reconnect instead of dying
@@ -439,7 +562,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 }
               }
             }
-          }, 1000);
+          }, 3_000);
         }
       });
 
@@ -481,6 +604,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         liveNetworkStallBurst = 0;
         setStreamError(null);
         clearBufferingIndicator();
+        if (hls.bandwidthEstimate > 0) {
+          saveAbrBw(hls.bandwidthEstimate);
+        }
       });
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {
@@ -765,12 +891,16 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
     return () => {
       cancelled = true;
+      cleanupUnmuteListener?.();
       cleanupDirectListeners?.();
       if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
       if (frameHealthInterval) clearInterval(frameHealthInterval);
       if (liveAutoReconnectTimer) clearTimeout(liveAutoReconnectTimer);
       setStreamRefreshPhase('idle');
       if (hlsRef.current) {
+        if (hlsRef.current.bandwidthEstimate > 0) {
+          saveAbrBw(hlsRef.current.bandwidthEstimate);
+        }
         hlsRef.current.destroy();
         hlsRef.current = null;
       }

@@ -26,7 +26,15 @@ import { useBackInterceptor } from '../lib/backInterceptor';
 import { NaimBrandLogo } from './NaimBrandLogo';
 import { getMonogramInitials } from './MobileViewportGuard';
 
-export type ClipboxTabKey = 'inicio' | 'tv' | 'peliculas' | 'series' | 'futbol' | 'mi_lista';
+export type ClipboxTabKey =
+  | 'inicio'
+  | 'tv'
+  | 'peliculas'
+  | 'series'
+  | 'futbol'
+  | 'music'
+  | 'servidores'
+  | 'mi_lista';
 
 export function resolveActiveClipboxTab(params: {
   activeWorld: WorldId;
@@ -39,6 +47,8 @@ export function resolveActiveClipboxTab(params: {
   if (activeWorld === 'futbol' || activeWorld === 'champions' || activeWorld === 'movistardazn') {
     return 'futbol';
   }
+  if (activeWorld === 'music') return 'music';
+  if (activeWorld === 'server') return 'servidores';
   if (activeWorld === 'cine') {
     if (showWatchlistOnly) return 'mi_lista';
     return cineTab === 'series' ? 'series' : 'peliculas';
@@ -49,10 +59,15 @@ export function resolveActiveClipboxTab(params: {
 interface ClipboxTopBarProps {
   lang: AppLanguage;
   activeWorld: WorldId;
+  activeTab?: ClipboxTabKey | null;
   profileName: string;
   profileColor?: string;
   photoURL?: string | null;
   unreadNotificationsCount: number;
+  sessionMode?: 'solo' | 'party';
+  participantsCount?: number;
+  onSelectTab?: (tab: ClipboxTabKey) => void;
+  onOpenSala?: () => void;
   onOpenDrawer: () => void;
   onBackStep: () => void;
   onLogoClick: () => void;
@@ -63,10 +78,15 @@ interface ClipboxTopBarProps {
 export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
   lang,
   activeWorld,
+  activeTab = null,
   profileName,
   profileColor,
   photoURL,
   unreadNotificationsCount,
+  sessionMode = 'solo',
+  participantsCount = 1,
+  onSelectTab,
+  onOpenSala,
   onOpenDrawer,
   onBackStep,
   onLogoClick,
@@ -77,106 +97,183 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
     activeWorld !== 'entry' &&
     activeWorld !== 'cine' &&
     activeWorld !== 'tv' &&
-    activeWorld !== 'futbol';
+    activeWorld !== 'futbol' &&
+    activeWorld !== 'server';
+
+  const desktopTabs: Array<{ id: ClipboxTabKey; label: string }> = [
+    { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }) },
+    { id: 'tv', label: 'TV' },
+    { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }) },
+    { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Movies' }) },
+    { id: 'series', label: 'Series' },
+    { id: 'servidores', label: pickLang(lang, { es: 'Servidores', ca: 'Servidors', en: 'Servers' }) },
+  ];
 
   return (
-    <header className="shrink-0 z-30 h-13 sm:h-14 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 bg-[#050508]/94 backdrop-blur-2xl border-b border-[#9146FF]/20 shadow-[0_6px_28px_rgba(0,0,0,0.75),0_1px_0_rgba(145,70,255,0.16)] grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-      <div className="flex items-center gap-1.5 justify-start min-w-0">
-        <button
-          type="button"
-          data-tv-focusable="true"
-          onClick={() => {
-            triggerHaptic('light');
-            onOpenDrawer();
-          }}
-          aria-label={pickLang(lang, { es: 'Abrir menú', ca: 'Obrir menú', en: 'Open menu' })}
-          className="min-w-10 min-h-10 rounded-full bg-white/[0.05] hover:bg-[#9146FF]/18 border border-white/[0.1] hover:border-[#9146FF]/45 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all"
-        >
-          <Menu className="w-4.5 h-4.5" />
-        </button>
-
-        {showBackArrow && (
+    <header className="shrink-0 z-30 h-11 sm:h-12 bg-[#080910]/64 backdrop-blur-2xl backdrop-saturate-150 border-b border-white/[0.08] shadow-[0_6px_24px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.06)] supports-[backdrop-filter]:bg-[#080910]/55">
+      <div className="max-w-[1440px] mx-auto h-full px-2.5 sm:px-5 flex items-center justify-between gap-2">
+        {/* Zone 1: Menu + Brand (+ contextual back) */}
+        <div className="flex items-center gap-1.5 min-w-0 shrink-0">
           <button
             type="button"
             data-tv-focusable="true"
             onClick={() => {
               triggerHaptic('light');
-              onBackStep();
+              onOpenDrawer();
             }}
-            aria-label={pickLang(lang, { es: 'Volver atrás', ca: 'Tornar enrere', en: 'Go back' })}
-            className="min-w-10 min-h-10 rounded-full bg-white/[0.05] hover:bg-[#9146FF]/18 border border-white/[0.1] hover:border-[#9146FF]/45 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all"
+            aria-label={pickLang(lang, { es: 'Abrir menú', ca: 'Obrir menú', en: 'Open menu' })}
+            className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all shrink-0"
           >
-            <ChevronLeft className="w-4.5 h-4.5" />
+            <Menu className="w-4 h-4" />
           </button>
-        )}
-      </div>
 
-      <button
-        type="button"
-        data-tv-focusable="true"
-        onClick={() => {
-          triggerHaptic('light');
-          onLogoClick();
-        }}
-        aria-label="RiffanTV"
-        className="min-h-11 px-2.5 flex items-center justify-center cursor-pointer active:scale-95 transition-transform group"
-      >
-        <NaimBrandLogo variant="full" size={30} />
-      </button>
+          {showBackArrow && (
+            <button
+              type="button"
+              data-tv-focusable="true"
+              onClick={() => {
+                triggerHaptic('light');
+                onBackStep();
+              }}
+              aria-label={pickLang(lang, { es: 'Volver atrás', ca: 'Tornar enrere', en: 'Go back' })}
+              className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all shrink-0"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          )}
 
-      <div className="flex items-center gap-1.5 sm:gap-2 justify-end shrink-0">
-        <button
-          type="button"
-          data-tv-focusable="true"
-          onClick={() => {
-            triggerHaptic('light');
-            onOpenSearch();
-          }}
-          aria-label={pickLang(lang, {
-            es: 'Buscar en RiffanTV',
-            ca: 'Cercar a RiffanTV',
-            en: 'Search RiffanTV',
-          })}
-          className="min-w-10 min-h-10 rounded-full bg-white/[0.05] hover:bg-[#9146FF]/18 border border-white/[0.1] hover:border-[#9146FF]/45 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all"
-        >
-          <Search className="w-4.5 h-4.5" />
-        </button>
-
-        <button
-          type="button"
-          data-tv-focusable="true"
-          onClick={() => {
-            triggerHaptic('light');
-            onOpenProfile();
-          }}
-          aria-label={pickLang(lang, {
-            es: 'Menú de perfil',
-            ca: 'Menú de perfil',
-            en: 'Profile menu',
-          })}
-          className="min-w-10 min-h-10 flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
-        >
-          <span
-            className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-[#A78BFA]/50 flex items-center justify-center text-xs font-bold text-white overflow-visible shadow-[0_0_0_2px_rgba(145,70,255,0.34),0_4px_14px_rgba(145,70,255,0.3)]"
-            style={{ backgroundColor: profileColor || '#9146FF' }}
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={() => {
+              triggerHaptic('light');
+              onLogoClick();
+            }}
+            aria-label="RiffanTV"
+            className="h-8.5 px-1 flex items-center cursor-pointer active:scale-95 transition-transform shrink-0"
           >
-            {photoURL ? (
-              <img
-                src={photoURL}
-                alt={profileName}
-                className="w-full h-full object-cover rounded-full"
-              />
-            ) : (
-              <span>{getMonogramInitials(profileName)}</span>
-            )}
-            {unreadNotificationsCount > 0 && (
-              <span
-                aria-hidden="true"
-                className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#38BDF8] ring-2 ring-[#000000]"
-              />
-            )}
-          </span>
-        </button>
+            <NaimBrandLogo variant="full" size={22} />
+          </button>
+        </div>
+
+        {/* Zone 2: Clean Single-Line Primary Nav (Desktop md+) */}
+        {onSelectTab && (
+          <nav
+            aria-label={pickLang(lang, {
+              es: 'Secciones principales',
+              ca: 'Seccions principals',
+              en: 'Primary sections',
+            })}
+            className="hidden md:flex items-center gap-0.5 min-w-0"
+          >
+            {desktopTabs.map(({ id, label }) => {
+              const isActive = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-tv-focusable="true"
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onSelectTab(id);
+                  }}
+                  className={`relative h-8.5 px-3 rounded-lg text-[13px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    isActive
+                      ? 'text-white bg-white/[0.09] font-semibold'
+                      : 'text-zinc-300/80 hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>{label}</span>
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0 inset-x-2.5 h-[2px] rounded-full bg-[#9146FF]"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+
+        {/* Zone 3: Consolidated Search, Optional Watch Party & Profile */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenSala && (
+            <button
+              type="button"
+              data-tv-focusable="true"
+              onClick={() => {
+                triggerHaptic('light');
+                onOpenSala();
+              }}
+              className="hidden sm:inline-flex h-8.5 px-2.5 rounded-xl bg-white/[0.06] hover:bg-[#9146FF]/20 border border-white/[0.09] hover:border-[#9146FF]/45 items-center gap-1.5 text-xs font-semibold text-zinc-200 hover:text-white whitespace-nowrap shrink-0 cursor-pointer transition-all"
+            >
+              <Users className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+              <span className="tabular-nums">
+                {sessionMode === 'party'
+                  ? `Sala · ${Math.max(1, participantsCount)}`
+                  : pickLang(lang, { es: 'Sala', ca: 'Sala', en: 'Party' })}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={() => {
+              triggerHaptic('light');
+              onOpenSearch();
+            }}
+            aria-label={pickLang(lang, {
+              es: 'Buscar en RiffanTV',
+              ca: 'Cercar a RiffanTV',
+              en: 'Search RiffanTV',
+            })}
+            className="h-8.5 px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] flex items-center gap-1.5 text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all whitespace-nowrap shrink-0"
+          >
+            <Search className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden lg:inline text-xs font-medium text-zinc-300">
+              {pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={() => {
+              triggerHaptic('light');
+              onOpenProfile();
+            }}
+            aria-label={pickLang(lang, {
+              es: 'Menú de perfil',
+              ca: 'Menú de perfil',
+              en: 'Profile menu',
+            })}
+            className="w-8.5 h-8.5 sm:w-9 sm:h-9 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
+          >
+            <span
+              className="relative w-7.5 h-7.5 rounded-full border border-white/25 flex items-center justify-center text-[11px] font-bold text-white shadow-sm"
+              style={{ backgroundColor: profileColor || '#9146FF' }}
+            >
+              {photoURL ? (
+                <img
+                  src={photoURL}
+                  alt={profileName}
+                  className="w-full h-full object-cover rounded-full"
+                />
+              ) : (
+                <span>{getMonogramInitials(profileName)}</span>
+              )}
+              {unreadNotificationsCount > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#38BDF8] ring-2 ring-[#07080C]"
+                />
+              )}
+            </span>
+          </button>
+        </div>
       </div>
     </header>
   );
@@ -218,20 +315,28 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
 
   if (!open) return null;
 
-  const primaryItems: Array<{ id: ClipboxTabKey; label: string; Icon: React.FC<{ className?: string }> }> = [
+  const primaryItems: Array<{
+    id: ClipboxTabKey;
+    label: string;
+    Icon: React.FC<{ className?: string }>;
+  }> = [
     { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: Home },
     { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }), Icon: Tv },
-    { id: 'peliculas', label: pickLang(lang, { es: 'Películas', ca: 'Pel·lícules', en: 'Movies' }), Icon: Film },
-    { id: 'series', label: pickLang(lang, { es: 'Series', ca: 'Sèries', en: 'Series' }), Icon: Clapperboard },
     { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }), Icon: Trophy },
+    { id: 'peliculas', label: pickLang(lang, { es: 'Películas', ca: 'Pel·lícules', en: 'Movies' }), Icon: Film },
+    { id: 'series', label: 'Series', Icon: Clapperboard },
+    { id: 'servidores', label: pickLang(lang, { es: 'Servidores VIP', ca: 'Servidors VIP', en: 'VIP Servers' }), Icon: Server },
     { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }), Icon: Bookmark },
   ];
 
-  const secondaryWorlds: Array<{ world: PrimaryWorldId; label: string; Icon: React.FC<{ className?: string }> }> = [
-    { world: 'server', label: pickLang(lang, { es: 'Servidores VIP · Catálogo Total', ca: 'Servidors VIP · Catàleg Total', en: 'VIP Servers · Full Catalog' }), Icon: Server },
-    { world: 'clipbox', label: pickLang(lang, { es: 'Bóveda ClipBox', ca: 'Volta ClipBox', en: 'ClipBox Vault' }), Icon: Shield },
+  const secondaryWorlds: Array<{
+    world: PrimaryWorldId;
+    label: string;
+    Icon: React.FC<{ className?: string }>;
+  }> = [
     { world: 'sala', label: pickLang(lang, { es: 'Sala con Amigos', ca: 'Sala amb Amics', en: 'Watch Party' }), Icon: Users },
     { world: 'music', label: 'Riffan Music', Icon: Music },
+    { world: 'clipbox', label: pickLang(lang, { es: 'Bóveda ClipBox', ca: 'Volta ClipBox', en: 'ClipBox Vault' }), Icon: Shield },
     { world: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: Gamepad2 },
     { world: 'elecciones29n', label: 'Especial 29N', Icon: Landmark },
   ];
@@ -251,7 +356,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
       >
         <div>
           <div className="h-14 px-4 border-b border-white/[0.08] flex items-center justify-between gap-2">
-            <NaimBrandLogo variant="full" size={28} />
+            <NaimBrandLogo variant="full" size={26} />
             <button
               type="button"
               onClick={onClose}
@@ -274,9 +379,9 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
                     onSelectMainTab(id);
                     onClose();
                   }}
-                  className={`w-full min-h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-semibold cursor-pointer transition-all ${
+                  className={`w-full min-h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-semibold cursor-pointer transition-colors ${
                     isActive
-                      ? 'bg-gradient-to-r from-[#9146FF] to-[#7C3AED] text-white shadow-[0_6px_18px_rgba(145,70,255,0.35)]'
+                      ? 'bg-[#9146FF] text-white'
                       : 'text-zinc-200 hover:text-white hover:bg-white/[0.06]'
                   }`}
                 >
@@ -291,7 +396,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
 
           <div className="px-3 pb-3 space-y-1">
             <p className="px-3 py-1 text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">
-              {pickLang(lang, { es: 'Plataforma & Extras', ca: 'Plataforma & Extres', en: 'Platform & Extras' })}
+              {pickLang(lang, { es: 'Más espacios', ca: 'Més espais', en: 'More spaces' })}
             </p>
             {secondaryWorlds.map(({ world, label, Icon }) => {
               const isActive = activeWorld === world;
@@ -365,23 +470,26 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = ({
   activeTab,
   onSelectTab,
 }) => {
-  const items: Array<{ id: ClipboxTabKey; label: string; Icon: React.FC<{ className?: string }> }> = [
+  const items: Array<{
+    id: ClipboxTabKey;
+    label: string;
+    Icon: React.FC<{ className?: string }>;
+  }> = [
     { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: Home },
     { id: 'tv', label: 'TV', Icon: Tv },
-    { id: 'peliculas', label: pickLang(lang, { es: 'Películas', ca: 'Pelis', en: 'Movies' }), Icon: Film },
-    { id: 'series', label: 'Series', Icon: Clapperboard },
     { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }), Icon: Trophy },
-    { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'Llista', en: 'My list' }), Icon: Bookmark },
+    { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Movies' }), Icon: Film },
+    { id: 'music', label: 'Music', Icon: Music },
   ];
 
   return (
     <nav
-      aria-label="Navegación principal RiffanTV"
-      className="fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#050508]/95 backdrop-blur-2xl border-t border-[#9146FF]/22 shadow-[0_-8px_28px_rgba(0,0,0,0.75)]"
+      aria-label="Navegación móvil RiffanTV"
+      className="md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#06060A]/96 backdrop-blur-xl border-t border-white/[0.08]"
     >
-      <div className="max-w-3xl mx-auto h-[54px] grid grid-cols-6 items-center px-1.5">
+      <div className="max-w-lg mx-auto h-[54px] grid grid-cols-5 items-center px-1">
         {items.map(({ id, label, Icon }) => {
-          const isActive = activeTab === id;
+          const isActive = activeTab === id || (id === 'peliculas' && activeTab === 'series');
           return (
             <button
               key={id}
@@ -399,11 +507,15 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = ({
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 inset-x-3 h-[2px] rounded-full bg-gradient-to-r from-[#9146FF] to-[#38BDF8] shadow-[0_0_10px_rgba(145,70,255,0.75)]"
+                  className="absolute top-0 inset-x-3 h-[2px] rounded-full bg-[#9146FF]"
                 />
               )}
-              <Icon className={`w-4.5 h-4.5 sm:w-5 sm:h-5 ${isActive ? 'stroke-[2.4] text-[#A78BFA]' : 'stroke-[1.8]'}`} />
-              <span className={`text-[10px] sm:text-[11px] font-semibold tracking-tight whitespace-nowrap leading-none ${isActive ? 'text-white' : ''}`}>
+              <Icon className={`w-4.5 h-4.5 ${isActive ? 'stroke-[2.3] text-[#A78BFA]' : 'stroke-[1.8]'}`} />
+              <span
+                className={`text-[10px] font-semibold tracking-tight whitespace-nowrap leading-none ${
+                  isActive ? 'text-white' : ''
+                }`}
+              >
                 {label}
               </span>
             </button>

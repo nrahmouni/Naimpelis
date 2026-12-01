@@ -1,6 +1,7 @@
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { CHROME_UA, curlGetText } from './httpHelpers.ts';
+import { probeDvbStreamFromBuffer } from '../routes/proxies/dvbCodecProbe.ts';
 
 const FRAME_W = 160;
 const FRAME_H = 90;
@@ -281,6 +282,8 @@ export async function verifyM3u8HasCleanVideoFrame(
 export interface M3u8AudioAndVideoCheckResult {
   ok: boolean;
   reason?: string;
+  hasVideo?: boolean;
+  hasAudio?: boolean;
   detectedAudioLangs: string[];
   width?: number;
   height?: number;
@@ -364,22 +367,159 @@ export function parseM3u8MetricsFromText(m3uText: string): {
   };
 }
 
+async function probeFirstHlsSegmentAudio(
+  m3uText: string,
+  m3uUrl: string,
+  referer: string,
+  depth = 0
+): Promise<boolean | null> {
+  try {
+    if (!m3uText || /#EXT-X-KEY:/i.test(m3uText)) return null;
+    const lines = m3uText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith('#'));
+    if (lines.length === 0) return null;
+
+    if (m3uText.includes('#EXT-X-STREAM-INF') && depth < 1) {
+      const subUrl = new URL(lines[0], m3uUrl).href;
+      const sub = await fetchManifestSnippet(subUrl, referer);
+      if (!sub.text.includes('#EXTM3U')) return null;
+      return probeFirstHlsSegmentAudio(sub.text, sub.finalUrl || subUrl, referer, depth + 1);
+    }
+
+    const chosenRel = lines.length >= 2 ? lines[lines.length - 2] : lines[lines.length - 1];
+    const segUrl = new URL(chosenRel, m3uUrl).href;
+    if (/\.m3u8(\?|$)/i.test(segUrl)) return null;
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1100);
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    try {
+      const resp = await streamingFetch(segUrl, {
+        headers: {
+          Referer: referer,
+          'User-Agent': CHROME_UA,
+          Accept: '*/*',
+          Range: 'bytes=0-65535',
+        },
+        signal: ctrl.signal,
+        timeoutMs: 1100,
+      });
+      if (!resp.ok || !resp.body) return null;
+      const reader = resp.body.getReader();
+      while (totalBytes < 65_536) {
+        const { done, value } = await reader.read();
+        if (done || !value) break;
+        chunks.push(Buffer.from(value));
+        totalBytes += value.byteLength;
+      }
+      ctrl.abort();
+    } catch {
+      // use partial bytes if read
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const buf = Buffer.concat(chunks);
+    if (buf.length < 4_096 || buf[0] !== 0x47) return null;
+    const probed = await probeDvbStreamFromBuffer(buf, segUrl);
+    if (!probed) return null;
+    if (
+      !probed.hasAudio ||
+      (probed.audioSampleRate !== undefined && probed.audioSampleRate <= 0) ||
+      (probed.audioChannels !== undefined && probed.audioChannels <= 0)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return null;
+  }
+}
+
 export async function verifyM3u8AudioAndVideo(
   m3uText: string,
   m3uUrl: string,
   referer: string
 ): Promise<M3u8AudioAndVideoCheckResult> {
   const metrics = parseM3u8MetricsFromText(m3uText);
+  const hasExplicitAudioTrack = /#EXT-X-MEDIA:[^\r\n]*TYPE\s*=\s*AUDIO/i.test(m3uText);
+  const codecsMatches = m3uText.match(/CODECS\s*=\s*"([^"]+)"/gi) || [];
+  const hasExplicitAudioCodec = codecsMatches.some((c) =>
+    /mp4a|ac-3|ec-3|opus|flac|mp3|vorbis/i.test(c)
+  );
+  const hasVideoOnlyCodecOnly =
+    codecsMatches.length > 0 &&
+    !hasExplicitAudioTrack &&
+    !hasExplicitAudioCodec &&
+    codecsMatches.every((c) => /avc1|hev1|hvc1|vp09|av01/i.test(c));
+
+  if (hasVideoOnlyCodecOnly) {
+    return {
+      ok: false,
+      hasVideo: true,
+      hasAudio: false,
+      reason: 'silent_no_audio_track',
+      detectedAudioLangs: metrics.detectedAudioLangs,
+      width: metrics.width,
+      height: metrics.height,
+      fps: metrics.fps,
+      bitrateKbps: metrics.bitrateKbps,
+      qualityScore: metrics.qualityScore,
+      macroblockErrors: 0,
+    };
+  }
+
   const cleanVideo = await verifyM3u8HasCleanVideoFrame(m3uText, m3uUrl, referer).catch(() => true);
+  if (!cleanVideo) {
+    return {
+      ok: false,
+      hasVideo: false,
+      hasAudio: false,
+      reason: 'h264_macroblock_or_empty_frame',
+      detectedAudioLangs: metrics.detectedAudioLangs,
+      width: metrics.width,
+      height: metrics.height,
+      fps: metrics.fps,
+      bitrateKbps: metrics.bitrateKbps,
+      qualityScore: metrics.qualityScore,
+      macroblockErrors: 1,
+    };
+  }
+
+  let hasAudio: boolean | undefined = hasExplicitAudioTrack || hasExplicitAudioCodec ? true : undefined;
+  if (!process.env.VITEST && hasAudio === undefined) {
+    const probedAudio = await probeFirstHlsSegmentAudio(m3uText, m3uUrl, referer);
+    if (probedAudio === false) {
+      return {
+        ok: false,
+        hasVideo: true,
+        hasAudio: false,
+        reason: 'silent_no_audio_track',
+        detectedAudioLangs: metrics.detectedAudioLangs,
+        width: metrics.width,
+        height: metrics.height,
+        fps: metrics.fps,
+        bitrateKbps: metrics.bitrateKbps,
+        qualityScore: metrics.qualityScore,
+        macroblockErrors: 0,
+      };
+    }
+    if (probedAudio === true) hasAudio = true;
+  }
+
   return {
-    ok: cleanVideo,
-    reason: cleanVideo ? undefined : 'h264_macroblock_or_empty_frame',
+    ok: true,
+    hasVideo: true,
+    hasAudio: hasAudio ?? true,
     detectedAudioLangs: metrics.detectedAudioLangs,
     width: metrics.width,
     height: metrics.height,
     fps: metrics.fps,
     bitrateKbps: metrics.bitrateKbps,
     qualityScore: metrics.qualityScore,
-    macroblockErrors: cleanVideo ? 0 : 1,
+    macroblockErrors: 0,
   };
 }

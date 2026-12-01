@@ -134,17 +134,24 @@ async function resolveSeriesMetroSlugForMirror(
     new Set(titleHints.map((t) => toKebabSlug(t)).filter((s) => s.length >= 2))
   );
 
-  for (const slug of directSlugs.slice(0, 2)) {
-    const testUrl = `${origin}/serie/${slug}/`;
-    const html = await fetchTextWithCurlFallback(
-      testUrl,
-      { 'User-Agent': CHROME_UA, Referer: `${origin}/` },
-      4500
-    ).catch(() => '');
-    if (html && html.includes('data-post=') && !/Page not found|Página no encontrada/i.test(html)) {
-      seriesMetroSlugCache.set(cacheKey, slug);
-      return slug;
-    }
+  const directResults = await Promise.all(
+    directSlugs.slice(0, 2).map(async (slug) => {
+      const testUrl = `${origin}/serie/${slug}/`;
+      const html = await fetchTextWithCurlFallback(
+        testUrl,
+        { 'User-Agent': CHROME_UA, Referer: `${origin}/` },
+        4500
+      ).catch(() => '');
+      if (html && html.includes('data-post=') && !/Page not found|Página no encontrada/i.test(html)) {
+        return slug;
+      }
+      return null;
+    })
+  );
+  const matchedDirectSlug = directResults.find((s): s is string => Boolean(s));
+  if (matchedDirectSlug) {
+    seriesMetroSlugCache.set(cacheKey, matchedDirectSlug);
+    return matchedDirectSlug;
   }
 
   for (const hint of titleHints.slice(0, 2)) {
@@ -173,11 +180,13 @@ export async function extractSeriesMetroTracks(opts: {
   season?: number;
   episode?: number;
   titleHints: string[];
+  preferLang?: string;
 }): Promise<TrackRecord[]> {
   if (opts.mediaType !== 'tv' || !opts.titleHints?.length) return [];
   const season = Math.max(1, Number(opts.season) || 1);
   const episode = Math.max(1, Number(opts.episode) || 1);
-  const cacheKey = `${String(opts.tmdbId || opts.titleHints[0])}:${season}x${episode}`;
+  const prefLang = String(opts.preferLang || 'ES').trim().toUpperCase();
+  const cacheKey = `${String(opts.tmdbId || opts.titleHints[0])}:${season}x${episode}:${prefLang}`;
   const cached = seriesMetroTrackCache.get(cacheKey);
   if (cached) return cached;
 
@@ -208,13 +217,20 @@ export async function extractSeriesMetroTracks(opts: {
       const options = parseSeriesMetroEpisodeOptions(epHtml);
       if (options.length === 0) continue;
 
-      const orderedOpts = [...options].sort((a, b) => {
-        const score = (l: string) => (l === 'ES' ? 0 : l === 'LAT' ? 1 : 2);
-        return score(a.lang) - score(b.lang) || a.optionIndex - b.optionIndex;
-      });
+      const langScore = (l: string) => {
+        const up = l.toUpperCase();
+        if (up === prefLang) return 0;
+        if (up === 'ES') return 1;
+        if (up === 'LAT') return 2;
+        if (up === 'VOSE') return 3;
+        return 4;
+      };
+      const orderedOpts = [...options].sort(
+        (a, b) => langScore(a.lang) - langScore(b.lang) || a.optionIndex - b.optionIndex
+      );
 
       const resolvedTracks = await Promise.all(
-        orderedOpts.slice(0, 3).map(async (opt, idx): Promise<TrackRecord | null> => {
+        orderedOpts.slice(0, 4).map(async (opt, idx): Promise<TrackRecord | null> => {
           const tHtml = await fetchTextWithCurlFallback(
             opt.trembedUrl,
             {
@@ -244,7 +260,14 @@ export async function extractSeriesMetroTracks(opts: {
         })
       );
 
-      const tracks = resolvedTracks.filter((t): t is TrackRecord => Boolean(t));
+      const tracks = resolvedTracks
+        .filter((t): t is TrackRecord => Boolean(t))
+        .sort((a, b) => {
+          const lDiff = langScore(a.lang) - langScore(b.lang);
+          if (lDiff !== 0) return lDiff;
+          const resRank = (rt?: string) => (rt === 'vidhide_hls' ? 0 : rt === 'embed_sniff' ? 1 : 2);
+          return resRank(a.resolverType) - resRank(b.resolverType);
+        });
       if (tracks.length > 0) {
         seriesMetroTrackCache.set(cacheKey, tracks);
         return tracks;

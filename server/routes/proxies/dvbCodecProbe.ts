@@ -479,19 +479,26 @@ export async function openSingleSocketMpegTsStream(options: {
       return null;
     }
 
+    clearTimeout(connectTimer);
+
     const reader = resp.body.getReader();
     const chunks: Buffer[] = [];
     let totalBytes = 0;
-    const targetPreamble = cachedProbe ? 96_000 : 260_000;
+    const targetPreamble = cachedProbe ? 48_000 : 128_000;
     while (totalBytes < targetPreamble) {
-      const { done, value } = await reader.read();
+      let readTimer: ReturnType<typeof setTimeout> | null = null;
+      const readTimeout = new Promise<{ done: true; value: undefined }>((resolve) => {
+        readTimer = setTimeout(() => resolve({ done: true, value: undefined }), 2_500);
+      });
+      const { done, value } = await Promise.race([reader.read(), readTimeout]).finally(() => {
+        if (readTimer) clearTimeout(readTimer);
+      });
       if (done) break;
       if (value && value.byteLength > 0) {
         chunks.push(Buffer.from(value));
         totalBytes += value.byteLength;
       }
     }
-    clearTimeout(connectTimer);
 
     if (totalBytes < 188) {
       ac.abort();

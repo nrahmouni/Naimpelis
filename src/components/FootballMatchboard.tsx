@@ -659,10 +659,10 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
 
   return (
     <>
-      <div className="space-y-4">
-        <section className="rounded-lg overflow-hidden bg-[var(--bg-surface)] border border-white/[0.08]">
-          <div className="px-4 py-3 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-1.5 flex-wrap">
+      <div className="space-y-3">
+        <div className="space-y-2 border-b border-white/[0.08] pb-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 min-w-0">
               {statusOptions.map((opt) => {
                 const active = statusTab === opt.id;
                 return (
@@ -673,10 +673,10 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                       triggerHaptic('light');
                       setStatusTab(opt.id);
                     }}
-                    className={`min-h-10 px-3.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5 ${
+                    className={`min-h-9 px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors inline-flex items-center gap-1.5 ${
                       active
-                        ? 'bg-[var(--brand-primary)] text-white shadow-[0_6px_18px_rgba(124,58,237,0.35)]'
-                        : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300'
+                        ? 'bg-[#9146FF] text-white'
+                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
                     }`}
                   >
                     {opt.id === 'live' && (
@@ -700,12 +700,12 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                     onSearchQueryChange('');
                   }
                 }}
-                className="min-h-10 px-3.5 rounded-xl bg-[var(--brand-primary)]/18 hover:bg-[var(--brand-primary)]/28 border border-[var(--brand-primary)]/45 text-xs font-bold text-[#E9D5FF] whitespace-nowrap cursor-pointer shrink-0 ml-auto active:scale-95 transition-all"
+                className="min-h-9 px-2.5 rounded-lg text-xs font-semibold text-[#C4B5FD] hover:text-white hover:bg-white/[0.06] whitespace-nowrap cursor-pointer shrink-0 transition-colors"
               >
-                {pickLang(lang, { es: 'Volver a Hoy', ca: 'Tornar a Avui', en: 'Back to Today', zh: '返回今天', rif: 'Uɣal ar Assa' })}
+                {pickLang(lang, { es: 'Ver hoy', ca: 'Veure avui', en: 'Today', zh: '今天', rif: 'Assa' })}
               </button>
             ) : (
-              <div className="inline-flex items-center rounded-xl bg-white/[0.05] border border-white/[0.08] shrink-0 ml-auto">
+              <div className="inline-flex items-center rounded-lg bg-[#0D0D12] border border-white/[0.08] shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -720,11 +720,11 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                     zh: '前一天',
                     rif: 'Ass iɛeddan',
                   })}
-                  className="min-w-10 min-h-10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+                  className="min-w-8 min-h-9 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
-                <label className="relative px-2.5 min-h-10 flex items-center gap-1.5 text-xs font-bold text-white whitespace-nowrap cursor-pointer hover:text-[#C4B5FD] transition-colors">
+                <label className="relative px-1.5 min-h-9 flex items-center gap-1.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer hover:text-[#C4B5FD] transition-colors">
                   <Calendar className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />
                   <span>{activeDateLabel}</span>
                   <input
@@ -762,7 +762,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                     zh: '下一天',
                     rif: 'Ass i d-yegguren',
                   })}
-                  className="min-w-10 min-h-10 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+                  className="min-w-8 min-h-9 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -770,8 +770,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
             )}
           </div>
 
-          {/* Full-Season Navigable Calendar Bar */}
-          <div className="px-3 sm:px-4 py-2 bg-[var(--bg-surface)] flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {(
               [
                 {
@@ -838,10 +837,10 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                       setStatusTab('all');
                     }
                   }}
-                  className={`min-h-9 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
+                  className={`min-h-8.5 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
                     isScopeActive
-                      ? 'bg-[var(--brand-primary)] border-[var(--brand-primary)] text-white'
-                      : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300 hover:text-white'
+                      ? 'bg-white/[0.12] text-white font-semibold'
+                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
                   }`}
                 >
                   {scopeBtn.label}
@@ -849,21 +848,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
               );
             })}
           </div>
-
-          {calendarScope && (
-            <div className="px-4 py-2 bg-[var(--brand-primary)]/[0.12] border-t border-[var(--brand-primary)]/25 text-xs">
-              <span className="text-[#E9D5FF] font-semibold leading-snug">
-                {pickLang(lang, {
-                  es: 'Calendario completo · Toda la temporada navegable de la competición',
-                  ca: 'Calendari complet · Tota la temporada navegable de la competició',
-                  en: 'Full-season schedule · All upcoming competition fixtures',
-                  zh: '全赛季赛程 · 查看整季比赛日程',
-                  rif: 'Lbaramij n ussegwas ikemlen · Akk lmatchat i d-yegguren',
-                })}
-              </span>
-            </div>
-          )}
-        </section>
+        </div>
 
         {loading && matches.length === 0 ? (
           <div className="space-y-3">
@@ -992,16 +977,16 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
             </div>
           </div>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-4">
             {groupedCompetitions.map((group) => (
-              <section key={group.key} className="space-y-3">
-                <div className="px-4 py-2.5 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center gap-2.5">
+              <section key={group.key} className="space-y-2.5">
+                <div className="px-0.5 pt-1 flex items-center gap-2">
                   <RegionFlagImg
                     src={group.regionFlagUrl}
                     alt={group.regionName}
                     groupTitle={group.groupTitle}
                   />
-                  <h3 className="text-sm font-bold text-white leading-snug break-words">
+                  <h3 className="text-xs sm:text-sm font-bold text-zinc-200 leading-snug break-words">
                     {group.groupTitle}
                   </h3>
                 </div>

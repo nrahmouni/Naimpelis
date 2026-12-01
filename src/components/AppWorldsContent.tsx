@@ -1081,9 +1081,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
               ca: 'Només favorits',
               en: 'Favorites only',
             })}
-            className={`min-w-11 min-h-11 rounded-2xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+            className={`min-w-10 min-h-10 rounded-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
               futbolFavOnly
-                ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_6px_18px_rgba(124,58,237,0.38)]'
+                ? 'bg-[#7C3AED] border-[#7C3AED] text-white'
                 : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200 hover:text-white'
             }`}
           >
@@ -1107,9 +1107,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
               ca: 'La meva llista',
               en: 'Saved list',
             })}
-            className={`min-w-11 min-h-11 rounded-2xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+            className={`min-w-10 min-h-10 rounded-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
               showWatchlistOnly
-                ? 'bg-[#7C3AED] border-[#7C3AED] text-white shadow-[0_6px_18px_rgba(124,58,237,0.38)]'
+                ? 'bg-[#7C3AED] border-[#7C3AED] text-white'
                 : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200 hover:text-white'
             }`}
           >

@@ -70,7 +70,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       }}
       onMouseEnter={() => onHeroHoverChange(true)}
       onMouseLeave={() => onHeroHoverChange(false)}
-      className="group relative w-full min-h-[250px] sm:min-h-[310px] aspect-[4/3] sm:aspect-[21/9] rounded-3xl overflow-hidden bg-[#0D0D12] border border-white/[0.08] shadow-[0_22px_54px_rgba(0,0,0,0.65)]"
+      className="group relative w-full min-h-[205px] sm:min-h-[300px] aspect-[16/10] sm:aspect-[21/9] rounded-2xl sm:rounded-3xl overflow-hidden bg-[#0D0D12] border border-white/[0.08] shadow-[0_18px_44px_rgba(0,0,0,0.6)]"
     >
       <img
         src={activeHeroSlide.backdrop || activeHeroSlide.poster}
@@ -106,7 +106,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
         </>
       )}
 
-      <div className="absolute inset-x-0 bottom-0 p-4 sm:p-7 flex flex-col gap-3 max-w-2xl">
+      <div className="absolute inset-x-0 bottom-0 p-3.5 sm:p-7 flex flex-col gap-2.5 sm:gap-3 max-w-2xl">
         <button
           type="button"
           onClick={() =>

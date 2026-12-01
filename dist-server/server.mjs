@@ -6936,6 +6936,81 @@ function remuxDvbTsToAacWithHealth(options) {
   return jobPromise;
 }
 
+// server/services/videoTranscodeGuard.ts
+var DEFAULT_MAX_SLOTS = 4;
+var STALE_SLOT_TTL_MS = 95e3;
+var VideoTranscodeGuard = class {
+  slots = /* @__PURE__ */ new Map();
+  maxSlots;
+  constructor(maxSlots = DEFAULT_MAX_SLOTS) {
+    this.maxSlots = Math.max(1, maxSlots);
+  }
+  sweepStale(now = Date.now()) {
+    for (const [id, slot] of Array.from(this.slots.entries())) {
+      if (now - slot.lastTouchedAt > STALE_SLOT_TTL_MS) {
+        this.slots.delete(id);
+        try {
+          slot.onEvict();
+        } catch {
+        }
+      }
+    }
+  }
+  acquireSlot(id, onEvict, meta) {
+    const cleanId = String(id || "").trim();
+    if (!cleanId) return { granted: false };
+    const now = Date.now();
+    this.sweepStale(now);
+    const existing = this.slots.get(cleanId);
+    if (existing) {
+      existing.lastTouchedAt = now;
+      existing.onEvict = onEvict;
+      if (meta?.label) existing.label = meta.label;
+      return { granted: true };
+    }
+    while (this.slots.size >= this.maxSlots) {
+      let oldestId = null;
+      let oldestTouchedAt = Infinity;
+      for (const [slotId, slot] of this.slots.entries()) {
+        if (slot.lastTouchedAt < oldestTouchedAt) {
+          oldestTouchedAt = slot.lastTouchedAt;
+          oldestId = slotId;
+        }
+      }
+      if (!oldestId) break;
+      const evicted = this.slots.get(oldestId);
+      this.slots.delete(oldestId);
+      if (evicted) {
+        try {
+          evicted.onEvict();
+        } catch {
+        }
+      }
+    }
+    this.slots.set(cleanId, {
+      id: cleanId,
+      label: meta?.label || cleanId,
+      startedAt: now,
+      lastTouchedAt: now,
+      onEvict
+    });
+    return { granted: true };
+  }
+  touchSlot(id, ts = Date.now()) {
+    const slot = this.slots.get(id);
+    if (slot) {
+      slot.lastTouchedAt = ts;
+    }
+  }
+  releaseSlot(id) {
+    this.slots.delete(id);
+  }
+  getActiveCount() {
+    return this.slots.size;
+  }
+};
+var videoTranscodeGuard = new VideoTranscodeGuard(DEFAULT_MAX_SLOTS);
+
 // server/routes/proxies/dvbTranscoder.ts
 var dvbRollingPlaylistMap = new LruTtlCache(45, 9e4);
 var dvbHostDownCache = new LruTtlCache(64, 45e3);
@@ -7022,7 +7097,7 @@ try {
 } catch {
 }
 var MAX_LIVE_DVB_SESSIONS = 6;
-var DVB_SESSION_IDLE_MS = 9e4;
+var DVB_SESSION_IDLE_MS = 12e4;
 var liveDvbSessions = /* @__PURE__ */ new Map();
 var inflightDvbSessionStarts = /* @__PURE__ */ new Map();
 var dvbSessionUpstreamMeta = new LruTtlCache(200, 24 * 60 * 60 * 1e3);
@@ -7045,7 +7120,7 @@ function getActiveDvbSessionPath(rawUpstreamUrl, profile = "hd") {
   if (!fs6.existsSync(plFile)) return null;
   try {
     const st = fs6.statSync(plFile);
-    if (Date.now() - st.mtimeMs < 1e4) {
+    if (Date.now() - st.mtimeMs < 28e3) {
       existing.lastAccessAt = Date.now();
       return `/api/dvb-live/${sessionKey}/index.m3u8`;
     }
@@ -7053,8 +7128,22 @@ function getActiveDvbSessionPath(rawUpstreamUrl, profile = "hd") {
   }
   return null;
 }
+function hasLiveDvbSessionReady(sessionKey) {
+  const cleanKey = String(sessionKey || "").replace(/[^a-zA-Z0-9_-]/g, "");
+  const existing = liveDvbSessions.get(cleanKey);
+  if (!existing || existing.dead) return false;
+  const plFile = path5.join(existing.dir, "index.m3u8");
+  if (!fs6.existsSync(plFile)) return false;
+  try {
+    const st = fs6.statSync(plFile);
+    return Date.now() - st.mtimeMs < 32e3;
+  } catch {
+    return false;
+  }
+}
 function destroyLiveDvbSession(key) {
   const sess = liveDvbSessions.get(key);
+  videoTranscodeGuard.releaseSlot(`dvb:${key}`);
   if (!sess) return;
   sess.dead = true;
   liveDvbSessions.delete(key);
@@ -7081,6 +7170,7 @@ function getActiveDvbSessionCount() {
 }
 setInterval(() => {
   const now = Date.now();
+  videoTranscodeGuard.sweepStale(now);
   for (const [key, sess] of liveDvbSessions.entries()) {
     if (sess.dead || now - sess.lastAccessAt > DVB_SESSION_IDLE_MS) {
       destroyLiveDvbSession(key);
@@ -7090,7 +7180,7 @@ setInterval(() => {
       try {
         const plFile = path5.join(sess.dir, "index.m3u8");
         const st = fs6.statSync(plFile);
-        if (now - st.mtimeMs > 12e3) {
+        if (now - st.mtimeMs > 35e3) {
           markDvbUpstreamDown(sess.upstreamUrl, "Live HLS playlist stalled", 2e4);
           destroyLiveDvbSession(key);
         }
@@ -7098,7 +7188,7 @@ setInterval(() => {
       }
     }
   }
-}, 1e4).unref();
+}, 5e3).unref();
 async function ensureLiveDvbCleanHlsSession(rawUpstreamUrl, profile = "hd", referer = "", attempt = 0) {
   const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
   const sessionKey = buildDvbSessionKey(cleanUpstream, profile);
@@ -7215,6 +7305,14 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       return null;
     }
   }
+  if (!isTestEnv && probe && (!probe.hasAudio || probe.audioSampleRate !== void 0 && probe.audioSampleRate <= 0 || probe.audioChannels !== void 0 && probe.audioChannels <= 0)) {
+    try {
+      mpegTsPipe?.abortController.abort();
+    } catch {
+    }
+    markDvbUpstreamDown(cleanUpstream, "DVB upstream missing playable audio track", 25e3);
+    return null;
+  }
   const ffArgs = buildDvbLiveFfmpegArgs({
     cleanUpstream,
     inputUrl: mpegTsPipe ? "pipe:0" : cleanUpstream,
@@ -7227,6 +7325,22 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     disableAudio: optionsOverride.disableAudio,
     disableAudioCopy: optionsOverride.disableAudioCopy
   });
+  const isFullVideoTranscode = ffArgs.includes("libx264");
+  if (isFullVideoTranscode) {
+    const slotAttempt = videoTranscodeGuard.acquireSlot(
+      `dvb:${sessionKey}`,
+      () => destroyLiveDvbSession(sessionKey),
+      { label: cleanUpstream }
+    );
+    if (!slotAttempt.granted) {
+      try {
+        mpegTsPipe?.abortController.abort();
+      } catch {
+      }
+      logger.warn({ key: sessionKey }, "dvb_transcode_guard_capacity_reached");
+      return null;
+    }
+  }
   const proc = spawn3(FFMPEG_BIN, ffArgs);
   const session = {
     key: sessionKey,
@@ -7338,7 +7452,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   }
   const elapsed = Date.now() - session.startedAt;
   destroyLiveDvbSession(sessionKey);
-  if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudio && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {
+  if (hadAudioInitFailure && attempt === 0 && !optionsOverride.disableAudioCopy && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {
     probedStreamCache.delete(cleanUpstream);
     if (isXtreamLive) {
       await new Promise((r) => setTimeout(r, 90));
@@ -7350,7 +7464,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       profile,
       referer,
       1,
-      { disableAudio: true, disableAudioCopy: true }
+      { disableAudioCopy: true }
     );
   }
   if (!isXtreamLive && attempt === 0 && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {
@@ -7416,6 +7530,7 @@ var handleDvbLive = async (req, res) => {
     return;
   }
   sess.lastAccessAt = Date.now();
+  videoTranscodeGuard.touchSlot(`dvb:${sessionKey}`, sess.lastAccessAt);
   const filePath = path5.join(sess.dir, filename);
   let fileStat = await fs6.promises.stat(filePath).catch(() => null);
   if (!fileStat && filename === "index.m3u8") {
@@ -8563,6 +8678,27 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
   }
   return null;
 }
+async function probeBelixTrackHealth(streamId, sessionKey = DEFAULT_BELIX_SESSION_KEY) {
+  const startedAt = Date.now();
+  try {
+    const manifest = await Promise.race([
+      resolveBelixManifest(streamId, "", sessionKey),
+      new Promise((resolve) => setTimeout(() => resolve(null), 3800))
+    ]);
+    const ok = Boolean(manifest && manifest.includes("#EXTM3U"));
+    return {
+      ok,
+      latencyMs: Date.now() - startedAt,
+      reason: ok ? void 0 : "Se\xF1al Belix sin manifiesto activo"
+    };
+  } catch {
+    return {
+      ok: false,
+      latencyMs: Date.now() - startedAt,
+      reason: "Error comprobando se\xF1al Belix"
+    };
+  }
+}
 
 // server/services/channelHealthProbe.ts
 function inspectHlsCodecManifest(manifestText) {
@@ -8857,12 +8993,27 @@ var CHANNEL_HEALTH_SNAPSHOT_PATH = "/tmp/naimcine-channel-health-v1.json";
 var HEALTH_HYDRATE_MAX_AGE_MS = 20 * 60 * 1e3;
 var ChannelHealthMonitor = class {
   trackHealth = /* @__PURE__ */ new Map();
+  listeners = /* @__PURE__ */ new Set();
   sweepPromise = null;
   schedulerTimer = null;
   initialTimer = null;
   persistTimer = null;
   lastSweepAt = null;
   lastSweepDurationMs = 0;
+  onHealthChange(listener) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  emitHealthChange() {
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {
+      }
+    }
+  }
   constructor() {
     this.hydrateFromDisk();
   }
@@ -8938,8 +9089,12 @@ var ChannelHealthMonitor = class {
       qoeFailures
     });
     this.schedulePersist();
+    this.emitHealthChange();
   }
-  prioritizeTracks(tracks) {
+  markLiveFailover(sourceUrl) {
+    this.recordPlaybackFeedback(sourceUrl, { failed: true });
+  }
+  prioritizeTracks(tracks, opts) {
     if (!Array.isArray(tracks) || tracks.length === 0) return [];
     const indexed = tracks.map((track, originalIndex) => {
       const unwrapped = unwrapProxyTargetUrl(track.sourceUrl);
@@ -8981,7 +9136,8 @@ var ChannelHealthMonitor = class {
         latencyBucket: Math.floor(effectiveLatency / 750)
       };
     });
-    indexed.sort((a, b) => {
+    const filtered = opts?.discardDownTracks ? indexed.filter((entry) => entry.status !== "down") : indexed;
+    filtered.sort((a, b) => {
       if (a.status !== "down" && b.status !== "down" && a.isUhdHevc !== b.isUhdHevc) {
         return a.isUhdHevc ? 1 : -1;
       }
@@ -9007,7 +9163,7 @@ var ChannelHealthMonitor = class {
       }
       return a.originalIndex - b.originalIndex;
     });
-    return indexed.map((entry) => entry.track);
+    return filtered.map((entry) => entry.track);
   }
   prioritizeChannels(channels) {
     if (!Array.isArray(channels)) return [];
@@ -9110,6 +9266,7 @@ var ChannelHealthMonitor = class {
       this.lastSweepAt = Date.now();
       this.lastSweepDurationMs = this.lastSweepAt - startedAt;
       this.schedulePersist();
+      this.emitHealthChange();
       const summary = this.getSummary();
       logger.info(
         {
@@ -9170,6 +9327,16 @@ var ChannelHealthMonitor = class {
       triggerSweep();
     }, intervalMs);
     this.schedulerTimer.unref?.();
+  }
+  async prewarmFlagshipSignals(channels, limit = 36) {
+    if (!Array.isArray(channels) || channels.length === 0) return;
+    const subset = channels.slice(0, Math.max(1, limit)).map((ch) => ({
+      ...ch,
+      channels: (ch.channels || []).filter(
+        (tr) => !String(tr.sourceUrl || "").includes("90.163.85.113:8093")
+      )
+    }));
+    await this.runSweep(subset, { concurrency: 8, timeoutMs: 3e3 });
   }
   stopScheduler() {
     if (this.initialTimer) {
@@ -21222,7 +21389,7 @@ function getRotatedAccountOrder(provider) {
 }
 function hydrateWarmProviderCachesFromDiskSync() {
   if (process.env.NODE_ENV === "test" || Boolean(process.env.VITEST)) return 0;
-  let hydrated = 0;
+  let hydrated2 = 0;
   try {
     if (!fs10.existsSync(XTREAM_DISK_CACHE_DIR)) return 0;
     const now = Date.now();
@@ -21238,13 +21405,13 @@ function hydrateWarmProviderCachesFromDiskSync() {
           data: raw,
           expiresAt: Math.min(now + SERVER_SYNC_TTL_MS, Number(raw.syncedAt || now) + SERVER_SYNC_TTL_MS)
         });
-        hydrated += 1;
+        hydrated2 += 1;
       } catch {
       }
     }
   } catch {
   }
-  return hydrated;
+  return hydrated2;
 }
 function persistWarmProviderCatalogToDisk(catalog) {
   if (process.env.NODE_ENV === "test" || Boolean(process.env.VITEST)) return;
@@ -23566,6 +23733,49 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
     res.status(502).json({ success: false, error: "Stream no disponible temporalmente" });
   }
 }
+async function probeProviderLiveHealth(providerId, streamId) {
+  const startedAt = Date.now();
+  try {
+    const manifest = await Promise.race([
+      resolveProviderLiveManifest(providerId, streamId),
+      new Promise((resolve) => setTimeout(() => resolve(null), 4200))
+    ]);
+    const ok = Boolean(manifest && manifest.includes("#EXTM3U"));
+    let width;
+    let height;
+    let fps;
+    let bitrateKbps;
+    if (manifest) {
+      const resMatch = manifest.match(/RESOLUTION=(\d{2,5})x(\d{2,5})/i);
+      if (resMatch) {
+        width = Number(resMatch[1]) || void 0;
+        height = Number(resMatch[2]) || void 0;
+      }
+      const fpsMatch = manifest.match(/FRAME-RATE=([0-9]+(?:\.[0-9]+)?)/i);
+      if (fpsMatch) fps = Math.round(Number(fpsMatch[1])) || void 0;
+      const bwMatch = manifest.match(/(?:AVERAGE-)?BANDWIDTH=(\d+)/i);
+      if (bwMatch) bitrateKbps = Math.round(Number(bwMatch[1]) / 1e3) || void 0;
+    }
+    const qualityScore = ok ? (height || 720) + (fps && fps >= 48 ? 220 : 0) : void 0;
+    return {
+      ok,
+      latencyMs: Date.now() - startedAt,
+      width,
+      height,
+      fps,
+      bitrateKbps,
+      qualityScore,
+      macroblockErrors: ok ? 0 : void 0,
+      reason: ok ? void 0 : "Canal del proveedor sin se\xF1al activa"
+    };
+  } catch {
+    return {
+      ok: false,
+      latencyMs: Date.now() - startedAt,
+      reason: "Sin respuesta del servidor IPTV"
+    };
+  }
+}
 
 // server/services/famelackIptvService.ts
 var SYNC_TTL_MS = 45 * 60 * 1e3;
@@ -24603,43 +24813,19 @@ function getPermanent247SportsMatches() {
     },
     {
       id: "mux-uk-sports",
-      title: "Sky Sports Premier League \xB7 F1 \xB7 Eurosport \xB7 DAZN UK (English 24/7)",
-      competition: "F\xFAtbol Brit\xE1nico \xB7 Premier League \xB7 F1 \xB7 Boxeo \xB7 Golf",
+      title: "Eurosport UK \xB7 MUTV \xB7 talkSPORT \xB7 FIFA+ (English 24/7)",
+      competition: "F\xFAtbol Brit\xE1nico \xB7 Premier League \xB7 Tennis \xB7 Motor",
       sport: "soccer",
       time: "EN VIVO",
       isLive: true,
       is247Channel: true,
       channels: [
         {
-          id: "ch-uk-pl",
-          label: "Sky Sports Premier League (UK)",
-          lang: "EN",
-          quality: "1080p",
-          sourceUrl: "https://cdn.stmify.com/out/v1/SKY_SPORTS_PREMIER_LEAGUE/index.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-uk-f1",
-          label: "Sky Sports F1 (UK)",
-          lang: "EN",
-          quality: "720p",
-          sourceUrl: "https://cdn.stmify.com/out/v1/SKY_SPORTS_F1/index.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
-          id: "ch-uk-action",
-          label: "Sky Sports Action / NFL (UK)",
-          lang: "EN",
-          quality: "720p",
-          sourceUrl: "https://cdn.stmify.com/out/v1/SKY_SPORTS_ACTION/index.m3u8",
-          resolverType: "tdt_hls"
-        },
-        {
           id: "ch-uk-es1",
-          label: "Eurosport 1 UK 1080p",
+          label: "Eurosport 1 Europe Live",
           lang: "EN",
-          quality: "1080p",
-          sourceUrl: "http://85.117.37.43/eurosport1/index.m3u8",
+          quality: "720p",
+          sourceUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1/live.livx/playlist.m3u8",
           resolverType: "tdt_hls"
         },
         {
@@ -25136,22 +25322,16 @@ var EPG_CHANNEL_STREAM_INFO = {
     sourceUrl: "https://rmtv.akamaized.net/hls/live/2043153/rmtv-es-web/master.m3u8",
     resolverType: "tdt_hls"
   },
-  "uk-sky-premier": {
-    label: "Sky Sports Premier League (UK)",
+  "uk-eurosport-1": {
+    label: "Eurosport 1 UK / Europe",
     lang: "EN",
-    sourceUrl: "https://cdn.stmify.com/out/v1/SKY_SPORTS_PREMIER_LEAGUE/index.m3u8",
+    sourceUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1/live.livx/playlist.m3u8",
     resolverType: "tdt_hls"
   },
-  "uk-sky-sports-1": {
-    label: "Sky Sports 1 (UK 1080p)",
+  "uk-eurosport-2": {
+    label: "Eurosport 2 UK / Europe",
     lang: "EN",
-    sourceUrl: "http://45.228.234.9:8000/play/a06b/index.m3u8",
-    resolverType: "tdt_hls"
-  },
-  "uk-sky-sports-2": {
-    label: "Sky Sports 2 (UK 1080p)",
-    lang: "EN",
-    sourceUrl: "http://200.115.120.1:8000/play/ca82266/index.m3u8",
+    sourceUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_2/live.livx/playlist.m3u8",
     resolverType: "tdt_hls"
   },
   "tnt-sports": {
@@ -26791,43 +26971,10 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
 }
 function mapConfirmedEnglishBroadcasterToTracks(matchId, broadcasterName, pushTrack) {
   const b = broadcasterName.toLowerCase();
-  if (/sky sports premier league/.test(b)) {
-    pushTrack({
-      id: `${matchId}-en-sky-pl`,
-      label: "Sky Sports Premier League (UK)",
-      lang: "EN",
-      quality: "1080p",
-      sourceUrl: "https://cdn.stmify.com/out/v1/SKY_SPORTS_PREMIER_LEAGUE/index.m3u8",
-      resolverType: "tdt_hls"
-    });
-    return;
-  }
-  if (/sky sports main event|sky sports football|sky sports 1/.test(b)) {
-    pushTrack({
-      id: `${matchId}-en-sky1`,
-      label: "Sky Sports 1 / Main Event (UK)",
-      lang: "EN",
-      quality: "1080p",
-      sourceUrl: "http://45.228.234.9:8000/play/a06b/index.m3u8",
-      resolverType: "tdt_hls"
-    });
-    return;
-  }
-  if (/sky sports mix|sky sports action|sky sports 2/.test(b)) {
-    pushTrack({
-      id: `${matchId}-en-sky2`,
-      label: "Sky Sports 2 / Action (UK)",
-      lang: "EN",
-      quality: "1080p",
-      sourceUrl: "http://200.115.120.1:8000/play/ca82266/index.m3u8",
-      resolverType: "tdt_hls"
-    });
-    return;
-  }
-  if (/tnt sports/.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
+  if (/sky sports|tnt sports/.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
     pushTrack({
       id: `${matchId}-en-tnt`,
-      label: "TNT Sports UK HD",
+      label: "TNT Sports / UK Football HD",
       lang: "EN",
       quality: "1080p",
       sourceUrl: "https://streamxhd.sbs/live2.php?stream=tntsports",
@@ -29179,6 +29326,193 @@ async function verifyM3u8HasCleanVideoFrame(m3uText, m3uUrl, referer, depth = 0)
     return true;
   }
 }
+function parseM3u8MetricsFromText(m3uText) {
+  const langs = /* @__PURE__ */ new Set();
+  let maxWidth;
+  let maxHeight;
+  let maxFps;
+  let maxBitrateKbps;
+  const lines = String(m3uText || "").split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line.startsWith("#")) continue;
+    if (line.startsWith("#EXT-X-MEDIA:") && /TYPE=AUDIO/i.test(line)) {
+      const langMatch = line.match(/LANGUAGE="([^"]+)"/i);
+      const nameMatch = line.match(/NAME="([^"]+)"/i);
+      const rawLang = (langMatch?.[1] || nameMatch?.[1] || "").trim().toUpperCase();
+      if (rawLang) {
+        if (/^(ES|SPA|ESP|CAST|ESPAÑOL|CASTELLANO)/.test(rawLang)) langs.add("ES");
+        else if (/^(CA|CAT|VAL|CATAL)/.test(rawLang)) langs.add("CA");
+        else if (/^(EN|ENG|ENGLISH)/.test(rawLang)) langs.add("EN");
+        else langs.add(rawLang.slice(0, 6));
+      }
+    }
+    if (line.startsWith("#EXT-X-STREAM-INF:")) {
+      const resMatch = line.match(/RESOLUTION=(\d{2,5})x(\d{2,5})/i);
+      if (resMatch) {
+        const w = Number(resMatch[1]);
+        const h = Number(resMatch[2]);
+        if (Number.isFinite(w) && Number.isFinite(h)) {
+          if (!maxHeight || h > maxHeight) {
+            maxWidth = w;
+            maxHeight = h;
+          }
+        }
+      }
+      const fpsMatch = line.match(/FRAME-RATE=([0-9]+(?:\.[0-9]+)?)/i);
+      if (fpsMatch) {
+        const fpsVal = Number(fpsMatch[1]);
+        if (Number.isFinite(fpsVal) && (!maxFps || fpsVal > maxFps)) {
+          maxFps = Math.round(fpsVal);
+        }
+      }
+      const bwMatch = line.match(/(?:AVERAGE-)?BANDWIDTH=(\d+)/i);
+      if (bwMatch) {
+        const kbps = Math.round(Number(bwMatch[1]) / 1e3);
+        if (Number.isFinite(kbps) && kbps > 0 && (!maxBitrateKbps || kbps > maxBitrateKbps)) {
+          maxBitrateKbps = kbps;
+        }
+      }
+    }
+  }
+  const heightScore = maxHeight || 720;
+  const fpsBonus = maxFps && maxFps >= 48 ? 220 : 0;
+  const qualityScore = heightScore + fpsBonus;
+  return {
+    detectedAudioLangs: Array.from(langs),
+    width: maxWidth,
+    height: maxHeight,
+    fps: maxFps,
+    bitrateKbps: maxBitrateKbps,
+    qualityScore
+  };
+}
+async function probeFirstHlsSegmentAudio(m3uText, m3uUrl, referer, depth = 0) {
+  try {
+    if (!m3uText || /#EXT-X-KEY:/i.test(m3uText)) return null;
+    const lines = m3uText.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+    if (lines.length === 0) return null;
+    if (m3uText.includes("#EXT-X-STREAM-INF") && depth < 1) {
+      const subUrl = new URL(lines[0], m3uUrl).href;
+      const sub = await fetchManifestSnippet(subUrl, referer);
+      if (!sub.text.includes("#EXTM3U")) return null;
+      return probeFirstHlsSegmentAudio(sub.text, sub.finalUrl || subUrl, referer, depth + 1);
+    }
+    const chosenRel = lines.length >= 2 ? lines[lines.length - 2] : lines[lines.length - 1];
+    const segUrl = new URL(chosenRel, m3uUrl).href;
+    if (/\.m3u8(\?|$)/i.test(segUrl)) return null;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1100);
+    const chunks = [];
+    let totalBytes = 0;
+    try {
+      const resp = await streamingFetch(segUrl, {
+        headers: {
+          Referer: referer,
+          "User-Agent": CHROME_UA,
+          Accept: "*/*",
+          Range: "bytes=0-65535"
+        },
+        signal: ctrl.signal,
+        timeoutMs: 1100
+      });
+      if (!resp.ok || !resp.body) return null;
+      const reader = resp.body.getReader();
+      while (totalBytes < 65536) {
+        const { done, value } = await reader.read();
+        if (done || !value) break;
+        chunks.push(Buffer.from(value));
+        totalBytes += value.byteLength;
+      }
+      ctrl.abort();
+    } catch {
+    } finally {
+      clearTimeout(timer);
+    }
+    const buf = Buffer.concat(chunks);
+    if (buf.length < 4096 || buf[0] !== 71) return null;
+    const probed = await probeDvbStreamFromBuffer(buf, segUrl);
+    if (!probed) return null;
+    if (!probed.hasAudio || probed.audioSampleRate !== void 0 && probed.audioSampleRate <= 0 || probed.audioChannels !== void 0 && probed.audioChannels <= 0) {
+      return false;
+    }
+    return true;
+  } catch {
+    return null;
+  }
+}
+async function verifyM3u8AudioAndVideo(m3uText, m3uUrl, referer) {
+  const metrics = parseM3u8MetricsFromText(m3uText);
+  const hasExplicitAudioTrack = /#EXT-X-MEDIA:[^\r\n]*TYPE\s*=\s*AUDIO/i.test(m3uText);
+  const codecsMatches = m3uText.match(/CODECS\s*=\s*"([^"]+)"/gi) || [];
+  const hasExplicitAudioCodec = codecsMatches.some(
+    (c) => /mp4a|ac-3|ec-3|opus|flac|mp3|vorbis/i.test(c)
+  );
+  const hasVideoOnlyCodecOnly = codecsMatches.length > 0 && !hasExplicitAudioTrack && !hasExplicitAudioCodec && codecsMatches.every((c) => /avc1|hev1|hvc1|vp09|av01/i.test(c));
+  if (hasVideoOnlyCodecOnly) {
+    return {
+      ok: false,
+      hasVideo: true,
+      hasAudio: false,
+      reason: "silent_no_audio_track",
+      detectedAudioLangs: metrics.detectedAudioLangs,
+      width: metrics.width,
+      height: metrics.height,
+      fps: metrics.fps,
+      bitrateKbps: metrics.bitrateKbps,
+      qualityScore: metrics.qualityScore,
+      macroblockErrors: 0
+    };
+  }
+  const cleanVideo = await verifyM3u8HasCleanVideoFrame(m3uText, m3uUrl, referer).catch(() => true);
+  if (!cleanVideo) {
+    return {
+      ok: false,
+      hasVideo: false,
+      hasAudio: false,
+      reason: "h264_macroblock_or_empty_frame",
+      detectedAudioLangs: metrics.detectedAudioLangs,
+      width: metrics.width,
+      height: metrics.height,
+      fps: metrics.fps,
+      bitrateKbps: metrics.bitrateKbps,
+      qualityScore: metrics.qualityScore,
+      macroblockErrors: 1
+    };
+  }
+  let hasAudio = hasExplicitAudioTrack || hasExplicitAudioCodec ? true : void 0;
+  if (!process.env.VITEST && hasAudio === void 0) {
+    const probedAudio = await probeFirstHlsSegmentAudio(m3uText, m3uUrl, referer);
+    if (probedAudio === false) {
+      return {
+        ok: false,
+        hasVideo: true,
+        hasAudio: false,
+        reason: "silent_no_audio_track",
+        detectedAudioLangs: metrics.detectedAudioLangs,
+        width: metrics.width,
+        height: metrics.height,
+        fps: metrics.fps,
+        bitrateKbps: metrics.bitrateKbps,
+        qualityScore: metrics.qualityScore,
+        macroblockErrors: 0
+      };
+    }
+    if (probedAudio === true) hasAudio = true;
+  }
+  return {
+    ok: true,
+    hasVideo: true,
+    hasAudio: hasAudio ?? true,
+    detectedAudioLangs: metrics.detectedAudioLangs,
+    width: metrics.width,
+    height: metrics.height,
+    fps: metrics.fps,
+    bitrateKbps: metrics.bitrateKbps,
+    qualityScore: metrics.qualityScore,
+    macroblockErrors: 0
+  };
+}
 
 // server/extractors/sportsExtractor.ts
 function healUpstreamSportsDomain(rawUrl) {
@@ -30091,6 +30425,10 @@ async function fetchAndCacheFootballBoard(opts) {
 }
 function registerSportsRoutes(app2) {
   registerChiringuitoRoutes(app2);
+  channelHealthMonitor.onHealthChange(() => {
+    championsHubCache.clear();
+    footballBoardByTzDateCache.clear();
+  });
   app2.get("/api/catalog/sports", async (_req, res) => {
     const isEligibleAgendaEvent = (ev) => {
       if (!ev) return false;
@@ -31686,138 +32024,22 @@ var TDT_BEIN_SPORTS_CHANNELS = [
 // server/data/tdtUkSportsChannels.ts
 var TDT_UK_SPORTS_CHANNELS = [
   // ==========================================================================
-  // UK & ENGLISH SPORTS HUB (SKY SPORTS · EUROSPORT UK · DAZN UK · MUTV)
+  // UK & ENGLISH SPORTS HUB (EUROSPORT UK · DAZN UK · MUTV · TALKSPORT · FIFA+)
   // ==========================================================================
-  {
-    id: "uk-sky-premier",
-    dial: 130,
-    name: "Sky Sports Premier League (UK)",
-    shortMark: "SKY PL",
-    brandTone: "#0284C7",
-    network: "Sky Sports UK (EN)",
-    category: "uk_sports",
-    quality: "1080p EN",
-    description: "Sky Sports Premier League UK live English broadcast \xB7 Premier League & News",
-    channels: [
-      {
-        id: "uk-sky-pl-1",
-        label: "Sky Sports Premier League UK HD",
-        lang: "EN",
-        quality: "1080p",
-        sourceUrl: "https://cdn.stmify.com/out/v1/SKY_SPORTS_PREMIER_LEAGUE/index.m3u8",
-        referer: "https://stmify.com/",
-        resolverType: "tdt_hls"
-      }
-    ]
-  },
-  {
-    id: "uk-sky-f1",
-    dial: 131,
-    name: "Sky Sports F1 (UK)",
-    shortMark: "SKY F1",
-    brandTone: "#DC2626",
-    network: "Sky Sports UK (EN)",
-    category: "uk_sports",
-    quality: "720p EN",
-    description: "Sky Sports F1 UK live English coverage: Formula 1, F2, F3 and paddock analysis",
-    channels: [
-      {
-        id: "uk-sky-f1-1",
-        label: "Sky Sports F1 UK Direct",
-        lang: "EN",
-        quality: "720p",
-        sourceUrl: "https://cdn.stmify.com/out/v1/SKY_SPORTS_F1/index.m3u8",
-        referer: "https://stmify.com/",
-        resolverType: "tdt_hls"
-      }
-    ]
-  },
-  {
-    id: "uk-sky-action",
-    dial: 132,
-    name: "Sky Sports Action (UK)",
-    shortMark: "SKY ACT",
-    brandTone: "#1D4ED8",
-    network: "Sky Sports UK (EN)",
-    category: "uk_sports",
-    quality: "720p EN",
-    description: "Sky Sports Action UK live English feed: NFL, Rugby Union, Tennis & Boxing",
-    channels: [
-      {
-        id: "uk-sky-act-1",
-        label: "Sky Sports Action UK Direct",
-        lang: "EN",
-        quality: "720p",
-        sourceUrl: "https://cdn.stmify.com/out/v1/SKY_SPORTS_ACTION/index.m3u8",
-        referer: "https://stmify.com/",
-        resolverType: "tdt_hls"
-      }
-    ]
-  },
-  {
-    id: "uk-sky-sports-1",
-    dial: 133,
-    name: "Sky Sports Main / 1 (EN)",
-    shortMark: "SKY 1",
-    brandTone: "#0369A1",
-    network: "Sky Sports UK (EN)",
-    category: "uk_sports",
-    quality: "1080p EN",
-    description: "Sky Sports 1 HD live English sports feed: Football, Cricket & Championship",
-    channels: [
-      {
-        id: "uk-sky-1-main",
-        label: "Sky Sports 1 1080p",
-        lang: "EN",
-        quality: "1080p",
-        sourceUrl: "http://45.228.234.9:8000/play/a06b/index.m3u8",
-        resolverType: "tdt_hls"
-      }
-    ]
-  },
-  {
-    id: "uk-sky-sports-2",
-    dial: 134,
-    name: "Sky Sports Arena / 2 (EN)",
-    shortMark: "SKY 2",
-    brandTone: "#075985",
-    network: "Sky Sports UK (EN)",
-    category: "uk_sports",
-    quality: "1080p EN",
-    description: "Sky Sports 2 HD live English broadcast: Rugby, Darts, EFL & Golf",
-    channels: [
-      {
-        id: "uk-sky-2-main",
-        label: "Sky Sports 2 1080p",
-        lang: "EN",
-        quality: "1080p",
-        sourceUrl: "http://200.115.120.1:8000/play/ca82266/index.m3u8",
-        resolverType: "tdt_hls"
-      }
-    ]
-  },
   {
     id: "uk-eurosport-1",
     dial: 135,
-    name: "Eurosport 1 UK",
+    name: "Eurosport 1 UK / Europe",
     shortMark: "EUR1 UK",
     brandTone: "#1E3A8A",
     network: "Eurosport UK (EN)",
     category: "uk_sports",
-    quality: "1080p EN",
-    description: "Eurosport 1 UK in English: Grand Slam Tennis, Cycling, Snooker & Athletics",
+    quality: "720p EN",
+    description: "Eurosport 1 in English: Grand Slam Tennis, Cycling, Snooker & Athletics",
     channels: [
       {
-        id: "uk-es1-1080",
-        label: "Eurosport 1 UK 1080p",
-        lang: "EN",
-        quality: "1080p",
-        sourceUrl: "http://85.117.37.43/eurosport1/index.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "uk-es1-eu",
-        label: "Eurosport 1 Europe Backup",
+        label: "Eurosport 1 Europe Live",
         lang: "EN",
         quality: "720p",
         sourceUrl: "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/eurosport_1/live.livx/playlist.m3u8",
@@ -32154,14 +32376,6 @@ var TDT_AMERICAS_SPORTS_CHANNELS = [
         resolverType: "sports_channel"
       },
       {
-        id: "espn1-hls",
-        label: "Se\xF1al 2 ESPN HD Directa",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "https://barinaslive1.boldmss.com/ESPN/ESPN.isml/ESPN.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "espn1-ar",
         label: "Se\xF1al 3 ESPN Sur HD",
         lang: "ES",
@@ -32199,14 +32413,6 @@ var TDT_AMERICAS_SPORTS_CHANNELS = [
         resolverType: "sports_channel"
       },
       {
-        id: "espn2-hls",
-        label: "Se\xF1al 2 ESPN 2 HD Directa",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "https://barinaslive1.boldmss.com/ESPN_2/ESPN_2.isml/ESPN_2.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "espn2-tvtodo",
         label: "Se\xF1al 3 ESPN 2 Sat\xE9lite",
         lang: "ES",
@@ -32234,14 +32440,6 @@ var TDT_AMERICAS_SPORTS_CHANNELS = [
         quality: "1080p",
         sourceUrl: "https://streamxhd.sbs/live2.php?stream=espn3",
         resolverType: "sports_channel"
-      },
-      {
-        id: "espn3-hls",
-        label: "Se\xF1al 2 ESPN 3 HD Directa",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "https://barinaslive1.boldmss.com/ESPN_3/ESPN_3.isml/ESPN_3.m3u8",
-        resolverType: "tdt_hls"
       },
       {
         id: "espn3-tvtodo",
@@ -32273,14 +32471,6 @@ var TDT_AMERICAS_SPORTS_CHANNELS = [
         resolverType: "sports_channel"
       },
       {
-        id: "espn4-hls",
-        label: "Se\xF1al 2 ESPN 4 HD Directa",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "https://barinaslive1.boldmss.com/ESPN_4/ESPN_4.isml/ESPN_4.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "espn4-tvtodo",
         label: "Se\xF1al 3 ESPN 4 Sat\xE9lite",
         lang: "ES",
@@ -32308,14 +32498,6 @@ var TDT_AMERICAS_SPORTS_CHANNELS = [
         quality: "1080p",
         sourceUrl: "https://streamxhd.sbs/live2.php?stream=espn5",
         resolverType: "sports_channel"
-      },
-      {
-        id: "espn5-hls",
-        label: "Se\xF1al 2 ESPN 5 HD Directa",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "https://barinaslive1.boldmss.com/ESPN_5/ESPN_5.isml/ESPN_5.m3u8",
-        resolverType: "tdt_hls"
       },
       {
         id: "espn5-tvtodo",
@@ -32347,14 +32529,6 @@ var TDT_AMERICAS_SPORTS_CHANNELS = [
         resolverType: "sports_channel"
       },
       {
-        id: "espn6-hls",
-        label: "Se\xF1al 2 ESPN 6 HD Directa",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "https://barinaslive1.boldmss.com/ESPN_6/ESPN_6.isml/ESPN_6.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "espn6-tvtodo",
         label: "Se\xF1al 3 ESPN 6 Sat\xE9lite",
         lang: "ES",
@@ -32384,14 +32558,6 @@ var TDT_AMERICAS_SPORTS_CHANNELS = [
         resolverType: "sports_channel"
       },
       {
-        id: "espn7-hls",
-        label: "Se\xF1al 2 ESPN 7 HD Directa",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "https://barinaslive1.boldmss.com/ESPN_7/ESPN_7.isml/ESPN_7.m3u8",
-        resolverType: "tdt_hls"
-      },
-      {
         id: "espn7-tvtodo",
         label: "Se\xF1al 3 ESPN 7 Sat\xE9lite",
         lang: "ES",
@@ -32419,14 +32585,6 @@ var TDT_AMERICAS_SPORTS_CHANNELS = [
         quality: "1080p",
         sourceUrl: "https://streamxhd.sbs/live2.php?stream=espnpremium",
         resolverType: "sports_channel"
-      },
-      {
-        id: "espnp-hls",
-        label: "Se\xF1al 2 ESPN Premium HD",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "http://158.172.155.130:8000/play/a0ao/index.m3u8",
-        resolverType: "tdt_hls"
       },
       {
         id: "espnp-tvtodo",
@@ -32681,14 +32839,6 @@ var TDT_AMERICAS_SPORTS_CHANNELS = [
         quality: "1080p",
         sourceUrl: "http://45.171.64.30:6060/play/a04n/index.m3u8",
         resolverType: "tdt_hls"
-      },
-      {
-        id: "space-2",
-        label: "Se\xF1al 2 Space Sur HD",
-        lang: "ES",
-        quality: "720p",
-        sourceUrl: "https://bantel-cdn1.iptvperu.tv:1936/btnscrtn/space.stream/playlist.m3u8",
-        resolverType: "tdt_hls"
       }
     ]
   }
@@ -32933,14 +33083,6 @@ var TDT_THEMATIC_AND_REGIONAL_CHANNELS = [
         quality: "1080p",
         sourceUrl: "/api/belix/stream/743034.m3u8",
         resolverType: "direct_hls"
-      },
-      {
-        id: "bom-oficial",
-        label: "Se\xF1al Oficial Respaldo",
-        lang: "ES",
-        quality: "576p",
-        sourceUrl: "https://cdn78-at.azotosolutions.com/cdnedge39/Canale3/master.m3u8",
-        resolverType: "tdt_hls"
       },
       {
         id: "bom-dvb-hd",
@@ -34153,27 +34295,6 @@ var INTERNATIONAL_MENA_CHANNELS = [
     ]
   },
   {
-    id: "ma-medi1-afrique",
-    dial: 331,
-    name: "Medi 1 TV Afrique (FR)",
-    shortMark: "MEDI1 AF",
-    brandTone: "#059669",
-    network: "Medi 1 TV T\xE1nger",
-    category: "marruecos",
-    quality: "1080p HD",
-    description: "Actualidad africana y econom\xEDa en directo desde Marruecos",
-    channels: [
-      {
-        id: "ma-medi1-af-cdn",
-        label: "Se\xF1al Oficial Medi 1 Afrique",
-        lang: "FR",
-        quality: "1080p",
-        sourceUrl: "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-afrique_tm7tu45/playlist.m3u8",
-        resolverType: "tdt_hls"
-      }
-    ]
-  },
-  {
     id: "ma-chada",
     dial: 332,
     name: "Chada TV (\u0634\u0630\u0649 TV)",
@@ -34326,27 +34447,6 @@ var INTERNATIONAL_DOC_AND_US_CHANNELS = [
         lang: "IT",
         quality: "1080p",
         sourceUrl: "https://streaming.aurora.enhanced.live/live/mpc/enl0eG1mLmVncmVzcy5mZDJ2eHI=/out/v1/IT_SIMULCAST/DISCOVERYCHANNEL/CMAF/index.m3u8",
-        resolverType: "tdt_hls"
-      }
-    ]
-  },
-  {
-    id: "doc-lovenature-es",
-    dial: 345,
-    name: "Love Nature en Espa\xF1ol",
-    shortMark: "LOVE NAT",
-    brandTone: "#16A34A",
-    network: "Love Nature",
-    category: "documentales",
-    quality: "1080p HD",
-    description: "Documentales de naturaleza y fauna salvaje en ultra alta definici\xF3n en espa\xF1ol",
-    channels: [
-      {
-        id: "doc-lovenature-es-1",
-        label: "Se\xF1al Love Nature Espa\xF1ol HD",
-        lang: "ES",
-        quality: "1080p",
-        sourceUrl: "https://bantel-cdn1.iptvperu.tv:1936/ZyphraCast/love-nature/chunks.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -35055,48 +35155,6 @@ var INTERNATIONAL_EURO_AND_NEWS_CHANNELS = [
       }
     ]
   },
-  {
-    id: "eu-rtp1",
-    dial: 395,
-    name: "RTP 1 (Portugal)",
-    shortMark: "RTP 1",
-    brandTone: "#0284C7",
-    network: "RTP Portugal",
-    category: "europa_tv",
-    quality: "1080p HD",
-    description: "Primer canal generalista p\xFAblico de Portugal en directo",
-    channels: [
-      {
-        id: "eu-rtp1-1",
-        label: "Se\xF1al Oficial RTP 1 HD",
-        lang: "PT",
-        quality: "1080p",
-        sourceUrl: "https://streaming-live.rtp.pt/liverepeater/smil:rtp1HD.smil/playlist.m3u8",
-        resolverType: "tdt_hls"
-      }
-    ]
-  },
-  {
-    id: "eu-rtp3",
-    dial: 396,
-    name: "RTP Not\xEDcias (Portugal)",
-    shortMark: "RTP 3",
-    brandTone: "#DC2626",
-    network: "RTP Portugal",
-    category: "europa_tv",
-    quality: "1080p HD",
-    description: "Canal de noticias continuas, deporte y actualidad de Portugal",
-    channels: [
-      {
-        id: "eu-rtp3-1",
-        label: "Se\xF1al Oficial RTP Not\xEDcias HD",
-        lang: "PT",
-        quality: "1080p",
-        sourceUrl: "https://streaming-live.rtp.pt/liverepeater/smil:rtpnHD.smil/playlist.m3u8",
-        resolverType: "tdt_hls"
-      }
-    ]
-  },
   // =========================================================================
   // NOTICIAS INTERNACIONALES (AL JAZEERA · AL ARABIYA · SKY ARABIA · CNBC)
   // =========================================================================
@@ -35422,29 +35480,6 @@ var INTERNATIONAL_CRICKET_AND_SPORTS_CHANNELS = [
         lang: "EN",
         quality: "1080p",
         sourceUrl: "https://d3qs3d2rkhfqrt.cloudfront.net/out/v1/b17adfe543354fdd8d189b110617cddd/index.m3u8",
-        resolverType: "tdt_hls"
-      }
-    ]
-  },
-  {
-    id: "sport-aci-motor",
-    dial: 405,
-    name: "ACI Sport TV HD (Motorsport)",
-    shortMark: "ACISP",
-    brandTone: "#0F172A",
-    network: "ACI Sport \xB7 Famelack Sports",
-    category: "world_cricket",
-    countryCode: "it",
-    sourceHub: "famelack",
-    quality: "1080p HD",
-    description: "Automovilismo, rally, GT y carreras en directo desde Italia 24/7",
-    channels: [
-      {
-        id: "aci-sport-hls",
-        label: "ACI Sport HD",
-        lang: "IT",
-        quality: "1080p",
-        sourceUrl: "https://webstream.multistream.it/memfs/e2cb3629-c1a2-495b-b43a-9eb386f04ed8.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -35821,29 +35856,6 @@ var INTERNATIONAL_ELAHMAD_AND_ADRAR_CHANNELS = [
         lang: "DE",
         quality: "1080p",
         sourceUrl: "https://mts1.iptv-playoutcenter.de/mts/mts-web/playlist.m3u8",
-        resolverType: "tdt_hls"
-      }
-    ]
-  },
-  {
-    id: "adrar-de-3sat",
-    dial: 442,
-    name: "3sat Alemania \xB7 ZDF/ARD",
-    shortMark: "3SAT",
-    brandTone: "#DC2626",
-    network: "ADRAR Alemania \xB7 Famelack",
-    category: "adrar_europa",
-    countryCode: "de",
-    sourceHub: "famelack",
-    quality: "1080p HD",
-    description: "Cine, cultura, ciencia y documentales en alem\xE1n de ZDF/ARD/ORF/SRF",
-    channels: [
-      {
-        id: "adrar-3sat-hls",
-        label: "3sat Akamai HD",
-        lang: "DE",
-        quality: "1080p",
-        sourceUrl: "https://zdf-hls-18.akamaized.net/hls/live/2016501/dach/high/master.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -38237,11 +38249,11 @@ var DEDICATED_WORLD_ROUTES = /* @__PURE__ */ new Set([
   "music",
   "servidor",
   "servidores",
+  "mas",
   "elecciones-29n",
-  "29n",
-  "escrutinio",
-  "pactometro",
-  "sumar-gobierno"
+  "elecciones",
+  "especial-29n",
+  "pactometro"
 ]);
 var SYSTEM_RESERVED_SLUGS = /* @__PURE__ */ new Set([
   "api",
@@ -38542,26 +38554,14 @@ function parseAppRoute(pathname, search = "") {
       roomId: queryRoomId
     };
   }
-  if (seg0 === "elecciones-29n" || seg0 === "29n" || seg0 === "escrutinio") {
-    const tabMap = {
-      pactometro: "pactometro",
-      "sumar-gobierno": "pactometro",
-      provincias: "provincias",
-      simulador: "simulador",
-      canales: "canales"
-    };
-    return {
-      kind: "world",
-      world: "elecciones29n",
-      eleccionesTab: tabMap[seg1] || "escrutinio",
-      roomId: queryRoomId
-    };
+  if (seg0 === "mas") {
+    return { kind: "world", world: "mas", roomId: queryRoomId };
   }
-  if (seg0 === "pactometro" || seg0 === "sumar-gobierno") {
+  if (seg0 === "elecciones-29n" || seg0 === "elecciones" || seg0 === "especial-29n" || seg0 === "pactometro") {
     return {
       kind: "world",
       world: "elecciones29n",
-      eleccionesTab: "pactometro",
+      eleccionesTab: seg0 === "pactometro" || seg1 === "pactometro" ? "pactometro" : "escrutinio",
       roomId: queryRoomId
     };
   }
@@ -38636,8 +38636,10 @@ function buildCanonicalRoute(input, opts) {
       } else if (input.world === "server") {
         const cleanId = input.serverId ? slugify(input.serverId) : "";
         basePath = cleanId === "all" ? "/servidor/todos" : cleanId ? `/servidor/${cleanId}` : "/servidor";
+      } else if (input.world === "mas") {
+        basePath = "/mas";
       } else if (input.world === "elecciones29n") {
-        basePath = input.eleccionesTab === "pactometro" ? "/pactometro" : input.eleccionesTab && input.eleccionesTab !== "escrutinio" ? `/elecciones-29n/${input.eleccionesTab}` : "/elecciones-29n";
+        basePath = input.eleccionesTab === "pactometro" ? "/pactometro" : "/elecciones-29n";
       }
       break;
     case "movie": {
@@ -39159,8 +39161,7 @@ async function resolveDeepLinkTarget(pathOrUrl, origin = PUBLIC_PRODUCTION_ORIGI
         world: target.world,
         cineTab: target.cineTab,
         cineCategory: target.cineCategory,
-        futbolTab: target.futbolTab,
-        eleccionesTab: target.eleccionesTab
+        futbolTab: target.futbolTab
       });
       const worldLabels = {
         cine: target.cineTab === "series" ? "Cat\xE1logo de Series HD" : "Cat\xE1logo de Cine y Estrenos 4K",
@@ -39178,7 +39179,8 @@ async function resolveDeepLinkTarget(pathOrUrl, origin = PUBLIC_PRODUCTION_ORIGI
         movistardazn: "DAZN & Movistar+ \u2014 F\xFAtbol, F1, MotoGP, Deportes HD y Series Originales",
         music: "Riffan Music \u2014 Canciones, Letras Sincronizadas, Videoclips HD y Radios 24/7",
         server: "Servidores y Cat\xE1logo Total \u2014 Xtream Multi-Proveedor HD/4K",
-        elecciones29n: target.eleccionesTab === "pactometro" ? "Sumar Gobierno \xB7 Pact\xF3metro 29N (\xBFSale o no sale?)" : "Especial 29N \xB7 Escrutinio, Mapa de Espa\xF1a, Pact\xF3metro y Directos TV"
+        mas: "M\xE1s Mundos, Salas, M\xFAsica y Servidores",
+        elecciones29n: "Especial 29N \u2014 Escrutinio, Pact\xF3metro 176 y TV en Directo"
       };
       const title = `${worldLabels[target.world] || "RiffanTV"} \u2014 RiffanTV`;
       result = {
@@ -39189,8 +39191,7 @@ async function resolveDeepLinkTarget(pathOrUrl, origin = PUBLIC_PRODUCTION_ORIGI
           world: target.world,
           cineTab: target.cineTab,
           cineCategory: target.cineCategory,
-          futbolTab: target.futbolTab,
-          eleccionesTab: target.eleccionesTab
+          futbolTab: target.futbolTab
         },
         og: {
           title,
@@ -40268,7 +40269,12 @@ function sendIptvM3u8Response(res, body) {
 }
 function registerIptvAndTdtRoutes(app2, deps) {
   const { getPublicOrigin: getPublicOrigin2 } = deps;
-  app2.get("/api/catalog/tdt", async (req, res) => {
+  channelHealthMonitor.onHealthChange(() => {
+    invalidateIptvChannelCache();
+    tdtCatalogResponseCache.clear();
+    livePushHub.broadcastPublic("channels:health", { updatedAt: Date.now() });
+  });
+  app2.get(["/api/catalog/tdt", "/api/tdt/channels"], async (req, res) => {
     const forceRefresh = req.query.refresh === "1";
     if (forceRefresh) {
       await refreshLiveIptvRegistry(true).catch(() => void 0);
@@ -47659,6 +47665,886 @@ function registerVodCatalogRoutes(app2) {
 // server/routes/streamExtractRoutes.ts
 import crypto14 from "crypto";
 
+// server/services/signalQualityEngine.ts
+function rankVerifiedSignals(list) {
+  if (!Array.isArray(list) || list.length <= 1) return Array.isArray(list) ? [...list] : [];
+  return [...list].sort((a, b) => {
+    const aErrors = typeof a.macroblockErrors === "number" ? a.macroblockErrors : 0;
+    const bErrors = typeof b.macroblockErrors === "number" ? b.macroblockErrors : 0;
+    if (aErrors === 0 !== (bErrors === 0)) {
+      return aErrors === 0 ? -1 : 1;
+    }
+    if (aErrors !== bErrors) return aErrors - bErrors;
+    const aLang = Boolean(a.langVerified);
+    const bLang = Boolean(b.langVerified);
+    if (aLang !== bLang) return aLang ? -1 : 1;
+    const aScore = typeof a.qualityScore === "number" ? a.qualityScore : a.height || 0;
+    const bScore = typeof b.qualityScore === "number" ? b.qualityScore : b.height || 0;
+    if (aScore !== bScore) return bScore - aScore;
+    const aHeight = typeof a.height === "number" ? a.height : 0;
+    const bHeight = typeof b.height === "number" ? b.height : 0;
+    if (aHeight !== bHeight) return bHeight - aHeight;
+    const aLatency = typeof a.signalLatencyMs === "number" ? a.signalLatencyMs : 9999;
+    const bLatency = typeof b.signalLatencyMs === "number" ? b.signalLatencyMs : 9999;
+    return aLatency - bLatency;
+  });
+}
+function sanitizeSignalErrorReason(reason) {
+  const raw = String(reason || "").trim();
+  if (!raw) return "Se\xF1al temporalmente no disponible. Prueba otra fuente.";
+  const lower = raw.toLowerCase();
+  if (/macroblock|corrupt|h264|invalid_nal|decode/.test(lower)) {
+    return "Se detect\xF3 inestabilidad de v\xEDdeo en esta se\xF1al. Cambiando a fuente limpia.";
+  }
+  if (/timeout|timed out|abort/.test(lower)) {
+    return "Tiempo de espera agotado al conectar con esta se\xF1al.";
+  }
+  if (/401|403|unauthorized|forbidden/.test(lower)) {
+    return "Acceso restringido temporalmente en esta fuente.";
+  }
+  if (/404|not found|410|expired/.test(lower)) {
+    return "Esta emisi\xF3n ya no est\xE1 activa en esta fuente.";
+  }
+  if (/502|503|504|500|bad gateway/.test(lower)) {
+    return "Servidor de emisi\xF3n saturado temporalmente.";
+  }
+  const scrubbed = raw.replace(/https?:\/\/[^\s"'<>]+/gi, "[origen]").replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, "[nodo]").replace(/(?:user|username|pass|password|token|key)=[^\s&]+/gi, "$1=***").trim();
+  return scrubbed.slice(0, 160) || "Se\xF1al no disponible temporalmente.";
+}
+
+// server/services/prePlaybackVerifier.ts
+function normStr(raw) {
+  return String(raw || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+function normalizeLangCode(raw) {
+  const clean = String(raw || "").trim().toUpperCase();
+  if (!clean) return "ES";
+  if (clean === "SPA" || clean === "ESP" || clean === "CASTELLANO" || clean === "ES-ES") return "ES";
+  if (clean === "CA" || clean === "CAT" || clean === "CATALAN" || clean === "CATAL\xC0") return "CAT";
+  if (clean === "ENG" || clean === "EN" || clean === "ENGLISH") return "EN";
+  if (clean === "LAT" || clean === "LATINO" || clean === "ES-419" || clean === "ES-MX") return "LAT";
+  if (clean === "ZHO" || clean === "CHI" || clean === "ZH" || clean === "CN") return "ZH";
+  if (clean === "ARA" || clean === "AR") return "AR";
+  if (clean === "FRA" || clean === "FRE" || clean === "FR") return "FR";
+  if (clean === "POR" || clean === "PT") return "PT";
+  if (clean === "VOSE" || clean === "SUB") return "VOSE";
+  return clean.slice(0, 4);
+}
+function parseHlsAudioLanguages(manifestText) {
+  if (!manifestText) return [];
+  const langs = /* @__PURE__ */ new Set();
+  const mediaLines = manifestText.match(/#EXT-X-MEDIA:[^\r\n]+/gi) || [];
+  for (const line of mediaLines) {
+    if (!/TYPE\s*=\s*AUDIO/i.test(line)) continue;
+    const langMatch = line.match(/LANGUAGE\s*=\s*"([^"]+)"/i);
+    const nameMatch = line.match(/NAME\s*=\s*"([^"]+)"/i);
+    if (langMatch?.[1]) {
+      langs.add(normalizeLangCode(langMatch[1]));
+    } else if (nameMatch?.[1]) {
+      langs.add(normalizeLangCode(nameMatch[1]));
+    }
+  }
+  return Array.from(langs);
+}
+function resolveCanonicalEpgChannelId(opts) {
+  const rawId = String(opts.channelId || "").trim().toLowerCase();
+  if (rawId && EPG_CHANNEL_MAPPING[rawId]) {
+    const def = SPANISH_TDT_CHANNELS.find((c) => c.id === rawId) || CATALA_LIVE_CHANNELS.find((c) => c.id === rawId);
+    return {
+      epgChannelId: rawId,
+      channelName: def?.name || EPG_CHANNEL_STREAM_INFO[rawId]?.label || opts.channelName || rawId
+    };
+  }
+  const hay = normStr(`${opts.channelName || ""} ${opts.titleHint || ""}`);
+  if (!hay) return { epgChannelId: null, channelName: opts.channelName || null };
+  const allDefs = [...SPANISH_TDT_CHANNELS, ...CATALA_LIVE_CHANNELS];
+  for (const ch of allDefs) {
+    if (!EPG_CHANNEL_MAPPING[ch.id]) continue;
+    const nName = normStr(ch.name);
+    const nShort = normStr(ch.shortMark || "");
+    if (nName && (hay === nName || hay.includes(nName) || nName.includes(hay))) {
+      return { epgChannelId: ch.id, channelName: ch.name };
+    }
+    if (nShort && nShort.length >= 3 && hay.split(" ").includes(nShort)) {
+      return { epgChannelId: ch.id, channelName: ch.name };
+    }
+  }
+  const aliasRules = [
+    [/\bla\s*1\b|\btve\s*1\b/, "tdt-la1", "La 1 RTVE"],
+    [/\bla\s*2\b|\btve\s*2\b/, "tdt-la2", "La 2 RTVE"],
+    [/\bantena\s*3\b|\ba3\b/, "tdt-antena3", "Antena 3"],
+    [/\bcuatro\b/, "tdt-cuatro", "Cuatro"],
+    [/\btelecinco\b|\btele\s*5\b/, "tdt-telecinco", "Telecinco"],
+    [/\bla\s*sexta\b|\blasexta\b/, "tdt-lasexta", "laSexta"],
+    [/\bm\s*laliga\b|\bmovistar\s*laliga\b/, "mplus-laliga", "M+ LaLiga"],
+    [/\bdazn\s*laliga\b/, "dazn-laliga", "DAZN LaLiga"],
+    [/\bcampeones\b|\bchampions\b/, "mplus-champions", "M+ Liga de Campeones"],
+    [/\bdazn\s*f1\b/, "dazn-f1", "DAZN F1"],
+    [/\bdazn\s*1\b/, "dazn-1", "DAZN 1"],
+    [/\bdazn\s*2\b/, "dazn-2", "DAZN 2"],
+    [/\bteledeporte\b|\btdp\b/, "tdt-teledeporte", "Teledeporte"],
+    [/\besport3\b|\besport\s*3\b/, "cat-esport3-live", "Esport3"],
+    [/\btv3\b|\b3cat\b/, "tdt-3cat", "TV3 (3Cat)"],
+    [/\bmovistar\s*vamos\b|\bvamos\b/, "mplus-vamos", "M+ Vamos"],
+    [/\bhypermotion\b/, "mplus-hypermotion", "LaLiga Hypermotion"],
+    [/\breal\s*madrid\s*tv\b|\brmtv\b/, "tdt-rmtv", "Real Madrid TV"]
+  ];
+  for (const [re, id, name] of aliasRules) {
+    if (re.test(hay)) {
+      return { epgChannelId: id, channelName: name };
+    }
+  }
+  return { epgChannelId: null, channelName: opts.channelName || null };
+}
+async function verifySignalHealth(opts) {
+  const t0 = Date.now();
+  const raw = String(opts.sourceUrl || "").trim();
+  const resolver = String(opts.resolverType || "").trim();
+  if (!raw) {
+    return { alive: false, reason: "URL de se\xF1al vac\xEDa", latencyMs: 0, detectedAudioLangs: [] };
+  }
+  if (resolver === "youtube" || raw.startsWith("chiringuito://")) {
+    return { alive: true, latencyMs: 1, detectedAudioLangs: ["ES"] };
+  }
+  if (/^\/api\/belix\/(?:stream|xtream\/play)\//i.test(raw)) {
+    const connected = isAnyBelixConnected(opts.belixSessionKey);
+    if (!connected) {
+      return {
+        alive: false,
+        reason: "Belix TV no conectado en esta sesi\xF3n",
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: ["ES"]
+      };
+    }
+    if (!process.env.VITEST && raw.startsWith("/api/belix/stream/")) {
+      const sid = raw.replace(/^\/api\/belix\/stream\//, "").replace(/\.m3u8$/i, "");
+      const probeRes = await probeBelixTrackHealth(sid, opts.belixSessionKey).catch(() => ({
+        ok: false,
+        latencyMs: Date.now() - t0,
+        reason: "Se\xF1al Belix sin respuesta"
+      }));
+      return {
+        alive: probeRes.ok,
+        reason: probeRes.ok ? void 0 : sanitizeSignalErrorReason(probeRes.reason || "Se\xF1al Belix inestable o ca\xEDda"),
+        latencyMs: probeRes.latencyMs,
+        detectedAudioLangs: ["ES"]
+      };
+    }
+    return {
+      alive: true,
+      latencyMs: Date.now() - t0,
+      detectedAudioLangs: ["ES"]
+    };
+  }
+  const providerLiveMatch = raw.match(/^\/api\/providers\/live\/([^/?#]+)\/([^/?#]+)/i);
+  if (providerLiveMatch) {
+    const providerId = decodeURIComponent(providerLiveMatch[1]);
+    const streamId = decodeURIComponent(providerLiveMatch[2]).replace(/\.m3u8$/i, "");
+    if (process.env.VITEST) {
+      return {
+        alive: Boolean(providerId && streamId),
+        reason: providerId && streamId ? void 0 : "Canal del proveedor inv\xE1lido",
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: ["ES"]
+      };
+    }
+    const probeRes = await probeProviderLiveHealth(providerId, streamId).catch(() => ({
+      ok: false,
+      latencyMs: Date.now() - t0,
+      width: void 0,
+      height: void 0,
+      fps: void 0,
+      bitrateKbps: void 0,
+      qualityScore: void 0,
+      macroblockErrors: void 0,
+      reason: "Sin respuesta del servidor IPTV"
+    }));
+    return {
+      alive: Boolean(probeRes.ok),
+      reason: probeRes.ok ? void 0 : sanitizeSignalErrorReason(probeRes.reason || "Canal del proveedor sin se\xF1al activa"),
+      latencyMs: probeRes.latencyMs || Date.now() - t0,
+      detectedAudioLangs: probeRes.ok ? ["ES"] : [],
+      width: probeRes.width,
+      height: probeRes.height,
+      fps: probeRes.fps,
+      bitrateKbps: probeRes.bitrateKbps,
+      qualityScore: probeRes.qualityScore,
+      macroblockErrors: probeRes.macroblockErrors
+    };
+  }
+  const providerVodMatch = raw.match(/^\/api\/providers\/(?:vod|series-stream|stream)\//i);
+  if (providerVodMatch) {
+    if (!process.env.VITEST) {
+      const vodAlive = await probeProviderStreamAlive(raw).catch(() => false);
+      return {
+        alive: vodAlive,
+        reason: vodAlive ? void 0 : "Archivo o flujo del proveedor no disponible",
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: []
+      };
+    }
+    return { alive: true, latencyMs: Date.now() - t0, detectedAudioLangs: [] };
+  }
+  const vodManifestMatch = raw.match(/^\/api\/vod-manifest\/([a-zA-Z0-9_-]+)(?:\.m3u8)?/i);
+  if (vodManifestMatch) {
+    const manifestId = vodManifestMatch[1];
+    const cachedManifest = registeredVodManifestCache.get(manifestId);
+    if (!cachedManifest || !cachedManifest.includes("#EXTM3U")) {
+      return {
+        alive: false,
+        reason: "Manifiesto VOD expirado o incompleto",
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: []
+      };
+    }
+    return {
+      alive: true,
+      latencyMs: Date.now() - t0,
+      detectedAudioLangs: parseHlsAudioLanguages(cachedManifest)
+    };
+  }
+  const dvbLiveMatch = raw.match(/^\/api\/dvb-live\/([a-zA-Z0-9_-]+)\//i);
+  if (dvbLiveMatch) {
+    if (!process.env.VITEST && !hasLiveDvbSessionReady(dvbLiveMatch[1])) {
+      return {
+        alive: false,
+        reason: "Sesi\xF3n DVB sin segmentos activos o expirada",
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: []
+      };
+    }
+    return { alive: true, latencyMs: Date.now() - t0, detectedAudioLangs: ["ES"] };
+  }
+  const iptvLiveMatch = raw.match(/^\/api\/iptv\/live\/([^/?#]+)/i);
+  if (iptvLiveMatch) {
+    const channelId = decodeURIComponent(iptvLiveMatch[1]).replace(/\.m3u8$/i, "");
+    if (process.env.VITEST) {
+      return { alive: true, latencyMs: Date.now() - t0, detectedAudioLangs: ["ES"] };
+    }
+    const iptvCh = getIptvChannelById(channelId);
+    if (!iptvCh || !Array.isArray(iptvCh.channels) || iptvCh.channels.length === 0) {
+      return {
+        alive: false,
+        reason: "Canal IPTV no encontrado en el cat\xE1logo activo",
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: []
+      };
+    }
+    const subTracks = channelHealthMonitor.prioritizeTracks(iptvCh.channels, { discardDownTracks: true }).filter((tr) => tr.sourceUrl && !/^\/api\/iptv\/live\//i.test(tr.sourceUrl)).slice(0, 3);
+    if (subTracks.length === 0) {
+      return {
+        alive: false,
+        reason: "Canal IPTV sin fuentes verificables activas",
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: []
+      };
+    }
+    try {
+      const anyAlive = await Promise.any(
+        subTracks.map(async (tr) => {
+          const r = await verifySignalHealth({
+            sourceUrl: tr.sourceUrl,
+            resolverType: tr.resolverType || "tdt_hls",
+            belixSessionKey: opts.belixSessionKey
+          });
+          if (!r.alive) throw new Error(r.reason || "dead");
+          return r;
+        })
+      );
+      return {
+        alive: true,
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: anyAlive.detectedAudioLangs
+      };
+    } catch {
+      return {
+        alive: false,
+        reason: "Ninguna fuente del canal IPTV respondi\xF3 a la comprobaci\xF3n",
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: []
+      };
+    }
+  }
+  let targetUrl = raw;
+  let explicitRef = "";
+  let isWrappedTsDirect = false;
+  if (raw.startsWith("/api/hls-proxy") || raw.startsWith("/api/ts-proxy")) {
+    isWrappedTsDirect = raw.startsWith("/api/ts-proxy");
+    try {
+      const parsed = new URL(raw, "http://localhost");
+      const inner = parsed.searchParams.get("url") || "";
+      explicitRef = parsed.searchParams.get("referer") || "";
+      if (inner) targetUrl = inner;
+    } catch {
+    }
+  }
+  if (resolver === "sports_channel" && !/\.m3u8(\?|$)/i.test(targetUrl)) {
+    if (!process.env.VITEST) {
+      try {
+        const extracted = await extractLiveSportsHlsDirect(targetUrl, AbortSignal.timeout(3e3));
+        if (extracted?.isBrokenGreenFeed) {
+          return {
+            alive: false,
+            reason: "Se\xF1al descartada por fotogramas da\xF1ados.",
+            latencyMs: Date.now() - t0,
+            detectedAudioLangs: []
+          };
+        }
+        if (!extracted || !extracted.streamUrl) {
+          return {
+            alive: false,
+            reason: "Emisi\xF3n deportiva fuera de l\xEDnea o bloqueada.",
+            latencyMs: Date.now() - t0,
+            detectedAudioLangs: []
+          };
+        }
+        let sportsMetrics = {};
+        if (!extracted.isDirectMp4) {
+          const m3uText = await fetchSportsHtmlHop(extracted.streamUrl, extracted.referer).catch(() => "");
+          if (m3uText.includes("#EXTM3U")) {
+            const avCheck = await Promise.race([
+              verifyM3u8AudioAndVideo(m3uText, extracted.streamUrl, extracted.referer).catch(() => null),
+              new Promise((r) => setTimeout(() => r(null), 2200))
+            ]);
+            if (avCheck && !avCheck.ok) {
+              return {
+                alive: false,
+                reason: sanitizeSignalErrorReason(avCheck.reason || "macroblock_corruption"),
+                latencyMs: Date.now() - t0,
+                detectedAudioLangs: avCheck.detectedAudioLangs || [],
+                width: avCheck.width,
+                height: avCheck.height,
+                fps: avCheck.fps,
+                bitrateKbps: avCheck.bitrateKbps,
+                qualityScore: avCheck.qualityScore,
+                macroblockErrors: avCheck.macroblockErrors
+              };
+            }
+            if (avCheck) {
+              sportsMetrics = avCheck;
+            }
+          }
+        }
+        const safeSportsUrl = !extracted.isDirectMp4 && /^https?:\/\//i.test(extracted.streamUrl) ? buildHlsProxyUrl(extracted.streamUrl, extracted.referer || targetUrl) : extracted.streamUrl;
+        return {
+          alive: true,
+          latencyMs: Date.now() - t0,
+          resolvedStreamUrl: safeSportsUrl,
+          detectedAudioLangs: sportsMetrics.detectedAudioLangs || [],
+          width: sportsMetrics.width,
+          height: sportsMetrics.height,
+          fps: sportsMetrics.fps,
+          bitrateKbps: sportsMetrics.bitrateKbps,
+          qualityScore: sportsMetrics.qualityScore,
+          macroblockErrors: sportsMetrics.macroblockErrors
+        };
+      } catch {
+        return {
+          alive: false,
+          reason: "Tiempo de espera agotado al comprobar se\xF1al deportiva.",
+          latencyMs: Date.now() - t0,
+          detectedAudioLangs: []
+        };
+      }
+    }
+    try {
+      const r = await fetch(targetUrl, {
+        method: "HEAD",
+        headers: { "User-Agent": getPreferredUpstreamUa(targetUrl) },
+        signal: AbortSignal.timeout(2200)
+      });
+      return {
+        alive: r.status < 500 && r.status !== 404,
+        reason: r.status === 404 ? "Este canal no est\xE1 emitiendo en esa fuente en este momento." : void 0,
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: []
+      };
+    } catch {
+      return { alive: true, latencyMs: Date.now() - t0, detectedAudioLangs: [] };
+    }
+  }
+  if (isDvbHeadendStream(targetUrl) && isDvbUpstreamCoolingDown(targetUrl)) {
+    return {
+      alive: false,
+      reason: "Cabecera TDT en enfriamiento temporal",
+      latencyMs: Date.now() - t0,
+      detectedAudioLangs: []
+    };
+  }
+  try {
+    const cleanUrl = await maybeSignEasyBroadcastUrl(targetUrl);
+    const ref = explicitRef || resolveKnownUpstreamReferer(cleanUrl) || `${new URL(cleanUrl).origin}/`;
+    const headers = {
+      "User-Agent": getPreferredUpstreamUa(cleanUrl),
+      Accept: "*/*",
+      Referer: ref
+    };
+    if (isWrappedTsDirect || /\.(mp4|mkv|webm|mov)(\?|$)/i.test(cleanUrl) || resolver === "direct_mp4") {
+      let okDirect = false;
+      let statusCode = 0;
+      let contentType = "";
+      try {
+        const rangeRes = await fetch(cleanUrl, {
+          method: "GET",
+          headers: { ...headers, Range: "bytes=0-4095" },
+          signal: AbortSignal.timeout(2200)
+        });
+        statusCode = rangeRes.status;
+        contentType = String(rangeRes.headers.get("content-type") || "").toLowerCase();
+        okDirect = (rangeRes.ok || rangeRes.status === 206) && !contentType.includes("text/html") && !contentType.includes("application/json");
+        void rangeRes.body?.cancel().catch(() => {
+        });
+      } catch {
+        const headRes = await fetch(cleanUrl, {
+          method: "HEAD",
+          headers,
+          signal: AbortSignal.timeout(2e3)
+        });
+        statusCode = headRes.status;
+        contentType = String(headRes.headers.get("content-type") || "").toLowerCase();
+        okDirect = headRes.ok && !contentType.includes("text/html") && !contentType.includes("application/json");
+      }
+      return {
+        alive: okDirect,
+        reason: okDirect ? void 0 : `HTTP ${statusCode || 502} sin flujo de v\xEDdeo v\xE1lido`,
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: []
+      };
+    }
+    let manifestText = "";
+    let explicitDead = false;
+    try {
+      const res = await fetch(cleanUrl, { headers, signal: AbortSignal.timeout(2200) });
+      if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 410) {
+        explicitDead = true;
+      } else if (res.ok) {
+        manifestText = await res.text();
+      }
+    } catch {
+    }
+    if (!manifestText && !explicitDead) {
+      const fb = await curlGetText(cleanUrl, headers, 2.5, isChineseIptvStream(cleanUrl)).catch(() => ({
+        text: ""
+      }));
+      manifestText = fb.text || "";
+    }
+    const isM3u = manifestText.includes("#EXTM3U") && !/nosignal/i.test(manifestText);
+    const hasMediaContent = manifestText.includes("#EXTINF:") || manifestText.includes("#EXT-X-STREAM-INF") || isDvbHeadendStream(cleanUrl);
+    if (!isM3u || !hasMediaContent) {
+      return {
+        alive: false,
+        reason: explicitDead ? "Se\xF1al rechazada por servidor de origen" : "Manifiesto HLS sin segmentos activos",
+        latencyMs: Date.now() - t0,
+        detectedAudioLangs: []
+      };
+    }
+    let hlsMetrics = {};
+    if (!process.env.VITEST) {
+      if (isDvbHeadendStream(cleanUrl)) {
+        const dvbProbe = await Promise.race([
+          probeDvbStreamCodec(cleanUrl, ref, false).catch(() => null),
+          new Promise((r) => setTimeout(() => r(null), 2e3))
+        ]);
+        if (dvbProbe && (!dvbProbe.hasAudio || dvbProbe.audioSampleRate !== void 0 && dvbProbe.audioSampleRate <= 0 || dvbProbe.audioChannels !== void 0 && dvbProbe.audioChannels <= 0)) {
+          return {
+            alive: false,
+            reason: "Se\xF1al descartada por llegar sin pista de audio v\xE1lida.",
+            latencyMs: Date.now() - t0,
+            detectedAudioLangs: parseHlsAudioLanguages(manifestText)
+          };
+        }
+      } else {
+        const avRes = await Promise.race([
+          verifyM3u8AudioAndVideo(manifestText, cleanUrl, ref).catch(() => null),
+          new Promise((r) => setTimeout(() => r(null), 2e3))
+        ]);
+        if (avRes && typeof avRes === "object") {
+          if (!avRes.ok) {
+            return {
+              alive: false,
+              reason: sanitizeSignalErrorReason(
+                avRes.reason === "silent_no_audio_track" ? "Se\xF1al descartada por llegar sin pista de audio v\xE1lida." : avRes.reason || "Se\xF1al descartada por v\xEDdeo da\xF1ado o inestable."
+              ),
+              latencyMs: Date.now() - t0,
+              detectedAudioLangs: avRes.detectedAudioLangs || parseHlsAudioLanguages(manifestText),
+              width: avRes.width,
+              height: avRes.height,
+              fps: avRes.fps,
+              bitrateKbps: avRes.bitrateKbps,
+              qualityScore: avRes.qualityScore,
+              macroblockErrors: avRes.macroblockErrors
+            };
+          }
+          hlsMetrics = avRes;
+        }
+      }
+    }
+    const parsedLangs = parseHlsAudioLanguages(manifestText);
+    return {
+      alive: true,
+      latencyMs: Date.now() - t0,
+      detectedAudioLangs: hlsMetrics.detectedAudioLangs && hlsMetrics.detectedAudioLangs.length > 0 ? hlsMetrics.detectedAudioLangs : parsedLangs,
+      width: hlsMetrics.width,
+      height: hlsMetrics.height,
+      fps: hlsMetrics.fps,
+      bitrateKbps: hlsMetrics.bitrateKbps,
+      qualityScore: hlsMetrics.qualityScore,
+      macroblockErrors: hlsMetrics.macroblockErrors
+    };
+  } catch {
+    return {
+      alive: false,
+      reason: "Tiempo de espera agotado al comprobar la se\xF1al",
+      latencyMs: Date.now() - t0,
+      detectedAudioLangs: []
+    };
+  }
+}
+function verifyEpgProgramMatch(opts) {
+  const { epgChannelId, channelName } = resolveCanonicalEpgChannelId(opts);
+  const store = getCachedEpgStore();
+  if (!store || store.size === 0 || !epgChannelId) {
+    return {
+      epgVerified: false,
+      epgMatched: true,
+      epgChannelId,
+      epgChannelName: channelName,
+      epgCurrentProgram: null,
+      epgNextProgram: null,
+      epgTimeWindow: null
+    };
+  }
+  const events = store.get(epgChannelId) || [];
+  const now = Date.now();
+  const activeEv = events.find((e) => e.startMs <= now && e.stopMs > now) || null;
+  const nextEv = events.find((e) => e.startMs > now) || null;
+  const currentProgLabel = activeEv ? activeEv.title : null;
+  const nextProgLabel = nextEv ? `${nextEv.title} (${formatMadridHHMM(nextEv.startMs)})` : null;
+  const timeWindow = activeEv ? `${formatMadridHHMM(activeEv.startMs)} - ${formatMadridHHMM(activeEv.stopMs)}` : null;
+  const expected = String(opts.expectedProgram || "").trim();
+  const normExp = normStr(expected);
+  const normCh = normStr(channelName || "");
+  if (!expected || !normExp || normExp === normCh || normCh.includes(normExp)) {
+    return {
+      epgVerified: Boolean(activeEv),
+      epgMatched: true,
+      epgChannelId,
+      epgChannelName: channelName,
+      epgCurrentProgram: currentProgLabel,
+      epgNextProgram: nextProgLabel,
+      epgTimeWindow: timeWindow
+    };
+  }
+  const vsParts = expected.replace(/\s+·\s+.*$/, "").split(/\s+(?:vs\.?|v)\s+/i).map((s) => s.trim()).filter((s) => s.length >= 2);
+  if (vsParts.length === 2 && activeEv) {
+    const epgHay = normStr(`${activeEv.title} ${activeEv.subtitle || ""} ${activeEv.description || ""}`);
+    const t1 = normStr(vsParts[0]).split(" ").find((w) => w.length >= 3) || normStr(vsParts[0]);
+    const t2 = normStr(vsParts[1]).split(" ").find((w) => w.length >= 3) || normStr(vsParts[1]);
+    const isNonLiveReplay = /\b(resumen|highlights|classic|retro|repeat|diferido)\b/i.test(
+      activeEv.title
+    );
+    if (epgHay.includes(t1) && epgHay.includes(t2) && !isNonLiveReplay) {
+      return {
+        epgVerified: true,
+        epgMatched: true,
+        epgChannelId,
+        epgChannelName: channelName,
+        epgCurrentProgram: currentProgLabel,
+        epgNextProgram: nextProgLabel,
+        epgTimeWindow: timeWindow
+      };
+    }
+    const liveBroadcasters = findEpgVerifiedBroadcastersForFixture(vsParts[0], vsParts[1], now);
+    const alt = liveBroadcasters.find((b) => b.channelId !== epgChannelId) || liveBroadcasters[0];
+    return {
+      epgVerified: true,
+      epgMatched: false,
+      epgChannelId,
+      epgChannelName: channelName,
+      epgCurrentProgram: currentProgLabel,
+      epgNextProgram: nextProgLabel,
+      epgTimeWindow: timeWindow,
+      epgMismatchReason: `Gu\xEDa TV (${channelName}) emite ahora "${currentProgLabel}" y no coincide con "${expected}".`,
+      epgSuggestedChannelId: alt?.channelId || null,
+      epgSuggestedChannelName: alt?.channelLabel || null
+    };
+  }
+  if (activeEv) {
+    const epgHay = normStr(`${activeEv.title} ${activeEv.subtitle || ""} ${activeEv.description || ""}`);
+    const keywords = normExp.split(" ").filter((w) => w.length >= 3);
+    const hits = keywords.filter((kw) => epgHay.includes(kw));
+    const matched = keywords.length === 0 || hits.length >= Math.max(1, Math.floor(keywords.length / 2));
+    return {
+      epgVerified: true,
+      epgMatched: matched,
+      epgChannelId,
+      epgChannelName: channelName,
+      epgCurrentProgram: currentProgLabel,
+      epgNextProgram: nextProgLabel,
+      epgTimeWindow: timeWindow,
+      epgMismatchReason: matched ? void 0 : `Gu\xEDa TV (${channelName}) emite ahora "${currentProgLabel}" (${timeWindow}).`
+    };
+  }
+  return {
+    epgVerified: false,
+    epgMatched: true,
+    epgChannelId,
+    epgChannelName: channelName,
+    epgCurrentProgram: currentProgLabel,
+    epgNextProgram: nextProgLabel,
+    epgTimeWindow: timeWindow
+  };
+}
+function registerPrePlaybackRoutes(app2) {
+  app2.post(["/api/verify/preplay", "/api/live/resolve-best"], async (req, res) => {
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const channelId = String(body.channelId || "").trim();
+      const channelName = String(body.channelName || body.title || "").trim();
+      const preferLang = normalizeLangCode(String(body.preferLang || "ES"));
+      const expectedProgram = String(body.expectedProgram || "").trim();
+      const belixSidMatch = String(req.headers.cookie || "").match(/(?:^|;\s*)belix_sid=([^;]+)/);
+      const belixSessionKey = String(req.headers["x-belix-session"] || "").trim() || (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : "") || "default";
+      const rawTracks = Array.isArray(body.tracks) ? body.tracks.filter(
+        (t) => Boolean(
+          t && typeof t === "object" && typeof t.sourceUrl === "string" && String(t.sourceUrl).trim()
+        )
+      ) : body.sourceUrl ? [
+        {
+          id: "primary",
+          label: channelName || "Se\xF1al Principal",
+          lang: String(body.trackLang || preferLang),
+          sourceUrl: String(body.sourceUrl),
+          resolverType: String(body.resolverType || "tdt_hls")
+        }
+      ] : [];
+      if (rawTracks.length === 0) {
+        return res.status(400).json({ success: false, error: "Faltan pistas de emisi\xF3n para verificar." });
+      }
+      const candidateIndices = rawTracks.map((tr, origIdx) => ({ tr, origIdx })).filter(({ tr }) => {
+        const h = channelHealthMonitor.getTrackHealth(tr.sourceUrl);
+        return !h || h.status !== "down" && h.statusCode !== 422 && (h.qoeFailures || 0) < 2;
+      });
+      const workingList = candidateIndices.length > 0 ? candidateIndices : rawTracks.map((tr, origIdx) => ({ tr, origIdx }));
+      const routeStartedAt = Date.now();
+      const epgPromise = ensureEpgScheduleReady(1100).catch(() => false);
+      const emptyEpgBase = verifyEpgProgramMatch({
+        channelId,
+        channelName,
+        titleHint: channelName,
+        expectedProgram
+      });
+      const verifyOne = async (entry) => {
+        const sig = await Promise.race([
+          verifySignalHealth({
+            sourceUrl: entry.tr.sourceUrl,
+            resolverType: entry.tr.resolverType || "tdt_hls",
+            belixSessionKey
+          }),
+          new Promise(
+            (resolve) => setTimeout(
+              () => resolve({
+                alive: false,
+                reason: "Tiempo de espera agotado al comprobar la se\xF1al.",
+                latencyMs: 3600,
+                detectedAudioLangs: []
+              }),
+              3600
+            )
+          )
+        ]);
+        const detected = sig.detectedAudioLangs.length > 0 ? sig.detectedAudioLangs : [normalizeLangCode(entry.tr.lang || (isChineseIptvStream(entry.tr.sourceUrl) ? "ZH" : "ES"))];
+        const langVerified = detected.includes(preferLang) || normalizeLangCode(entry.tr.lang || "") === preferLang;
+        const resolvedLang = detected.includes(preferLang) ? preferLang : detected[0];
+        const verification = {
+          signalVerified: sig.alive,
+          signalReason: sig.reason ? sanitizeSignalErrorReason(sig.reason) : void 0,
+          signalLatencyMs: sig.latencyMs,
+          langVerified,
+          requestedLang: preferLang,
+          resolvedLang,
+          detectedAudioLangs: detected,
+          languageFallbackUsed: !langVerified,
+          width: sig.width,
+          height: sig.height,
+          fps: sig.fps,
+          bitrateKbps: sig.bitrateKbps,
+          qualityScore: sig.qualityScore,
+          macroblockErrors: sig.macroblockErrors,
+          ...emptyEpgBase
+        };
+        if (!sig.alive) {
+          channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, { failed: true });
+        } else {
+          channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, {
+            startupMs: sig.latencyMs,
+            failed: false
+          });
+        }
+        return {
+          ...entry,
+          alive: sig.alive,
+          resolvedStreamUrl: sig.resolvedStreamUrl,
+          verification
+        };
+      };
+      const allEvaluated = [];
+      const aliveMatches = [];
+      let timedOutWithoutWinner = false;
+      const pushEvaluated = (resEntry) => {
+        allEvaluated.push(resEntry);
+        if (resEntry.alive) {
+          aliveMatches.push(resEntry);
+        }
+      };
+      const hasCleanHighDef = (list) => list.some(
+        (r) => r.verification.langVerified && (r.verification.macroblockErrors || 0) === 0 && ((r.verification.qualityScore ?? 0) >= 78 || (r.verification.height ?? 0) >= 1e3)
+      );
+      const runWave = async (entries) => {
+        let waveResolved = false;
+        let graceTimer = null;
+        await new Promise((resolveWave) => {
+          let pending = entries.length;
+          if (pending === 0) {
+            resolveWave();
+            return;
+          }
+          const finishWave = () => {
+            if (waveResolved) return;
+            waveResolved = true;
+            if (graceTimer) clearTimeout(graceTimer);
+            resolveWave();
+          };
+          for (const entry of entries) {
+            void verifyOne(entry).then((evaluated) => {
+              pushEvaluated(evaluated);
+              if (evaluated.alive && hasCleanHighDef([evaluated]) && !graceTimer) {
+                graceTimer = setTimeout(finishWave, 350);
+              }
+            }).finally(() => {
+              pending -= 1;
+              if (pending <= 0) finishWave();
+            });
+          }
+        });
+      };
+      const runBatchedPreplay = async () => {
+        await runWave(workingList.slice(0, 4));
+        if (workingList.length > 4 && (!hasCleanHighDef(aliveMatches) || aliveMatches.length === 0) && Date.now() - routeStartedAt < 4200) {
+          await runWave(workingList.slice(4, 8));
+        }
+        if (workingList.length > 8 && aliveMatches.length === 0 && Date.now() - routeStartedAt < 4600) {
+          await runWave(workingList.slice(8, 10));
+        }
+      };
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          timedOutWithoutWinner = aliveMatches.length === 0;
+          resolve();
+        }, 5600);
+        void runBatchedPreplay().then(() => {
+          clearTimeout(timer);
+          resolve();
+        }).catch(() => {
+          clearTimeout(timer);
+          timedOutWithoutWinner = aliveMatches.length === 0;
+          resolve();
+        });
+      });
+      await Promise.race([epgPromise, new Promise((r) => setTimeout(r, 150))]);
+      const finalEpgRes = verifyEpgProgramMatch({
+        channelId,
+        channelName,
+        titleHint: channelName,
+        expectedProgram
+      });
+      if (timedOutWithoutWinner && aliveMatches.length === 0) {
+        return res.status(504).json({
+          success: false,
+          discardedTrackUrls: allEvaluated.filter((r) => !r.alive).map((r) => r.tr.sourceUrl),
+          error: "Tiempo de espera agotado al verificar la se\xF1al en origen.",
+          verification: null
+        });
+      }
+      const discardedTrackUrls = allEvaluated.filter((r) => !r.alive).map((r) => r.tr.sourceUrl);
+      const rankedAlive = rankVerifiedSignals(
+        aliveMatches.map((m) => ({
+          ...m,
+          langVerified: m.verification.langVerified,
+          signalLatencyMs: m.verification.signalLatencyMs,
+          qualityScore: m.verification.qualityScore,
+          height: m.verification.height,
+          macroblockErrors: m.verification.macroblockErrors
+        }))
+      );
+      const primaryMatch = rankedAlive[0];
+      if (primaryMatch) {
+        primaryMatch.verification = {
+          ...primaryMatch.verification,
+          ...finalEpgRes
+        };
+        const backupMatch = rankedAlive[1]?.resolvedStreamUrl || rankedAlive[1]?.tr.sourceUrl || workingList.find((w) => w.origIdx !== primaryMatch.origIdx && !discardedTrackUrls.includes(w.tr.sourceUrl))?.tr.sourceUrl || null;
+        let resolvedStreamUrl = primaryMatch.resolvedStreamUrl || primaryMatch.tr.sourceUrl;
+        if (!process.env.VITEST) {
+          const provLive = resolvedStreamUrl.match(/^\/api\/providers\/live\/([^/?#]+)\/([^/?#]+)/i);
+          if (provLive) {
+            await Promise.race([
+              resolveProviderLiveManifest(
+                decodeURIComponent(provLive[1]),
+                decodeURIComponent(provLive[2]).replace(/\.m3u8$/i, "")
+              ).catch(() => null),
+              new Promise((r) => setTimeout(() => r(null), 1500))
+            ]);
+          } else {
+            let innerUrl = resolvedStreamUrl;
+            let innerRef = "";
+            if (resolvedStreamUrl.startsWith("/api/hls-proxy")) {
+              try {
+                const parsed = new URL(resolvedStreamUrl, "http://localhost");
+                innerUrl = parsed.searchParams.get("url") || resolvedStreamUrl;
+                innerRef = parsed.searchParams.get("referer") || "";
+              } catch {
+              }
+            }
+            if (isDvbHeadendStream(innerUrl)) {
+              const warmedDvbPath = await Promise.race([
+                ensureLiveDvbCleanHlsSession(
+                  innerUrl,
+                  "hd",
+                  innerRef || resolveKnownUpstreamReferer(innerUrl) || ""
+                ).catch(() => null),
+                new Promise((r) => setTimeout(() => r(null), 1800))
+              ]);
+              if (warmedDvbPath) {
+                resolvedStreamUrl = warmedDvbPath;
+              }
+            }
+          }
+        }
+        return res.json({
+          success: true,
+          selectedTrackIndex: primaryMatch.origIdx,
+          resolvedStreamUrl,
+          backupStreamUrl: backupMatch,
+          discardedTrackUrls,
+          verification: primaryMatch.verification
+        });
+      }
+      const firstSignalFail = allEvaluated[0]?.verification || null;
+      return res.status(404).json({
+        success: false,
+        discardedTrackUrls,
+        error: sanitizeSignalErrorReason(
+          firstSignalFail?.signalReason || "Ninguna se\xF1al super\xF3 la comprobaci\xF3n previa."
+        ),
+        verification: firstSignalFail
+      });
+    } catch {
+      return res.status(500).json({ success: false, error: "Error al verificar la se\xF1al y la gu\xEDa TV." });
+    }
+  });
+}
+
 // server/routes/streamExtractHelpers/directCasesHandler.ts
 async function handleDirectExtractCases(params) {
   const {
@@ -47666,6 +48552,8 @@ async function handleDirectExtractCases(params) {
     resolverType,
     preferLang,
     titleHint,
+    channelId,
+    expectedProgram,
     belixSessionKey,
     cacheKey,
     setCache,
@@ -47741,14 +48629,49 @@ async function handleDirectExtractCases(params) {
       }
     }
     const isDirectFile = /\.(mp4|mkv|webm)(\?|$)/i.test(rawInput);
+    const [sigCheck] = await Promise.all([
+      verifySignalHealth({
+        sourceUrl: rawInput,
+        resolverType: resolverType || (isDirectFile ? "direct_mp4" : "tdt_hls"),
+        belixSessionKey
+      }),
+      ensureEpgScheduleReady(1500)
+    ]);
+    if (!sigCheck.alive) {
+      return sendErr(
+        404,
+        sigCheck.reason || "Se\xF1al temporalmente sin emisi\xF3n; cambiando autom\xE1ticamente."
+      );
+    }
+    const reqLang = normalizeLangCode(preferLang || "ES");
+    const detectedLangs = sigCheck.detectedAudioLangs.length > 0 ? sigCheck.detectedAudioLangs : [reqLang];
+    const resolvedLang = detectedLangs.includes(reqLang) ? reqLang : detectedLangs[0];
+    const epgRes = verifyEpgProgramMatch({
+      channelId,
+      channelName: titleHint,
+      titleHint,
+      expectedProgram
+    });
     const result = {
       success: true,
       mode: isDirectFile ? "direct" : "hls",
       streamUrl: rawInput,
       rawStreamUrl: rawInput,
       title: titleHint || "Stream en Directo",
-      requestedLang: preferLang || "ES",
-      resolvedLang: preferLang || "ES",
+      requestedLang: reqLang,
+      resolvedLang,
+      languageFallbackUsed: resolvedLang !== reqLang,
+      availableLanguages: detectedLangs,
+      verification: {
+        signalVerified: true,
+        signalLatencyMs: sigCheck.latencyMs,
+        langVerified: resolvedLang === reqLang,
+        requestedLang: reqLang,
+        resolvedLang,
+        detectedAudioLangs: detectedLangs,
+        languageFallbackUsed: resolvedLang !== reqLang,
+        ...epgRes
+      },
       expiresAt: Date.now() + (belixStreamMatch ? 8e3 : 15 * 60 * 1e3)
     };
     setCache(cacheKey, result);
@@ -47985,7 +48908,17 @@ async function handleDirectExtractCases(params) {
       }
     }
     const finalStreamUrl = isDirectBrowserCorsPublicCdn ? cleanCheckUrl : buildHlsProxyUrl(cleanCheckUrl, originRef, isDvb);
-    const resolvedChLang = isCnStream ? "ZH" : "ES";
+    await ensureEpgScheduleReady(1500);
+    const parsedLangs = parseHlsAudioLanguages(manifestText);
+    const defaultChLang = normalizeLangCode(isCnStream ? "ZH" : preferLang || "ES");
+    const detectedLangs = parsedLangs.length > 0 ? parsedLangs : [isCnStream ? "ZH" : "ES"];
+    const resolvedChLang = detectedLangs.includes(defaultChLang) ? defaultChLang : detectedLangs[0];
+    const epgRes = verifyEpgProgramMatch({
+      channelId,
+      channelName: titleHint,
+      titleHint,
+      expectedProgram
+    });
     const result = {
       success: true,
       mode: "hls",
@@ -47993,8 +48926,20 @@ async function handleDirectExtractCases(params) {
       rawStreamUrl: cleanCheckUrl,
       referer: originRef,
       title: titleHint || (isCnStream ? "F\xFAtbol China en Directo (\u4E2D\u6587)" : "TV Espa\xF1a en Directo"),
-      requestedLang: resolvedChLang,
+      requestedLang: defaultChLang,
       resolvedLang: resolvedChLang,
+      languageFallbackUsed: resolvedChLang !== defaultChLang,
+      availableLanguages: detectedLangs,
+      verification: {
+        signalVerified: true,
+        signalLatencyMs: 0,
+        langVerified: resolvedChLang === defaultChLang,
+        requestedLang: defaultChLang,
+        resolvedLang: resolvedChLang,
+        detectedAudioLangs: detectedLangs,
+        languageFallbackUsed: resolvedChLang !== defaultChLang,
+        ...epgRes
+      },
       expiresAt: Date.now() + 4 * 60 * 1e3
     };
     setCache(cacheKey, result);
@@ -50286,6 +51231,7 @@ function hashExtractKey(cacheKey) {
 }
 var inFlightExtractMap = /* @__PURE__ */ new Map();
 function registerStreamExtractRoute(app2, deps) {
+  registerPrePlaybackRoutes(app2);
   const formatResp = (req, payload) => formatExtractResponseForClient(req, payload, deps.getPublicOrigin);
   app2.get("/api/extract/stream", async (req, res) => {
     const rawInput = String(req.query.url || "").trim();
@@ -50296,6 +51242,8 @@ function registerStreamExtractRoute(app2, deps) {
     const resolverType = String(req.query.resolverType || "").trim();
     const preferLang = String(req.query.preferLang || req.query.lang || "ES").toUpperCase();
     const titleHint = String(req.query.title || "").trim();
+    const channelIdParam = String(req.query.channelId || "").trim();
+    const expectedProgramParam = String(req.query.expectedProgram || "").trim();
     const origTitleHint = String(req.query.origTitle || "").trim();
     const rawYearParam = String(req.query.year || "").trim();
     const yearParam = /^(?:19|20)\d{2}$/.test(rawYearParam) ? rawYearParam : "";
@@ -50366,6 +51314,8 @@ function registerStreamExtractRoute(app2, deps) {
           resolverType,
           preferLang,
           titleHint,
+          channelId: channelIdParam,
+          expectedProgram: expectedProgramParam,
           isSandboxedFrame,
           belixSessionKey,
           cacheKey,
@@ -51409,17 +52359,20 @@ function parseClipboxInventory(forceReload = false) {
     subtitles: 0,
     sdk: 0
   };
+  const languageCounts = {};
   let literalUrlCount = 0;
   for (const grp of hostGroups) {
     literalUrlCount += grp.urls.length;
     const cls = classifyHost(grp.host, grp.urls);
     categoryCounts[cls.category] += 1;
+    const language = inferLanguage(grp.host, cls.category, grp.urls);
+    languageCounts[language] = (languageCounts[language] || 0) + 1;
     const entry = {
       host: grp.host,
       urls: grp.urls,
       category: cls.category,
       categoryLabel: CATEGORY_LABELS[cls.category],
-      language: inferLanguage(grp.host, cls.category, grp.urls),
+      language,
       role: cls.role,
       isBoilerplate: cls.isBoilerplate,
       probeAllowed: cls.probeAllowed,
@@ -51508,7 +52461,7 @@ function parseClipboxInventory(forceReload = false) {
   }
   const streamingHosts = hosts.filter((h) => !h.isBoilerplate).length;
   const sdkHosts = hosts.filter((h) => h.isBoilerplate).length;
-  cachedInventory = {
+  const inventory = {
     sourceFile: "rutas_clipbox_e2495d5e.txt",
     declaredSummary,
     actualCounts: {
@@ -51519,6 +52472,7 @@ function parseClipboxInventory(forceReload = false) {
       sdkHosts
     },
     categoryCounts,
+    languageCounts,
     hosts,
     decodedTokens,
     routePatterns,
@@ -51526,7 +52480,8 @@ function parseClipboxInventory(forceReload = false) {
     decodedExtractors: Array.from(extractorMap.values()),
     mediaRefs
   };
-  return cachedInventory;
+  cachedInventory = inventory;
+  return inventory;
 }
 
 // server/services/clipbox/clipboxCatalogService.ts
@@ -60132,1237 +61087,35 @@ function registerVpnGatewayRoutes(app2) {
   });
 }
 
-// server/data/elecciones29nData.ts
-var PARTIES_META = {
-  pp: {
-    id: "pp",
-    shortName: "PP",
-    fullName: "Partido Popular",
-    color: "#0056A7",
-    bloc: "right",
-    spectrumOrder: 10,
-    seats23J: 137,
-    votes23J: 8160837,
-    pct23J: 33.06
-  },
-  psoe: {
-    id: "psoe",
-    shortName: "PSOE",
-    fullName: "Partido Socialista Obrero Espa\xF1ol",
-    color: "#E30613",
-    bloc: "left",
-    spectrumOrder: 6,
-    seats23J: 121,
-    votes23J: 7821718,
-    pct23J: 31.68
-  },
-  vox: {
-    id: "vox",
-    shortName: "VOX",
-    fullName: "VOX",
-    color: "#63BE21",
-    bloc: "right",
-    spectrumOrder: 12,
-    seats23J: 33,
-    votes23J: 3057e3,
-    pct23J: 12.38
-  },
-  sumar: {
-    id: "sumar",
-    shortName: "Sumar",
-    fullName: "Movimiento Sumar",
-    color: "#E51C55",
-    bloc: "left",
-    spectrumOrder: 3,
-    seats23J: 31,
-    votes23J: 3044996,
-    pct23J: 12.33
-  },
-  podemos: {
-    id: "podemos",
-    shortName: "Podemos",
-    fullName: "Podemos",
-    color: "#7C3AED",
-    bloc: "left",
-    spectrumOrder: 1,
-    seats23J: 0,
-    votes23J: 0,
-    pct23J: 0
-  },
-  erc: {
-    id: "erc",
-    shortName: "ERC",
-    fullName: "Esquerra Republicana de Catalunya",
-    color: "#FFB232",
-    bloc: "left",
-    spectrumOrder: 4,
-    seats23J: 7,
-    votes23J: 466020,
-    pct23J: 1.89
-  },
-  junts: {
-    id: "junts",
-    shortName: "Junts",
-    fullName: "Junts per Catalunya",
-    color: "#00C3B2",
-    bloc: "regional",
-    spectrumOrder: 9,
-    seats23J: 7,
-    votes23J: 395429,
-    pct23J: 1.6
-  },
-  bildu: {
-    id: "bildu",
-    shortName: "EH Bildu",
-    fullName: "Euskal Herria Bildu",
-    color: "#A3E635",
-    bloc: "left",
-    spectrumOrder: 2,
-    seats23J: 6,
-    votes23J: 335129,
-    pct23J: 1.36
-  },
-  pnv: {
-    id: "pnv",
-    shortName: "EAJ-PNV",
-    fullName: "Euzko Alderdi Jeltzalea - PNV",
-    color: "#16A34A",
-    bloc: "regional",
-    spectrumOrder: 7,
-    seats23J: 5,
-    votes23J: 277289,
-    pct23J: 1.12
-  },
-  bng: {
-    id: "bng",
-    shortName: "BNG",
-    fullName: "Bloque Nacionalista Galego",
-    color: "#38BDF8",
-    bloc: "left",
-    spectrumOrder: 5,
-    seats23J: 1,
-    votes23J: 153995,
-    pct23J: 0.62
-  },
-  cca: {
-    id: "cca",
-    shortName: "CCa",
-    fullName: "Coalici\xF3n Canaria",
-    color: "#FACC15",
-    bloc: "regional",
-    spectrumOrder: 8,
-    seats23J: 1,
-    votes23J: 116363,
-    pct23J: 0.47
-  },
-  upn: {
-    id: "upn",
-    shortName: "UPN",
-    fullName: "Uni\xF3n del Pueblo Navarro",
-    color: "#1D4ED8",
-    bloc: "right",
-    spectrumOrder: 11,
-    seats23J: 1,
-    votes23J: 52188,
-    pct23J: 0.21
-  },
-  salf: {
-    id: "salf",
-    shortName: "SALF",
-    fullName: "Se Acab\xF3 La Fiesta",
-    color: "#94A3B8",
-    bloc: "right",
-    spectrumOrder: 13,
-    seats23J: 0,
-    votes23J: 0,
-    pct23J: 0
-  }
-};
-var CCAA_DEFS = {
-  andalucia: { id: "andalucia", name: "Andaluc\xEDa", shortName: "AND" },
-  aragon: { id: "aragon", name: "Arag\xF3n", shortName: "ARA" },
-  asturias: { id: "asturias", name: "Principado de Asturias", shortName: "AST" },
-  baleares: { id: "baleares", name: "Illes Balears", shortName: "BAL" },
-  canarias: { id: "canarias", name: "Canarias", shortName: "CAN" },
-  cantabria: { id: "cantabria", name: "Cantabria", shortName: "CNT" },
-  clm: { id: "clm", name: "Castilla-La Mancha", shortName: "CLM" },
-  cyl: { id: "cyl", name: "Castilla y Le\xF3n", shortName: "CYL" },
-  cataluna: { id: "cataluna", name: "Catalu\xF1a", shortName: "CAT" },
-  valencia: { id: "valencia", name: "Comunitat Valenciana", shortName: "VAL" },
-  extremadura: { id: "extremadura", name: "Extremadura", shortName: "EXT" },
-  galicia: { id: "galicia", name: "Galicia", shortName: "GAL" },
-  madrid: { id: "madrid", name: "Comunidad de Madrid", shortName: "MAD" },
-  murcia: { id: "murcia", name: "Regi\xF3n de Murcia", shortName: "MUR" },
-  navarra: { id: "navarra", name: "Comunidad Foral de Navarra", shortName: "NAV" },
-  paisvasco: { id: "paisvasco", name: "Pa\xEDs Vasco", shortName: "PVA" },
-  rioja: { id: "rioja", name: "La Rioja", shortName: "RIO" },
-  ceuta: { id: "ceuta", name: "Ceuta", shortName: "CEU" },
-  melilla: { id: "melilla", name: "Melilla", shortName: "MEL" }
-};
-var PROVINCE_BASELINES = [
-  // ANDALUCÍA (61)
-  {
-    id: "almeria",
-    name: "Almer\xEDa",
-    ccaaId: "andalucia",
-    seats: 6,
-    census: 486e3,
-    turnout23J: 66.8,
-    urbanWeight: 0.45,
-    shares23J: { pp: 41, psoe: 29, vox: 21.3, sumar: 6.7 },
-    seats23J: { pp: 3, psoe: 2, vox: 1 }
-  },
-  {
-    id: "cadiz",
-    name: "C\xE1diz",
-    ccaaId: "andalucia",
-    seats: 9,
-    census: 985e3,
-    turnout23J: 65.4,
-    urbanWeight: 0.62,
-    shares23J: { pp: 34.8, psoe: 33.2, vox: 15.2, sumar: 12.9 },
-    seats23J: { pp: 4, psoe: 3, vox: 1, sumar: 1 }
-  },
-  {
-    id: "cordoba",
-    name: "C\xF3rdoba",
-    ccaaId: "andalucia",
-    seats: 6,
-    census: 632e3,
-    turnout23J: 72.1,
-    urbanWeight: 0.48,
-    shares23J: { pp: 37.9, psoe: 32.1, vox: 13.9, sumar: 13.7 },
-    seats23J: { pp: 2, psoe: 2, vox: 1, sumar: 1 }
-  },
-  {
-    id: "granada",
-    name: "Granada",
-    ccaaId: "andalucia",
-    seats: 7,
-    census: 718e3,
-    turnout23J: 70.6,
-    urbanWeight: 0.52,
-    shares23J: { pp: 37, psoe: 33, vox: 16, sumar: 11.6 },
-    seats23J: { pp: 3, psoe: 2, vox: 1, sumar: 1 }
-  },
-  {
-    id: "huelva",
-    name: "Huelva",
-    ccaaId: "andalucia",
-    seats: 5,
-    census: 398e3,
-    turnout23J: 66.2,
-    urbanWeight: 0.35,
-    shares23J: { pp: 36.4, psoe: 36, vox: 14.6, sumar: 10.4 },
-    seats23J: { pp: 2, psoe: 2, vox: 1 }
-  },
-  {
-    id: "jaen",
-    name: "Ja\xE9n",
-    ccaaId: "andalucia",
-    seats: 5,
-    census: 508e3,
-    turnout23J: 73.4,
-    urbanWeight: 0.28,
-    shares23J: { pp: 37.3, psoe: 36.3, vox: 14.7, sumar: 8.1 },
-    seats23J: { pp: 2, psoe: 2, vox: 1 }
-  },
-  {
-    id: "malaga",
-    name: "M\xE1laga",
-    ccaaId: "andalucia",
-    seats: 11,
-    census: 1218e3,
-    turnout23J: 67.5,
-    urbanWeight: 0.78,
-    shares23J: { pp: 38.3, psoe: 30.3, vox: 16.5, sumar: 12.2 },
-    seats23J: { pp: 5, psoe: 3, vox: 2, sumar: 1 }
-  },
-  {
-    id: "sevilla",
-    name: "Sevilla",
-    ccaaId: "andalucia",
-    seats: 12,
-    census: 1515e3,
-    turnout23J: 70.8,
-    urbanWeight: 0.84,
-    shares23J: { psoe: 36.6, pp: 33.5, vox: 13.3, sumar: 14 },
-    seats23J: { psoe: 5, pp: 4, sumar: 2, vox: 1 }
-  },
-  // ARAGÓN (13)
-  {
-    id: "huesca",
-    name: "Huesca",
-    ccaaId: "aragon",
-    seats: 3,
-    census: 168e3,
-    turnout23J: 71.2,
-    urbanWeight: 0.22,
-    shares23J: { pp: 38.2, psoe: 33.6, vox: 12.7, sumar: 11.4 },
-    seats23J: { pp: 2, psoe: 1 }
-  },
-  {
-    id: "teruel",
-    name: "Teruel",
-    ccaaId: "aragon",
-    seats: 3,
-    census: 104e3,
-    turnout23J: 74.1,
-    urbanWeight: 0.14,
-    shares23J: { pp: 35.1, psoe: 29.3, vox: 13, sumar: 5.4 },
-    seats23J: { pp: 2, psoe: 1 }
-  },
-  {
-    id: "zaragoza",
-    name: "Zaragoza",
-    ccaaId: "aragon",
-    seats: 7,
-    census: 719e3,
-    turnout23J: 73.1,
-    urbanWeight: 0.74,
-    shares23J: { pp: 35.9, psoe: 30.6, vox: 15.2, sumar: 13.6 },
-    seats23J: { pp: 3, psoe: 2, vox: 1, sumar: 1 }
-  },
-  // ASTURIAS (7)
-  {
-    id: "asturias",
-    name: "Asturias",
-    ccaaId: "asturias",
-    seats: 7,
-    census: 851e3,
-    turnout23J: 70.8,
-    urbanWeight: 0.62,
-    shares23J: { pp: 35.6, psoe: 34.4, sumar: 14.9, vox: 12.5 },
-    seats23J: { pp: 3, psoe: 2, sumar: 1, vox: 1 }
-  },
-  // ILLES BALEARS (8)
-  {
-    id: "baleares",
-    name: "Illes Balears",
-    ccaaId: "baleares",
-    seats: 8,
-    census: 823e3,
-    turnout23J: 63.6,
-    urbanWeight: 0.7,
-    shares23J: { pp: 35.6, psoe: 30.2, sumar: 16.6, vox: 15.2 },
-    seats23J: { pp: 3, psoe: 3, sumar: 1, vox: 1 }
-  },
-  // CANARIAS (15)
-  {
-    id: "las-palmas",
-    name: "Las Palmas",
-    ccaaId: "canarias",
-    seats: 8,
-    census: 852e3,
-    turnout23J: 63.8,
-    urbanWeight: 0.68,
-    shares23J: { psoe: 33.1, pp: 32, vox: 13.1, sumar: 10.6, cca: 6.3 },
-    seats23J: { psoe: 3, pp: 3, vox: 1, sumar: 1 }
-  },
-  {
-    id: "sc-tenerife",
-    name: "Santa Cruz de Tenerife",
-    ccaaId: "canarias",
-    seats: 7,
-    census: 805e3,
-    turnout23J: 63.1,
-    urbanWeight: 0.64,
-    shares23J: { psoe: 33.5, pp: 28.7, cca: 16.9, sumar: 10.5, vox: 9.2 },
-    seats23J: { psoe: 3, pp: 3, cca: 1 }
-  },
-  // CANTABRIA (5)
-  {
-    id: "cantabria",
-    name: "Cantabria",
-    ccaaId: "cantabria",
-    seats: 5,
-    census: 465e3,
-    turnout23J: 74.9,
-    urbanWeight: 0.45,
-    shares23J: { pp: 42.1, psoe: 33.3, vox: 14.1, sumar: 8.5 },
-    seats23J: { pp: 2, psoe: 2, vox: 1 }
-  },
-  // CASTILLA-LA MANCHA (21)
-  {
-    id: "albacete",
-    name: "Albacete",
-    ccaaId: "clm",
-    seats: 4,
-    census: 304e3,
-    turnout23J: 73.6,
-    urbanWeight: 0.38,
-    shares23J: { pp: 40, psoe: 34.5, vox: 16.6, sumar: 7.2 },
-    seats23J: { pp: 2, psoe: 2 }
-  },
-  {
-    id: "ciudad-real",
-    name: "Ciudad Real",
-    ccaaId: "clm",
-    seats: 5,
-    census: 382e3,
-    turnout23J: 74.3,
-    urbanWeight: 0.34,
-    shares23J: { pp: 40.6, psoe: 35.4, vox: 16.3, sumar: 6.1 },
-    seats23J: { pp: 2, psoe: 2, vox: 1 }
-  },
-  {
-    id: "cuenca",
-    name: "Cuenca",
-    ccaaId: "clm",
-    seats: 3,
-    census: 149e3,
-    turnout23J: 76.2,
-    urbanWeight: 0.16,
-    shares23J: { pp: 39.8, psoe: 37.5, vox: 15.6, sumar: 5.5 },
-    seats23J: { pp: 2, psoe: 1 }
-  },
-  {
-    id: "guadalajara",
-    name: "Guadalajara",
-    ccaaId: "clm",
-    seats: 3,
-    census: 193e3,
-    turnout23J: 74.5,
-    urbanWeight: 0.42,
-    shares23J: { pp: 36.4, psoe: 32.9, vox: 19.3, sumar: 9.5 },
-    seats23J: { pp: 1, psoe: 1, vox: 1 }
-  },
-  {
-    id: "toledo",
-    name: "Toledo",
-    ccaaId: "clm",
-    seats: 6,
-    census: 525e3,
-    turnout23J: 74,
-    urbanWeight: 0.44,
-    shares23J: { pp: 38, psoe: 33.4, vox: 19.7, sumar: 7.2 },
-    seats23J: { pp: 3, psoe: 2, vox: 1 }
-  },
-  // CASTILLA Y LEÓN (31)
-  {
-    id: "avila",
-    name: "\xC1vila",
-    ccaaId: "cyl",
-    seats: 3,
-    census: 129e3,
-    turnout23J: 74.8,
-    urbanWeight: 0.16,
-    shares23J: { pp: 43.3, psoe: 27.3, vox: 15.5, sumar: 5.1 },
-    seats23J: { pp: 2, psoe: 1 }
-  },
-  {
-    id: "burgos",
-    name: "Burgos",
-    ccaaId: "cyl",
-    seats: 4,
-    census: 281e3,
-    turnout23J: 74.3,
-    urbanWeight: 0.42,
-    shares23J: { pp: 40.6, psoe: 34.5, vox: 12.8, sumar: 8.5 },
-    seats23J: { pp: 2, psoe: 2 }
-  },
-  {
-    id: "leon",
-    name: "Le\xF3n",
-    ccaaId: "cyl",
-    seats: 4,
-    census: 382e3,
-    turnout23J: 71.9,
-    urbanWeight: 0.36,
-    shares23J: { pp: 38.4, psoe: 33.7, vox: 12.9, sumar: 6.7 },
-    seats23J: { pp: 2, psoe: 2 }
-  },
-  {
-    id: "palencia",
-    name: "Palencia",
-    ccaaId: "cyl",
-    seats: 3,
-    census: 132e3,
-    turnout23J: 74.8,
-    urbanWeight: 0.22,
-    shares23J: { pp: 41.9, psoe: 34.7, vox: 13, sumar: 6.2 },
-    seats23J: { pp: 2, psoe: 1 }
-  },
-  {
-    id: "salamanca",
-    name: "Salamanca",
-    ccaaId: "cyl",
-    seats: 4,
-    census: 272e3,
-    turnout23J: 74.1,
-    urbanWeight: 0.35,
-    shares23J: { pp: 46.9, psoe: 30.5, vox: 14.6, sumar: 5.6 },
-    seats23J: { pp: 3, psoe: 1 }
-  },
-  {
-    id: "segovia",
-    name: "Segovia",
-    ccaaId: "cyl",
-    seats: 3,
-    census: 117e3,
-    turnout23J: 76.2,
-    urbanWeight: 0.22,
-    shares23J: { pp: 45, psoe: 30.6, vox: 14.1, sumar: 8.1 },
-    seats23J: { pp: 2, psoe: 1 }
-  },
-  {
-    id: "soria",
-    name: "Soria",
-    ccaaId: "cyl",
-    seats: 2,
-    census: 71e3,
-    turnout23J: 73.1,
-    urbanWeight: 0.12,
-    shares23J: { pp: 37.3, psoe: 29.5, vox: 9.8, sumar: 3.4 },
-    seats23J: { pp: 1, psoe: 1 }
-  },
-  {
-    id: "valladolid",
-    name: "Valladolid",
-    ccaaId: "cyl",
-    seats: 5,
-    census: 418e3,
-    turnout23J: 76.7,
-    urbanWeight: 0.62,
-    shares23J: { pp: 40.8, psoe: 32.8, vox: 15.2, sumar: 8.7 },
-    seats23J: { pp: 2, psoe: 2, vox: 1 }
-  },
-  {
-    id: "zamora",
-    name: "Zamora",
-    ccaaId: "cyl",
-    seats: 3,
-    census: 144e3,
-    turnout23J: 72.1,
-    urbanWeight: 0.16,
-    shares23J: { pp: 44.8, psoe: 32.5, vox: 13.3, sumar: 5.5 },
-    seats23J: { pp: 2, psoe: 1 }
-  },
-  // CATALUÑA (48)
-  {
-    id: "barcelona",
-    name: "Barcelona",
-    ccaaId: "cataluna",
-    seats: 32,
-    census: 405e4,
-    turnout23J: 66.2,
-    urbanWeight: 0.96,
-    shares23J: { psoe: 35.7, sumar: 15.2, pp: 13.8, erc: 12.3, junts: 9.7, vox: 7.6 },
-    seats23J: { psoe: 13, sumar: 5, pp: 5, erc: 4, junts: 3, vox: 2 }
-  },
-  {
-    id: "girona",
-    name: "Girona",
-    ccaaId: "cataluna",
-    seats: 6,
-    census: 534e3,
-    turnout23J: 62.1,
-    urbanWeight: 0.48,
-    shares23J: { psoe: 28.9, junts: 19.6, erc: 14.7, sumar: 10.9, pp: 9.7, vox: 7 },
-    seats23J: { psoe: 2, junts: 2, erc: 1, sumar: 1 }
-  },
-  {
-    id: "lleida",
-    name: "Lleida",
-    ccaaId: "cataluna",
-    seats: 4,
-    census: 3e5,
-    turnout23J: 62.7,
-    urbanWeight: 0.28,
-    shares23J: { psoe: 29.5, erc: 18.6, junts: 18, pp: 12.8, sumar: 7.9, vox: 6.8 },
-    seats23J: { psoe: 2, erc: 1, junts: 1 }
-  },
-  {
-    id: "tarragona",
-    name: "Tarragona",
-    ccaaId: "cataluna",
-    seats: 6,
-    census: 575e3,
-    turnout23J: 63.4,
-    urbanWeight: 0.52,
-    shares23J: { psoe: 32.9, erc: 15.1, pp: 13.9, sumar: 11.3, junts: 11.1, vox: 10.3 },
-    seats23J: { psoe: 2, erc: 1, pp: 1, sumar: 1, junts: 1 }
-  },
-  // COMUNITAT VALENCIANA (33)
-  {
-    id: "alicante",
-    name: "Alicante",
-    ccaaId: "valencia",
-    seats: 12,
-    census: 13e5,
-    turnout23J: 70.9,
-    urbanWeight: 0.78,
-    shares23J: { pp: 36.7, psoe: 32, vox: 16.3, sumar: 12.9 },
-    seats23J: { pp: 5, psoe: 4, vox: 2, sumar: 1 }
-  },
-  {
-    id: "castellon",
-    name: "Castell\xF3n",
-    ccaaId: "valencia",
-    seats: 5,
-    census: 423e3,
-    turnout23J: 73.8,
-    urbanWeight: 0.48,
-    shares23J: { pp: 35.2, psoe: 32.7, vox: 15.9, sumar: 14.3 },
-    seats23J: { pp: 2, psoe: 2, vox: 1 }
-  },
-  {
-    id: "valencia",
-    name: "Valencia",
-    ccaaId: "valencia",
-    seats: 16,
-    census: 1965e3,
-    turnout23J: 75.2,
-    urbanWeight: 0.88,
-    shares23J: { pp: 33.6, psoe: 32.1, sumar: 16.8, vox: 15.1 },
-    seats23J: { pp: 6, psoe: 5, sumar: 3, vox: 2 }
-  },
-  // EXTREMADURA (9)
-  {
-    id: "badajoz",
-    name: "Badajoz",
-    ccaaId: "extremadura",
-    seats: 5,
-    census: 534e3,
-    turnout23J: 73.1,
-    urbanWeight: 0.34,
-    shares23J: { psoe: 39.2, pp: 37.8, vox: 13.7, sumar: 6.9 },
-    seats23J: { psoe: 2, pp: 2, vox: 1 }
-  },
-  {
-    id: "caceres",
-    name: "C\xE1ceres",
-    ccaaId: "extremadura",
-    seats: 4,
-    census: 325e3,
-    turnout23J: 74.2,
-    urbanWeight: 0.25,
-    shares23J: { psoe: 38.9, pp: 38.1, vox: 13.5, sumar: 6.8 },
-    seats23J: { psoe: 2, pp: 2 }
-  },
-  // GALICIA (23)
-  {
-    id: "acoruna",
-    name: "A Coru\xF1a",
-    ccaaId: "galicia",
-    seats: 8,
-    census: 932e3,
-    turnout23J: 72.1,
-    urbanWeight: 0.64,
-    shares23J: { pp: 43.1, psoe: 28.4, sumar: 12.2, bng: 9.8, vox: 5 },
-    seats23J: { pp: 4, psoe: 2, sumar: 1, bng: 1 }
-  },
-  {
-    id: "lugo",
-    name: "Lugo",
-    ccaaId: "galicia",
-    seats: 4,
-    census: 277e3,
-    turnout23J: 73,
-    urbanWeight: 0.22,
-    shares23J: { pp: 50.2, psoe: 30.3, bng: 8.6, sumar: 5.2, vox: 4.5 },
-    seats23J: { pp: 3, psoe: 1 }
-  },
-  {
-    id: "ourense",
-    name: "Ourense",
-    ccaaId: "galicia",
-    seats: 4,
-    census: 257e3,
-    turnout23J: 72.9,
-    urbanWeight: 0.2,
-    shares23J: { pp: 49.9, psoe: 30.3, bng: 8.1, vox: 4.9, sumar: 4.6 },
-    seats23J: { pp: 3, psoe: 1 }
-  },
-  {
-    id: "pontevedra",
-    name: "Pontevedra",
-    ccaaId: "galicia",
-    seats: 7,
-    census: 775e3,
-    turnout23J: 74.2,
-    urbanWeight: 0.6,
-    shares23J: { pp: 41.4, psoe: 31.3, sumar: 12.9, bng: 9.3, vox: 4.7 },
-    seats23J: { pp: 3, psoe: 3, sumar: 1 }
-  },
-  // COMUNIDAD DE MADRID (37)
-  {
-    id: "madrid",
-    name: "Madrid",
-    ccaaId: "madrid",
-    seats: 37,
-    census: 492e4,
-    turnout23J: 74.1,
-    urbanWeight: 0.98,
-    shares23J: { pp: 40.5, psoe: 27.9, sumar: 15.5, vox: 14 },
-    seats23J: { pp: 16, psoe: 10, sumar: 6, vox: 5 }
-  },
-  // REGIÓN DE MURCIA (10)
-  {
-    id: "murcia",
-    name: "Murcia",
-    ccaaId: "murcia",
-    seats: 10,
-    census: 1068e3,
-    turnout23J: 70.9,
-    urbanWeight: 0.7,
-    shares23J: { pp: 41.2, psoe: 25.3, vox: 21.8, sumar: 9.6 },
-    seats23J: { pp: 4, psoe: 3, vox: 2, sumar: 1 }
-  },
-  // NAVARRA (5)
-  {
-    id: "navarra",
-    name: "Navarra",
-    ccaaId: "navarra",
-    seats: 5,
-    census: 486e3,
-    turnout23J: 69.8,
-    urbanWeight: 0.48,
-    shares23J: { psoe: 27.4, bildu: 17.3, pp: 16.7, upn: 15.2, sumar: 12.8, vox: 5.7 },
-    seats23J: { psoe: 2, bildu: 1, pp: 1, upn: 1 }
-  },
-  // PAÍS VASCO (18)
-  {
-    id: "alava",
-    name: "\xC1lava",
-    ccaaId: "paisvasco",
-    seats: 4,
-    census: 252e3,
-    turnout23J: 68.5,
-    urbanWeight: 0.48,
-    shares23J: { psoe: 27.7, bildu: 19.6, pp: 17.9, pnv: 16.6, sumar: 12.7, vox: 3.9 },
-    seats23J: { psoe: 1, bildu: 1, pp: 1, pnv: 1 }
-  },
-  {
-    id: "guipuzcoa",
-    name: "Guip\xFAzcoa",
-    ccaaId: "paisvasco",
-    seats: 6,
-    census: 554e3,
-    turnout23J: 66.8,
-    urbanWeight: 0.62,
-    shares23J: { bildu: 31.2, psoe: 23.4, pnv: 22.5, sumar: 10.6, pp: 8.7 },
-    seats23J: { bildu: 2, psoe: 2, pnv: 2 }
-  },
-  {
-    id: "vizcaya",
-    name: "Vizcaya",
-    ccaaId: "paisvasco",
-    seats: 8,
-    census: 902e3,
-    turnout23J: 68.1,
-    urbanWeight: 0.76,
-    shares23J: { pnv: 26.9, psoe: 25.8, bildu: 20.6, pp: 11.6, sumar: 10.9 },
-    seats23J: { pnv: 2, psoe: 2, bildu: 2, pp: 1, sumar: 1 }
-  },
-  // LA RIOJA (4)
-  {
-    id: "larioja",
-    name: "La Rioja",
-    ccaaId: "rioja",
-    seats: 4,
-    census: 237e3,
-    turnout23J: 74.6,
-    urbanWeight: 0.34,
-    shares23J: { pp: 45.6, psoe: 35.7, vox: 9.8, sumar: 6.6 },
-    seats23J: { pp: 2, psoe: 2 }
-  },
-  // CEUTA (1) & MELILLA (1)
-  {
-    id: "ceuta",
-    name: "Ceuta",
-    ccaaId: "ceuta",
-    seats: 1,
-    census: 6e4,
-    turnout23J: 55.4,
-    urbanWeight: 0.5,
-    shares23J: { pp: 38.8, psoe: 34, vox: 23.3 },
-    seats23J: { pp: 1 }
-  },
-  {
-    id: "melilla",
-    name: "Melilla",
-    ccaaId: "melilla",
-    seats: 1,
-    census: 56e3,
-    turnout23J: 50.1,
-    urbanWeight: 0.5,
-    shares23J: { pp: 49.1, psoe: 25.4, vox: 16 },
-    seats23J: { pp: 1 }
-  }
-];
-var TOTAL_APPORTIONED = PROVINCE_BASELINES.reduce((acc, p) => acc + p.seats, 0);
-if (TOTAL_APPORTIONED !== 350) {
-  throw new Error(`Invalid Spanish Congress seat sum: ${TOTAL_APPORTIONED}, expected 350`);
-}
-function calculateDhondtForProvince(votesByParty, totalVotes, totalSeats) {
-  const seatsByParty = {};
-  const eligible = Object.entries(votesByParty).filter(([, v]) => {
-    if (v <= 0 || totalVotes <= 0) return false;
-    return v / totalVotes * 100 >= 3;
-  });
-  if (eligible.length === 0 || totalSeats <= 0) {
-    return { seatsByParty, tightestRace: null };
-  }
-  for (const [pid] of eligible) seatsByParty[pid] = 0;
-  const allQuotients = [];
-  for (const [partyId, votes] of eligible) {
-    for (let d = 1; d <= totalSeats; d++) {
-      allQuotients.push({ partyId, quotient: votes / d, divisor: d });
-    }
-  }
-  allQuotients.sort((a, b) => b.quotient - a.quotient);
-  const winners = allQuotients.slice(0, totalSeats);
-  for (const w of winners) {
-    seatsByParty[w.partyId] = (seatsByParty[w.partyId] || 0) + 1;
-  }
-  let tightestRace = null;
-  const lastWinner = winners[winners.length - 1];
-  const nextRunnerUp = allQuotients.find(
-    (q, idx) => idx >= totalSeats && q.partyId !== lastWinner?.partyId
-  );
-  if (lastWinner && nextRunnerUp) {
-    const lastMeta = PARTIES_META[lastWinner.partyId];
-    const runnerMeta = PARTIES_META[nextRunnerUp.partyId];
-    if (lastMeta && runnerMeta) {
-      const runnerVotesNeeded = Math.max(
-        1,
-        Math.ceil(lastWinner.quotient * nextRunnerUp.divisor - (votesByParty[nextRunnerUp.partyId] || 0))
-      );
-      const qMarginPct = lastWinner.quotient > 0 ? Number(((lastWinner.quotient - nextRunnerUp.quotient) / lastWinner.quotient * 100).toFixed(2)) : 0;
-      tightestRace = {
-        lastSeatPartyId: lastWinner.partyId,
-        lastSeatPartyName: lastMeta.shortName,
-        lastSeatColor: lastMeta.color,
-        runnerUpPartyId: nextRunnerUp.partyId,
-        runnerUpPartyName: runnerMeta.shortName,
-        runnerUpColor: runnerMeta.color,
-        votesNeeded: runnerVotesNeeded,
-        quotientMarginPct: qMarginPct
-      };
-    }
-  }
-  return { seatsByParty, tightestRace };
-}
-var DEFAULT_29N_SHARES = {
-  pp: 33.8,
-  psoe: 29.4,
-  vox: 14.2,
-  sumar: 8.6,
-  podemos: 3.4,
-  salf: 2.3,
-  erc: 1.7,
-  junts: 1.65,
-  bildu: 1.5,
-  pnv: 1.15,
-  bng: 0.78,
-  cca: 0.48,
-  upn: 0.22
-};
-var OFFICIAL_LINKS_29N = [
-  {
-    id: "interior",
-    name: "Ministerio del Interior \xB7 Infoelectoral",
-    description: "Portal oficial de resultados provisionales y recuento mesa a mesa",
-    url: "https://infoelectoral.interior.gob.es/es/elecciones-celebradas/resultados-elecciones/"
-  },
-  {
-    id: "rtve",
-    name: "RTVE Datos \xB7 Especial 29N",
-    description: "Escrutinio oficial en directo, mapa provincial y \xFAltimo esca\xF1o",
-    url: "https://www.rtve.es/noticias/elecciones/"
-  },
-  {
-    id: "lasexta",
-    name: "laSexta \xB7 Pact\xF3metro 29N",
-    description: "Seguimiento especial Al Rojo Vivo y calculadora de pactos",
-    url: "https://www.lasexta.com/elecciones/"
-  }
-];
-function computeParticipationTimeline(escrutadoPct, finalTurnout29N, turnout23J) {
-  const p14 = Number((40.48 + (finalTurnout29N - turnout23J) * 0.45).toFixed(2));
-  const p18 = Number((53.13 + (finalTurnout29N - turnout23J) * 0.75).toFixed(2));
-  const p20 = Number(finalTurnout29N.toFixed(2));
-  return [
-    { time: "14:00", label: "1er Avance (14:00h)", pct29N: p14, pct23J: 40.48 },
-    { time: "18:00", label: "2\xBA Avance (18:00h)", pct29N: p18, pct23J: 53.13 },
-    {
-      time: "20:00",
-      label: escrutadoPct < 99 ? "Estimaci\xF3n Cierre (20:00h)" : "Participaci\xF3n Final (20:00h)",
-      pct29N: p20,
-      pct23J: Number(turnout23J.toFixed(2))
-    }
-  ];
-}
-function buildEleccionesSnapshot(opts) {
-  const mode = opts.mode;
-  const clampedProgress = mode === "23j" || mode === "simulator" ? 100 : Math.max(8, Math.min(100, Number(opts.progressPct ?? 88)));
-  const targetShares = mode === "simulator" && opts.customNationalShares ? { ...DEFAULT_29N_SHARES, ...opts.customNationalShares } : DEFAULT_29N_SHARES;
-  const ratioPP = (targetShares.pp ?? 33.8) / PARTIES_META.pp.pct23J;
-  const ratioPSOE = (targetShares.psoe ?? 29.4) / PARTIES_META.psoe.pct23J;
-  const ratioVOX = (targetShares.vox ?? 14.2) / PARTIES_META.vox.pct23J;
-  const ratioSumar = (targetShares.sumar ?? 8.6) / PARTIES_META.sumar.pct23J;
-  const podemosNat = Math.max(0, targetShares.podemos ?? 3.4);
-  const salfNat = Math.max(0, targetShares.salf ?? 2.3);
-  const turnoutBoost = mode === "23j" ? 0 : mode === "simulator" ? 1.8 : 2.1;
-  const nationalPartyVotes = {};
-  const nationalPartySeats = {};
-  for (const pid of Object.keys(PARTIES_META)) {
-    nationalPartyVotes[pid] = 0;
-    nationalPartySeats[pid] = 0;
-  }
-  let totalCensus = 0;
-  let totalVotesAll = 0;
-  let totalEscrutadoWeighted = 0;
-  const totalMesas = 60314;
-  const provinces = [];
-  for (const p of PROVINCE_BASELINES) {
-    const ruralSpeedDelta = (0.5 - p.urbanWeight) * 14 * (1 - clampedProgress / 100);
-    const provEscrutado = mode === "23j" || mode === "simulator" ? 100 : Number(Math.max(4, Math.min(100, clampedProgress + ruralSpeedDelta)).toFixed(1));
-    const provTurnout = Number(
-      Math.min(82, Math.max(46, p.turnout23J + turnoutBoost)).toFixed(2)
-    );
-    const fullTurnoutVotes = Math.round(p.census * (provTurnout / 100));
-    const countedVotes = Math.round(fullTurnoutVotes * (provEscrutado / 100));
-    totalCensus += p.census;
-    totalVotesAll += countedVotes;
-    totalEscrutadoWeighted += p.census * provEscrutado;
-    const rawShares = {};
-    if (mode === "23j") {
-      for (const [pid, sh] of Object.entries(p.shares23J)) {
-        rawShares[pid] = sh;
-      }
-    } else {
-      const urbanBiasRemaining = (1 - provEscrutado / 100) * p.urbanWeight;
-      const earlyPPBoost = 1 + urbanBiasRemaining * 0.08;
-      const earlyPSOEOffset = 1 - urbanBiasRemaining * 0.06;
-      if (p.shares23J.pp) rawShares.pp = p.shares23J.pp * ratioPP * earlyPPBoost;
-      if (p.shares23J.psoe) rawShares.psoe = p.shares23J.psoe * ratioPSOE * earlyPSOEOffset;
-      if (p.shares23J.vox) rawShares.vox = p.shares23J.vox * ratioVOX;
-      if (p.shares23J.sumar) {
-        rawShares.sumar = p.shares23J.sumar * ratioSumar;
-        rawShares.podemos = Math.max(0.8, p.shares23J.sumar * (podemosNat / 12.33));
-      }
-      if (salfNat > 0) {
-        rawShares.salf = Math.max(0.4, salfNat * (0.75 + p.urbanWeight * 0.55));
-      }
-      if (p.shares23J.erc) rawShares.erc = p.shares23J.erc * ((targetShares.erc ?? 1.7) / PARTIES_META.erc.pct23J);
-      if (p.shares23J.junts) rawShares.junts = p.shares23J.junts * ((targetShares.junts ?? 1.65) / PARTIES_META.junts.pct23J);
-      if (p.shares23J.bildu) rawShares.bildu = p.shares23J.bildu * ((targetShares.bildu ?? 1.5) / PARTIES_META.bildu.pct23J);
-      if (p.shares23J.pnv) rawShares.pnv = p.shares23J.pnv * ((targetShares.pnv ?? 1.15) / PARTIES_META.pnv.pct23J);
-      if (p.shares23J.bng) rawShares.bng = p.shares23J.bng * ((targetShares.bng ?? 0.78) / PARTIES_META.bng.pct23J);
-      if (p.shares23J.cca) rawShares.cca = p.shares23J.cca * ((targetShares.cca ?? 0.48) / PARTIES_META.cca.pct23J);
-      if (p.shares23J.upn) rawShares.upn = p.shares23J.upn * ((targetShares.upn ?? 0.22) / PARTIES_META.upn.pct23J);
-    }
-    const sumShares = Object.values(rawShares).reduce((a, b) => a + b, 0) || 1;
-    const otherReserve = 2.1;
-    const normFactor = (100 - otherReserve) / sumShares;
-    const votesByParty = {};
-    for (const [pid, raw] of Object.entries(rawShares)) {
-      const pct = raw * normFactor;
-      const v = Math.round(countedVotes * (pct / 100));
-      votesByParty[pid] = v;
-      nationalPartyVotes[pid] = (nationalPartyVotes[pid] || 0) + v;
-    }
-    const dhondt = mode === "23j" ? {
-      seatsByParty: { ...p.seats23J },
-      tightestRace: calculateDhondtForProvince(votesByParty, countedVotes, p.seats).tightestRace
-    } : calculateDhondtForProvince(votesByParty, countedVotes, p.seats);
-    for (const [pid, s] of Object.entries(dhondt.seatsByParty)) {
-      nationalPartySeats[pid] = (nationalPartySeats[pid] || 0) + s;
-    }
-    const breakdown = Object.entries(votesByParty).map(([pid, votes]) => {
-      const meta = PARTIES_META[pid];
-      if (!meta) return null;
-      return {
-        partyId: pid,
-        shortName: meta.shortName,
-        color: meta.color,
-        bloc: meta.bloc,
-        votes,
-        pct: countedVotes > 0 ? Number((votes / countedVotes * 100).toFixed(2)) : 0,
-        seats: dhondt.seatsByParty[pid] || 0,
-        seats23J: p.seats23J[pid] || 0
-      };
-    }).filter((x) => Boolean(x)).sort((a, b) => b.seats - a.seats || b.votes - a.votes);
-    const winner = breakdown[0];
-    const ccaaMeta = CCAA_DEFS[p.ccaaId];
-    provinces.push({
-      id: p.id,
-      name: p.name,
-      ccaaId: p.ccaaId,
-      ccaaName: ccaaMeta?.name || p.ccaaId,
-      totalSeats: p.seats,
-      census: p.census,
-      escrutadoPct: provEscrutado,
-      participacionPct: provTurnout,
-      participacion23JPct: p.turnout23J,
-      totalVotes: countedVotes,
-      winnerPartyId: winner?.partyId || "pp",
-      winnerShortName: winner?.shortName || "PP",
-      winnerColor: winner?.color || "#0056A7",
-      winnerBloc: winner?.bloc || "right",
-      parties: breakdown,
-      tightestRace: dhondt.tightestRace
-    });
-  }
-  const ccaas = Object.values(CCAA_DEFS).map((ccaa) => {
-    const cProvs = provinces.filter((pr) => pr.ccaaId === ccaa.id);
-    const cCensus = cProvs.reduce((a, pr) => a + pr.census, 0);
-    const cVotes = cProvs.reduce((a, pr) => a + pr.totalVotes, 0);
-    const cSeats = cProvs.reduce((a, pr) => a + pr.totalSeats, 0);
-    const cEscrutado = cCensus > 0 ? Number((cProvs.reduce((a, pr) => a + pr.escrutadoPct * pr.census, 0) / cCensus).toFixed(1)) : 100;
-    const cPart = cCensus > 0 ? Number((cProvs.reduce((a, pr) => a + pr.participacionPct * pr.census, 0) / cCensus).toFixed(2)) : 70;
-    const cPart23J = cCensus > 0 ? Number((cProvs.reduce((a, pr) => a + pr.participacion23JPct * pr.census, 0) / cCensus).toFixed(2)) : 70;
-    const aggParty = {};
-    for (const pr of cProvs) {
-      for (const b of pr.parties) {
-        if (!aggParty[b.partyId]) {
-          aggParty[b.partyId] = { seats: 0, seats23J: 0, votes: 0 };
-        }
-        aggParty[b.partyId].seats += b.seats;
-        aggParty[b.partyId].seats23J += b.seats23J;
-        aggParty[b.partyId].votes += b.votes;
-      }
-    }
-    const cParties = Object.entries(aggParty).map(([pid, st]) => {
-      const meta = PARTIES_META[pid];
-      return {
-        partyId: pid,
-        shortName: meta.shortName,
-        color: meta.color,
-        bloc: meta.bloc,
-        seats: st.seats,
-        seats23J: st.seats23J,
-        votes: st.votes,
-        pct: cVotes > 0 ? Number((st.votes / cVotes * 100).toFixed(2)) : 0
-      };
-    }).sort((a, b) => b.seats - a.seats || b.votes - a.votes);
-    const winner = cParties[0];
-    const leftSeats = cParties.filter((x) => x.bloc === "left").reduce((a, b) => a + b.seats, 0);
-    const rightSeats = cParties.filter((x) => x.bloc === "right").reduce((a, b) => a + b.seats, 0);
-    const regionalSeats = cParties.filter((x) => x.bloc === "regional").reduce((a, b) => a + b.seats, 0);
-    return {
-      id: ccaa.id,
-      name: ccaa.name,
-      shortName: ccaa.shortName,
-      totalSeats: cSeats,
-      census: cCensus,
-      escrutadoPct: cEscrutado,
-      participacionPct: cPart,
-      participacion23JPct: cPart23J,
-      totalVotes: cVotes,
-      winnerPartyId: winner?.partyId || "pp",
-      winnerShortName: winner?.shortName || "PP",
-      winnerColor: winner?.color || "#0056A7",
-      winnerBloc: winner?.bloc || "right",
-      leftSeats,
-      rightSeats,
-      regionalSeats,
-      parties: cParties,
-      provinceIds: cProvs.map((pr) => pr.id)
-    };
-  });
-  const parties = Object.values(PARTIES_META).map((meta) => {
-    const seats = nationalPartySeats[meta.id] || 0;
-    const votes = nationalPartyVotes[meta.id] || 0;
-    const pct = totalVotesAll > 0 ? Number((votes / totalVotesAll * 100).toFixed(2)) : 0;
-    return {
-      id: meta.id,
-      shortName: meta.shortName,
-      fullName: meta.fullName,
-      color: meta.color,
-      bloc: meta.bloc,
-      spectrumOrder: meta.spectrumOrder,
-      seats,
-      seats23J: meta.seats23J,
-      seatDiff: seats - meta.seats23J,
-      votes,
-      pct,
-      pct23J: meta.pct23J,
-      votesPerSeat: seats > 0 ? Math.round(votes / seats) : 0
-    };
-  }).filter((p) => p.seats > 0 || p.votes > 0 || p.seats23J > 0).sort((a, b) => b.seats - a.seats || b.votes - a.votes);
-  const avgEscrutado = totalCensus > 0 ? Number((totalEscrutadoWeighted / totalCensus).toFixed(2)) : 100;
-  const avgTurnout = totalCensus > 0 ? Number(
-    (provinces.reduce((a, pr) => a + pr.participacionPct * pr.census, 0) / totalCensus).toFixed(2)
-  ) : 70.4;
-  const avgTurnout23J = totalCensus > 0 ? Number(
-    (provinces.reduce((a, pr) => a + pr.participacion23JPct * pr.census, 0) / totalCensus).toFixed(2)
-  ) : 66.59;
-  const leftBlocSeats = parties.filter((p) => p.bloc === "left").reduce((a, b) => a + b.seats, 0);
-  const rightBlocSeats = parties.filter((p) => p.bloc === "right").reduce((a, b) => a + b.seats, 0);
-  const regionalBlocSeats = parties.filter((p) => p.bloc === "regional").reduce((a, b) => a + b.seats, 0);
-  const tightestProvinces = provinces.filter((p) => p.tightestRace !== null).sort((a, b) => (a.tightestRace?.quotientMarginPct ?? 99) - (b.tightestRace?.quotientMarginPct ?? 99)).slice(0, 8).map((p) => ({
-    provinceId: p.id,
-    provinceName: p.name,
-    ccaaName: p.ccaaName,
-    escrutadoPct: p.escrutadoPct,
-    totalSeats: p.totalSeats,
-    race: p.tightestRace
-  }));
-  const defaultSourceName = mode === "23j" ? "Hist\xF3rico Oficial JEC / Ministerio del Interior (23J 2023)" : mode === "simulator" ? "Simulador Matem\xE1tico LOREG (Ley D\u2019Hondt \xB7 52 Circunscripciones)" : "Seguimiento 29N \xB7 Motor D\u2019Hondt Progresivo (52 Circunscripciones)";
-  const disclaimer = mode === "23j" ? "Datos hist\xF3ricos verificados de las Elecciones Generales del 23 de julio de 2023 (350 esca\xF1os)." : mode === "simulator" ? "C\xE1lculo exacto mediante Ley D\u2019Hondt (barrera del 3% provincial) sobre las 52 circunscripciones." : opts.isOfficialLiveFeed ? "Datos sincronizados con fuente oficial p\xFAblica en tiempo real." : "Modelo de escrutinio progresivo 29N calculado con Ley D\u2019Hondt sobre las 52 circunscripciones; verifica el recuento definitivo en los enlaces oficiales y se\xF1ales TV en directo.";
-  return {
-    mode,
-    sourceInfo: {
-      sourceName: opts.sourceName || defaultSourceName,
-      isOfficialLiveFeed: Boolean(opts.isOfficialLiveFeed),
-      fetchedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      disclaimer,
-      upstreamStatus: opts.upstreamStatus || (mode === "23j" ? "verified_archive" : "dhondt_engine")
-    },
-    summary: {
-      escrutadoPct: avgEscrutado,
-      participacionPct: avgTurnout,
-      participacion23JPct: avgTurnout23J,
-      totalVotes: totalVotesAll,
-      censusTotal: totalCensus,
-      mesasEscrutadas: Math.round(avgEscrutado / 100 * totalMesas),
-      mesasTotales: totalMesas,
-      totalSeats: 350,
-      mayoriaAbsoluta: 176,
-      leftBlocSeats,
-      rightBlocSeats,
-      regionalBlocSeats
-    },
-    parties,
-    ccaas,
-    provinces,
-    tightestProvinces,
-    participationTimeline: computeParticipationTimeline(avgEscrutado, avgTurnout, avgTurnout23J),
-    officialLinks: OFFICIAL_LINKS_29N
-  };
-}
-
-// server/services/elecciones29nService.ts
-var upstreamCache = new LruTtlCache(8, 6e4);
-function computeMadridEveningProgress() {
-  try {
-    const now = /* @__PURE__ */ new Date();
-    const parts = new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Europe/Madrid",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false
-    }).formatToParts(now);
-    const h = Number(parts.find((p) => p.type === "hour")?.value ?? "21");
-    const m = Number(parts.find((p) => p.type === "minute")?.value ?? "15");
-    const minutesAfter20 = (h >= 20 ? h - 20 : h + 4) * 60 + m;
-    if (minutesAfter20 <= 30) return 22;
-    if (minutesAfter20 >= 210) return 99.1;
-    const pct = 22 + (minutesAfter20 - 30) / 180 * 77.1;
-    return Number(pct.toFixed(1));
-  } catch {
-    return 86.4;
-  }
-}
-async function probeOfficialSources(forceRefresh = false) {
-  const cached = !forceRefresh ? upstreamCache.get("probe") : void 0;
-  if (cached) return cached;
-  const candidates = [
-    {
-      label: "Infoelectoral \xB7 Ministerio del Interior",
-      url: "https://infoelectoral.interior.gob.es/es/elecciones-celebradas/resultados-elecciones/"
-    },
-    {
-      label: "RTVE Datos \xB7 Elecciones",
-      url: "https://www.rtve.es/noticias/elecciones/"
-    }
-  ];
-  let reachable = false;
-  let sourceLabel = "Motor D\u2019Hondt 52 Circunscripciones";
-  for (const cand of candidates) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 2200);
-    try {
-      const res = await fetch(cand.url, {
-        method: "HEAD",
-        signal: ctrl.signal,
-        headers: { "User-Agent": "RiffanTV-Elecciones29N/1.0" }
-      });
-      if (res.ok || res.status === 301 || res.status === 302) {
-        reachable = true;
-        sourceLabel = cand.label;
-        break;
-      }
-    } catch {
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  const out = {
-    checkedAt: Date.now(),
-    reachable,
-    sourceLabel
-  };
-  upstreamCache.set("probe", out);
-  return out;
-}
-async function getElecciones29nPayload(params) {
-  const mode = params.mode === "23j" || params.mode === "simulator" ? params.mode : "live";
-  const probe = mode === "live" ? await probeOfficialSources(Boolean(params.forceRefresh)) : null;
-  const effectiveProgress = mode === "live" ? Number.isFinite(params.progress) ? Math.max(5, Math.min(100, Number(params.progress))) : computeMadridEveningProgress() : 100;
-  return buildEleccionesSnapshot({
-    mode,
-    progressPct: effectiveProgress,
-    customNationalShares: params.customShares,
-    isOfficialLiveFeed: false,
-    upstreamStatus: probe ? probe.reachable ? `connected_portal:${probe.sourceLabel}` : "dhondt_progressive_engine" : void 0
-  });
-}
-
 // server/routes/eleccionesRoutes.ts
+var ELECTION_DESK_SPEC = [
+  { channelId: "tdt-lasexta", fallbackName: "laSexta HD", network: "Atresmedia", role: "Especial Al Rojo Vivo \xB7 Pact\xF3metro 29N" },
+  { channelId: "tdt-la1", fallbackName: "La 1 UHD", network: "RTVE", role: "Especial Informativo & Sondeo RTVE" },
+  { channelId: "tdt-antena3", fallbackName: "Antena 3 HD", network: "Atresmedia", role: "Avance Informativo y An\xE1lisis" },
+  { channelId: "tdt-24h", fallbackName: "Canal 24 Horas", network: "RTVE", role: "Escrutinio minuto a minuto 24h" },
+  { channelId: "tdt-3cat", fallbackName: "TV3 / 324", network: "3Cat", role: "Cobertura Catalunya y esca\xF1os" }
+];
 function registerEleccionesRoutes(app2) {
-  app2.get("/api/elecciones/29n", async (req, res) => {
-    try {
-      res.setHeader("Cache-Control", "no-store");
-      const rawMode = String(req.query.mode || "live").trim().toLowerCase();
-      const mode = rawMode === "23j" ? "23j" : rawMode === "simulator" ? "simulator" : "live";
-      const rawProgress = Number(req.query.progress);
-      const progress = Number.isFinite(rawProgress) ? rawProgress : void 0;
-      const forceRefresh = req.query.refresh === "1";
-      const data = await getElecciones29nPayload({
-        mode,
-        progress,
-        forceRefresh
-      });
-      res.json({ success: true, ...data });
-    } catch (err) {
-      res.status(500).json({
-        success: false,
-        error: err instanceof Error ? err.message : "Error cargando datos del escrutinio 29N"
-      });
-    }
-  });
-  app2.post("/api/elecciones/29n/simulate", async (req, res) => {
-    try {
-      res.setHeader("Cache-Control", "no-store");
-      const shares = req.body?.shares;
-      if (!shares || typeof shares !== "object") {
-        return res.status(400).json({
-          success: false,
-          error: "Se requiere un objeto shares con los porcentajes de voto."
-        });
-      }
-      const cleanShares = {};
-      for (const [key, val] of Object.entries(shares)) {
-        const num = Number(val);
-        if (Number.isFinite(num) && num >= 0 && num <= 70) {
-          cleanShares[String(key).toLowerCase()] = num;
-        }
-      }
-      const data = await getElecciones29nPayload({
-        mode: "simulator",
-        customShares: cleanShares
-      });
-      res.json({ success: true, ...data });
-    } catch (err) {
-      res.status(500).json({
-        success: false,
-        error: err instanceof Error ? err.message : "Error ejecutando simulaci\xF3n D\u2019Hondt"
-      });
-    }
+  app2.get("/api/elecciones/summary", (_req, res) => {
+    const channelById = new Map(SPANISH_TDT_CHANNELS.map((ch) => [ch.id, ch]));
+    const tvDesk = ELECTION_DESK_SPEC.map((spec) => {
+      const found = channelById.get(spec.channelId);
+      return {
+        channelId: spec.channelId,
+        name: found?.name || spec.fallbackName,
+        network: spec.network,
+        role: spec.role,
+        hasLiveFeed: Boolean(found && found.channels && found.channels.length > 0)
+      };
+    });
+    res.json({
+      success: true,
+      event: "Especial 29N \xB7 Escrutinio y Pact\xF3metro",
+      totalSeats: 350,
+      majoritySeats: 176,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      tvDesk
+    });
   });
 }
 
@@ -74597,6 +74350,118 @@ async function requireAdminRequest(req, res, next) {
   res.status(401).json({ ok: false, error: "Token de administrador inv\xE1lido o caducado." });
 }
 
+// server/services/featureFlags.ts
+var DEFAULT_FLAGS = {
+  v2_design_system: {
+    key: "v2_design_system",
+    label: "Riffan OS v2 Design System",
+    description: "Activa tokens Obsidian Cinematic (@theme), 4 radios oficiales y primitivos v2.",
+    phase: "F1",
+    enabled: true
+  },
+  v2_home: {
+    key: "v2_home",
+    label: "Home v2 Redise\xF1ada",
+    description: "Ancho max-w-screen-2xl, HeroCinema 21:9, b\xFAsqueda unificada y carriles personalizados.",
+    phase: "F3",
+    enabled: true
+  },
+  v2_worldshell: {
+    key: "v2_worldshell",
+    label: "WorldShell & Navegaci\xF3n Unificada",
+    description: "Sidebar colapsable Desktop, BottomBar M\xF3vil, WorldSwitcher y gesti\xF3n de foco TV.",
+    phase: "F4",
+    enabled: true
+  },
+  v2_mediacard: {
+    key: "v2_mediacard",
+    label: "MediaCard & Rail v2",
+    description: "Tarjetas GPU 60fps con progreso de visionado y badges unificados.",
+    phase: "F1",
+    enabled: true
+  },
+  v2_command_palette: {
+    key: "v2_command_palette",
+    label: "Command Palette (Cmd+K)",
+    description: "B\xFAsqueda global instant\xE1nea por teclado sobre mundos, canales, pel\xEDculas y partidos.",
+    phase: "F3",
+    enabled: true
+  }
+};
+var REDIS_FLAGS_KEY = "feature-flags:v2";
+var memoryFlags = /* @__PURE__ */ new Map();
+var hydrated = false;
+function ensureDefaults() {
+  const now = Date.now();
+  Object.keys(DEFAULT_FLAGS).forEach((key) => {
+    if (!memoryFlags.has(key)) {
+      memoryFlags.set(key, {
+        ...DEFAULT_FLAGS[key],
+        updatedAt: now
+      });
+    }
+  });
+}
+ensureDefaults();
+async function hydrateFeatureFlags() {
+  if (hydrated) return;
+  hydrated = true;
+  try {
+    const persisted = await loadDistributedKey(
+      REDIS_FLAGS_KEY
+    );
+    if (persisted && typeof persisted === "object") {
+      Object.keys(DEFAULT_FLAGS).forEach((key) => {
+        const entry = persisted[key];
+        if (entry && typeof entry.enabled === "boolean") {
+          memoryFlags.set(key, {
+            ...DEFAULT_FLAGS[key],
+            enabled: entry.enabled,
+            updatedAt: Number(entry.updatedAt) || Date.now(),
+            updatedBy: entry.updatedBy
+          });
+        }
+      });
+    }
+  } catch (err) {
+    logger.debug({ err }, "feature_flags_hydrate_fallback");
+  }
+}
+async function getAllFeatureFlags() {
+  await hydrateFeatureFlags();
+  ensureDefaults();
+  return Object.keys(DEFAULT_FLAGS).map((key) => memoryFlags.get(key));
+}
+async function getFeatureFlagMap() {
+  const list = await getAllFeatureFlags();
+  const out = {};
+  for (const item of list) {
+    out[item.key] = item.enabled;
+  }
+  return out;
+}
+function isFeatureFlagKey(raw) {
+  return Object.prototype.hasOwnProperty.call(DEFAULT_FLAGS, raw);
+}
+async function setFeatureFlag(key, enabled, updatedBy = "admin") {
+  await hydrateFeatureFlags();
+  ensureDefaults();
+  const prev = memoryFlags.get(key);
+  const next = {
+    ...prev,
+    enabled: Boolean(enabled),
+    updatedAt: Date.now(),
+    updatedBy
+  };
+  memoryFlags.set(key, next);
+  const serializable = {};
+  for (const [k, v] of memoryFlags.entries()) {
+    serializable[k] = v;
+  }
+  await saveDistributedKey(REDIS_FLAGS_KEY, serializable, 60 * 60 * 24 * 30);
+  return next;
+}
+
 // server/routes/adminRoutes.ts
 function summarizeQoeByPlatform() {
   const samples = getQoeRingBufferSnapshot();
@@ -74648,6 +74513,7 @@ async function buildAdminOverviewSnapshot(deps) {
   const qoeSummary = summarizeQoeByPlatform();
   const auditEvents = await loadRecentAdminAuditEvents(45);
   const improvements = getImprovementsSummary();
+  const featureFlags = await getAllFeatureFlags();
   return {
     ts: Date.now(),
     service: "naim-cine-engine",
@@ -74738,7 +74604,8 @@ async function buildAdminOverviewSnapshot(deps) {
     runtimeEvents: runtime.recentEvents,
     auditEvents,
     improvementsTotal: improvements.total,
-    improvementsByPhase: improvements.byPhase
+    improvementsByPhase: improvements.byPhase,
+    featureFlags
   };
 }
 function registerAdminRoutes(app2, deps) {
@@ -74747,6 +74614,11 @@ function registerAdminRoutes(app2, deps) {
     maxRequests: 20,
     windowMs: 6e4,
     keyPrefix: "admin-auth"
+  });
+  app2.get("/api/feature-flags", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    const [flags, descriptors] = await Promise.all([getFeatureFlagMap(), getAllFeatureFlags()]);
+    res.json({ ok: true, flags, descriptors });
   });
   app2.get("/api/admin/auth/status", async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -74910,6 +74782,38 @@ function registerAdminRoutes(app2, deps) {
       actor
     });
     res.json({ ok: true });
+  });
+  app2.get("/api/admin/feature-flags", requireAdminRequest, async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const [flags, descriptors] = await Promise.all([getFeatureFlagMap(), getAllFeatureFlags()]);
+    res.json({ ok: true, flags, descriptors });
+  });
+  app2.post("/api/admin/feature-flags", requireAdminRequest, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const key = String(req.body?.key || "").trim();
+    if (!isFeatureFlagKey(key)) {
+      res.status(400).json({ ok: false, error: `Feature flag desconocida: ${key}` });
+      return;
+    }
+    const enabled = Boolean(req.body?.enabled);
+    const actor = req.adminClaims?.email || "admin";
+    const updated = await setFeatureFlag(key, enabled, actor);
+    const [flags, descriptors] = await Promise.all([getFeatureFlagMap(), getAllFeatureFlags()]);
+    livePushHub.broadcastPublic("feature-flags:update", { flags, descriptors, ts: Date.now() });
+    await persistAdminAuditEvent({
+      actor,
+      action: "toggle_feature_flag",
+      target: key,
+      severity: "info",
+      details: { enabled }
+    });
+    runtimeMetrics.pushAdminEvent({
+      severity: "info",
+      category: "system",
+      message: `Feature flag "${key}" ${enabled ? "ACTIVADA" : "DESACTIVADA"}`,
+      actor
+    });
+    res.json({ ok: true, updated, flags, descriptors });
   });
 }
 
@@ -76292,7 +76196,15 @@ async function startServer() {
           roomPubSubBridge.startSyncLoop();
           void resolveActiveGnulaMirrors().catch((err) => logger.warn({ err }, "prewarm_gnula_failed"));
           setTimeout(() => {
-            void refreshLiveIptvRegistry(false).catch((err) => logger.warn({ err }, "prewarm_iptv_failed"));
+            void refreshLiveIptvRegistry(false).then(
+              () => channelHealthMonitor.prewarmFlagshipSignals(
+                [
+                  ...TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS,
+                  ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS)
+                ],
+                36
+              )
+            ).catch((err) => logger.warn({ err }, "prewarm_iptv_failed"));
           }, 250).unref?.();
           setTimeout(() => {
             void refreshFamelackAndWorldCatalog(false).catch((err) => logger.warn({ err }, "prewarm_world_failed"));
@@ -76316,8 +76228,8 @@ async function startServer() {
               ...getPermanent247SportsMatches(),
               ...getCachedSportsMatches()
             ],
-            3 * 60 * 1e3,
-            4500
+            2 * 60 * 1e3,
+            1500
           );
           startCatalogRefreshScheduler(15 * 60 * 1e3);
         } catch (err) {

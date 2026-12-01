@@ -4,11 +4,18 @@ export interface RankableVerifiedSignal {
   qualityScore?: number;
   height?: number;
   macroblockErrors?: number;
+  epgVerified?: boolean;
+  epgMatched?: boolean;
 }
 
 export function rankVerifiedSignals<T extends RankableVerifiedSignal>(list: T[]): T[] {
   if (!Array.isArray(list) || list.length <= 1) return Array.isArray(list) ? [...list] : [];
   return [...list].sort((a, b) => {
+    // EPG Tier: 0 = verified & matched, 1 = unverified (neutral), 2 = verified mismatch
+    const aEpgTier = a.epgVerified ? (a.epgMatched ? 0 : 2) : 1;
+    const bEpgTier = b.epgVerified ? (b.epgMatched ? 0 : 2) : 1;
+    if (aEpgTier !== bEpgTier) return aEpgTier - bEpgTier;
+
     const aErrors = typeof a.macroblockErrors === 'number' ? a.macroblockErrors : 0;
     const bErrors = typeof b.macroblockErrors === 'number' ? b.macroblockErrors : 0;
     if ((aErrors === 0) !== (bErrors === 0)) {
