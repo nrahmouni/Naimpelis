@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   RIFFAN OS v2 — OBSIDIAN CINEMATIC DESIGN TOKENS (@theme)
-   Official Palette: Obsidian (#08080C) + Electric Violet (#7C3AED) + Cyan (#38BDF8)
+   RIFFANTV (RTV) — OBSIDIAN CINEMATIC DESIGN TOKENS (@theme)
+   Official Palette: Obsidian (#08080C / #000000 OLED) + Electric Violet (#9146FF) + Cyan (#38BDF8)
    4 Radii Scale: 6px (sm), 12px (md), 20px (lg), 28px (xl)
    Themes: obsidian (default + oled variant), daylight, high-contrast
    ========================================================================== */
@@ -17,16 +17,16 @@
   --color-bg-subtle: #222230;
 
   /* Brand & Accents */
-  --color-brand-primary: #7c3aed;
+  --color-brand-primary: #9146ff;
   --color-brand-glow: #a78bfa;
   --color-accent-cyan: #38bdf8;
-  --color-accent: #7c3aed;
-  --color-accent-hover: #8b5cf6;
+  --color-accent: #9146ff;
+  --color-accent-hover: #7c3aed;
 
   /* Text */
-  --color-text-primary: #f4f4f5;
-  --color-text-secondary: #a1a1aa;
-  --color-text-muted: #71717a;
+  --color-text-primary: #f4f5f8;
+  --color-text-secondary: #a1a6b8;
+  --color-text-muted: #71768a;
 
   /* Borders */
   --color-border-subtle: rgba(255, 255, 255, 0.08);
@@ -40,8 +40,8 @@
   --color-connected: #10b981;
 
   /* World Accents */
-  --color-world-cine: #7c3aed;
-  --color-world-tv: #06b6d4;
+  --color-world-cine: #9146ff;
+  --color-world-tv: #38bdf8;
   --color-world-futbol: #10b981;
   --color-world-music: #3b82f6;
   --color-world-games: #a855f7;
@@ -66,7 +66,7 @@
   --shadow-elevation-1: 0 4px 16px rgba(0, 0, 0, 0.48);
   --shadow-elevation-2: 0 14px 38px rgba(0, 0, 0, 0.68);
   --shadow-elevation-3: 0 24px 64px rgba(0, 0, 0, 0.88);
-  --shadow-brand-glow: 0 8px 28px rgba(124, 58, 237, 0.32);
+  --shadow-brand-glow: 0 8px 28px rgba(145, 70, 255, 0.36);
 
   /* Spacing & Motion */
   --space-1: 4px;
@@ -93,20 +93,20 @@
   --bg-surface: #111118;
   --bg-elevated: #1a1a24;
 
-  --brand-primary: #7c3aed;
+  --brand-primary: #9146ff;
   --brand-glow: #a78bfa;
   --accent-cyan: #38bdf8;
 
-  --text-primary: #f4f4f5;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
+  --text-primary: #f4f5f8;
+  --text-secondary: #a1a6b8;
+  --text-muted: #71768a;
 
   --semantic-live: #ef4444;
   --semantic-win: #10b981;
   --semantic-warn: #f59e0b;
 
-  --world-cine: #7c3aed;
-  --world-tv: #06b6d4;
+  --world-cine: #9146ff;
+  --world-tv: #38bdf8;
   --world-futbol: #10b981;
   --world-music: #3b82f6;
   --world-games: #a855f7;
@@ -126,9 +126,9 @@
   --nc-text-primary: var(--text-primary);
   --nc-text-secondary: var(--text-secondary);
   --nc-accent: var(--brand-primary);
-  --nc-accent-hover: var(--brand-glow);
+  --nc-accent-hover: #7c3aed;
   --nc-border: rgba(255, 255, 255, 0.09);
-  --ambient-poster-glow: rgba(124, 58, 237, 0.24);
+  --ambient-poster-glow: rgba(145, 70, 255, 0.24);
   --nc-blur: 20px;
   --nc-density-pad: 1rem;
   --nc-duration-fast: 150ms;
@@ -147,8 +147,8 @@
   --nc-bg-elevated: #111118;
   --nc-bg-surface: #1a1a24;
   --nc-bg-subtle: #242433;
-  --nc-text-primary: #f4f4f5;
-  --nc-text-secondary: #a1a1aa;
+  --nc-text-primary: #f4f5f8;
+  --nc-text-secondary: #a1a6b8;
   --nc-border: rgba(255, 255, 255, 0.09);
 }
 
@@ -161,8 +161,8 @@
   --nc-bg-elevated: #0b0b10;
   --nc-bg-surface: #14141d;
   --nc-bg-subtle: #1d1d2a;
-  --nc-text-primary: #f4f4f5;
-  --nc-text-secondary: #a1a1aa;
+  --nc-text-primary: #f4f5f8;
+  --nc-text-secondary: #a1a6b8;
   --nc-border: rgba(255, 255, 255, 0.08);
 }
 

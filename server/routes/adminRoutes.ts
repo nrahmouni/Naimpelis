@@ -113,7 +113,7 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
 
   return {
     ts: Date.now(),
-    service: 'naim-cine-engine',
+    service: 'riffantv-engine',
     version: ENV.appVersionName,
     architecture: {
       controlPlane: {

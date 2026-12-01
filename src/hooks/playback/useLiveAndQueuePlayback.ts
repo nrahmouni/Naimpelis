@@ -564,7 +564,7 @@ export function useLiveAndQueuePlayback(
         orderedCandidates.length > 1
       ) {
         parallelPreflightRan = true;
-        const preflight = await verifyChannelPreplay({
+        let preflight = await verifyChannelPreplay({
           channelId: effectiveTdtCh.id,
           channelName: effectiveTdtCh.name,
           preferLang: chosenSignal.lang || 'ES',
@@ -579,9 +579,46 @@ export function useLiveAndQueuePlayback(
           signal,
         });
         if (reqSeq !== extractionReqSeqRef.current) return;
+
+        let activeCandidatePool = orderedCandidates;
+        if (!preflight.ok) {
+          const firstDiscarded = new Set(preflight.discardedTrackUrls || []);
+          const remainingCandidates = orderedCandidates.filter(
+            ({ sig }) => !firstDiscarded.has(sig.sourceUrl)
+          );
+          const retryPool =
+            remainingCandidates.length > 0 && remainingCandidates.length < orderedCandidates.length
+              ? remainingCandidates
+              : /espera|agotado|timeout/i.test(preflight.error || '')
+              ? orderedCandidates.slice(0, 6)
+              : [];
+
+          if (retryPool.length > 0) {
+            const retryPreflight = await verifyChannelPreplay({
+              channelId: effectiveTdtCh.id,
+              channelName: effectiveTdtCh.name,
+              preferLang: chosenSignal.lang || 'ES',
+              expectedProgram: liveProgramHint || '',
+              tracks: retryPool.map(({ sig }) => ({
+                id: sig.id,
+                label: sig.label,
+                lang: sig.lang || 'ES',
+                sourceUrl: sig.sourceUrl,
+                resolverType: sig.resolverType || 'tdt_hls',
+              })),
+              signal,
+            });
+            if (reqSeq !== extractionReqSeqRef.current) return;
+            if (retryPreflight.ok) {
+              preflight = retryPreflight;
+              activeCandidatePool = retryPool;
+            }
+          }
+        }
+
         discardedSet = new Set(preflight.discardedTrackUrls || []);
         if (preflight.ok) {
-          const picked = orderedCandidates[preflight.selectedTrackIndex] || orderedCandidates[0];
+          const picked = activeCandidatePool[preflight.selectedTrackIndex] || activeCandidatePool[0];
           if (picked) {
             resolvedSignalIndex = picked.idx;
             resolvedSignal = picked.sig;

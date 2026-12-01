@@ -24,17 +24,48 @@ export function usePlayerSubtitles({
   const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
   const autoLoadedKeyRef = useRef<string>('');
   const manualSelectionRef = useRef<boolean>(false);
+  const prevMediaKeyRef = useRef<string>('');
+  const selectReqIdRef = useRef<number>(0);
+  const activeSubIdRef = useRef<string>(activeSubId);
+  activeSubIdRef.current = activeSubId;
 
   const onResetMenusRef = useRef(onResetMenus);
   onResetMenusRef.current = onResetMenus;
 
+  const normalizeSubCode = (rawLang?: string, rawLabel?: string): string => {
+    const code = String(rawLang || '').trim().toUpperCase();
+    const lbl = String(rawLabel || '').trim().toUpperCase();
+    if (/^(ES|SPA|ESP|CASTELLANO)$/.test(code) || /ESPAÑOL|CASTELLANO|SPANISH/.test(lbl)) return 'ES';
+    if (/^(LAT)$/.test(code) || /LATIN/.test(lbl)) return 'LAT';
+    if (/^(CAT|CA)$/.test(code) || /CATAL/.test(lbl)) return 'CAT';
+    if (/^(EN|ENG|US|UK)$/.test(code) || /ENGLISH|INGL/.test(lbl)) return 'EN';
+    return code || 'SUB';
+  };
+
   useEffect(() => {
-    setActiveSubId('off');
-    setParsedCues([]);
-    setSubtitleOffsetSec(0);
-    autoLoadedKeyRef.current = '';
-    manualSelectionRef.current = false;
-    onResetMenusRef.current();
+    const mediaKey =
+      videoState.mode !== 'hls' && videoState.mode !== 'direct'
+        ? 'idle'
+        : [
+            videoState.mode,
+            videoState.tmdbId ?? videoState.seriesMeta?.tmdbId ?? '',
+            videoState.seriesMeta?.season ?? '',
+            videoState.seriesMeta?.episode ?? '',
+            videoState.rawSourceUrl || videoState.url || '',
+          ].join('|');
+
+    const isSameMedia = prevMediaKeyRef.current === mediaKey;
+    prevMediaKeyRef.current = mediaKey;
+
+    if (!isSameMedia) {
+      selectReqIdRef.current += 1;
+      setActiveSubId('off');
+      setParsedCues([]);
+      setSubtitleOffsetSec(0);
+      autoLoadedKeyRef.current = '';
+      manualSelectionRef.current = false;
+      onResetMenusRef.current();
+    }
 
     if (videoState.mode !== 'hls' && videoState.mode !== 'direct') {
       setSubtitleTracks([]);
@@ -54,12 +85,34 @@ export function usePlayerSubtitles({
       .replace(/\s*·\s*\d+x\d+.*$/i, '')
       .trim();
 
-    if (!detectedTmdbId && (!cleanTitle || videoState.isLive)) {
+    const mergeIntoTracks = (incoming: SubtitleTrackItem[]) => {
+      if (incoming.length === 0) return;
+      setSubtitleTracks((prev) => {
+        const base = isSameMedia ? [...prev] : [];
+        const seenKeys = new Set(base.map((s) => s.url || s.id));
+        let changed = !isSameMedia && base.length === 0;
+        for (const tr of incoming) {
+          const key = tr?.url || tr?.id;
+          if (key && !seenKeys.has(key)) {
+            seenKeys.add(key);
+            base.push(tr);
+            changed = true;
+          }
+        }
+        return changed ? base : prev;
+      });
+    };
+
+    if (!isSameMedia) {
       setSubtitleTracks(builtInSubs);
+    } else {
+      mergeIntoTracks(builtInSubs);
+    }
+
+    if (!detectedTmdbId && (!cleanTitle || videoState.isLive)) {
       return;
     }
 
-    setSubtitleTracks(builtInSubs);
     let cancelled = false;
     const qs = new URLSearchParams();
     if (detectedTmdbId) qs.set('tmdbId', String(detectedTmdbId));
@@ -69,16 +122,6 @@ export function usePlayerSubtitles({
       qs.set('season', String(videoState.seriesMeta.season));
       qs.set('episode', String(videoState.seriesMeta.episode));
     }
-
-    const normalizeSubCode = (rawLang?: string, rawLabel?: string): string => {
-      const code = String(rawLang || '').trim().toUpperCase();
-      const lbl = String(rawLabel || '').trim().toUpperCase();
-      if (/^(ES|SPA|ESP|CASTELLANO)$/.test(code) || /ESPAÑOL|CASTELLANO|SPANISH/.test(lbl)) return 'ES';
-      if (/^(LAT)$/.test(code) || /LATIN/.test(lbl)) return 'LAT';
-      if (/^(CAT|CA)$/.test(code) || /CATAL/.test(lbl)) return 'CAT';
-      if (/^(EN|ENG|US|UK)$/.test(code) || /ENGLISH|INGL/.test(lbl)) return 'EN';
-      return code || 'SUB';
-    };
 
     const getOrderedCandidates = (tracks: SubtitleTrackItem[]): SubtitleTrackItem[] => {
       const order =
@@ -95,8 +138,15 @@ export function usePlayerSubtitles({
     };
 
     const applyBestDefaultIfForeign = async (tracks: SubtitleTrackItem[]) => {
-      if (cancelled || tracks.length === 0 || manualSelectionRef.current) return;
-      const streamIdentity = `${videoState.url}|${videoState.activeTrackIndex}`;
+      if (
+        cancelled ||
+        tracks.length === 0 ||
+        manualSelectionRef.current ||
+        activeSubIdRef.current !== 'off'
+      ) {
+        return;
+      }
+      const streamIdentity = `${mediaKey}|${videoState.activeTrackIndex}`;
       if (autoLoadedKeyRef.current === streamIdentity) return;
 
       const activeTrack = videoState.tracks?.[videoState.activeTrackIndex];
@@ -153,16 +203,17 @@ export function usePlayerSubtitles({
       .then((r) => r.json())
       .then((data) => {
         if (!cancelled && Array.isArray(data?.tracks)) {
+          const incoming = data.tracks as SubtitleTrackItem[];
           const merged = [...builtInSubs];
           const seenKeys = new Set(merged.map((s) => s.url || s.id));
-          for (const tr of data.tracks as SubtitleTrackItem[]) {
+          for (const tr of incoming) {
             const key = tr?.url || tr?.id;
             if (key && !seenKeys.has(key)) {
               seenKeys.add(key);
               merged.push(tr);
             }
           }
-          setSubtitleTracks(merged);
+          mergeIntoTracks(merged);
           if (merged.length > 0) {
             void applyBestDefaultIfForeign(merged);
           }
@@ -191,43 +242,100 @@ export function usePlayerSubtitles({
 
   const handleSelectSubtitleTrack = async (trackId: string) => {
     manualSelectionRef.current = true;
-    setActiveSubId(trackId);
+    const reqId = ++selectReqIdRef.current;
+
     if (trackId === 'off') {
+      setActiveSubId('off');
       setParsedCues([]);
       return;
     }
+
     const found = subtitleTracks.find((s) => s.id === trackId);
-    if (!found) return;
-    if (found.rawContent) {
-      setParsedCues(parseSubtitleText(found.rawContent));
+    if (!found) {
+      setActiveSubId('off');
+      setParsedCues([]);
       return;
     }
-    if (found.url) {
-      try {
-        const res = await fetch(found.url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const text = await res.text();
-        const cues = parseSubtitleText(text);
+
+    setActiveSubId(trackId);
+    setParsedCues([]);
+
+    if (found.rawContent) {
+      const cues = parseSubtitleText(found.rawContent);
+      if (reqId !== selectReqIdRef.current) return;
+      if (cues.length > 0) {
         setParsedCues(cues);
-        if (cues.length === 0) {
-          showTransientToast(
-            pickLang(lang, {
-              es: 'Este subtítulo no contiene líneas válidas',
-              ca: 'Aquest subtítol no conté línies vàlides',
-              en: 'This subtitle track had no valid cues',
-            })
-          );
-        }
-      } catch {
         showTransientToast(
           pickLang(lang, {
-            es: 'No se pudo cargar este subtítulo',
-            ca: 'No s’ha pogut carregar aquest subtítol',
-            en: 'Failed to load subtitle',
+            es: `Subtítulos activados (${cues.length} líneas)`,
+            ca: `Subtítols activats (${cues.length} línies)`,
+            en: `Subtitles on (${cues.length} cues)`,
+          })
+        );
+      } else {
+        setActiveSubId('off');
+        showTransientToast(
+          pickLang(lang, {
+            es: 'Este subtítulo no contiene líneas válidas',
+            ca: 'Aquest subtítol no conté línies vàlides',
+            en: 'This subtitle track had no valid cues',
           })
         );
       }
+      return;
     }
+
+    const targetCode = normalizeSubCode(found.lang, found.label);
+    const attemptOrder = [
+      found,
+      ...subtitleTracks.filter(
+        (s) =>
+          s.id !== found.id &&
+          (s.rawContent || s.url) &&
+          normalizeSubCode(s.lang, s.label) === targetCode
+      ),
+    ];
+
+    for (const candidate of attemptOrder) {
+      if (reqId !== selectReqIdRef.current) return;
+      try {
+        let cues: ParsedSubtitleCue[] = [];
+        if (candidate.rawContent) {
+          cues = parseSubtitleText(candidate.rawContent);
+        } else if (candidate.url) {
+          const res = await fetch(candidate.url);
+          if (!res.ok) continue;
+          const text = await res.text();
+          cues = parseSubtitleText(text);
+        }
+        if (reqId !== selectReqIdRef.current) return;
+        if (cues.length > 0) {
+          setActiveSubId(candidate.id);
+          setParsedCues(cues);
+          showTransientToast(
+            pickLang(lang, {
+              es: `Subtítulos activados (${cues.length} líneas)`,
+              ca: `Subtítols activats (${cues.length} línies)`,
+              en: `Subtitles on (${cues.length} cues)`,
+            })
+          );
+          return;
+        }
+      } catch {
+        // try next backup candidate in the same language
+      }
+    }
+
+    if (reqId !== selectReqIdRef.current) return;
+    setActiveSubId('off');
+    setParsedCues([]);
+    showTransientToast(
+      pickLang(lang, {
+        es: 'No se pudo cargar este subtítulo · Prueba otro o carga un .SRT',
+        ca: 'No s’ha pogut carregar aquest subtítol · Prova un altre o carrega un .SRT',
+        en: 'Failed to load subtitle · Try another or upload .SRT',
+      })
+    );
   };
 
   const handleUploadLocalSubtitle = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -244,16 +352,30 @@ export function usePlayerSubtitles({
         lang: 'LOCAL',
         rawContent: content,
       };
+      manualSelectionRef.current = true;
+      selectReqIdRef.current += 1;
       setSubtitleTracks((prev) => [newTrack, ...prev]);
-      setActiveSubId(customId);
-      setParsedCues(cues);
-      showTransientToast(
-        pickLang(lang, {
-          es: `Subtítulos cargados (${cues.length} líneas)`,
-          ca: `Subtítols carregats (${cues.length} línies)`,
-          en: `Subtitles loaded (${cues.length} cues)`,
-        })
-      );
+      if (cues.length > 0) {
+        setActiveSubId(customId);
+        setParsedCues(cues);
+        showTransientToast(
+          pickLang(lang, {
+            es: `Subtítulos cargados (${cues.length} líneas)`,
+            ca: `Subtítols carregats (${cues.length} línies)`,
+            en: `Subtitles loaded (${cues.length} cues)`,
+          })
+        );
+      } else {
+        setActiveSubId('off');
+        setParsedCues([]);
+        showTransientToast(
+          pickLang(lang, {
+            es: 'El archivo no contiene subtítulos .SRT / .VTT válidos',
+            ca: 'El fitxer no conté subtítols .SRT / .VTT vàlids',
+            en: 'File contains no valid .SRT / .VTT cues',
+          })
+        );
+      }
     };
     reader.readAsText(file);
     e.target.value = '';

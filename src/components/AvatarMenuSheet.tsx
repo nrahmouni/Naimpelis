@@ -150,7 +150,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
       }),
       onClick: onOpenSmartTv,
       badge: hasConnectedSmartTv ? (
-        <span className="w-2.5 h-2.5 rounded-full bg-[var(--semantic-win)] shadow-[0_0_8px_#00F593]" />
+        <span className="w-2.5 h-2.5 rounded-full bg-[var(--semantic-win)] shadow-[0_0_8px_#10B981]" />
       ) : null,
     },
     {

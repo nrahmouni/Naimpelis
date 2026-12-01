@@ -31,9 +31,9 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  --radius-card: 14px;
+  --radius-card: 12px;
   --radius-card-lg: 20px;
-  --radius-sheet: 22px;
+  --radius-sheet: 28px;
   --radius-pill: 9999px;
 
   --shadow-elevation-1: 0 4px 14px rgba(0, 0, 0, 0.5);
@@ -50,7 +50,7 @@
   :root {
     --font-sans: 'Plus Jakarta Sans', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-display: 'Outfit', 'Plus Jakarta Sans', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-    --font-mono: var(--font-sans);
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
     /* Official RiffanTV Obsidian + Electric Violet + Cyan Tokens */
     --bg-obsidian: #08080c;
@@ -626,7 +626,7 @@ html:is(.is-google-tv, .tv-dpad-active) :is(button, a, [role="button"]) { scroll
 .card-4k-border-beam:hover { transform: translateY(-3px) scale(1.02); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.85), 0 0 32px rgba(245, 158, 11, 0.45); }
 .card-4k-border-beam::before {
   content: ''; position: absolute; top: -50%; left: -50%; width: 200%; height: 200%; pointer-events: none; z-index: 0;
-  background: conic-gradient(from 0deg at 50% 50%, transparent 0deg, transparent 45deg, #f59e0b 80deg, #00f593 115deg, #7c3aed 160deg, transparent 200deg, transparent 265deg, #38bdf8 305deg, #f59e0b 335deg, transparent 360deg);
+  background: conic-gradient(from 0deg at 50% 50%, transparent 0deg, transparent 45deg, #f59e0b 80deg, #10b981 115deg, #9146ff 160deg, transparent 200deg, transparent 265deg, #38bdf8 305deg, #f59e0b 335deg, transparent 360deg);
   animation: rotate-4k-beam 4s linear infinite; will-change: transform;
 }
 .card-4k-inner { position: relative; z-index: 1; border-radius: calc(1rem - 2.5px); height: 100%; width: 100%; overflow: hidden; background: #0d0d12; }

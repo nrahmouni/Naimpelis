@@ -245,7 +245,7 @@ export function useClipboxPlayback(ctx: PlaybackCoreContext) {
       });
 
       const fetchUrl = track.url.startsWith('/api/extract/stream')
-        ? `${track.url}${track.url.includes('directOnly=') ? '' : '&directOnly=1'}`
+        ? `${track.url}${track.url.includes('directOnly=') ? '' : `${track.url.includes('?') ? '&' : '?'}directOnly=1`}`
         : `/api/extract/stream?${params.toString()}`;
       const { ok: resOk, data, error: jsonErr } = await safeFetchJson<{
         success?: boolean;

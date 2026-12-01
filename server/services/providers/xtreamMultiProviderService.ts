@@ -2262,7 +2262,7 @@ export function injectPriorityXtreamTracksIntoChannels(
       const qMeta = inferProviderQualityMeta(item.name, item.categoryName);
       const knownHealth = channelHealthMonitor.getTrackHealth(item.playbackUrl);
       if (knownHealth?.status === 'down') continue;
-      const score = scorePriorityLiveTrack({
+      const baseScore = scorePriorityLiveTrack({
         name: item.name,
         categoryName: item.categoryName,
         langTag: lang,
@@ -2271,6 +2271,17 @@ export function injectPriorityXtreamTracksIntoChannels(
         freeSlots,
         latencyMs: knownHealth?.latencyMs,
       });
+      const isAntena3Shark720 =
+        targetId === 'tdt-antena3' &&
+        cat.providerId === 'shark-pro' &&
+        (qMeta.qualityLabel === '720p HD' ||
+          qMeta.qualityLabel === 'HD' ||
+          (/\b(?:720p?|hd)\b/i.test(item.name) && !/\b(?:1080|fhd|4k|uhd|2160|sd)\b/i.test(item.name)));
+      const isLasextaUltra4k =
+        targetId === 'tdt-lasexta' &&
+        cat.providerId === 'ultra-vip' &&
+        (qMeta.qualityLabel === '4K UHD' || /\b(?:4k|uhd|2160)\b/i.test(`${item.name} ${item.categoryName}`));
+      const score = baseScore + (isAntena3Shark720 || isLasextaUltra4k ? 50_000 : 0);
 
       const list = byChannelId.get(targetId) || [];
       list.push({
@@ -3417,18 +3428,30 @@ export async function probeProviderLiveHealth(
   }
 
   try {
+    let manifestTimedOut = false;
     const manifest = await Promise.race([
       resolveProviderLiveManifest(providerId, cleanId),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 5_600)),
+      new Promise<null>((resolve) =>
+        setTimeout(() => {
+          manifestTimedOut = true;
+          resolve(null);
+        }, 5_600)
+      ),
     ]);
     if (!manifest || !manifest.includes('#EXTM3U')) {
-      brokenLiveStreamCache.set(streamKey, true);
+      if (!manifestTimedOut) {
+        brokenLiveStreamCache.set(streamKey, true);
+      }
       const failRes: LiveHealthProbeResult = {
         ok: false,
         latencyMs: Date.now() - startedAt,
-        reason: 'Canal del proveedor sin señal activa',
+        reason: manifestTimedOut
+          ? 'Tiempo de espera agotado al conectar con el servidor IPTV'
+          : 'Canal del proveedor sin señal activa',
       };
-      liveHealthProbeCache.set(streamKey, failRes);
+      if (!manifestTimedOut) {
+        liveHealthProbeCache.set(streamKey, failRes);
+      }
       return failRes;
     }
 
@@ -3486,18 +3509,30 @@ export async function probeProviderLiveHealth(
     let mseIncompatible = false;
 
     if (segTokenMatch?.[1]) {
-      const seg = await Promise.race([
-        fetchProviderOpaqueSegment(segTokenMatch[1], 'bytes=0-196607').catch(() => null),
-        new Promise<null>((r) => setTimeout(() => r(null), 2_400)),
+      let segTimedOut = false;
+      let seg = await Promise.race([
+        fetchProviderOpaqueSegment(segTokenMatch[1], 'bytes=0-655359').catch(() => null),
+        new Promise<null>((r) =>
+          setTimeout(() => {
+            segTimedOut = true;
+            r(null);
+          }, 3_400)
+        ),
       ]);
       if (!seg || !seg.buffer || seg.buffer.length < 564) {
-        brokenLiveStreamCache.set(streamKey, true);
+        if (!segTimedOut) {
+          brokenLiveStreamCache.set(streamKey, true);
+        }
         const deadSegRes: LiveHealthProbeResult = {
           ok: false,
           latencyMs: Date.now() - startedAt,
-          reason: 'Segmento de vídeo inaccesible o error 502 en origen',
+          reason: segTimedOut
+            ? 'Tiempo de espera agotado al recibir segmento inicial'
+            : 'Segmento de vídeo inaccesible o error 502 en origen',
         };
-        liveHealthProbeCache.set(streamKey, deadSegRes);
+        if (!segTimedOut) {
+          liveHealthProbeCache.set(streamKey, deadSegRes);
+        }
         return deadSegRes;
       }
 
@@ -3522,9 +3557,32 @@ export async function probeProviderLiveHealth(
       }
 
       const probeKey = `${providerId}:${cleanId}`;
-      const codecInfo =
+      let codecInfo =
         probedStreamCache.get(probeKey) ||
-        (await probeDvbStreamFromBuffer(seg.buffer.subarray(0, 196_608), probeKey).catch(() => null));
+        (await probeDvbStreamFromBuffer(
+          seg.buffer.subarray(0, Math.min(655_360, seg.buffer.length)),
+          probeKey
+        ).catch(() => null));
+
+      if (
+        codecInfo?.hasAudio &&
+        ((codecInfo.audioSampleRate !== undefined && codecInfo.audioSampleRate <= 0) ||
+          (codecInfo.audioChannels !== undefined && codecInfo.audioChannels <= 0)) &&
+        seg.buffer.length <= 700_000
+      ) {
+        const widerSeg = await Promise.race([
+          fetchProviderOpaqueSegment(segTokenMatch[1], 'bytes=0-1572863').catch(() => null),
+          new Promise<null>((r) => setTimeout(() => r(null), 2_200)),
+        ]);
+        if (widerSeg?.buffer && widerSeg.buffer.length > seg.buffer.length) {
+          seg = widerSeg;
+          codecInfo =
+            (await probeDvbStreamFromBuffer(
+              seg.buffer.subarray(0, Math.min(1_572_864, seg.buffer.length)),
+              probeKey
+            ).catch(() => null)) || codecInfo;
+        }
+      }
 
       if (codecInfo) {
         if (
@@ -3540,7 +3598,9 @@ export async function probeProviderLiveHealth(
             fps: codecInfo.fps ? Math.round(codecInfo.fps) : fps,
             reason: 'Señal descartada por llegar sin pista de audio válida.',
           };
-          liveHealthProbeCache.set(streamKey, noAudioRes);
+          if (!codecInfo.hasAudio) {
+            liveHealthProbeCache.set(streamKey, noAudioRes);
+          }
           return noAudioRes;
         }
 

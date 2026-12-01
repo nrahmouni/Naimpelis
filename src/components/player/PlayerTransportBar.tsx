@@ -242,7 +242,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
 
         {/* Right Cluster: Fullscreen CC + HUD Audio Track + Video Quality + PiP + Orientation Rotate + Fullscreen */}
         <div className="relative flex items-center gap-1 shrink-0">
-          {isStageFullscreen && !isLive && onSelectSubtitleTrack && (
+          {!isLive && onSelectSubtitleTrack && (
             <div className="relative">
               <button
                 type="button"
@@ -261,9 +261,16 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               >
                 <Subtitles className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {activeSubTrack
-                    ? `CC · ${String(activeSubTrack.lang || 'SUB').toUpperCase()}`
-                    : 'CC'}
+                  {activeSubTrack ? (
+                    <>
+                      CC
+                      <span className={isStageFullscreen ? 'inline' : 'hidden sm:inline'}>
+                        {` · ${String(activeSubTrack.lang || 'SUB').toUpperCase()}`}
+                      </span>
+                    </>
+                  ) : (
+                    'CC'
+                  )}
                 </span>
               </button>
 

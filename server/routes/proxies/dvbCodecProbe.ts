@@ -124,7 +124,7 @@ export async function probeDvbStreamFromBuffer(
       '-f',
       'mpegts',
       '-analyzeduration',
-      '900000',
+      '2200000',
       '-probesize',
       String(preamble.length),
       '-show_streams',
@@ -147,13 +147,16 @@ export async function probeDvbStreamFromBuffer(
         // ignore
       }
       finish(null);
-    }, 1500);
+    }, 2200);
 
     proc.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
     proc.on('error', () => finish(null));
     proc.on('close', () => {
       const info = parseFfprobeStreamJson(Buffer.concat(stdoutChunks).toString('utf8'));
-      if (info && cacheKeyUrl) {
+      const incompleteAudioProbe = Boolean(
+        info?.hasAudio && ((info.audioSampleRate ?? 0) <= 0 || (info.audioChannels ?? 0) <= 0)
+      );
+      if (info && cacheKeyUrl && !incompleteAudioProbe) {
         probedStreamCache.set(cacheKeyUrl, info);
       }
       finish(info);

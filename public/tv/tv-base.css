@@ -85,14 +85,14 @@ input:focus,
 .tv-btn-primary {
   height: 56px;
   padding: 0 26px;
-  border-radius: 14px;
-  border: 1px solid #FFFFFF;
-  background: #FFFFFF;
-  color: #000000;
+  border-radius: 12px;
+  border: 1px solid rgba(167, 139, 250, 0.72);
+  background: #9146FF;
+  color: #FFFFFF;
   font-size: 18px;
   font-weight: 800;
   letter-spacing: -0.01em;
-  box-shadow: 0 6px 20px rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 24px rgba(145, 70, 255, 0.32);
   cursor: pointer;
   white-space: nowrap;
   display: -webkit-inline-flex;
@@ -113,8 +113,9 @@ input:focus,
 }
 .tv-btn-primary:hover,
 .tv-btn-primary:focus {
-  background: #F4F4F5;
-  color: #000000;
+  background: #7C3AED;
+  border-color: #FFFFFF;
+  color: #FFFFFF;
   -webkit-transform: scale(1.04);
   transform: scale(1.04);
 }
@@ -126,8 +127,9 @@ input:focus,
 }
 .tv-btn-primary.accent-purple:hover,
 .tv-btn-primary.accent-purple:focus {
-  background: #A78BFA;
-  color: #000000;
+  background: #7C3AED;
+  border-color: #FFFFFF;
+  color: #FFFFFF;
 }
 .tv-btn-primary.unlocked {
   background: #0F291E;

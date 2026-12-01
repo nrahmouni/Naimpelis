@@ -970,20 +970,20 @@ export function registerPrePlaybackRoutes(app: Express): void {
           ? (belixProbeChain = belixProbeChain.then(doVerify, doVerify))
           : doVerify();
 
-        const timeoutMs = isBelix ? 5_600 : 5_200;
+        const timeoutMs = isBelix ? 4_400 : 4_800;
+        let wrapperTimedOut = false;
         const sig = await Promise.race([
           sigPromise,
           new Promise<Awaited<ReturnType<typeof verifySignalHealth>>>((resolve) =>
-            setTimeout(
-              () =>
-                resolve({
-                  alive: false,
-                  reason: 'Tiempo de espera agotado al comprobar la señal.',
-                  latencyMs: timeoutMs,
-                  detectedAudioLangs: [],
-                }),
-              timeoutMs
-            )
+            setTimeout(() => {
+              wrapperTimedOut = true;
+              resolve({
+                alive: false,
+                reason: 'Tiempo de espera agotado al comprobar la señal.',
+                latencyMs: timeoutMs,
+                detectedAudioLangs: [],
+              });
+            }, timeoutMs)
           ),
         ]);
         const detected =
@@ -1023,9 +1023,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
           audioCodec: sig.audioCodec,
           ...trackEpg,
         };
-        if (!sig.alive) {
+        if (!sig.alive && !wrapperTimedOut) {
           channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, { failed: true });
-        } else {
+        } else if (sig.alive) {
           channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, {
             startupMs: sig.latencyMs,
             failed: false,
@@ -1034,6 +1034,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         return {
           ...entry,
           alive: sig.alive,
+          wrapperTimedOut,
           resolvedStreamUrl: sig.resolvedStreamUrl,
           verification,
         };
@@ -1060,9 +1061,28 @@ export function registerPrePlaybackRoutes(app: Express): void {
             ((r.verification.qualityScore ?? 0) >= 78 || (r.verification.height ?? 0) >= 1000)
         );
 
+      const normPreplayChanId = channelId.toLowerCase();
+      const isExplicitPreferredTrack = (tr: PreplayTrackInput): boolean => {
+        const lbl = String(tr.label || '');
+        const src = String(tr.sourceUrl || '');
+        if (normPreplayChanId === 'tdt-antena3') {
+          const isShark = /shark\s*pro/i.test(lbl) || /\/api\/providers\/live\/shark-pro\//i.test(src);
+          return (
+            isShark &&
+            (/720p/i.test(lbl) || (/\bhd\b/i.test(lbl) && !/\b(?:1080|fhd|4k|uhd|2160|sd)\b/i.test(lbl)))
+          );
+        }
+        if (normPreplayChanId === 'tdt-lasexta') {
+          const isUltra = /ultra\s*vip/i.test(lbl) || /\/api\/providers\/live\/ultra-vip\//i.test(src);
+          return isUltra && /\b(?:4k|uhd|2160)\b/i.test(lbl);
+        }
+        return false;
+      };
+
       const runWave = async (entries: typeof workingList) => {
         let waveResolved = false;
         let graceTimer: ReturnType<typeof setTimeout> | null = null;
+        let pendingExplicitCount = entries.filter((entry) => isExplicitPreferredTrack(entry.tr)).length;
         await new Promise<void>((resolveWave) => {
           let pending = entries.length;
           if (pending === 0) {
@@ -1076,10 +1096,22 @@ export function registerPrePlaybackRoutes(app: Express): void {
             resolveWave();
           };
           for (const entry of entries) {
+            const isExplicitEntry = isExplicitPreferredTrack(entry.tr);
             void verifyOne(entry)
               .then((evaluated) => {
                 pushEvaluated(evaluated);
-                if (evaluated.alive && hasCleanHighDef([evaluated]) && !graceTimer) {
+                if (isExplicitEntry) {
+                  pendingExplicitCount = Math.max(0, pendingExplicitCount - 1);
+                  if (evaluated.alive && !graceTimer) {
+                    graceTimer = setTimeout(finishWave, 200);
+                    return;
+                  }
+                }
+                if (
+                  pendingExplicitCount === 0 &&
+                  !graceTimer &&
+                  ((evaluated.alive && hasCleanHighDef([evaluated])) || hasCleanHighDef(aliveMatches))
+                ) {
                   graceTimer = setTimeout(finishWave, 350);
                 }
               })
@@ -1092,20 +1124,21 @@ export function registerPrePlaybackRoutes(app: Express): void {
       };
 
       const runBatchedPreplay = async () => {
-        await runWave(workingList.slice(0, 4));
+        await runWave(workingList.slice(0, 6));
         if (
-          workingList.length > 4 &&
+          workingList.length > 6 &&
           (!hasCleanHighDef(aliveMatches) || aliveMatches.length === 0) &&
-          Date.now() - routeStartedAt < 5_000
+          !aliveMatches.some((m) => isExplicitPreferredTrack(m.tr)) &&
+          Date.now() - routeStartedAt < 8_000
         ) {
-          await runWave(workingList.slice(4, 8));
+          await runWave(workingList.slice(6, 12));
         }
         if (
-          workingList.length > 8 &&
+          workingList.length > 12 &&
           aliveMatches.length === 0 &&
-          Date.now() - routeStartedAt < 5_600
+          Date.now() - routeStartedAt < 9_000
         ) {
-          await runWave(workingList.slice(8, 10));
+          await runWave(workingList.slice(12, 16));
         }
       };
 
@@ -1113,7 +1146,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const timer = setTimeout(() => {
           timedOutWithoutWinner = aliveMatches.length === 0;
           resolve();
-        }, 6_400);
+        }, 10_200);
         void runBatchedPreplay()
           .then(() => {
             clearTimeout(timer);
@@ -1137,14 +1170,16 @@ export function registerPrePlaybackRoutes(app: Express): void {
       if (timedOutWithoutWinner && aliveMatches.length === 0) {
         return res.status(504).json({
           success: false,
-          discardedTrackUrls: allEvaluated.filter((r) => !r.alive).map((r) => r.tr.sourceUrl),
+          discardedTrackUrls: allEvaluated
+            .filter((r) => !r.alive && !r.wrapperTimedOut)
+            .map((r) => r.tr.sourceUrl),
           error: 'Tiempo de espera agotado al verificar la señal en origen.',
           verification: null,
         });
       }
 
       const discardedTrackUrls = allEvaluated
-        .filter((r) => !r.alive)
+        .filter((r) => !r.alive && !r.wrapperTimedOut)
         .map((r) => r.tr.sourceUrl);
 
       const rankedAlive = rankVerifiedSignals(
@@ -1162,6 +1197,12 @@ export function registerPrePlaybackRoutes(app: Express): void {
           epgMatched: m.verification.epgMatched,
         }))
       );
+
+      const explicitIdx = rankedAlive.findIndex((m) => isExplicitPreferredTrack(m.tr));
+      if (explicitIdx > 0) {
+        const [preferredMatch] = rankedAlive.splice(explicitIdx, 1);
+        rankedAlive.unshift(preferredMatch);
+      }
 
       const primaryMatch = rankedAlive[0];
       if (primaryMatch) {

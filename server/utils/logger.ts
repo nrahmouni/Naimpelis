@@ -65,6 +65,6 @@ export const logger = pino({
     },
   },
   base: {
-    service: 'naim-cine-engine',
+    service: 'riffantv-engine',
   },
 });

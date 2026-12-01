@@ -229,9 +229,30 @@ export function registerIptvAndTdtRoutes(
       merged.push(pCh);
     }
 
-    const sortPostInjectedTracks = (tracks: SpanishTdtChannel['channels']) =>
+    const isExplicitPriorityChannelTrack = (
+      channelId: string,
+      tr: SpanishTdtChannel['channels'][number]
+    ): boolean => {
+      const src = String(tr.sourceUrl || '');
+      const lbl = `${tr.label || ''} ${tr.quality || ''}`;
+      if (channelId === 'tdt-antena3') {
+        const isShark = /shark\s*pro/i.test(lbl) || /\/api\/providers\/live\/shark-pro\//i.test(src);
+        return (
+          isShark &&
+          (/720p/i.test(lbl) || (/\bhd\b/i.test(lbl) && !/\b(?:1080|fhd|4k|uhd|2160|sd)\b/i.test(lbl)))
+        );
+      }
+      if (channelId === 'tdt-lasexta') {
+        const isUltra = /ultra\s*vip/i.test(lbl) || /\/api\/providers\/live\/ultra-vip\//i.test(src);
+        return isUltra && /\b(?:4k|uhd|2160)\b/i.test(lbl);
+      }
+      return false;
+    };
+
+    const sortPostInjectedTracks = (tracks: SpanishTdtChannel['channels'], channelId: string) =>
       [...tracks].sort((a, b) => {
         const score = (tr: (typeof tracks)[number]) => {
+          if (isExplicitPriorityChannelTrack(channelId, tr)) return 100_000;
           const isEs = String(tr.lang || '').toUpperCase() === 'ES' ? 10_000 : 0;
           const src = String(tr.sourceUrl || '');
           const cleanQ = String(tr.quality || '').trim();
@@ -255,16 +276,31 @@ export function registerIptvAndTdtRoutes(
       .filter((ch) => !EXCLUDED_NON_ASIAN_NOW_RE.test(String(ch.name || '')))
       .map((ch) => ({
         ...ch,
-        channels: sortPostInjectedTracks(ch.channels || []),
+        channels: sortPostInjectedTracks(ch.channels || [], ch.id),
       }));
 
     const payload = {
       success: true,
       iptvMeta: getIptvSyncMeta(),
-      channels: channelHealthMonitor.prioritizeChannels(withPriorityXtream).map((ch) => ({
-        ...ch,
-        logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
-      })),
+      channels: channelHealthMonitor.prioritizeChannels(withPriorityXtream).map((ch) => {
+        let nextChannels = ch.channels || [];
+        if (ch.id === 'tdt-antena3' || ch.id === 'tdt-lasexta') {
+          const prefIdx = nextChannels.findIndex(
+            (tr) => tr.health?.status !== 'down' && isExplicitPriorityChannelTrack(ch.id, tr)
+          );
+          if (prefIdx > 0) {
+            const copy = [...nextChannels];
+            const [picked] = copy.splice(prefIdx, 1);
+            copy.unshift(picked);
+            nextChannels = copy;
+          }
+        }
+        return {
+          ...ch,
+          channels: nextChannels,
+          logoUrl: ch.logoUrl || resolveOfficialChannelLogoUrl(ch) || undefined,
+        };
+      }),
     };
     tdtCatalogResponseCache.set(cacheKey, payload);
     res.setHeader('Cache-Control', 'public, max-age=60');

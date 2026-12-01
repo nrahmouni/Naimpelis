@@ -1,6 +1,6 @@
 {
-  "name": "NAIMCINE",
-  "description": "NAIMCINE — Tu sala privada para ver películas, series, fútbol en directo y YouTube sincronizado con tus amigos sin anuncios.",
+  "name": "RiffanTV",
+  "description": "RiffanTV — Tu sala privada para ver películas, series, fútbol en directo y TV sincronizada con amigos sin publicidad.",
   "requestFramePermissions": [
     "microphone"
   ],

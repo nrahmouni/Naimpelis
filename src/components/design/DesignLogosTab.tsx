@@ -20,7 +20,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
 
   return (
     <section className="space-y-6 animate-fade-in">
-      <div className="p-5 rounded-[var(--radius-xl)] bg-[#0F111D] border border-white/10 space-y-1">
+      <div className="p-5 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 space-y-1">
         <h2 className="text-base sm:text-lg font-display font-bold text-white flex items-center gap-2">
           <Sparkles className="w-5 h-5 text-[#9146FF]" />
           <span>Identidad Animada & Kit de Logos Oficiales</span>
@@ -31,7 +31,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div className="p-6 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 flex flex-col justify-between gap-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#C084FC]">
@@ -63,7 +63,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </p>
         </div>
 
-        <div className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div className="p-6 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 flex flex-col justify-between gap-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">
@@ -93,10 +93,10 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </p>
         </div>
 
-        <div className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div className="p-6 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 flex flex-col justify-between gap-4">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#00F593]">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#10B981]">
                 Carga en Bucle · 6,8s
               </span>
               <h3 className="text-base font-bold text-white mt-0.5">Loader R Perpetuo</h3>
@@ -120,15 +120,15 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           >
             <div className="flex flex-col items-center gap-2">
               <RiffanIcons.RiffanLoaderR size={78} animate="always" />
-              <span className="text-[10px] font-mono text-zinc-400">78px · Hero</span>
+              <span className="text-[10px] font-mono text-zinc-400 whitespace-nowrap">78px · Hero</span>
             </div>
             <div className="flex flex-col items-center gap-2">
               <RiffanIcons.RiffanLoaderR size={52} animate="always" />
-              <span className="text-[10px] font-mono text-zinc-400">52px · Player</span>
+              <span className="text-[10px] font-mono text-zinc-400 whitespace-nowrap">52px · Player</span>
             </div>
             <div className="flex flex-col items-center gap-2">
               <RiffanIcons.RiffanLoaderR size={32} animate="always" />
-              <span className="text-[10px] font-mono text-zinc-400">32px · Mini</span>
+              <span className="text-[10px] font-mono text-zinc-400 whitespace-nowrap">32px · Mini</span>
             </div>
           </div>
 
@@ -139,9 +139,9 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div id="logo-box-full" className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div id="logo-box-full" className="p-6 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 flex flex-col justify-between gap-4">
           <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#BF94FF]">Variante Principal</span>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#A78BFA]">Variante Principal</span>
             <h3 className="text-base font-bold text-white mt-1">Logo Completo Horizontal (R + Wordmark)</h3>
           </div>
           <div className="py-6 flex items-center justify-center bg-black/50 rounded-[var(--radius-lg)] border border-white/10">
@@ -161,7 +161,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
               onClick={() =>
                 onDownloadLogoSvg(
                   'riffantv-logo-full',
-                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" fill="none"><rect width="100%" height="100%" fill="#0B0C12"/><text x="110" y="62" font-family="sans-serif" font-weight="900" font-size="44" fill="#ffffff">Riffan<tspan fill="#9146FF">TV</tspan></text></svg>`
+                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 120" fill="none"><defs><linearGradient id="bg" x1="0" y1="0" x2="120" y2="120" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#171A2B"/><stop offset="100%" stop-color="#07080C"/></linearGradient><linearGradient id="st" x1="165" y1="96" x2="145" y2="416" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#A855F7"/><stop offset="100%" stop-color="#4C1D95"/></linearGradient><linearGradient id="lg" x1="215" y1="248" x2="386" y2="416" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#7C3AED"/><stop offset="50%" stop-color="#9146FF"/><stop offset="100%" stop-color="#38BDF8"/></linearGradient><linearGradient id="ar" x1="150" y1="96" x2="368" y2="278" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#C4B5FD"/></linearGradient></defs><rect width="420" height="120" rx="20" fill="#08080C"/><g transform="translate(18 16) scale(0.172)"><rect x="12" y="12" width="488" height="488" rx="116" fill="url(#bg)" stroke="rgba(255,255,255,0.16)" stroke-width="8"/><path d="M 156 96 H 214 L 184 416 H 126 C 117 416 112 409 113 399 L 143 111 C 144 102 149 96 156 96 Z" fill="url(#st)"/><path d="M 204 260 L 278 248 L 386 401 C 392 409 387 416 376 416 H 320 C 314 416 310 413 306 407 L 204 260 Z" fill="url(#lg)"/><path d="M 156 96 H 290 C 358 96 396 132 390 189 C 384 246 344 278 272 278 H 197 L 203 220 H 268 C 306 220 326 206 328 186 C 330 165 312 152 276 152 H 138.8 L 143 111 C 144 102 149 96 156 96 Z" fill="url(#ar)"/></g><text x="124" y="68" font-family="Outfit, Plus Jakarta Sans, sans-serif" font-weight="900" font-size="42" letter-spacing="-0.8" fill="#F4F5F8">Riffan<tspan fill="#9146FF">TV</tspan></text><text x="126" y="90" font-family="Plus Jakarta Sans, sans-serif" font-weight="700" font-size="11" letter-spacing="3.2" fill="#A1A6B8">ULTRA HD STREAMING</text></svg>`
                 )
               }
               className="flex-1 min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -172,7 +172,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
             <button
               type="button"
               onClick={() => onDownloadLogoPng('logo-box-full', 'riffantv-logo-full')}
-              className="flex-1 min-h-10 px-3 rounded-xl bg-[#9146FF] hover:bg-[#7C2AE8] text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="flex-1 min-h-10 px-3 rounded-xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Descargar PNG</span>
@@ -180,9 +180,9 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </div>
         </div>
 
-        <div id="logo-box-mark" className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div id="logo-box-mark" className="p-6 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 flex flex-col justify-between gap-4">
           <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#00F0FF]">Icono de Aplicación</span>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">Icono de Aplicación</span>
             <h3 className="text-base font-bold text-white mt-1">Isotipo Oficial (Cresta de Cinta 3D)</h3>
           </div>
           <div className="py-6 flex items-center justify-center bg-black/50 rounded-[var(--radius-lg)] border border-white/10">
@@ -194,7 +194,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
               onClick={() =>
                 onDownloadLogoSvg(
                   'riffantv-mark',
-                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none"><rect width="100%" height="100%" rx="30" fill="#10121C"/><text x="35" y="75" font-family="sans-serif" font-weight="900" font-size="54" fill="#9146FF">R</text></svg>`
+                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none"><defs><linearGradient id="bg" x1="60" y1="30" x2="452" y2="482" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#171A2B"/><stop offset="55%" stop-color="#07080C"/><stop offset="100%" stop-color="#020306"/></linearGradient><linearGradient id="st" x1="165" y1="96" x2="145" y2="416" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#A855F7"/><stop offset="48%" stop-color="#8B5CF6"/><stop offset="100%" stop-color="#4C1D95"/></linearGradient><linearGradient id="lg" x1="215" y1="248" x2="386" y2="416" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#7C3AED"/><stop offset="45%" stop-color="#9146FF"/><stop offset="100%" stop-color="#38BDF8"/></linearGradient><linearGradient id="ar" x1="150" y1="96" x2="368" y2="278" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="58%" stop-color="#F1EDFF"/><stop offset="100%" stop-color="#C4B5FD"/></linearGradient></defs><rect x="12" y="12" width="488" height="488" rx="116" fill="url(#bg)" stroke="rgba(255,255,255,0.16)" stroke-width="8"/><path d="M 156 96 H 214 L 184 416 H 126 C 117 416 112 409 113 399 L 143 111 C 144 102 149 96 156 96 Z" fill="url(#st)"/><path d="M 204 260 L 278 248 L 386 401 C 392 409 387 416 376 416 H 320 C 314 416 310 413 306 407 L 204 260 Z" fill="url(#lg)"/><path d="M 156 96 H 290 C 358 96 396 132 390 189 C 384 246 344 278 272 278 H 197 L 203 220 H 268 C 306 220 326 206 328 186 C 330 165 312 152 276 152 H 138.8 L 143 111 C 144 102 149 96 156 96 Z" fill="url(#ar)"/></svg>`
                 )
               }
               className="flex-1 min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -205,7 +205,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
             <button
               type="button"
               onClick={() => onDownloadLogoPng('logo-box-mark', 'riffantv-mark')}
-              className="flex-1 min-h-10 px-3 rounded-xl bg-[#9146FF] hover:bg-[#7C2AE8] text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="flex-1 min-h-10 px-3 rounded-xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Descargar PNG</span>
@@ -213,13 +213,13 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </div>
         </div>
 
-        <div id="logo-box-tv" className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div id="logo-box-tv" className="p-6 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 flex flex-col justify-between gap-4">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">Google TV Edition</span>
             <h3 className="text-base font-bold text-white mt-1">Emblema Google TV & Smart TV 10-Foot</h3>
           </div>
           <div className="py-6 flex items-center justify-center bg-black/50 rounded-[var(--radius-lg)] border border-white/10">
-            <div className="flex items-center gap-3 px-5 py-2.5 rounded-[var(--radius-lg)] bg-[#181A2A] border border-amber-400/30 shadow-[0_0_24px_rgba(251,191,36,0.15)]">
+            <div className="flex items-center gap-3 px-5 py-2.5 rounded-[var(--radius-lg)] bg-[#1A1A24] border border-amber-400/30 shadow-[0_0_24px_rgba(251,191,36,0.15)]">
               <RiffanBrandLogo size={42} withFrame frameStyle="glass" />
               <div>
                 <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
@@ -236,7 +236,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
               onClick={() =>
                 onDownloadLogoSvg(
                   'riffantv-smart-tv-badge',
-                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 80" fill="none"><rect width="100%" height="100%" rx="16" fill="#181A2A" stroke="#FBBF24"/><text x="40" y="50" font-family="sans-serif" font-weight="900" font-size="28" fill="#ffffff">RIFFANTV TV</text></svg>`
+                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 84" fill="none"><rect x="1.5" y="1.5" width="277" height="81" rx="20" fill="#1A1A24" stroke="rgba(251,191,36,0.45)" stroke-width="2"/><g transform="translate(16 14) scale(0.11)"><path d="M 156 96 H 214 L 184 416 H 126 C 117 416 112 409 113 399 L 143 111 C 144 102 149 96 156 96 Z" fill="#9146FF"/><path d="M 204 260 L 278 248 L 386 401 C 392 409 387 416 376 416 H 320 C 314 416 310 413 306 407 L 204 260 Z" fill="#38BDF8"/><path d="M 156 96 H 290 C 358 96 396 132 390 189 C 384 246 344 278 272 278 H 197 L 203 220 H 268 C 306 220 326 206 328 186 C 330 165 312 152 276 152 H 138.8 L 143 111 C 144 102 149 96 156 96 Z" fill="#FFFFFF"/></g><text x="82" y="42" font-family="Outfit, sans-serif" font-weight="900" font-size="22" fill="#F4F5F8">RIFFANTV</text><rect x="202" y="23" width="32" height="22" rx="6" fill="rgba(245,158,11,0.2)"/><text x="218" y="38" text-anchor="middle" font-family="JetBrains Mono, monospace" font-weight="700" font-size="12" fill="#FCD34D">TV</text><text x="82" y="61" font-family="Plus Jakarta Sans, sans-serif" font-weight="600" font-size="12" fill="#A1A6B8">Leanback Physical Remote</text></svg>`
                 )
               }
               className="flex-1 min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -247,7 +247,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
             <button
               type="button"
               onClick={() => onDownloadLogoPng('logo-box-tv', 'riffantv-smart-tv-badge')}
-              className="flex-1 min-h-10 px-3 rounded-xl bg-[#9146FF] hover:bg-[#7C2AE8] text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="flex-1 min-h-10 px-3 rounded-xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Descargar PNG</span>
@@ -255,7 +255,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
           </div>
         </div>
 
-        <div id="logo-box-mono" className="p-6 rounded-[var(--radius-xl)] bg-[#111320] border border-white/10 flex flex-col justify-between gap-4">
+        <div id="logo-box-mono" className="p-6 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 flex flex-col justify-between gap-4">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Monocromo Puro</span>
             <h3 className="text-base font-bold text-white mt-1">Versión Blanco / Negro Alto Contraste</h3>
@@ -272,7 +272,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
               onClick={() =>
                 onDownloadLogoSvg(
                   'riffantv-logo-monochrome',
-                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60" fill="none"><text x="20" y="42" font-family="sans-serif" font-weight="900" font-size="32" fill="#ffffff">RIFFANTV</text></svg>`
+                  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 96" fill="none"><g transform="translate(8 6) scale(0.164)"><path d="M 156 96 H 214 L 184 416 H 126 C 117 416 112 409 113 399 L 143 111 C 144 102 149 96 156 96 Z" fill="#FFFFFF" fill-opacity="0.72"/><path d="M 204 260 L 278 248 L 386 401 C 392 409 387 416 376 416 H 320 C 314 416 310 413 306 407 L 204 260 Z" fill="#FFFFFF" fill-opacity="0.86"/><path d="M 156 96 H 290 C 358 96 396 132 390 189 C 384 246 344 278 272 278 H 197 L 203 220 H 268 C 306 220 326 206 328 186 C 330 165 312 152 276 152 H 138.8 L 143 111 C 144 102 149 96 156 96 Z" fill="#FFFFFF"/></g><text x="96" y="61" font-family="Outfit, Plus Jakarta Sans, sans-serif" font-weight="900" font-size="34" letter-spacing="1.2" fill="#FFFFFF">RIFFANTV</text></svg>`
                 )
               }
               className="flex-1 min-h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -283,7 +283,7 @@ export const DesignLogosTab: React.FC<DesignLogosTabProps> = ({
             <button
               type="button"
               onClick={() => onDownloadLogoPng('logo-box-mono', 'riffantv-logo-monochrome')}
-              className="flex-1 min-h-10 px-3 rounded-xl bg-[#9146FF] hover:bg-[#7C2AE8] text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="flex-1 min-h-10 px-3 rounded-xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Descargar PNG</span>

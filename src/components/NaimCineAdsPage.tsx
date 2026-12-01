@@ -43,7 +43,7 @@ export const NaimCineAdsPage: React.FC<NaimCineAdsPageProps> = ({ onBack }) => {
       const scaleFactor = format === 'poster' || format === 'story' ? 2.5 : 2;
       const dataUrl = await domToPng(captureRef.current, {
         scale: scaleFactor,
-        backgroundColor: '#0E0E10',
+        backgroundColor: '#000000',
         quality: 1,
       });
 
@@ -73,7 +73,7 @@ export const NaimCineAdsPage: React.FC<NaimCineAdsPageProps> = ({ onBack }) => {
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#0E0E10] text-[#EFEFF1] overflow-y-auto selection:bg-[#9146FF] selection:text-white">
+    <div className="min-h-screen w-full bg-[#000000] text-[#F4F5F8] overflow-y-auto selection:bg-[#9146FF] selection:text-white">
       <header className="sticky top-0 z-50 glass-bar border-b border-white/[0.08]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -131,7 +131,7 @@ export const NaimCineAdsPage: React.FC<NaimCineAdsPageProps> = ({ onBack }) => {
                 </>
               ) : exportedDone ? (
                 <>
-                  <Check className="w-4 h-4 text-emerald-600" />
+                  <Check className="w-4 h-4 text-emerald-300" />
                   <span>PNG Descargado</span>
                 </>
               ) : (

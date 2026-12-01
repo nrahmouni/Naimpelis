@@ -49,7 +49,7 @@ export const VoiceHeaderBar: React.FC<VoiceHeaderBarProps> = ({
   return (
     <div className="relative z-10 px-4 sm:px-5 pt-4 pb-3 flex items-center justify-between gap-2 border-b border-white/[0.08]">
       <div className="flex items-center gap-2.5 min-w-0">
-        <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-[var(--brand-primary)] to-[#00F0FF] p-[1.5px] shadow-[0_0_16px_rgba(145,70,255,0.45)] shrink-0">
+        <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-[var(--brand-primary)] to-[var(--accent-cyan)] p-[1.5px] shadow-[0_0_16px_rgba(145,70,255,0.45)] shrink-0">
           <div className="w-full h-full rounded-[14px] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--brand-glow)]">
             <RiffanVoiceMicIcon
               size={20}
@@ -221,7 +221,7 @@ export const VoiceOrbAndThread: React.FC<VoiceOrbAndThreadProps> = ({
               isRecordingAudio
                 ? 'bg-gradient-to-tr from-rose-500 to-[var(--brand-primary)] text-white shadow-[0_0_32px_rgba(244,63,94,0.65)] scale-105'
                 : isListening
-                ? 'bg-gradient-to-tr from-[var(--brand-primary)] to-[#00F0FF] text-white shadow-[0_0_32px_rgba(145,70,255,0.7)] scale-105'
+                ? 'bg-gradient-to-tr from-[var(--brand-primary)] to-[var(--accent-cyan)] text-white shadow-[0_0_32px_rgba(145,70,255,0.7)] scale-105'
                 : isThinking
                 ? 'bg-[var(--bg-surface)] text-[var(--brand-glow)] border border-[var(--brand-primary)]/50'
                 : isSpeaking

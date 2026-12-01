@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { domToPng } from 'modern-screenshot';
-import { ArrowLeft, Copy, Film, Globe, Layers, Palette, Sparkles } from 'lucide-react';
+import { ArrowLeft, BookOpen, Copy, Film, Globe, Layers, Palette, Sparkles } from 'lucide-react';
 import { RiffanBrandLogo } from './NaimBrandLogo';
 import { SecondaryButton } from './ui/DesignSystem';
 import { triggerHaptic } from '../utils/haptics';
@@ -10,6 +10,7 @@ import {
   type PortalOriginRect,
   type WorldPortalKind,
 } from './home/WorldPortalTransition';
+import { DesignOverviewTab } from './design/DesignOverviewTab';
 import {
   DesignPostersTab,
   type PosterFormat,
@@ -27,9 +28,9 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
     Boolean(onClose),
     'design-system-showcase',
     () => onClose?.(),
-    { priority: 26, lockScroll: true }
+    { priority: 26 }
   );
-  const [activeTab, setActiveTab] = useState<'posters' | 'logos' | 'tokens' | 'components'>('logos');
+  const [activeTab, setActiveTab] = useState<'overview' | 'posters' | 'logos' | 'tokens' | 'components'>('overview');
   const [posterLang, setPosterLang] = useState<PosterLanguage>('es');
   const [posterFormat, setPosterFormat] = useState<PosterFormat>('vertical');
   const [isExporting, setIsExporting] = useState(false);
@@ -119,17 +120,20 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
   };
 
   return (
-    <div className="min-h-dvh bg-[var(--bg-obsidian)] text-[var(--text-primary)] p-4 sm:p-8 pb-24 font-sans select-none">
+    <div
+      data-testid="design-system-scroll-container"
+      className="h-[100dvh] w-full overflow-y-auto overflow-x-clip touch-pan-y smooth-scroll-area bg-[var(--bg-obsidian)] text-[var(--text-primary)] p-4 sm:p-8 pb-24 font-sans"
+    >
       <div className="max-w-6xl mx-auto space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
           <div className="flex items-center gap-3">
             <RiffanBrandLogo size={42} withFrame frameStyle="glass" />
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[var(--text-primary)]">
                   Riffan OS v2 · Design System & Media Kit
                 </h1>
-                <span className="px-2 py-0.5 rounded-full bg-[var(--brand-primary)]/25 text-[var(--brand-glow)] text-[10px] font-bold uppercase tracking-wider">
+                <span className="px-2 py-0.5 rounded-full bg-[var(--brand-primary)]/25 text-[var(--brand-glow)] text-[10px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0">
                   OBSIDIAN v2
                 </span>
               </div>
@@ -175,8 +179,9 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
 
         <nav className="flex items-center gap-1.5 p-1 rounded-lg bg-white/[0.04] border border-white/10 overflow-x-auto no-scrollbar">
           {[
-            { id: 'posters', label: 'Carteles de Publicidad', icon: Film },
+            { id: 'overview', label: 'Resumen & Cambios v5.0', icon: BookOpen },
             { id: 'logos', label: 'Logos Oficiales (SVG / PNG)', icon: Sparkles },
+            { id: 'posters', label: 'Carteles de Publicidad', icon: Film },
             { id: 'tokens', label: 'Paleta Obsidian & Tokens', icon: Palette },
             { id: 'components', label: 'Componentes & UI Kit', icon: Layers },
           ].map(({ id, label, icon: Icon }) => (
@@ -185,7 +190,7 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
               type="button"
               onClick={() => {
                 triggerHaptic('light');
-                setActiveTab(id as 'posters' | 'logos' | 'tokens' | 'components');
+                setActiveTab(id as 'overview' | 'posters' | 'logos' | 'tokens' | 'components');
               }}
               className={`min-h-10 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-all ${
                 activeTab === id
@@ -198,6 +203,8 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
             </button>
           ))}
         </nav>
+
+        {activeTab === 'overview' && <DesignOverviewTab onSelectTab={setActiveTab} />}
 
         {activeTab === 'posters' && (
           <DesignPostersTab

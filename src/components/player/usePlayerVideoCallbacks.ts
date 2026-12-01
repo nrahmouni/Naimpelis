@@ -87,8 +87,8 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
       p.clearBufferingIndicator();
     }
     if (
-      !p.videoState.isLive &&
-      (p.showControlsRef.current || p.activeSubId !== 'off' || Math.abs(ct - p.currentTime) >= 1)
+      p.activeSubId !== 'off' ||
+      (!p.videoState.isLive && (p.showControlsRef.current || Math.abs(ct - p.currentTime) >= 1))
     ) {
       p.setCurrentTime(ct);
     }

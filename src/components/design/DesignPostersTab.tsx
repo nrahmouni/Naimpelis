@@ -90,7 +90,7 @@ export const DesignPostersTab: React.FC<DesignPostersTabProps> = ({
 
   return (
     <section className="space-y-6 animate-fade-in">
-      <div className="p-5 rounded-[var(--radius-xl)] bg-[#0F111D] border border-white/10 flex flex-wrap items-center justify-between gap-4">
+      <div className="p-5 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-base sm:text-lg font-display font-bold text-white flex items-center gap-2">
             <Film className="w-5 h-5 text-[#9146FF]" />
@@ -156,12 +156,12 @@ export const DesignPostersTab: React.FC<DesignPostersTabProps> = ({
           type="button"
           onClick={onDownloadPoster}
           disabled={isExporting}
-          className="min-h-11 px-5 rounded-xl bg-gradient-to-r from-[#9146FF] to-[#00F0FF] hover:opacity-95 active:scale-95 text-slate-950 font-bold text-xs sm:text-sm flex items-center gap-2 shadow-[0_8px_24px_rgba(145,70,255,0.45)] cursor-pointer transition-all"
+          className="min-h-11 px-5 rounded-xl bg-[#9146FF] hover:bg-[#7C3AED] active:scale-95 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-[0_8px_24px_rgba(145,70,255,0.45)] cursor-pointer transition-all"
         >
           {isExporting ? (
-            <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
+            <Loader2 className="w-4 h-4 animate-spin text-white" />
           ) : (
-            <Download className="w-4 h-4 text-slate-950" />
+            <Download className="w-4 h-4 text-white" />
           )}
           <span>Descargar Cartel PNG (Ultra-HD)</span>
         </button>
@@ -186,7 +186,7 @@ export const DesignPostersTab: React.FC<DesignPostersTabProps> = ({
           }`}
         >
           <div aria-hidden="true" className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[#9146FF]/25 blur-3xl" />
-          <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-[#00F0FF]/18 blur-3xl" />
+          <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-[#38BDF8]/18 blur-3xl" />
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-white/[0.04] via-transparent to-black/60" />
 
           <div className="relative z-10 flex items-center justify-between gap-4 border-b border-white/10 pb-4">
@@ -196,18 +196,15 @@ export const DesignPostersTab: React.FC<DesignPostersTabProps> = ({
                 <span className="font-display font-extrabold text-xl tracking-tight text-white block">
                   RIFFANTV
                 </span>
-                <span className="text-[10px] tracking-widest uppercase font-bold text-[#BF94FF]">
+                <span className="text-[10px] tracking-widest uppercase font-bold text-[#A78BFA]">
                   {curCopy.tag}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-1 rounded-full bg-[#00F0FF]/15 border border-[#00F0FF]/30 text-[#00F0FF] text-[10px] font-bold tracking-wider">
-                4K HDR
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold tracking-wider">
-                1080P PRO
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="px-2.5 py-1 rounded-[var(--radius-sm)] bg-[#38BDF8]/15 border border-[#38BDF8]/30 text-[#38BDF8] text-[10px] font-mono font-bold tracking-wider whitespace-nowrap shrink-0">
+                DIRECTO 1080P · 4K
               </span>
             </div>
           </div>
@@ -267,7 +264,7 @@ export const DesignPostersTab: React.FC<DesignPostersTabProps> = ({
             </div>
 
             <div className="p-3 rounded-[var(--radius-lg)] bg-white/[0.04] border border-white/10 flex items-start gap-2.5 col-span-1 sm:col-span-2">
-              <div className="w-8 h-8 rounded-xl bg-[#00F0FF]/20 text-[#00F0FF] flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-[#38BDF8]/20 text-[#38BDF8] flex items-center justify-center shrink-0">
                 <Mic className="w-4 h-4" />
               </div>
               <div className="min-w-0">

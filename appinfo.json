@@ -1,6 +1,6 @@
 {
   "id": "com.riffantv.webos",
-  "version": "1.0.0",
+  "version": "5.0.0",
   "vendor": "RiffanTV",
   "type": "web",
   "main": "index.html",
@@ -8,7 +8,7 @@
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "bgColor": "#000000",
-  "iconColor": "#7C3AED",
+  "iconColor": "#9146FF",
   "splashBackground": "icon.png",
   "transparent": false,
   "disableBackHistoryAPI": true,

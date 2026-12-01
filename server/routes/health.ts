@@ -99,7 +99,7 @@ export function registerOperationalRoutes(
     const mediaPlane = getMediaPlaneSnapshot();
     res.json({
       ok: true,
-      service: 'naim-cine-engine',
+      service: 'riffantv-engine',
       version: ENV.appVersionName,
       uptimeSec: stats.uptimeSec,
       rooms: stats.roomsCount,

@@ -231,7 +231,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
           <Badge tone="win">Online</Badge>
           <Badge tone="warn">HDR10+</Badge>
           <Avatar name="Naim" size="sm" online />
-          <Avatar name="Riffan" size="md" color="#7C3AED" online={false} />
+          <Avatar name="Riffan" size="md" color="#9146FF" online={false} />
         </div>
 
         <Divider label="Controles y Formularios" />
@@ -347,7 +347,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
         ]}
       />
 
-      <div className="p-5 sm:p-6 rounded-[var(--radius-xl)] bg-[#0F111D] border border-white/10 space-y-5">
+      <div className="p-5 sm:p-6 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="text-sm sm:text-base font-display font-bold text-white">
@@ -457,7 +457,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
         </div>
       </div>
 
-      <div className="p-5 rounded-[var(--radius-xl)] bg-[#0F111D] border border-white/10 space-y-4">
+      <div className="p-5 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 space-y-4">
         <div>
           <h3 className="text-sm font-bold text-white">Banderas SVG de Idiomas y Regiones</h3>
           <p className="text-xs text-zinc-400 mt-0.5">
@@ -474,7 +474,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
               { code: 'zh', label: 'China (中文)' },
             ] as Array<{ code: FlagCode; label: string }>
           ).map(({ code, label }) => (
-            <div key={code} className="p-3.5 rounded-[var(--radius-lg)] bg-[#111320] border border-white/10 flex items-center gap-3">
+            <div key={code} className="p-3.5 rounded-[var(--radius-lg)] bg-[var(--bg-elevated)] border border-white/10 flex items-center gap-3">
               <FlagBadgeSvg code={code} className="w-9 h-6 shrink-0 shadow-sm" />
               <span className="text-xs font-bold text-zinc-200 truncate">{label}</span>
             </div>
@@ -482,7 +482,7 @@ export const DesignComponentsTab: React.FC<DesignComponentsTabProps> = ({
         </div>
       </div>
 
-      <div className="p-5 rounded-[var(--radius-xl)] bg-[#0F111D] border border-white/10 space-y-5">
+      <div className="p-5 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-white/10 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="text-sm font-bold text-white">Kit Completo de Iconos y Animaciones SVG RiffanTV</h3>

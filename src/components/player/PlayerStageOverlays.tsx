@@ -317,8 +317,6 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
       )}
 
       {!isMinimized &&
-        isStageFullscreen &&
-        !hudMenuOpen &&
         activeSubId !== 'off' &&
         parsedCues.length > 0 &&
         (() => {
@@ -332,21 +330,22 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               : 'text-sm sm:text-lg';
           return (
             <div
-              className={`pointer-events-none absolute inset-x-4 z-25 flex justify-center transition-all duration-150 ${
-                showControls ? 'bottom-16 sm:bottom-20' : 'bottom-4 sm:bottom-7'
+              data-testid="player-subtitle-overlay"
+              className={`pointer-events-none absolute inset-x-4 z-30 flex justify-center transition-all duration-150 ${
+                showControls ? 'bottom-14 sm:bottom-20' : 'bottom-3 sm:bottom-6'
               }`}
             >
               <div
-                className={`max-w-[86%] px-2.5 py-1 rounded-md font-medium text-center whitespace-pre-line leading-snug ${sizeClass}`}
+                className={`max-w-[88%] px-2.5 py-1 rounded-md font-medium text-center whitespace-pre-line leading-snug ${sizeClass}`}
                 style={{
-                  color: subtitleStyle.fontColor,
-                  opacity: subtitleStyle.textOpacity ?? 0.82,
-                  fontSize: `${subtitleStyle.fontScale * 100}%`,
-                  backgroundColor: `rgba(0, 0, 0, ${subtitleStyle.bgOpacity})`,
+                  color: subtitleStyle?.fontColor || '#FFFFFF',
+                  opacity: subtitleStyle?.textOpacity ?? 0.92,
+                  fontSize: `${(subtitleStyle?.fontScale || 1) * 100}%`,
+                  backgroundColor: `rgba(0, 0, 0, ${subtitleStyle?.bgOpacity ?? 0.55})`,
                   textShadow:
-                    subtitleStyle.edgeShadow === 'none'
+                    subtitleStyle?.edgeShadow === 'none'
                       ? 'none'
-                      : subtitleStyle.edgeShadow === 'outline'
+                      : subtitleStyle?.edgeShadow === 'outline'
                       ? '0 0 4px #000, 0 0 2px #000'
                       : '0 1px 4px rgba(0,0,0,0.85)',
                 }}

@@ -84,6 +84,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   onPlayChannel = () => {},
   onPlayMatch = () => {},
   loadingItemId = null,
+  onOpenDesignSystem,
   sessionMode = 'party',
 }) => {
   const [liveSectionTab, setLiveSectionTab] = useState<'tv' | 'futbol'>('tv');
@@ -173,7 +174,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
         {showHeroSkeleton ? (
           <div
             aria-hidden="true"
-            className="w-full min-h-[260px] sm:min-h-[340px] rounded-2xl bg-[#0D0D12] border border-white/[0.08] animate-pulse"
+            className="w-full min-h-[260px] sm:min-h-[340px] rounded-[var(--radius-lg)] bg-[#0D0D12] border border-white/[0.08] animate-pulse"
           />
         ) : (
           <HomeHeroSpotlight
@@ -587,9 +588,28 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
 
         <footer
           data-testid="app-version-footer"
-          className="pt-1 pb-2 flex items-center justify-center text-[11px] font-mono tracking-wider text-zinc-500/80 select-none"
+          className="pt-2 pb-3 flex flex-wrap items-center justify-center gap-2.5 text-[11px] font-mono tracking-wider text-zinc-400"
         >
-          <span>Riffan v{CLIENT_APP_VERSION}</span>
+          <span className="select-none">RiffanTV v{CLIENT_APP_VERSION}</span>
+          <span aria-hidden="true" className="text-zinc-700 select-none">
+            ·
+          </span>
+          <button
+            type="button"
+            data-testid="footer-design-system-btn"
+            onClick={() => {
+              triggerHaptic('light');
+              if (onOpenDesignSystem) {
+                onOpenDesignSystem();
+              } else {
+                useAppStore.getState().setShowDesignSystem(true);
+              }
+            }}
+            className="min-h-8 px-2.5 py-1 rounded-[var(--radius-sm)] bg-white/[0.04] hover:bg-[#9146FF]/20 border border-white/[0.08] hover:border-[#9146FF]/50 text-[11px] font-mono font-semibold text-zinc-300 hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+          >
+            <Sparkles className="w-3 h-3 text-[#A78BFA]" />
+            <span>Design System</span>
+          </button>
         </footer>
       </div>
     </div>

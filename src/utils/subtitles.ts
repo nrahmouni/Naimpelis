@@ -21,8 +21,33 @@ function parseTimestampToSec(raw: string): number {
   return 0;
 }
 
+const TIMING_ARROW_RE =
+  /^((?:\d{1,3}:)?\d{1,2}:\d{1,2}(?:[.,]\d{1,3})?)\s*-->\s*((?:\d{1,3}:)?\d{1,2}:\d{1,2}(?:[.,]\d{1,3})?)(.*)$/;
+
+function decodeSubtitleEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;|&#0*39;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) && n > 0 ? String.fromCharCode(n) : '';
+    });
+}
+
+function cleanCueLine(line: string): string {
+  return decodeSubtitleEntities(
+    line
+      .replace(/<[^>]+>/g, '')
+      .replace(/\{\\[^}]+\}/g, '')
+  ).trim();
+}
+
 /**
- * Parses both SubRip (.srt) and WebVTT (.vtt) subtitle files into fast searchable cues.
+ * Parses both SubRip (.srt) and WebVTT (.vtt) subtitle files into sorted searchable cues.
  */
 export function parseSubtitleText(rawText: string): ParsedSubtitleCue[] {
   if (!rawText) return [];
@@ -31,40 +56,67 @@ export function parseSubtitleText(rawText: string): ParsedSubtitleCue[] {
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n');
 
-  const blocks = normalized.split(/\n{2,}/);
+  const lines = normalized.split('\n');
   const cues: ParsedSubtitleCue[] = [];
+  let i = 0;
 
-  for (const block of blocks) {
-    const lines = block
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (lines.length === 0) continue;
-    if (lines[0].startsWith('WEBVTT') || lines[0].startsWith('NOTE')) continue;
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
 
-    const timingIdx = lines.findIndex((l) => l.includes('-->'));
-    if (timingIdx === -1) continue;
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
 
-    const timingLine = lines[timingIdx];
-    const [startRaw, endWithSettings] = timingLine.split('-->');
-    if (!startRaw || !endWithSettings) continue;
+    // Skip WebVTT header / NOTE / STYLE / REGION metadata blocks until blank line
+    if (
+      trimmed.startsWith('WEBVTT') ||
+      trimmed.startsWith('NOTE') ||
+      trimmed.startsWith('STYLE') ||
+      trimmed.startsWith('REGION')
+    ) {
+      i += 1;
+      while (i < lines.length && lines[i].trim() !== '' && !TIMING_ARROW_RE.test(lines[i].trim())) {
+        i += 1;
+      }
+      continue;
+    }
 
-    const endRaw = endWithSettings.trim().split(/\s+/)[0];
-    const startSec = parseTimestampToSec(startRaw);
-    const endSec = parseTimestampToSec(endRaw);
-    if (endSec <= startSec) continue;
+    const timingMatch = trimmed.match(TIMING_ARROW_RE);
+    if (!timingMatch) {
+      i += 1;
+      continue;
+    }
 
-    const textLines = lines
-      .slice(timingIdx + 1)
-      .map((line) =>
-        line
-          .replace(/<[^>]+>/g, '')
-          .replace(/\{\\[^}]+\}/g, '')
-          .trim()
-      )
-      .filter(Boolean);
+    const startSec = parseTimestampToSec(timingMatch[1]);
+    const endSec = parseTimestampToSec(timingMatch[2]);
+    i += 1;
 
-    if (textLines.length > 0) {
+    const textLines: string[] = [];
+    while (i < lines.length) {
+      const nextRaw = lines[i];
+      const nextTrimmed = nextRaw.trim();
+      if (!nextTrimmed) {
+        i += 1;
+        break;
+      }
+      // Handle malformed SRTs where cues lack blank separator lines
+      if (TIMING_ARROW_RE.test(nextTrimmed)) {
+        break;
+      }
+      if (
+        /^\d+$/.test(nextTrimmed) &&
+        i + 1 < lines.length &&
+        TIMING_ARROW_RE.test(lines[i + 1].trim())
+      ) {
+        break;
+      }
+      const cleaned = cleanCueLine(nextTrimmed);
+      if (cleaned) textLines.push(cleaned);
+      i += 1;
+    }
+
+    if (endSec > startSec && textLines.length > 0) {
       cues.push({
         startSec,
         endSec,
@@ -73,6 +125,7 @@ export function parseSubtitleText(rawText: string): ParsedSubtitleCue[] {
     }
   }
 
+  cues.sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
   return cues;
 }
 
@@ -81,22 +134,32 @@ export function findActiveSubtitleText(
   currentTimeSec: number,
   offsetSec: number
 ): string | null {
-  if (!cues.length) return null;
-  const adjustedTime = currentTimeSec - offsetSec;
-  // Binary search for fast O(log n) lookup on 60fps timeupdate
-  let low = 0;
-  let high = cues.length - 1;
+  if (!cues.length || !Number.isFinite(currentTimeSec)) return null;
+  const adjustedTime = currentTimeSec - (Number.isFinite(offsetSec) ? offsetSec : 0);
 
-  while (low <= high) {
+  // Upper bound: first cue with startSec > adjustedTime (sorted ascending by startSec)
+  let low = 0;
+  let high = cues.length;
+  while (low < high) {
     const mid = (low + high) >> 1;
-    const cue = cues[mid];
-    if (adjustedTime < cue.startSec) {
-      high = mid - 1;
-    } else if (adjustedTime > cue.endSec) {
+    if (cues[mid].startSec <= adjustedTime) {
       low = mid + 1;
     } else {
-      return cue.text;
+      high = mid;
     }
   }
-  return null;
+
+  if (low === 0) return null;
+
+  const activeTexts: string[] = [];
+  for (let idx = 0; idx < low; idx += 1) {
+    const cue = cues[idx];
+    if (adjustedTime <= cue.endSec && cue.text) {
+      if (!activeTexts.includes(cue.text)) {
+        activeTexts.push(cue.text);
+      }
+    }
+  }
+
+  return activeTexts.length > 0 ? activeTexts.join('\n') : null;
 }
