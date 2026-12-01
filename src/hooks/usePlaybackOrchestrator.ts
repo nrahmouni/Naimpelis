@@ -96,6 +96,12 @@ export function usePlaybackOrchestrator(opts: UsePlaybackOrchestratorOptions) {
   }, []);
 
   const beginMediaExtraction = useCallback(() => {
+    if (langNoticeTimerRef.current) {
+      clearTimeout(langNoticeTimerRef.current);
+      langNoticeTimerRef.current = null;
+    }
+    setLanguageNotice(null);
+    setExtractionError(null);
     try {
       const music = useMusicStore.getState();
       if (music.isPlaying) {

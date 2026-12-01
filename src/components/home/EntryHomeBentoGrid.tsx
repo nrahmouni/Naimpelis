@@ -2,11 +2,9 @@ import React from 'react';
 import { motion } from 'motion/react';
 import {
   ChevronRight,
-  Database,
   Globe,
   Pause,
   Play,
-  Radio,
   Server,
   Trophy,
   Tv,
@@ -237,36 +235,6 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
         </span>
       ),
       accentBorder: 'hover:border-[#FF5E1A]/50',
-    },
-    {
-      id: 'clipbox',
-      title: 'ClipBox',
-      subtitle: pickLang(lang, {
-        es: 'Cine, anime y subtítulos',
-        ca: 'Cinema, anime i subtítols',
-        en: 'Cinema, anime & subtitles',
-      }),
-      icon: (
-        <span className="w-9 h-9 rounded-xl bg-cyan-500/15 text-cyan-300 flex items-center justify-center shrink-0">
-          <Database className="w-4 h-4" />
-        </span>
-      ),
-      accentBorder: 'hover:border-cyan-400/50',
-    },
-    {
-      id: 'rbtv',
-      title: 'RBTV+',
-      subtitle: pickLang(lang, {
-        es: 'Canales deportivos',
-        ca: 'Canals esportius',
-        en: 'Sports channels',
-      }),
-      icon: (
-        <span className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center shrink-0">
-          <Radio className="w-4 h-4" />
-        </span>
-      ),
-      accentBorder: 'hover:border-amber-400/50',
     },
     {
       id: 'belix',

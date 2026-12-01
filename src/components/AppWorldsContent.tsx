@@ -24,12 +24,6 @@ import { useBackInterceptor } from '../lib/backInterceptor';
 const GamesHubSection = lazyWithRetry(() =>
   import('./GamesHubSection').then((m) => ({ default: m.GamesHubSection }))
 );
-const ClipBoxWorldView = lazyWithRetry(() =>
-  import('./clipbox/ClipBoxWorldView').then((m) => ({ default: m.ClipBoxWorldView }))
-);
-const RbtvWorldView = lazyWithRetry(() =>
-  import('./rbtv/RbtvWorldView').then((m) => ({ default: m.RbtvWorldView }))
-);
 const BelixWorldView = lazyWithRetry(() =>
   import('./belix/BelixWorldView').then((m) => ({ default: m.BelixWorldView }))
 );
@@ -251,12 +245,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'youtube') {
       target = { kind: 'world', world: 'youtube' };
       title = 'RiffanTV · YouTube';
-    } else if (activeWorld === 'clipbox') {
-      target = { kind: 'world', world: 'clipbox' };
-      title = 'RiffanTV · ClipBox Vault';
-    } else if (activeWorld === 'rbtv') {
-      target = { kind: 'world', world: 'rbtv' };
-      title = 'RiffanTV · RBTV+ Cluster';
     } else if (activeWorld === 'belix') {
       target = { kind: 'world', world: 'belix' };
       title = 'RiffanTV · Belix TV Xtream';
@@ -336,8 +324,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
                 world === 'tv' ||
                 world === 'juegos' ||
                 world === 'sala' ||
-                world === 'clipbox' ||
-                world === 'rbtv' ||
                 world === 'belix' ||
                 world === 'hktw' ||
                 world === 'china' ||
@@ -511,77 +497,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             {...roomGameActions}
           />
         </div>
-      </WorldShell>
-    );
-  }
-
-  if (activeWorld === 'clipbox') {
-    return (
-      <WorldShell
-        world="clipbox"
-        title="ClipBox"
-        lang={lang}
-        sessionMode={sessionMode}
-        onUpgradeSoloToParty={() =>
-          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-        }
-        onShareWorld={handleShareActiveWorld}
-        onBack={goBackWorld}
-        onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        searchValue={worldSearchQuery}
-        onSearchChange={setWorldSearchQuery}
-        searchPlaceholder={pickLang(lang, {
-          es: 'Buscar película, serie o anime en ClipBox...',
-          ca: 'Cercar pel·lícula, sèrie o anime a ClipBox...',
-          en: 'Search movie, series or anime in ClipBox...',
-        })}
-        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
-      >
-        <ClipBoxWorldView
-          lang={lang}
-          externalSearchQuery={worldSearchQuery}
-          onPlayCustomUrl={playback.handlePlayCustomUrl}
-          onPlayMovie={playback.handlePlayMovie}
-          onPlayClipboxMedia={playback.handlePlayClipboxMedia}
-        />
-      </WorldShell>
-    );
-  }
-
-  if (activeWorld === 'rbtv') {
-    return (
-      <WorldShell
-        world="rbtv"
-        title="RBTV+"
-        lang={lang}
-        sessionMode={sessionMode}
-        onUpgradeSoloToParty={() =>
-          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-        }
-        onShareWorld={handleShareActiveWorld}
-        onBack={goBackWorld}
-        onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        searchValue={worldSearchQuery}
-        onSearchChange={setWorldSearchQuery}
-        searchPlaceholder={pickLang(lang, {
-          es: 'Buscar partido, canal 24/7 o dominio RBTV+...',
-          ca: 'Cercar partit, canal 24/7 o domini RBTV+...',
-          en: 'Search match, 24/7 channel or RBTV+ domain...',
-        })}
-        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
-      >
-        <RbtvWorldView
-          lang={lang}
-          externalSearchQuery={worldSearchQuery}
-          onPlaySportsMatch={(match, idx) => {
-            void playback.handlePlaySportsMatch(match, idx);
-          }}
-          onPlayTdtChannel={(ch, idx) => {
-            void playback.handlePlayTdtChannel(ch, idx);
-          }}
-        />
       </WorldShell>
     );
   }
@@ -1036,9 +951,16 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     );
   }
 
+  const catalogWorld: 'cine' | 'futbol' | 'tv' | 'youtube' =
+    activeWorld === 'clipbox'
+      ? 'cine'
+      : activeWorld === 'rbtv'
+      ? 'futbol'
+      : activeWorld;
+
   return (
     <WorldShell
-      world={activeWorld}
+      world={catalogWorld}
       className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       sessionMode={sessionMode}
       onUpgradeSoloToParty={() =>
@@ -1046,11 +968,11 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       }
       onShareWorld={handleShareActiveWorld}
       title={
-        activeWorld === 'cine'
+        catalogWorld === 'cine'
           ? pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' })
-          : activeWorld === 'futbol'
+          : catalogWorld === 'futbol'
           ? pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' })
-          : activeWorld === 'tv'
+          : catalogWorld === 'tv'
           ? pickLang(lang, {
               es: 'TV en Directo',
               ca: 'TV en Directe',
@@ -1063,7 +985,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       onGoHome={goHome}
       onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
       quickActions={
-        activeWorld === 'futbol' ? (
+        catalogWorld === 'futbol' ? (
           <button
             type="button"
             onClick={() => {
@@ -1089,7 +1011,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           >
             <Star className={`w-4 h-4 ${futbolFavOnly ? 'fill-current nc-pop-spring' : ''}`} />
           </button>
-        ) : activeWorld === 'cine' ? (
+        ) : catalogWorld === 'cine' ? (
           <button
             type="button"
             onClick={() => {
@@ -1120,19 +1042,19 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       searchValue={worldSearchQuery}
       onSearchChange={setWorldSearchQuery}
       searchPlaceholder={
-        activeWorld === 'cine'
+        catalogWorld === 'cine'
           ? pickLang(lang, {
               es: 'Buscar película, serie o enlace...',
               ca: 'Cercar pel·lícula, sèrie o enllaç...',
               en: 'Search movie, series or URL...',
             })
-          : activeWorld === 'futbol'
+          : catalogWorld === 'futbol'
           ? pickLang(lang, {
               es: 'Buscar partido, equipo o canal...',
               ca: 'Cercar partit, equip o canal...',
               en: 'Search match, team or channel...',
             })
-          : activeWorld === 'tv'
+          : catalogWorld === 'tv'
           ? pickLang(lang, {
               es: 'Buscar canal o programa...',
               ca: 'Cercar canal o programa...',
@@ -1146,7 +1068,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       }
     >
       <MediaCatalogHub
-        worldMode={activeWorld}
+        worldMode={catalogWorld}
         sessionMode={sessionMode}
         roomId={roomId}
         externalSearchQuery={worldSearchQuery}

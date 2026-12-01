@@ -145,10 +145,6 @@ export function useWorldNavigation({
       void import('../components/GamesHubSection').catch(noop);
     } else if (world === 'cine') {
       void import('../components/ExpandedDiscoverySection').catch(noop);
-    } else if (world === 'clipbox') {
-      void import('../components/clipbox/ClipBoxWorldView').catch(noop);
-    } else if (world === 'rbtv') {
-      void import('../components/rbtv/RbtvWorldView').catch(noop);
     } else if (world === 'belix') {
       void import('../components/belix/BelixWorldView').catch(noop);
     } else if (world === 'hktw') {
@@ -174,7 +170,7 @@ export function useWorldNavigation({
 
   const enterWorld = useCallback(
     (
-      nextWorld: WorldId,
+      requestedWorld: WorldId,
       opts?: {
         withPortal?: boolean;
         originRect?: PortalOriginRect;
@@ -184,6 +180,8 @@ export function useWorldNavigation({
         keepWatchlist?: boolean;
       }
     ) => {
+      const nextWorld: WorldId =
+        requestedWorld === 'clipbox' ? 'cine' : requestedWorld === 'rbtv' ? 'futbol' : requestedWorld;
       if (nextWorld === 'sala' && sessionMode === 'solo' && onUpgradeSoloToPartyRef.current) {
         onUpgradeSoloToPartyRef.current({ targetWorld: 'sala' });
         return;
@@ -233,8 +231,6 @@ export function useWorldNavigation({
           nextWorld === 'tv' ||
           nextWorld === 'juegos' ||
           nextWorld === 'sala' ||
-          nextWorld === 'clipbox' ||
-          nextWorld === 'rbtv' ||
           nextWorld === 'belix' ||
           nextWorld === 'hktw' ||
           nextWorld === 'china' ||

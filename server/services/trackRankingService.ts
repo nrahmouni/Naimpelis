@@ -117,6 +117,7 @@ export function rankCandidateTracks({
     if (tr.id.startsWith('ia-')) return 4;
     if (tr.id.startsWith('dm-')) return 4;
     if (tr.id.startsWith('provider-')) return 5;
+    if (tr.id.startsWith('clipbox-') || tr.id.startsWith('vidrock-')) return 5;
     if (tr.id.startsWith('archive-')) return 5;
     if (tr.id.startsWith('cm-lqsa-')) return 5;
     return 6;

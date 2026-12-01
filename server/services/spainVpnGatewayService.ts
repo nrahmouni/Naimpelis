@@ -111,6 +111,18 @@ const BYPASS_PROXY_HOST_PATTERNS: RegExp[] = [
   /(?:^|\.)google\.com$/i,
 ];
 
+const CHINA_BYPASS_PROXY_PATTERNS: RegExp[] = [
+  /^38\.75\.136\.137$/i,
+  /^63\.141\.230\.178$/i,
+  /^120\.76\.248\.139$/i,
+  /^153\.0\.171\.163$/i,
+  /^223\.112\.114\.228$/i,
+  /^192\.187\.98\.98$/i,
+  /^198\.204\./i,
+  /^204\.12\./i,
+  /(?:^|\.)(?:7766\.org|jdshipin\.com|epg\.pw|miguvideo\.com|cctv\.com|cntv\.cn|cn)$/i,
+];
+
 interface RuntimeProxyState {
   proxyUrl: string;
   scope: SpainProxyScope;
@@ -471,7 +483,11 @@ export function shouldRouteThroughSpainProxy(targetUrl: string): boolean {
   if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') {
     return false;
   }
-  if (BYPASS_PROXY_HOST_PATTERNS.some((rx) => rx.test(host))) {
+  if (
+    BYPASS_PROXY_HOST_PATTERNS.some((rx) => rx.test(host)) ||
+    CHINA_BYPASS_PROXY_PATTERNS.some((rx) => rx.test(host)) ||
+    /\/gslb\/(?:dsdq|zbdq)|\/live\/bfgd\//i.test(parsed.pathname)
+  ) {
     return false;
   }
   if (state.scope === 'all_streaming') {

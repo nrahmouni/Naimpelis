@@ -1370,6 +1370,57 @@
     }
   };
 
+  window.isMatchInTvMulti = function (m) {
+    var src = buildSourceFromMatch(m);
+    if (!src) return false;
+    return findSourceInBuilder(src) !== -1;
+  };
+
+  window.addMatchToTvMulti = function (m) {
+    var src = buildSourceFromMatch(m);
+    if (!src) {
+      if (typeof showToast === 'function') {
+        showToast(champTxt(
+          'Sin señal disponible para añadir a Multi.',
+          'Sense senyal disponible per afegir a Multi.',
+          'No stream available to add to Multi.'
+        ));
+      }
+      return false;
+    }
+    var idx = findSourceInBuilder(src);
+    if (idx !== -1) {
+      tvChampState.selectedSources.splice(idx, 1);
+      if (typeof showToast === 'function') {
+        showToast(champTxt(
+          'Quitado de Multi.',
+          'Tret de Multi.',
+          'Removed from Multi.'
+        ));
+      }
+      return false;
+    }
+    if (tvChampState.selectedSources.length >= MAX_TV_MULTI) {
+      if (typeof showToast === 'function') {
+        showToast(champTxt(
+          'Máximo 4 pantallas simultáneas. Quita una en Champions Multi.',
+          'Màxim 4 pantalles simultànies. Treu-ne una a Champions Multi.',
+          'Maximum 4 screens at once. Remove one in Champions Multi.'
+        ));
+      }
+      return false;
+    }
+    tvChampState.selectedSources.push(src);
+    if (typeof showToast === 'function') {
+      showToast(champTxt(
+        'Añadido a Multi (P' + tvChampState.selectedSources.length + ') — Abre Champions para ver',
+        'Afegit a Multi (P' + tvChampState.selectedSources.length + ') — Obre Champions per veure',
+        'Added to Multi (P' + tvChampState.selectedSources.length + ') — Open Champions to watch'
+      ));
+    }
+    return true;
+  };
+
   window.stopTvMultiPlayback = function (silent) {
     stopTvMultiPlaybackInternal(Boolean(silent));
   };

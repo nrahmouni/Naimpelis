@@ -1180,8 +1180,9 @@ async function resolveBelixManifestInternal(
     );
 
     const candidateIds = [
-      ...(warmId ? [warmId] : []),
+      cleanId,
       ...(preferredAlias && baseIds.includes(preferredAlias) ? [preferredAlias] : []),
+      ...(warmId ? [warmId] : []),
       ...baseIds,
     ].filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx);
 

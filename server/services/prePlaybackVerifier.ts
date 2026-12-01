@@ -56,6 +56,9 @@ export interface PrePlaybackVerificationResult {
   bitrateKbps?: number;
   qualityScore?: number;
   macroblockErrors?: number;
+  mseIncompatible?: boolean;
+  videoCodec?: string;
+  audioCodec?: string;
   epgVerified: boolean;
   epgMatched: boolean;
   epgChannelId: string | null;
@@ -192,6 +195,9 @@ export async function verifySignalHealth(opts: {
   bitrateKbps?: number;
   qualityScore?: number;
   macroblockErrors?: number;
+  mseIncompatible?: boolean;
+  videoCodec?: string;
+  audioCodec?: string;
 }> {
   const t0 = Date.now();
   const raw = String(opts.sourceUrl || '').trim();
@@ -257,6 +263,9 @@ export async function verifySignalHealth(opts: {
       bitrateKbps: undefined,
       qualityScore: undefined,
       macroblockErrors: undefined,
+      mseIncompatible: undefined,
+      videoCodec: undefined,
+      audioCodec: undefined,
       reason: 'Sin respuesta del servidor IPTV',
     }));
     return {
@@ -272,6 +281,9 @@ export async function verifySignalHealth(opts: {
       bitrateKbps: probeRes.bitrateKbps,
       qualityScore: probeRes.qualityScore,
       macroblockErrors: probeRes.macroblockErrors,
+      mseIncompatible: probeRes.mseIncompatible,
+      videoCodec: probeRes.videoCodec,
+      audioCodec: probeRes.audioCodec,
     };
   }
 
@@ -606,6 +618,15 @@ export async function verifySignalHealth(opts: {
             detectedAudioLangs: parseHlsAudioLanguages(manifestText),
           };
         }
+        // Raw DVB headend routes through /api/dvb-live transcoder to emit clean progressive H.264 + AAC
+        hlsMetrics = {
+          width: dvbProbe?.width || 1920,
+          height: dvbProbe?.height || 1080,
+          fps: 25,
+          qualityScore: dvbProbe?.height && dvbProbe.height >= 1000 ? dvbProbe.height : 1080,
+          macroblockErrors: 0,
+          detectedAudioLangs: ['ES'],
+        };
       } else {
         const avRes = await Promise.race([
           verifyM3u8AudioAndVideo(manifestText, cleanUrl, ref).catch(() => null),
@@ -649,6 +670,9 @@ export async function verifySignalHealth(opts: {
       bitrateKbps: hlsMetrics.bitrateKbps,
       qualityScore: hlsMetrics.qualityScore,
       macroblockErrors: hlsMetrics.macroblockErrors,
+      ...(isDvbHeadendStream(cleanUrl)
+        ? { videoCodec: 'h264', audioCodec: 'aac', mseIncompatible: false }
+        : {}),
     };
   } catch {
     return {
@@ -946,7 +970,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           ? (belixProbeChain = belixProbeChain.then(doVerify, doVerify))
           : doVerify();
 
-        const timeoutMs = isBelix ? 4_800 : 3_600;
+        const timeoutMs = isBelix ? 5_600 : 5_200;
         const sig = await Promise.race([
           sigPromise,
           new Promise<Awaited<ReturnType<typeof verifySignalHealth>>>((resolve) =>
@@ -994,6 +1018,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
           bitrateKbps: sig.bitrateKbps,
           qualityScore: sig.qualityScore,
           macroblockErrors: sig.macroblockErrors,
+          mseIncompatible: sig.mseIncompatible,
+          videoCodec: sig.videoCodec,
+          audioCodec: sig.audioCodec,
           ...trackEpg,
         };
         if (!sig.alive) {
@@ -1028,6 +1055,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         list.some(
           (r) =>
             r.verification.langVerified &&
+            !r.verification.mseIncompatible &&
             (r.verification.macroblockErrors || 0) === 0 &&
             ((r.verification.qualityScore ?? 0) >= 78 || (r.verification.height ?? 0) >= 1000)
         );
@@ -1068,14 +1096,14 @@ export function registerPrePlaybackRoutes(app: Express): void {
         if (
           workingList.length > 4 &&
           (!hasCleanHighDef(aliveMatches) || aliveMatches.length === 0) &&
-          Date.now() - routeStartedAt < 4_200
+          Date.now() - routeStartedAt < 5_000
         ) {
           await runWave(workingList.slice(4, 8));
         }
         if (
           workingList.length > 8 &&
           aliveMatches.length === 0 &&
-          Date.now() - routeStartedAt < 4_600
+          Date.now() - routeStartedAt < 5_600
         ) {
           await runWave(workingList.slice(8, 10));
         }
@@ -1085,7 +1113,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const timer = setTimeout(() => {
           timedOutWithoutWinner = aliveMatches.length === 0;
           resolve();
-        }, 5_600);
+        }, 6_400);
         void runBatchedPreplay()
           .then(() => {
             clearTimeout(timer);
@@ -1127,6 +1155,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
           qualityScore: m.verification.qualityScore,
           height: m.verification.height,
           macroblockErrors: m.verification.macroblockErrors,
+          mseIncompatible: m.verification.mseIncompatible,
+          videoCodec: m.verification.videoCodec,
+          audioCodec: m.verification.audioCodec,
           epgVerified: m.verification.epgVerified,
           epgMatched: m.verification.epgMatched,
         }))
@@ -1174,7 +1205,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
                   'hd',
                   innerRef || resolveKnownUpstreamReferer(innerUrl) || ''
                 ).catch(() => null),
-                new Promise<null>((r) => setTimeout(() => r(null), 1_800)),
+                new Promise<null>((r) => setTimeout(() => r(null), 3_500)),
               ]);
               if (warmedDvbPath) {
                 resolvedStreamUrl = warmedDvbPath;

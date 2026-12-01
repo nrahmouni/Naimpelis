@@ -74,42 +74,42 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
     globalThis.fetch = realFetch;
   });
 
-  it('exports all 11 default servers and encodes special characters & spaces safely', () => {
-    expect(DEFAULT_PROVIDERS).toHaveLength(11);
-    expect(DEFAULT_PROVIDER_SUMMARIES).toHaveLength(11);
+  it('exports all 6 active verified servers and excludes removed 401/404 providers and colliding Belix account', () => {
+    expect(DEFAULT_PROVIDERS).toHaveLength(6);
+    expect(DEFAULT_PROVIDER_SUMMARIES).toHaveLength(6);
 
     const names = DEFAULT_PROVIDERS.map((p) => p.name);
     expect(names).toEqual([
       'Shark Pro',
       'VOD 4K',
       '24TV',
-      '2M2H',
-      '2M2H Alt',
-      'Dana 4K Pro',
-      'Active CDNS',
       'Octopus TV',
-      'Adtupac',
       'Ultra VIP',
       'Sult-Vo',
     ]);
 
-    const p2m2h = DEFAULT_PROVIDERS.find((p) => p.id === '2m2h')!;
-    const urlSpaces = buildXtreamPlayerApiUrl(
-      p2m2h.baseUrl,
-      p2m2h.accounts[0],
+    const shark = DEFAULT_PROVIDERS.find((p) => p.id === 'shark-pro')!;
+    expect(shark.accounts.map((a) => a.username)).toEqual([
+      '17518770',
+      '2C6B3523',
+      '7561512170',
+    ]);
+    expect(shark.accounts.some((a) => a.username === '8996754342')).toBe(false);
+
+    const sultVo = DEFAULT_PROVIDERS.find((p) => p.id === 'sult-vo')!;
+    expect(sultVo.accounts.map((a) => a.username)).toEqual([
+      '4426530274896970',
+    ]);
+    expect(sultVo.accounts.some((a) => a.username === '4453758394245202')).toBe(false);
+    expect(sultVo.accounts.some((a) => a.username === '2225190801115579')).toBe(false);
+
+    const urlSpecial = buildXtreamPlayerApiUrl(
+      shark.baseUrl,
+      shark.accounts[0],
       'get_live_streams'
     );
-    expect(urlSpaces).toContain('username=rA591kp61%20W');
-    expect(urlSpaces).toContain('password=R50oaYrEk%20C');
-
-    const adtupac = DEFAULT_PROVIDERS.find((p) => p.id === 'adtupac')!;
-    const urlAt = buildXtreamPlayerApiUrl(
-      adtupac.baseUrl,
-      adtupac.accounts[0],
-      'get_vod_streams'
-    );
-    expect(urlAt).toContain('username=Ricardo-alves%402023%40R');
-    expect(urlAt).toContain('password=7X4EuvXdEdYr2C');
+    expect(urlSpecial).toContain('username=17518770');
+    expect(urlSpecial).toContain('action=get_live_streams');
   });
 
   it('rotates automatically to fallback account when primary fails and hides all sensitive data', async () => {
@@ -195,7 +195,7 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
     expect(decryptOpaqueArtworkToken(tokenPort)).toBe('http://dana4kpro.com:8080/images/cover.jpg');
   });
 
-  it('respects 6-hour cache TTL and resolves all 11 providers progressively with Promise.allSettled', async () => {
+  it('respects 6-hour cache TTL and resolves all 6 active providers progressively with Promise.allSettled', async () => {
     const now = Date.now();
     expect(isCachedProviderFresh(now - 60_000, now)).toBe(true);
     expect(isCachedProviderFresh(now - XTREAM_CACHE_TTL_MS - 1000, now)).toBe(false);
@@ -270,11 +270,11 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
       onProviderResolved: (cat) => resolvedIds.push(cat.providerId),
     });
 
-    expect(results).toHaveLength(11);
-    expect(resolvedIds).toHaveLength(11);
-    // shark-pro came from 6h cache, so only 10 network sync calls (+ 1 warm-summary call) were needed
-    expect(syncIds).toHaveLength(10);
+    expect(results).toHaveLength(6);
+    expect(resolvedIds).toHaveLength(6);
+    // shark-pro came from 6h cache, so only 5 network sync calls (+ 1 warm-summary call) were needed
+    expect(syncIds).toHaveLength(5);
     expect(syncIds).not.toContain('shark-pro');
-    expect(mockFetch).toHaveBeenCalledTimes(11);
+    expect(mockFetch).toHaveBeenCalledTimes(6);
   });
 });

@@ -21,11 +21,11 @@ export function getPermanent247SportsMatches() {
       is247Channel: true,
       channels: [
         {
-          id: 'ch-laliga-4',
+          id: 'ch-laliga-sxhd',
           label: 'DAZN LaLiga HD',
           lang: 'ES',
           quality: '1080p',
-          sourceUrl: 'https://pig.footunder.online/stream/84',
+          sourceUrl: 'https://streamxhd.sbs/live1.php?stream=daznlaliga',
           resolverType: 'sports_channel',
         },
         {
@@ -37,15 +37,15 @@ export function getPermanent247SportsMatches() {
           resolverType: 'sports_channel',
         },
         {
-          id: 'ch-laliga-sxhd',
+          id: 'ch-laliga-sxhd2',
           label: 'DAZN LaLiga Señal 2 HD',
           lang: 'ES',
           quality: '1080p',
-          sourceUrl: 'https://streamxhd.sbs/live1.php?stream=daznlaliga',
+          sourceUrl: 'https://streamxhd.sbs/live2.php?stream=daznlaliga',
           resolverType: 'sports_channel',
         },
         {
-          id: 'ch-laliga-sxhd2',
+          id: 'ch-mlaliga-sxhd2',
           label: 'M+ LaLiga Señal 2 HD',
           lang: 'ES',
           quality: '1080p',
@@ -60,6 +60,14 @@ export function getPermanent247SportsMatches() {
           sourceUrl: 'https://pig.footunder.online/stream/522',
           resolverType: 'sports_channel',
         },
+        {
+          id: 'ch-laliga-4',
+          label: 'DAZN LaLiga Satélite 1080p',
+          lang: 'ES',
+          quality: '1080p',
+          sourceUrl: 'https://pig.footunder.online/stream/84',
+          resolverType: 'sports_channel',
+        },
       ],
     },
     {
@@ -72,16 +80,8 @@ export function getPermanent247SportsMatches() {
       is247Channel: true,
       channels: [
         {
-          id: 'ch-f1-primary',
-          label: 'DAZN F1 HD 1080p',
-          lang: 'ES',
-          quality: '1080p',
-          sourceUrl: 'https://footunder.online/tvtodo/daznf1.php',
-          resolverType: 'sports_channel',
-        },
-        {
           id: 'ch-f1-1',
-          label: 'DAZN F1 Señal 2 HD',
+          label: 'DAZN F1 HD 1080p',
           lang: 'ES',
           quality: '1080p',
           sourceUrl: 'https://streamxhd.sbs/live1.php?stream=daznf1',
@@ -89,10 +89,26 @@ export function getPermanent247SportsMatches() {
         },
         {
           id: 'ch-f1-2',
-          label: 'DAZN F1 Señal 3 HD',
+          label: 'DAZN F1 Señal 2 HD',
           lang: 'ES',
           quality: '1080p',
           sourceUrl: 'https://streamxhd.sbs/live2.php?stream=daznf1',
+          resolverType: 'sports_channel',
+        },
+        {
+          id: 'ch-f1-rb',
+          label: 'Red Bull TV Motor 1080p',
+          lang: 'ES',
+          quality: '1080p',
+          sourceUrl: 'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8',
+          resolverType: 'tdt_hls',
+        },
+        {
+          id: 'ch-f1-primary',
+          label: 'DAZN F1 Señal 3 HD',
+          lang: 'ES',
+          quality: '1080p',
+          sourceUrl: 'https://footunder.online/tvtodo/daznf1.php',
           resolverType: 'sports_channel',
         },
         {
@@ -111,14 +127,6 @@ export function getPermanent247SportsMatches() {
           sourceUrl: 'https://pig.footunder.online/stream/96',
           resolverType: 'sports_channel',
         },
-        {
-          id: 'ch-f1-rb',
-          label: 'Red Bull TV Motor 1080p',
-          lang: 'ES',
-          quality: '1080p',
-          sourceUrl: 'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8',
-          resolverType: 'tdt_hls',
-        },
       ],
     },
     {
@@ -135,7 +143,7 @@ export function getPermanent247SportsMatches() {
           label: 'DAZN 1 HD · Champions',
           lang: 'ES',
           quality: '1080p',
-          sourceUrl: 'https://pig.footunder.online/stream/445',
+          sourceUrl: 'https://streamxhd.sbs/live1.php?stream=dazn1',
           resolverType: 'sports_channel',
         },
         {
@@ -143,7 +151,7 @@ export function getPermanent247SportsMatches() {
           label: 'DAZN 2 HD · Champions',
           lang: 'ES',
           quality: '1080p',
-          sourceUrl: 'https://pig.footunder.online/stream/446',
+          sourceUrl: 'https://streamxhd.sbs/live1.php?stream=dazn2',
           resolverType: 'sports_channel',
         },
         {
@@ -151,7 +159,7 @@ export function getPermanent247SportsMatches() {
           label: 'M+ Liga de Campeones HD',
           lang: 'ES',
           quality: '1080p',
-          sourceUrl: 'https://footunder.online/tvtodo/mligacampeones.php',
+          sourceUrl: 'https://streamxhd.sbs/live1.php?stream=mligacampeones',
           resolverType: 'sports_channel',
         },
         {
@@ -184,6 +192,22 @@ export function getPermanent247SportsMatches() {
           lang: 'ES',
           quality: '1080p',
           sourceUrl: 'https://streamxhd.sbs/live2.php?stream=tntsports',
+          resolverType: 'sports_channel',
+        },
+        {
+          id: 'ch-ucl-tvtodo',
+          label: 'M+ Liga de Campeones Señal 2 HD',
+          lang: 'ES',
+          quality: '1080p',
+          sourceUrl: 'https://footunder.online/tvtodo/mligacampeones.php',
+          resolverType: 'sports_channel',
+        },
+        {
+          id: 'ch-ucl-dazn1-sat',
+          label: 'DAZN 1 Satélite · Champions',
+          lang: 'ES',
+          quality: '1080p',
+          sourceUrl: 'https://pig.footunder.online/stream/445',
           resolverType: 'sports_channel',
         },
       ],

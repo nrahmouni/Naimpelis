@@ -280,6 +280,33 @@ function triggerPlaybackFailover(reasonText) {
       activeLiveFailedHostKeys[deadHostKey] = true;
     }
 
+    if (
+      ch._activeBackupUrl &&
+      ch._activeBackupUrl !== currentUrl &&
+      !activeLiveFailedHostKeys[extractTvTrackHostKey(ch._activeBackupUrl)]
+    ) {
+      var backupUrl = ch._activeBackupUrl;
+      ch._activeBackupUrl = '';
+      showToast(tvT('switchingBackup'));
+      setTimeout(function () {
+        autoFailoverLock = false;
+        applyVideoState(
+          {
+            mode: /\.(mp4|mkv|webm)(\?|$)/i.test(backupUrl) ? 'direct' : 'hls',
+            url: backupUrl,
+            title: hudTitle.textContent,
+            subtitle: hudSub.textContent,
+            logoUrl: ch.logoUrl || '',
+            isPlaying: true,
+            isLive: true,
+            currentTime: 0
+          },
+          true
+        );
+      }, 100);
+      return;
+    }
+
     var nextTrackIdx = -1;
     var ti;
     for (ti = activeLiveTrackIdx + 1; ti < totalChTracks; ti++) {
@@ -506,7 +533,7 @@ function applyVideoState(vs, forceReload) {
     return;
   }
 
-  // Mode 3 & 4: Native MP4 (`direct`) or HLS (`hls`)
+  // Mode 3 & 4: Native MP4 ('direct') or HLS ('hls')
   if (ytPlayer && ytPlayer.stopVideo) {
     try { ytPlayer.stopVideo(); } catch (e) {}
   }

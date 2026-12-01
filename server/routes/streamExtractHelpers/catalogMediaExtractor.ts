@@ -20,6 +20,11 @@ import {
   extractVestStreamsAndSubtitles,
   isVestMirrorUrl,
 } from '../../services/vestMirrorService.ts';
+import {
+  extractClipboxDirectStreams,
+  type ClipboxDirectExtractResult,
+} from '../../extractors/clipboxDirectExtractor.ts';
+import { extractVidRockHlsTracks } from '../../extractors/bingetrixHelpers/vidBuzzAndRockExtractors.ts';
 import { channelHealthMonitor } from '../../services/channelHealthMonitor.ts';
 import { findBestWarmProviderStreams } from '../../services/providers/xtreamMultiProviderService.ts';
 import {
@@ -221,9 +226,16 @@ export async function handleCatalogMediaExtract(
     subtitles: [],
   };
   let esTracks: TrackRecord[] = [];
+  let clipboxExtracted: ClipboxDirectExtractResult = { tracks: [], subtitles: [] };
+  let vidrockTracks: TrackRecord[] = [];
   const vestExtractedHolder: {
     value: Awaited<ReturnType<typeof extractVestStreamsAndSubtitles>>;
   } = { value: null };
+
+  const isVerifiedClipboxNativeTrack = (t: TrackRecord): boolean =>
+    (t.id.startsWith('clipbox-') || t.id.startsWith('vidrock-')) &&
+    (t.resolverType === 'direct_hls' || t.resolverType === 'direct_mp4') &&
+    /^\/api\//.test(String(t.resolvedStreamUrl || ''));
 
   let bestFastDirectScore = 0;
   let movidySettled = false;
@@ -235,17 +247,20 @@ export async function handleCatalogMediaExtract(
   });
   const signalFastDirectEsIfReady = (
     tracks: TrackRecord[],
-    sourceKind: 'movidy' | 'gnula' | 'provider' | 'spanish_series' | 'other' = 'other'
+    sourceKind: 'movidy' | 'gnula' | 'provider' | 'spanish_series' | 'clipbox' | 'other' = 'other'
   ) => {
     if (!Array.isArray(tracks) || tracks.length === 0) return;
-    // Never let Xtream RAM cache or other sources preempt Movidy (movies) or SeriesMetro HD (TV) before they settle
+    // Never let Xtream RAM cache or ClipBox preempt Movidy (movies) or SeriesMetro HD (TV) before they settle
     if (!directPlaybackUrlParam && sourceKind !== 'spanish_series') {
-      if (effectiveMediaType === 'movie' && sourceKind === 'provider' && !movidySettled) {
+      if (effectiveMediaType === 'movie' && (sourceKind === 'provider' || sourceKind === 'clipbox') && !movidySettled) {
         return;
       }
       if (effectiveMediaType === 'tv' && !spanishSeriesSettled) {
         return;
       }
+    }
+    if (sourceKind === 'clipbox' && (preferLang === 'ES' || preferLang === 'LAT')) {
+      return;
     }
     for (const t of tracks) {
       const isMovidyTrack = sourceKind === 'movidy' && t.resolverType === 'movidy_embed';
@@ -254,9 +269,11 @@ export async function handleCatalogMediaExtract(
         (t.resolverType === 'vidhide_hls' ||
           t.resolverType === 'direct_hls' ||
           t.resolverType === 'direct_mp4');
+      const isClipboxNative = isVerifiedClipboxNativeTrack(t);
       if (
         !isMovidyTrack &&
         !isSeriesMetroPreferredTrack &&
+        !isClipboxNative &&
         ((t.resolverType !== 'direct_hls' && t.resolverType !== 'direct_mp4') ||
           !t.resolvedStreamUrl ||
           FORBIDDEN_EMBED_OR_VID_RE.test(String(t.resolvedStreamUrl || t.sourceUrl || '')))
@@ -484,6 +501,53 @@ export async function handleCatalogMediaExtract(
       })
     : Promise.resolve();
 
+  const clipboxP =
+    resolvedTmdbId
+      ? withExtractTimeout(
+          extractClipboxDirectStreams({
+            tmdbId: resolvedTmdbId,
+            mediaType: effectiveMediaType,
+            season: effectiveSeason,
+            episode: effectiveEpisode,
+            originalLanguage: tmdbOriginalLanguage,
+            skipStreamProbe: false,
+          }),
+          3600,
+          { tracks: [], subtitles: [] } as ClipboxDirectExtractResult
+        ).then((res) => {
+          const normalizedTracks = (res.tracks || []).map((tr) => ({
+            ...tr,
+            label: /^clipbox\b/i.test(tr.label || '')
+              ? tr.label
+              : `ClipBox · ${String(tr.label || 'Original HD').replace(/\s*·\s*ClipBox\s*(?:HLS|MP4)?/gi, '').trim()}`,
+          }));
+          clipboxExtracted = {
+            tracks: normalizedTracks,
+            subtitles: res.subtitles || [],
+          };
+          signalFastDirectEsIfReady(normalizedTracks, 'clipbox');
+        })
+      : Promise.resolve();
+  const vidrockP =
+    resolvedTmdbId && !directOnly
+      ? withExtractTimeout(
+          extractVidRockHlsTracks({
+            tmdbId: resolvedTmdbId,
+            mediaType: effectiveMediaType,
+            season: effectiveSeason,
+            episode: effectiveEpisode,
+          }),
+          3200,
+          [] as TrackRecord[]
+        ).then((res) => {
+          vidrockTracks = (res || []).map((tr) => ({
+            ...tr,
+            label: /^clipbox\b/i.test(tr.label || '') ? tr.label : `ClipBox · ${tr.label}`,
+          }));
+          signalFastDirectEsIfReady(vidrockTracks, 'clipbox');
+        })
+      : Promise.resolve();
+
   const primaryAllPromise = Promise.all([
     movidyP,
     gnulaP,
@@ -494,6 +558,8 @@ export async function handleCatalogMediaExtract(
     montepinarP,
     embed69P,
     vestP,
+    clipboxP,
+    vidrockP,
   ]);
   primaryAllPromise.catch(() => {});
 
@@ -554,6 +620,8 @@ export async function handleCatalogMediaExtract(
         ...dailymotionTracks,
         ...archiveOrgTracks,
         ...esTracks,
+        ...clipboxExtracted.tracks,
+        ...vidrockTracks,
       ]
     : !hasExplicitMovidyUrl && hasExplicitGnulaUrl
     ? [
@@ -567,6 +635,8 @@ export async function handleCatalogMediaExtract(
         ...movidyTracks,
         ...esTracks,
         ...vestTracks,
+        ...clipboxExtracted.tracks,
+        ...vidrockTracks,
       ]
     : [
         ...clickedProviderTracks,
@@ -579,6 +649,8 @@ export async function handleCatalogMediaExtract(
         ...archiveOrgTracks,
         ...esTracks,
         ...vestTracks,
+        ...clipboxExtracted.tracks,
+        ...vidrockTracks,
       ];
 
   const seenTrackKeys = new Set<string>();
@@ -589,9 +661,10 @@ export async function handleCatalogMediaExtract(
         return false;
       }
       if (
-        FORBIDDEN_EMBED_OR_VID_RE.test(tr.id || '') ||
-        FORBIDDEN_EMBED_OR_VID_RE.test(tr.sourceUrl || '') ||
-        FORBIDDEN_EMBED_OR_VID_RE.test(tr.resolvedStreamUrl || '')
+        !isVerifiedClipboxNativeTrack(tr) &&
+        (FORBIDDEN_EMBED_OR_VID_RE.test(tr.id || '') ||
+          FORBIDDEN_EMBED_OR_VID_RE.test(tr.sourceUrl || '') ||
+          FORBIDDEN_EMBED_OR_VID_RE.test(tr.resolvedStreamUrl || ''))
       ) {
         return false;
       }
@@ -647,7 +720,7 @@ export async function handleCatalogMediaExtract(
       effectiveEpisode,
       vestDetailMeta,
       vestSubtitles,
-      clipboxSubtitles: [],
+      clipboxSubtitles: clipboxExtracted.subtitles || [],
       ghostflixSubtitles: [],
       extraSubtitles: montepinarSubtitles,
       resolvedTmdbId,

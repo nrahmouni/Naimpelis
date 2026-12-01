@@ -9,7 +9,7 @@ import type {
   WatchHistoryItem,
 } from '../types';
 import type { CatalogSection } from '../components/MediaCatalogHub';
-import type { SessionMode } from '../store/useAppStore';
+import { useAppStore, type SessionMode } from '../store/useAppStore';
 import { isDedicatedAppPath } from '../shared/dedicatedRoutes';
 import {
   checkGoogleRedirectSignInResult,

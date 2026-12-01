@@ -14,7 +14,6 @@ import { ArcadePuzzleStage } from '../src/components/games/arcade/ArcadePuzzleSt
 import { ArcadeActionStage } from '../src/components/games/arcade/ArcadeActionStage';
 import { ArcadeRetroStage } from '../src/components/games/arcade/ArcadeRetroStage';
 import { TvTriviaStage } from '../src/components/games/arcade/TvTriviaStage';
-import { SoccerPongStage } from '../src/components/games/SoccerPongStage';
 import { GAME_ASSET_CDN_MAP, resolveGameAssetUrl } from '../src/shared/gameAssetsCdn';
 import { socketService } from '../src/services/socket';
 
@@ -181,7 +180,9 @@ describe('10-Minigame Arcade & Quiz Pack (Smart TV ES5 + Web/Mobile React)', () 
       expect(GAME_ID_TO_SLUG[gid]).toBe(slugs[gid]);
       expect(GAME_TITLES[gid]).toBeTruthy();
       expect(GAME_SIGNATURES[gid]).toBeTruthy();
-      expect(switcher.some((opt) => opt.id === gid)).toBe(true);
+      if (gid !== 'hexgl') {
+        expect(switcher.some((opt) => opt.id === gid)).toBe(true);
+      }
 
       const route = parseAppRoute(`/juegos/${slugs[gid]}`, '');
       expect(route.kind).toBe('game');
@@ -198,7 +199,7 @@ describe('10-Minigame Arcade & Quiz Pack (Smart TV ES5 + Web/Mobile React)', () 
     }
   });
 
-  it('renders 30 games in GamesHubLobby and mounts all Web/Mobile arcade stages without errors', () => {
+  it('renders 22 2D/party/board games in GamesHubLobby without 3D bloat and mounts Web/Mobile stages cleanly', () => {
     const onOpen = vi.fn();
     act(() => {
       root.render(
@@ -220,16 +221,15 @@ describe('10-Minigame Arcade & Quiz Pack (Smart TV ES5 + Web/Mobile React)', () 
       'Pac-Man Arcade HD',
       'Bomberman Party Arena',
       'Riffan TV Quiz Show',
-      'HexGL Hover 3D',
-      'Ping Pong Pro 2P',
-      'Fútbol Pong 3D',
-      'Bolos Pro 3D Gyro',
-      'Tenis Slam Pro 2P',
-      'Laberinto Esfera 3D',
+      'Neon Air Hockey Gyro',
+      'Billar Bola 8',
+      'Ajedrez',
     ]) {
       expect(container.textContent).toContain(gid);
     }
-    expect(container.textContent).toContain('(30)');
+    expect(container.textContent).not.toContain('HexGL Hover 3D');
+    expect(container.textContent).not.toContain('Nitro GP 3D');
+    expect(container.textContent).toContain('(22)');
 
     for (const pid of ['tetris', 'hextris', 'game2048'] as const) {
       act(() => {
@@ -245,7 +245,7 @@ describe('10-Minigame Arcade & Quiz Pack (Smart TV ES5 + Web/Mobile React)', () 
       expect(container.querySelector('canvas')).not.toBeNull();
     }
 
-    for (const rid of ['arkanoid', 'invaders', 'hexgl'] as const) {
+    for (const rid of ['arkanoid', 'invaders'] as const) {
       act(() => {
         root.render(<ArcadeRetroStage gameId={rid} lang="es" mutedOverride />);
       });
@@ -264,13 +264,6 @@ describe('10-Minigame Arcade & Quiz Pack (Smart TV ES5 + Web/Mobile React)', () 
       startBtn?.click();
     });
     expect(container.textContent).toContain('1/10');
-
-    act(() => {
-      root.render(<SoccerPongStage lang="es" roomId="sp-test" userName="Naim" />);
-    });
-    expect(container.textContent).toContain('Primero a 7 goles');
-    expect(resolveGameAssetUrl('models/soccer_pong/cliff_block_stone.glb')).toMatch(/^https:\/\//);
-    expect(resolveGameAssetUrl('pbr/stone_wall_diff.jpg')).toMatch(/^https:\/\//);
   });
 
   it('resolves all CC0 PNG, JPG and GLB game assets to verified HTTPS CDN URLs with zero repo bloat', () => {

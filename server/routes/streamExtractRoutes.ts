@@ -224,6 +224,23 @@ export function registerStreamExtractRoute(
           },
         };
       } catch (err) {
+        const errName = (err as { name?: string })?.name || '';
+        const isAbortOrTimeout =
+          errName === 'AbortError' ||
+          errName === 'TimeoutError' ||
+          /aborted|timeout/i.test(String((err as { message?: string })?.message || ''));
+        if (isAbortOrTimeout) {
+          logger.debug({ tmdbIdParam, mediaTypeParam, titleHint }, 'extract_stream_timeout');
+          return {
+            ok: false,
+            status: 504,
+            body: {
+              success: false,
+              canUseCloudBrowser: false,
+              error: 'Tiempo de espera agotado al comprobar la señal. Prueba otra fuente.',
+            },
+          };
+        }
         logger.error({ err, tmdbIdParam, mediaTypeParam, titleHint }, 'extract_stream_error');
         return {
           ok: false,
@@ -241,13 +258,29 @@ export function registerStreamExtractRoute(
     if (!forceExtract) {
       inFlightExtractMap.set(coalesceKey, extractPromise);
     }
+    let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
     try {
-      const finalOutcome = await extractPromise;
+      const timeoutOutcome: CoalescedExtractOutcome = {
+        ok: false,
+        status: 504,
+        body: {
+          success: false,
+          canUseCloudBrowser: false,
+          error: 'Tiempo de espera agotado al comprobar la señal. Prueba otra fuente.',
+        },
+      };
+      const finalOutcome = await Promise.race([
+        extractPromise,
+        new Promise<CoalescedExtractOutcome>((resolve) => {
+          deadlineTimer = setTimeout(() => resolve(timeoutOutcome), 11_500);
+        }),
+      ]);
       if (finalOutcome.ok) {
         return res.json(formatResp(req, finalOutcome.payload));
       }
       return res.status(finalOutcome.status).json(finalOutcome.body);
     } finally {
+      if (deadlineTimer) clearTimeout(deadlineTimer);
       if (!forceExtract && inFlightExtractMap.get(coalesceKey) === extractPromise) {
         inFlightExtractMap.delete(coalesceKey);
       }

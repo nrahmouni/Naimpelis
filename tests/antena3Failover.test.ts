@@ -189,8 +189,25 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
       failCount: 3,
       checkedAt: Date.now(),
     });
-    const [fallbackPrioritized] = monitor.prioritizeChannels([a3]);
-    expect(fallbackPrioritized.channels[0]?.sourceUrl).toBe(
+    const [belixFallbackPrioritized] = monitor.prioritizeChannels([a3]);
+    expect(belixFallbackPrioritized.channels[0]?.sourceUrl).toBe('/api/belix/stream/743056.m3u8');
+
+    monitor.setTrackHealth('/api/belix/stream/743056.m3u8', {
+      status: 'down',
+      statusCode: 502,
+      latencyMs: 0,
+      failCount: 3,
+      checkedAt: Date.now(),
+    });
+    monitor.setTrackHealth('/api/belix/stream/743023.m3u8', {
+      status: 'down',
+      statusCode: 502,
+      latencyMs: 0,
+      failCount: 3,
+      checkedAt: Date.now(),
+    });
+    const [dvbFallbackPrioritized] = monitor.prioritizeChannels([a3]);
+    expect(dvbFallbackPrioritized.channels[0]?.sourceUrl).toBe(
       'http://90.163.85.113:8093/stream/20/index.m3u8'
     );
   });

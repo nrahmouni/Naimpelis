@@ -4,6 +4,9 @@ export interface RankableVerifiedSignal {
   qualityScore?: number;
   height?: number;
   macroblockErrors?: number;
+  mseIncompatible?: boolean;
+  videoCodec?: string;
+  audioCodec?: string;
   epgVerified?: boolean;
   epgMatched?: boolean;
 }
@@ -15,6 +18,10 @@ export function rankVerifiedSignals<T extends RankableVerifiedSignal>(list: T[])
     const aEpgTier = a.epgVerified ? (a.epgMatched ? 0 : 2) : 1;
     const bEpgTier = b.epgVerified ? (b.epgMatched ? 0 : 2) : 1;
     if (aEpgTier !== bEpgTier) return aEpgTier - bEpgTier;
+
+    const aIncompatible = Boolean(a.mseIncompatible);
+    const bIncompatible = Boolean(b.mseIncompatible);
+    if (aIncompatible !== bIncompatible) return aIncompatible ? 1 : -1;
 
     const aErrors = typeof a.macroblockErrors === 'number' ? a.macroblockErrors : 0;
     const bErrors = typeof b.macroblockErrors === 'number' ? b.macroblockErrors : 0;

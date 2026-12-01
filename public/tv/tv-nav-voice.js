@@ -8,6 +8,7 @@ function getFocusableRoot() {
   }
   if (voiceModal && voiceModal.style.display === 'block') return voiceModal;
   if (seriesModal && seriesModal.style.display === 'block') return seriesModal;
+  if (typeof matchModal !== 'undefined' && matchModal && matchModal.style.display === 'block') return matchModal;
   if (fsPromptBanner && fsPromptBanner.style.display === 'block') return fsPromptBanner;
   if (activeScreen === 'player' && typeof window.isTvMultiActive === 'function' && window.isTvMultiActive()) {
     var mw = document.getElementById('tv-multi-wrap');
@@ -542,7 +543,7 @@ document.addEventListener('keydown', function (e) {
   var targetTag = activeEl && activeEl.tagName ? String(activeEl.tagName).toUpperCase() : '';
 
   // 0-9 remote numeric dial zapping (when not typing inside an INPUT)
-  if (targetTag !== 'INPUT' && (!voiceModal || voiceModal.style.display !== 'block') && (!seriesModal || seriesModal.style.display !== 'block')) {
+  if (targetTag !== 'INPUT' && (!voiceModal || voiceModal.style.display !== 'block') && (!seriesModal || seriesModal.style.display !== 'block') && (typeof matchModal === 'undefined' || !matchModal || matchModal.style.display !== 'block')) {
     if (code >= 48 && code <= 57) {
       if (e.preventDefault) e.preventDefault();
       handleDialDigit(String(code - 48));
@@ -665,6 +666,15 @@ document.addEventListener('keydown', function (e) {
       if (e.preventDefault) e.preventDefault();
       seriesModal.style.display = 'none';
       if (lastHubFocusedEl && lastHubFocusedEl.focus) lastHubFocusedEl.focus();
+      return;
+    }
+    if (typeof matchModal !== 'undefined' && matchModal && matchModal.style.display === 'block') {
+      if (e.preventDefault) e.preventDefault();
+      if (typeof window.closeTvMatchModal === 'function') window.closeTvMatchModal();
+      else {
+        matchModal.style.display = 'none';
+        if (lastHubFocusedEl && lastHubFocusedEl.focus) lastHubFocusedEl.focus();
+      }
       return;
     }
     if (activeScreen === 'player') {

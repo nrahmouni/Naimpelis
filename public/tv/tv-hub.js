@@ -298,6 +298,7 @@ function updateStageHeaderTitle(tabKey) {
     search: 'tabSearch',
     home: 'tabHome',
     tdt: 'tabTdt',
+    futbol: 'tabFutbol',
     champions: 'tabChampions',
     releases: 'tabReleases',
     movies: 'tabMovies',
@@ -337,6 +338,7 @@ function buildQuickActionDock() {
     html += '<button type="button" class="tv-quick-btn resume-channel" id="btn-quick-resume" tabindex="0">' + SVG_ICON_PLAY + '<span>' + escapeHtml(tvT('quickResumePre') + resumeCh.name) + '</span></button>';
   }
   html +=
+    '<button type="button" class="tv-quick-btn featured" id="btn-quick-futbol" tabindex="0">' + SVG_ICON_SPORTS + '<span>' + escapeHtml(tvT('quickFutbolBtn')) + '</span></button>' +
     '<button type="button" class="tv-quick-btn featured" id="btn-quick-champions" tabindex="0">' + SVG_ICON_SPORTS + '<span>' + escapeHtml(tvT('quickChampionsBtn')) + '</span></button>' +
     '<button type="button" class="tv-quick-btn featured" id="btn-quick-tdt" tabindex="0">' + SVG_ICON_TV + '<span>' + escapeHtml(tvT('quickTdtBtn')) + '</span></button>' +
     '<button type="button" class="tv-quick-btn featured" id="btn-quick-sports" tabindex="0">' + SVG_ICON_SPORTS + '<span>' + escapeHtml(tvT('quickSportsBtn')) + '</span></button>' +
@@ -348,6 +350,7 @@ function buildQuickActionDock() {
 
   setTimeout(function () {
     var bRes = document.getElementById('btn-quick-resume');
+    var bFut = document.getElementById('btn-quick-futbol');
     var bChp = document.getElementById('btn-quick-champions');
     var bTdt = document.getElementById('btn-quick-tdt');
     var bSpr = document.getElementById('btn-quick-sports');
@@ -362,6 +365,7 @@ function buildQuickActionDock() {
         playTdtChannelOnTv(resumeCh, 0);
       };
     }
+    if (bFut) bFut.onclick = function () { selectHubTabProgrammatic('futbol'); };
     if (bChp) bChp.onclick = function () { selectHubTabProgrammatic('champions'); };
     if (bTdt) bTdt.onclick = function () { selectHubTabProgrammatic('tdt', 'es_tdt'); };
     if (bSpr) bSpr.onclick = function () { selectHubTabProgrammatic('tdt', 'es_sports'); };
@@ -761,6 +765,10 @@ function renderHubContent(focusFirstResult) {
         };
       }
     }, 0);
+  } else if (activeHubTab === 'futbol') {
+    if (typeof window.renderTvFutbolInto === 'function') {
+      window.renderTvFutbolInto(hubDynamicContent);
+    }
   } else if (activeHubTab === 'champions') {
     if (typeof window.renderTvChampionsInto === 'function') {
       window.renderTvChampionsInto(hubDynamicContent);

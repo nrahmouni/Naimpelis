@@ -29,30 +29,92 @@ function isDirectCorsPublicStream(urlStr) {
   return /^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus)\//i.test(String(urlStr || ''));
 }
 
+function getTvPreplayCacheKey(chId, idx) {
+  return 'preplay|' + String(chId || '') + '|' + String(typeof idx === 'number' ? idx : 0);
+}
+
+function getCachedTvPreplay(chId, idx) {
+  var k = getTvPreplayCacheKey(chId, idx);
+  var hit = liveExtractCache[k];
+  if (hit && hit.expiresAt > Date.now() && hit.data && hit.data.streamUrl) {
+    return hit.data;
+  }
+  return null;
+}
+
+function setCachedTvPreplay(chId, idx, data) {
+  if (!data || !data.streamUrl) return;
+  var k = getTvPreplayCacheKey(chId, idx);
+  liveExtractCache[k] = {
+    data: data,
+    expiresAt: Date.now() + 90 * 1000
+  };
+}
+
+function buildOrderedTvPreplayTracks(ch, startIdx, skipFailedMaps) {
+  if (!ch || !ch.channels || !ch.channels.length) return [];
+  var out = [];
+  var len = ch.channels.length;
+  var idx = typeof startIdx === 'number' ? startIdx : 0;
+  var order = [idx];
+  for (var i = 0; i < len; i++) {
+    if (i !== idx) order.push(i);
+  }
+  for (var k = 0; k < order.length; k++) {
+    var pos = order[k];
+    if (skipFailedMaps && activeLiveFailedTrackIdxs[pos]) continue;
+    var tr = ch.channels[pos];
+    if (!tr) continue;
+    var u = tr.resolvedStreamUrl || tr.sourceUrl || tr.url || '';
+    if (!u) continue;
+    if (skipFailedMaps && typeof extractTvTrackHostKey === 'function') {
+      var hk = extractTvTrackHostKey(u);
+      if (hk && activeLiveFailedHostKeys[hk]) continue;
+    }
+    out.push({
+      _origIdx: pos,
+      id: tr.id || (ch.id + '-tr-' + pos),
+      label: tr.label || ('Señal ' + (pos + 1)),
+      lang: tr.lang || 'ES',
+      quality: tr.quality || '1080p',
+      sourceUrl: tr.sourceUrl || tr.url || u,
+      resolvedStreamUrl: tr.resolvedStreamUrl || '',
+      resolverType: tr.resolverType || 'tdt_hls'
+    });
+  }
+  return out;
+}
+
 function prewarmTdtChannelOnTv(ch, trackIndex) {
   if (!ch || !ch.channels || !ch.channels.length) return;
   var idx = typeof trackIndex === 'number' ? trackIndex : 0;
-  var track = ch.channels[idx];
-  if (!track) return;
-  var streamUrl = track.resolvedStreamUrl || track.sourceUrl || track.url || '';
-  if (!streamUrl || streamUrl.indexOf('/api/') === 0 || isDirectCorsPublicStream(streamUrl)) return;
+  if (getCachedTvPreplay(ch.id, idx)) return;
+  var candidates = buildOrderedTvPreplayTracks(ch, idx, false).slice(0, 3);
+  if (!candidates.length) return;
 
-  var rType = track.resolverType || 'tdt_hls';
-  if (getCachedLiveExtract(rType, streamUrl)) return;
-
-  var k = getLiveExtractCacheKey(rType, streamUrl);
+  var k = getTvPreplayCacheKey(ch.id, idx);
   if (tvPrewarmInFlight[k]) return;
   tvPrewarmInFlight[k] = true;
 
-  var q =
-    'resolverType=' + encodeURIComponent(rType) +
-    '&url=' + encodeURIComponent(streamUrl) +
-    '&title=' + encodeURIComponent(ch.name || 'Live TV');
+  var chEpg = catalogData.epg ? catalogData.epg[ch.id] : null;
+  var epgLabel = chEpg && chEpg.now ? chEpg.now.title : (ch.description || ch.network || '');
+  var payload = {
+    channelId: ch.id,
+    channelName: ch.name || 'Live TV',
+    preferLang: typeof activeTvLang !== 'undefined' && activeTvLang === 'en' ? 'EN' : 'ES',
+    expectedProgram: epgLabel,
+    tracks: candidates
+  };
 
-  xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
+  xhrJson('POST', '/api/verify/preplay', payload, function (err, data) {
     delete tvPrewarmInFlight[k];
-    if (!err && data && data.success && data.streamUrl) {
-      setCachedLiveExtract(rType, streamUrl, data);
+    if (!err && data && data.ok && data.resolvedStreamUrl) {
+      setCachedTvPreplay(ch.id, idx, {
+        streamUrl: data.resolvedStreamUrl,
+        backupStreamUrl: data.backupStreamUrl || '',
+        resolvedLabel: data.resolvedLabel || '',
+        selectedTrackId: data.selectedTrackId || ''
+      });
     }
   });
 }
@@ -72,7 +134,7 @@ function scheduleNextChannelPrewarm(currentCh) {
         break;
       }
     }
-  }, 550);
+  }, 450);
 }
 
 // Broadcast Zapping OSD Card (bottom-left when changing channels)
@@ -582,91 +644,146 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   standbySubText.textContent = epgLabel;
   syncPlayerDockMode(true);
 
-  if (streamUrl.indexOf('/api/') === 0 || (rType === 'tdt_hls' && isDirectCorsPublicStream(streamUrl))) {
-    applyVideoState(
-      {
-        mode: /\.(mp4|mkv|webm)(\?|$)/i.test(streamUrl) ? 'direct' : 'hls',
-        url: streamUrl,
-        title: titleFull,
-        subtitle: subFull,
-        logoUrl: ch.logoUrl || '',
-        isPlaying: true,
-        isLive: true,
-        currentTime: 0
-      },
-      true
-    );
-    scheduleNextChannelPrewarm(ch);
-    return;
-  }
-
-  var cachedExtract = getCachedLiveExtract(rType, streamUrl);
-  if (cachedExtract) {
-    applyVideoState(
-      {
-        mode: cachedExtract.mode || 'hls',
-        url: cachedExtract.streamUrl,
-        title: titleFull,
-        subtitle: subFull,
-        logoUrl: ch.logoUrl || '',
-        isPlaying: true,
-        isLive: true,
-        currentTime: 0
-      },
-      true
-    );
-    scheduleNextChannelPrewarm(ch);
-    return;
-  }
-
-  var q =
-    'resolverType=' + encodeURIComponent(rType) +
-    '&url=' + encodeURIComponent(streamUrl) +
-    '&title=' + encodeURIComponent(ch.name || 'Live TV');
-
-  xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
+  function startMatchedLiveUrl(targetUrl, resolvedIdx, backupUrl, resolvedLbl) {
     if (!isLocalPlayback || activeLiveChannel !== ch) return;
-    if (!err && data && data.success && data.streamUrl) {
-      setCachedLiveExtract(rType, streamUrl, data);
-      applyVideoState(
-        {
-          mode: data.mode || 'hls',
-          url: data.streamUrl,
-          title: titleFull,
-          subtitle: subFull,
-          logoUrl: ch.logoUrl || '',
-          isPlaying: true,
-          isLive: true,
-          currentTime: 0
-        },
-        true
+    if (typeof resolvedIdx === 'number' && resolvedIdx >= 0 && ch.channels[resolvedIdx]) {
+      activeLiveTrackIdx = resolvedIdx;
+      localTrackIdx = resolvedIdx;
+      if (btnDockAudio && ch.channels.length > 1) {
+        btnDockAudio.textContent = resolvedLbl || ch.channels[resolvedIdx].label || ('Señal ' + (resolvedIdx + 1));
+      }
+    }
+    ch._activeBackupUrl = backupUrl || '';
+    var chosenTrack = ch.channels[activeLiveTrackIdx] || track;
+    var chosenSub =
+      (chEpg && chEpg.now ? tvT('nowPrefix') + chEpg.now.title : (ch.network || tvT('broadcast247'))) +
+      ' · ' +
+      (chosenTrack.quality || 'HD');
+    applyVideoState(
+      {
+        mode: /\.(mp4|mkv|webm)(\?|$)/i.test(targetUrl) ? 'direct' : 'hls',
+        url: targetUrl,
+        title: titleFull,
+        subtitle: chosenSub,
+        logoUrl: ch.logoUrl || '',
+        isPlaying: true,
+        isLive: true,
+        currentTime: 0
+      },
+      true
+    );
+    scheduleNextChannelPrewarm(ch);
+  }
+
+  // 1. Instant pre-verified zap hit if prewarmed recently
+  if (!isFailoverAttempt) {
+    var cachedPreplay = getCachedTvPreplay(ch.id, idx);
+    if (cachedPreplay && cachedPreplay.streamUrl) {
+      var cachedOrigIdx = idx;
+      if (cachedPreplay.selectedTrackId) {
+        for (var ci = 0; ci < ch.channels.length; ci++) {
+          if (ch.channels[ci] && ch.channels[ci].id === cachedPreplay.selectedTrackId) {
+            cachedOrigIdx = ci;
+            break;
+          }
+        }
+      }
+      startMatchedLiveUrl(
+        cachedPreplay.streamUrl,
+        cachedOrigIdx,
+        cachedPreplay.backupStreamUrl,
+        cachedPreplay.resolvedLabel
       );
-      scheduleNextChannelPrewarm(ch);
       return;
     }
-    if (typeof triggerPlaybackFailover === 'function') {
-      triggerPlaybackFailover('Error al conectar señal');
-    } else if (idx + 1 < ch.channels.length) {
-      playTdtChannelOnTv(ch, idx + 1, true);
-    } else if (ch.id) {
-      applyVideoState(
-        {
-          mode: 'hls',
-          url: '/api/iptv/live/' + encodeURIComponent(ch.id) + '.m3u8',
-          title: titleFull,
-          subtitle: (chEpg && chEpg.now ? tvT('nowPrefix') + chEpg.now.title : (ch.network || 'IPTV HD')),
-          logoUrl: ch.logoUrl || '',
-          isPlaying: true,
-          isLive: true,
-          currentTime: 0
-        },
-        true
-      );
-      scheduleNextChannelPrewarm(ch);
-    } else {
-      showStandbyError(ch.name, tvT('noBroadcast'));
+  }
+
+  // 2. Fast-path single direct public CORS stream with zero alternate tracks
+  if (
+    ch.channels.length === 1 &&
+    (streamUrl.indexOf('/api/') === 0 || (rType === 'tdt_hls' && isDirectCorsPublicStream(streamUrl)))
+  ) {
+    startMatchedLiveUrl(streamUrl, idx, '', track.label);
+    return;
+  }
+
+  // 3. Full pre-playback verifier parity with Mobile/Desktop (/api/verify/preplay)
+  var preplayCandidates = buildOrderedTvPreplayTracks(ch, idx, Boolean(isFailoverAttempt));
+  if (preplayCandidates.length > 0) {
+    var preplayReq = {
+      channelId: ch.id,
+      channelName: ch.name || 'Live TV',
+      preferLang: typeof activeTvLang !== 'undefined' && activeTvLang === 'en' ? 'EN' : 'ES',
+      expectedProgram: epgLabel,
+      tracks: preplayCandidates
+    };
+    xhrJson('POST', '/api/verify/preplay', preplayReq, function (preErr, preData) {
+      if (!isLocalPlayback || activeLiveChannel !== ch) return;
+      if (!preErr && preData && preData.ok && preData.resolvedStreamUrl) {
+        var matchedIdx = idx;
+        for (var pi = 0; pi < preplayCandidates.length; pi++) {
+          if (preData.selectedTrackId && preplayCandidates[pi].id === preData.selectedTrackId) {
+            matchedIdx = preplayCandidates[pi]._origIdx;
+            break;
+          }
+        }
+        setCachedTvPreplay(ch.id, idx, {
+          streamUrl: preData.resolvedStreamUrl,
+          backupStreamUrl: preData.backupStreamUrl || '',
+          resolvedLabel: preData.resolvedLabel || '',
+          selectedTrackId: preData.selectedTrackId || ''
+        });
+        startMatchedLiveUrl(
+          preData.resolvedStreamUrl,
+          matchedIdx,
+          preData.backupStreamUrl,
+          preData.resolvedLabel
+        );
+        return;
+      }
+      fallbackExtractSingleTrack();
+    });
+    return;
+  }
+
+  function fallbackExtractSingleTrack() {
+    if (!isLocalPlayback || activeLiveChannel !== ch) return;
+    if (streamUrl.indexOf('/api/') === 0 || (rType === 'tdt_hls' && isDirectCorsPublicStream(streamUrl))) {
+      startMatchedLiveUrl(streamUrl, idx, '', track.label);
+      return;
     }
-  });
+
+    var cachedExtract = getCachedLiveExtract(rType, streamUrl);
+    if (cachedExtract) {
+      startMatchedLiveUrl(cachedExtract.streamUrl, idx, '', track.label);
+      return;
+    }
+
+    var q =
+      'resolverType=' + encodeURIComponent(rType) +
+      '&url=' + encodeURIComponent(streamUrl) +
+      '&title=' + encodeURIComponent(ch.name || 'Live TV');
+
+    xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
+      if (!isLocalPlayback || activeLiveChannel !== ch) return;
+      if (!err && data && data.success && data.streamUrl) {
+        setCachedLiveExtract(rType, streamUrl, data);
+        startMatchedLiveUrl(data.streamUrl, idx, '', track.label);
+        return;
+      }
+      if (typeof triggerPlaybackFailover === 'function') {
+        triggerPlaybackFailover('Error al conectar señal');
+      } else if (idx + 1 < ch.channels.length) {
+        playTdtChannelOnTv(ch, idx + 1, true);
+      } else if (ch.id) {
+        startMatchedLiveUrl('/api/iptv/live/' + encodeURIComponent(ch.id) + '.m3u8', idx, '', 'IPTV');
+      } else {
+        showStandbyError(ch.name, tvT('noBroadcast'));
+      }
+    });
+  }
+
+  fallbackExtractSingleTrack();
 }
 
 function zapLiveChannel(step) {
@@ -771,7 +888,10 @@ function loadTvSeriesSeason(tmdbId, seasonNum) {
       })(seasons[i]);
     }
 
-    var eps = Array.isArray(details.episodes) ? details.episodes : [];
+    var rawEps = Array.isArray(details.episodes) ? details.episodes : [];
+    var eps = rawEps.slice().sort(function (a, b) {
+      return (a.episodeNumber || 0) - (b.episodeNumber || 0);
+    });
     smEpisodes.innerHTML = '';
     if (!eps.length) {
       smEpisodes.innerHTML = '<div style="color:#adadb8;font-size:16px;padding:14px;">' + escapeHtml(tvT('noEpisodesSeason')) + '</div>';

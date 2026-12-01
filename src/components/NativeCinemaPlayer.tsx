@@ -285,6 +285,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   const { toggleVocalBoost } = useCinemaEnginesBundle({
     lang,
     videoState,
+    isExtracting,
     stageWrapperRef,
     videoRef,
     hlsRef,

@@ -345,13 +345,15 @@ export function createTrackAndQueuePlaybackHandlers(
           }
         }
       }
-      fetch('/api/telemetry/qoe', {
+      fetch('/api/metrics/qoe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          type: 'error',
+          platform: 'web',
+          startupMs: 0,
           sourceUrl: currentRawUrl,
-          reason,
+          failed: true,
+          stallFailoverUsed: true,
         }),
       }).catch(() => {});
     }

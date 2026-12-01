@@ -582,21 +582,21 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                     {videoState.isLive
                       ? streamRefreshPhase === 'switching'
                         ? pickLang(lang, {
-                            es: 'Cambiando a señal alternativa…',
-                            ca: 'Canviant a senyal alternativa…',
-                            en: 'Switching to backup feed…',
+                            es: 'Sintonizando emisión…',
+                            ca: 'Sintonitzant emissió…',
+                            en: 'Tuning live stream…',
                           })
                         : streamRefreshPhase === 'reconnecting'
                         ? pickLang(lang, {
-                            es: 'Señal pausada · Reconectando emisión…',
-                            ca: 'Senyal aturada · Reconnectant emissió…',
-                            en: 'Signal paused · Reconnecting stream…',
+                            es: 'Reconectando emisión…',
+                            ca: 'Reconnectant emissió…',
+                            en: 'Reconnecting stream…',
                           })
                         : streamRefreshPhase === 'recovering'
                         ? pickLang(lang, {
-                            es: 'Señal detenida · Refrescando en vivo…',
-                            ca: 'Senyal aturada · Refrescant en directe…',
-                            en: 'Signal stalled · Refreshing live feed…',
+                            es: 'Refrescando en directo…',
+                            ca: 'Refrescant en directe…',
+                            en: 'Refreshing live feed…',
                           })
                         : pickLang(lang, {
                             es: 'Conectando emisión en directo…',

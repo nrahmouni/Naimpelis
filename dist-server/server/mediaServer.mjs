@@ -24,10 +24,10 @@ var ENV = {
   appUrl: (process.env.APP_URL || "").replace(/\/+$/, ""),
   spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
   spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
-  appVersionName: process.env.NAIM_APP_VERSION || "3.3.3",
-  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 305,
-  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 305,
-  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 305,
+  appVersionName: process.env.NAIM_APP_VERSION || "3.3.4",
+  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 306,
+  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 306,
+  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 306,
   androidMobilePkg: process.env.ANDROID_MOBILE_PKG || "com.naimcine.mobile",
   androidTvPkg: process.env.ANDROID_TV_PKG || "com.naimcine.tv",
   androidMusicPkg: process.env.ANDROID_MUSIC_PKG || "com.riffan.music",
@@ -548,6 +548,17 @@ var BYPASS_PROXY_HOST_PATTERNS = [
   /(?:^|\.)firebaseio\.com$/i,
   /(?:^|\.)google\.com$/i
 ];
+var CHINA_BYPASS_PROXY_PATTERNS = [
+  /^38\.75\.136\.137$/i,
+  /^63\.141\.230\.178$/i,
+  /^120\.76\.248\.139$/i,
+  /^153\.0\.171\.163$/i,
+  /^223\.112\.114\.228$/i,
+  /^192\.187\.98\.98$/i,
+  /^198\.204\./i,
+  /^204\.12\./i,
+  /(?:^|\.)(?:7766\.org|jdshipin\.com|epg\.pw|miguvideo\.com|cctv\.com|cntv\.cn|cn)$/i
+];
 var state = {
   proxyUrl: ENV.spainProxyUrl || "",
   scope: ENV.spainProxyUrl ? ENV.spainProxyScope : "auto_spanish",
@@ -788,7 +799,7 @@ function shouldRouteThroughSpainProxy(targetUrl) {
   if (!host || host === "localhost" || host === "127.0.0.1" || host === "::1") {
     return false;
   }
-  if (BYPASS_PROXY_HOST_PATTERNS.some((rx) => rx.test(host))) {
+  if (BYPASS_PROXY_HOST_PATTERNS.some((rx) => rx.test(host)) || CHINA_BYPASS_PROXY_PATTERNS.some((rx) => rx.test(host)) || /\/gslb\/(?:dsdq|zbdq)|\/live\/bfgd\//i.test(parsed.pathname)) {
     return false;
   }
   if (state.scope === "all_streaming") {
@@ -2349,7 +2360,7 @@ function buildDvbLiveFfmpegArgs(options) {
   }
   const audioMapSpec = probe?.audioStreamIndex !== void 0 && probe.audioStreamIndex >= 0 ? `0:a:${probe.audioStreamIndex}?` : "0:a:0?";
   ffArgs.push(
-    ...isPipeInput ? ["-f", "mpegts"] : [
+    ...isPipeInput ? [...isXtreamLive ? ["-re"] : [], "-f", "mpegts"] : [
       ...isXtreamLive ? [] : ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2"],
       "-rw_timeout",
       isXtreamLive ? "7000000" : "5000000",
@@ -2380,7 +2391,7 @@ function buildDvbLiveFfmpegArgs(options) {
     "-hls_time",
     "2",
     "-hls_list_size",
-    "12",
+    "24",
     "-hls_flags",
     "delete_segments+independent_segments+omit_endlist+temp_file",
     "-hls_segment_filename",
@@ -2424,26 +2435,46 @@ async function openSingleSocketMpegTsStream(options) {
       }
       return null;
     }
+    clearTimeout(connectTimer);
     const reader = resp.body.getReader();
     const chunks = [];
     let totalBytes = 0;
-    const targetPreamble = cachedProbe ? 96e3 : 26e4;
-    while (totalBytes < targetPreamble) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value && value.byteLength > 0) {
-        chunks.push(Buffer.from(value));
-        totalBytes += value.byteLength;
+    const targetPreamble = cachedProbe ? 48e3 : 524288;
+    const preambleDeadline = Date.now() + (cachedProbe ? 1400 : 2e3);
+    const readUntil = async (byteGoal) => {
+      while (totalBytes < byteGoal && Date.now() < preambleDeadline) {
+        let readTimer = null;
+        const remainingMs = Math.max(250, preambleDeadline - Date.now());
+        const readTimeout = new Promise((resolve) => {
+          readTimer = setTimeout(() => resolve({ done: true, value: void 0 }), Math.min(2e3, remainingMs));
+        });
+        const { done, value } = await Promise.race([reader.read(), readTimeout]).finally(() => {
+          if (readTimer) clearTimeout(readTimer);
+        });
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          chunks.push(Buffer.from(value));
+          totalBytes += value.byteLength;
+        }
       }
-    }
-    clearTimeout(connectTimer);
+    };
+    await readUntil(targetPreamble);
     if (totalBytes < 188) {
       ac.abort();
       onError?.("Empty DVB stream");
       return null;
     }
-    const preamble = Buffer.concat(chunks);
-    const probe = cachedProbe || await probeDvbStreamFromBuffer(preamble, cleanUpstream);
+    let preamble = Buffer.concat(chunks);
+    let probe = cachedProbe || await probeDvbStreamFromBuffer(preamble, cleanUpstream);
+    if (!cachedProbe && probe && probe.hasAudio && (!probe.audioSampleRate || probe.audioSampleRate <= 0) && Date.now() < preambleDeadline + 400) {
+      await readUntil(totalBytes + 384e3);
+      preamble = Buffer.concat(chunks);
+      const retryProbe = await probeDvbStreamFromBuffer(preamble, "");
+      if (retryProbe && retryProbe.audioSampleRate && retryProbe.audioSampleRate > 0) {
+        probe = retryProbe;
+        probedStreamCache.set(cleanUpstream, retryProbe);
+      }
+    }
     return { reader, preamble, abortController: ac, probe };
   } catch (err) {
     clearTimeout(connectTimer);
@@ -2492,7 +2523,9 @@ function pumpMpegTsPipeToFfmpeg(options) {
   };
   void (async () => {
     let activePipe = pipe;
-    let reconnectAttempts = 0;
+    let consecutiveFailedReconnects = 0;
+    let bytesSinceConnect = pipe.preamble.length;
+    let lastReconnectAt = Date.now();
     try {
       if (!stdin.write(activePipe.preamble)) {
         if (!await waitStdinReady()) return;
@@ -2506,20 +2539,30 @@ function pumpMpegTsPipeToFfmpeg(options) {
         }
         if (isDead()) break;
         if (!readResult || readResult.done) {
-          if (reconnectAttempts < 1 && reconnectFactory && !isDead()) {
-            reconnectAttempts += 1;
+          if (bytesSinceConnect >= 65536) {
+            consecutiveFailedReconnects = 0;
+          }
+          if (consecutiveFailedReconnects < 4 && reconnectFactory && !isDead()) {
+            consecutiveFailedReconnects += 1;
             try {
               activePipe.abortController.abort();
             } catch {
             }
+            const sinceLastMs = Date.now() - lastReconnectAt;
+            const backoffMs = bytesSinceConnect >= 256 * 1024 && sinceLastMs >= 800 ? 120 : 350 * consecutiveFailedReconnects;
+            await new Promise((r) => setTimeout(r, backoffMs));
+            if (isDead()) break;
+            lastReconnectAt = Date.now();
             const nextPipe = await reconnectFactory().catch(() => null);
             if (nextPipe && !isDead()) {
               activePipe = nextPipe;
+              bytesSinceConnect = nextPipe.preamble.length;
               if (!stdin.write(activePipe.preamble)) {
                 if (!await waitStdinReady()) break;
               }
               continue;
             }
+            continue;
           }
           if (!isDead()) {
             onStall?.();
@@ -2527,6 +2570,10 @@ function pumpMpegTsPipeToFfmpeg(options) {
           break;
         }
         if (readResult.value && readResult.value.byteLength > 0) {
+          bytesSinceConnect += readResult.value.byteLength;
+          if (bytesSinceConnect >= 65536) {
+            consecutiveFailedReconnects = 0;
+          }
           if (!stdin.write(Buffer.from(readResult.value))) {
             if (!await waitStdinReady()) break;
           }
@@ -2840,8 +2887,6 @@ function remuxDvbTsToAacWithHealth(options) {
           "error",
           "-fflags",
           "+genpts+discardcorrupt",
-          "-avoid_negative_ts",
-          "make_zero",
           "-f",
           "mpegts",
           "-i",
@@ -2863,6 +2908,8 @@ function remuxDvbTsToAacWithHealth(options) {
           "-sn",
           "-dn",
           "-copyts",
+          "-mpegts_copyts",
+          "1",
           "-muxdelay",
           "0",
           "-muxpreload",
@@ -3248,7 +3295,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       return null;
     }
   }
-  if (!isTestEnv && probe && (!probe.hasAudio || probe.audioSampleRate !== void 0 && probe.audioSampleRate <= 0 || probe.audioChannels !== void 0 && probe.audioChannels <= 0)) {
+  if (!isTestEnv && probe && !probe.hasAudio) {
     try {
       mpegTsPipe?.abortController.abort();
     } catch {
@@ -3353,7 +3400,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     session.dead = true;
   });
   session.readyPromise = new Promise((resolve) => {
-    const deadline = Date.now() + (isXtreamLive ? 6e3 : 1e4);
+    const deadline = Date.now() + (isXtreamLive ? 9500 : 10500);
     let inTick = false;
     const poll = setInterval(async () => {
       if (session.dead) {
@@ -3421,6 +3468,31 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     );
   }
   return null;
+}
+function readLiveDvbPlaylistForIptv(sessionPath, publicOrigin = "") {
+  const m = String(sessionPath || "").match(/\/api\/dvb-live\/([^/]+)\/index\.m3u8/i);
+  if (!m) return null;
+  const sessionKey = m[1].replace(/[^a-zA-Z0-9_-]/g, "");
+  const sess = liveDvbSessions.get(sessionKey);
+  if (!sess || sess.dead) return null;
+  sess.lastAccessAt = Date.now();
+  const playlistPath = path2.join(sess.dir, "index.m3u8");
+  if (!fs2.existsSync(playlistPath)) return null;
+  try {
+    const raw = fs2.readFileSync(playlistPath, "utf8");
+    if (!raw.includes("#EXTM3U")) return null;
+    const prefix = publicOrigin ? publicOrigin.replace(/\/+$/, "") : "";
+    return raw.split(/\r?\n/).map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return "";
+      if (/^seg_\d+\.ts$/i.test(trimmed)) {
+        return `${prefix}/api/dvb-live/${sessionKey}/${trimmed}`;
+      }
+      return trimmed;
+    }).filter((line) => line.length > 0).join("\n") + "\n";
+  } catch {
+    return null;
+  }
 }
 var handleDvbLive = async (req, res) => {
   runtimeMetrics.recordMediaRequest("dvb");
@@ -4220,6 +4292,24 @@ function createHlsProxyHandler(getPublicOrigin2) {
     }
     runtimeMetrics.recordMediaRequest("hls");
     evaluateDirectPlayEligibility(targetUrl, { referer, forceAac });
+    if (isDvbHeadendStream(targetUrl) && req.query.raw_dvb !== "1" && req.method !== "HEAD" && process.env.NODE_ENV !== "test" && !process.env.VITEST) {
+      const profile = /profile=fast/i.test(targetUrl) || req.query.profile === "fast" ? "fast" : "hd";
+      const dvbPath = await Promise.race([
+        ensureLiveDvbCleanHlsSession(targetUrl, profile, referer).catch(() => null),
+        new Promise((r) => setTimeout(() => r(null), 3800))
+      ]);
+      if (dvbPath) {
+        const cleanPlaylist = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
+        if (cleanPlaylist) {
+          applyProxyCorsHeaders(res, reqId);
+          res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
+          res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+          res.setHeader("Content-Length", String(Buffer.byteLength(cleanPlaylist)));
+          res.send(cleanPlaylist);
+          return;
+        }
+      }
+    }
     const cachedVod = !forceAac ? vodHlsManifestCache.get(vodCacheKey) : void 0;
     if (cachedVod) {
       runtimeMetrics.recordVodManifestHit();

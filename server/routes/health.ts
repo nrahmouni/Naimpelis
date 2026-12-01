@@ -320,9 +320,9 @@ export function registerOperationalRoutes(
         apkUrl: `${origin}/RIFFAN-TV.apk?v=${ENV.appVersionCodeMobile}`,
         sizeBytes: mobileBytes,
         changelog: {
-          es: 'Estética Obsidian & Violeta, auto-actualización automática, anime completo en HD y modo Sorpréndeme instantáneo.',
-          ca: 'Estètica Obsidian & Violeta, auto-actualització automàtica, anime complet en HD i mode Sorprèn-me instantani.',
-          en: 'Obsidian & Violet design, automatic OTA version sync, full HD anime catalog, and instant Surprise Me picker.',
+          es: 'RiffanTV 5.0: Nuevo diseño móvil y Smart TV, reproducción en segundo plano y Auto-PiP nativo, historial atrás con estado intacto, Antena 3/laSexta reforzadas y gestor OTA mejorado.',
+          ca: 'RiffanTV 5.0: Nou disseny mòbil i Smart TV, reproducció en segon pla i Auto-PiP natiu, botó enrere amb estat intacte, Antena 3/laSexta reforçades i gestor OTA millorat.',
+          en: 'RiffanTV 5.0: Redesigned mobile & Smart TV UI, native background playback & Auto-PiP, stateful back navigation, hardened Antena 3/laSexta feeds, and upgraded OTA update manager.',
         },
       },
       tv: {
@@ -334,9 +334,9 @@ export function registerOperationalRoutes(
         apkUrl: `${origin}/RIFFAN-TV-TV.apk?v=${ENV.appVersionCodeTv}`,
         sizeBytes: tvBytes,
         changelog: {
-          es: 'Nueva interfaz personalizada Google TV 10-foot con mando físico D-Pad + vinculación rápida por código de 4 dígitos.',
-          ca: 'Nova interfície personalitzada Google TV 10-foot amb comandament físic D-Pad + vinculació per codi de 4 dígits.',
-          en: 'Custom 10-foot Google TV UI with full physical D-Pad navigation plus 4-digit mobile pairing.',
+          es: 'RiffanTV 5.0 Smart TV: Interfaz 10-foot renovada para Tizen y Google TV, IPTV unificado de alta estabilidad, Antena 3/laSexta y actualización automática OTA.',
+          ca: 'RiffanTV 5.0 Smart TV: Interfície 10-foot renovada per a Tizen i Google TV, IPTV unificat d’alta estabilitat, Antena 3/laSexta i actualització automàtica OTA.',
+          en: 'RiffanTV 5.0 Smart TV: Upgraded 10-foot UI for Tizen & Google TV, unified high-stability IPTV, hardened Antena 3/laSexta, and seamless OTA sync.',
         },
       },
       music: {
@@ -348,9 +348,9 @@ export function registerOperationalRoutes(
         apkUrl: `${origin}/RIFFAN-MUSIC.apk?v=${ENV.appVersionCodeMusic}`,
         sizeBytes: musicBytes,
         changelog: {
-          es: 'App independiente Riffan Music con Audio 8D HRTF, ecualizador de 10 bandas con 18 perfiles, letras sincronizadas y +70 radios.',
-          ca: 'App independent Riffan Music amb Àudio 8D HRTF, equalitzador de 10 bandes amb 18 perfils, lletres sincronitzades i +70 ràdios.',
-          en: 'Standalone Riffan Music app with 8D HRTF spatial audio, 10-band 18-profile equalizer, synced lyrics, and 70+ live radios.',
+          es: 'Riffan Music 5.0: Audio 8D HRTF continuo en segundo plano, ecualizador Hi-Fi de 10 bandas, letras sincronizadas y actualización automática.',
+          ca: 'Riffan Music 5.0: Àudio 8D HRTF continu en segon pla, equalitzador Hi-Fi de 10 bandes, lletres sincronitzades i actualització automàtica.',
+          en: 'Riffan Music 5.0: Continuous background 8D HRTF playback, 10-band Hi-Fi equalizer, synced lyrics, and automatic updates.',
         },
       },
     };

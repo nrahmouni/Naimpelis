@@ -413,10 +413,6 @@ export function useDeepLinkRouter({
       nextRoute = '/juegos';
     } else if (activeWorld === 'youtube') {
       nextRoute = '/youtube';
-    } else if (activeWorld === 'clipbox') {
-      nextRoute = '/clipbox';
-    } else if (activeWorld === 'rbtv') {
-      nextRoute = '/rbtv';
     } else if (activeWorld === 'belix') {
       nextRoute = '/belix';
     } else if (activeWorld === 'hktw') {
@@ -540,8 +536,6 @@ export function useDeepLinkRouter({
       music: 'Riffan Music — Audio 8D, Letras y Radios',
       atresplayer: 'RiffanTV · Atresmedia',
       movistardazn: 'RiffanTV · DAZN & Movistar+',
-      clipbox: 'RiffanTV · ClipBox',
-      rbtv: 'RiffanTV · RBTV+',
       belix: 'RiffanTV · Belix TV',
       hktw: 'RiffanTV · Hong Kong & Taiwán',
       china: 'RiffanTV · China TV & Deportes',

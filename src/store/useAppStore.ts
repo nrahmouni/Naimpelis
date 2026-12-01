@@ -97,8 +97,6 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'tv',
   'juegos',
   'sala',
-  'clipbox',
-  'rbtv',
   'belix',
   'hktw',
   'china',

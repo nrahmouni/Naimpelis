@@ -33,6 +33,10 @@ import {
   readLiveDvbPlaylistForIptv,
 } from '../../routes/proxies/dvbTranscoder.ts';
 import {
+  probeDvbStreamFromBuffer,
+  probedStreamCache,
+} from '../../routes/proxies/dvbCodecProbe.ts';
+import {
   applyProxyCorsHeaders,
   FFMPEG_BIN,
   FFPROBE_BIN,
@@ -75,6 +79,28 @@ const inFlightSyncMap = new Map<string, Promise<ProviderCatalogData>>();
 const seriesInfoCache = new LruTtlCache<string, ProviderSeriesInfoResult>(300, 15 * 60 * 1000);
 const vodCodecProbeCache = new LruTtlCache<string, ProbedVodCodec>(600, 60 * 60 * 1000);
 const probeAliveCache = new LruTtlCache<string, boolean>(800, 45_000);
+const brokenLiveStreamCache = new LruTtlCache<string, boolean>(400, 5 * 60 * 1000);
+const DEAD_XTREAM_STREAM_IDS = new Set<string>([
+  'ultra-vip:646806',
+  'ultra-vip:646563',
+  'ultra-vip:720498',
+  'ultra-vip:720496',
+]);
+export interface LiveHealthProbeResult {
+  ok: boolean;
+  latencyMs: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
+  qualityScore?: number;
+  macroblockErrors?: number;
+  mseIncompatible?: boolean;
+  videoCodec?: string;
+  audioCodec?: string;
+  reason?: string;
+}
+const liveHealthProbeCache = new LruTtlCache<string, LiveHealthProbeResult>(400, 90_000);
 const EXCLUDED_NON_ASIAN_NOW_RE =
   /\b(?:uk|gb|ie)\s*[:|]\s*now\s*tv\b|\bsky\s*(?:cinema|sports)\b|\bnow\s*(?:cinema|entertainment|kids|atlantic|comedy|documentaries|greats|sci-fi|action|thriller|romance)\b/i;
 
@@ -248,6 +274,18 @@ export function hydrateWarmProviderCachesFromDiskSync(): number {
   let hydrated = 0;
   try {
     if (!fs.existsSync(XTREAM_DISK_CACHE_DIR)) return 0;
+    const validProviderIds = new Set(DEFAULT_PROVIDERS.map((p) => p.id));
+    for (const fileName of fs.readdirSync(XTREAM_DISK_CACHE_DIR)) {
+      if (!fileName.endsWith('.json')) continue;
+      const diskId = fileName.slice(0, -5);
+      if (!validProviderIds.has(diskId)) {
+        try {
+          fs.unlinkSync(path.join(XTREAM_DISK_CACHE_DIR, fileName));
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
     const now = Date.now();
     for (const provider of DEFAULT_PROVIDERS) {
       const filePath = path.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
@@ -1752,6 +1790,10 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
 
   for (const cat of catalogs) {
     for (const item of cat.liveStreams) {
+      const streamKey = `${cat.providerId}:${item.streamId}`;
+      if (DEAD_XTREAM_STREAM_IDS.has(streamKey) || brokenLiveStreamCache.get(streamKey)) {
+        continue;
+      }
       if (/\b(?:adult|xxx|18\+|porn|erotic)\b/i.test(`${item.categoryName} ${item.name}`)) continue;
       if (EXCLUDED_NON_ASIAN_NOW_RE.test(`${item.categoryName} ${item.name}`)) continue;
       const normName = normalizeAsianChannelGroupingKey(item.name);
@@ -1763,6 +1805,9 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
       if (langFilter && langFilter !== 'ALL' && lang !== langFilter) continue;
 
       const quality = inferProviderQualityMeta(item.name, item.categoryName);
+      const isHevcOr4k =
+        /\b(?:hevc|h\.?265|x265)\b/i.test(`${item.categoryName} ${item.name}`) ||
+        quality.tier === '4k';
       const isSportsOrEs =
         lang === 'ES' ||
         lang === 'HK' ||
@@ -1771,9 +1816,10 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
         /\b(?:dazn|movistar|laliga|champions|eurosport|tnt|sky\s*sports|la\s*1|antena|telecinco|cuatro|lasexta|elta|hami|cctv)\b/i.test(
           `${item.categoryName} ${item.name}`
         );
+      const effectiveQualityScore = isHevcOr4k ? 140 : quality.score;
       const rank =
         (lang === 'ES' ? 650 : lang === 'HK' || lang === 'TW' || lang === 'ZH' ? 420 : isSportsOrEs ? 300 : 0) +
-        quality.score +
+        effectiveQualityScore +
         getProviderReliabilityScore(cat.providerId);
       const bucketKey = `${lang}:${normName}`;
 
@@ -2203,6 +2249,10 @@ export function injectPriorityXtreamTracksIntoChannels(
       : 1;
 
     for (const item of cat.liveStreams) {
+      const streamKey = `${cat.providerId}:${item.streamId}`;
+      if (DEAD_XTREAM_STREAM_IDS.has(streamKey) || brokenLiveStreamCache.get(streamKey)) {
+        continue;
+      }
       const targetId = matchPrioritySpanishChannelKey(item.name, item.categoryName);
       if (!targetId) continue;
 
@@ -2244,17 +2294,30 @@ export function injectPriorityXtreamTracksIntoChannels(
   return channels.map((ch) => {
     const extra = byChannelId.get(ch.id);
     if (!extra || extra.length === 0) return ch;
-    const sortedExtra = [...extra].sort((a, b) => b.score - a.score).slice(0, 6);
+    const sortedExtra = [...extra].sort((a, b) => b.score - a.score);
     const existingUrls = new Set(ch.channels.map((tr) => tr.sourceUrl));
-    const uniqueExtras = sortedExtra
-      .map((e) => e.track)
-      .filter((tr) => !existingUrls.has(tr.sourceUrl));
+    const seenProviderSlot = new Set<string>(
+      ch.channels.map((tr) => `${tr.label.toLowerCase()}|${(tr.lang || 'ES').toUpperCase()}`)
+    );
+    const uniqueExtras: TrackRecord[] = [];
+    for (const entry of sortedExtra) {
+      const tr = entry.track;
+      if (existingUrls.has(tr.sourceUrl)) continue;
+      const slotKey = `${tr.label.toLowerCase()}|${(tr.lang || 'ES').toUpperCase()}`;
+      if (seenProviderSlot.has(slotKey)) continue;
+      existingUrls.add(tr.sourceUrl);
+      seenProviderSlot.add(slotKey);
+      uniqueExtras.push(tr);
+      if (uniqueExtras.length >= 6) break;
+    }
     if (uniqueExtras.length === 0) return ch;
     const isPriorityDirect =
       ch.id.startsWith('dazn-') ||
       ch.id.startsWith('mplus-') ||
       ch.id === 'tdt-antena3' ||
-      ch.id === 'tdt-lasexta';
+      ch.id === 'tdt-lasexta' ||
+      ch.id === 'tdt-telecinco' ||
+      ch.id === 'tdt-cuatro';
     if (!isPriorityDirect) {
       return {
         ...ch,
@@ -2686,6 +2749,7 @@ export async function resolveProviderLiveManifest(
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
+  if (DEAD_XTREAM_STREAM_IDS.has(`${provider.id}:${cleanId}`)) return null;
 
   const cacheKey = `${providerId}:${cleanId}:${originPrefix}`;
   const cachedManifest = liveManifestResponseCache.get(cacheKey);
@@ -2696,7 +2760,7 @@ export async function resolveProviderLiveManifest(
 
   const task = (async (): Promise<string | null> => {
     const startedAt = Date.now();
-    const resolveDeadline = startedAt + 10_500;
+    const resolveDeadline = startedAt + 11_500;
     const feedbackTrackUrl = `/api/providers/live/${provider.id}/${cleanId}.m3u8`;
     const cleanOrigin = provider.baseUrl.replace(/\/+$/, '');
     const referer = `${cleanOrigin}/`;
@@ -2753,10 +2817,10 @@ export async function resolveProviderLiveManifest(
         const m3u8Timeout = isTestEnv
           ? 1800
           : accountIsCooling
-          ? 1200
+          ? 1400
           : attemptIdx === 0
-          ? 1600
-          : 1300;
+          ? 2200
+          : 1600;
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
@@ -3038,7 +3102,7 @@ export async function streamProviderVodOrSeries(
     req.method !== 'HEAD' &&
     req.query.raw !== '1' &&
     !forceRemux &&
-    (ext === 'mp4' || ext === 'mkv' || ext === 'avi') &&
+    ext === 'mp4' &&
     !vodCodecProbeCache.get(probeCacheKey)
   ) {
     const firstAcc = getRotatedAccountOrder(provider)[0];
@@ -3062,34 +3126,7 @@ export async function streamProviderVodOrSeries(
     const rawSeek = Number(req.query.t);
     const seekSec = Number.isFinite(rawSeek) && rawSeek > 0 && rawSeek <= 43200 ? Math.floor(rawSeek) : 0;
 
-    const preflightReachableAccount = async (targetUrl: string): Promise<'ok' | 'auth_fail' | 'bad'> => {
-      try {
-        const up = await streamingFetch(targetUrl, {
-          method: 'GET',
-          headers: {
-            'User-Agent': 'IPTVSmartersPlayer',
-            Accept: '*/*',
-            Referer: referer,
-            Range: 'bytes=0-65535',
-          },
-          timeoutMs: 2_200,
-        });
-        if (up.status === 401 || up.status === 403 || up.status === 404 || up.status === 407 || up.status === 429) {
-          void up.body?.cancel().catch(() => {});
-          return 'auth_fail';
-        }
-        const ct = String(up.headers.get('content-type') || '').toLowerCase();
-        if ((!up.ok && up.status !== 206) || ct.includes('text/html') || ct.includes('application/json')) {
-          void up.body?.cancel().catch(() => {});
-          return 'bad';
-        }
-        const validBytes = await readUpstreamHeadChunkValid(up, 2_000);
-        return validBytes ? 'ok' : 'bad';
-      } catch {
-        return 'bad';
-      }
-    };
-
+    // Avoid opening duplicate preflight sockets on 1-connection Xtream accounts: spawn FFmpeg directly on the rotated account.
     for (const { account, index } of getRotatedAccountOrder(provider)) {
       if (req.destroyed || res.writableEnded) return;
       const u = encodeURIComponent(account.username);
@@ -3098,15 +3135,6 @@ export async function streamProviderVodOrSeries(
       try {
         await assertSafeProxyUrl(targetUrl);
       } catch {
-        continue;
-      }
-
-      const preflight = await preflightReachableAccount(targetUrl);
-      if (preflight === 'auth_fail') {
-        markAccountCooldown(provider.id, account, 45_000);
-        continue;
-      }
-      if (preflight !== 'ok') {
         continue;
       }
 
@@ -3124,6 +3152,8 @@ export async function streamProviderVodOrSeries(
           'IPTVSmartersPlayer',
           '-headers',
           `Referer: ${referer}\r\n`,
+          '-rw_timeout',
+          '8000000',
           '-reconnect',
           '1',
           '-reconnect_streamed',
@@ -3288,10 +3318,15 @@ export async function streamProviderVodOrSeries(
         Accept: '*/*',
         Referer: referer,
       };
-      if (rangeHeader) headers['Range'] = rangeHeader;
+      if (rangeHeader) {
+        headers['Range'] = rangeHeader;
+      } else if (req.method === 'HEAD') {
+        headers['Range'] = 'bytes=0-1023';
+      }
 
+      // Use GET with small byte range even for HEAD so Xtream panels blocking HTTP HEAD (405/502) succeed cleanly
       const upstream = await streamingFetch(targetUrl, {
-        method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+        method: 'GET',
         headers,
         signal: controller.signal,
         timeoutMs: 12_000,
@@ -3326,18 +3361,19 @@ export async function streamProviderVodOrSeries(
       activeAccountIndexMap.set(provider.id, index);
       recordAccountSuccessMeta(provider.id, account);
       applyProxyCorsHeaders(res, reqId);
-      res.status(upstream.status);
+      res.status(req.method === 'HEAD' ? 200 : upstream.status);
       res.setHeader(
         'Content-Type',
         upstream.headers.get('content-type') || contentTypeFallback
       );
       res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
       const cl = upstream.headers.get('content-length');
-      if (cl) res.setHeader('Content-Length', cl);
+      if (cl && req.method !== 'HEAD') res.setHeader('Content-Length', cl);
       const cr = upstream.headers.get('content-range');
-      if (cr) res.setHeader('Content-Range', cr);
+      if (cr && req.method !== 'HEAD') res.setHeader('Content-Range', cr);
 
       if (req.method === 'HEAD' || !upstream.body) {
+        void upstream.body?.cancel().catch(() => {});
         res.end();
         return;
       }
@@ -3362,51 +3398,195 @@ export async function streamProviderVodOrSeries(
 export async function probeProviderLiveHealth(
   providerId: string,
   streamId: string
-): Promise<{
-  ok: boolean;
-  latencyMs: number;
-  width?: number;
-  height?: number;
-  fps?: number;
-  bitrateKbps?: number;
-  qualityScore?: number;
-  macroblockErrors?: number;
-  reason?: string;
-}> {
+): Promise<LiveHealthProbeResult> {
   const startedAt = Date.now();
+  const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
+  const streamKey = `${providerId}:${cleanId}`;
+
+  if (DEAD_XTREAM_STREAM_IDS.has(streamKey) || brokenLiveStreamCache.get(streamKey)) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - startedAt,
+      reason: 'Canal inactivo temporalmente en este servidor',
+    };
+  }
+
+  const cachedProbe = liveHealthProbeCache.get(streamKey);
+  if (cachedProbe) {
+    return { ...cachedProbe, latencyMs: Math.max(1, cachedProbe.latencyMs) };
+  }
+
   try {
     const manifest = await Promise.race([
-      resolveProviderLiveManifest(providerId, streamId),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_200)),
+      resolveProviderLiveManifest(providerId, cleanId),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 5_600)),
     ]);
-    const ok = Boolean(manifest && manifest.includes('#EXTM3U'));
+    if (!manifest || !manifest.includes('#EXTM3U')) {
+      brokenLiveStreamCache.set(streamKey, true);
+      const failRes: LiveHealthProbeResult = {
+        ok: false,
+        latencyMs: Date.now() - startedAt,
+        reason: 'Canal del proveedor sin señal activa',
+      };
+      liveHealthProbeCache.set(streamKey, failRes);
+      return failRes;
+    }
+
     let width: number | undefined;
     let height: number | undefined;
     let fps: number | undefined;
     let bitrateKbps: number | undefined;
-    if (manifest) {
-      const resMatch = manifest.match(/RESOLUTION=(\d{2,5})x(\d{2,5})/i);
-      if (resMatch) {
-        width = Number(resMatch[1]) || undefined;
-        height = Number(resMatch[2]) || undefined;
-      }
-      const fpsMatch = manifest.match(/FRAME-RATE=([0-9]+(?:\.[0-9]+)?)/i);
-      if (fpsMatch) fps = Math.round(Number(fpsMatch[1])) || undefined;
-      const bwMatch = manifest.match(/(?:AVERAGE-)?BANDWIDTH=(\d+)/i);
-      if (bwMatch) bitrateKbps = Math.round(Number(bwMatch[1]) / 1000) || undefined;
+    const resMatch = manifest.match(/RESOLUTION=(\d{2,5})x(\d{2,5})/i);
+    if (resMatch) {
+      width = Number(resMatch[1]) || undefined;
+      height = Number(resMatch[2]) || undefined;
     }
-    const qualityScore = ok ? (height || 720) + (fps && fps >= 48 ? 220 : 0) : undefined;
-    return {
-      ok,
+    const fpsMatch = manifest.match(/FRAME-RATE=([0-9]+(?:\.[0-9]+)?)/i);
+    if (fpsMatch) fps = Math.round(Number(fpsMatch[1])) || undefined;
+    const bwMatch = manifest.match(/(?:AVERAGE-)?BANDWIDTH=(\d+)/i);
+    if (bwMatch) bitrateKbps = Math.round(Number(bwMatch[1]) / 1000) || undefined;
+
+    // If backed by continuous /api/dvb-live transcoder, video+audio are already probed and converted to progressive H.264+AAC
+    if (/\/api\/dvb-live\//i.test(manifest)) {
+      const okRes: LiveHealthProbeResult = {
+        ok: true,
+        latencyMs: Date.now() - startedAt,
+        width,
+        height: height || 720,
+        fps: fps || 25,
+        bitrateKbps,
+        qualityScore: (height || 720) + (fps && fps >= 48 ? 220 : 0),
+        macroblockErrors: 0,
+        mseIncompatible: false,
+        videoCodec: 'h264',
+        audioCodec: 'aac',
+      };
+      liveHealthProbeCache.set(streamKey, okRes);
+      return okRes;
+    }
+
+    // Inspect real media playlist + first TS segment bytes to catch HTTP 502/404, silent streams, HEVC 10-bit, & E-AC3
+    let mediaManifest = manifest;
+    if (mediaManifest.includes('#EXT-X-STREAM-INF')) {
+      const subTokenMatch = mediaManifest.match(/\/api\/providers\/sub\/([a-f0-9]+)\.m3u8/i);
+      if (subTokenMatch?.[1]) {
+        const subText = await Promise.race([
+          resolveProviderSubPlaylist(subTokenMatch[1]).catch(() => null),
+          new Promise<null>((r) => setTimeout(() => r(null), 2_200)),
+        ]);
+        if (subText && subText.includes('#EXTM3U')) {
+          mediaManifest = subText;
+        }
+      }
+    }
+
+    const segTokenMatch = mediaManifest.match(/\/api\/providers\/seg\/([a-f0-9]+)\.[a-z0-9]+/i);
+    let videoCodec: string | undefined;
+    let audioCodec: string | undefined;
+    let mseIncompatible = false;
+
+    if (segTokenMatch?.[1]) {
+      const seg = await Promise.race([
+        fetchProviderOpaqueSegment(segTokenMatch[1], 'bytes=0-196607').catch(() => null),
+        new Promise<null>((r) => setTimeout(() => r(null), 2_400)),
+      ]);
+      if (!seg || !seg.buffer || seg.buffer.length < 564) {
+        brokenLiveStreamCache.set(streamKey, true);
+        const deadSegRes: LiveHealthProbeResult = {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          reason: 'Segmento de vídeo inaccesible o error 502 en origen',
+        };
+        liveHealthProbeCache.set(streamKey, deadSegRes);
+        return deadSegRes;
+      }
+
+      const headText = seg.buffer
+        .subarray(0, Math.min(96, seg.buffer.length))
+        .toString('utf8')
+        .trimStart()
+        .toLowerCase();
+      if (
+        headText.startsWith('<!doc') ||
+        headText.startsWith('<html') ||
+        headText.startsWith('{"')
+      ) {
+        brokenLiveStreamCache.set(streamKey, true);
+        const badBodyRes: LiveHealthProbeResult = {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          reason: 'El servidor devolvió un error en lugar de vídeo',
+        };
+        liveHealthProbeCache.set(streamKey, badBodyRes);
+        return badBodyRes;
+      }
+
+      const probeKey = `${providerId}:${cleanId}`;
+      const codecInfo =
+        probedStreamCache.get(probeKey) ||
+        (await probeDvbStreamFromBuffer(seg.buffer.subarray(0, 196_608), probeKey).catch(() => null));
+
+      if (codecInfo) {
+        if (
+          !codecInfo.hasAudio ||
+          (codecInfo.audioSampleRate !== undefined && codecInfo.audioSampleRate <= 0) ||
+          (codecInfo.audioChannels !== undefined && codecInfo.audioChannels <= 0)
+        ) {
+          const noAudioRes: LiveHealthProbeResult = {
+            ok: false,
+            latencyMs: Date.now() - startedAt,
+            width: codecInfo.width || width,
+            height: codecInfo.height || height,
+            fps: codecInfo.fps ? Math.round(codecInfo.fps) : fps,
+            reason: 'Señal descartada por llegar sin pista de audio válida.',
+          };
+          liveHealthProbeCache.set(streamKey, noAudioRes);
+          return noAudioRes;
+        }
+
+        if (codecInfo.width > 0) width = codecInfo.width;
+        if (codecInfo.height > 0) height = codecInfo.height;
+        if (codecInfo.fps > 0) fps = Math.round(codecInfo.fps);
+        videoCodec = codecInfo.videoCodec || undefined;
+        audioCodec = codecInfo.audioCodec || undefined;
+
+        const isHevcOr10Bit =
+          videoCodec === 'hevc' ||
+          videoCodec === 'h265' ||
+          codecInfo.pixFmt.includes('10le') ||
+          codecInfo.pixFmt.includes('10be');
+        const isBrowserAudio = ['aac', 'mp3', 'mp4a', 'opus', 'vorbis'].includes(
+          codecInfo.audioCodec || ''
+        );
+        const isInterlaced = /^(tt|bb|tb|bt)$/i.test(codecInfo.fieldOrder || '');
+        mseIncompatible = Boolean(isHevcOr10Bit || !isBrowserAudio);
+        if (isInterlaced && !mseIncompatible && height) {
+          // Mild penalty so progressive H.264 wins over interlaced H.264 (e.g. 1080i)
+          height = Math.max(540, height - 120);
+        }
+      }
+    }
+
+    const baseHeightScore = (height || 720) + (fps && fps >= 48 ? 220 : 0);
+    const qualityScore = mseIncompatible
+      ? Math.max(100, Math.floor(baseHeightScore / 10))
+      : baseHeightScore;
+
+    const okRes: LiveHealthProbeResult = {
+      ok: true,
       latencyMs: Date.now() - startedAt,
       width,
       height,
       fps,
       bitrateKbps,
       qualityScore,
-      macroblockErrors: ok ? 0 : undefined,
-      reason: ok ? undefined : 'Canal del proveedor sin señal activa',
+      macroblockErrors: 0,
+      mseIncompatible,
+      videoCodec,
+      audioCodec,
     };
+    liveHealthProbeCache.set(streamKey, okRes);
+    return okRes;
   } catch {
     return {
       ok: false,

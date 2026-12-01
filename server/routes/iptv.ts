@@ -187,18 +187,39 @@ export function registerIptvAndTdtRoutes(
       if (matchIdx !== undefined) {
         const target = merged[matchIdx];
         const existingUrls = new Set(target.channels.map((tr) => tr.sourceUrl));
-        const extraTracks = pCh.channels.filter((tr) => !existingUrls.has(tr.sourceUrl));
+        const existingSlotKeys = new Set(
+          target.channels.map((tr) => `${tr.label.toLowerCase()}|${(tr.lang || 'ES').toUpperCase()}`)
+        );
+        const extraTracks = pCh.channels.filter((tr) => {
+          if (existingUrls.has(tr.sourceUrl)) return false;
+          const slotKey = `${tr.label.toLowerCase()}|${(tr.lang || 'ES').toUpperCase()}`;
+          if (existingSlotKeys.has(slotKey)) return false;
+          existingUrls.add(tr.sourceUrl);
+          existingSlotKeys.add(slotKey);
+          return true;
+        });
         if (extraTracks.length > 0) {
           target.channels.push(...extraTracks);
         }
-        target.channels.sort((a, b) => {
-          const aEs = String(a.lang || '').toUpperCase() === 'ES' ? 1 : 0;
-          const bEs = String(b.lang || '').toUpperCase() === 'ES' ? 1 : 0;
-          if (aEs !== bEs) return bEs - aEs;
-          const aScore = inferProviderQualityMeta(String(a.quality || a.label || '')).score;
-          const bScore = inferProviderQualityMeta(String(b.quality || b.label || '')).score;
-          return bScore - aScore;
-        });
+        const getTrackTierScore = (tr: (typeof target.channels)[number]): number => {
+          const isEs = String(tr.lang || '').toUpperCase() === 'ES' ? 10_000 : 0;
+          const src = String(tr.sourceUrl || '');
+          const cleanQ = String(tr.quality || '').trim();
+          const strippedLbl = String(tr.label || '')
+            .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|ultra\s*vip|24tv|sult[\s-]*vo)\b/gi, ' ');
+          const metaScore = inferProviderQualityMeta(cleanQ || strippedLbl).score;
+          const isHevcTrack =
+            /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(cleanQ || strippedLbl) ||
+            /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
+          if (isHevcTrack) return isEs + 150;
+          const isNativeTdt =
+            src.startsWith('/api/belix/') ||
+            src.includes('90.163.85.113:8093') ||
+            (tr.resolverType === 'tdt_hls' && !src.startsWith('/api/providers/'));
+          const nativeBonus = isNativeTdt ? 80 : 0;
+          return isEs + metaScore + nativeBonus;
+        };
+        target.channels.sort((a, b) => getTrackTierScore(b) - getTrackTierScore(a));
         if (/4k/i.test(pCh.quality || '') && !/4k/i.test(target.quality || '')) {
           target.quality = pCh.quality;
         }
@@ -208,8 +229,34 @@ export function registerIptvAndTdtRoutes(
       merged.push(pCh);
     }
 
+    const sortPostInjectedTracks = (tracks: SpanishTdtChannel['channels']) =>
+      [...tracks].sort((a, b) => {
+        const score = (tr: (typeof tracks)[number]) => {
+          const isEs = String(tr.lang || '').toUpperCase() === 'ES' ? 10_000 : 0;
+          const src = String(tr.sourceUrl || '');
+          const cleanQ = String(tr.quality || '').trim();
+          const strippedLbl = String(tr.label || '')
+            .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|ultra\s*vip|24tv|sult[\s-]*vo)\b/gi, ' ');
+          const metaScore = inferProviderQualityMeta(cleanQ || strippedLbl).score;
+          const isHevcTrack =
+            /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(cleanQ || strippedLbl) ||
+            /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
+          if (isHevcTrack) return isEs + 150;
+          const isNativeTdt =
+            src.startsWith('/api/belix/') ||
+            src.includes('90.163.85.113:8093') ||
+            (tr.resolverType === 'tdt_hls' && !src.startsWith('/api/providers/'));
+          return isEs + metaScore + (isNativeTdt ? 80 : 0);
+        };
+        return score(b) - score(a);
+      });
+
     const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged)
-      .filter((ch) => !EXCLUDED_NON_ASIAN_NOW_RE.test(String(ch.name || '')));
+      .filter((ch) => !EXCLUDED_NON_ASIAN_NOW_RE.test(String(ch.name || '')))
+      .map((ch) => ({
+        ...ch,
+        channels: sortPostInjectedTracks(ch.channels || []),
+      }));
 
     const payload = {
       success: true,

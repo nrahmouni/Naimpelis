@@ -3,14 +3,14 @@
 /* =================================================================== */
 .tv-card {
   position: relative;
-  width: 196px;
+  width: 224px;
   -webkit-flex-shrink: 0;
   flex-shrink: 0;
-  margin-right: 14px;
-  margin-bottom: 14px;
-  border-radius: 14px;
+  margin-right: 16px;
+  margin-bottom: 16px;
+  border-radius: 16px;
   background: #0D0D12;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   overflow: hidden;
   cursor: pointer;
   text-align: left;
@@ -37,7 +37,7 @@ html.is-smart-tv .tv-card:hover {
 .tv-card-poster-wrap {
   position: relative;
   width: 100%;
-  height: 272px;
+  height: 312px;
   background: #09090D;
   overflow: hidden;
 }
@@ -57,7 +57,7 @@ html.is-smart-tv .tv-card:hover {
   -webkit-justify-content: center;
   justify-content: center;
   text-align: center;
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 800;
   color: #E4E4E7;
   background: #14111E;
@@ -67,25 +67,25 @@ html.is-smart-tv .tv-card:hover {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 60px;
+  height: 64px;
   background: linear-gradient(to top, rgba(13, 13, 18, 0.98) 0%, rgba(13, 13, 18, 0) 100%);
   pointer-events: none;
 }
 .tv-card-body {
-  padding: 11px 13px 13px 13px;
+  padding: 13px 15px 15px 15px;
 }
 .tv-card-title {
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 800;
   color: #FFFFFF;
   line-height: 1.24;
   word-break: break-word;
 }
 .tv-card-meta {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: #A1A1AA;
-  margin-top: 4px;
+  margin-top: 5px;
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
@@ -94,16 +94,16 @@ html.is-smart-tv .tv-card:hover {
 /* WIDESCREEN 16:9 BROADCAST CHANNEL CARDS (TDT · DAZN · MOVISTAR)     */
 /* =================================================================== */
 .tv-card.channel-card {
-  width: 292px;
-  border-radius: 14px;
+  width: 336px;
+  border-radius: 16px;
   background: #0D0D12;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 .tv-channel-stage {
   position: relative;
   width: 100%;
-  height: 148px;
-  padding: 12px 14px;
+  height: 172px;
+  padding: 14px 16px;
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -118,7 +118,7 @@ html.is-smart-tv .tv-card:hover {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 46px;
+  height: 50px;
   background: linear-gradient(to top, rgba(13, 13, 18, 0.96) 0%, rgba(13, 13, 18, 0) 100%);
   pointer-events: none;
 }
@@ -134,35 +134,35 @@ html.is-smart-tv .tv-card:hover {
 }
 .tv-channel-dial {
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 800;
   color: #FFFFFF;
   letter-spacing: 0.06em;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.56);
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.62);
 }
 .tv-channel-live {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   color: #FFFFFF;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.68);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   display: -webkit-inline-flex;
   display: inline-flex;
   -webkit-align-items: center;
   align-items: center;
 }
 .tv-live-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 99px;
   background: #EF4444;
-  margin-right: 5px;
+  margin-right: 6px;
   display: inline-block;
 }
 .tv-channel-logo-stage {
@@ -181,15 +181,15 @@ html.is-smart-tv .tv-card:hover {
   overflow: hidden;
 }
 .tv-channel-logo-img {
-  max-width: 80%;
-  max-height: 70px;
+  max-width: 82%;
+  max-height: 82px;
   width: auto;
   height: auto;
   object-fit: contain;
   display: block;
 }
 .tv-channel-mark {
-  font-size: 26px;
+  font-size: 30px;
   font-weight: 900;
   letter-spacing: 0.02em;
   color: #FFFFFF;
@@ -198,10 +198,10 @@ html.is-smart-tv .tv-card:hover {
   text-overflow: ellipsis;
 }
 .tv-channel-epg-now {
-  font-size: 12.5px;
+  font-size: 15px;
   font-weight: 600;
-  color: #A1A1AA;
-  margin-top: 4px;
+  color: #D4D4D8;
+  margin-top: 5px;
   line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
@@ -209,11 +209,11 @@ html.is-smart-tv .tv-card:hover {
 }
 .tv-channel-epg-bar {
   width: 100%;
-  height: 3.5px;
-  background: rgba(255, 255, 255, 0.12);
+  height: 4.5px;
+  background: rgba(255, 255, 255, 0.14);
   border-radius: 99px;
   overflow: hidden;
-  margin-top: 8px;
+  margin-top: 9px;
 }
 .tv-channel-epg-fill {
   height: 100%;
@@ -253,7 +253,7 @@ html.is-smart-tv .tv-card:hover {
   margin-bottom: 16px;
 }
 .voice-modal-heading {
-  font-size: 24px;
+  font-size: 28px;
   font-weight: 900;
   color: #FFFFFF;
 }
@@ -265,42 +265,42 @@ html.is-smart-tv .tv-card:hover {
 }
 .voice-head-actions > * { margin-left: 12px; }
 .voice-reply-banner {
-  padding: 14px 18px;
-  border-radius: 12px;
+  padding: 16px 20px;
+  border-radius: 14px;
   background: rgba(145, 70, 255, 0.14);
   border: 1px solid rgba(145, 70, 255, 0.35);
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
   color: #FFFFFF;
   margin-bottom: 16px;
 }
 
 .tv-search-panel {
-  padding: 18px 20px;
+  padding: 20px 22px;
   border-radius: 16px;
   background: #0D0D12;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  margin-bottom: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 18px;
 }
 .tv-search-row {
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
   align-items: center;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 .tv-search-input {
   -webkit-flex: 1;
   flex: 1;
-  height: 50px;
-  padding: 0 18px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  height: 58px;
+  padding: 0 20px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
   background: #000000;
   color: #FFFFFF;
-  font-size: 17px;
+  font-size: 19px;
   font-weight: 700;
-  margin-right: 12px;
+  margin-right: 14px;
 }
 .tv-search-input:focus {
   background: #09090D;
@@ -313,14 +313,14 @@ html.is-smart-tv .tv-card:hover {
   flex-wrap: wrap;
 }
 .tv-chip-btn {
-  height: 38px;
-  padding: 0 15px;
-  margin: 4px 8px 4px 0;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  height: 48px;
+  padding: 0 18px;
+  margin: 5px 10px 5px 0;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   background: #14141C;
   color: #F4F4F5;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
   cursor: pointer;
   -webkit-transition: background 0.12s ease, color 0.12s ease, -webkit-transform 0.12s ease;
@@ -348,12 +348,12 @@ html.is-smart-tv .tv-card:hover {
   overflow-y: auto;
 }
 .series-modal-card {
-  max-width: 1140px;
+  max-width: 1180px;
   margin: 0 auto;
-  border-radius: 18px;
+  border-radius: 20px;
   background: #0D0D12;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  padding: 26px 30px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 28px 32px;
 }
 .series-modal-top {
   display: -webkit-flex;
@@ -362,7 +362,7 @@ html.is-smart-tv .tv-card:hover {
   align-items: flex-start;
   -webkit-justify-content: space-between;
   justify-content: space-between;
-  margin-bottom: 18px;
+  margin-bottom: 20px;
 }
 .series-modal-info {
   display: -webkit-flex;
@@ -371,30 +371,30 @@ html.is-smart-tv .tv-card:hover {
   align-items: flex-start;
   -webkit-flex: 1;
   flex: 1;
-  margin-right: 18px;
+  margin-right: 20px;
 }
 .series-modal-poster {
-  width: 120px;
-  height: 178px;
-  border-radius: 12px;
+  width: 132px;
+  height: 196px;
+  border-radius: 14px;
   object-fit: cover;
-  margin-right: 22px;
+  margin-right: 24px;
   -webkit-flex-shrink: 0;
   flex-shrink: 0;
   background: #09090D;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 .sm-modal-heading {
-  font-size: 28px;
+  font-size: 32px;
   font-weight: 900;
   color: #FFFFFF;
   margin-bottom: 8px;
 }
 .sm-modal-overview {
-  font-size: 14px;
+  font-size: 17px;
   color: #D4D4D8;
   line-height: 1.48;
-  max-width: 720px;
+  max-width: 760px;
 }
 .series-lang-row,
 .series-season-row {
@@ -402,23 +402,23 @@ html.is-smart-tv .tv-card:hover {
   display: flex;
   -webkit-flex-wrap: wrap;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 .series-pill-btn {
-  height: 42px;
-  padding: 0 18px;
-  margin: 0 8px 8px 0;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  height: 50px;
+  padding: 0 22px;
+  margin: 0 10px 10px 0;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   background: #14141C;
   color: #E4E4E7;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
   cursor: pointer;
 }
 .series-pill-btn.active {
   background: #9146FF;
-  border-color: rgba(167, 139, 250, 0.7);
+  border-color: rgba(167, 139, 250, 0.78);
   color: #FFFFFF;
 }
 .series-pill-btn:hover,
@@ -431,16 +431,16 @@ html.is-smart-tv .tv-card:hover {
   display: flex;
   -webkit-flex-wrap: wrap;
   flex-wrap: wrap;
-  max-height: 360px;
+  max-height: 400px;
   overflow-y: auto;
   padding: 6px 4px;
 }
 .ep-tile-btn {
   width: 31.8%;
-  margin: 0 1.5% 12px 0;
-  padding: 14px 16px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin: 0 1.5% 14px 0;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   background: #14141C;
   color: #FFFFFF;
   text-align: left;
@@ -457,14 +457,545 @@ html.is-smart-tv .tv-card:hover {
   color: #9146FF;
 }
 .ep-tile-num {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 900;
   color: #A78BFA;
-  margin-bottom: 4px;
+  margin-bottom: 5px;
 }
 .ep-tile-title {
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 800;
   line-height: 1.3;
   word-break: break-word;
+}
+
+/* =================================================================== */
+/* SMART TV 10-FOOT FÚTBOL MATCHBOARD & DETAIL/SIGNALS MODAL           */
+/* =================================================================== */
+.tv-fut-toolbar {
+  padding: 18px 20px;
+  border-radius: 18px;
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 20px;
+}
+.tv-fut-top-controls {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.tv-fut-tabs,
+.tv-fut-day-nav {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+}
+.tv-fut-tab-btn,
+.tv-fut-day-btn {
+  height: 52px;
+  padding: 0 20px;
+  margin: 0 10px 8px 0;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #14141C;
+  color: #E4E4E7;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tv-fut-tab-btn.active,
+.tv-fut-day-btn.active {
+  background: #9146FF;
+  border-color: rgba(167, 139, 250, 0.8);
+  color: #FFFFFF;
+}
+.tv-fut-tab-btn:focus,
+.tv-fut-tab-btn:hover,
+.tv-fut-day-btn:focus,
+.tv-fut-day-btn:hover {
+  background: #FFFFFF;
+  color: #000000;
+  border-color: #FFFFFF;
+}
+.tv-fut-day-label {
+  height: 52px;
+  padding: 0 22px;
+  margin: 0 10px 8px 0;
+  border-radius: 13px;
+  background: #1B1B26;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  color: #FFFFFF;
+  font-size: 17px;
+  font-weight: 900;
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  cursor: pointer;
+}
+.tv-fut-day-label:focus,
+.tv-fut-day-label:hover {
+  background: #FFFFFF;
+  color: #000000;
+}
+.tv-fut-scope-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  -webkit-align-items: center;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.tv-fut-scope-pill {
+  height: 48px;
+  padding: 0 18px;
+  margin: 0 10px 8px 0;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #14141C;
+  color: #D4D4D8;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.tv-fut-scope-pill.active {
+  background: #10B981;
+  border-color: #6EE7B7;
+  color: #041710;
+}
+.tv-fut-scope-pill:focus,
+.tv-fut-scope-pill:hover {
+  background: #FFFFFF;
+  color: #000000;
+  border-color: #FFFFFF;
+}
+
+.tv-fut-group {
+  margin-bottom: 26px;
+}
+.tv-fut-group-head {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding: 0 4px;
+}
+.tv-fut-group-left {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+.tv-fut-flag {
+  width: 26px;
+  height: 18px;
+  border-radius: 3px;
+  object-fit: cover;
+  margin-right: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+.tv-fut-group-title {
+  font-size: 21px;
+  font-weight: 900;
+  color: #FFFFFF;
+  letter-spacing: -0.015em;
+}
+.tv-fut-group-count {
+  font-size: 15px;
+  font-weight: 700;
+  color: #A1A1AA;
+}
+
+.tv-fut-grid {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  margin: 0 -8px;
+}
+.tv-fut-card-wrap {
+  width: 50%;
+  padding: 0 8px;
+  margin-bottom: 16px;
+}
+@media (max-width: 1120px) {
+  .tv-fut-card-wrap { width: 100%; }
+}
+.tv-fut-card {
+  border-radius: 16px;
+  padding: 18px 20px;
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  min-height: 188px;
+}
+.tv-fut-card.is-live {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: #140D11;
+}
+.tv-fut-card.is-highlight {
+  border-color: rgba(145, 70, 255, 0.45);
+}
+.tv-fut-card-top {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.tv-fut-status-pill {
+  padding: 4px 11px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  background: #1B1B24;
+  color: #D4D4D8;
+  font-variant-numeric: tabular-nums;
+}
+.tv-fut-status-pill.live {
+  background: #991B1B;
+  color: #FECACA;
+}
+.tv-fut-status-pill.finished {
+  background: #18181B;
+  color: #A1A1AA;
+}
+.tv-fut-broadcaster {
+  font-size: 14px;
+  font-weight: 800;
+  padding: 4px 11px;
+  border-radius: 8px;
+  background: rgba(145, 70, 255, 0.18);
+  border: 1px solid rgba(167, 139, 250, 0.42);
+  color: #EDE9FE;
+  white-space: nowrap;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-fut-teams-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.tv-fut-side {
+  -webkit-flex: 1;
+  flex: 1;
+  min-width: 0;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+.tv-fut-side.away {
+  -webkit-justify-content: flex-end;
+  justify-content: flex-end;
+  text-align: right;
+}
+.tv-fut-crest {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+.tv-fut-crest-fallback {
+  width: 40px;
+  height: 40px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #E4E4E7;
+  font-size: 14px;
+  font-weight: 900;
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+.tv-fut-team-name {
+  font-size: 20px;
+  font-weight: 900;
+  color: #FFFFFF;
+  line-height: 1.2;
+  margin: 0 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-fut-score-box {
+  padding: 6px 14px;
+  border-radius: 10px;
+  background: #14141C;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 23px;
+  font-weight: 900;
+  color: #34D399;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  margin: 0 8px;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+.tv-fut-actions {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  -webkit-align-items: center;
+  align-items: center;
+}
+.tv-fut-act-btn {
+  height: 50px;
+  padding: 0 17px;
+  margin: 4px 10px 0 0;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #1B1B26;
+  color: #F4F4F5;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tv-fut-act-btn.primary {
+  background: #FFFFFF;
+  border-color: #FFFFFF;
+  color: #000000;
+}
+.tv-fut-act-btn.in-multi {
+  background: #10B981;
+  border-color: #6EE7B7;
+  color: #041710;
+}
+.tv-fut-act-btn:focus,
+.tv-fut-act-btn:hover {
+  background: #FFFFFF;
+  color: #000000;
+  border-color: #FFFFFF;
+}
+
+/* Match Signals & Stats/Lineups Modal (#tv-match-modal) */
+#tv-match-modal {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.96);
+  z-index: 44;
+  padding: 26px 44px;
+  overflow-y: auto;
+}
+.match-modal-card {
+  max-width: 1180px;
+  margin: 0 auto;
+  border-radius: 20px;
+  background: #0D0D12;
+  border: 1px solid rgba(145, 70, 255, 0.42);
+  padding: 26px 30px;
+}
+.match-modal-head {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.match-modal-title-wrap {
+  -webkit-flex: 1;
+  flex: 1;
+  min-width: 280px;
+  margin-right: 16px;
+}
+.match-modal-scoreboard {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  font-size: 28px;
+  font-weight: 900;
+  color: #FFFFFF;
+  margin-top: 4px;
+}
+.match-modal-scoreboard img {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+  margin: 0 10px 0 0;
+}
+.match-modal-head-actions {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+.match-modal-head-actions > * {
+  margin-left: 10px;
+}
+.match-modal-tabs {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.mm-signals-grid {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  margin: 0 -6px;
+}
+.mm-signal-wrap {
+  width: 50%;
+  padding: 0 6px;
+  margin-bottom: 12px;
+}
+@media (max-width: 980px) {
+  .mm-signal-wrap { width: 100%; }
+}
+.mm-signal-btn {
+  width: 100%;
+  padding: 15px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #14141C;
+  color: #FFFFFF;
+  text-align: left;
+  cursor: pointer;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+}
+.mm-signal-btn:focus,
+.mm-signal-btn:hover {
+  background: #FFFFFF;
+  color: #000000;
+  border-color: #FFFFFF;
+}
+.mm-signal-label {
+  font-size: 18px;
+  font-weight: 800;
+  padding-right: 12px;
+}
+.mm-signal-meta {
+  font-size: 14px;
+  font-weight: 800;
+  color: #A78BFA;
+  white-space: nowrap;
+}
+.mm-signal-btn:focus .mm-signal-meta,
+.mm-signal-btn:hover .mm-signal-meta {
+  color: #9146FF;
+}
+.mm-detail-panel {
+  border-radius: 16px;
+  background: #12121A;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+.mm-detail-heading {
+  font-size: 19px;
+  font-weight: 900;
+  color: #FFFFFF;
+  margin-bottom: 12px;
+}
+.mm-event-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 16px;
+  color: #F4F4F5;
+}
+.mm-event-min {
+  min-width: 56px;
+  font-weight: 900;
+  color: #34D399;
+  font-variant-numeric: tabular-nums;
+}
+.mm-stat-row {
+  margin-bottom: 10px;
+}
+.mm-stat-labels {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  font-size: 15px;
+  font-weight: 700;
+  color: #E4E4E7;
+  margin-bottom: 4px;
+}
+.mm-stat-bar {
+  display: -webkit-flex;
+  display: flex;
+  height: 7px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: #27272F;
+}
+.mm-lineups-cols {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  margin: 0 -10px;
+}
+.mm-lineup-col {
+  width: 50%;
+  padding: 0 10px;
+}
+.mm-player-row {
+  font-size: 15px;
+  font-weight: 600;
+  color: #E4E4E7;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }

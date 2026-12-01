@@ -18,7 +18,9 @@ import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
 import {
   dvbAacSegmentCache,
   dvbRollingPlaylistMap,
+  ensureLiveDvbCleanHlsSession,
   isDvbUpstreamCoolingDown,
+  readLiveDvbPlaylistForIptv,
   remuxDvbTsToAac,
   type RollingDvbSeg,
 } from './dvbTranscoder.ts';
@@ -57,6 +59,31 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
 
     runtimeMetrics.recordMediaRequest('hls');
     evaluateDirectPlayEligibility(targetUrl, { referer, forceAac });
+
+    if (
+      isDvbHeadendStream(targetUrl) &&
+      req.query.raw_dvb !== '1' &&
+      req.method !== 'HEAD' &&
+      process.env.NODE_ENV !== 'test' &&
+      !process.env.VITEST
+    ) {
+      const profile: 'hd' | 'fast' = /profile=fast/i.test(targetUrl) || req.query.profile === 'fast' ? 'fast' : 'hd';
+      const dvbPath = await Promise.race([
+        ensureLiveDvbCleanHlsSession(targetUrl, profile, referer).catch(() => null),
+        new Promise<null>((r) => setTimeout(() => r(null), 3_800)),
+      ]);
+      if (dvbPath) {
+        const cleanPlaylist = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
+        if (cleanPlaylist) {
+          applyProxyCorsHeaders(res, reqId);
+          res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          res.setHeader('Content-Length', String(Buffer.byteLength(cleanPlaylist)));
+          res.send(cleanPlaylist);
+          return;
+        }
+      }
+    }
 
     const cachedVod = !forceAac ? vodHlsManifestCache.get(vodCacheKey) : undefined;
     if (cachedVod) {

@@ -344,6 +344,7 @@ export function buildBinaryAndroidManifest(flavor: ApkFlavor): Buffer {
             value: 'com.naimcine.app.MainActivity',
           },
           { ns: ANDROID_NS, name: 'exported', resourceId: 0x01010010, type: 'bool', value: true },
+          { ns: ANDROID_NS, name: 'launchMode', resourceId: 0x0101001d, type: 'int_dec', value: 2 },
           {
             ns: ANDROID_NS,
             name: 'configChanges',

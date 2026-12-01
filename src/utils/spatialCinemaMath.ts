@@ -23,3 +23,12 @@ export function remap(
 ): number {
   return lerp(outMin, outMax, inverseLerp(inMin, inMax, value));
 }
+
+export function shouldPauseWebGLRender(state: {
+  isDocumentHidden: boolean;
+  isOutOfViewport: boolean;
+  isVideoPlayerOpen: boolean;
+}): boolean {
+  return Boolean(state.isDocumentHidden || state.isOutOfViewport || state.isVideoPlayerOpen);
+}
+

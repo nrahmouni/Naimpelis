@@ -187,7 +187,13 @@ export class ChannelHealthMonitor {
       const src = String(track.sourceUrl || '');
       const q = String(track.quality || '').toLowerCase();
       const resolver = String(track.resolverType || '').toLowerCase();
-      const isUhdHevc = /90\.163\.85\.113:8093\/stream\/6[4568]\//i.test(unwrapped);
+      const cleanLabelForUhd = String(track.label || '')
+        .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|ultra\s*vip|24tv|sult[\s-]*vo)\b/gi, ' ')
+        .toLowerCase();
+      const isUhdHevc =
+        /90\.163\.85\.113:8093\/stream\/6[4568]\//i.test(unwrapped) ||
+        /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(`${q} ${cleanLabelForUhd}`) ||
+        /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(unwrapped);
       const isResidentialDvb = unwrapped.includes('90.163.85.113:8093');
       const isProvidersLive = src.startsWith('/api/providers/live/');
       const isBelix = src.startsWith('/api/belix/stream/');
@@ -214,6 +220,10 @@ export class ChannelHealthMonitor {
         1,
         (health?.latencyMs ?? (health?.status === 'unknown' ? 1200 : 800)) + penaltyMs
       );
+      const status = health?.status ?? ('unknown' as ChannelHealthStatus);
+      const isNativePrimary = isBelix || isHttpsCdn || isResidentialDvb;
+      const effectiveStatusRank =
+        status === 'unknown' && isNativePrimary ? STATUS_RANK.up : STATUS_RANK[status];
       return {
         track: health ? { ...track, health } : { ...track },
         originalIndex,
@@ -222,7 +232,9 @@ export class ChannelHealthMonitor {
         isHttpsCdn,
         isWebEmbed,
         isBelix,
-        status: health?.status ?? ('unknown' as ChannelHealthStatus),
+        isProvidersLive,
+        status,
+        effectiveStatusRank,
         qualityTier,
         latencyBucket: Math.floor(effectiveLatency / 750),
       };
@@ -239,17 +251,20 @@ export class ChannelHealthMonitor {
       if (a.status !== 'down' && b.status !== 'down' && a.isWebEmbed !== b.isWebEmbed) {
         return a.isWebEmbed ? 1 : -1;
       }
-      const rankDiff = STATUS_RANK[a.status] - STATUS_RANK[b.status];
+      const rankDiff = a.effectiveStatusRank - b.effectiveStatusRank;
       if (rankDiff !== 0) return rankDiff;
       if (a.isBelix && b.isBelix && a.status === b.status) {
         return a.originalIndex - b.originalIndex;
       }
-      if (a.status === 'up' && b.status === 'up') {
+      if (a.effectiveStatusRank === 0 && b.effectiveStatusRank === 0) {
         if (a.isHttpsCdn !== b.isHttpsCdn) {
           return a.isHttpsCdn ? -1 : 1;
         }
+        if (a.isProvidersLive !== b.isProvidersLive) {
+          return a.isProvidersLive ? 1 : -1;
+        }
         if (a.isBelix !== b.isBelix) {
-          return a.originalIndex - b.originalIndex;
+          return a.isBelix ? -1 : 1;
         }
         if (a.isResidentialDvb !== b.isResidentialDvb) {
           return a.isResidentialDvb ? -1 : 1;

@@ -8,6 +8,10 @@ import type {
 } from '../types';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
+import {
+  computeEpisodeRailScrollLeft,
+  sortSeasonEpisodesAscending,
+} from '../utils/seriesDockHelpers';
 import { PosterImage } from './ui/PosterImage';
 
 interface SeriesEpisodesDockProps {
@@ -36,6 +40,7 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [collapsed, setCollapsed] = useState<boolean>(false);
   const railRef = useRef<HTMLDivElement | null>(null);
+  const activeEpisodeRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setSelectedSeason(seriesMeta.season || 1);
@@ -79,29 +84,41 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
     return () => ctrl.abort();
   }, [seriesMeta.tmdbId, selectedSeason, lang]);
 
-  // Prioritize upcoming episodes (current & next) first when viewing the active season
-  const orderedEpisodes = useMemo(() => {
-    const eps = seriesDetails?.episodes || [];
-    if (eps.length === 0) return [];
-    if (selectedSeason !== seriesMeta.season) return eps;
-
-    const upcoming = eps.filter((ep) => ep.episodeNumber >= seriesMeta.episode);
-    const earlier = eps.filter((ep) => ep.episodeNumber < seriesMeta.episode);
-    return [...upcoming, ...earlier];
-  }, [seriesDetails, selectedSeason, seriesMeta.season, seriesMeta.episode]);
+  // Keep chapters in natural ascending order (previous -> current -> upcoming)
+  const orderedEpisodes = useMemo(
+    () => sortSeasonEpisodesAscending(seriesDetails?.episodes || []),
+    [seriesDetails]
+  );
 
   useEffect(() => {
-    railRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
-  }, [seriesMeta.tmdbId, seriesMeta.season, seriesMeta.episode, selectedSeason]);
+    if (collapsed) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const rail = railRef.current;
+      const activeEl = activeEpisodeRef.current;
+      if (!rail) return;
+      if (activeEl && selectedSeason === seriesMeta.season) {
+        const targetLeft = computeEpisodeRailScrollLeft({
+          railClientWidth: rail.clientWidth,
+          activeOffsetLeft: activeEl.offsetLeft,
+          activeOffsetWidth: activeEl.offsetWidth,
+          railScrollWidth: rail.scrollWidth,
+        });
+        rail.scrollTo({ left: targetLeft, behavior: 'smooth' });
+      } else {
+        rail.scrollTo({ left: 0, behavior: 'auto' });
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [orderedEpisodes, seriesMeta.tmdbId, seriesMeta.season, seriesMeta.episode, selectedSeason, collapsed]);
 
   const seasons = seriesDetails?.seasons || [];
 
   return (
     <section
       aria-label={pickLang(lang, {
-        es: 'Siguientes capítulos de la serie',
-        ca: 'Següents capítols de la sèrie',
-        en: 'Next episodes',
+        es: 'Capítulos anteriores y siguientes de la serie',
+        ca: 'Capítols anteriors i següents de la sèrie',
+        en: 'Previous and next episodes',
       })}
       className="rounded-lg bg-[var(--bg-surface)]/95 border border-white/[0.08] overflow-hidden shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
     >
@@ -119,9 +136,9 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
               <span className="hidden sm:inline">
                 {' '}
                 {pickLang(lang, {
-                  es: 'siguientes',
-                  ca: 'següents',
-                  en: 'up next',
+                  es: 'de la temporada',
+                  ca: 'de la temporada',
+                  en: 'of the season',
                 })}
               </span>
             </h3>
@@ -220,6 +237,12 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
                 const isCurrent =
                   ep.seasonNumber === seriesMeta.season &&
                   ep.episodeNumber === seriesMeta.episode;
+                const isPrevious =
+                  ep.seasonNumber === seriesMeta.season &&
+                  ep.episodeNumber === seriesMeta.episode - 1;
+                const isEarlier =
+                  ep.seasonNumber === seriesMeta.season &&
+                  ep.episodeNumber < seriesMeta.episode;
                 const isNext =
                   ep.seasonNumber === seriesMeta.season &&
                   ep.episodeNumber === seriesMeta.episode + 1;
@@ -230,6 +253,7 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
                 return (
                   <button
                     key={ep.id || codeLabel}
+                    ref={isCurrent ? activeEpisodeRef : undefined}
                     type="button"
                     disabled={Boolean(loadingItemId) || !seriesDetails}
                     onClick={() => {
@@ -241,8 +265,10 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
                     className={`w-[178px] sm:w-[205px] shrink-0 rounded-lg overflow-hidden text-left border transition-all cursor-pointer group flex flex-col ${
                       isCurrent
                         ? 'bg-[#9146FF]/16 border-[#9146FF]/65 shadow-[0_8px_22px_rgba(145,70,255,0.22)]'
-                        : isNext
+                        : isNext || isPrevious
                         ? 'bg-white/[0.05] border-white/20 hover:border-[#9146FF]/50'
+                        : isEarlier
+                        ? 'bg-white/[0.025] hover:bg-white/[0.06] border-white/[0.07] hover:border-[#9146FF]/45 opacity-90 hover:opacity-100'
                         : 'bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.07] hover:border-[#9146FF]/45'
                     }`}
                   >
@@ -294,6 +320,18 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
                               es: 'Siguiente capítulo',
                               ca: 'Següent capítol',
                               en: 'Up next',
+                            })
+                          : isPrevious
+                          ? pickLang(lang, {
+                              es: 'Capítulo anterior',
+                              ca: 'Capítol anterior',
+                              en: 'Previous episode',
+                            })
+                          : isEarlier
+                          ? pickLang(lang, {
+                              es: 'Anterior',
+                              ca: 'Anterior',
+                              en: 'Earlier',
                             })
                           : ep.overview
                           ? ep.overview

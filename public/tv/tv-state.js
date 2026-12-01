@@ -96,6 +96,7 @@ var dockTimeDur = document.getElementById('dock-time-dur');
 var dockProgressFill = document.getElementById('dock-progress-fill');
 var seriesModal = document.getElementById('tv-series-modal');
 var voiceModal = document.getElementById('tv-voice-modal');
+var matchModal = document.getElementById('tv-match-modal');
 var hudLogoWrap = document.getElementById('hud-logo-wrap');
 var hudLogoImg = document.getElementById('hud-logo-img');
 var otaBanner = document.getElementById('ota-update-banner');

@@ -6,6 +6,10 @@ import {
   findWarmSportsChannelTracks,
   inferProviderQualityMeta,
 } from '../../services/providers/xtreamMultiProviderService.ts';
+import {
+  getCuratedRbtvChannels,
+  isDisallowedRbtvTrack,
+} from '../../services/rbtv/rbtvLiveCurator.ts';
 import type { SoccerLeagueFeedDef } from './sportsChannels247.ts';
 
 const COUNTRY_NAME_TO_ISO2: Record<string, string> = {
@@ -398,6 +402,7 @@ export function sortTracksWithDaznPriority<
         trLang === 'CAT' ||
         (!trLang && !isZh && !isEn && !isHk && !isTw);
       const isEpgVerifiedTrack = idLow.includes('-epg-') || lbl.includes('oficial · guía tv');
+      const isRbtvBackup = idLow.includes('-rbtv-') || lbl.startsWith('rbtv+');
       const isScrapedUnverified = /-live-\d+$/.test(idLow) || idLow.startsWith('sxhd-');
       const isDirectNative = tr.resolverType === 'tdt_hls' || tr.resolverType === 'direct_hls';
       const qualityScore = inferProviderQualityMeta(String(tr.quality || tr.label || '')).score;
@@ -440,12 +445,22 @@ export function sortTracksWithDaznPriority<
         }
       }
 
-      const sourceTrustRank = isEpgVerifiedTrack ? 0 : isScrapedUnverified ? 2 : 1;
+      // RBTV+ always stays below primary confirmed broadcasters as an optional backup server
+      if (isRbtvBackup) {
+        if (preferredLang === 'EN') {
+          tier = Math.max(tier, isEn ? 2 : 3);
+        } else {
+          tier = Math.max(tier, isEn ? 4 : 3);
+        }
+      }
+
+      const sourceTrustRank = isEpgVerifiedTrack ? 0 : isRbtvBackup ? 3 : isScrapedUnverified ? 2 : 1;
 
       return {
         tr,
         tier,
         sourceTrustRank,
+        rbtvPenalty: isRbtvBackup ? 1 : 0,
         directBonus: isDirectNative ? 0 : 1,
         qualityScore,
         idx,
@@ -455,6 +470,7 @@ export function sortTracksWithDaznPriority<
       (a, b) =>
         a.tier - b.tier ||
         a.sourceTrustRank - b.sourceTrustRank ||
+        a.rbtvPenalty - b.rbtvPenalty ||
         a.directBonus - b.directBonus ||
         b.qualityScore - a.qualityScore ||
         a.idx - b.idx
@@ -1076,12 +1092,51 @@ export function buildFootballMatchChannels(params: {
     }
   }
 
+  // 8. OPTIONAL RBTV+ CURATED BACKUP SERVERS (strictly backup, never higher priority than EPG/DAZN/M+)
+  if (channels.length > 0) {
+    try {
+      const curatedRbtv = getCuratedRbtvChannels();
+      const nonFootballSportRe =
+        /\b(f1|formula\s*1|motogp|moto\s*2|moto\s*3|nba|cricket|ufc|boxing|nfl|tenis|tennis|golf|padel|baloncesto|basketball|euroliga|acb|nhl|mlb)\b/i;
+      const slugLower = String(league.slug || '').toLowerCase();
+      let addedRbtv = 0;
+      for (const rCh of curatedRbtv) {
+        if (addedRbtv >= 3) break;
+        const chText = `${rCh.name} ${rCh.network}`.toLowerCase();
+        if (nonFootballSportRe.test(chText)) continue;
+        if (slugLower === 'esp.1' && !/(laliga|movistar|dazn|espn|bein|tnt|sky|eurosport|vamos|gol)/i.test(chText)) {
+          continue;
+        }
+        const primaryTrack = (rCh.channels || []).find((tr) => !isDisallowedRbtvTrack(tr));
+        if (!primaryTrack) continue;
+        const cleanLabel = String(primaryTrack.label || rCh.name)
+          .replace(/^RBTV\+\s*·\s*/i, '')
+          .trim();
+        const inferredLang =
+          primaryTrack.lang ||
+          (/\b(uk|sky sports|tnt|espn\b|bein english|fox|cbs)\b/i.test(cleanLabel) ? 'EN' : 'ES');
+        const beforeLen = channels.length;
+        pushTrack({
+          ...primaryTrack,
+          id: `${matchId}-rbtv-${addedRbtv + 1}`,
+          label: `RBTV+ · ${cleanLabel}`,
+          lang: inferredLang,
+        });
+        if (channels.length > beforeLen) {
+          addedRbtv += 1;
+        }
+      }
+    } catch {
+      // Non-fatal: keep match channels intact
+    }
+  }
+
   if (channels.length === 0) return [];
 
   // Order by preferred language and broadcaster priority without discarding any verified feed
   const sorted = sortTracksWithDaznPriority(channels, league.slug, preferredLang);
-  const esTracks = sorted.filter((c) => c.lang === 'ES').slice(0, 8);
-  const enTracks = sorted.filter((c) => c.lang === 'EN').slice(0, 5);
+  const esTracks = sorted.filter((c) => c.lang === 'ES').slice(0, 10);
+  const enTracks = sorted.filter((c) => c.lang === 'EN').slice(0, 6);
   const hkTwTracks = sorted.filter((c) => c.lang === 'HK' || c.lang === 'TW').slice(0, 6);
   const zhTracks = sorted.filter((c) => c.lang === 'ZH').slice(0, 4);
   const others = sorted

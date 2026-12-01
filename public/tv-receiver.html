@@ -54,6 +54,13 @@
             <span class="rail-label" data-i18n-tab="tdt">TV en Directo</span>
           </button>
 
+          <button type="button" class="hub-tab-btn rail-item" data-tab="futbol" tabindex="0">
+            <span class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+            </span>
+            <span class="rail-label" data-i18n-tab="futbol">Fútbol</span>
+          </button>
+
           <button type="button" class="hub-tab-btn rail-item" data-tab="champions" tabindex="0">
             <span class="rail-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="12 6.8 16.5 10.1 14.8 15.4 9.2 15.4 7.5 10.1 12 6.8"/></svg>
@@ -146,7 +153,7 @@
         <header class="stage-topbar">
           <div class="stage-heading-group">
             <div class="stage-title" id="tv-stage-title">Inicio</div>
-            <div class="stage-meta-line" id="hub-version-label">Smart TV · TDT · DAZN · Movistar+</div>
+            <div class="stage-meta-line" id="hub-version-label">RiffanTV v5.0 · Smart TV · TDT · DAZN · Movistar+</div>
           </div>
 
           <div class="stage-status-right">
@@ -229,6 +236,30 @@
           <button type="button" class="tv-chip-btn tv-voice-chip" data-vq="Las mejores 3 pelis de este mes" tabindex="0">Estrenos del mes</button>
         </div>
         <div class="tv-grid" id="tv-voice-results"></div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- FOOTBALL MATCH SIGNALS, STATS & LINEUPS 10-FOOT OVERLAY             -->
+    <!-- =================================================================== -->
+    <div id="tv-match-modal" aria-label="Señales y detalles del partido">
+      <div class="match-modal-card">
+        <div class="match-modal-head">
+          <div class="match-modal-title-wrap">
+            <div class="eyebrow" id="mm-league">FÚTBOL EN DIRECTO</div>
+            <div class="match-modal-scoreboard" id="mm-scoreboard"></div>
+          </div>
+          <div class="match-modal-head-actions">
+            <button type="button" id="btn-mm-watch-live" class="tv-btn-primary" tabindex="0">Ver en Directo</button>
+            <button type="button" id="btn-mm-add-multi" class="tv-btn" tabindex="0">+ Multi</button>
+            <button type="button" id="btn-close-match-modal" class="tv-btn" tabindex="0">Volver</button>
+          </div>
+        </div>
+        <div class="match-modal-tabs" id="mm-tabs-row">
+          <button type="button" id="btn-mm-tab-signals" class="series-pill-btn active" data-mm-tab="signals" tabindex="0">Señales en Directo</button>
+          <button type="button" id="btn-mm-tab-details" class="series-pill-btn" data-mm-tab="stats" tabindex="0">Detalles y Alineaciones</button>
+        </div>
+        <div id="mm-body"></div>
       </div>
     </div>
 
@@ -533,6 +564,7 @@
     <script src="/tv/tv-player-modes.js"></script>
     <script src="/tv/tv-hub.js"></script>
     <script src="/tv/tv-champions-multi.js"></script>
+    <script src="/tv/tv-futbol.js"></script>
     <script src="/vendor/riffan-racing-3d.iife.js?v=20261124d"></script>
     <script src="/tv/tv-game-sprites.js?v=20261124d"></script>
     <script src="/tv/tv-games.js?v=20261124d"></script>

@@ -994,11 +994,11 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
   }
 
   if (seg0 === 'clipbox') {
-    return { kind: 'world', world: 'clipbox', roomId: queryRoomId };
+    return { kind: 'world', world: 'cine', cineTab: 'movies', roomId: queryRoomId };
   }
 
   if (seg0 === 'rbtv') {
-    return { kind: 'world', world: 'rbtv', roomId: queryRoomId };
+    return { kind: 'world', world: 'futbol', roomId: queryRoomId };
   }
 
   if (seg0 === 'belix') {
@@ -1131,9 +1131,9 @@ export function buildCanonicalRoute(
       } else if (input.world === 'youtube') {
         basePath = '/youtube';
       } else if (input.world === 'clipbox') {
-        basePath = '/clipbox';
+        basePath = '/cine';
       } else if (input.world === 'rbtv') {
-        basePath = '/rbtv';
+        basePath = '/futbol';
       } else if (input.world === 'belix') {
         basePath = '/belix';
       } else if (input.world === 'hktw') {

@@ -163,7 +163,7 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
       const xml = generateTizenConfigXml({
         packageId,
         appName,
-        version: '1.0.0',
+        version: ENV.appVersionName,
         contentSrc: 'index.html',
         iconSrc: 'icon.png',
         requiredVersion: '4.0',

@@ -183,13 +183,32 @@ export function resolveTrackLang(
   return 'ES';
 }
 
+function scoreQualityText(text: string): number | null {
+  const normalized = String(text || '').toLowerCase().trim();
+  if (!normalized) return null;
+  if (/\b(?:4k|uhd|2160p?|ultra\s*hd)\b/.test(normalized)) return 400;
+  if (/\b(?:1080p?|fhd|full\s*hd|hevc|bluray|remux)\b/.test(normalized)) return 300;
+  if (/\b(?:720p?|hd\+)\b/.test(normalized)) return 200;
+  if (/\bhd\b/.test(normalized)) return 160;
+  if (/\b(?:sd|480p?|360p?|lq)\b/.test(normalized)) return 100;
+  return null;
+}
+
 export function parseTrackQualityScore(quality?: string, label?: string): number {
-  const hay = `${quality || ''} ${label || ''}`.toLowerCase();
-  if (/\b(?:4k|uhd|2160p?|ultra\s*hd)\b/.test(hay)) return 400;
-  if (/\b(?:1080p?|fhd|full\s*hd|hevc|bluray|remux)\b/.test(hay)) return 300;
-  if (/\b(?:720p?|hd\+)\b/.test(hay)) return 200;
-  if (/\bhd\b/.test(hay)) return 160;
-  if (/\b(?:sd|480p?|360p?|lq)\b/.test(hay)) return 100;
-  return 160;
+  const fromQuality = scoreQualityText(quality || '');
+  const strippedLabel = String(label || '')
+    .toLowerCase()
+    .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|ultra\s*vip|24tv|sult[\s-]*vo)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const fromLabel = scoreQualityText(strippedLabel);
+  if (fromQuality !== null) {
+    // Only upgrade generic "HD" quality if clean label carries explicit 1080p/720p/4K (not provider branding)
+    if (fromQuality === 160 && fromLabel !== null && fromLabel !== 160) {
+      return fromLabel;
+    }
+    return fromQuality;
+  }
+  return fromLabel ?? 160;
 }
 

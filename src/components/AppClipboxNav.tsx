@@ -12,7 +12,6 @@ import {
   Search,
   Server,
   Settings,
-  Shield,
   Trophy,
   Tv,
   Users,
@@ -336,7 +335,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
   }> = [
     { world: 'sala', label: pickLang(lang, { es: 'Sala con Amigos', ca: 'Sala amb Amics', en: 'Watch Party' }), Icon: Users },
     { world: 'music', label: 'Riffan Music', Icon: Music },
-    { world: 'clipbox', label: pickLang(lang, { es: 'Bóveda ClipBox', ca: 'Volta ClipBox', en: 'ClipBox Vault' }), Icon: Shield },
     { world: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: Gamepad2 },
     { world: 'elecciones29n', label: 'Especial 29N', Icon: Landmark },
   ];

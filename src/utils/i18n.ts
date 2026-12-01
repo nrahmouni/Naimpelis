@@ -173,7 +173,7 @@ export const UI_COPY: Record<AppLanguage, UiCopyShape> = {
     copyLink: 'Copiar enlace',
     copied: 'Copiado',
     extractingTitle: 'Conectando señal…',
-    extractingSub: 'Buscando la mejor señal HD...',
+    extractingSub: 'Sintonizando emisión en alta definición...',
     standbyTitle: 'Sala lista para proyectar',
     standbySub: 'Elige una película, serie, canal en directo, partido o YouTube abajo.',
     directTitle: 'Enlace directo y navegador web integrado',

@@ -72,8 +72,9 @@ export async function signInWithGoogleAccountDetailed(
   const isNativeApk =
     typeof window !== 'undefined' && detectNativeApkContext().isNativeApkShell;
   const allowRedirect = options?.allowRedirectFallback ?? isNativeApk;
+  const preferRedirect = options?.preferRedirect ?? isNativeApk;
   try {
-    if (options?.preferRedirect) {
+    if (preferRedirect) {
       await signInWithRedirect(auth, googleProvider);
       return { user: null, redirecting: true };
     }
