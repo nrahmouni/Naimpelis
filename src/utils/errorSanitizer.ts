@@ -32,7 +32,7 @@ export function computeErrorCode(msg: string): string {
 /**
  * Strips internal preview domains (e.g. ais-dev-*.run.app), localhost origins,
  * and source file paths (/src/components/...) before showing or copying diagnostics
- * to end users in published builds (riffan.ai.studio).
+ * to end users in published builds (tvriffan.ai.studio).
  */
 export function sanitizeErrorDiagnostics(rawMessage: string): {
   safeDetail: string;

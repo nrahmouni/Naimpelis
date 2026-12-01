@@ -229,7 +229,7 @@ export async function packWebOsIpkBinary(options: PackWebOsIpkOptions): Promise<
     'Section: misc',
     'Priority: optional',
     'Architecture: all',
-    'Maintainer: RiffanTV <dev@riffan.ai.studio>',
+    'Maintainer: RiffanTV <dev@tvriffan.ai.studio>',
     `Description: ${cleanTitle} Smart TV app for LG webOS`,
     'webOS-Package-Format-Version: 2',
     'Source: riffantv',

@@ -145,20 +145,20 @@ export const DesignSystemShowcase: React.FC<DesignSystemShowcaseProps> = ({ onCl
 
           <div className="flex items-center gap-2 flex-wrap">
             <a
-              href="https://riffan.ai.studio/"
+              href="https://tvriffan.ai.studio/"
               target="_blank"
               rel="noopener noreferrer"
               className="min-h-10 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-mono font-bold text-[#D8B4FE] inline-flex items-center gap-1.5 transition-colors"
             >
               <Globe className="w-3.5 h-3.5 text-[var(--accent-cyan)]" />
-              <span>riffan.ai.studio</span>
+              <span>tvriffan.ai.studio</span>
             </a>
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('light');
-                void navigator.clipboard?.writeText('https://riffan.ai.studio/').then(() => {
-                  setExportNotice('Enlace copiado: https://riffan.ai.studio/');
+                void navigator.clipboard?.writeText('https://tvriffan.ai.studio/').then(() => {
+                  setExportNotice('Enlace copiado: https://tvriffan.ai.studio/');
                   setTimeout(() => setExportNotice(null), 2500);
                 });
               }}

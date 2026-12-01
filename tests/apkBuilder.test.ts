@@ -126,11 +126,11 @@ describe('Signed Android APK Builder Service', () => {
     expect(manifestTxt).toContain('LEANBACK_LAUNCHER');
   });
 
-  it('embeds riffan.ai.studio launch URL, RiffanTV resources.arsc label, and exposes /RIFFAN-TV*.apk routes on server', () => {
-    const apk = buildSignedApkBuffer('mobile', 'https://riffan.ai.studio');
+  it('embeds tvriffan.ai.studio launch URL, RiffanTV resources.arsc label, and exposes /RIFFAN-TV*.apk routes on server', () => {
+    const apk = buildSignedApkBuffer('mobile', 'https://tvriffan.ai.studio');
     const { entries } = parseZipEntries(apk);
     expect(entries.get('classes.dex')!.data.toString('utf8')).toContain(
-      'https://riffan.ai.studio/?platform=android&web=1'
+      'https://tvriffan.ai.studio/?platform=android&web=1'
     );
     expect(entries.get('resources.arsc')!.data.toString('utf16le')).toContain('RiffanTV');
 
@@ -157,7 +157,7 @@ describe('Signed Android APK Builder Service', () => {
     }
   });
 
-  it('points Design System poster URLs and QR to riffan.ai.studio and keeps friend notice banner above floating bubble', () => {
+  it('points Design System poster URLs and QR to tvriffan.ai.studio and keeps friend notice banner above floating bubble', () => {
     const dsSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/DesignSystemShowcase.tsx'),
       'utf8'
@@ -166,8 +166,8 @@ describe('Signed Android APK Builder Service', () => {
       path.resolve(process.cwd(), 'src/components/design/DesignPostersTab.tsx'),
       'utf8'
     );
-    expect(dsSrc).toContain('https://riffan.ai.studio/');
-    expect(postersTabSrc).toContain('<QRCodeSVG value="https://riffan.ai.studio/"');
+    expect(dsSrc).toContain('https://tvriffan.ai.studio/');
+    expect(postersTabSrc).toContain('<QRCodeSVG value="https://tvriffan.ai.studio/"');
 
     const friendsSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/friends/GlobalIncomingInviteBanner.tsx'),

@@ -79,11 +79,13 @@ export const SamsungTvGuidePage: React.FC<SamsungTvGuidePageProps> = ({
     !currentHost ||
     currentHost === 'localhost' ||
     currentHost === '127.0.0.1' ||
-    currentHost.startsWith('ais-dev-');
+    currentHost.startsWith('ais-dev-') ||
+    currentHost.startsWith('ais-pre-') ||
+    currentHost.endsWith('.run.app');
   const liveTvUrl =
     !isDevHost && typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
       ? `${window.location.origin}/tv`
-      : 'https://riffan.ai.studio/tv';
+      : 'https://tvriffan.ai.studio/tv';
 
   const handleCopy = async (text: string, id: string) => {
     triggerHaptic('light');

@@ -43,6 +43,7 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
 
     if (fs.existsSync(distIndex)) {
       walkSafeDistFiles(distDir, distDir, files);
+      res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'no-cache');
       return res.json({
         ok: true,
@@ -96,6 +97,7 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
     }
     walkSafeDistFiles(publicDir, path.join(publicDir, 'assets', 'games'), files);
 
+    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'no-cache');
     return res.json({
       ok: true,
@@ -138,12 +140,14 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
         !rawReqHost ||
         rawReqHost === 'localhost' ||
         rawReqHost === '127.0.0.1' ||
-        rawReqHost.startsWith('ais-dev-');
+        rawReqHost.startsWith('ais-dev-') ||
+        rawReqHost.startsWith('ais-pre-') ||
+        rawReqHost.endsWith('.run.app');
       const explicitOrigin = String(req.query.origin || '').trim();
-      const publishedFallback = `https://${ENV.publicDomain || 'riffan.ai.studio'}`;
+      const publishedFallback = `https://${ENV.publicDomain || 'tvriffan.ai.studio'}`;
       let safeExplicitOrigin = '';
       if (explicitOrigin) {
-        const probe = resolveSafePublicOrigin({ queryOrigin: explicitOrigin }, ENV.publicDomain || 'riffan.ai.studio');
+        const probe = resolveSafePublicOrigin({ queryOrigin: explicitOrigin }, ENV.publicDomain || 'tvriffan.ai.studio');
         if (probe === explicitOrigin.replace(/\/+$/, '')) {
           safeExplicitOrigin = probe;
         }
@@ -156,7 +160,7 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
           hostHeader: String(req.get('host') || ''),
           protocol: req.protocol,
         },
-        ENV.publicDomain || 'riffan.ai.studio'
+        ENV.publicDomain || 'tvriffan.ai.studio'
       );
 
       // 1. config.xml

@@ -4,7 +4,7 @@
  * Supports legacy LG TVs (webOS 3.0 - 5.0, Chromium 38 - 68) and modern LG TVs (webOS 6.0 - 24+, Chromium 79+).
  */
 
-export const PUBLISHED_RIFFAN_ORIGIN = 'https://riffan.ai.studio';
+export const PUBLISHED_RIFFAN_ORIGIN = 'https://tvriffan.ai.studio';
 
 export function isEphemeralPreviewHost(hostname?: string): boolean {
   const host = String(hostname || '').trim().toLowerCase();

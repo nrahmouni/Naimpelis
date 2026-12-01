@@ -127,7 +127,7 @@ describe('LG webOS Smart TV (.ipk) Architecture, Legacy/Modern Tiers, Navigation
     expect(
       resolvePublishedRiffanOrigin('https://ais-pre-7irzrnjaiycjocsssifa7h-664579900625.europe-west3.run.app')
     ).toBe(PUBLISHED_RIFFAN_ORIGIN);
-    expect(resolvePublishedRiffanOrigin('https://riffan.ai.studio')).toBe(PUBLISHED_RIFFAN_ORIGIN);
+    expect(resolvePublishedRiffanOrigin('https://tvriffan.ai.studio')).toBe(PUBLISHED_RIFFAN_ORIGIN);
 
     const rawHtml =
       '<html><head><link rel="stylesheet" href="/assets/app.css" /><script type="module" src="/assets/main.js"></script><script src="./registerSW.js"></script></head><body></body></html>';
@@ -146,7 +146,7 @@ describe('LG webOS Smart TV (.ipk) Architecture, Legacy/Modern Tiers, Navigation
       version: '1.2.3',
       targetTier: 'universal',
       archiveFormat: 'ipk',
-      targetOrigin: 'https://riffan.ai.studio',
+      targetOrigin: 'https://tvriffan.ai.studio',
     });
 
     expect(result.filename).toBe('com.riffantv.lgtest_1.2.3_universal.ipk');
@@ -197,7 +197,7 @@ describe('LG webOS Smart TV (.ipk) Architecture, Legacy/Modern Tiers, Navigation
       version: '1.0.1',
       targetTier: 'legacy',
       archiveFormat: 'zip',
-      targetOrigin: 'https://riffan.ai.studio',
+      targetOrigin: 'https://tvriffan.ai.studio',
     });
 
     expect(zipResult.filename).toBe('com.riffantv.legacy_1.0.1_legacy.zip');

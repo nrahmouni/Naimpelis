@@ -64,7 +64,7 @@ describe('Samsung Smart TV (Tizen .wgt) Architecture, Navigation & Packager', ()
       packageId: 'TizenTst01',
       version: '1.0.5',
       packageMode: 'hosted_launcher',
-      targetOrigin: 'https://riffan.ai.studio',
+      targetOrigin: 'https://tvriffan.ai.studio',
     });
 
     expect(archive.filename).toBe('RiffanTVTest-TizenTst01.wgt');
@@ -93,7 +93,7 @@ describe('Samsung Smart TV (Tizen .wgt) Architecture, Navigation & Packager', ()
     expect(extractedHtml).toContain('RiffanTV Test');
     expect(extractedHtml).toContain('href="app.css"');
     expect(extractedHtml).toContain('src="main.js"');
-    expect(extractedJs).toContain('https://riffan.ai.studio/tv?platform=tizen');
+    expect(extractedJs).toContain('https://tvriffan.ai.studio/tv?platform=tizen');
     expect(extractedJs).toContain('?_t=');
     expect(hasPngSignature(extractedPng)).toBe(true);
   });

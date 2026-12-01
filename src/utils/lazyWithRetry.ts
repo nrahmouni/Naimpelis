@@ -26,7 +26,7 @@ export function canAttemptSilentChunkReload(now = Date.now()): boolean {
 
 /**
  * Wraps React.lazy with automatic short-backoff retries plus automatic cache-busted
- * page refresh when a post-publish deploy (riffan.ai.studio) invalidates older hashed chunks.
+ * page refresh when a post-publish deploy (tvriffan.ai.studio) invalidates older hashed chunks.
  */
 export function lazyWithRetry<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,

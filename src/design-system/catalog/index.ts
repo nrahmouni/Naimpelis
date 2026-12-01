@@ -90,7 +90,7 @@ export const RIFFAN_SYSTEM_CHANGES: readonly RiffanChangeRecord[] = [
     summary:
       'Consolidación completa bajo RiffanTV (RTV) y Riffan Music (RM), retirando la marca heredada NAIMCINE de toda interfaz visible, metadatos y copias legales.',
     highlights: [
-      'Origen canónico fijado en https://riffan.ai.studio/',
+      'Origen canónico fijado en https://tvriffan.ai.studio/',
       'Documentación normativa completa en BRANDING.md',
       'IDs técnicos de firma APK (com.naimcine.*) preservados para OTA sin pérdida de sesión',
     ],
@@ -128,7 +128,7 @@ export const RIFFAN_SYSTEM_CHANGES: readonly RiffanChangeRecord[] = [
     title: 'Carteles Multiidioma & QR Oficial',
     badge: 'ES · EN · 中文',
     summary:
-      'Alineación de los carteles promocionales (4:5, 9:16 y 16:9) con los nuevos colores oficiales, tipografía contrastada y código QR a riffan.ai.studio.',
+      'Alineación de los carteles promocionales (4:5, 9:16 y 16:9) con los nuevos colores oficiales, tipografía contrastada y código QR a tvriffan.ai.studio.',
     highlights: [
       'Etiqueta DIRECTO 1080P · 4K en una línea nítida sobre Cyan #38BDF8',
       'Botón principal #9146FF con texto blanco de alto contraste WCAG',

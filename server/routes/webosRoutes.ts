@@ -62,6 +62,7 @@ export function registerWebOsRoutes(app: express.Express, rootDir: string): void
 
     if (fs.existsSync(distIndex)) {
       walkSafeDistFiles(distDir, distDir, files);
+      res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'no-cache');
       return res.json({
         ok: true,
@@ -115,6 +116,7 @@ export function registerWebOsRoutes(app: express.Express, rootDir: string): void
     }
     walkSafeDistFiles(publicDir, path.join(publicDir, 'assets', 'games'), files);
 
+    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'no-cache');
     return res.json({
       ok: true,
@@ -166,7 +168,7 @@ export function registerWebOsRoutes(app: express.Express, rootDir: string): void
       if (explicitOrigin) {
         const probe = resolveSafePublicOrigin(
           { queryOrigin: explicitOrigin },
-          ENV.publicDomain || 'riffan.ai.studio'
+          ENV.publicDomain || 'tvriffan.ai.studio'
         );
         if (probe === explicitOrigin.replace(/\/+$/, '')) {
           safeExplicitOrigin = probe;
@@ -180,7 +182,7 @@ export function registerWebOsRoutes(app: express.Express, rootDir: string): void
           hostHeader: String(req.get('host') || ''),
           protocol: req.protocol,
         },
-        ENV.publicDomain || 'riffan.ai.studio'
+        ENV.publicDomain || 'tvriffan.ai.studio'
       );
 
       const files: IpkInputFile[] = [];

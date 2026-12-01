@@ -40,7 +40,7 @@ describe('Stability & Ultra-Fast Streaming Refactor', () => {
 
     (globalThis as Record<string, unknown>).WebSocket = FakeWebSocketCtor;
     (globalThis as Record<string, unknown>).window = {
-      location: { protocol: 'https:', host: 'riffan.ai.studio' },
+      location: { protocol: 'https:', host: 'tvriffan.ai.studio' },
       addEventListener: () => {},
       dispatchEvent: () => true,
     };

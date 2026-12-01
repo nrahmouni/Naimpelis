@@ -227,7 +227,7 @@ describe('Performance & Speed — 3D WebGL, 2D FX, Spatial 8D Audio & Smart TV E
     const wgtBench = benchmarkBatchThroughput('Tizen config.xml + Launcher generation (500 builds)', 500, () => {
       for (let i = 0; i < 500; i += 1) {
         generateTizenConfigXml({ packageId: 'RiffanTv01', appName: 'RiffanTV', version: '1.0.0' });
-        buildHostedTizenLauncherAssets('RiffanTV', 'https://riffan.ai.studio');
+        buildHostedTizenLauncherAssets('RiffanTV', 'https://tvriffan.ai.studio');
       }
     });
     expect(wgtBench.totalMs).toBeLessThan(350);

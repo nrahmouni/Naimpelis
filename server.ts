@@ -127,7 +127,7 @@ function getPublicOrigin(req: express.Request): string {
       hostHeader: String(req.get('host') || ''),
       protocol: req.protocol,
     },
-    ENV.publicDomain || 'riffan.ai.studio'
+    ENV.publicDomain || 'tvriffan.ai.studio'
   );
 }
 
