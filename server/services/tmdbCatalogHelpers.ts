@@ -558,7 +558,7 @@ export async function resolveTmdbIdByTitle(
       );
     };
 
-    const pickExactFromResults = (results: any[]): number | null => {
+    const pickFromResults = (results: any[]): number | null => {
       if (results.length === 0) return null;
       if (yearNum > 0) {
         const exactYearHit = results.find(
@@ -566,42 +566,31 @@ export async function resolveTmdbIdByTitle(
             matchesTitle(r) &&
             Number(String(r?.release_date || r?.first_air_date || '').split('-')[0]) === yearNum
         );
-        return exactYearHit?.id ? Number(exactYearHit.id) : null;
+        if (exactYearHit?.id) return Number(exactYearHit.id);
+        const adjacentYearHit = results.find((r) => {
+          if (!matchesTitle(r)) return false;
+          const ry = Number(String(r?.release_date || r?.first_air_date || '').split('-')[0]);
+          return ry > 1900 && Math.abs(ry - yearNum) <= 1;
+        });
+        return adjacentYearHit?.id ? Number(adjacentYearHit.id) : null;
       }
       const exactTitleHit = results.find((r) => matchesTitle(r));
       return exactTitleHit?.id ? Number(exactTitleHit.id) : null;
     };
 
-    const pickAdjacentFromResults = (results: any[]): number | null => {
-      if (results.length === 0 || yearNum <= 0) return null;
-      const adjacentYearHit = results.find((r) => {
-        if (!matchesTitle(r)) return false;
-        const ry = Number(String(r?.release_date || r?.first_air_date || '').split('-')[0]);
-        return ry > 1900 && Math.abs(ry - yearNum) <= 1;
-      });
-      return adjacentYearHit?.id ? Number(adjacentYearHit.id) : null;
-    };
-
-    const queryLangResults = async (lang: 'es-ES' | 'en-US'): Promise<any[]> => {
+    const queryLang = async (lang: 'es-ES' | 'en-US'): Promise<number | null> => {
       const res = await fetch(
         `https://api.themoviedb.org/3/search/${mediaType}?api_key=${TMDB_API_KEY}&language=${lang}&query=${encodeURIComponent(clean)}&page=1&include_adult=false`,
         { signal: AbortSignal.timeout(2200) }
       ).catch(() => null);
-      if (!res?.ok) return [];
+      if (!res?.ok) return null;
       const json: any = await res.json().catch(() => null);
-      return Array.isArray(json?.results) ? json.results : [];
+      const results: any[] = Array.isArray(json?.results) ? json.results : [];
+      return pickFromResults(results);
     };
 
-    const [esResults, enResults] = await Promise.all([
-      queryLangResults('es-ES'),
-      queryLangResults('en-US'),
-    ]);
-    return (
-      pickExactFromResults(esResults) ||
-      pickExactFromResults(enResults) ||
-      // Avoid mis-matching unrelated recent shorts (e.g. 2025 7-min short vs 2026 series)
-      (yearNum >= 2026 ? null : pickAdjacentFromResults(esResults) || pickAdjacentFromResults(enResults))
-    );
+    const [esId, enId] = await Promise.all([queryLang('es-ES'), queryLang('en-US')]);
+    return esId || enId || null;
   } catch {
     return null;
   }

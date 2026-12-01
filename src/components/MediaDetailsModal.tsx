@@ -9,6 +9,7 @@ import {
 } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 import { pickLang } from '../utils/i18n';
+import { safeFetchJson } from '../utils/safeFetchJson';
 import { extractSafeAmbientColor } from '../utils/imageUrl';
 import { shareDedicatedLink } from '../utils/shareDedicatedLink';
 import { useFocusTrap } from '../utils/useFocusTrap';
@@ -131,13 +132,12 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     const movidyParam = item.movidyUrl ? `&movidyUrl=${encodeURIComponent(item.movidyUrl)}` : '';
     const gnulaParam = item.gnulaUrl ? `&gnulaUrl=${encodeURIComponent(item.gnulaUrl)}` : '';
     const vestParam = item.vestUrl ? `&vestUrl=${encodeURIComponent(item.vestUrl)}` : '';
-    fetch(
+    safeFetchJson<{ success?: boolean; details?: MediaRichDetails }>(
       `/api/catalog/details/${mediaType}/${idSegment}?lang=${lang}&title=${encodeURIComponent(
         item.title || ''
       )}${movidyParam}${gnulaParam}${vestParam}`
     )
-      .then((r) => r.json())
-      .then((data) => {
+      .then(({ data }) => {
         if (!cancelled && data?.success && data?.details) {
           const nextDetails: MediaRichDetails = data.details;
           setDetails(nextDetails);
@@ -231,12 +231,11 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     const vestParam = item.vestUrl ? `&vestUrl=${encodeURIComponent(item.vestUrl)}` : '';
     let latestDetails = details;
     try {
-      const res = await fetch(
+      const { data } = await safeFetchJson<{ success?: boolean; details?: MediaRichDetails }>(
         `/api/catalog/details/movie/${idSegment}?lang=${lang}&title=${encodeURIComponent(
           item.title || ''
         )}${movidyParam}${gnulaParam}${vestParam}&force=1&forceSpanish=1`
       );
-      const data = await res.json().catch(() => null);
       if (data?.success && data?.details) {
         latestDetails = data.details as MediaRichDetails;
         setDetails(latestDetails);
@@ -315,14 +314,14 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       aria-modal="true"
       aria-label={title}
       onClick={onClose}
-      className="fixed inset-0 z-[65] bg-black/85 flex items-end sm:items-center justify-center sm:p-4"
+      className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{ ['--ambient-poster-glow' as string]: ambientGlow }}
-        className="w-full sm:max-w-[860px] max-h-[92dvh] sm:max-h-[88dvh] rounded-t-xl sm:rounded-xl bg-[var(--bg-surface)] nc-specular-surface border-t sm:border border-white/[0.08] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden ambient-poster-aura animate-sheet-up outline-none"
+        className="w-full sm:max-w-[860px] max-h-[92dvh] sm:max-h-[88dvh] rounded-t-3xl sm:rounded-3xl bg-[#0D0D12] nc-specular-surface border-t sm:border border-white/[0.08] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden ambient-poster-aura animate-sheet-up outline-none"
       >
         <MediaDetailsHero
           lang={lang}
@@ -344,7 +343,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-              <span className="font-semibold uppercase tracking-wider text-white/80">
+              <span className="font-semibold uppercase tracking-wider text-[#A78BFA]">
                 {isSeries
                   ? pickLang(lang, { es: 'Serie TV', ca: 'Sèrie TV', en: 'TV Series' })
                   : pickLang(lang, { es: 'Película HD', ca: 'Pel·lícula HD', en: 'HD Movie' })}
@@ -431,7 +430,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               />
 
               {visibleAudioOptions.length > 0 && (
-                <span className="text-xs font-semibold text-zinc-300">
+                <span className="text-xs font-semibold text-[#A78BFA]">
                   {selectedOptLabel}
                 </span>
               )}
@@ -449,7 +448,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                       onClose();
                       onOpenSeriesEpisodes(id);
                     }}
-                    className="min-h-12 px-6 rounded-full rtv-cta-primary text-xs sm:text-sm font-display font-bold flex items-center gap-2 cursor-pointer transition-all active:scale-95 shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
+                    className="min-h-[48px] px-6 rounded-xl bg-white hover:bg-zinc-200 text-xs sm:text-sm font-extrabold text-black flex items-center gap-2 cursor-pointer transition-all active:scale-95 shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
                   >
                     <Play className="w-4 h-4 fill-current shrink-0" />
                     <span>
@@ -464,7 +463,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     type="button"
                     disabled={forcingSpanish}
                     onClick={() => void handleForceSpanishSearch()}
-                    className="min-h-12 px-4 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-xs font-semibold text-white flex items-center gap-2 cursor-pointer active:scale-95 transition-all disabled:opacity-60"
+                    className="min-h-[48px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-[#9146FF]/40 text-xs font-bold text-[#EFEFF1] flex items-center gap-2 cursor-pointer active:scale-95 transition-all disabled:opacity-60"
                   >
                     {forcingSpanish ? (
                       <RiffanSpinner size={16} />
@@ -508,7 +507,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                       onClose();
                       onPlayMovie(enrichedMovie, selectedAudioLang);
                     }}
-                    className="flex-1 sm:flex-initial min-h-12 px-6 rounded-full rtv-cta-primary disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm font-display font-bold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
+                    className="flex-1 sm:flex-initial min-h-[48px] px-6 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm font-extrabold text-black flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
                   >
                     {loading && !hasProbedLanguages ? (
                       <RiffanSpinner size={16} tone="current" />
@@ -539,7 +538,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     type="button"
                     disabled={forcingSpanish}
                     onClick={() => void handleForceSpanishSearch()}
-                    className="min-h-12 px-4 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-xs font-semibold text-white flex items-center gap-2 cursor-pointer active:scale-95 transition-all disabled:opacity-60"
+                    className="min-h-[48px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-[#9146FF]/40 text-xs font-bold text-[#EFEFF1] flex items-center gap-2 cursor-pointer active:scale-95 transition-all disabled:opacity-60"
                   >
                     {forcingSpanish ? (
                       <RiffanSpinner size={16} />
@@ -595,7 +594,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     setQueuedFeedback(true);
                     setTimeout(() => setQueuedFeedback(false), 1800);
                   }}
-                  className="min-h-12 px-4 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   <span>
@@ -620,11 +619,11 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   triggerHaptic('light');
                   onToggleBookmark(item);
                 }}
-                className="min-h-12 px-4 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Heart
                   className={`w-4 h-4 ${
-                    isBookmarked ? 'fill-current text-rose-400' : 'text-zinc-300'
+                    isBookmarked ? 'fill-current text-[#9146FF]' : 'text-zinc-300'
                   }`}
                 />
                 <span>
@@ -645,9 +644,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     title,
                   });
                 }}
-                className="min-h-12 px-4 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                className="min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
               >
-                <Share2 className="w-4 h-4 text-zinc-200" />
+                <Share2 className="w-4 h-4 text-[#A78BFA]" />
                 <span>
                   {pickLang(lang, { es: 'Compartir', ca: 'Compartir', en: 'Share' })}
                 </span>

@@ -9,13 +9,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AppLanguage,
   CatalogMovie,
-  CustomPlayMeta,
   RoomQueueItem,
   TvEpisodeItem,
   TvSeriesDetails,
   WatchHistoryItem,
 } from '../../types';
 import { pickLang } from '../../utils/i18n';
+import { safeFetchJson } from '../../utils/safeFetchJson';
 import { triggerHaptic } from '../../utils/haptics';
 import { isSameCatalogItem } from '../../utils/storage';
 import { useAppStore, type PlaybackReturnContext } from '../../store/useAppStore';
@@ -45,7 +45,10 @@ interface GlobalVodModalsProps {
   ) => void;
   onReplayHistoryItem: (item: WatchHistoryItem, forceRestart?: boolean) => void;
   onAddToQueue: (item: Omit<RoomQueueItem, 'id' | 'addedBy'>) => void;
-  onPlayCustomUrl?: (rawUrl: string, meta?: CustomPlayMeta) => void;
+  onPlayCustomUrl?: (
+    rawUrl: string,
+    meta?: { title?: string; subtitle?: string; poster?: string }
+  ) => void;
 }
 
 export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
@@ -139,13 +142,12 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
       });
 
       const apiLang = forceSpanishProbe ? 'es' : lang === 'en' ? 'en' : 'es';
-      fetch(
+      safeFetchJson<{ success?: boolean; details?: TvSeriesDetails }>(
         `/api/catalog/tv/${tmdbId}?season=${seasonNum}&lang=${apiLang}${
           forceSpanishProbe ? '&force=1&forceSpanish=1' : ''
         }`
       )
-        .then((r) => r.json())
-        .then((data) => {
+        .then(({ data }) => {
           if (reqSeq !== seriesFetchSeqRef.current) return;
           if (data?.success && data?.details) {
             const nextSeries: TvSeriesDetails = data.details;
@@ -169,15 +171,14 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
             } else {
               setProbingSeriesLangs(true);
               const firstEp = nextSeries.episodes[0]?.episodeNumber || 1;
-              fetch(
+              safeFetchJson<{ availableLanguages?: ('ES' | 'LAT' | 'VOSE' | 'EN')[] }>(
                 `/api/catalog/tv/${tmdbId}/languages?season=${nextSeries.activeSeason}&episode=${firstEp}&title=${encodeURIComponent(
                   nextSeries.title || ''
                 )}&origTitle=${encodeURIComponent(nextSeries.originalTitle || '')}${
                   forceSpanishProbe ? '&force=1&forceSpanish=1' : ''
                 }`
               )
-                .then((r2) => r2.json())
-                .then((langData) => {
+                .then(({ data: langData }) => {
                   if (reqSeq !== seriesFetchSeqRef.current) return;
                   const avail: ('ES' | 'LAT' | 'VOSE' | 'EN')[] = Array.isArray(
                     langData?.availableLanguages
@@ -459,12 +460,6 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
               title: series.name,
               subtitle: `T${ep.season}·E${ep.episodeNum} · ${ep.title}`,
               poster: ep.poster || series.poster || undefined,
-              year: series.year || undefined,
-              mediaType: 'tv',
-              season: ep.season,
-              episode: ep.episodeNum,
-              episodeTitle: ep.title,
-              providerId: series.providerId,
             });
           }
         }}

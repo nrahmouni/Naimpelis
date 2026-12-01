@@ -26,8 +26,8 @@ interface BelixDecoderTabProps {
 }
 
 const SAMPLE_INPUTS = [
-  'http://1.sharkpro.ink:80/get.php?username=demo&password=secret&type=m3u_plus',
-  'http://1.sharkpro.ink:80/player_api.php?username=demo&password=secret',
+  'http://xtream-vip.example:80/get.php?username=demo&password=secret&type=m3u_plus',
+  'http://xtream-vip.example:80/player_api.php?username=demo&password=secret',
   'Lcom/rtx/niceibo/mURL;->weblink',
   'com.rtx.niceibo.activity.aaaaaaaaaaLogin',
   'https://activation.iboplayer.com',
@@ -115,7 +115,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
     <div className="space-y-6">
       {/* SECTION 0: REVERSE ENGINEERING REPORT UPDATE */}
       {reverseEngineeringUpdate && (
-        <section className="rounded-[24px] bg-[var(--bg-surface)] border border-[#F43F5E]/30 p-4 sm:p-5 space-y-4">
+        <section className="rounded-[24px] bg-[#0D0D12] border border-[#F43F5E]/30 p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div className="space-y-1">
               <h2 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
@@ -136,7 +136,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <div className="rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] p-3.5 space-y-1">
+            <div className="rounded-2xl bg-[#000000] border border-white/[0.08] p-3.5 space-y-1">
               <p className="text-[11px] font-semibold text-zinc-400">Framework Base (Reskin)</p>
               <p className="font-bold text-white">{reverseEngineeringUpdate.baseFramework}</p>
               <p className="font-mono text-[11px] text-[#818CF8]">
@@ -147,7 +147,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
               </p>
             </div>
 
-            <div className="rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] p-3.5 space-y-1">
+            <div className="rounded-2xl bg-[#000000] border border-white/[0.08] p-3.5 space-y-1">
               <p className="text-[11px] font-semibold text-zinc-400">Host IPTV Inyectado</p>
               <p className="font-bold text-white">{reverseEngineeringUpdate.panelName}</p>
               <p className="font-mono text-[11px] text-emerald-400 break-all">
@@ -158,7 +158,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
               </p>
             </div>
 
-            <div className="rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] p-3.5 space-y-1">
+            <div className="rounded-2xl bg-[#000000] border border-white/[0.08] p-3.5 space-y-1">
               <p className="text-[11px] font-semibold text-zinc-400">Licencias IBO Player</p>
               <ul className="space-y-0.5 font-mono text-[11px] text-zinc-200">
                 {reverseEngineeringUpdate.activationDomains.map((dom) => (
@@ -170,7 +170,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
               </p>
             </div>
 
-            <div className="rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] p-3.5 space-y-1">
+            <div className="rounded-2xl bg-[#000000] border border-white/[0.08] p-3.5 space-y-1">
               <p className="text-[11px] font-semibold text-zinc-400">Ofuscación y Evidencia</p>
               <p className="text-[11px] text-zinc-300 leading-relaxed">
                 {reverseEngineeringUpdate.obfuscationMethod}
@@ -179,14 +179,14 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] font-mono">
-            <div className="rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] px-3.5 py-2.5 space-y-1">
+            <div className="rounded-xl bg-[#000000] border border-white/[0.08] px-3.5 py-2.5 space-y-1">
               <p className="font-sans text-[11px] font-semibold text-zinc-400 flex items-center gap-1.5">
                 <Server className="w-3.5 h-3.5 text-[#F43F5E]" />
                 <span>Playlist M3U Plus (Shark Pro)</span>
               </p>
               <p className="text-zinc-200 break-all">{reverseEngineeringUpdate.playlistTemplate}</p>
             </div>
-            <div className="rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] px-3.5 py-2.5 space-y-1">
+            <div className="rounded-xl bg-[#000000] border border-white/[0.08] px-3.5 py-2.5 space-y-1">
               <p className="font-sans text-[11px] font-semibold text-zinc-400 flex items-center gap-1.5">
                 <Code2 className="w-3.5 h-3.5 text-[#818CF8]" />
                 <span>Player API Xtream (Shark Pro)</span>
@@ -198,7 +198,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
       )}
 
       {/* DECODER INPUT */}
-      <section className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+      <section className="rounded-[24px] bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5 space-y-4">
         <div className="space-y-1">
           <h2 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
             <Code2 className="w-4 h-4 text-[#818CF8]" />
@@ -212,9 +212,9 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
           </h2>
           <p className="text-xs text-zinc-400">
             {pickLang(lang, {
-              es: 'Analiza URLs Xtream de 1.sharkpro.ink, dominios iboplayer, rutas /live/, /movie/, /series/ o descriptores Dalvik.',
-              ca: 'Analitza URLs Xtream de 1.sharkpro.ink, dominis iboplayer o descriptors Dalvik.',
-              en: 'Inspect 1.sharkpro.ink Xtream URLs, iboplayer domains, /live/, /movie/, /series/ paths or Dalvik descriptors.',
+              es: 'Analiza URLs Xtream VIP, dominios iboplayer, rutas /live/, /movie/, /series/ o descriptores Dalvik.',
+              ca: 'Analitza URLs Xtream VIP, dominis iboplayer o descriptors Dalvik.',
+              en: 'Inspect VIP Xtream URLs, iboplayer domains, /live/, /movie/, /series/ paths or Dalvik descriptors.',
             })}
           </p>
         </div>
@@ -230,8 +230,8 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
             type="text"
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            placeholder="http://1.sharkpro.ink:80/player_api.php?username=demo&password=secret"
-            className="flex-1 min-h-11 px-4 rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] focus:border-[#818CF8]/60 text-xs font-mono text-white focus:outline-none"
+            placeholder="http://xtream-vip.example:80/player_api.php?username=demo&password=secret"
+            className="flex-1 min-h-11 px-4 rounded-xl bg-[#000000] border border-white/[0.08] focus:border-[#818CF8]/60 text-xs font-mono text-white focus:outline-none"
           />
           <button
             type="submit"
@@ -252,7 +252,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
                 setInputValue(sample);
                 void runDecode(sample);
               }}
-              className="min-h-9 px-3 rounded-lg bg-[var(--bg-obsidian)] hover:bg-white/[0.06] border border-white/[0.08] text-[11px] font-mono text-zinc-300 cursor-pointer truncate max-w-full"
+              className="min-h-9 px-3 rounded-lg bg-[#000000] hover:bg-white/[0.06] border border-white/[0.08] text-[11px] font-mono text-zinc-300 cursor-pointer truncate max-w-full"
             >
               {sample}
             </button>
@@ -260,7 +260,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
         </div>
 
         {decoded && (
-          <div className="rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] p-4 space-y-2.5">
+          <div className="rounded-2xl bg-[#000000] border border-white/[0.08] p-4 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-[#F43F5E]">{decoded.detectedType}</span>
               {decoded.smaliOriginRef && (
@@ -327,7 +327,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
                 {group.items.map((node) => (
                   <div
                     key={node.file}
-                    className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 space-y-1.5"
+                    className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <h4 className="text-sm font-bold text-white">{node.component}</h4>
@@ -359,7 +359,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
               {appExternalUrls.map((appUrl) => (
                 <div
                   key={appUrl.url}
-                  className="rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] p-4 space-y-1.5"
+                  className="rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-4 space-y-1.5"
                 >
                   <h4 className="text-sm font-bold text-white">{appUrl.role}</h4>
                   <p className="font-mono text-[11px] text-[#F43F5E] break-all">{appUrl.url}</p>
@@ -374,7 +374,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
       </section>
 
       {/* FULL 15 XTREAM API ENDPOINTS ORDERED BY FUNCTIONAL GROUP */}
-      <section className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5 space-y-5">
+      <section className="rounded-[24px] bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display font-bold text-sm sm:text-base text-white flex items-center gap-2">
             <Cpu className="w-4 h-4 text-[#818CF8]" />
@@ -395,7 +395,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
           {dynamicRoutes.map((dyn) => (
             <div
               key={dyn.id}
-              className="rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] px-3.5 py-3 space-y-1"
+              className="rounded-xl bg-[#000000] border border-white/[0.08] px-3.5 py-3 space-y-1"
             >
               <p className="text-xs font-bold text-white">{dyn.label}</p>
               <p className="font-mono text-[11px] text-[#F43F5E] break-all">{dyn.template}</p>
@@ -408,7 +408,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
           {groupedEndpoints.map((group) => (
             <div
               key={group.group}
-              className="rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] p-3.5 space-y-2"
+              className="rounded-2xl bg-[#000000] border border-white/[0.08] p-3.5 space-y-2"
             >
               <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
                 <h3 className="text-xs font-bold text-white">{group.label}</h3>
@@ -445,7 +445,7 @@ export const BelixDecoderTab: React.FC<BelixDecoderTabProps> = ({
       </section>
 
       {/* SECTION 3 & 8: STREAMING ENGINE NOTES & LIMITATIONS */}
-      <section className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+      <section className="rounded-[24px] bg-[#0D0D12] border border-white/[0.08] p-4 sm:p-5 space-y-3">
         <h2 className="font-display font-bold text-sm text-white flex items-center gap-2">
           <Info className="w-4 h-4 text-zinc-400" />
           <span>Notas del Motor de Streaming y Alcance del Análisis</span>

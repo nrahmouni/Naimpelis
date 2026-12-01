@@ -129,11 +129,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     batterySaverTvMode,
     setBatterySaverTvMode,
     isMuted,
-    userMuted,
-    autoplayBlockedMute,
     setIsMuted,
-    markAutoplayBlockedMute,
-    clearAutoplayBlockedMute,
     volume,
     setVolume,
     isTouchLocked,
@@ -287,7 +283,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   const { toggleVocalBoost } = useCinemaEnginesBundle({
     lang,
     videoState,
-    isExtracting,
     stageWrapperRef,
     videoRef,
     hlsRef,
@@ -333,9 +328,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     setHlsAudioTracks,
     setSelectedHlsAudioTrack,
     setActiveHudMenu,
-    userMuted,
-    onAutoplayBlockedMute: markAutoplayBlockedMute,
-    onClearAutoplayBlockedMute: clearAutoplayBlockedMute,
     setLocalPlaying,
     handleSelectSubtitleTrack,
     scheduleHideControls,
@@ -707,20 +699,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           onToggleTouchLock={() => {
             setIsTouchLocked((prev) => !prev);
             revealControls();
-          }}
-          autoplayBlockedMute={autoplayBlockedMute}
-          onUnmuteFromAutoplayBlock={() => {
-            const v = videoRef.current;
-            if (v) {
-              v.muted = false;
-              if (v.volume === 0) {
-                v.volume = 0.85;
-                setVolume(0.85);
-              }
-              v.play().catch(() => {});
-            }
-            setIsMuted(false);
-            clearAutoplayBlockedMute();
           }}
           tacticalVisionEnabled={tacticalVisionEnabled}
           onToggleTacticalVision={toggleTacticalVision}

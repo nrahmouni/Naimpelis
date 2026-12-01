@@ -45,7 +45,7 @@ export const EpgChannelModal: React.FC<EpgChannelModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -54,7 +54,7 @@ export const EpgChannelModal: React.FC<EpgChannelModalProps> = ({
         aria-modal="true"
         aria-label={channel.name}
         tabIndex={-1}
-        className="w-full sm:max-w-xl max-h-[86vh] rounded-t-xl sm:rounded-xl bg-[var(--bg-surface)]/96 border-t sm:border border-white/[0.08] flex flex-col overflow-hidden shadow-2xl animate-sheet-up outline-none"
+        className="w-full sm:max-w-xl max-h-[86vh] rounded-t-3xl sm:rounded-3xl bg-[#0D0D12]/96 backdrop-blur-2xl border-t sm:border border-white/[0.08] flex flex-col overflow-hidden shadow-2xl animate-sheet-up outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sm:hidden w-10 h-1.5 bg-zinc-700 rounded-full mx-auto mt-3" />
@@ -93,7 +93,7 @@ export const EpgChannelModal: React.FC<EpgChannelModalProps> = ({
               ca: 'Tancar Guia EPG',
               en: 'Close EPG Guide',
             })}
-            className="min-h-[44px] min-w-[44px] rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all shrink-0"
+            className="min-h-[44px] min-w-[44px] rounded-2xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -134,7 +134,7 @@ export const EpgChannelModal: React.FC<EpgChannelModalProps> = ({
                       <div className="flex items-center gap-2 flex-wrap min-w-0">
                         <span
                           className={`font-mono tabular-nums font-semibold ${
-                            isCurrent ? 'text-[var(--brand-glow)]' : 'text-zinc-400'
+                            isCurrent ? 'text-[#A78BFA]' : 'text-zinc-400'
                           }`}
                         >
                           {prog.startLabel} – {prog.stopLabel}
@@ -177,7 +177,7 @@ export const EpgChannelModal: React.FC<EpgChannelModalProps> = ({
                     {isCurrent && modalEpg && (
                       <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
                         <div
-                          className="h-full w-full bg-[var(--brand-primary)] rounded-full origin-left"
+                          className="h-full w-full bg-[#9146FF] rounded-full origin-left"
                           style={{
                             transform: `scaleX(${Math.max(
                               0.04,
@@ -200,7 +200,7 @@ export const EpgChannelModal: React.FC<EpgChannelModalProps> = ({
           )}
         </div>
 
-        <div className="p-4 border-t border-white/[0.08] bg-[var(--bg-surface)] flex items-center gap-2 overflow-x-auto no-scrollbar">
+        <div className="p-4 border-t border-white/[0.08] bg-[#0D0D12] flex items-center gap-2 overflow-x-auto no-scrollbar">
           {channel.channels.map((sig, sIdx) => {
             const isPrimary = sIdx === 0;
             return (
@@ -214,9 +214,9 @@ export const EpgChannelModal: React.FC<EpgChannelModalProps> = ({
                   triggerHaptic('success');
                   onPlayChannel(target, sIdx, hint);
                 }}
-                className={`min-h-[46px] px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shrink-0 cursor-pointer active:scale-95 transition-all ${
+                className={`min-h-[46px] px-4 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shrink-0 cursor-pointer active:scale-95 transition-all ${
                   isPrimary
-                    ? 'flex-1 bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-white shadow-[0_6px_20px_rgba(124,58,237,0.35)]'
+                    ? 'flex-1 bg-white hover:bg-zinc-200 text-black shadow-[0_6px_20px_rgba(255,255,255,0.2)]'
                     : 'bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-200'
                 }`}
               >

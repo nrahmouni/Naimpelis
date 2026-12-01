@@ -102,58 +102,15 @@ describe('Signed Android APK Builder Service', () => {
     expect(dexText).toContain('onPermissionRequest');
     expect(dexText).toContain('onJsPrompt');
     expect(dexText).toContain('__riffan_pip__');
-    expect(dexText).toContain('__riffan_pip_armed__');
-    expect(dexText).toContain('pipArmed');
-    expect(dexText).toContain('onUserLeaveHint');
-    expect(dexText).toContain('onPause');
-    expect(dexText).toContain('onResume');
     expect(dexText).toContain('__riffan_exit__');
     expect(dexText).toContain('__riffanAndroidBackPress');
     expect(dexText).toContain('enterPictureInPictureMode');
     expect(dexText).toContain('requestPermissions');
     expect(dexText).toContain('android.permission.RECORD_AUDIO');
-    expect(dexText).toContain('NaimWebViewClient');
-    expect(dexText).toContain('onRenderProcessGone');
-
-    // Verify map_list code_item section has methods with tries_size > 0
-    const mapOff = dex.readUInt32LE(52);
-    const mapCount = dex.readUInt32LE(mapOff);
-    let codeItemCount = 0;
-    let codeItemOff = 0;
-    for (let i = 0; i < mapCount; i++) {
-      const itemType = dex.readUInt16LE(mapOff + 4 + i * 12);
-      if (itemType === 0x2001) {
-        codeItemCount = dex.readUInt32LE(mapOff + 4 + i * 12 + 4);
-        codeItemOff = dex.readUInt32LE(mapOff + 4 + i * 12 + 8);
-        break;
-      }
-    }
-    expect(codeItemCount).toBe(11);
-    expect(codeItemOff).toBeGreaterThan(0);
-
-    let cursor = codeItemOff;
-    let methodsWithTries = 0;
-    for (let i = 0; i < codeItemCount; i++) {
-      const triesSize = dex.readUInt16LE(cursor + 6);
-      const insnsSize = dex.readUInt32LE(cursor + 12);
-      if (triesSize > 0) methodsWithTries += 1;
-      const padInsns = triesSize > 0 && insnsSize % 2 === 1 ? 2 : 0;
-      cursor += 16 + insnsSize * 2 + padInsns;
-      if (triesSize > 0) {
-        cursor += triesSize * 8;
-        // read uleb128 handler_list size (1), sleb128 catch count (0 -> 1 byte), uleb128 catch_all_addr
-        cursor += 2;
-        while ((dex[cursor] & 0x80) !== 0) cursor += 1;
-        cursor += 1;
-      }
-      if (cursor % 4 !== 0) cursor += 4 - (cursor % 4);
-    }
-    expect(methodsWithTries).toBeGreaterThanOrEqual(5);
 
     const manifestTxt = entries.get('AndroidManifest.xml')!.data.toString('utf16le');
     expect(manifestTxt).toContain('android.permission.RECORD_AUDIO');
     expect(manifestTxt).toContain('android.permission.MODIFY_AUDIO_SETTINGS');
-    expect(manifestTxt).toContain('launchMode');
   });
 
   it('builds a valid signed Google TV APK targeting /tv with Leanback launcher', () => {

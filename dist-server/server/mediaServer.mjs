@@ -24,10 +24,10 @@ var ENV = {
   appUrl: (process.env.APP_URL || "").replace(/\/+$/, ""),
   spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
   spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
-  appVersionName: process.env.NAIM_APP_VERSION || "6.0.0",
-  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 600,
-  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 600,
-  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 600,
+  appVersionName: process.env.NAIM_APP_VERSION || "3.3.3",
+  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 305,
+  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 305,
+  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 305,
   androidMobilePkg: process.env.ANDROID_MOBILE_PKG || "com.naimcine.mobile",
   androidTvPkg: process.env.ANDROID_TV_PKG || "com.naimcine.tv",
   androidMusicPkg: process.env.ANDROID_MUSIC_PKG || "com.riffan.music",
@@ -1691,12 +1691,12 @@ function sanitizeEmbedScript(rawJs, _scriptUrl = "") {
     /if\s*\(\s*!\s*([a-zA-Z_$][\w$]*)\.current\s*&&\s*\(\s*\1\.current\s*=\s*!0\s*,\s*window\.self\s*!==\s*window\.top\s*\)\s*\)/g,
     "if(false)"
   ).replace(
-    /document\.body\.innerHTML\s*=\s*(['"`])(?:(?!\1).)*?Please Disable Sandbox(?:(?!\1).)*?\1/gi,
+    /document\.body\.(?:innerHTML|textContent|innerText)\s*=\s*(['"`])(?:(?!\1).)*?(?:Please\s+Disable\s+Sandbox|Disable\s+Sandbox|Sandbox\s*(?:is\s+)?not\s+allowed)(?:(?!\1).)*?\1/gi,
     "void 0"
   ).replace(
-    /document\.body\.innerHTML\s*=\s*(['"`])(?:(?!\1).)*?Sandbox(?:\s+is)?\s+not\s+allowed(?:(?!\1).)*?\1/gi,
-    "void 0"
-  ).replace(/\.hasAttribute\(\s*(['"`])sandbox\1\s*\)/g, "&&false").replace(
+    /(['"`])(?:(?!\1).)*?Please\s+Disable\s+Sandbox(?:(?!\1).)*?\1/gi,
+    '"Stream Ready"'
+  ).replace(/window\.frameElement\b/g, "null").replace(/\.hasAttribute\(\s*(['"`])sandbox\1\s*\)/g, "&&false").replace(
     /function\s+opaqueOrigin\s*\(\s*\)\s*\{/g,
     "function opaqueOrigin(){return false;"
   ).replace(
@@ -1966,6 +1966,23 @@ function sanitizeEmbedHtml(rawHtml, baseHref) {
     }
   }catch(e){}
   try{Object.defineProperty(window,'open',{value:function(){return null;},writable:false,configurable:false});}catch(e){window.open=function(){return null;};}
+  try{Object.defineProperty(window,'frameElement',{configurable:true,get:function(){return null;}});}catch(e){}
+  try{
+    var __origInnerDesc=Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML');
+    if(__origInnerDesc&&__origInnerDesc.set&&__origInnerDesc.get){
+      Object.defineProperty(Element.prototype,'innerHTML',{
+        configurable:true,
+        get:function(){return __origInnerDesc.get.call(this);},
+        set:function(v){
+          var txt=String(v||'');
+          if((this===document.body||this===document.documentElement)&&/Please\\s+Disable\\s+Sandbox|Sandbox\\s*(?:is\\s+)?not\\s+allowed|Remove\\s+the\\s+sandbox\\s+attribute/i.test(txt)){
+            return txt;
+          }
+          return __origInnerDesc.set.call(this,v);
+        }
+      });
+    }
+  }catch(e){}
   try{window.Sandboxed=function(){return false;};window.isReallySandboxed=function(){return false;};window.sandboxVerdict=function(){return 'clean';};window.opaqueOrigin=function(){return false;};window.popupsBlocked=function(){return false;};}catch(e){}
   try{
     var __notifiedPlay=false;
@@ -2089,40 +2106,16 @@ function parseFfprobeStreamJson(rawJson) {
   try {
     const parsed = JSON.parse(rawJson);
     const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
-    const frames = Array.isArray(parsed.frames) ? parsed.frames : [];
     const vStream = streams.find((s) => s.codec_type === "video");
     if (!vStream || !vStream.codec_name) {
       return null;
     }
-    const rawFieldOrder = String(vStream.field_order || "").toLowerCase();
-    const hasInterlacedFrame = frames.some((f) => Number(f?.interlaced_frame) === 1);
-    const hasTopFirst = frames.some((f) => Number(f?.top_field_first) === 1);
-    const resolvedFieldOrder = rawFieldOrder && rawFieldOrder !== "unknown" ? rawFieldOrder : hasInterlacedFrame ? hasTopFirst ? "tt" : "bb" : "progressive";
     const aStreams = streams.filter((s) => s.codec_type === "audio");
-    const scoreAudio = (s) => {
-      const sr = parsePositiveInt(s.sample_rate);
-      const ch = parsePositiveInt(s.channels);
-      if (sr <= 0) return -1;
-      const isAd = Number(s.disposition?.visual_impaired) === 1;
-      const lang = String(s.tags?.language || "").toLowerCase();
-      const isEs = /^(?:spa|es|esp|castellano)$/.test(lang);
-      const isStereoOrBetter = ch >= 2;
-      let score = 10;
-      if (!isAd) score += 100;
-      if (isStereoOrBetter) score += 40;
-      if (isEs) score += 25;
-      if (Number(s.disposition?.default) === 1) score += 5;
-      if (ch === 2) score += 5;
-      return score;
-    };
-    let selectedIdx = -1;
-    let bestScore = -1;
-    for (let i = 0; i < aStreams.length; i++) {
-      const sc = scoreAudio(aStreams[i]);
-      if (sc > bestScore) {
-        bestScore = sc;
-        selectedIdx = i;
-      }
+    let selectedIdx = aStreams.findIndex(
+      (s) => parsePositiveInt(s.sample_rate) > 0 && parsePositiveInt(s.channels) > 0
+    );
+    if (selectedIdx === -1) {
+      selectedIdx = aStreams.findIndex((s) => parsePositiveInt(s.sample_rate) > 0);
     }
     if (selectedIdx === -1 && aStreams.length > 0) {
       selectedIdx = 0;
@@ -2131,7 +2124,7 @@ function parseFfprobeStreamJson(rawJson) {
     return {
       videoCodec: String(vStream.codec_name || "").toLowerCase(),
       pixFmt: String(vStream.pix_fmt || "").toLowerCase(),
-      fieldOrder: resolvedFieldOrder,
+      fieldOrder: String(vStream.field_order || "progressive").toLowerCase(),
       width: Number(vStream.width || 0),
       height: Number(vStream.height || 0),
       fps: parseFrameRateFraction(vStream.avg_frame_rate) || parseFrameRateFraction(vStream.r_frame_rate) || 25,
@@ -2163,14 +2156,10 @@ async function probeDvbStreamFromBuffer(preamble, cacheKeyUrl = "") {
       "-f",
       "mpegts",
       "-analyzeduration",
-      "1400000",
+      "900000",
       "-probesize",
       String(preamble.length),
-      "-read_intervals",
-      "%+#4",
       "-show_streams",
-      "-show_entries",
-      "frame=interlaced_frame,top_field_first",
       "-of",
       "json",
       "pipe:0"
@@ -2218,16 +2207,12 @@ async function probeDvbStreamCodec(cleanUpstream, referer = "", isXtreamLive = f
   }
   probeArgs.push(
     "-rw_timeout",
-    "2600000",
+    "1800000",
     "-analyzeduration",
-    "1400000",
+    "550000",
     "-probesize",
-    "900000",
-    "-read_intervals",
-    "%+#4",
+    "350000",
     "-show_streams",
-    "-show_entries",
-    "frame=interlaced_frame,top_field_first",
     "-of",
     "json",
     cleanUpstream
@@ -2249,7 +2234,7 @@ async function probeDvbStreamCodec(cleanUpstream, referer = "", isXtreamLive = f
       } catch {
       }
       finish(null);
-    }, 2600);
+    }, 1900);
     proc.stdout?.on("data", (chunk) => stdoutChunks.push(chunk));
     proc.stderr?.on("data", (chunk) => {
       stderrStr = (stderrStr + chunk.toString("utf8")).slice(-300);
@@ -2318,7 +2303,7 @@ function buildDvbLiveFfmpegArgs(options) {
   } else {
     const vfParts = [];
     if (isInterlaced) {
-      vfParts.push("bwdif=0:-1:0");
+      vfParts.push("yadif=0:-1:1");
     }
     if (isUhd4kStream || isHighFps) {
       vfParts.push("fps=25");
@@ -2347,11 +2332,11 @@ function buildDvbLiveFfmpegArgs(options) {
       "-pix_fmt",
       "yuv420p",
       "-crf",
-      isFastProfile ? "18" : "16",
+      isFastProfile ? "19" : "18",
       "-maxrate",
-      isFastProfile ? "5500k" : "9500k",
+      isFastProfile ? "3800k" : "6500k",
       "-bufsize",
-      isFastProfile ? "11000k" : "19000k",
+      isFastProfile ? "7600k" : "13000k",
       ...lock25Fps ? ["-r", "25", "-g", "50", "-keyint_min", "50"] : ["-g", "50", "-keyint_min", "25"],
       "-sc_threshold",
       "0",
@@ -2442,7 +2427,7 @@ async function openSingleSocketMpegTsStream(options) {
     const reader = resp.body.getReader();
     const chunks = [];
     let totalBytes = 0;
-    const targetPreamble = cachedProbe ? 96e3 : 34e4;
+    const targetPreamble = cachedProbe ? 96e3 : 26e4;
     while (totalBytes < targetPreamble) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -2853,10 +2838,6 @@ function remuxDvbTsToAacWithHealth(options) {
           "-hide_banner",
           "-loglevel",
           "error",
-          "-analyzeduration",
-          "1200000",
-          "-probesize",
-          "1200000",
           "-fflags",
           "+genpts+discardcorrupt",
           "-avoid_negative_ts",
@@ -2926,104 +2907,6 @@ function remuxDvbTsToAacWithHealth(options) {
   dvbAacSegmentCache.set(segmentUrl, { promise: jobPromise, ts: now });
   return jobPromise;
 }
-
-// server/services/videoTranscodeGuard.ts
-var MAX_CONCURRENT_VIDEO_TRANSCODES = 2;
-var TRANSCODE_INACTIVITY_TTL_MS = 2e4;
-var VideoTranscodeGuardRegistry = class {
-  slots = /* @__PURE__ */ new Map();
-  maxConcurrent;
-  inactivityTtlMs;
-  constructor(opts) {
-    this.maxConcurrent = opts?.maxConcurrent ?? MAX_CONCURRENT_VIDEO_TRANSCODES;
-    this.inactivityTtlMs = opts?.inactivityTtlMs ?? TRANSCODE_INACTIVITY_TTL_MS;
-  }
-  acquireSlot(key, killFn, opts) {
-    const cleanKey = String(key || "").trim();
-    if (!cleanKey) return { granted: false };
-    const now = opts?.now ?? Date.now();
-    if (opts?.evictStale !== false) {
-      this.sweepStale(now);
-    }
-    const existing = this.slots.get(cleanKey);
-    if (existing) {
-      existing.lastActiveAt = now;
-      existing.kill = killFn;
-      return { granted: true };
-    }
-    let evictedKey;
-    if (this.slots.size >= this.maxConcurrent) {
-      let oldestIdleKey = "";
-      let oldestLastActive = Infinity;
-      for (const [k, s] of this.slots.entries()) {
-        if (s.lastActiveAt < oldestLastActive) {
-          oldestLastActive = s.lastActiveAt;
-          oldestIdleKey = k;
-        }
-      }
-      if (oldestIdleKey && now - oldestLastActive >= Math.floor(this.inactivityTtlMs * 0.5)) {
-        const victim = this.slots.get(oldestIdleKey);
-        this.slots.delete(oldestIdleKey);
-        evictedKey = oldestIdleKey;
-        try {
-          victim?.kill();
-        } catch {
-        }
-      } else {
-        return { granted: false };
-      }
-    }
-    this.slots.set(cleanKey, {
-      key: cleanKey,
-      label: opts?.label,
-      startedAt: now,
-      lastActiveAt: now,
-      kill: killFn
-    });
-    return { granted: true, evictedKey };
-  }
-  touchSlot(key, now = Date.now()) {
-    const cleanKey = String(key || "").trim();
-    const slot = this.slots.get(cleanKey);
-    if (!slot) return false;
-    slot.lastActiveAt = now;
-    return true;
-  }
-  releaseSlot(key) {
-    const cleanKey = String(key || "").trim();
-    return this.slots.delete(cleanKey);
-  }
-  sweepStale(now = Date.now()) {
-    const killedKeys = [];
-    for (const [k, slot] of this.slots.entries()) {
-      if (now - slot.lastActiveAt >= this.inactivityTtlMs) {
-        this.slots.delete(k);
-        killedKeys.push(k);
-        try {
-          slot.kill();
-        } catch {
-        }
-      }
-    }
-    return killedKeys;
-  }
-  getActiveCount() {
-    return this.slots.size;
-  }
-  hasSlot(key) {
-    return this.slots.has(String(key || "").trim());
-  }
-  clear() {
-    for (const slot of this.slots.values()) {
-      try {
-        slot.kill();
-      } catch {
-      }
-    }
-    this.slots.clear();
-  }
-};
-var videoTranscodeGuard = new VideoTranscodeGuardRegistry();
 
 // server/routes/proxies/dvbTranscoder.ts
 var dvbRollingPlaylistMap = new LruTtlCache(45, 9e4);
@@ -3128,7 +3011,6 @@ function buildDvbSessionKey(rawUpstreamUrl, profile = "hd") {
 }
 function destroyLiveDvbSession(key) {
   const sess = liveDvbSessions.get(key);
-  videoTranscodeGuard.releaseSlot(`dvb:${key}`);
   if (!sess) return;
   sess.dead = true;
   liveDvbSessions.delete(key);
@@ -3155,7 +3037,6 @@ function getActiveDvbSessionCount() {
 }
 setInterval(() => {
   const now = Date.now();
-  videoTranscodeGuard.sweepStale(now);
   for (const [key, sess] of liveDvbSessions.entries()) {
     if (sess.dead || now - sess.lastAccessAt > DVB_SESSION_IDLE_MS) {
       destroyLiveDvbSession(key);
@@ -3173,7 +3054,7 @@ setInterval(() => {
       }
     }
   }
-}, 5e3).unref();
+}, 1e4).unref();
 async function ensureLiveDvbCleanHlsSession(rawUpstreamUrl, profile = "hd", referer = "", attempt = 0) {
   const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
   const sessionKey = buildDvbSessionKey(cleanUpstream, profile);
@@ -3302,22 +3183,6 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     disableAudio: optionsOverride.disableAudio,
     disableAudioCopy: optionsOverride.disableAudioCopy
   });
-  const isFullVideoTranscode = ffArgs.includes("libx264");
-  if (isFullVideoTranscode) {
-    const slotAttempt = videoTranscodeGuard.acquireSlot(
-      `dvb:${sessionKey}`,
-      () => destroyLiveDvbSession(sessionKey),
-      { label: cleanUpstream }
-    );
-    if (!slotAttempt.granted) {
-      try {
-        mpegTsPipe?.abortController.abort();
-      } catch {
-      }
-      logger.warn({ key: sessionKey }, "dvb_transcode_guard_capacity_reached");
-      return null;
-    }
-  }
   const proc = spawn3(FFMPEG_BIN, ffArgs);
   const session = {
     key: sessionKey,
@@ -3441,7 +3306,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       profile,
       referer,
       1,
-      { disableAudioCopy: true }
+      { disableAudio: true, disableAudioCopy: true }
     );
   }
   if (!isXtreamLive && attempt === 0 && !hadNetworkFailure && !isDvbUpstreamCoolingDown(cleanUpstream) && elapsed < 7e3) {
@@ -3482,7 +3347,6 @@ var handleDvbLive = async (req, res) => {
     return;
   }
   sess.lastAccessAt = Date.now();
-  videoTranscodeGuard.touchSlot(`dvb:${sessionKey}`, sess.lastAccessAt);
   const filePath = path2.join(sess.dir, filename);
   let fileStat = await fs2.promises.stat(filePath).catch(() => null);
   if (!fileStat && filename === "index.m3u8") {

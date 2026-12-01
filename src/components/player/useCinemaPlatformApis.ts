@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import type { AppLanguage, VideoState } from '../../types';
 import { pickLang } from '../../utils/i18n';
-import { detectNativeApkContext } from '../../utils/versionSync';
 import type { WakeLockSentinelLike, WebKitVideoElement } from './playerTypes';
 
 interface UseCinemaPlatformApisParams {
@@ -290,28 +289,8 @@ export function useCinemaPlatformApis({
         // ignore unsupported browser attribute
       }
     }
-    const nativeCtx = detectNativeApkContext();
-    if (
-      typeof window !== 'undefined' &&
-      (nativeCtx.isAndroidMobileApk || nativeCtx.isGoogleTvApk)
-    ) {
-      try {
-        window.prompt('__riffan_pip_armed__', armed ? '1' : '0');
-      } catch {
-        // ignore WebView prompt cancellation
-      }
-    }
     return () => {
-      if (
-        typeof window !== 'undefined' &&
-        (nativeCtx.isAndroidMobileApk || nativeCtx.isGoogleTvApk)
-      ) {
-        try {
-          window.prompt('__riffan_pip_armed__', '0');
-        } catch {
-          // ignore
-        }
-      }
+      // cleanup
     };
   }, [localPlaying, isMinimized, videoState.mode, videoRef]);
 

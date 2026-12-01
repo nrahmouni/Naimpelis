@@ -320,9 +320,9 @@ export function registerOperationalRoutes(
         apkUrl: `${origin}/RIFFAN-TV.apk?v=${ENV.appVersionCodeMobile}`,
         sizeBytes: mobileBytes,
         changelog: {
-          es: 'RiffanTV 6.0: diseño OLED minimalista, motor IPTV rápido integrado, audio AAC corregido y gestor directo de actualizaciones.',
-          ca: 'RiffanTV 6.0: disseny OLED minimalista, motor IPTV ràpid integrat, àudio AAC corregit i gestor directe d’actualitzacions.',
-          en: 'RiffanTV 6.0: minimalist OLED UI, built-in fast IPTV engine, fixed AAC broadcast audio, and direct update manager.',
+          es: 'Estética Obsidian & Violeta, auto-actualización automática, anime completo en HD y modo Sorpréndeme instantáneo.',
+          ca: 'Estètica Obsidian & Violeta, auto-actualització automàtica, anime complet en HD i mode Sorprèn-me instantani.',
+          en: 'Obsidian & Violet design, automatic OTA version sync, full HD anime catalog, and instant Surprise Me picker.',
         },
       },
       tv: {
@@ -334,9 +334,9 @@ export function registerOperationalRoutes(
         apkUrl: `${origin}/RIFFAN-TV-TV.apk?v=${ENV.appVersionCodeTv}`,
         sizeBytes: tvBytes,
         changelog: {
-          es: 'RiffanTV TV 6.0: navegación D-Pad simplificada, zapping IPTV instantáneo, bwdif HD para TDT y actualización directa.',
-          ca: 'RiffanTV TV 6.0: navegació D-Pad simplificada, zàping IPTV instantani, bwdif HD per TDT i actualització directa.',
-          en: 'RiffanTV TV 6.0: simplified D-Pad navigation, instant IPTV zapping, HD bwdif deinterlacing, and direct updater.',
+          es: 'Nueva interfaz personalizada Google TV 10-foot con mando físico D-Pad + vinculación rápida por código de 4 dígitos.',
+          ca: 'Nova interfície personalitzada Google TV 10-foot amb comandament físic D-Pad + vinculació per codi de 4 dígits.',
+          en: 'Custom 10-foot Google TV UI with full physical D-Pad navigation plus 4-digit mobile pairing.',
         },
       },
       music: {
@@ -348,9 +348,9 @@ export function registerOperationalRoutes(
         apkUrl: `${origin}/RIFFAN-MUSIC.apk?v=${ENV.appVersionCodeMusic}`,
         sizeBytes: musicBytes,
         changelog: {
-          es: 'Riffan Music 6.0: reproducción rápida estable y sincronización directa v6.0.',
-          ca: 'Riffan Music 6.0: reproducció ràpida estable i sincronització directa v6.0.',
-          en: 'Riffan Music 6.0: stable fast playback and direct v6.0 sync.',
+          es: 'App independiente Riffan Music con Audio 8D HRTF, ecualizador de 10 bandas con 18 perfiles, letras sincronizadas y +70 radios.',
+          ca: 'App independent Riffan Music amb Àudio 8D HRTF, equalitzador de 10 bandes amb 18 perfils, lletres sincronitzades i +70 ràdios.',
+          en: 'Standalone Riffan Music app with 8D HRTF spatial audio, 10-band 18-profile equalizer, synced lyrics, and 70+ live radios.',
         },
       },
     };

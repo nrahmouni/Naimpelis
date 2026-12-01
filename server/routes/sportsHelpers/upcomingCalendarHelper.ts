@@ -111,7 +111,7 @@ export function resolveCalendarScopeMode(params: {
     combined.includes('clasico') ||
     (combined.includes('barc') && combined.includes('madrid'))
   ) {
-    return { kind: 'team', key: 'barca_madrid', teamIds: ['83', '86'] };
+    return { kind: 'team', key: 'barca_madrid', teamIds: ['83', '86', '1068'] };
   }
   if (
     /\b(espana|spain|seleccion|seleccion espanola|la roja)\b/.test(combined) &&

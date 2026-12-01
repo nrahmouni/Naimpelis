@@ -659,7 +659,6 @@ export const DEDICATED_WORLD_ROUTES = new Set([
   'music',
   'servidor',
   'servidores',
-  'mas',
 ]);
 
 export const SYSTEM_RESERVED_SLUGS = new Set([
@@ -718,7 +717,7 @@ export type AppRouteTarget =
   | { kind: 'room'; roomId: string; gameType?: string; isTvMode?: boolean }
   | {
       kind: 'world';
-      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas';
+      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server';
       cineTab?: 'movies' | 'series';
       cineCastellano?: boolean;
       cineCategory?: string;
@@ -1030,10 +1029,6 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     };
   }
 
-  if (seg0 === 'mas') {
-    return { kind: 'world', world: 'mas', roomId: queryRoomId };
-  }
-
   if (seg0 === 'servidor' || seg0 === 'servidores') {
     const serverSlug = seg1 ? slugify(seg1) : 'shark-pro';
     return {
@@ -1082,7 +1077,7 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
 
 export type CanonicalLinkInput =
   | { kind: 'home' }
-  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels'; serverId?: string }
+  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels'; serverId?: string }
   | { kind: 'movie'; tmdbId?: number; id?: string; title?: string }
   | { kind: 'series'; tmdbId?: number; id?: string; title?: string; season?: number; episode?: number }
   | { kind: 'channel'; id: string; name?: string }
@@ -1132,8 +1127,6 @@ export function buildCanonicalRoute(
         basePath = '/movistar-dazn';
       } else if (input.world === 'music') {
         basePath = '/musica';
-      } else if (input.world === 'mas') {
-        basePath = '/mas';
       } else if (input.world === 'server') {
         const cleanId = input.serverId ? slugify(input.serverId) : '';
         basePath = cleanId === 'all' ? '/servidor/todos' : cleanId ? `/servidor/${cleanId}` : '/servidor';

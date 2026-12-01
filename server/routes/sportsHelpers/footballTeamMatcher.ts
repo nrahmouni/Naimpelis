@@ -535,27 +535,19 @@ function mapConfirmedSpanishBroadcasterToTracks(
 
   if (/\bdazn\s*laliga\b/.test(b)) {
     pushTrack({
+      id: `${matchId}-es-daznll`,
+      label: 'DAZN LaLiga HD (Español)',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: 'https://pig.footunder.online/stream/84',
+      resolverType: 'sports_channel',
+    });
+    pushTrack({
       id: `${matchId}-es-daznll-sxhd`,
       label: 'DAZN LaLiga Directo HD (Español)',
       lang: 'ES',
       quality: '1080p',
       sourceUrl: 'https://streamxhd.sbs/live1.php?stream=daznlaliga',
-      resolverType: 'sports_channel',
-    });
-    pushTrack({
-      id: `${matchId}-es-daznll-sxhd2`,
-      label: 'DAZN LaLiga Señal 2 HD (Español)',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live2.php?stream=daznlaliga',
-      resolverType: 'sports_channel',
-    });
-    pushTrack({
-      id: `${matchId}-es-daznll`,
-      label: 'DAZN LaLiga Satélite HD (Español)',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: 'https://pig.footunder.online/stream/84',
       resolverType: 'sports_channel',
     });
     return;
@@ -583,14 +575,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
 
   if (/movistar\s*plus\+|m\+\s*plus|^movistar\+$/.test(b)) {
     pushTrack({
-      id: `${matchId}-es-mplus-sxhd`,
-      label: 'Movistar Plus+ Directo HD (Español)',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live1.php?stream=movistarplus',
-      resolverType: 'sports_channel',
-    });
-    pushTrack({
       id: `${matchId}-es-mplus`,
       label: 'Movistar Plus+ HD (Español)',
       lang: 'ES',
@@ -607,14 +591,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       label: 'DAZN 1 HD (Español)',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live1.php?stream=dazn1',
-      resolverType: 'sports_channel',
-    });
-    pushTrack({
-      id: `${matchId}-es-dazn1-sat`,
-      label: 'DAZN 1 Señal 2 HD (Español)',
-      lang: 'ES',
-      quality: '1080p',
       sourceUrl: 'https://pig.footunder.online/stream/445',
       resolverType: 'sports_channel',
     });
@@ -624,14 +600,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
     pushTrack({
       id: `${matchId}-es-dazn2`,
       label: 'DAZN 2 HD (Español)',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live1.php?stream=dazn2',
-      resolverType: 'sports_channel',
-    });
-    pushTrack({
-      id: `${matchId}-es-dazn2-sat`,
-      label: 'DAZN 2 Señal 2 HD (Español)',
       lang: 'ES',
       quality: '1080p',
       sourceUrl: 'https://pig.footunder.online/stream/446',
@@ -645,14 +613,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       label: 'DAZN 3 HD (Español)',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live1.php?stream=dazn3',
-      resolverType: 'sports_channel',
-    });
-    pushTrack({
-      id: `${matchId}-es-dazn3-sat`,
-      label: 'DAZN 3 Señal 2 HD (Español)',
-      lang: 'ES',
-      quality: '1080p',
       sourceUrl: 'https://pig.footunder.online/stream/447',
       resolverType: 'sports_channel',
     });
@@ -662,14 +622,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
     pushTrack({
       id: `${matchId}-es-dazn4`,
       label: 'DAZN 4 HD (Español)',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live1.php?stream=dazn4',
-      resolverType: 'sports_channel',
-    });
-    pushTrack({
-      id: `${matchId}-es-dazn4-sat`,
-      label: 'DAZN 4 Señal 2 HD (Español)',
       lang: 'ES',
       quality: '1080p',
       sourceUrl: 'https://pig.footunder.online/stream/448',
@@ -691,16 +643,8 @@ function mapConfirmedSpanishBroadcasterToTracks(
       resolverType: 'sports_channel',
     });
     pushTrack({
-      id: `${matchId}-es-mucl-s2`,
-      label: 'M+ Liga de Campeones Señal 2 HD (Español)',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live2.php?stream=mligacampeones',
-      resolverType: 'sports_channel',
-    });
-    pushTrack({
       id: `${matchId}-es-mucl-bk`,
-      label: 'M+ Liga de Campeones Sat HD (Español)',
+      label: 'M+ Liga de Campeones Señal 2 HD (Español)',
       lang: 'ES',
       quality: '1080p',
       sourceUrl: 'https://pig.footunder.online/stream/435',
@@ -710,14 +654,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
   }
 
   if (/vamos/.test(b) && !/bar/.test(b)) {
-    pushTrack({
-      id: `${matchId}-es-vamos-sxhd`,
-      label: 'Movistar Vamos Directo HD (Español)',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live1.php?stream=vamos',
-      resolverType: 'sports_channel',
-    });
     pushTrack({
       id: `${matchId}-es-vamos`,
       label: 'Movistar Vamos HD (Español)',
@@ -731,11 +667,11 @@ function mapConfirmedSpanishBroadcasterToTracks(
 
   if (/hypermotion/.test(b)) {
     pushTrack({
-      id: `${matchId}-es-mhyper-sxhd`,
-      label: 'LaLiga TV Hypermotion Directo HD (Español)',
+      id: `${matchId}-es-mhyper`,
+      label: 'LaLiga TV Hypermotion HD (Español)',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live1.php?stream=laliga2',
+      sourceUrl: 'https://pig.footunder.online/stream/522',
       resolverType: 'sports_channel',
     });
     pushTrack({
@@ -744,14 +680,6 @@ function mapConfirmedSpanishBroadcasterToTracks(
       lang: 'ES',
       quality: '1080p',
       sourceUrl: 'https://footunder.online/tvtodo/laliga2.php',
-      resolverType: 'sports_channel',
-    });
-    pushTrack({
-      id: `${matchId}-es-mhyper`,
-      label: 'LaLiga TV Hypermotion Sat HD (Español)',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: 'https://pig.footunder.online/stream/522',
       resolverType: 'sports_channel',
     });
     return;
@@ -812,19 +740,7 @@ function mapConfirmedEnglishBroadcasterToTracks(
 ): void {
   const b = broadcasterName.toLowerCase();
 
-  if (/sky sports/i.test(b)) {
-    pushTrack({
-      id: `${matchId}-en-skypl`,
-      label: 'Sky Sports Premier League HD',
-      lang: 'EN',
-      quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live1.php?stream=skysportspremierleague',
-      resolverType: 'sports_channel',
-    });
-    return;
-  }
-
-  if (/tnt sports/i.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
+  if (/sky sports|tnt sports/.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
     pushTrack({
       id: `${matchId}-en-tnt`,
       label: 'TNT Sports / UK Football HD',
@@ -1007,9 +923,6 @@ export function buildFootballMatchChannels(params: {
 
   // 4. REAL CONFIRMED ENGLISH / UK TV LISTING CHANNELS (FotMob GB / ESPN EN + Warm Providers)
   const enNames = verifiedSchedule?.enBroadcasterNames || [];
-  for (const enName of enNames) {
-    mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack);
-  }
   if (enNames.length > 0) {
     for (const xt of findWarmSportsChannelTracks(enNames, ['EN'], 4)) {
       pushTrack({
@@ -1017,6 +930,9 @@ export function buildFootballMatchChannels(params: {
         id: `${matchId}-${xt.id}`,
       });
     }
+  }
+  for (const enName of enNames) {
+    mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack);
   }
 
   // 5. CONFIRMED HONG KONG & TAIWAN TV CHANNELS (Only if confirmed in fixture TV guide)

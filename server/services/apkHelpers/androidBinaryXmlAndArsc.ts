@@ -317,6 +317,7 @@ export function buildBinaryAndroidManifest(flavor: ApkFlavor): Buffer {
     { ns: ANDROID_NS, name: 'icon', resourceId: 0x01010002, type: 'ref', value: 0x7f020000 },
     { ns: ANDROID_NS, name: 'hardwareAccelerated', resourceId: 0x010102d3, type: 'bool', value: true },
     { ns: ANDROID_NS, name: 'usesCleartextTraffic', resourceId: 0x010104ec, type: 'bool', value: true },
+    { ns: ANDROID_NS, name: 'enableOnBackInvokedCallback', resourceId: 0x0101062c, type: 'bool', value: false },
   ];
   if (isTv) {
     appAttrs.push({
@@ -343,7 +344,6 @@ export function buildBinaryAndroidManifest(flavor: ApkFlavor): Buffer {
             value: 'com.naimcine.app.MainActivity',
           },
           { ns: ANDROID_NS, name: 'exported', resourceId: 0x01010010, type: 'bool', value: true },
-          { ns: ANDROID_NS, name: 'launchMode', resourceId: 0x0101001d, type: 'int_dec', value: 2 },
           {
             ns: ANDROID_NS,
             name: 'configChanges',

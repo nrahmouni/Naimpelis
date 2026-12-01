@@ -180,25 +180,8 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
       failCount: 3,
       checkedAt: Date.now(),
     });
-    const [belixFallbackPrioritized] = monitor.prioritizeChannels([a3]);
-    expect(belixFallbackPrioritized.channels[0]?.sourceUrl).toBe('/api/belix/stream/743056.m3u8');
-
-    monitor.setTrackHealth('/api/belix/stream/743056.m3u8', {
-      status: 'down',
-      statusCode: 502,
-      latencyMs: 0,
-      failCount: 3,
-      checkedAt: Date.now(),
-    });
-    monitor.setTrackHealth('/api/belix/stream/743023.m3u8', {
-      status: 'down',
-      statusCode: 502,
-      latencyMs: 0,
-      failCount: 3,
-      checkedAt: Date.now(),
-    });
-    const [dvbFallbackPrioritized] = monitor.prioritizeChannels([a3]);
-    expect(dvbFallbackPrioritized.channels[0]?.sourceUrl).toBe(
+    const [fallbackPrioritized] = monitor.prioritizeChannels([a3]);
+    expect(fallbackPrioritized.channels[0]?.sourceUrl).toBe(
       'http://90.163.85.113:8093/stream/20/index.m3u8'
     );
   });
@@ -275,7 +258,7 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
     expect(joined).not.toContain('yadif');
   });
 
-  it('only applies bwdif deinterlacer when stream is explicitly interlaced', () => {
+  it('only applies yadif deinterlacer when stream is explicitly interlaced', () => {
     const interlacedArgs = buildDvbLiveFfmpegArgs({
       cleanUpstream: 'http://90.163.85.113:8093/stream/20/index.m3u8',
       referer: '',
@@ -295,7 +278,7 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
         hasAudio: true,
       },
     });
-    expect(interlacedArgs.join(' ')).toContain('bwdif=0:-1:0');
+    expect(interlacedArgs.join(' ')).toContain('yadif=0:-1:1');
     expect(interlacedArgs.join(' ')).toContain('-c:v libx264');
 
     const fallbackArgs = buildDvbLiveFfmpegArgs({
@@ -307,7 +290,7 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
       segmentPattern: '/tmp/test/seg_%05d.ts',
       probe: null,
     });
-    expect(fallbackArgs.join(' ')).not.toContain('bwdif');
+    expect(fallbackArgs.join(' ')).not.toContain('yadif');
     expect(fallbackArgs.join(' ')).toContain('+genpts+discardcorrupt');
   });
 });

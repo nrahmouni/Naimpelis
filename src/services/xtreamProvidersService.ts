@@ -1,8 +1,7 @@
 import {
-  DEFAULT_PROVIDERS,
   DEFAULT_PROVIDER_SUMMARIES,
   type PublicProviderSummary,
-} from '../config/defaultProviders';
+} from '../config/publicProviderSummaries';
 import type {
   ProviderCatalogData,
   ProviderSeriesInfoResult,
@@ -138,16 +137,16 @@ export async function syncAllDefaultProvidersProgressively(
     await clearCachedProviderCatalogs();
   }
 
-  const results: ProviderCatalogData[] = new Array(DEFAULT_PROVIDERS.length);
+  const results: ProviderCatalogData[] = new Array(DEFAULT_PROVIDER_SUMMARIES.length);
   const queueIndices: number[] = [];
 
   // Phase 1: Simultaneously read IndexedDB cache + fetch live warm backend server counts
   const [warmSummaries] = await Promise.all([
     fetchWarmProviderSummaries(opts.signal),
     Promise.all(
-      DEFAULT_PROVIDERS.map(async (provider, idx) => {
+      DEFAULT_PROVIDER_SUMMARIES.map(async (summary, idx) => {
         if (!opts.forceRefresh) {
-          const cached = await readCachedProviderCatalog(provider.id);
+          const cached = await readCachedProviderCatalog(summary.id);
           if (
             cached &&
             cached.status === 'ready' &&
@@ -172,8 +171,8 @@ export async function syncAllDefaultProvidersProgressively(
 
   // Sync already-warm backend servers first (<30ms each) before slower cold origin syncs
   queueIndices.sort((a, b) => {
-    const aWarm = warmIdSet.has(DEFAULT_PROVIDERS[a].id) ? 0 : 1;
-    const bWarm = warmIdSet.has(DEFAULT_PROVIDERS[b].id) ? 0 : 1;
+    const aWarm = warmIdSet.has(DEFAULT_PROVIDER_SUMMARIES[a].id) ? 0 : 1;
+    const bWarm = warmIdSet.has(DEFAULT_PROVIDER_SUMMARIES[b].id) ? 0 : 1;
     return aWarm - bWarm || a - b;
   });
 
@@ -185,11 +184,11 @@ export async function syncAllDefaultProvidersProgressively(
       while (cursor < queueIndices.length) {
         if (opts.signal?.aborted) return;
         const idx = queueIndices[cursor++];
-        const provider = DEFAULT_PROVIDERS[idx];
-        const data = await syncSingleProviderCatalog(provider.id, {
+        const summary = DEFAULT_PROVIDER_SUMMARIES[idx];
+        const data = await syncSingleProviderCatalog(summary.id, {
           forceRefresh: opts.forceRefresh,
           signal: opts.signal,
-        }).catch(() => createEmptyErrorCatalog(DEFAULT_PROVIDER_SUMMARIES[idx]));
+        }).catch(() => createEmptyErrorCatalog(summary));
         results[idx] = data;
         if (!opts.signal?.aborted) {
           opts.onProviderResolved(data);

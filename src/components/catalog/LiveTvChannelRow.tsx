@@ -14,7 +14,6 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId } from '../../utils/storage';
 import { ChannelLogoBadge, getChannelRegionMeta } from '../ui/ChannelLogoBadge';
-import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface LiveTvChannelRowProps {
   channel: SpanishTdtChannel;
@@ -45,35 +44,32 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
   );
 
   return (
-    <MagneticTiltCard maxTiltDeg={4.5} sheenTone="rgba(56, 189, 248, 0.14)">
-      <div
-        className={`cv-row-auto relative group min-h-[80px] p-3.5 sm:p-4 rounded-lg border flex items-center justify-between gap-3 transition-all ${
-          isPlaying
-            ? 'border-white/35 bg-white/[0.11] shadow-[0_8px_24px_rgba(0,0,0,0.65)]'
-            : 'bg-[#050509]/80 border-white/[0.08] hover:border-white/[0.2] hover:bg-[#090912]/90'
-        }`}
-      >
+    <div
+      className={`cv-row-auto relative group min-h-[82px] p-3.5 sm:p-4 rounded-2xl border flex items-center justify-between gap-3 transition-all ${
+        isPlaying
+          ? 'border-[#9146FF] bg-[#9146FF]/[0.16] shadow-[0_8px_24px_rgba(145,70,255,0.25)]'
+          : 'bg-[#0D0D12] border-white/[0.08] hover:border-white/20 hover:bg-[#13131B]'
+      }`}
+    >
       <button
         type="button"
         onClick={() => onPlayChannel(ch, chEpg?.now?.title)}
         aria-label={`${pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })} ${ch.name}`}
-        className="absolute inset-0 z-0 rounded-lg cursor-pointer"
+        className="absolute inset-0 z-0 rounded-2xl cursor-pointer"
       />
 
       <div className="relative z-10 flex-1 min-w-0 flex items-center gap-3 pointer-events-none">
         <ChannelLogoBadge channel={ch} size="md" />
 
         <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="space-y-0.5">
-            <div className="font-display font-bold text-[15px] text-white leading-snug break-words">
-              {ch.name}
-            </div>
-            <div className="text-[11px] font-mono font-semibold text-zinc-400 leading-snug tabular-nums">
-              {regMeta.langTag}
+          <div className="font-display font-bold text-[15px] text-white leading-snug break-words flex items-baseline flex-wrap gap-x-1.5 gap-y-0.5">
+            <span className="break-words">{ch.name}</span>
+            <span className="text-[11px] font-mono font-semibold text-zinc-400 shrink-0 tabular-nums">
+              · {regMeta.langTag}
               {ch.quality ? ` · ${ch.quality}` : ''}
               {ch.channels.length > 1 ? ` · ${ch.channels.length} señ.` : ''}
               {ch.dial ? ` · Dial ${ch.dial}` : ''}
-            </div>
+            </span>
           </div>
           <div className="text-xs text-zinc-400 leading-snug break-words">
             {chEpg?.now ? (
@@ -93,9 +89,9 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
             )}
           </div>
           {chEpg?.now && (
-            <div className="h-1 w-full max-w-[240px] rounded-full bg-white/[0.1] overflow-hidden">
+            <div className="h-1.5 w-full max-w-[240px] rounded-full bg-white/[0.08] overflow-hidden">
               <div
-                className="h-full bg-white/85 rounded-full transition-all"
+                className="h-full bg-[#9146FF] rounded-full transition-all"
                 style={{
                   width: `${Math.max(4, Math.min(100, chEpg.progressPct))}%`,
                 }}
@@ -118,7 +114,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
             ca: `Guia EPG de ${ch.name}`,
             en: `EPG guide for ${ch.name}`,
           })}
-          className="min-w-11 min-h-11 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+          className="min-w-11 min-h-11 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
         >
           <Info className="w-4 h-4" />
         </button>
@@ -142,9 +138,9 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
           }}
           aria-pressed={faved}
           aria-label={pickLang(lang, { es: 'Favorito', ca: 'Favorit', en: 'Favorite' })}
-          className={`min-w-11 min-h-11 rounded-full flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
+          className={`min-w-11 min-h-11 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-all ${
             faved
-              ? 'text-amber-300 bg-amber-400/15'
+              ? 'text-[#A78BFA] bg-[#9146FF]/20'
               : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
           }`}
         >
@@ -152,6 +148,5 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
         </button>
       </div>
     </div>
-    </MagneticTiltCard>
   );
 });

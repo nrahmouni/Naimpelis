@@ -114,10 +114,10 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
     videoState.tracks[videoState.activeTrackIndex]?.sourceUrl || videoState.url;
 
   return (
-    <div className="bg-[var(--bg-obsidian)]/95 border-t border-white/[0.07] px-2.5 sm:px-4 py-1.5">
-      <div className="flex items-center justify-between gap-2 min-w-0">
+    <div className="bg-[#000000]/96 backdrop-blur-2xl border-t border-white/[0.08] px-3 sm:px-4 py-2 space-y-2">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
       {/* Left: Channel-style Signal/Server Dropdown Selector for VOD or Live TV */}
-      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
         {!videoState.isLive && (videoState.tracks || []).length > 0 ? (
           <VodSignalSwitcher
             lang={lang}
@@ -145,34 +145,25 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
             onSelectTrack={onSelectTrack}
           />
         ) : (
-          <div className="flex items-center gap-2 text-xs font-medium text-zinc-300 min-w-0">
+          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-300">
             <RiffanLiveIcon
-              size={14}
+              size={15}
               animate={videoState.isLive ? 'always' : 'hover'}
-              className={videoState.isLive ? 'text-rose-500 shrink-0' : 'shrink-0'}
+              className={videoState.isLive ? 'text-[#EB0400] shrink-0' : 'shrink-0'}
             />
-            <span className="truncate">
+            <span className="leading-snug break-words">
               {videoState.tracks[videoState.activeTrackIndex]?.label ||
                 (videoState.isLive
                   ? pickLang(lang, { es: 'Señal en directo', ca: 'Senyal en directe', en: 'Live feed' })
                   : pickLang(lang, { es: 'Proyección activa', ca: 'Projecció activa', en: 'Now playing' }))}
             </span>
-            {videoState.isLive && videoState.tracks.length >= 1 && (
-              <span className="font-mono text-[11px] text-zinc-400 tabular-nums whitespace-nowrap shrink-0">
-                ·{' '}
-                <span className="hidden sm:inline">
-                  {pickLang(lang, { es: 'Fuente', ca: 'Font', en: 'Source' })}{' '}
-                </span>
-                {Math.min(videoState.tracks.length, Math.max(1, videoState.activeTrackIndex + 1))}/
-                {videoState.tracks.length}
-              </span>
-            )}
           </div>
         )}
       </div>
 
-      {/* Right: Compact Single-Row Action Group — [Sala] + [···] + [Ajustes] */}
-      <div className="flex items-center justify-end gap-1.5 shrink-0">
+      {/* Right: Calm Action Group — [Sala / Chat] + [CC] + [··· Más] + [Ajustes] */}
+      <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 shrink-0">
+
         {sessionMode !== 'solo' && onToggleFloatingChat && (
           <button
             type="button"
@@ -181,16 +172,16 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               onToggleFloatingChat();
             }}
             aria-pressed={floatingChatOpen}
-            className={`relative min-h-10 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
+            className={`relative min-h-[40px] px-3.5 rounded-2xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
               floatingChatOpen
-                ? 'rtv-cta-primary border-transparent'
-                : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-100 border-white/[0.09]'
+                ? 'bg-[#9146FF] text-white border-[#A78BFA]/60 shadow-[0_4px_14px_rgba(145,70,255,0.4)]'
+                : 'bg-[#0D0D12] hover:bg-[#14141C] text-zinc-100 border-white/[0.08]'
             }`}
           >
-            <RiffanChatIcon size={14} tone="current" />
+            <RiffanChatIcon size={15} tone={floatingChatOpen ? 'current' : 'brand'} />
             <span className="tabular-nums">Sala · {Math.max(1, participantCount)}</span>
             {unreadChatCount > 0 && !floatingChatOpen && (
-              <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" aria-hidden="true" />
+              <span className="w-2 h-2 rounded-full bg-[#EB0400] shrink-0" aria-hidden="true" />
             )}
           </button>
         )}
@@ -205,10 +196,10 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
             aria-expanded={moreOpen}
             aria-haspopup="menu"
             aria-label={pickLang(lang, { es: 'Más acciones', ca: 'Més accions', en: 'More actions' })}
-            className={`min-h-10 min-w-10 px-2.5 sm:px-3 rounded-full border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+            className={`min-h-[40px] min-w-[40px] px-3 rounded-2xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
               moreOpen || isCastingToTv || batterySaverTvMode
-                ? 'bg-white/[0.16] border-white/30 text-white'
-                : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.09] text-zinc-200'
+                ? 'bg-[#9146FF]/20 border-[#A78BFA]/50 text-white'
+                : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.08] text-zinc-200'
             }`}
           >
             <MoreHorizontal className="w-4 h-4 shrink-0" />
@@ -224,12 +215,12 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                 <div
                   aria-hidden="true"
                   onClick={() => setMoreOpen(false)}
-                  className="fixed inset-0 z-[10049] bg-black/65"
+                  className="fixed inset-0 z-[10049] bg-black/55 backdrop-blur-[2px]"
                 />
                 <div
                   ref={moreMenuRef}
                   role="menu"
-                  className="fixed inset-x-4 bottom-6 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-xs sm:w-72 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-xl bg-[var(--bg-surface)]/95 border border-white/[0.12] shadow-[0_28px_72px_rgba(0,0,0,0.92)] p-2 space-y-1 z-[10050] animate-fade-in"
+                  className="fixed inset-x-4 bottom-6 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-xs sm:w-72 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-2xl bg-[#0D0D12]/98 backdrop-blur-2xl border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.9)] p-1.5 space-y-1 z-[10050] animate-fade-in"
                 >
               <button
                 type="button"
@@ -242,8 +233,8 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               >
                 <RiffanCastIcon
                   size={15}
-                  tone="current"
-                  className={isCastingToTv || hasConnectedSmartTv ? 'text-emerald-300' : 'text-zinc-300'}
+                  tone={isCastingToTv || hasConnectedSmartTv ? 'current' : 'brand'}
+                  className={isCastingToTv || hasConnectedSmartTv ? 'text-emerald-300' : ''}
                 />
                 <span>
                   {isCastingToTv
@@ -283,7 +274,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                   }}
                   className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-white flex items-center gap-2.5 cursor-pointer transition-colors"
                 >
-                  <RiffanPlayIcon size={14} tone="current" />
+                  <RiffanPlayIcon size={14} tone="brand" />
                   <span>
                     {isMobileExternal
                       ? pickLang(lang, { es: 'Abrir en pestaña', ca: 'Obrir en pestanya', en: 'Open in tab' })
@@ -317,9 +308,9 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     setMoreOpen(false);
                     onUpgradeSoloToParty();
                   }}
-                  className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-zinc-100 flex items-center gap-2.5 cursor-pointer transition-colors"
+                  className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-[#A78BFA] flex items-center gap-2.5 cursor-pointer transition-colors"
                 >
-                  <Users className="w-4 h-4 shrink-0 text-zinc-300" />
+                  <Users className="w-4 h-4 shrink-0" />
                   <span>
                     {pickLang(lang, {
                       es: 'Ver con amigos',
@@ -341,7 +332,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                   }}
                   className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-zinc-100 flex items-center gap-2.5 cursor-pointer transition-colors"
                 >
-                  <Share2 className="w-4 h-4 text-zinc-300 shrink-0" />
+                  <Share2 className="w-4 h-4 text-[#A78BFA] shrink-0" />
                   <span>
                     {pickLang(lang, {
                       es: 'Compartir enlace',
@@ -364,7 +355,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                       onToggleTacticalVision();
                     }}
                     className={`w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold flex items-center gap-2.5 cursor-pointer transition-colors ${
-                      tacticalVisionEnabled ? 'text-emerald-400' : 'text-zinc-200'
+                      tacticalVisionEnabled ? 'text-[#00F593]' : 'text-zinc-200'
                     }`}
                   >
                     <Activity className="w-4 h-4 shrink-0" />
@@ -397,13 +388,10 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
             triggerHaptic('medium');
             onOpenProMenu();
           }}
-          aria-label={pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}
-          className="min-h-10 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+          className="min-h-[40px] px-3.5 rounded-2xl bg-[#0D0D12] hover:bg-[#14141C] border border-white/[0.08] text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
         >
-          <RiffanSlidersIcon size={14} tone="current" />
-          <span className="hidden xs:inline sm:inline">
-            {pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}
-          </span>
+          <RiffanSlidersIcon size={15} tone="current" />
+          <span>{pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}</span>
         </button>
       </div>
       </div>

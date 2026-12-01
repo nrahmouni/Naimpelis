@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, RotateCcw, RotateCw, SkipForward, Tv, Unlock, Volume2 } from 'lucide-react';
+import { Check, RotateCcw, RotateCw, SkipForward, Tv, Unlock } from 'lucide-react';
 import {
   RiffanChatIcon,
   RiffanCloseIcon,
@@ -73,8 +73,6 @@ export interface PlayerStageOverlaysProps {
   onCancelAutoNext: () => void;
   isTouchLocked?: boolean;
   onToggleTouchLock?: () => void;
-  autoplayBlockedMute?: boolean;
-  onUnmuteFromAutoplayBlock?: (e: React.MouseEvent) => void;
 }
 
 export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
@@ -86,7 +84,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   isStageFullscreen,
   isExtracting,
   isBuffering,
-  streamRefreshPhase: _streamRefreshPhase = 'idle',
+  streamRefreshPhase = 'idle',
   streamError,
   extractionLabel,
   extractingTitleCopy,
@@ -127,8 +125,6 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   onCancelAutoNext,
   isTouchLocked = false,
   onToggleTouchLock,
-  autoplayBlockedMute = false,
-  onUnmuteFromAutoplayBlock,
 }) => {
   return (
     <>
@@ -153,7 +149,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         <div
           className={`pointer-events-none absolute inset-y-0 ${
             seekRipple === 'left' ? 'left-0 rounded-r-full' : 'right-0 rounded-l-full'
-          } w-1/3 bg-white/15 z-30 flex items-center justify-center text-xs font-bold text-white`}
+          } w-1/3 bg-white/15 backdrop-blur-[2px] z-30 flex items-center justify-center text-xs font-bold text-white`}
         >
           {seekRipple === 'left' ? '« -10s' : '+10s »'}
         </div>
@@ -166,11 +162,11 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
             onDismissLocalLangPopup();
             onDismissLanguageNotice?.();
           }}
-          className={`pointer-events-auto absolute top-12 sm:top-14 left-1/2 -translate-x-1/2 z-45 w-[92%] max-w-[430px] px-3.5 py-2.5 rounded-lg border shadow-[0_20px_50px_rgba(0,0,0,0.92)] flex items-start justify-between gap-2.5 cursor-pointer transition-all ${
+          className={`pointer-events-auto absolute top-12 sm:top-14 left-1/2 -translate-x-1/2 z-45 w-[92%] max-w-[430px] px-3.5 py-2.5 rounded-2xl backdrop-blur-xl border shadow-[0_20px_50px_rgba(0,0,0,0.92)] flex items-start justify-between gap-2.5 cursor-pointer transition-all ${
             activeLanguagePopup.type === 'warning' || activeLanguagePopup.type === 'error'
               ? 'bg-[#19110B]/95 border-amber-400/55 text-amber-100'
               : activeLanguagePopup.type === 'connecting'
-              ? 'bg-[var(--bg-surface)]/95 border-white/[0.16] text-zinc-100'
+              ? 'bg-[#11121E]/95 border-[#9146FF]/55 text-zinc-100'
               : 'bg-[#0B1412]/95 border-emerald-400/50 text-emerald-50'
           }`}
         >
@@ -180,14 +176,14 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 activeLanguagePopup.type === 'warning' || activeLanguagePopup.type === 'error'
                   ? 'bg-amber-500/25 text-amber-300'
                   : activeLanguagePopup.type === 'connecting'
-                  ? 'bg-white/[0.12] text-white'
+                  ? 'bg-[#9146FF]/25 text-[#A78BFA]'
                   : 'bg-emerald-500/25 text-emerald-300'
               }`}
             >
               {activeLanguagePopup.type === 'warning' || activeLanguagePopup.type === 'error' ? (
                 <RiffanWarningIcon size={16} animate="always" tone="current" />
               ) : activeLanguagePopup.type === 'connecting' ? (
-                <span className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                <span className="w-3.5 h-3.5 rounded-full border-2 border-[#A78BFA]/30 border-t-[#A78BFA] animate-spin" />
               ) : (
                 <Check className="w-4 h-4" />
               )}
@@ -219,7 +215,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
       )}
 
       {playerToast && !isMinimized && (
-        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)]/95 border border-white/15 text-xs font-medium text-white shadow-xl text-center max-w-[90%]">
+        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-xl bg-[#18181B]/95 border border-white/15 text-xs font-medium text-white shadow-xl text-center max-w-[90%]">
           {playerToast}
         </div>
       )}
@@ -236,14 +232,14 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               onDismissChatBubble();
               onToggleFloatingChat?.();
             }}
-            className="pointer-events-auto absolute bottom-14 left-3 z-35 max-w-[78%] sm:max-w-[320px] px-3 py-2 rounded-lg glass-panel hover:bg-[var(--bg-surface)] flex items-center gap-2 text-left cursor-pointer"
+            className="pointer-events-auto absolute bottom-14 left-3 z-35 max-w-[78%] sm:max-w-[320px] px-3 py-2 rounded-2xl bg-[#18181B]/88 hover:bg-[#18181B] backdrop-blur-md border border-[#9146FF]/35 shadow-2xl flex items-center gap-2 text-left cursor-pointer"
           >
             <RiffanChatIcon size={14} />
             <div className="min-w-0 text-xs">
-              <span className="font-bold text-white mr-1.5">
+              <span className="font-bold text-[#A78BFA] mr-1.5">
                 {recentIncomingChatBubble.senderName}:
               </span>
-              <span className="text-zinc-300 truncate">{recentIncomingChatBubble.text}</span>
+              <span className="text-white truncate">{recentIncomingChatBubble.text}</span>
             </div>
           </button>
         )}
@@ -251,8 +247,8 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
       {(isCastingToTv || (batterySaverTvMode && hasConnectedSmartTv)) &&
         !isMinimized &&
         !isTvMode && (
-          <div className="absolute inset-0 z-15 bg-[var(--bg-obsidian)]/94 flex flex-col items-center justify-center gap-2.5 p-4 text-center">
-            <div className="w-12 h-12 rounded-lg bg-[var(--semantic-win)]/15 border border-[var(--semantic-win)]/40 flex items-center justify-center text-[var(--semantic-win)]">
+          <div className="absolute inset-0 z-15 bg-[#0E0E10]/94 flex flex-col items-center justify-center gap-2.5 p-4 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-[#00F593]/15 border border-[#00F593]/40 flex items-center justify-center text-[#00F593]">
               <Tv className="w-6 h-6" />
             </div>
             <p className="font-display font-bold text-sm sm:text-base text-white">
@@ -284,7 +280,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               <button
                 type="button"
                 onClick={onDisableBatterySaverTvMode}
-                className="mt-1 min-h-[38px] px-4 rounded-full rtv-cta-primary text-xs font-bold cursor-pointer active:scale-95 transition-all"
+                className="mt-1 min-h-[38px] px-4 rounded-xl bg-[#9146FF] hover:bg-[#7C3AED] text-white text-xs font-bold cursor-pointer active:scale-95 transition-all"
               >
                 {pickLang(lang, {
                   es: 'Ver vídeo también en el móvil',
@@ -311,7 +307,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 ca: 'Ampliar reproductor',
                 en: 'Expand player',
               })}
-              className="pointer-events-auto min-h-[34px] px-3 rounded-full bg-[var(--bg-surface)]/92 hover:bg-white hover:text-black border border-white/20 text-[11px] font-bold text-white flex items-center gap-1.5 shadow-lg cursor-pointer active:scale-95 transition-all"
+              className="pointer-events-auto min-h-[34px] px-3 rounded-full bg-black/75 hover:bg-[#9146FF] backdrop-blur-md border border-white/20 text-[11px] font-bold text-white flex items-center gap-1.5 shadow-lg cursor-pointer active:scale-95 transition-all"
             >
               <RiffanFullscreenIcon size={14} tone="current" />
               <span>{pickLang(lang, { es: 'Ampliar', ca: 'Ampliar', en: 'Expand' })}</span>
@@ -364,13 +360,13 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
       {!isMinimized && autoNextCountdown !== null && onNextEpisode && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-16 right-3 sm:bottom-20 sm:right-5 z-35 p-3 rounded-lg glass-panel nc-specular-surface flex items-center gap-2.5 animate-sheet-up"
+          className="absolute bottom-16 right-3 sm:bottom-20 sm:right-5 z-35 p-3 rounded-2xl bg-[#141418]/95 nc-specular-surface border border-[#9146FF]/40 shadow-[0_18px_45px_rgba(0,0,0,0.7)] flex items-center gap-2.5 backdrop-blur-xl animate-sheet-up"
         >
           <div className="min-w-0">
-            <div className="text-[10px] font-semibold text-zinc-400">
+            <div className="text-[10px] font-semibold text-[#A78BFA]">
               {pickLang(lang, { es: 'Fin del capítulo', ca: 'Final del capítol', en: 'Up next' })}
             </div>
-            <div className="text-xs font-bold text-white whitespace-nowrap tabular-nums">
+            <div className="text-xs font-bold text-white whitespace-nowrap">
               {pickLang(lang, {
                 es: `Siguiente episodio en ${autoNextCountdown}s…`,
                 ca: `Següent episodi en ${autoNextCountdown}s…`,
@@ -381,7 +377,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
           <button
             type="button"
             onClick={onAcceptAutoNext}
-            className="min-h-[34px] px-3.5 rounded-full rtv-cta-primary text-xs font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+            className="min-h-[34px] px-3 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
           >
             <SkipForward className="w-3.5 h-3.5 fill-current" />
             <span>{pickLang(lang, { es: 'Ver ya', ca: 'Veure ara', en: 'Play now' })}</span>
@@ -389,7 +385,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
           <button
             type="button"
             onClick={onCancelAutoNext}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-zinc-300 flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-zinc-300 flex items-center justify-center cursor-pointer"
             aria-label="Cancelar auto-reproducción"
           >
             <RiffanCloseIcon size={14} tone="current" />
@@ -409,47 +405,14 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 triggerHaptic('medium');
                 onToggleTouchLock();
               }}
-              className="pointer-events-auto min-h-[44px] px-4 rounded-full bg-[var(--bg-surface)]/92 hover:bg-white hover:text-black border border-white/25 text-xs font-bold text-white flex items-center gap-2 shadow-[0_12px_32px_rgba(0,0,0,0.75)] cursor-pointer active:scale-95 transition-all"
+              className="pointer-events-auto min-h-[44px] px-4 rounded-full bg-[#121420]/90 hover:bg-[#9146FF] backdrop-blur-xl border border-[#9146FF]/60 text-xs font-bold text-white flex items-center gap-2 shadow-[0_12px_32px_rgba(0,0,0,0.75)] cursor-pointer active:scale-95 transition-all"
             >
-              <Unlock className="w-4 h-4" />
+              <Unlock className="w-4 h-4 text-[#A78BFA]" />
               <span>
                 {pickLang(lang, {
                   es: 'Pantalla bloqueada · Toca para desbloquear',
                   ca: 'Pantalla bloquejada · Toca per desbloquejar',
                   en: 'Screen locked · Tap to unlock',
-                })}
-              </span>
-            </button>
-          </div>
-        )}
-
-      {!isMinimized &&
-        autoplayBlockedMute &&
-        onUnmuteFromAutoplayBlock &&
-        !isExtracting &&
-        !streamError &&
-        (videoState.mode === 'hls' || videoState.mode === 'direct') && (
-          <div className="pointer-events-none absolute top-14 sm:top-16 inset-x-0 z-45 flex justify-center px-4">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                triggerHaptic('medium');
-                onUnmuteFromAutoplayBlock(e);
-              }}
-              aria-label={pickLang(lang, {
-                es: 'Activar sonido del reproductor',
-                ca: 'Activar el so del reproductor',
-                en: 'Unmute player audio',
-              })}
-              className="pointer-events-auto min-h-[44px] px-4 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] border border-white/25 text-xs sm:text-sm font-bold text-white flex items-center gap-2 shadow-[0_14px_36px_rgba(0,0,0,0.8)] cursor-pointer active:scale-95 transition-all"
-            >
-              <Volume2 className="w-4 h-4 shrink-0" />
-              <span>
-                {pickLang(lang, {
-                  es: 'Activar sonido',
-                  ca: 'Activar so',
-                  en: 'Tap for sound',
                 })}
               </span>
             </button>
@@ -463,9 +426,9 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         !isExtracting &&
         !streamError && (
           <div
-            className={`pointer-events-none absolute inset-0 z-35 flex items-center justify-center transition-opacity duration-150 ${
-              !isStageFullscreen && !isTvMode ? '-translate-y-2 sm:translate-y-0 gap-4 sm:gap-10' : 'gap-6 sm:gap-10'
-            } ${showControls ? 'opacity-100' : 'opacity-0'}`}
+            className={`pointer-events-none absolute inset-0 z-35 flex items-center justify-center gap-6 sm:gap-10 transition-opacity duration-150 ${
+              showControls ? 'opacity-100' : 'opacity-0'
+            }`}
           >
             {!videoState.isLive && (
               <button
@@ -473,11 +436,11 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 disabled={!showControls}
                 onClick={(e) => onSeekRelative(-10, e)}
                 aria-label="Retroceder 10 segundos"
-                className={`relative z-40 w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-[var(--bg-surface)]/85 hover:bg-white/[0.18] border border-white/20 hover:border-white/40 flex flex-col items-center justify-center text-white shadow-xl active:scale-90 transition-all cursor-pointer ${
+                className={`relative z-40 w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#141418]/75 hover:bg-[#1F1F26]/90 backdrop-blur-xl border border-white/20 hover:border-white/35 flex flex-col items-center justify-center text-white shadow-xl active:scale-90 transition-all cursor-pointer ${
                   showControls ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
               >
-                <RotateCcw className="w-4.5 h-4.5 sm:w-6 sm:h-6" />
+                <RotateCcw className="w-5 h-5 sm:w-6 sm:h-6" />
                 <span className="text-[9px] font-bold tabular-nums tracking-tighter -mt-0.5">
                   -10s
                 </span>
@@ -489,14 +452,14 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               disabled={!showControls}
               onClick={onTogglePlay}
               aria-label={localPlaying ? 'Pausar' : 'Reproducir'}
-              className={`relative z-40 w-13 h-13 sm:w-18 sm:h-18 rounded-full bg-[var(--bg-surface)]/88 hover:bg-white hover:text-black border border-white/25 hover:border-white flex items-center justify-center text-white shadow-[0_14px_40px_rgba(0,0,0,0.65)] active:scale-90 transition-all cursor-pointer ${
+              className={`relative z-40 w-15 h-15 sm:w-18 sm:h-18 rounded-full bg-[#141418]/80 hover:bg-[#9146FF] backdrop-blur-xl border border-white/25 hover:border-[#A78BFA]/70 flex items-center justify-center text-white shadow-[0_14px_40px_rgba(0,0,0,0.65)] hover:shadow-[0_10px_32px_rgba(145,70,255,0.45)] active:scale-90 transition-all cursor-pointer ${
                 showControls ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
             >
               {localPlaying ? (
-                <RiffanPauseIcon size={28} tone="current" />
+                <RiffanPauseIcon size={30} tone="current" />
               ) : (
-                <RiffanPlayIcon size={28} tone="current" />
+                <RiffanPlayIcon size={30} tone="current" />
               )}
             </button>
 
@@ -506,11 +469,11 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 disabled={!showControls}
                 onClick={(e) => onSeekRelative(10, e)}
                 aria-label="Avanzar 10 segundos"
-                className={`relative z-40 w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-[var(--bg-surface)]/85 hover:bg-white/[0.18] border border-white/20 hover:border-white/40 flex flex-col items-center justify-center text-white shadow-xl active:scale-90 transition-all cursor-pointer ${
+                className={`relative z-40 w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#141418]/75 hover:bg-[#1F1F26]/90 backdrop-blur-xl border border-white/20 hover:border-white/35 flex flex-col items-center justify-center text-white shadow-xl active:scale-90 transition-all cursor-pointer ${
                   showControls ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
               >
-                <RotateCw className="w-4.5 h-4.5 sm:w-6 sm:h-6" />
+                <RotateCw className="w-5 h-5 sm:w-6 sm:h-6" />
                 <span className="text-[9px] font-bold tabular-nums tracking-tighter -mt-0.5">
                   +10s
                 </span>
@@ -520,7 +483,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         )}
 
       {isExtracting && (
-        <div className="pointer-events-auto absolute inset-0 z-25 bg-black/82 flex flex-col items-center justify-center p-4 text-center">
+        <div className="pointer-events-auto absolute inset-0 z-25 bg-black/72 backdrop-blur-[3px] flex flex-col items-center justify-center p-4 text-center">
           <RiffanLoaderR size={isMinimized ? 36 : 56} className="mb-2" />
           {!isMinimized && (
             <>
@@ -568,60 +531,88 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 
       {!isExtracting &&
         !streamError &&
-        isBuffering &&
+        (isBuffering || streamRefreshPhase !== 'idle') &&
         (videoState.mode === 'hls' || videoState.mode === 'direct') && (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`pointer-events-none absolute z-25 flex items-center gap-2 bg-[var(--bg-surface)]/88 border border-white/[0.12] shadow-[0_10px_28px_rgba(0,0,0,0.65)] ${
-              isMinimized
-                ? 'top-2 left-2 p-1.5 rounded-lg'
-                : !isStageFullscreen && !isTvMode
-                ? 'bottom-9 sm:bottom-5 left-2.5 sm:left-4 px-2.5 py-1 sm:px-3.5 sm:py-2 rounded-full max-w-[calc(100%-20px)]'
-                : 'bottom-14 sm:bottom-5 left-3 sm:left-4 px-3.5 py-2 rounded-full max-w-[calc(100%-24px)]'
-            }`}
-          >
-            <div className="relative w-4 h-4 sm:w-5 sm:h-5 shrink-0 flex items-center justify-center">
-              <svg
-                viewBox="0 0 24 24"
-                className="w-4 h-4 sm:w-5 sm:h-5 animate-spin text-emerald-400"
-                fill="none"
+          <>
+            {videoState.isLive && !isMinimized && (
+              <div
                 aria-hidden="true"
+                className="pointer-events-none absolute top-0 inset-x-0 z-25 h-[2.5px] overflow-hidden bg-white/[0.06]"
               >
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="9"
-                  stroke="currentColor"
-                  strokeOpacity="0.2"
-                  strokeWidth="2.4"
-                />
-                <path
-                  d="M21 12a9 9 0 0 0-9-9"
-                  stroke="currentColor"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </div>
-            {!isMinimized && (
-              <div className="min-w-0 leading-tight">
-                <div className="text-[11px] sm:text-xs font-semibold text-white truncate">
-                  {videoState.isLive
-                    ? pickLang(lang, {
-                        es: 'Sintonizando emisión en directo…',
-                        ca: 'Sintonitzant emissió en directe…',
-                        en: 'Tuning live stream…',
-                      })
-                    : pickLang(lang, {
-                        es: 'Cargando vídeo…',
-                        ca: 'Carregant vídeo…',
-                        en: 'Buffering…',
-                      })}
-                </div>
+                <div className="h-full w-[42%] bg-gradient-to-r from-transparent via-[#38BDF8] to-[#9146FF] rtv-signal-sweep" />
               </div>
             )}
-          </div>
+
+            <div
+              role="status"
+              aria-live="polite"
+              className={`pointer-events-none absolute z-25 flex items-center gap-2.5 bg-[#0B0E17]/82 backdrop-blur-md border border-white/15 shadow-[0_10px_28px_rgba(0,0,0,0.65)] ${
+                isMinimized
+                  ? 'top-2 left-2 p-1.5 rounded-lg'
+                  : 'bottom-14 sm:bottom-5 left-3 sm:left-4 px-3 py-2 rounded-xl max-w-[calc(100%-24px)]'
+              }`}
+            >
+              <div className="relative w-5 h-5 shrink-0 flex items-center justify-center">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-5 h-5 animate-spin text-[#00F593]"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9"
+                    stroke="currentColor"
+                    strokeOpacity="0.2"
+                    strokeWidth="2.4"
+                  />
+                  <path
+                    d="M21 12a9 9 0 0 0-9-9"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span className="w-1.5 h-1.5 rounded-full bg-[#9146FF] absolute" />
+              </div>
+              {!isMinimized && (
+                <div className="min-w-0 leading-tight">
+                  <div className="text-[11px] sm:text-xs font-semibold text-white truncate">
+                    {videoState.isLive
+                      ? streamRefreshPhase === 'switching'
+                        ? pickLang(lang, {
+                            es: 'Cambiando a señal alternativa…',
+                            ca: 'Canviant a senyal alternativa…',
+                            en: 'Switching to backup feed…',
+                          })
+                        : streamRefreshPhase === 'reconnecting'
+                        ? pickLang(lang, {
+                            es: 'Señal pausada · Reconectando emisión…',
+                            ca: 'Senyal aturada · Reconnectant emissió…',
+                            en: 'Signal paused · Reconnecting stream…',
+                          })
+                        : streamRefreshPhase === 'recovering'
+                        ? pickLang(lang, {
+                            es: 'Señal detenida · Refrescando en vivo…',
+                            ca: 'Senyal aturada · Refrescant en directe…',
+                            en: 'Signal stalled · Refreshing live feed…',
+                          })
+                        : pickLang(lang, {
+                            es: 'Conectando emisión en directo…',
+                            ca: 'Connectant emissió en directe…',
+                            en: 'Connecting live stream…',
+                          })
+                      : pickLang(lang, {
+                          es: 'Cargando vídeo…',
+                          ca: 'Carregant vídeo…',
+                          en: 'Buffering…',
+                        })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
         )}
 
       {streamError && !isExtracting && !isMinimized && (
@@ -639,7 +630,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
             <button
               type="button"
               onClick={onForceReloadStream}
-              className="min-h-[44px] px-4 rounded-full rtv-cta-primary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-xs font-extrabold text-black flex items-center gap-1.5 cursor-pointer"
             >
               <RiffanRetryIcon size={16} tone="current" />
               <span>

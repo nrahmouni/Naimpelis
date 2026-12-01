@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_PROVIDER_SUMMARIES } from '../config/defaultProviders';
+import { DEFAULT_PROVIDER_SUMMARIES } from '../config/publicProviderSummaries';
 import type { ProviderCatalogData } from '../types/providers';
 import {
   syncAllDefaultProvidersProgressively,

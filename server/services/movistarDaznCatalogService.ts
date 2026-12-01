@@ -12,9 +12,6 @@ import { loadSpanishEpgSchedule } from './epgService.ts';
 import { fetchTmdbItemsByIds } from './tmdbCatalogHelpers.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
 import { getFootballBoardMatches } from '../routes/sports.ts';
-import { channelHealthMonitor } from './channelHealthMonitor.ts';
-import { injectPriorityXtreamTracksIntoChannels } from './providers/xtreamMultiProviderService.ts';
-import type { SpanishTdtChannel } from '../../src/typesMediaAndSports.ts';
 
 export type MovistarDaznOperator = 'movistar' | 'dazn' | 'both';
 
@@ -706,19 +703,9 @@ export async function getMovistarDaznHome(): Promise<{
     };
   }
 
-  const baseTargetDefs = SPANISH_TDT_CHANNELS.filter(
+  const targetDefs = SPANISH_TDT_CHANNELS.filter(
     (ch) => ch.category === 'movistar' || ch.category === 'dazn'
   );
-  const injectedForMovistar = injectPriorityXtreamTracksIntoChannels(
-    baseTargetDefs.map((ch) => ({
-      ...ch,
-      logoBg: ch.brandTone,
-      channels: ch.channels,
-    })) as SpanishTdtChannel[]
-  );
-  const prioritizedMovistarDefs = channelHealthMonitor.prioritizeChannels(injectedForMovistar, {
-    discardDownTracks: true,
-  });
 
   const [epgStore, boardRes, tmdbSeries, programThumbs] = await Promise.all([
     withSoftTimeout(
@@ -743,8 +730,7 @@ export async function getMovistarDaznHome(): Promise<{
     ),
   ]);
 
-  const liveChannels: MovistarDaznLiveChannelItem[] = prioritizedMovistarDefs.map((tdt, idx) => {
-    const baseDef = baseTargetDefs[idx] || baseTargetDefs.find((b) => b.id === tdt.id);
+  const liveChannels: MovistarDaznLiveChannelItem[] = targetDefs.map((tdt) => {
     const operator: 'movistar' | 'dazn' = tdt.category === 'dazn' ? 'dazn' : 'movistar';
     const events: any[] = epgStore.get(tdt.id) || [];
     const activeEv = events.find((e) => e.startMs <= now && e.stopMs > now) || events[0] || null;
@@ -761,8 +747,7 @@ export async function getMovistarDaznHome(): Promise<{
       );
     }
 
-    const resolvedLogo =
-      (tdt as { logoUrl?: string }).logoUrl || resolveOfficialChannelLogoUrl({ id: tdt.id }) || '';
+    const resolvedLogo = (tdt as { logoUrl?: string }).logoUrl || resolveOfficialChannelLogoUrl({ id: tdt.id }) || '';
 
     return {
       id: tdt.id,
@@ -783,8 +768,7 @@ export async function getMovistarDaznHome(): Promise<{
       programArtwork: String(activeEv?.icon || '').trim(),
       signalCount: tdt.channels.length,
       tdtChannel: {
-        ...(baseDef || tdt),
-        channels: tdt.channels,
+        ...tdt,
         logoUrl: resolvedLogo || undefined,
       } as SpanishTdtChannelDef,
     };
@@ -858,9 +842,7 @@ export async function getMovistarDaznHome(): Promise<{
       isLive: m.statusState === 'live',
       broadcaster: bLabel,
       operator,
-      channels: channelHealthMonitor.prioritizeTracks(m.channels || [], {
-        discardDownTracks: true,
-      }),
+      channels: m.channels,
       matchMeta: {
         eventId: m.eventId,
         fotmobMatchId: m.fotmobMatchId,

@@ -9,7 +9,6 @@ import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { PosterImage } from '../ui/PosterImage';
 import { YOUTUBE_QUICK_TOPICS } from './catalogConstants';
-import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface YouTubeWorldViewProps {
   lang: AppLanguage;
@@ -72,10 +71,10 @@ export const YouTubeWorldView: React.FC<YouTubeWorldViewProps> = ({
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {results.map((vid) => (
-            <MagneticTiltCard key={vid.id} className="h-full" maxTiltDeg={4.5} sheenTone="rgba(239, 68, 68, 0.16)">
-              <div
-                className="h-full rounded-lg overflow-hidden bg-[#050509]/80 hover:bg-[#0a0a14]/90 border border-white/[0.08] flex flex-col justify-between transition-colors"
-              >
+            <div
+              key={vid.id}
+              className="rounded-lg overflow-hidden bg-[var(--bg-surface)] border border-white/[0.08] flex flex-col justify-between"
+            >
               <button
                 type="button"
                 onClick={() => {
@@ -140,7 +139,6 @@ export const YouTubeWorldView: React.FC<YouTubeWorldViewProps> = ({
                 </button>
               </div>
             </div>
-            </MagneticTiltCard>
           ))}
         </div>
       )}

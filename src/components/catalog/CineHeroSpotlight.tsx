@@ -5,7 +5,6 @@ import type { AppLanguage, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanChevronLeftIcon, RiffanChevronRightIcon } from '../ui/RiffanIcons';
-import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface CineHeroSpotlightProps {
   lang: AppLanguage;
@@ -49,40 +48,39 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
   if (!activeHeroSlide) return null;
 
   return (
-    <MagneticTiltCard maxTiltDeg={3.5} sheenTone="rgba(255, 255, 255, 0.14)">
-      <motion.div
-        initial={{ opacity: 0, y: 12, scale: 0.99 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-        onTouchStart={(e) => {
-          heroTouchStartXRef.current = e.touches[0]?.clientX ?? null;
-        }}
-        onTouchEnd={(e) => {
-          if (heroTouchStartXRef.current === null) return;
-          const endX = e.changedTouches[0]?.clientX ?? heroTouchStartXRef.current;
-          const dx = endX - heroTouchStartXRef.current;
-          heroTouchStartXRef.current = null;
-          if (Math.abs(dx) > 40 && heroSlides.length > 1) {
-            onChangeHeroSlideIndex((prev) =>
-              dx < 0
-                ? (prev + 1) % heroSlides.length
-                : (prev - 1 + heroSlides.length) % heroSlides.length
-            );
-          }
-        }}
-        onMouseEnter={() => onHeroHoverChange(true)}
-        onMouseLeave={() => onHeroHoverChange(false)}
-        className="group relative w-full min-h-[260px] sm:min-h-[320px] aspect-[4/3] sm:aspect-[21/9] rounded-xl overflow-hidden bg-[#000000] border border-white/[0.08] shadow-[0_26px_68px_rgba(0,0,0,0.8)]"
-      >
-        <img
-          src={activeHeroSlide.backdrop || activeHeroSlide.poster}
-          alt={activeHeroSlide.title}
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-center sm:group-hover:scale-[1.02] transition-transform duration-700"
-        />
-        {/* Dual multi-stop scrim guaranteeing crisp text legibility */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/58 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#000000]/90 via-[#000000]/42 to-transparent" />
+    <motion.div
+      initial={{ opacity: 0, y: 12, scale: 0.99 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+      onTouchStart={(e) => {
+        heroTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+      }}
+      onTouchEnd={(e) => {
+        if (heroTouchStartXRef.current === null) return;
+        const endX = e.changedTouches[0]?.clientX ?? heroTouchStartXRef.current;
+        const dx = endX - heroTouchStartXRef.current;
+        heroTouchStartXRef.current = null;
+        if (Math.abs(dx) > 40 && heroSlides.length > 1) {
+          onChangeHeroSlideIndex((prev) =>
+            dx < 0
+              ? (prev + 1) % heroSlides.length
+              : (prev - 1 + heroSlides.length) % heroSlides.length
+          );
+        }
+      }}
+      onMouseEnter={() => onHeroHoverChange(true)}
+      onMouseLeave={() => onHeroHoverChange(false)}
+      className="group relative w-full min-h-[250px] sm:min-h-[310px] aspect-[4/3] sm:aspect-[21/9] rounded-3xl overflow-hidden bg-[#0D0D12] border border-white/[0.08] shadow-[0_22px_54px_rgba(0,0,0,0.65)]"
+    >
+      <img
+        src={activeHeroSlide.backdrop || activeHeroSlide.poster}
+        alt={activeHeroSlide.title}
+        referrerPolicy="no-referrer"
+        className="w-full h-full object-cover object-center sm:group-hover:scale-[1.02] transition-transform duration-700"
+      />
+      {/* Dual multi-stop scrim guaranteeing crisp text legibility */}
+      <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/60 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-r from-[#000000]/85 via-[#000000]/35 to-transparent" />
 
       {/* Desktop prev/next spotlight arrows */}
       {heroSlides.length > 1 && (
@@ -93,7 +91,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
             onClick={() =>
               onChangeHeroSlideIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)
             }
-            className="hidden sm:flex absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/50 hover:bg-black/80 border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/55 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
           >
             <RiffanChevronLeftIcon size={18} tone="current" animate="none" />
           </button>
@@ -101,14 +99,14 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
             type="button"
             aria-label="Siguiente"
             onClick={() => onChangeHeroSlideIndex((prev) => (prev + 1) % heroSlides.length)}
-            className="hidden sm:flex absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/50 hover:bg-black/80 border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/55 hover:bg-[#9146FF] border border-white/15 items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
           >
             <RiffanChevronRightIcon size={18} tone="current" animate="none" />
           </button>
         </>
       )}
 
-      <div className="absolute inset-x-0 bottom-0 p-5 sm:p-8 flex flex-col gap-3 max-w-2xl">
+      <div className="absolute inset-x-0 bottom-0 p-4 sm:p-7 flex flex-col gap-3 max-w-2xl">
         <button
           type="button"
           onClick={() =>
@@ -116,15 +114,15 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
           }
           className="text-left space-y-1.5 cursor-pointer focus:outline-none"
         >
-          <p className="text-[11px] font-bold uppercase tracking-widest text-white/80">
+          <p className="text-[11px] font-bold uppercase tracking-widest text-[#A78BFA]">
             {isSeriesTab
               ? pickLang(lang, { es: 'Serie destacada', ca: 'Sèrie destacada', en: 'Featured series' })
               : pickLang(lang, { es: 'Estreno destacado', ca: 'Estrena destacada', en: 'Featured cinema' })}
           </p>
-          <h3 className="font-display font-black text-2xl sm:text-3xl lg:text-4xl text-white leading-tight tracking-[-0.02em] text-balance">
+          <h3 className="font-display font-black text-2xl sm:text-3xl text-white leading-tight text-balance">
             {activeHeroSlide.title}
           </h3>
-          <p className="text-xs sm:text-sm text-zinc-200/95 tabular-nums break-words">
+          <p className="text-xs sm:text-sm text-zinc-200 tabular-nums break-words">
             {[
               activeHeroSlide.year,
               activeHeroSlide.rating ? `★ ${activeHeroSlide.rating}` : '',
@@ -160,7 +158,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                   );
                 }
               }}
-              className="min-h-11 px-5 sm:px-6 rounded-full rtv-cta-primary text-xs sm:text-sm font-display font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
+              className="min-h-[44px] px-5 sm:px-6 rounded-xl bg-white hover:bg-zinc-200 text-xs sm:text-sm font-extrabold text-black inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             >
               <Play className="w-4 h-4 fill-current shrink-0" />
               <span>
@@ -191,10 +189,10 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                 ca: 'La meva llista',
                 en: 'My List',
               })}
-              className={`min-h-11 min-w-11 px-4 rounded-full border inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer active:scale-95 transition-all ${
+              className={`min-h-[44px] min-w-[44px] px-3.5 rounded-2xl border inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer active:scale-95 transition-all ${
                 isBookmarked(activeHeroSlide)
-                  ? 'bg-white/25 border-white/35 text-white'
-                  : 'bg-white/[0.1] hover:bg-white/[0.18] border-white/[0.14] text-white'
+                  ? 'bg-[#9146FF] border-[#9146FF] text-white'
+                  : 'bg-black/55 hover:bg-white/15 border-white/20 text-white'
               }`}
             >
               {isBookmarked(activeHeroSlide) ? (
@@ -220,8 +218,8 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                     type="button"
                     onClick={() => onChangeHeroSlideIndex(idx)}
                     aria-label={`Slide ${idx + 1}`}
-                    className={`h-1 rounded-full transition-all cursor-pointer ${
-                      active ? 'w-6 bg-white' : 'w-2 bg-white/30 hover:bg-white/60'
+                    className={`h-2 rounded-full transition-all cursor-pointer ${
+                      active ? 'w-6 bg-[#9146FF]' : 'w-2 bg-white/35 hover:bg-white/60'
                     }`}
                   />
                 );
@@ -231,6 +229,5 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
         </div>
       </div>
     </motion.div>
-    </MagneticTiltCard>
   );
 };

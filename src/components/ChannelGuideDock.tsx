@@ -33,7 +33,6 @@ import {
 import { ChannelScheduleTab } from './guide/ChannelScheduleTab';
 import { AllChannelsGuideTab } from './guide/AllChannelsGuideTab';
 import { SimilarChannelsCarousel } from './guide/SimilarChannelsCarousel';
-import { isDividerPlaceholderChannelName } from '../utils/channelFilters';
 
 interface ChannelGuideDockProps {
   lang: AppLanguage;
@@ -71,10 +70,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
   const [guideCategory, setGuideCategory] = useState<'all' | TdtCategory>('all');
 
   const allChannels = useMemo(
-    () =>
-      (channels.length > 0 ? channels : fallbackChannels).filter(
-        (ch) => !isDividerPlaceholderChannelName(ch?.name)
-      ),
+    () => (channels.length > 0 ? channels : fallbackChannels),
     [channels, fallbackChannels]
   );
 

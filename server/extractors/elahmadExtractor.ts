@@ -11,8 +11,8 @@ import { curlGetText } from './httpHelpers.ts';
 const ELAHMAD_MOBILE_UA =
   'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 
-const ELAHMAD_DEFAULT_AES_KEY = '826016d24eca9f3170d99e37cf0817a0';
-const ELAHMAD_DEFAULT_AES_IV = '4d17b50ee2aff973';
+const ELAHMAD_AES_KEY = Buffer.from('acf40de1dddb1addf66721d1ecfbc5d7', 'utf8');
+const ELAHMAD_AES_IV = Buffer.from('b138591ee8715ee0', 'utf8');
 
 export interface ElahmadResolvedStream {
   streamUrl: string;
@@ -39,44 +39,17 @@ export function isElahmadUrl(rawUrl: string): boolean {
   return /elahmad\.ru\/tv\//i.test(String(rawUrl || ''));
 }
 
-export function extractElahmadAesKeyAndIv(html: string): { key: string; iv: string } {
-  const m = String(html || '').match(
-    /my_crypt\([^,]+,\s*["']([a-f0-9]{32})["']\s*,\s*["']([a-f0-9]{16})["']\s*\)/i
-  );
-  if (m?.[1] && m?.[2]) {
-    return { key: m[1], iv: m[2] };
-  }
-  return { key: ELAHMAD_DEFAULT_AES_KEY, iv: ELAHMAD_DEFAULT_AES_IV };
-}
-
-export function decryptElahmadAesPayload(
-  base64Payload: string,
-  keyStr = ELAHMAD_DEFAULT_AES_KEY,
-  ivStr = ELAHMAD_DEFAULT_AES_IV
-): string {
+export function decryptElahmadAesPayload(base64Payload: string): string {
   const clean = String(base64Payload || '').trim();
   if (!clean) return '';
-  const candidates: Array<[string, string]> = [
-    [keyStr, ivStr],
-    [ELAHMAD_DEFAULT_AES_KEY, ELAHMAD_DEFAULT_AES_IV],
-    ['acf40de1dddb1addf66721d1ecfbc5d7', 'b138591ee8715ee0'],
-  ];
-  for (const [k, iv] of candidates) {
-    try {
-      const decipher = crypto.createDecipheriv(
-        'aes-256-cbc',
-        Buffer.from(k, 'utf8'),
-        Buffer.from(iv, 'utf8')
-      );
-      let decrypted = decipher.update(clean, 'base64', 'utf8');
-      decrypted += decipher.final('utf8');
-      const trimmed = decrypted.trim();
-      if (/^https?:\/\//i.test(trimmed)) return trimmed;
-    } catch {
-      // try next key candidate
-    }
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-cbc', ELAHMAD_AES_KEY, ELAHMAD_AES_IV);
+    let decrypted = decipher.update(clean, 'base64', 'utf8');
+    decrypted += decipher.final('utf8');
+    return decrypted.trim();
+  } catch {
+    return '';
   }
-  return '';
 }
 
 export function parseElahmadDaTaObject(html: string): Record<string, string> | null {
@@ -172,7 +145,8 @@ export async function resolveElahmadChannelToHls(
       return ytRes;
     }
 
-    // 2. Decrypt `da_ta` POST endpoint (arabic-tv-online.php / bein_tv.php) with live extracted AES key/IV
+    // 2. Decrypt `da_ta` POST endpoint (arabic-tv-online.php / bein_tv.php)
+    // CRITICAL: POST must hit pathname WITHOUT `?id=...` query string
     const daTa = parseElahmadDaTaObject(html);
     if (daTa) {
       const parsed = new URL(pageUrl);
@@ -180,8 +154,7 @@ export async function resolveElahmadChannelToHls(
       const json = await postElahmadDaTa(postTarget, pageUrl, daTa);
       const encrypted = json?.link_1 || json?.link_4 || '';
       if (encrypted) {
-        const { key, iv } = extractElahmadAesKeyAndIv(html);
-        const decrypted = decryptElahmadAesPayload(encrypted, key, iv);
+        const decrypted = decryptElahmadAesPayload(encrypted);
         if (
           /^https?:\/\//i.test(decrypted) &&
           !/\/tv\/playlist\.m3u8$/i.test(decrypted)

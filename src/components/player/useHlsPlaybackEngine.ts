@@ -7,16 +7,6 @@ import {
   createLivePlaybackHealthMonitor,
   isAndroidChromeBrowser,
 } from './hlsHealthWatchdog';
-import {
-  buildBuiltInIptvHlsConfig,
-  detectStreamProtocol,
-  hotMemoryStore,
-  pickBestAudioTrackId,
-} from '../../hot-path';
-import { driftReconciler } from '../../reconciler';
-
-const FIRST_FRAME_WATCHDOG_MS = 3_500;
-const MAX_GLOBAL_LIVE_CONNECT_MS = 15_000;
 
 interface UseHlsPlaybackEngineOptions {
   lang: AppLanguage;
@@ -47,10 +37,7 @@ interface UseHlsPlaybackEngineOptions {
   ) => void;
   setSelectedHlsAudioTrack: (trackId: number) => void;
   setActiveHudMenu: (menu: 'quality' | 'audio' | null) => void;
-  userMuted?: boolean;
   setIsMuted: (muted: boolean) => void;
-  onAutoplayBlockedMute?: () => void;
-  onClearAutoplayBlockedMute?: () => void;
   setLocalPlaying: (playing: boolean) => void;
   scheduleHideControls: () => void;
   showTransientToast: (msg: string) => void;
@@ -85,10 +72,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     setHlsAudioTracks,
     setSelectedHlsAudioTrack,
     setActiveHudMenu,
-    userMuted = false,
     setIsMuted,
-    onAutoplayBlockedMute,
-    onClearAutoplayBlockedMute,
     setLocalPlaying,
     scheduleHideControls,
     showTransientToast,
@@ -99,11 +83,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
   const prevSyncOffsetMsRef = useRef<number>(syncOffsetMs);
   const playbackSpeedRef = useRef<number>(playbackSpeed);
   playbackSpeedRef.current = playbackSpeed;
-  const liveConnectClockRef = useRef<{ channelKey: string; startedAt: number; hadFrame: boolean }>({
-    channelKey: '',
-    startedAt: 0,
-    hadFrame: false,
-  });
 
   // Pause local phone decoding when Battery Saver Remote Mode is enabled
   useEffect(() => {
@@ -158,7 +137,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
     let cancelled = false;
     let videoWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
-    let firstFrameWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
     let frameHealthInterval: ReturnType<typeof setInterval> | null = null;
     let liveAutoReconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let didTriggerBackupSwitch = false;
@@ -170,76 +148,24 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         ? Math.floor(videoState.currentTime)
         : 0;
 
-    const liveChannelKey = String(videoState.rawSourceUrl || videoState.title || videoState.url || '');
-    const nowInit = Date.now();
-    if (
-      !videoState.isLive ||
-      liveConnectClockRef.current.channelKey !== liveChannelKey ||
-      liveConnectClockRef.current.hadFrame ||
-      nowInit - liveConnectClockRef.current.startedAt > MAX_GLOBAL_LIVE_CONNECT_MS + 3_000
-    ) {
-      liveConnectClockRef.current = {
-        channelKey: liveChannelKey,
-        startedAt: nowInit,
-        hadFrame: false,
-      };
-    }
-
-    const getLiveTimeoutMessage = () =>
-      pickLang(lang, {
-        es: 'No se pudo recibir vídeo de ninguna fuente en 15s. Pulsa Reintentar o elige otra señal.',
-        ca: 'No s’ha pogut rebre vídeo de cap font en 15s. Prem Reintentar o tria un altre senyal.',
-        en: 'No live signal responded within 15s. Press Retry or pick another feed.',
-      });
-
-    const clearFirstFrameWatchdog = () => {
-      if (firstFrameWatchdogTimer) {
-        clearTimeout(firstFrameWatchdogTimer);
-        firstFrameWatchdogTimer = null;
-      }
-    };
-
-    const markFirstFrameRendered = () => {
-      if (video.videoWidth > 0 || video.readyState >= 2) {
-        clearFirstFrameWatchdog();
-        liveConnectClockRef.current.hadFrame = true;
-        clearBufferingIndicator();
-        setStreamRefreshPhase('idle');
-        setStreamError(null);
-      }
-    };
-
     const triggerBackupSwitch = (reason: string, onExhausted?: () => void) => {
       const now = Date.now();
       if (
-        videoState.isLive &&
-        !liveConnectClockRef.current.hadFrame &&
-        now - liveConnectClockRef.current.startedAt >= MAX_GLOBAL_LIVE_CONNECT_MS
+        cancelled ||
+        !onAutoSwitchBackupTrack ||
+        (videoState.tracks?.length || 0) <= 1 ||
+        (didTriggerBackupSwitch && now - lastBackupSwitchAt < 10_000)
       ) {
-        clearFirstFrameWatchdog();
-        setIsBuffering(false);
-        setStreamRefreshPhase('idle');
-        setStreamError(getLiveTimeoutMessage());
-        onExhausted?.();
         return false;
       }
-    if (
-      cancelled ||
-      !onAutoSwitchBackupTrack ||
-      (videoState.tracks?.length || 0) <= 1 ||
-      (didTriggerBackupSwitch && now - lastBackupSwitchAt < 3_000)
-    ) {
-      return false;
-    }
-    didTriggerBackupSwitch = true;
-    lastBackupSwitchAt = now;
-    void driftReconciler.sealCheckpoint('onServerFailover');
-    setStreamRefreshPhase('switching');
-    setIsBuffering(true);
-    const liveOrCurrentSec = videoState.isLive
-      ? 0
-      : Math.max(targetResumeSec, Math.floor(video.currentTime || 0));
-    const res = onAutoSwitchBackupTrack(reason, liveOrCurrentSec);
+      didTriggerBackupSwitch = true;
+      lastBackupSwitchAt = now;
+      setStreamRefreshPhase('switching');
+      setIsBuffering(true);
+      const liveOrCurrentSec = videoState.isLive
+        ? 0
+        : Math.max(targetResumeSec, Math.floor(video.currentTime || 0));
+      const res = onAutoSwitchBackupTrack(reason, liveOrCurrentSec);
       if (res && typeof (res as Promise<boolean>).then === 'function') {
         void (res as Promise<boolean>)
           .then((switched) => {
@@ -264,55 +190,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
       return true;
     };
-
-    if (videoState.isLive) {
-      video.addEventListener('loadeddata', markFirstFrameRendered);
-      video.addEventListener('playing', markFirstFrameRendered);
-      firstFrameWatchdogTimer = setTimeout(() => {
-        if (cancelled || !video) return;
-        const hasRenderedFrame = video.videoWidth > 0 && (video.readyState >= 2 || video.currentTime > 0.05);
-        if (hasRenderedFrame) {
-          markFirstFrameRendered();
-          return;
-        }
-        const elapsedGlobal = Date.now() - liveConnectClockRef.current.startedAt;
-        if (elapsedGlobal >= MAX_GLOBAL_LIVE_CONNECT_MS) {
-          setIsBuffering(false);
-          setStreamRefreshPhase('idle');
-          setStreamError(getLiveTimeoutMessage());
-          return;
-        }
-        const switched = triggerBackupSwitch('first_frame_3_5s_timeout', () => {
-          if (Date.now() - liveConnectClockRef.current.startedAt >= MAX_GLOBAL_LIVE_CONNECT_MS) {
-            setStreamError(getLiveTimeoutMessage());
-          }
-        });
-        if (!switched && elapsedGlobal >= MAX_GLOBAL_LIVE_CONNECT_MS) {
-          setIsBuffering(false);
-          setStreamRefreshPhase('idle');
-          setStreamError(getLiveTimeoutMessage());
-        }
-      }, FIRST_FRAME_WATCHDOG_MS);
-    }
-
     streamLoadStartRef.current = Date.now();
     rebufferCountRef.current = 0;
     qoeStartupSentForUrlRef.current = '';
     setStreamRefreshPhase('idle');
     setIsBuffering(true);
-
-    const detectedProtocol = detectStreamProtocol(videoState.url);
-    hotMemoryStore.startPlaybackSession({
-      itemId: String(videoState.rawSourceUrl || videoState.title || videoState.url),
-      kind: videoState.isLive ? 'live_channel' : videoState.seriesMeta ? 'tv' : 'movie',
-      title: videoState.title || 'RiffanTV',
-      streamUrl: videoState.url,
-      activeSourceIndex: videoState.activeTrackIndex ?? 0,
-      protocol: detectedProtocol,
-      isLive: Boolean(videoState.isLive),
-      positionSec: targetResumeSec,
-    });
-    driftReconciler.start();
 
     const startPlaybackSafely = async () => {
       if (!video || cancelled) return;
@@ -339,23 +221,19 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
 
       try {
-        video.muted = isCastingToTv ? true : Boolean(userMuted);
+        video.muted = isCastingToTv ? true : false;
         await video.play();
         if (cancelled) {
           video.pause();
           return;
         }
-        onClearAutoplayBlockedMute?.();
+        setIsMuted(video.muted);
         setLocalPlaying(true);
         scheduleHideControls();
       } catch {
         if (cancelled) return;
-        if (onAutoplayBlockedMute) {
-          onAutoplayBlockedMute();
-        } else {
-          setIsMuted(true);
-        }
         video.muted = true;
+        setIsMuted(true);
         try {
           await video.play();
           setLocalPlaying(true);
@@ -368,19 +246,41 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
     const attachHlsJs = () => {
       if (!Hls.isSupported() || cancelled) return false;
+      const isDvbLiveUrl = /\/api\/(?:dvb-live|belix\/stream)\//i.test(videoState.url);
       const isSmartTvUa =
         typeof navigator !== 'undefined' &&
         /Tizen|SMART-TV|Web0S|webOS|BRAVIA|VIDAA|NetCast|AFT[A-Z]/i.test(
           navigator.userAgent || ''
         );
-      const hls = new Hls(
-        buildBuiltInIptvHlsConfig({
-          protocol: detectedProtocol,
-          isLive: Boolean(videoState.isLive),
-          resumeTimeSec: targetResumeSec,
-          isSmartTvUa,
-        })
-      );
+      const hls = new Hls({
+        enableWorker: !isSmartTvUa,
+        lowLatencyMode: false,
+        startFragPrefetch: true,
+        startPosition: targetResumeSec > 3 ? targetResumeSec : -1,
+        liveSyncDurationCount: videoState.isLive ? 1 : 3,
+        liveMaxLatencyDurationCount: isDvbLiveUrl ? 6 : 7,
+        maxLiveSyncPlaybackRate: 1,
+        backBufferLength: 20,
+        maxBufferLength: 35,
+        maxMaxBufferLength: 75,
+        maxBufferHole: videoState.isLive ? (isDvbLiveUrl ? 0.25 : 0.3) : 0.5,
+        maxFragLookUpTolerance: 0.25,
+        highBufferWatchdogPeriod: 2,
+        nudgeOffset: videoState.isLive ? 0.05 : 0.1,
+        nudgeMaxRetry: videoState.isLive ? 8 : 10,
+        stretchShortVideoTrack: !videoState.isLive,
+        maxAudioFramesDrift: videoState.isLive ? 3 : 4,
+        abrEwmaDefaultEstimate: 7_500_000,
+        manifestLoadingTimeOut: isDvbLiveUrl ? 9000 : 12000,
+        manifestLoadingMaxRetry: isDvbLiveUrl ? 4 : 6,
+        manifestLoadingRetryDelay: 200,
+        levelLoadingTimeOut: 11000,
+        levelLoadingMaxRetry: 5,
+        levelLoadingRetryDelay: 200,
+        fragLoadingTimeOut: 15000,
+        fragLoadingMaxRetry: 6,
+        fragLoadingRetryDelay: 250,
+      });
       hlsRef.current = hls;
 
       hls.loadSource(videoState.url);
@@ -411,21 +311,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           default: Boolean(tr.default),
         }));
         setHlsAudioTracks(initialAudio);
-        const bestAudioId = pickBestAudioTrackId(initialAudio);
-        if (bestAudioId !== null && hls.audioTrack !== bestAudioId) {
-          try {
-            hls.audioTrack = bestAudioId;
-          } catch {
-            // ignore audioTrack lock error
-          }
-        }
-        setSelectedHlsAudioTrack(
-          bestAudioId !== null
-            ? bestAudioId
-            : typeof hls.audioTrack === 'number'
-            ? hls.audioTrack
-            : 0
-        );
+        setSelectedHlsAudioTrack(typeof hls.audioTrack === 'number' ? hls.audioTrack : 0);
 
         startPlaybackSafely();
 
@@ -562,16 +448,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           default: Boolean(tr.default),
         }));
         setHlsAudioTracks(mapped);
-        const bestId = pickBestAudioTrackId(mapped);
-        if (bestId !== null && hls.audioTrack !== bestId) {
-          try {
-            hls.audioTrack = bestId;
-            setSelectedHlsAudioTrack(bestId);
-            return;
-          } catch {
-            // fallback to active track
-          }
-        }
         if (typeof hls.audioTrack === 'number' && hls.audioTrack >= 0) {
           setSelectedHlsAudioTrack(hls.audioTrack);
         }
@@ -697,12 +573,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               }
               if (videoState.isPlaying) {
                 video.play().catch(() => {
-                  if (onAutoplayBlockedMute) {
-                    onAutoplayBlockedMute();
-                  } else {
-                    setIsMuted(true);
-                  }
                   video.muted = true;
+                  setIsMuted(true);
                   video.play().catch(() => {});
                 });
                 setLocalPlaying(true);
@@ -883,11 +755,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
     return () => {
       cancelled = true;
-      driftReconciler.stop();
       cleanupDirectListeners?.();
-      clearFirstFrameWatchdog();
-      video.removeEventListener('loadeddata', markFirstFrameRendered);
-      video.removeEventListener('playing', markFirstFrameRendered);
       if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
       if (frameHealthInterval) clearInterval(frameHealthInterval);
       if (liveAutoReconnectTimer) clearTimeout(liveAutoReconnectTimer);
@@ -1002,12 +870,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
     if (videoState.isPlaying && video.paused) {
       video.play().catch(() => {
-        if (onAutoplayBlockedMute) {
-          onAutoplayBlockedMute();
-        } else {
-          setIsMuted(true);
-        }
         video.muted = true;
+        setIsMuted(true);
         video.play().catch(() => {});
       });
       setLocalPlaying(true);

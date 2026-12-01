@@ -6,7 +6,13 @@ import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { buildTmdbImageUrl, fetchTmdbJson } from '../tmdbService.ts';
 import { CHROME_UA } from '../../extractors/httpHelpers.ts';
 import { extractClipboxDirectStreams } from '../../extractors/clipboxDirectExtractor.ts';
-import { extractVidRockHlsTracks } from '../../extractors/bingetrixMovidy.ts';
+import {
+  extractMovidyPageTracks,
+  extractVidRockHlsTracks,
+  findMovidyUrlByTitle,
+  resolveMovidyEmbedTrack,
+} from '../../extractors/bingetrixMovidy.ts';
+import { findBestWarmProviderStreams } from '../providers/xtreamMultiProviderService.ts';
 import { buildSubtitleProxyUrl, searchAggregatedSubtitles } from '../subtitleAggregator.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 
@@ -515,7 +521,117 @@ export async function resolveClipboxTitleStreams(params: {
     );
   }
 
+  if (params.title) {
+    enrichTasks.push(
+      (async () => {
+        try {
+          const warmStreams = await Promise.race([
+            findBestWarmProviderStreams({
+              titleHints: [params.title],
+              mediaType: isSeriesLike ? 'tv' : 'movie',
+              season,
+              episode,
+              preferLang: params.mediaType === 'anime' ? 'VOSE' : 'ES',
+              limit: 8,
+            }),
+            new Promise<never[]>((resolve) => setTimeout(() => resolve([]), 3200)),
+          ]);
+          for (const wt of warmStreams) {
+            const safeUrl = String(wt.resolvedStreamUrl || '').trim();
+            if (!safeUrl || !safeUrl.startsWith('/api/providers/')) continue;
+            tracks.push({
+              id: wt.id,
+              provider: wt.label.split('·').pop()?.trim() || 'Servidor VIP',
+              label: wt.label,
+              lang: wt.lang,
+              quality: wt.quality || '1080p',
+              mode: wt.resolverType === 'direct_mp4' ? 'direct' : 'hls',
+              url: safeUrl,
+              rawUrl: safeUrl,
+              note: 'Fuente directa multi-servidor en alta calidad.',
+            });
+          }
+        } catch {
+          // ignore cleanly
+        }
+      })()
+    );
+
+    enrichTasks.push(
+      (async () => {
+        try {
+          const mvUrl = await Promise.race([
+            findMovidyUrlByTitle(params.title, undefined, {
+              expectedMediaType: isSeriesLike ? 'tv' : 'movie',
+            }),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500)),
+          ]);
+          if (!mvUrl) return;
+          const mvTracks = await extractMovidyPageTracks(mvUrl, {
+            requireMovieOnly: !isSeriesLike,
+            expectedTitleHints: [params.title],
+            season: isSeriesLike ? season : undefined,
+            episode: isSeriesLike ? episode : undefined,
+          });
+          const esCandidates = mvTracks.slice(0, 3);
+          const resolvedList = await Promise.all(
+            esCandidates.map(async (mt) => {
+              const res = await Promise.race([
+                resolveMovidyEmbedTrack(mt.sourceUrl),
+                new Promise<null>((resolve) => setTimeout(() => resolve(null), 2600)),
+              ]);
+              return res?.mode === 'hls' ? { mt, proxyUrl: res.proxyUrl } : null;
+            })
+          );
+          for (const item of resolvedList) {
+            if (!item) continue;
+            tracks.push({
+              id: item.mt.id,
+              provider: 'Movidy ES',
+              label: item.mt.label,
+              lang: item.mt.lang,
+              quality: item.mt.quality || '1080p',
+              mode: 'hls',
+              url: item.proxyUrl,
+              rawUrl: item.proxyUrl,
+              note: 'Audio Castellano / Latam resuelto en HLS nativo.',
+            });
+          }
+        } catch {
+          // ignore cleanly
+        }
+      })()
+    );
+  }
+
   await Promise.all(enrichTasks);
+
+  const scoreClipboxTrack = (tr: ClipboxPlayerTrack): number => {
+    const langUp = String(tr.lang || '').toUpperCase();
+    const qUp = `${tr.quality || ''} ${tr.label || ''}`.toUpperCase();
+    let langScore = 200;
+    if (langUp === 'ES' || langUp === 'ES / LAT') langScore = 1000;
+    else if (langUp === 'CAT') langScore = 850;
+    else if (langUp === 'VOSE' || langUp === 'VOSE / ES') langScore = 700;
+    else if (langUp === 'LAT') langScore = 600;
+    else if (tr.mode === 'extract') langScore = 400;
+
+    if (tr.mode === 'extract') {
+      // Keep native Riffan/Movidy extractor ahead of English VidLink/VidRock tracks when direct ES isn't resolved yet
+      langScore = Math.max(langScore, 450);
+      if (!tracks.some((other) => other.mode !== 'extract' && /^(?:ES|CAT|LAT)$/i.test(other.lang))) {
+        return 1100;
+      }
+    }
+
+    let qBonus = 40;
+    if (/4K|2160|UHD/.test(qUp)) qBonus = 120;
+    else if (/1080|FHD/.test(qUp)) qBonus = 90;
+    else if (/720/.test(qUp)) qBonus = 60;
+    return langScore + qBonus;
+  };
+
+  const sortedTracks = [...tracks].sort((a, b) => scoreClipboxTrack(b) - scoreClipboxTrack(a));
 
   const seenSubs = new Set<string>();
   const dedupedSubtitles = subtitles.filter((s) => {
@@ -529,7 +645,7 @@ export async function resolveClipboxTitleStreams(params: {
     mediaType: params.mediaType,
     season,
     episode,
-    tracks,
+    tracks: sortedTracks,
     subtitles: dedupedSubtitles,
     introTimestamps,
     portalLinks: [],

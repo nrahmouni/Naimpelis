@@ -21,7 +21,6 @@ export interface ActiveMovieContext {
   tmdbId?: number;
   title: string;
   year?: string;
-  mediaType?: 'movie' | 'tv';
   poster?: string;
   backdrop?: string;
   overview?: string;
@@ -56,14 +55,7 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
     setAiAnswer((prev) => (prev === null ? prev : null));
     setAiSources((prev) => (prev.length === 0 ? prev : []));
     setAiQuery((prev) => (prev === '' ? prev : ''));
-    const cleanTitle = (movie.title || '')
-      .replace(/\s*\(\s*(?:19|20)\d{2}\s*\)\s*/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    const effectiveYear =
-      (movie.year && /^\d{4}$/.test(movie.year.trim()) ? movie.year.trim() : '') ||
-      (movie.title || '').match(/\b((?:19|20)\d{2})\b/)?.[1] ||
-      '';
+    const cleanTitle = (movie.title || '').trim();
     if (!movie.tmdbId && !cleanTitle) {
       setDetails(null);
       return;
@@ -73,12 +65,8 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
     setSynopsisExpanded(false);
 
     const idSegment = movie.tmdbId || 0;
-    const mediaSegment = movie.mediaType === 'tv' ? 'tv' : 'movie';
-    const yearParam = effectiveYear ? `&year=${encodeURIComponent(effectiveYear)}` : '';
     fetch(
-      `/api/catalog/details/${mediaSegment}/${idSegment}?lang=${lang}&title=${encodeURIComponent(
-        cleanTitle
-      )}${yearParam}`
+      `/api/catalog/details/movie/${idSegment}?lang=${lang}&title=${encodeURIComponent(cleanTitle)}`
     )
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -98,7 +86,7 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [movie.tmdbId, movie.title, movie.year, movie.mediaType, lang]);
+  }, [movie.tmdbId, movie.title, lang]);
 
   const title = details?.title || movie.title;
   const poster = details?.poster || movie.poster;
@@ -108,7 +96,6 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
   const runtime = details?.runtimeText;
   const genres = details?.genres || [];
   const cast = details?.cast || [];
-  const isSeriesDock = movie.mediaType === 'tv';
   const similarMovies = (details?.similar || []).filter((item) => item.title && item.title !== title);
 
   const askMovieAi = async (question: string) => {
@@ -129,7 +116,7 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
           messages: [
             {
               role: 'user',
-              text: `Sobre la ${isSeriesDock ? 'serie' : 'película'} "${title}"${year ? ` (${year})` : ''}: ${q}. Responde breve y directo (sin spoilers graves salvo que te lo pida).`,
+              text: `Sobre la película "${title}"${year ? ` (${year})` : ''}: ${q}. Responde breve y directo (sin spoilers graves salvo que te lo pida).`,
             },
           ],
         }),

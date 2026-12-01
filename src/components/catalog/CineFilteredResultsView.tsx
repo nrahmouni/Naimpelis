@@ -44,8 +44,8 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
     <div className="space-y-6">
       {loadingHomeSearch && (
         <div className="space-y-4">
-          <div className="px-4 py-2.5 rounded-lg bg-[var(--brand-primary)]/15 border border-[var(--brand-primary)]/35 flex items-center gap-2.5 text-xs font-semibold text-[#E9D5FF]">
-            <Loader2 className="w-4 h-4 animate-spin text-[var(--brand-glow)] shrink-0" />
+          <div className="px-4 py-2.5 rounded-2xl bg-[#9146FF]/15 border border-[#9146FF]/35 flex items-center gap-2.5 text-xs font-semibold text-zinc-100">
+            <Loader2 className="w-4 h-4 animate-spin text-[#9146FF] shrink-0" />
             <span>
               {pickLang(lang, {
                 es: `Buscando «${trimmedSearch}» en ${isSeriesTab ? 'Series' : 'Películas'}...`,
@@ -77,7 +77,7 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
                   triggerHaptic('light');
                   onSwitchTab(targetSwitchTab);
                 }}
-                className="min-h-9 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-[#D8B4FE] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-9 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-[#A78BFA] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
                 <span>
@@ -113,7 +113,7 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
       )}
 
       {!loadingHomeSearch && activeResults.length === 0 && (
-        <div className="py-10 px-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] text-center space-y-3">
+        <div className="py-10 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center space-y-3">
           <p className="text-sm font-semibold text-white">
             {isSeriesTab
               ? pickLang(lang, {
@@ -135,9 +135,9 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
                   triggerHaptic('light');
                   onSwitchTab(targetSwitchTab);
                 }}
-                className="min-h-11 px-4 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.1] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                className="min-h-11 px-4 rounded-2xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.1] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
               >
-                <ArrowRightLeft className="w-4 h-4 text-[var(--brand-glow)]" />
+                <ArrowRightLeft className="w-4 h-4 text-[#A78BFA]" />
                 <span>
                   {isSeriesTab
                     ? pickLang(lang, {
@@ -157,7 +157,7 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
               <button
                 type="button"
                 onClick={() => onSearchWithAi(trimmedSearch, isSeriesTab ? 'tv' : 'movie')}
-                className="min-h-11 px-5 rounded-lg bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-bold text-white inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
+                className="min-h-11 px-5 rounded-2xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
               >
                 <Wand2 className="w-4 h-4" />
                 <span>
@@ -196,7 +196,7 @@ export const CineCatalaPortalView: React.FC<CineCatalaPortalViewProps> = ({
       <button
         type="button"
         onClick={onExitPortal}
-        className="min-h-11 px-3.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+        className="min-h-11 px-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>
@@ -211,8 +211,8 @@ export const CineCatalaPortalView: React.FC<CineCatalaPortalViewProps> = ({
 
     {loadingCatala ? (
       <div className="space-y-4">
-        <div className="px-4 py-2.5 rounded-lg bg-[var(--brand-primary)]/15 border border-[var(--brand-primary)]/35 flex items-center gap-2.5 text-xs font-semibold text-[#E9D5FF]">
-          <Loader2 className="w-4 h-4 animate-spin text-[var(--brand-glow)] shrink-0" />
+        <div className="px-4 py-2.5 rounded-2xl bg-[#9146FF]/15 border border-[#9146FF]/35 flex items-center gap-2.5 text-xs font-semibold text-white">
+          <Loader2 className="w-4 h-4 animate-spin text-[#A78BFA] shrink-0" />
           <span>
             {pickLang(lang, {
               es: 'Cargando catálogo en Català...',
@@ -238,7 +238,7 @@ export const CineCatalaPortalView: React.FC<CineCatalaPortalViewProps> = ({
             }}
             className="group w-full text-left cursor-pointer active:scale-[0.98] transition-transform flex flex-col gap-1.5"
           >
-            <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden bg-[var(--bg-surface)] border border-white/[0.08] group-hover:border-[var(--brand-primary)]/65 transition-colors">
+            <div className="relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-[#0D0D12] border border-white/[0.08] group-hover:border-[#9146FF]/65 transition-colors">
               <PosterImage
                 src={item.poster}
                 alt={item.title}
@@ -297,7 +297,7 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
       <button
         type="button"
         onClick={onClearFilters}
-        className="min-h-11 px-3.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+        className="min-h-11 px-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>{backLabel}</span>
@@ -305,7 +305,7 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
     </div>
 
     {currentSort === '4k' && (
-      <div className="p-4 rounded-lg bg-gradient-to-r from-amber-500/12 via-purple-900/25 to-cyan-500/12 border border-amber-400/45 flex flex-wrap items-center justify-between gap-3">
+      <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/12 via-purple-900/25 to-cyan-500/12 border border-amber-400/45 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-black font-black text-sm shrink-0">
             4K
@@ -332,8 +332,8 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
 
     {loading ? (
       <div className="space-y-4">
-        <div className="px-4 py-2.5 rounded-lg bg-[var(--brand-primary)]/15 border border-[var(--brand-primary)]/35 flex items-center gap-2.5 text-xs font-semibold text-[#E9D5FF]">
-          <Loader2 className="w-4 h-4 animate-spin text-[var(--brand-glow)] shrink-0" />
+        <div className="px-4 py-2.5 rounded-2xl bg-[#9146FF]/15 border border-[#9146FF]/35 flex items-center gap-2.5 text-xs font-semibold text-white">
+          <Loader2 className="w-4 h-4 animate-spin text-[#A78BFA] shrink-0" />
           <span>
             {pickLang(lang, {
               es: isSeriesTab ? 'Cargando series...' : 'Cargando películas...',
@@ -367,7 +367,7 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
               type="button"
               disabled={loadingMore}
               onClick={onNextPage}
-              className="min-h-12 px-6 rounded-lg bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-xs font-bold text-white cursor-pointer"
+              className="min-h-12 px-6 rounded-2xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-xs font-bold text-white cursor-pointer"
             >
               {loadingMore
                 ? pickLang(lang, { es: 'Cargando...', ca: 'Carregant...', en: 'Loading...' })

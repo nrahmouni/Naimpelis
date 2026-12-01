@@ -105,7 +105,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
   return (
     <div className="w-full space-y-4">
       {/* HEADER SUMMARY BAND + SEGMENTED CONTROL */}
-      <div className="rounded-[24px] bg-[#050509]/82 border border-white/[0.08] p-4 sm:p-5 space-y-4">
+      <div className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <h1 className="font-display font-bold text-lg sm:text-xl text-white tracking-tight">
@@ -156,7 +156,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
             ca: 'Seccions de RBTV+',
             en: 'RBTV+ sections',
           })}
-          className="grid grid-cols-3 gap-2 p-1 rounded-lg bg-[#000000]/80 border border-white/[0.08]"
+          className="grid grid-cols-3 gap-2 p-1 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08]"
         >
           <button
             type="button"

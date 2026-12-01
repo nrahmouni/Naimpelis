@@ -37,7 +37,9 @@ describe('Performance & Speed — Bundle Splitting, PWA Cache & Smart TV Asset B
       'vendor-firebase',
       'vendor-media',
       'vendor-zip',
+      'vendor-three',
       'vendor-pixi',
+      'vendor-rive',
       'feature-kids',
       'feature-music',
       'feature-sports',
@@ -47,10 +49,6 @@ describe('Performance & Speed — Bundle Splitting, PWA Cache & Smart TV Asset B
     for (const chunk of requiredChunks) {
       expect(viteCfg).toContain(`'${chunk}'`);
     }
-    expect(viteCfg).not.toContain('vendor-three');
-    expect(viteCfg).not.toContain('vendor-rive');
-    expect(viteCfg).not.toContain("'three'");
-    expect(viteCfg).not.toContain('@rive-app/canvas');
     expect(viteCfg).toContain('chunkSizeWarningLimit');
     expect(viteCfg).toContain('StaleWhileRevalidate');
     expect(viteCfg).toContain('CacheFirst');

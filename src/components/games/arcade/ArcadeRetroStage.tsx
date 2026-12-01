@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Compass,
   Crosshair,
+  Flame,
   Monitor,
   QrCode,
   RotateCcw,
@@ -26,6 +27,7 @@ import {
   preloadArcadeSprites,
 } from './arcadeSprites';
 import { PixiGameFxLayer, type PixiGameFxHandle } from './PixiGameFxLayer';
+import { HexGL3DViewport, type HexGL3DSnapshot } from '../three/HexGL3DViewport';
 import {
   CrtOverlayLayer,
   computeSquashStretch,
@@ -69,7 +71,7 @@ const RETRO_SPRITE_LIST = [
   'assets/games/space/powerupBlue_shield.png',
 ] as const;
 
-export type RetroArcadeId = 'arkanoid' | 'invaders';
+export type RetroArcadeId = 'arkanoid' | 'invaders' | 'hexgl';
 
 interface ArcadeRetroStageProps {
   gameId: RetroArcadeId;
@@ -118,6 +120,18 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
     expiresAt: 0,
   });
 
+  const hexSimRef = useRef<HexGL3DSnapshot>({
+    shipX: 0,
+    bank: 0,
+    speed: 540,
+    boost: false,
+    shield: 100,
+    trackZ: 0,
+    hitFlash: 0,
+    dead: false,
+    entities: [],
+  });
+
   const ctrlRef = useRef<{
     dir: number;
     boost: boolean;
@@ -136,7 +150,7 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
     maxDeg: 26,
     pitchMaxDeg: 22,
     onSwing: () => {
-      ctrlRef.current.fire();
+      if (gameId !== 'hexgl') ctrlRef.current.fire();
     },
   });
 
@@ -212,7 +226,7 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
 
     const canvas = canvasRef.current;
     const ctx = canvas ? canvas.getContext('2d') : null;
-    if (!canvas || !ctx) return;
+    if (gameId !== 'hexgl' && (!canvas || !ctx)) return;
 
     let rafId = 0;
     let alive = true;
@@ -690,6 +704,154 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
       rafId = window.requestAnimationFrame(loop);
     }
 
+    // ---------------------------------------------------------------
+    // ENGINE 3: HEXGL HOVER 3D (Three.js WebGL Viewport)
+    // ---------------------------------------------------------------
+    else {
+      let shipX = 0;
+      let bank = 0;
+      let speed = 560;
+      let shield = 100;
+      let dist = 0;
+      let trackZ = 0;
+      let spawnZ = 0;
+      let hitFlash = 0;
+      let eventSeq = 0;
+      let entities: Array<{ lane: number; z: number; kind: 'pad' | 'heal' | 'wall'; hit: boolean }> = [];
+      let dead = false;
+
+      const reset = () => {
+        shipX = 0;
+        bank = 0;
+        speed = 560;
+        shield = 100;
+        dist = 0;
+        trackZ = 0;
+        spawnZ = 0;
+        hitFlash = 0;
+        entities = [];
+        dead = false;
+        setGameOver(false);
+        commitScore(0);
+        setSubLabel('Escudo 100% · 560 km/h');
+        hexSimRef.current = {
+          shipX: 0,
+          bank: 0,
+          speed: 560,
+          boost: false,
+          shield: 100,
+          trackZ: 0,
+          hitFlash: 0,
+          dead: false,
+          entities: [],
+        };
+      };
+
+      ctrlRef.current = {
+        dir: 0,
+        boost: false,
+        fire: () => { ctrlRef.current.boost = !ctrlRef.current.boost; },
+        pointerX: (nx: number) => { shipX = Math.max(-1.05, Math.min(1.05, (nx - 480) / 360)); },
+        reset,
+      };
+      reset();
+
+      let last = performance.now();
+      const loop = (now: number) => {
+        if (!alive) return;
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        hitFlash = Math.max(0, hitFlash - dt * 2.4);
+
+        const ws = wsGyroRef.current;
+        const wsActive = Date.now() < ws.expiresAt;
+        const dg = directGyro.gyroRef.current;
+        const gyroDir = wsActive && Math.abs(ws.steer) > 0.05
+          ? ws.steer * 1.35
+          : dg.active && Math.abs(dg.steer) > 0.05
+          ? dg.steer * 1.45
+          : 0;
+        const effectiveDir = Math.abs(ctrlRef.current.dir) > 0 ? ctrlRef.current.dir : gyroDir;
+        const isBoost =
+          ctrlRef.current.boost ||
+          (wsActive && (ws.nitro || ws.throttle > 0.5)) ||
+          (dg.active && dg.pitch > 0.35);
+        const isBrake = (wsActive && ws.brake > 0.5) || (dg.active && dg.pitch < -0.38);
+
+        if (!dead) {
+          const targetSpd = isBoost ? 1040 : isBrake ? 380 : 660 + Math.min(300, dist * 0.045);
+          speed += (targetSpd - speed) * Math.min(1, dt * 4.2);
+          const prevX = shipX;
+          shipX = Math.max(-1.05, Math.min(1.05, shipX + effectiveDir * dt * 2.05));
+          const lateralVel = (shipX - prevX) / Math.max(0.008, dt);
+          bank += (Math.max(-1, Math.min(1, lateralVel * 0.45 + effectiveDir * 0.45)) - bank) * Math.min(1, dt * 12);
+
+          const dz = speed * dt;
+          trackZ += dz;
+          dist += Math.round(dz * 0.14);
+          spawnZ += dz;
+          if (spawnZ > 220) {
+            spawnZ = 0;
+            const r = Math.random();
+            entities.push({
+              lane: (Math.random() - 0.5) * 1.7,
+              z: 1000,
+              kind: r < 0.28 ? 'pad' : r < 0.42 ? 'heal' : 'wall',
+              hit: false,
+            });
+          }
+          for (let i = entities.length - 1; i >= 0; i -= 1) {
+            const ent = entities[i];
+            ent.z -= dz * 1.25;
+            if (ent.z <= 45 && ent.z >= -12 && !ent.hit && Math.abs(ent.lane - shipX) < 0.34) {
+              ent.hit = true;
+              eventSeq += 1;
+              if (ent.kind === 'pad') {
+                speed = 1180;
+                dist += 60;
+                hexSimRef.current.pickupEvent = { seq: eventSeq, kind: 'pad', x: shipX };
+                pixiFxRef.current?.emitBurst(Math.max(0.1, Math.min(0.9, 0.5 + shipX * 0.27)), 0.78, 'boost', 14);
+                playArcadeSfx(820, 0.1, 'triangle', 0.07, mutedRef.current);
+              } else if (ent.kind === 'heal') {
+                shield = Math.min(100, shield + 25);
+                hexSimRef.current.pickupEvent = { seq: eventSeq, kind: 'heal', x: shipX };
+                pixiFxRef.current?.emitBurst(Math.max(0.1, Math.min(0.9, 0.5 + shipX * 0.27)), 0.78, 'coin', 14);
+                playArcadeSfx(640, 0.1, 'sine', 0.07, mutedRef.current);
+              } else {
+                shield = Math.max(0, shield - 34);
+                speed = 320;
+                hitFlash = 1;
+                hexSimRef.current.pickupEvent = { seq: eventSeq, kind: 'wall', x: shipX };
+                pixiFxRef.current?.emitBurst(Math.max(0.1, Math.min(0.9, 0.5 + shipX * 0.27)), 0.78, 'explosion', 20);
+                playArcadeSfx(120, 0.2, 'sawtooth', 0.09, mutedRef.current);
+                if (shield <= 0) {
+                  dead = true;
+                  setGameOver(true);
+                  setGameOverMsg(`${dist} metros`);
+                }
+              }
+            }
+            if (ent.z < -25) entities.splice(i, 1);
+          }
+          commitScore(dist);
+          setSubLabel(`Escudo ${Math.round(shield)}% · ${Math.round(speed)} km/h`);
+        }
+
+        hexSimRef.current.shipX = shipX;
+        hexSimRef.current.bank = bank;
+        hexSimRef.current.speed = speed;
+        hexSimRef.current.boost = isBoost;
+        hexSimRef.current.shield = shield;
+        hexSimRef.current.trackZ = trackZ;
+        hexSimRef.current.hitFlash = hitFlash;
+        hexSimRef.current.dead = dead;
+        hexSimRef.current.entities = entities;
+
+        rafId = window.requestAnimationFrame(loop);
+      };
+      rafId = window.requestAnimationFrame(loop);
+    }
+
     return () => {
       alive = false;
       window.cancelAnimationFrame(rafId);
@@ -703,6 +865,7 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
       else if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
         if (gameOver) ctrlRef.current.reset();
+        else if (gameId === 'hexgl') ctrlRef.current.boost = true;
         else ctrlRef.current.fire();
       } else if (e.code === 'KeyR') {
         ctrlRef.current.reset();
@@ -711,6 +874,9 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
     const onKeyUp = (e: KeyboardEvent) => {
       if ((e.code === 'ArrowLeft' || e.code === 'KeyA') && ctrlRef.current.dir < 0) ctrlRef.current.dir = 0;
       if ((e.code === 'ArrowRight' || e.code === 'KeyD') && ctrlRef.current.dir > 0) ctrlRef.current.dir = 0;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space' || e.code === 'Enter') {
+        if (gameId === 'hexgl') ctrlRef.current.boost = false;
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -718,7 +884,7 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [gameOver]);
+  }, [gameId, gameOver]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -734,7 +900,7 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
       <div className="rounded-lg bg-[#0d1220] border border-white/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 text-xs font-bold text-zinc-300 tabular-nums">
           <span className="text-sm font-black text-white">
-            {`${score} pts`}
+            {gameId === 'hexgl' ? `${score} m` : `${score} pts`}
           </span>
           <span aria-hidden="true" className="text-zinc-600">·</span>
           <span className="text-cyan-300">{subLabel}</span>
@@ -747,7 +913,7 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-bold text-amber-300 flex items-center gap-1 tabular-nums">
-            <Trophy className="w-3.5 h-3.5" /> {bestScore}
+            <Trophy className="w-3.5 h-3.5" /> {bestScore}{gameId === 'hexgl' ? ' m' : ''}
           </span>
           {directGyro.supported && (
             <button
@@ -772,20 +938,22 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
             <QrCode className="w-3.5 h-3.5" />
             <span>Mando QR</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setCrtEnabled((v) => !v)}
-            aria-label="CRT"
-            title="Filtro CRT retro"
-            className={`min-h-9 px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-              crtEnabled
-                ? 'bg-violet-500/20 border-violet-400/50 text-violet-200'
-                : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 text-zinc-300'
-            }`}
-          >
-            <Monitor className="w-3.5 h-3.5" />
-            <span>CRT</span>
-          </button>
+          {gameId !== 'hexgl' && (
+            <button
+              type="button"
+              onClick={() => setCrtEnabled((v) => !v)}
+              aria-label="CRT"
+              title="Filtro CRT retro"
+              className={`min-h-9 px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+                crtEnabled
+                  ? 'bg-violet-500/20 border-violet-400/50 text-violet-200'
+                  : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 text-zinc-300'
+              }`}
+            >
+              <Monitor className="w-3.5 h-3.5" />
+              <span>CRT</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setLocalMuted((m) => !m)}
@@ -806,16 +974,23 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
       </div>
 
       <div className="relative rounded-xl overflow-hidden border border-white/10 bg-[#050812] shadow-2xl">
-        <canvas
-          ref={canvasRef}
-          width={960}
-          height={540}
-          onContextMenu={(e) => e.preventDefault()}
-          onPointerMove={handlePointerMove}
-          onPointerDown={handlePointerMove}
-          className="game-touch-btn w-full h-auto block touch-none cursor-crosshair"
-        />
-        <CrtOverlayLayer enabled={crtEnabled} />
+        {gameId === 'hexgl' ? (
+          <HexGL3DViewport
+            simRef={hexSimRef}
+            onPointerX={(norm01) => ctrlRef.current.pointerX(norm01 * 960)}
+          />
+        ) : (
+          <canvas
+            ref={canvasRef}
+            width={960}
+            height={540}
+            onContextMenu={(e) => e.preventDefault()}
+            onPointerMove={handlePointerMove}
+            onPointerDown={handlePointerMove}
+            className="game-touch-btn w-full h-auto block touch-none cursor-crosshair"
+          />
+        )}
+        <CrtOverlayLayer enabled={crtEnabled && gameId !== 'hexgl'} />
         <PixiGameFxLayer ref={pixiFxRef} />
         {gameOver && (
           <div className="absolute inset-0 bg-[#050812]/90 flex flex-col items-center justify-center gap-3 p-6 text-center">
@@ -858,11 +1033,15 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
             e.preventDefault();
             e.currentTarget.setPointerCapture?.(e.pointerId);
             triggerHaptic('light');
-            ctrlRef.current.fire();
+            if (gameId === 'hexgl') ctrlRef.current.boost = true;
+            else ctrlRef.current.fire();
           }}
+          onPointerUp={() => { if (gameId === 'hexgl') ctrlRef.current.boost = false; }}
+          onPointerCancel={() => { if (gameId === 'hexgl') ctrlRef.current.boost = false; }}
+          onLostPointerCapture={() => { if (gameId === 'hexgl') ctrlRef.current.boost = false; }}
           className="game-touch-btn min-h-11 px-6 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs font-black text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
         >
-          <Crosshair className="w-4 h-4" /> Disparar
+          {gameId === 'hexgl' ? <><Flame className="w-4 h-4" /> Turbo</> : <><Crosshair className="w-4 h-4" /> Disparar</>}
         </button>
         <button
           type="button"
@@ -886,7 +1065,9 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
           roomId={effectiveRoomId}
           gameId={gameId}
           title={
-            gameId === 'arkanoid'
+            gameId === 'hexgl'
+              ? 'HexGL Hover 3D · Volante Gyro'
+              : gameId === 'arkanoid'
               ? 'BrickIt Arkanoid · Control Gyro'
               : 'Space Invaders · Control Gyro'
           }

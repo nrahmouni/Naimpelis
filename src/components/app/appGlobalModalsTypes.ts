@@ -176,7 +176,7 @@ export interface AppGlobalModalsLayerProps {
   onPlayChannel: (ch: SpanishTdtChannel) => void;
   onPlayCustomUrl?: (
     rawUrl: string,
-    meta?: import('../../types').CustomPlayMeta
+    meta?: { title?: string; subtitle?: string; poster?: string }
   ) => void;
   onPlayMatch: (m: SportsMatch) => void;
   onSyncPlayerAction: (action: 'play' | 'pause' | 'seek' | 'change_url', patch: Partial<VideoState>) => void;

@@ -996,8 +996,6 @@ export function useAppController() {
     }
   }, [inRoom, sessionMode, lifecycle]);
 
-  const worldHistoryStackLength = useAppStore((s) => s.worldHistoryStack.length);
-
   const { exitToastVisible, triggerBackStep } = useAppNavigationHistory({
     enabled:
       !isTvMode &&
@@ -1007,11 +1005,9 @@ export function useAppController() {
       !isSamsungPage &&
       !isWebOsPage &&
       !isControllerPage,
-    sessionMode,
     inRoom,
     hasEnteredApp,
     activeWorld,
-    worldHistoryStackLength,
     onReturnToEntry: handleReturnToEntry,
     onReturnToLogin: handleReturnToLogin,
     hasActivePlayer: isPlayerActive,

@@ -320,7 +320,6 @@ export const INTERNATIONAL_EURO_AND_NEWS_CHANNELS: InternationalTdtChannelDef[] 
       },
     ],
   },
-
   // =========================================================================
   // NOTICIAS INTERNACIONALES (AL JAZEERA · AL ARABIYA · SKY ARABIA · CNBC)
   // =========================================================================

@@ -24,6 +24,20 @@ export interface ProviderCategoryItem {
   count?: number;
 }
 
+export interface ProviderStreamAlternative {
+  id: string;
+  providerId: string;
+  providerName: string;
+  name: string;
+  categoryName: string;
+  playbackUrl: string;
+  langTag?: string;
+  qualityTag?: string;
+  qualityScore?: number;
+  ext?: string;
+  seriesId?: string;
+}
+
 export interface ProviderLiveItem {
   id: string;
   streamId: string;
@@ -37,6 +51,7 @@ export interface ProviderLiveItem {
   langTag?: string;
   qualityTag?: string;
   qualityScore?: number;
+  alternatives?: ProviderStreamAlternative[];
 }
 
 export interface ProviderMovieItem {
@@ -55,6 +70,7 @@ export interface ProviderMovieItem {
   langTag?: string;
   qualityTag?: string;
   qualityScore?: number;
+  alternatives?: ProviderStreamAlternative[];
 }
 
 export interface ProviderSeriesItem {
@@ -72,6 +88,7 @@ export interface ProviderSeriesItem {
   langTag?: string;
   qualityTag?: string;
   qualityScore?: number;
+  alternatives?: ProviderStreamAlternative[];
 }
 
 export interface ProviderSeriesEpisodeItem {
@@ -84,6 +101,7 @@ export interface ProviderSeriesEpisodeItem {
   poster: string;
   ext: string;
   playbackUrl: string;
+  subtitles?: Array<{ lang: string; label: string; url: string }>;
 }
 
 export interface ProviderSeriesInfoResult {

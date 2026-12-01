@@ -179,7 +179,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
   const isLongOverview = overviewText.length > 105;
 
   return (
-    <div className="relative bg-[var(--bg-surface)] shrink-0">
+    <div className="relative bg-[#0D0D12] shrink-0">
       {/* 1. COMPACT STREAMING HERO WITH BACKDROP + SCRIM */}
       <div className="relative w-full overflow-hidden">
         {heroImage && (
@@ -192,8 +192,8 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
               className="w-full h-full"
               imgClassName="w-full h-full object-cover object-center opacity-55 sm:opacity-65 scale-[1.03]"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-surface)] via-[var(--bg-surface)]/72 to-black/55" />
-            <div className="hidden sm:block absolute inset-0 bg-gradient-to-r from-[var(--bg-surface)]/85 via-transparent to-[var(--bg-surface)]/40" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0D0D12] via-[#0D0D12]/72 to-black/55" />
+            <div className="hidden sm:block absolute inset-0 bg-gradient-to-r from-[#0D0D12]/85 via-transparent to-[#0D0D12]/40" />
           </div>
         )}
 
@@ -210,7 +210,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
               ca: 'Tornar enrere',
               en: 'Go back',
             })}
-            className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 border border-white/15 text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+            className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 backdrop-blur-md border border-white/15 text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
           >
             <ArrowLeft className="w-4.5 h-4.5" />
           </button>
@@ -229,7 +229,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                   ? pickLang(lang, { es: 'Guardada', ca: 'Desada', en: 'Saved' })
                   : pickLang(lang, { es: 'Guardar', ca: 'Desar', en: 'Save' })
               }
-              className={`w-10 h-10 rounded-full border flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all ${
+              className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all ${
                 seriesSaved
                   ? 'bg-rose-500/25 border-rose-400/50 text-rose-400'
                   : 'bg-black/55 hover:bg-black/80 border-white/15 text-white'
@@ -255,9 +255,9 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
               }}
               aria-label={pickLang(lang, { es: 'Compartir serie', ca: 'Compartir sèrie', en: 'Share series' })}
               title={pickLang(lang, { es: 'Compartir', ca: 'Compartir', en: 'Share' })}
-              className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 border border-white/15 text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+              className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 backdrop-blur-md border border-white/15 text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
             >
-              <Share2 className="w-4 h-4 text-[var(--brand-glow)]" />
+              <Share2 className="w-4 h-4 text-[#A78BFA]" />
             </button>
 
             <button
@@ -267,7 +267,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                 onCloseAll();
               }}
               aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
-              className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 border border-white/15 text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+              className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 backdrop-blur-md border border-white/15 text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
             >
               <X className="w-4 h-4" />
             </button>
@@ -277,7 +277,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
         {/* Hero Metadata + Title */}
         <div className="relative z-10 px-4 pt-4 pb-2 sm:px-6 sm:pt-7 sm:pb-2.5 space-y-1">
           <div className="text-[11px] sm:text-xs text-zinc-300 flex items-center flex-wrap gap-x-1.5 gap-y-0.5 tabular-nums">
-            <span className="text-[var(--brand-glow)] font-semibold">
+            <span className="text-[#A78BFA] font-semibold">
               {pickLang(lang, { es: 'Serie TV', ca: 'Sèrie TV', en: 'TV Series' })}
             </span>
             {selectedSeries.year && (
@@ -323,7 +323,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
             <button
               type="button"
               onClick={() => setSynopsisExpanded((v) => !v)}
-              className="mt-0.5 text-[11px] font-semibold text-[var(--brand-glow)] hover:text-white cursor-pointer"
+              className="mt-0.5 text-[11px] font-semibold text-[#A78BFA] hover:text-white cursor-pointer"
             >
               {synopsisExpanded
                 ? pickLang(lang, { es: 'Ver menos', ca: 'Veure menys', en: 'Show less' })
@@ -342,7 +342,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
               triggerHaptic('success');
               onReplayHistoryItem(selectedSeriesHistory, false);
             }}
-            className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-5 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(124,58,237,0.34)]"
+            className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-5 rounded-xl bg-white hover:bg-zinc-200 text-xs sm:text-sm font-extrabold text-black flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
           >
             <Play className="w-4 h-4 fill-current shrink-0" />
             <span className="tabular-nums">
@@ -365,7 +365,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                 forceSpanishSeriesActive ? { forceSpanish: true } : undefined
               );
             }}
-            className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-5 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(124,58,237,0.34)]"
+            className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-5 rounded-xl bg-white hover:bg-zinc-200 text-xs sm:text-sm font-extrabold text-black flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
           >
             <Play className="w-4 h-4 fill-current shrink-0" />
             <span className="tabular-nums">
@@ -383,7 +383,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
               triggerHaptic('success');
               onReplayHistoryItem(selectedSeriesHistory, false);
             }}
-            className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-5 rounded-xl bg-[var(--brand-primary)] hover:bg-[#8B5CF6] text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(124,58,237,0.34)]"
+            className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-5 rounded-xl bg-white hover:bg-zinc-200 text-xs sm:text-sm font-extrabold text-black flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
           >
             <Play className="w-4 h-4 fill-current shrink-0" />
             <span className="tabular-nums">
@@ -410,7 +410,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
             })}
             className="min-h-[44px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-xs font-semibold text-zinc-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all tabular-nums"
           >
-            <Play className="w-3 h-3 text-[var(--brand-glow)] fill-current shrink-0" />
+            <Play className="w-3 h-3 text-[#A78BFA] fill-current shrink-0" />
             <span>
               T{selectedSeriesHistory.season}·E{selectedSeriesHistory.episode}
             </span>
@@ -434,7 +434,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
             })}
             className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all ${
               forceSpanishSeriesActive
-                ? 'bg-[var(--brand-primary)]/20 hover:bg-[var(--brand-primary)]/30 border-[#8B5CF6]/60 text-white'
+                ? 'bg-[#9146FF]/20 hover:bg-[#9146FF]/30 border-[#9146FF]/60 text-white'
                 : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/12 text-white'
             }`}
           >
@@ -445,7 +445,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
             ) : (
               <ChevronDown
                 className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
-                  langMenuOpen ? 'rotate-180 text-[var(--brand-glow)]' : ''
+                  langMenuOpen ? 'rotate-180 text-[#A78BFA]' : ''
                 }`}
               />
             )}
@@ -454,7 +454,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
           {langMenuOpen && (
             <div
               role="listbox"
-              className="absolute right-0 mt-2 z-[120] w-64 rounded-lg bg-[var(--bg-surface)]/98 border border-white/[0.1] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] space-y-1"
+              className="absolute right-0 mt-2 z-[120] w-64 rounded-2xl bg-[#0D0D12]/98 backdrop-blur-2xl border border-white/[0.1] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] space-y-1"
             >
               <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
                 {pickLang(lang, {
@@ -481,7 +481,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                       }}
                       className={`w-full min-h-[40px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold cursor-pointer transition-colors ${
                         isSelected
-                          ? 'bg-[var(--brand-primary)]/25 text-white border border-[#8B5CF6]/45'
+                          ? 'bg-[#9146FF]/25 text-white border border-[#9146FF]/45'
                           : 'text-zinc-200 hover:bg-white/[0.08]'
                       }`}
                     >
@@ -489,7 +489,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                         <FlagBadgeSvg code={meta.flag} className="w-4.5 h-3 shrink-0" />
                         <span className="leading-snug break-words">{meta.title}</span>
                       </span>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />}
+                      {isSelected && <Check className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />}
                     </button>
                   );
                 })}
@@ -509,10 +509,10 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                       true
                     );
                   }}
-                  className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl bg-white/[0.05] hover:bg-[var(--brand-primary)]/20 text-left text-xs font-semibold text-[#E9D5FF] flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
+                  className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl bg-white/[0.05] hover:bg-[#9146FF]/20 text-left text-xs font-semibold text-zinc-100 flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
                 >
                   <RefreshCw
-                    className={`w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0 ${
+                    className={`w-3.5 h-3.5 text-[#A78BFA] shrink-0 ${
                       probingSeriesLangs ? 'animate-spin' : ''
                     }`}
                   />
@@ -531,7 +531,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
       </div>
 
       {/* 4. SINGLE-LINE COMPACT SEASON SWITCHER + EPISODE SORT BAR */}
-      <div className="px-4 py-2 sm:px-6 bg-[var(--bg-surface)] border-t border-b border-white/[0.08] flex items-center justify-between gap-2">
+      <div className="px-4 py-2 sm:px-6 bg-[#0D0D12] border-t border-b border-white/[0.08] flex items-center justify-between gap-2">
         <div ref={seasonMenuRef} className="relative flex items-center gap-1 min-w-0">
           {sortedSeasons.length > 1 ? (
             <>
@@ -572,7 +572,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                   {activeSeasonEpCount > 0 ? ` · ${activeSeasonEpCount} cap.` : ''}
                 </span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0 transition-transform ${
+                  className={`w-3.5 h-3.5 text-[#A78BFA] shrink-0 transition-transform ${
                     seasonMenuOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -599,7 +599,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
               {seasonMenuOpen && (
                 <div
                   role="listbox"
-                  className="absolute left-0 top-full mt-1.5 z-[120] w-64 max-w-[82vw] max-h-64 overflow-y-auto custom-scrollbar rounded-lg bg-[var(--bg-surface)]/98 border border-white/[0.1] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.92)] space-y-0.5"
+                  className="absolute left-0 top-full mt-1.5 z-[120] w-64 max-w-[82vw] max-h-64 overflow-y-auto custom-scrollbar rounded-2xl bg-[#0D0D12]/98 backdrop-blur-2xl border border-white/[0.1] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.92)] space-y-0.5"
                 >
                   {sortedSeasons.map((s) => {
                     const isActive = s.seasonNumber === selectedSeries.activeSeason;
@@ -619,7 +619,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                         }}
                         className={`w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold cursor-pointer transition-colors tabular-nums ${
                           isActive
-                            ? 'bg-[var(--brand-primary)] text-white font-bold shadow-sm'
+                            ? 'bg-[#9146FF] text-white font-bold shadow-sm'
                             : 'text-zinc-200 hover:bg-white/[0.08]'
                         }`}
                       >
@@ -674,7 +674,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                   })
             }
           >
-            <ArrowUpDown className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />
+            <ArrowUpDown className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
             <span className="tabular-nums">
               {episodeSortDesc
                 ? pickLang(lang, {

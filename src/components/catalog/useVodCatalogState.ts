@@ -8,6 +8,7 @@ import type {
 } from '../../types';
 import { useAppStore } from '../../store/useAppStore';
 import { mergeAndRankCatalogResults } from '../../utils/catalogSearchRank';
+import { safeFetchJson } from '../../utils/safeFetchJson';
 import type { CatalogSection } from './catalogConstants';
 
 interface UseVodCatalogStateArgs {
@@ -30,7 +31,8 @@ export function useVodCatalogState({
   externalSearchQuery,
 }: UseVodCatalogStateArgs) {
   const [homeGenreId] = useState<number | null>(null);
-  const [homeProvider] = useState<string>('all');
+  const homeProvider = useAppStore((s) => s.cineProvider);
+  const setHomeProvider = useAppStore((s) => s.setCineProvider);
   const [homeSortBy] = useState<
     'popularity.desc' | 'vote_average.desc' | 'primary_release_date.desc'
   >('popularity.desc');
@@ -188,12 +190,16 @@ export function useVodCatalogState({
     let cancelled = false;
 
     Promise.all([
-      fetch('/api/catalog/movies?provider=all&category=trending&page=1')
-        .then((r) => r.json())
-        .catch(() => ({ items: [] })),
-      fetch('/api/catalog/series?provider=all&category=trending&page=1&lang=es')
-        .then((r) => r.json())
-        .catch(() => ({ items: [] })),
+      safeFetchJson<{ items?: CatalogMovie[]; movies?: CatalogMovie[] }>(
+        '/api/catalog/movies?provider=all&category=trending&page=1'
+      )
+        .then((r) => r.data || ({ items: [] } as { items?: CatalogMovie[]; movies?: CatalogMovie[] }))
+        .catch(() => ({ items: [] } as { items?: CatalogMovie[]; movies?: CatalogMovie[] })),
+      safeFetchJson<{ items?: CatalogMovie[]; series?: CatalogMovie[] }>(
+        '/api/catalog/series?provider=all&category=trending&page=1&lang=es'
+      )
+        .then((r) => r.data || ({ items: [] } as { items?: CatalogMovie[]; series?: CatalogMovie[] }))
+        .catch(() => ({ items: [] } as { items?: CatalogMovie[]; series?: CatalogMovie[] })),
     ]).then(([mData, sData]) => {
       if (cancelled) return;
       const mItems: CatalogMovie[] = Array.isArray(mData?.items)
@@ -242,19 +248,122 @@ export function useVodCatalogState({
           movieSort
         )}&page=1&query=${encodeURIComponent(debouncedHomeQuery)}`;
 
-    fetch(movieEndpoint, { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : { movies: [] }))
-      .then((mData) => {
+    const mapClipboxHits = (
+      hits: Array<{
+        id?: string;
+        tmdbId?: number;
+        title?: string;
+        mediaType?: string;
+        poster?: string;
+        backdrop?: string;
+        year?: string;
+        rating?: string;
+        overview?: string;
+      }>,
+      expectedType: 'movie' | 'tv'
+    ): CatalogMovie[] =>
+      hits
+        .filter((h) => {
+          const isTv = h.mediaType === 'tv';
+          return expectedType === 'tv' ? isTv : !isTv;
+        })
+        .map((h, idx) => ({
+          id: h.id || `clipbox-${expectedType}-${h.tmdbId || idx}`,
+          tmdbId: h.tmdbId,
+          mediaType: expectedType,
+          title: h.title || 'Sin título',
+          poster: h.poster || '',
+          backdrop: h.backdrop || h.poster || '',
+          year: h.year || 'HD',
+          rating: h.rating || 'ClipBox',
+          overview: h.overview || '',
+          languages: ['ES'],
+          sourceTag: 'ClipBox',
+        }));
+
+    const mapProviderHits = (
+      hits: Array<{
+        id?: string;
+        name?: string;
+        poster?: string;
+        cover?: string;
+        providerName?: string;
+        categoryName?: string;
+        playbackUrl?: string;
+      }>,
+      expectedType: 'movie' | 'tv'
+    ): CatalogMovie[] =>
+      hits.map((p, idx) => ({
+        id: p.id || `prov-${expectedType}-${idx}`,
+        mediaType: expectedType,
+        title: p.name || 'Sin título',
+        poster: p.poster || p.cover || '',
+        backdrop: p.poster || p.cover || '',
+        year: 'VIP',
+        rating: p.providerName || 'VIP',
+        overview: p.categoryName || '',
+        languages: ['ES'],
+        directPlaybackUrl: expectedType === 'movie' ? p.playbackUrl : undefined,
+        sourceTag: p.providerName || 'VIP',
+      }));
+
+    Promise.all([
+      safeFetchJson<{ movies?: CatalogMovie[]; items?: CatalogMovie[] }>(movieEndpoint, {
+        signal: controller.signal,
+      })
+        .then((r) => r.data || ({ movies: [] } as { movies?: CatalogMovie[]; items?: CatalogMovie[] }))
+        .catch(() => ({ movies: [] } as { movies?: CatalogMovie[]; items?: CatalogMovie[] })),
+      safeFetchJson<{
+        items?: Array<{
+          id?: string;
+          tmdbId?: number;
+          title?: string;
+          mediaType?: string;
+          poster?: string;
+          backdrop?: string;
+          year?: string;
+          rating?: string;
+          overview?: string;
+        }>;
+      }>(`/api/clipbox/search?q=${encodeURIComponent(debouncedHomeQuery)}`, {
+        signal: controller.signal,
+      })
+        .then((r) => r.data || { items: [] })
+        .catch(() => ({ items: [] })),
+      safeFetchJson<{
+        items?: Array<{
+          id?: string;
+          name?: string;
+          poster?: string;
+          providerName?: string;
+          categoryName?: string;
+          playbackUrl?: string;
+        }>;
+      }>(
+        `/api/providers/browse?scope=all&tab=movies&limit=12&q=${encodeURIComponent(
+          debouncedHomeQuery
+        )}`,
+        { signal: controller.signal }
+      )
+        .then((r) => r.data || { items: [] })
+        .catch(() => ({ items: [] })),
+    ])
+      .then(([mData, cbData, provData]) => {
         if (!active) return;
-        const raw: CatalogMovie[] = Array.isArray(mData?.movies)
+        const primaryRaw: CatalogMovie[] = Array.isArray(mData?.movies)
           ? mData.movies
           : Array.isArray(mData?.items)
           ? mData.items
           : [];
+        const extraRaw = [
+          ...mapClipboxHits(Array.isArray(cbData?.items) ? cbData.items : [], 'movie'),
+          ...mapProviderHits(Array.isArray(provData?.items) ? provData.items : [], 'movie'),
+        ];
         setHomeMovieResults(
-          mergeAndRankCatalogResults(raw, [], debouncedHomeQuery, {
-            limit: 15,
+          mergeAndRankCatalogResults(primaryRaw, extraRaw, debouncedHomeQuery, {
+            limit: 18,
             prefer4k: movieSort === '4k',
+            minLocalScore: 20,
           })
         );
       })
@@ -269,24 +378,65 @@ export function useVodCatalogState({
       !effectiveCineCastellano && (seriesLangMode === 'EN' || seriesLangMode === 'VOSE')
         ? 'en'
         : 'es';
-    fetch(
-      `/api/catalog/series?provider=all&category=trending&sort=${encodeURIComponent(
-        seriesSort
-      )}&page=1&lang=${apiSeriesLang}&query=${encodeURIComponent(debouncedHomeQuery)}`,
-      { signal: controller.signal }
-    )
-      .then((r) => (r.ok ? r.json() : { series: [] }))
-      .then((sData) => {
+    Promise.all([
+      safeFetchJson<{ series?: CatalogMovie[]; items?: CatalogMovie[] }>(
+        `/api/catalog/series?provider=all&category=trending&sort=${encodeURIComponent(
+          seriesSort
+        )}&page=1&lang=${apiSeriesLang}&query=${encodeURIComponent(debouncedHomeQuery)}`,
+        { signal: controller.signal }
+      )
+        .then((r) => r.data || ({ series: [] } as { series?: CatalogMovie[]; items?: CatalogMovie[] }))
+        .catch(() => ({ series: [] } as { series?: CatalogMovie[]; items?: CatalogMovie[] })),
+      safeFetchJson<{
+        items?: Array<{
+          id?: string;
+          tmdbId?: number;
+          title?: string;
+          mediaType?: string;
+          poster?: string;
+          backdrop?: string;
+          year?: string;
+          rating?: string;
+          overview?: string;
+        }>;
+      }>(`/api/clipbox/search?q=${encodeURIComponent(debouncedHomeQuery)}`, {
+        signal: controller.signal,
+      })
+        .then((r) => r.data || { items: [] })
+        .catch(() => ({ items: [] })),
+      safeFetchJson<{
+        items?: Array<{
+          id?: string;
+          name?: string;
+          cover?: string;
+          providerName?: string;
+          categoryName?: string;
+        }>;
+      }>(
+        `/api/providers/browse?scope=all&tab=series&limit=12&q=${encodeURIComponent(
+          debouncedHomeQuery
+        )}`,
+        { signal: controller.signal }
+      )
+        .then((r) => r.data || { items: [] })
+        .catch(() => ({ items: [] })),
+    ])
+      .then(([sData, cbData, provData]) => {
         if (!active) return;
-        const raw: CatalogMovie[] = Array.isArray(sData?.series)
+        const primaryRaw: CatalogMovie[] = Array.isArray(sData?.series)
           ? sData.series
           : Array.isArray(sData?.items)
           ? sData.items
           : [];
+        const extraRaw = [
+          ...mapClipboxHits(Array.isArray(cbData?.items) ? cbData.items : [], 'tv'),
+          ...mapProviderHits(Array.isArray(provData?.items) ? provData.items : [], 'tv'),
+        ];
         setHomeSeriesResults(
-          mergeAndRankCatalogResults(raw, [], debouncedHomeQuery, {
-            limit: 15,
+          mergeAndRankCatalogResults(primaryRaw, extraRaw, debouncedHomeQuery, {
+            limit: 18,
             prefer4k: seriesSort === '4k',
+            minLocalScore: 20,
           })
         );
       })
@@ -341,9 +491,8 @@ export function useVodCatalogState({
           debouncedMovieQuery
         )}`;
 
-    fetch(endpoint)
-      .then((r) => r.json())
-      .then((data) => {
+    safeFetchJson<{ movies?: CatalogMovie[]; hasMore?: boolean }>(endpoint)
+      .then(({ data }) => {
         if (cancelled) return;
         const incoming: CatalogMovie[] = Array.isArray(data?.movies) ? data.movies : [];
         setHasMoreMovies(Boolean(data?.hasMore));
@@ -395,15 +544,14 @@ export function useVodCatalogState({
       !effectiveCineCastellano && (seriesLangMode === 'EN' || seriesLangMode === 'VOSE')
         ? 'en'
         : 'es';
-    fetch(
+    safeFetchJson<{ series?: CatalogMovie[]; hasMore?: boolean }>(
       `/api/catalog/series?provider=all&category=${encodeURIComponent(
         activeCatParam
       )}&sort=${encodeURIComponent(seriesSort)}&page=${seriesPage}&lang=${apiLang}&query=${encodeURIComponent(
         debouncedSeriesQuery
       )}`
     )
-      .then((r) => r.json())
-      .then((data) => {
+      .then(({ data }) => {
         if (cancelled) return;
         const incoming: CatalogMovie[] = Array.isArray(data?.series) ? data.series : [];
         setHasMoreSeries(Boolean(data?.hasMore));
@@ -445,9 +593,10 @@ export function useVodCatalogState({
     let cancelled = false;
     setLoadingYt(true);
 
-    fetch(`/api/catalog/youtube?q=${encodeURIComponent(debouncedYtQuery)}`)
-      .then((r) => r.json())
-      .then((data) => {
+    safeFetchJson<{ videos?: YouTubeSearchItem[] }>(
+      `/api/catalog/youtube?q=${encodeURIComponent(debouncedYtQuery)}`
+    )
+      .then(({ data }) => {
         if (cancelled) return;
         if (Array.isArray(data?.videos)) {
           setYtResults(data.videos);
@@ -477,9 +626,8 @@ export function useVodCatalogState({
       query: debouncedCatalaQuery,
     });
 
-    fetch(`/api/catalog/catala?${params.toString()}`)
-      .then((r) => r.json())
-      .then((data) => {
+    safeFetchJson<{ items?: CatalaCatalogItem[] }>(`/api/catalog/catala?${params.toString()}`)
+      .then(({ data }) => {
         if (cancelled) return;
         if (Array.isArray(data?.items)) setCatalaItems(data.items);
       })
@@ -518,11 +666,11 @@ export function useVodCatalogState({
     );
 
     try {
-      const res = await fetch(
-        `/api/catalog/catala/${encodeURIComponent(item.id)}/episodes?season=${seasonNum}`
-      );
-      const data = await res.json();
-      if (res.ok && data?.success && data?.details) {
+      const { ok: resOk, data } = await safeFetchJson<{
+        success?: boolean;
+        details?: CatalaSeriesDetails;
+      }>(`/api/catalog/catala/${encodeURIComponent(item.id)}/episodes?season=${seasonNum}`);
+      if (resOk && data?.success && data?.details) {
         setSelectedCatalaSeries(data.details);
       }
     } catch {
@@ -535,6 +683,7 @@ export function useVodCatalogState({
   return {
     homeGenreId,
     homeProvider,
+    setHomeProvider,
     homeSortBy,
     homeQuery,
     homeMovieResults,

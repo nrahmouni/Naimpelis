@@ -132,19 +132,6 @@ export interface Participant {
   isOnline?: boolean;
 }
 
-export interface CustomPlayMeta {
-  title?: string;
-  subtitle?: string;
-  poster?: string;
-  year?: string;
-  mediaType?: 'movie' | 'tv';
-  season?: number;
-  episode?: number;
-  episodeTitle?: string;
-  providerId?: string;
-  tmdbId?: number;
-}
-
 export type PlaybackEngineMode =
   | 'idle'
   | 'hls'

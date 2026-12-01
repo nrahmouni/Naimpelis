@@ -2,8 +2,7 @@ import React, { useEffect, type MutableRefObject } from 'react';
 import Hls from 'hls.js';
 import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
-import { detectNativeApkContext } from '../../cold-path';
-import { hotMemoryStore } from '../../hot-path';
+import { detectNativeApkContext } from '../../utils/versionSync';
 import { resolveTrackLang } from './trackLabelUtils';
 import type { AppLanguage, LanguageNoticePopup, VideoState } from '../../types';
 import type {
@@ -257,9 +256,6 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     if (!nextMuted && video.volume === 0) {
       video.volume = 0.85;
       setVolume(0.85);
-    }
-    if (!nextMuted && video.paused && videoState.isPlaying) {
-      video.play().catch(() => {});
     }
   };
 
@@ -689,8 +685,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
           const next = !v.muted;
           v.muted = next;
           setIsMuted(next);
-          hotMemoryStore.setUserMutePreference(next);
-          showTransientToast(next ? 'Silenciado' : 'Sonido activo');
+          showTransientToast(next ? '🔇 Silenciado' : '🔊 Sonido activo');
         }
       } else if ((key === 'arrowleft' || key === 'j') && !videoState.isLive) {
         e.preventDefault();

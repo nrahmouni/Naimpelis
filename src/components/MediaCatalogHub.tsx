@@ -5,6 +5,7 @@
  * Individual views and hooks live under `src/components/catalog/`.
  */
 import React, { useCallback, useRef, useState } from 'react';
+import { Bookmark, Film, Play, Trash2, Tv } from 'lucide-react';
 import type {
   AppLanguage,
   CatalaEpisodeItem,
@@ -21,6 +22,7 @@ import type {
   WatchHistoryItem,
   YouTubeSearchItem,
 } from '../types';
+import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { usePullToRefresh } from '../lib/viewTransition';
 import { isSameCatalogItem } from '../utils/storage';
@@ -33,6 +35,9 @@ import {
   type TvFilterGroup,
 } from './catalog/catalogConstants';
 import { CineWorldView } from './catalog/CineWorldView';
+import { CinePosterCard } from './catalog/CinePosterCard';
+import { EmptyStateCard } from './ui/DesignSystem';
+import { PosterImage } from './ui/PosterImage';
 import { useVodCatalogState } from './catalog/useVodCatalogState';
 import { useLiveTvAndSportsCatalog } from './catalog/useLiveTvAndSportsCatalog';
 import { RiffanLoaderR } from './ui/RiffanIcons';
@@ -121,7 +126,6 @@ interface MediaCatalogHubProps {
   onFutbolTabChange?: (tab: 'matches' | 'channels') => void;
   sessionMode?: 'solo' | 'party';
   roomId?: string;
-  onNavigateWorld?: (world: import('../store/useAppStore').PrimaryWorldId, opts?: { serverId?: string }) => void;
 }
 
 export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
@@ -130,12 +134,17 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
   activeVideoRawUrl,
   activeMultiUrls = [],
   loadingItemId,
+  watchHistory,
   watchlist,
   favoriteChannels,
   onToggleCatalogFavorite,
   onToggleChannelFavorite,
+  onPlayFavoriteChannel,
   onPlayMovie,
   onPlayCatalaEpisode,
+  onReplayHistoryItem,
+  onRemoveHistoryItem,
+  onClearHistory,
   onPlaySportsMatch,
   onPlayTdtChannel,
   onPlayYouTubeVideo,
@@ -158,7 +167,6 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
   onFutbolTabChange,
   sessionMode = 'party',
   roomId,
-  onNavigateWorld,
 }) => {
   const shareRoomId = sessionMode !== 'solo' && roomId ? roomId : undefined;
   const [internalWatchlistOnly, setInternalWatchlistOnly] = useState(false);
@@ -400,7 +408,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
       )}
 
       {/* WORLD 1: CINE */}
-      {(worldMode === 'cine' || (!worldMode && activeSection === 'home')) && (
+      {(worldMode === 'cine' || (!worldMode && activeSection === 'home')) && !showWatchlistOnly && (
         <CineWorldView
           lang={lang}
           effectiveCineTab={effectiveCineTab}
@@ -449,6 +457,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
           onHeroHoverChange={vod.setIsHeroHovered}
           homeGenreId={vod.homeGenreId}
           homeProvider={vod.homeProvider}
+          onChangeHomeProvider={vod.setHomeProvider}
           homeSortBy={vod.homeSortBy}
           onDiscoveryGenresLoaded={handleDiscoveryGenresLoaded}
           isBookmarked={isBookmarked}
@@ -461,8 +470,290 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
           onOpenCloudBrowser={onOpenCloudBrowser}
           onSearchWithAi={onSearchWithAi}
           onOpenSurpriseMe={onOpenSurpriseMe}
-          onNavigateWorld={onNavigateWorld}
         />
+      )}
+
+      {/* MI LISTA (CLIPBOX UNIFIED HUB: Guardados + Canales favoritos + Seguir viendo) */}
+      {(worldMode === 'cine' || (!worldMode && activeSection === 'home')) && showWatchlistOnly && (
+        <section className="space-y-8 animate-fade-in">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#9146FF]/15 border border-[#9146FF]/40 flex items-center justify-center text-[#A78BFA] shrink-0">
+                <Bookmark className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="font-display font-extrabold text-xl sm:text-2xl text-white tracking-tight">
+                  {pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My List' })}
+                </h1>
+                <p className="text-xs text-zinc-400 tabular-nums">
+                  {watchlist.length}{' '}
+                  {pickLang(lang, { es: 'títulos', ca: 'títols', en: 'titles' })} ·{' '}
+                  {favoriteChannels.length}{' '}
+                  {pickLang(lang, { es: 'canales', ca: 'canals', en: 'channels' })} ·{' '}
+                  {watchHistory.length}{' '}
+                  {pickLang(lang, { es: 'vistos', ca: 'vistos', en: 'history' })}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setShowWatchlistOnly(false);
+              }}
+              className="min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-extrabold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+            >
+              <Film className="w-4 h-4 shrink-0" />
+              <span>
+                {pickLang(lang, {
+                  es: 'Explorar catálogo',
+                  ca: 'Explorar catàleg',
+                  en: 'Browse catalog',
+                })}
+              </span>
+            </button>
+          </div>
+
+          {/* 1. Saved Movies & Series */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display font-bold text-base sm:text-lg text-white">
+                {pickLang(lang, {
+                  es: 'Películas y series guardadas',
+                  ca: 'Pel·lícules i sèries desades',
+                  en: 'Saved movies & series',
+                })}
+              </h2>
+              <span className="text-xs font-mono text-zinc-400 tabular-nums">
+                {watchlist.length}
+              </span>
+            </div>
+
+            {watchlist.length > 0 ? (
+              <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-4">
+                {watchlist.map((item) => (
+                  <CinePosterCard
+                    key={`${item.mediaType || 'vod'}-${item.id}`}
+                    item={item}
+                    isBookmarked={isBookmarked(item)}
+                    onSelect={handleOpenPreviewItem}
+                    onToggleBookmark={handleToggleBookmark}
+                  />
+                ))}
+              </div>
+            ) : (
+              <EmptyStateCard
+                icon={<Bookmark className="w-6 h-6 text-[#A78BFA]" />}
+                title={pickLang(lang, {
+                  es: 'Tu lista está vacía',
+                  ca: 'La teva llista és buida',
+                  en: 'Your list is empty',
+                })}
+                description={pickLang(lang, {
+                  es: 'Guarda películas y series desde cualquier ficha para verlas cuando quieras.',
+                  ca: 'Desa pel·lícules i sèries des de qualsevol fitxa per veure-les quan vulguis.',
+                  en: 'Save movies and series from any title page to watch anytime.',
+                })}
+                actionLabel={pickLang(lang, {
+                  es: 'Explorar películas',
+                  ca: 'Explorar pel·lícules',
+                  en: 'Explore movies',
+                })}
+                onAction={() => {
+                  triggerHaptic('light');
+                  setShowWatchlistOnly(false);
+                }}
+              />
+            )}
+          </div>
+
+          {/* 2. Canales favoritos */}
+          {favoriteChannels.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display font-bold text-base sm:text-lg text-white">
+                  {pickLang(lang, {
+                    es: 'Canales favoritos',
+                    ca: 'Canals favorits',
+                    en: 'Favorite channels',
+                  })}
+                </h2>
+                <span className="text-xs font-mono text-zinc-400 tabular-nums">
+                  {favoriteChannels.length}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                {favoriteChannels.map((ch) => (
+                  <div
+                    key={ch.favId}
+                    className="group flex items-center gap-3 p-3 rounded-2xl bg-[#0D0D12] border border-white/[0.08] hover:border-[#9146FF]/55 transition-all"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onPlayFavoriteChannel(ch);
+                      }}
+                      className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer"
+                    >
+                      <div className="w-12 h-12 rounded-xl bg-black/70 border border-white/[0.08] overflow-hidden flex items-center justify-center shrink-0">
+                        {ch.poster ? (
+                          <img
+                            src={ch.poster}
+                            alt={ch.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain p-1"
+                          />
+                        ) : (
+                          <Tv className="w-5 h-5 text-[#A78BFA]" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-bold text-white truncate group-hover:text-[#A78BFA] transition-colors">
+                          {ch.title}
+                        </div>
+                        <div className="text-[11px] text-zinc-400 truncate">
+                          {ch.channelLabel || ch.competition}
+                        </div>
+                      </div>
+                      <span className="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center shrink-0">
+                        <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onToggleChannelFavorite({
+                          favId: ch.favId,
+                          title: ch.title,
+                          channelLabel: ch.channelLabel,
+                          channelUrl: ch.channelUrl,
+                          competition: ch.competition,
+                          sport: ch.sport,
+                          poster: ch.poster,
+                        });
+                      }}
+                      aria-label={pickLang(lang, {
+                        es: 'Quitar canal favorito',
+                        ca: 'Treure canal favorit',
+                        en: 'Remove favorite channel',
+                      })}
+                      className="min-w-[40px] min-h-[40px] rounded-xl bg-white/[0.04] hover:bg-[#9146FF]/20 text-zinc-400 hover:text-[#A78BFA] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 3. Seguir viendo */}
+          {watchHistory.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display font-bold text-base sm:text-lg text-white">
+                  {pickLang(lang, {
+                    es: 'Seguir viendo',
+                    ca: 'Continuar veient',
+                    en: 'Continue watching',
+                  })}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    onClearHistory();
+                  }}
+                  className="min-h-[36px] px-3 rounded-xl bg-white/[0.05] hover:bg-[#9146FF]/20 border border-white/[0.08] text-[11px] font-bold text-zinc-300 hover:text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>
+                    {pickLang(lang, {
+                      es: 'Borrar historial',
+                      ca: 'Esborrar historial',
+                      en: 'Clear history',
+                    })}
+                  </span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+                {watchHistory.slice(0, 16).map((item) => {
+                  const pct =
+                    item.durationSec && item.durationSec > 0 && item.resumeTimeSec
+                      ? Math.min(98, Math.max(4, Math.round((item.resumeTimeSec / item.durationSec) * 100)))
+                      : 0;
+                  return (
+                    <div
+                      key={item.id}
+                      className="group relative rounded-2xl overflow-hidden bg-[#0D0D12] border border-white/[0.08] hover:border-[#9146FF]/60 transition-all"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          onReplayHistoryItem(item, false);
+                        }}
+                        className="w-full text-left block cursor-pointer"
+                      >
+                        <div className="relative aspect-video w-full overflow-hidden bg-black">
+                          <PosterImage
+                            src={item.backdrop || item.poster}
+                            alt={item.title}
+                            aspect="video"
+                            fallbackTitle={item.title}
+                          />
+                          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
+                          <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                            <span className="w-10 h-10 rounded-full bg-white text-black shadow-lg flex items-center justify-center group-hover:scale-105 transition-transform">
+                              <Play className="w-4 h-4 fill-current ml-0.5" />
+                            </span>
+                          </span>
+                          {pct > 0 && (
+                            <div className="absolute bottom-0 inset-x-0 h-1 bg-white/20">
+                              <div
+                                className="h-full bg-[#9146FF]"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                        <div className="p-2.5 pr-11">
+                          <div className="text-xs font-bold text-white truncate">
+                            {item.title}
+                          </div>
+                          <div className="text-[11px] text-zinc-400 truncate mt-0.5">
+                            {item.mediaType === 'tv' && item.season && item.episode
+                              ? `T${item.season} · E${item.episode}${item.episodeTitle ? ` — ${item.episodeTitle}` : ''}`
+                              : item.subtitle || item.year || 'VOD'}
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          onRemoveHistoryItem(item.id);
+                        }}
+                        aria-label={pickLang(lang, {
+                          es: 'Eliminar del historial',
+                          ca: 'Eliminar de l’historial',
+                          en: 'Remove from history',
+                        })}
+                        className="absolute bottom-2 right-2 w-8 h-8 rounded-lg bg-white/[0.06] hover:bg-[#9146FF]/25 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
       )}
 
       {/* WORLD 2: FÚTBOL */}
@@ -501,7 +792,6 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
             onPlaySportsMatch={onPlaySportsMatch}
             onPlaySecondaryChannel={onPlaySecondaryChannel}
             onPlayTdtChannel={onPlayTdtChannel}
-            onNavigateWorld={onNavigateWorld}
           />
         </React.Suspense>
       )}

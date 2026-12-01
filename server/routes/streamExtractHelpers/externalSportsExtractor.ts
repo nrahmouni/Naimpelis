@@ -11,10 +11,6 @@ import {
   verifyM3u8HasCleanVideoFrame,
 } from '../../extractors/sportsExtractor.ts';
 import { channelHealthMonitor } from '../../services/channelHealthMonitor.ts';
-import {
-  getProviderDiversityKey,
-  providerCircuitRegistry,
-} from '../../services/liveSignalOrchestrator.ts';
 
 export function formatExtractResponseForClient(
   req: express.Request,
@@ -82,27 +78,11 @@ export async function handleExternalSportsExtract(params: {
   } = params;
 
   const fullTargetUrl = /^https?:\/\//i.test(rawInput) ? rawInput : `https://${rawInput}`;
-  const knownHealth = channelHealthMonitor.getTrackHealth(fullTargetUrl);
-  if (
-    knownHealth &&
-    knownHealth.statusCode === 422 &&
-    knownHealth.checkedAt &&
-    Date.now() - knownHealth.checkedAt < 90_000
-  ) {
-    return sendJsonStatus(422, {
-      success: false,
-      brokenGreenFeed: true,
-      canUseCloudBrowser: false,
-      error:
-        'Señal previamente descartada por trama verde/corrupta; cambiando automáticamente a señal estable.',
-    });
-  }
-
   const dedupKey = `${resolverType}:${fullTargetUrl}`;
   let inflight = inFlightExternalExtracts.get(dedupKey);
   if (!inflight) {
     inflight = (async (): Promise<SniffedExtractResult | null> => {
-      const directSports = await extractLiveSportsHlsDirect(fullTargetUrl).catch(() => null);
+      const directSports = await extractLiveSportsHlsDirect(fullTargetUrl);
       if (directSports) return directSports;
       const isKnownDirectMirror = /footunder\.online|tilinhd\.|streamxhd\./i.test(fullTargetUrl);
       if (resolverType === 'sports_channel' && isKnownDirectMirror) {
@@ -122,15 +102,10 @@ export async function handleExternalSportsExtract(params: {
   if (resolvedSniff?.isBrokenGreenFeed) {
     channelHealthMonitor.setTrackHealth(fullTargetUrl, {
       status: 'down',
-      statusCode: 422,
       failCount: 3,
       checkedAt: Date.now(),
       qoeFailures: 3,
     });
-    providerCircuitRegistry.recordFailure(
-      getProviderDiversityKey({ sourceUrl: fullTargetUrl }),
-      'green_screen_h264'
-    );
     return sendJsonStatus(422, {
       success: false,
       brokenGreenFeed: true,
@@ -149,7 +124,7 @@ export async function handleExternalSportsExtract(params: {
       !sniffed.isDirectMp4 &&
       (resolverType === 'sports_channel' || /\.m3u8(\?|$)/i.test(sniffed.streamUrl))
     ) {
-      const checkM3u = await fetchSportsHtmlHop(sniffed.streamUrl, sniffed.referer).catch(() => '');
+      const checkM3u = await fetchSportsHtmlHop(sniffed.streamUrl, sniffed.referer);
       if (checkM3u.includes('#EXTM3U')) {
         const clean = await verifyM3u8HasCleanVideoFrame(
           checkM3u,
@@ -157,17 +132,7 @@ export async function handleExternalSportsExtract(params: {
           sniffed.referer
         );
         if (!clean) {
-          channelHealthMonitor.setTrackHealth(fullTargetUrl, {
-            status: 'down',
-            statusCode: 422,
-            failCount: 3,
-            checkedAt: Date.now(),
-            qoeFailures: 3,
-          });
-          providerCircuitRegistry.recordFailure(
-            getProviderDiversityKey({ sourceUrl: fullTargetUrl }),
-            'corrupt_video_frame'
-          );
+          channelHealthMonitor.recordPlaybackFeedback(fullTargetUrl, { failed: true });
           return sendJsonStatus(422, {
             success: false,
             brokenGreenFeed: true,
@@ -178,8 +143,6 @@ export async function handleExternalSportsExtract(params: {
         }
       }
     }
-
-    channelHealthMonitor.recordPlaybackFeedback(fullTargetUrl, { startupMs: 120 });
 
     const proxiedUrl = sniffed.isDirectMp4
       ? buildTsProxyUrl(sniffed.streamUrl, sniffed.referer)
@@ -197,7 +160,6 @@ export async function handleExternalSportsExtract(params: {
     return sendOk(result);
   }
 
-  channelHealthMonitor.recordPlaybackFeedback(fullTargetUrl, { failed: true });
   return sendJsonStatus(404, {
     success: false,
     canUseCloudBrowser: false,

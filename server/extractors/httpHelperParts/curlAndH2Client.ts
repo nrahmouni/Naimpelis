@@ -416,7 +416,7 @@ export async function curlGetText(
         return { text: h2.buf.toString('utf8'), effectiveUrl: h2.effectiveUrl };
       }
     } catch (err) {
-      if (signal?.aborted) {
+      if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
         throw err;
       }
       // fallback to curl if available
@@ -446,7 +446,7 @@ export async function curlGetText(
     }
     args.push(targetUrl);
     execFile('curl', args, { maxBuffer: 45 * 1024 * 1024, signal }, (err, stdout, stderr) => {
-      if (signal?.aborted) {
+      if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
         return reject(new DOMException('The operation was aborted.', 'AbortError'));
       }
       if (err && !stdout) {

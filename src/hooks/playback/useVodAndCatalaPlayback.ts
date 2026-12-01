@@ -7,6 +7,7 @@ import {
 } from '../../utils/storage';
 import { upsertCloudWatchHistory } from '../../services/userCloudSync';
 import { isAbortError } from '../../utils/appSessionHelpers';
+import { safeFetchJson } from '../../utils/safeFetchJson';
 import { sanitizeSavedResumeSec } from '../../components/player/playerAutoNextGuard';
 import type { ActiveMovieContext } from '../../components/MoviePlaybackDock';
 import type {
@@ -21,7 +22,6 @@ import type { PlaybackCoreContext } from './playbackTypes';
 
 import { useEpisodeAndCatalaPlayback } from './useEpisodeAndCatalaPlayback';
 import { useClipboxPlayback } from './useClipboxPlayback';
-import { fetchWithHardTimeout, isPreplayTimeoutError } from './preplayClientGuard';
 
 export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
   const {
@@ -136,17 +136,20 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
         ...(forceSpanish ? { force: '1', forceSpanish: '1' } : {}),
       });
-      const res = await fetchWithHardTimeout(
-        `/api/extract/stream?${params.toString()}`,
-        {},
-        signal,
-        13_500
-      );
-      const data = await res.json().catch(() => null);
+      const { ok: resOk, data, error: jsonErr } = await safeFetchJson<{
+        success?: boolean;
+        streamUrl?: string;
+        error?: string;
+        mode?: VideoState['mode'];
+        tracks?: StreamTrack[];
+        resolvedLabel?: string;
+        languageFallbackUsed?: boolean;
+        subtitles?: VideoState['subtitles'];
+      }>(`/api/extract/stream?${params.toString()}`, { signal });
       if (reqSeq !== extractionReqSeqRef.current) return;
 
-      if (!res.ok || !data?.success || !data?.streamUrl) {
-        const errMsg = data?.error || 'No se pudo cargar esta película en este momento.';
+      if (!resOk || !data?.success || !data?.streamUrl) {
+        const errMsg = data?.error || jsonErr || 'No se pudo cargar esta película en este momento.';
         setExtractionError(errMsg);
         showLanguageNotice({
           type: 'error',
@@ -240,11 +243,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       playCinemaSound('play');
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
-      setExtractionError(
-        isPreplayTimeoutError(err)
-          ? err.message
-          : 'Error de red al conectar con el motor RiffanTV.'
-      );
+      setExtractionError('Error de red al conectar con el motor RiffanTV.');
     } finally {
       if (reqSeq === extractionReqSeqRef.current) {
         isExtractingRef.current = false;
@@ -346,17 +345,21 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
         ...(forceSpanish ? { force: '1', forceSpanish: '1' } : {}),
       });
-      const res = await fetchWithHardTimeout(
-        `/api/extract/stream?${params.toString()}`,
-        {},
-        signal,
-        13_500
-      );
-      const data = await res.json().catch(() => null);
+      const { ok: resOk, data, error: jsonErr } = await safeFetchJson<{
+        success?: boolean;
+        streamUrl?: string;
+        error?: string;
+        unreleased?: boolean;
+        mode?: VideoState['mode'];
+        tracks?: StreamTrack[];
+        resolvedLabel?: string;
+        languageFallbackUsed?: boolean;
+        subtitles?: VideoState['subtitles'];
+      }>(`/api/extract/stream?${params.toString()}`, { signal });
       if (reqSeq !== extractionReqSeqRef.current) return;
 
-      if (!res.ok || !data?.success || !data?.streamUrl) {
-        const errMsg = data?.error || 'Este episodio aún no tiene señal directa disponible.';
+      if (!resOk || !data?.success || !data?.streamUrl) {
+        const errMsg = data?.error || jsonErr || 'Este episodio aún no tiene señal directa disponible.';
         setExtractionError(errMsg);
         showLanguageNotice({
           type: 'warning',
@@ -471,11 +474,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       playCinemaSound('play');
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
-      setExtractionError(
-        isPreplayTimeoutError(err)
-          ? err.message
-          : 'Error al conectar con el episodio seleccionado.'
-      );
+      setExtractionError('Error al conectar con el episodio seleccionado.');
     } finally {
       if (reqSeq === extractionReqSeqRef.current) {
         isExtractingRef.current = false;
@@ -519,16 +518,17 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
           episodeTitle: item.episodeTitle || '',
           ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
         });
-        const res = await fetchWithHardTimeout(
-          `/api/extract/stream?${params.toString()}`,
-          {},
-          signal,
-          13_500
-        );
-        const data = await res.json().catch(() => null);
+        const { ok: resOk, data, error: jsonErr } = await safeFetchJson<{
+          success?: boolean;
+          streamUrl?: string;
+          error?: string;
+          mode?: VideoState['mode'];
+          tracks?: StreamTrack[];
+          subtitles?: VideoState['subtitles'];
+        }>(`/api/extract/stream?${params.toString()}`, { signal });
         if (reqSeq !== extractionReqSeqRef.current) return;
-        if (!res.ok || !data?.success || !data?.streamUrl) {
-          setExtractionError('Este episodio no está disponible en este momento.');
+        if (!resOk || !data?.success || !data?.streamUrl) {
+          setExtractionError(data?.error || jsonErr || 'Este episodio no está disponible en este momento.');
           return;
         }
         if (data.mode === 'cloud') {
@@ -592,11 +592,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         playCinemaSound('play');
       } catch (err: unknown) {
         if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
-        setExtractionError(
-          isPreplayTimeoutError(err)
-            ? err.message
-            : 'Error al reanudar el episodio del historial.'
-        );
+        setExtractionError('Error al reanudar el episodio del historial.');
       } finally {
         if (reqSeq === extractionReqSeqRef.current) {
           isExtractingRef.current = false;

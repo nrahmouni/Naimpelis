@@ -162,8 +162,6 @@ export interface PlayerViewportContentProps {
   handleRetryInlineEmbed: () => void;
   isTouchLocked?: boolean;
   onToggleTouchLock?: () => void;
-  autoplayBlockedMute?: boolean;
-  onUnmuteFromAutoplayBlock?: (e: React.MouseEvent) => void;
   tacticalVisionEnabled?: boolean;
   onToggleTacticalVision?: () => void;
   proSettingsProps?: PlayerProSettingsModalProps;
@@ -212,15 +210,13 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
       style={
         p.shouldRotate90
           ? {
-              position: 'absolute',
+              position: 'fixed',
               top: '50%',
               left: '50%',
               width: `${p.viewportDims.h}px`,
               height: `${p.viewportDims.w}px`,
               maxWidth: `${p.viewportDims.h}px`,
               maxHeight: `${p.viewportDims.w}px`,
-              paddingLeft: 'env(safe-area-inset-top, 0px)',
-              paddingRight: 'env(safe-area-inset-bottom, 0px)',
               transform: 'translate(-50%, -50%) rotate(90deg)',
               transformOrigin: 'center center',
             }
@@ -515,8 +511,6 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         }}
         isTouchLocked={p.isTouchLocked}
         onToggleTouchLock={p.onToggleTouchLock}
-        autoplayBlockedMute={p.autoplayBlockedMute}
-        onUnmuteFromAutoplayBlock={p.onUnmuteFromAutoplayBlock}
       />
 
       {p.videoState.mode === 'youtube' && (

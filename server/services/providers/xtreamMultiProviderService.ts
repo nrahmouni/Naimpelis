@@ -20,9 +20,9 @@ import type {
   ProviderSeriesEpisodeItem,
   ProviderSeriesInfoResult,
   ProviderSeriesItem,
+  ProviderStreamAlternative,
 } from '../../../src/types/providers.ts';
 import type { SpanishTdtChannel, TdtCategory } from '../../../src/typesMediaAndSports.ts';
-import { isDividerPlaceholderChannelName } from '../../../src/utils/channelFilters.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
@@ -30,7 +30,6 @@ import { curlGetBufferWithStatus, curlGetText } from '../../extractors/httpHelpe
 import {
   ensureLiveDvbCleanHlsSession,
   getActiveDvbSessionPath,
-  hasActiveDvbSessionForAccount,
   readLiveDvbPlaylistForIptv,
 } from '../../routes/proxies/dvbTranscoder.ts';
 import {
@@ -40,11 +39,6 @@ import {
   getOrCreateRequestId,
 } from '../../routes/proxies/proxyUtils.ts';
 import { channelHealthMonitor } from '../channelHealthMonitor.ts';
-import { TRANSCODE_INACTIVITY_TTL_MS, videoTranscodeGuard } from '../videoTranscodeGuard.ts';
-import {
-  verifyM3u8AudioAndVideo,
-  verifyStreamBufferHasVideoAndAudio,
-} from '../../extractors/h264FrameValidator.ts';
 import {
   buildAccountMetaKey,
   chooseLiveStreamProtocol,
@@ -67,9 +61,10 @@ const SERVER_SYNC_TTL_MS = 20 * 60 * 1000;
 const XTREAM_PROBE_TIMEOUT_MS = 2_400;
 const XTREAM_BULK_TIMEOUT_MS = 18_000;
 const XTREAM_ACTION_TIMEOUT_MS = 10_000;
+const EPHEMERAL_ARTWORK_FALLBACK = crypto.randomBytes(32).toString('hex');
 const ARTWORK_SEAL_KEY = crypto
   .createHash('sha256')
-  .update(process.env.PROVIDER_ARTWORK_SECRET || 'riffantv-providers-artwork-seal-v1')
+  .update(process.env.PROVIDER_ARTWORK_SECRET || EPHEMERAL_ARTWORK_FALLBACK)
   .digest();
 
 const activeAccountIndexMap = new Map<string, number>();
@@ -856,6 +851,7 @@ export interface BrowseWarmProviderCatalogOptions {
   sort?: 'quality' | 'castellano';
   offset?: number;
   limit?: number;
+  grouped?: boolean;
 }
 
 function scoreCategoryPriority(name: string): number {
@@ -908,6 +904,84 @@ function buildSortedCategoryList<T extends { categoryName: string }>(
     .map(([id, val]) => ({ id, name: val.name, count: val.count }));
 }
 
+function buildBrowseGroupKey(
+  tab: 'live' | 'movies' | 'series',
+  item: ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem
+): string {
+  const parsed = extractStrictNormalizedVariants(item.name);
+  let base = parsed.variants[0] || normalizeProviderSearchText(item.name);
+  if (!base) base = String(item.name || '').trim().toLowerCase();
+  base = base
+    .replace(/\b(?:50fps|60fps|25fps|hdr10?\+?|dolby\s*vision|h264|h265|hevc|raw|backup|alt|option\s*\d+)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (tab !== 'live' && 'year' in item && item.year) {
+    return `${base}::${item.year}`;
+  }
+  return base || item.id;
+}
+
+function getBrowseLangPriority(lang: ProviderTrackLang): number {
+  if (lang === 'ES') return 6;
+  if (lang === 'CAT') return 5;
+  if (lang === 'VOSE') return 4;
+  if (lang === 'LAT') return 3;
+  if (lang === 'HK' || lang === 'TW') return 2;
+  if (lang === 'EN') return 1;
+  return 0;
+}
+
+function toBrowseAlternative(
+  tab: 'live' | 'movies' | 'series',
+  item: ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem,
+  langTag: ProviderTrackLang,
+  qualityTag: string,
+  qualityScore: number
+): ProviderStreamAlternative {
+  if (tab === 'live') {
+    const live = item as ProviderLiveItem;
+    return {
+      id: live.id,
+      providerId: live.providerId,
+      providerName: live.providerName,
+      name: live.name,
+      categoryName: live.categoryName,
+      playbackUrl: live.playbackUrl,
+      langTag,
+      qualityTag,
+      qualityScore,
+    };
+  }
+  if (tab === 'movies') {
+    const movie = item as ProviderMovieItem;
+    return {
+      id: movie.id,
+      providerId: movie.providerId,
+      providerName: movie.providerName,
+      name: movie.name,
+      categoryName: movie.categoryName,
+      playbackUrl: movie.playbackUrl,
+      langTag,
+      qualityTag,
+      qualityScore,
+      ext: movie.ext,
+    };
+  }
+  const series = item as ProviderSeriesItem;
+  return {
+    id: series.id,
+    providerId: series.providerId,
+    providerName: series.providerName,
+    name: series.name,
+    categoryName: series.categoryName,
+    playbackUrl: `/api/providers/series-info/${encodeURIComponent(series.providerId)}/${encodeURIComponent(series.seriesId)}`,
+    langTag,
+    qualityTag,
+    qualityScore,
+    seriesId: series.seriesId,
+  };
+}
+
 export function browseWarmProviderCatalog(opts: BrowseWarmProviderCatalogOptions): {
   items: Array<ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem>;
   total: number;
@@ -928,6 +1002,7 @@ export function browseWarmProviderCatalog(opts: BrowseWarmProviderCatalogOptions
   const categoryFilter = String(opts.category || 'all').trim().toLowerCase();
   const langFilter = String(opts.lang || 'ALL').trim().toUpperCase();
   const sortMode = opts.sort === 'castellano' ? 'castellano' : 'quality';
+  const grouped = opts.grouped !== false;
   const offset = Math.max(0, Number(opts.offset || 0) || 0);
   const limit = Math.max(12, Math.min(120, Number(opts.limit || 48) || 48));
 
@@ -936,6 +1011,9 @@ export function browseWarmProviderCatalog(opts: BrowseWarmProviderCatalogOptions
   const matched: Array<{
     item: ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem;
     rank: number;
+    lang: ProviderTrackLang;
+    qualityTag: string;
+    qualityScore: number;
   }> = [];
 
   const matchesLangBucket = (lang: ProviderTrackLang): boolean => {
@@ -987,25 +1065,88 @@ export function browseWarmProviderCatalog(opts: BrowseWarmProviderCatalogOptions
         }
       }
 
-      const qScore =
-        item.qualityScore ?? inferProviderQualityMeta(item.name, item.categoryName).score;
-      const esBonus = lang === 'ES' ? 3 : lang === 'CAT' || lang === 'VOSE' ? 2 : lang === 'HK' || lang === 'TW' || lang === 'LAT' ? 1 : 0;
+      const qualityMeta = inferProviderQualityMeta(item.name, item.categoryName);
+      const qScore = item.qualityScore ?? qualityMeta.score;
+      const qualityTag = item.qualityTag || qualityMeta.qualityLabel;
+      const langPrio = getBrowseLangPriority(lang);
+      const relScore = getProviderReliabilityScore(item.providerId);
       const rank =
         sortMode === 'castellano'
-          ? esBonus * 10_000 + qScore * 10
-          : qScore * 100 + esBonus * 10;
+          ? langPrio * 100_000 + qScore * 100 + relScore
+          : qScore * 1_000 + langPrio * 300 + relScore;
 
-      matched.push({ item, rank });
+      matched.push({ item, rank, lang, qualityTag, qualityScore: qScore });
     }
   }
 
-  matched.sort((a, b) => b.rank - a.rank);
+  let finalItems: Array<ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem> = [];
+  let totalCount = matched.length;
+
+  if (grouped && matched.length > 0) {
+    const groups = new Map<
+      string,
+      Array<{
+        item: ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem;
+        rank: number;
+        lang: ProviderTrackLang;
+        qualityTag: string;
+        qualityScore: number;
+      }>
+    >();
+    for (const entry of matched) {
+      const key = buildBrowseGroupKey(tab, entry.item);
+      const bucket = groups.get(key);
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        groups.set(key, [entry]);
+      }
+    }
+
+    const groupedEntries: Array<{
+      item: ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem;
+      rank: number;
+    }> = [];
+
+    for (const bucket of groups.values()) {
+      bucket.sort((a, b) => b.rank - a.rank);
+      const primary = bucket[0];
+      if (bucket.length === 1) {
+        groupedEntries.push({ item: primary.item, rank: primary.rank });
+      } else {
+        const seenAltIds = new Set<string>();
+        const alts: ProviderStreamAlternative[] = [];
+        for (const cand of bucket) {
+          if (seenAltIds.has(cand.item.id)) continue;
+          seenAltIds.add(cand.item.id);
+          alts.push(
+            toBrowseAlternative(tab, cand.item, cand.lang, cand.qualityTag, cand.qualityScore)
+          );
+          if (alts.length >= 16) break;
+        }
+        groupedEntries.push({
+          item: {
+            ...primary.item,
+            alternatives: alts,
+          },
+          rank: primary.rank + Math.min(alts.length, 6) * 5,
+        });
+      }
+    }
+
+    groupedEntries.sort((a, b) => b.rank - a.rank);
+    totalCount = groupedEntries.length;
+    finalItems = groupedEntries.slice(offset, offset + limit).map((e) => e.item);
+  } else {
+    matched.sort((a, b) => b.rank - a.rank);
+    finalItems = matched.slice(offset, offset + limit).map((m) => m.item);
+  }
 
   const catLimit = scope === 'all' ? 140 : 220;
 
   return {
-    items: matched.slice(offset, offset + limit).map((m) => m.item),
-    total: matched.length,
+    items: finalItems,
+    total: totalCount,
     categories: buildSortedCategoryList(fullListForCategories, declaredCats, catLimit),
     warmServers: allWarm.length,
     warmServerSummaries,
@@ -1611,7 +1752,6 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
 
   for (const cat of catalogs) {
     for (const item of cat.liveStreams) {
-      if (isDividerPlaceholderChannelName(item.name)) continue;
       if (/\b(?:adult|xxx|18\+|porn|erotic)\b/i.test(`${item.categoryName} ${item.name}`)) continue;
       if (EXCLUDED_NON_ASIAN_NOW_RE.test(`${item.categoryName} ${item.name}`)) continue;
       const normName = normalizeAsianChannelGroupingKey(item.name);
@@ -1909,7 +2049,7 @@ export async function findBestWarmProviderStreams(opts: {
         : cleanExt === 'webm'
         ? 60
         : cleanExt === 'mkv' || cleanExt === 'avi'
-        ? -140
+        ? -20
         : 0;
     return {
       lang,
@@ -2105,19 +2245,11 @@ export function injectPriorityXtreamTracksIntoChannels(
       .map((e) => e.track)
       .filter((tr) => !existingUrls.has(tr.sourceUrl));
     if (uniqueExtras.length === 0) return ch;
-    const isTdtNationalChannel =
-      ch.id.startsWith('tdt-') ||
-      ch.id === 'tdt-antena3' ||
-      ch.id === 'tdt-lasexta' ||
-      ch.id === 'tdt-cuatro' ||
-      ch.id === 'tdt-telecinco';
-    if (isTdtNationalChannel) {
-      // Spanish TDT channels use dedicated DVB/HLS broadcast headends; do not pollute with unverified Xtream streams
-      return ch;
-    }
     const isPriorityDirect =
       ch.id.startsWith('dazn-') ||
-      ch.id.startsWith('mplus-');
+      ch.id.startsWith('mplus-') ||
+      ch.id === 'tdt-antena3' ||
+      ch.id === 'tdt-lasexta';
     if (!isPriorityDirect) {
       return {
         ...ch,
@@ -2309,6 +2441,25 @@ export async function fetchProviderSeriesInfo(
           >;
           const ext = sanitizeExt(ep.container_extension, 'mp4');
           const episodeNum = Number(ep.episode_num ?? 0) || normalizedEps.length + 1;
+          const rawSubs = Array.isArray(ep.subtitles)
+            ? ep.subtitles
+            : Array.isArray(epInfo.subtitles)
+            ? epInfo.subtitles
+            : [];
+          const normalizedSubs: Array<{ lang: string; label: string; url: string }> = [];
+          for (const subRaw of rawSubs) {
+            if (!subRaw || typeof subRaw !== 'object') continue;
+            const sr = subRaw as Record<string, unknown>;
+            const subUrl = String(sr.url ?? sr.file ?? sr.path ?? '').trim();
+            if (!/^https?:\/\//i.test(subUrl)) continue;
+            const subLang = String(sr.lang ?? sr.language ?? 'ES').trim().toUpperCase() || 'ES';
+            const subLabel = String(sr.label ?? sr.name ?? subLang).trim() || subLang;
+            normalizedSubs.push({
+              lang: subLang,
+              label: subLabel,
+              url: `/api/subtitles/proxy?url=${encodeURIComponent(subUrl)}`,
+            });
+          }
           normalizedEps.push({
             id: `${provider.id}-ep-${episodeId}`,
             episodeId,
@@ -2321,6 +2472,7 @@ export async function fetchProviderSeriesInfo(
             playbackUrl: `/api/providers/series-stream/${encodeURIComponent(
               provider.id
             )}/${encodeURIComponent(episodeId)}.${ext}`,
+            ...(normalizedSubs.length > 0 ? { subtitles: normalizedSubs } : {}),
           });
         }
         if (normalizedEps.length > 0) {
@@ -2477,14 +2629,17 @@ async function fetchProviderPlaylistText(
     'User-Agent': 'IPTVSmartersPlayer',
   };
 
+  let httpResponded = false;
   try {
     const res = await streamingFetch(targetUrl, { headers, timeoutMs });
+    httpResponded = true;
     if (
       res.status === 401 ||
       res.status === 403 ||
       res.status === 404 ||
       res.status === 407 ||
-      res.status === 429
+      res.status === 429 ||
+      res.status === 509
     ) {
       void res.body?.cancel().catch(() => {});
       return { text: '', baseUrl: targetUrl, rejectedAuth: true, status: res.status };
@@ -2496,10 +2651,15 @@ async function fetchProviderPlaylistText(
         await assertSafeProxyUrl(finalUrl);
         return { text, baseUrl: finalUrl };
       }
+      return { text: '', baseUrl: targetUrl, rejectedAuth: false, status: res.status };
     }
+    void res.body?.cancel().catch(() => {});
+    return { text: '', baseUrl: targetUrl, rejectedAuth: false, status: res.status };
   } catch {
-    // fallback to curl
+    // fallback to curl only on network/TLS failure
   }
+
+  if (httpResponded) return null;
 
   const fb = await curlGetText(targetUrl, headers, 2, false, true).catch(() => ({
     text: '',
@@ -2531,7 +2691,7 @@ export async function resolveProviderLiveManifest(
 
   const task = (async (): Promise<string | null> => {
     const startedAt = Date.now();
-    const resolveDeadline = startedAt + 5_200;
+    const resolveDeadline = startedAt + 4_800;
     const feedbackTrackUrl = `/api/providers/live/${provider.id}/${cleanId}.m3u8`;
     const cleanOrigin = provider.baseUrl.replace(/\/+$/, '');
     const referer = `${cleanOrigin}/`;
@@ -2556,11 +2716,13 @@ export async function resolveProviderLiveManifest(
       markAccountCooldown(
         provider.id,
         account,
-        status === 407 || status === 429 ? 45_000 : ACCOUNT_COOLDOWN_MS
+        status === 407 || status === 429 || status === 509 ? 45_000 : ACCOUNT_COOLDOWN_MS
       );
     };
 
-    for (const { account, index } of getRotatedAccountOrder(provider).slice(0, 2)) {
+    const rotatedAccounts = getRotatedAccountOrder(provider).slice(0, 4);
+    for (let attemptIdx = 0; attemptIdx < rotatedAccounts.length; attemptIdx++) {
+      const { account, index } = rotatedAccounts[attemptIdx];
       if (Date.now() > resolveDeadline) break;
       const u = encodeURIComponent(account.username);
       const p = encodeURIComponent(account.password);
@@ -2583,10 +2745,17 @@ export async function resolveProviderLiveManifest(
       const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
 
       if (preferredProto === 'm3u8' || accountIsCooling) {
+        const m3u8Timeout = isTestEnv
+          ? 1800
+          : accountIsCooling
+          ? 1200
+          : attemptIdx === 0
+          ? 1600
+          : 1300;
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
-          isTestEnv ? 1800 : accountIsCooling ? 1400 : 2400
+          m3u8Timeout
         ).catch(() => null);
         if (loaded && loaded.text) {
           activeAccountIndexMap.set(provider.id, index);
@@ -2608,7 +2777,7 @@ export async function resolveProviderLiveManifest(
         }
       }
 
-      if (!isTestEnv) {
+      if (!isTestEnv && Date.now() <= resolveDeadline - 800) {
         const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
         if (dvbPath) {
           const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
@@ -2626,7 +2795,7 @@ export async function resolveProviderLiveManifest(
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
-          isTestEnv ? 2200 : 2400
+          isTestEnv ? 2200 : 1500
         ).catch(() => null);
         if (loaded && loaded.text) {
           activeAccountIndexMap.set(provider.id, index);
@@ -2660,249 +2829,6 @@ export async function resolveProviderLiveManifest(
   } finally {
     inFlightLiveManifestMap.delete(cacheKey);
   }
-}
-
-interface ProviderLiveHealthEntry {
-  ok: boolean;
-  latencyMs: number;
-  warm?: boolean;
-  busy?: boolean;
-  hasVideo?: boolean;
-  hasAudio?: boolean;
-  width?: number;
-  height?: number;
-  fps?: number;
-  bitrateKbps?: number;
-  qualityScore?: number;
-  macroblockErrors?: number;
-  reason?: string;
-}
-
-const providerLiveHealthCache = new LruTtlCache<string, ProviderLiveHealthEntry>(350, 60_000);
-const inFlightProviderLiveProbes = new Map<string, Promise<ProviderLiveHealthEntry>>();
-
-/**
- * Lightweight non-evicting health probe for /api/providers/live/:providerId/:streamId streams.
- * Never spawns ensureLiveDvbCleanHlsSession or evicts active viewer sockets.
- */
-export async function probeProviderLiveHealth(
-  providerId: string,
-  streamId: string
-): Promise<ProviderLiveHealthEntry> {
-  const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
-  const provider = getDefaultProviderById(providerId);
-  if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) {
-    return { ok: false, latencyMs: 0, reason: 'invalid_provider_or_stream' };
-  }
-
-  const cacheKey = `${providerId}:${cleanId}`;
-  const cached = providerLiveHealthCache.get(cacheKey);
-  if (cached) return cached;
-
-  const inflight = inFlightProviderLiveProbes.get(cacheKey);
-  if (inflight) return inflight;
-
-  const task = (async (): Promise<ProviderLiveHealthEntry> => {
-    const t0 = Date.now();
-    const cleanOrigin = provider.baseUrl.replace(/\/+$/, '');
-    const referer = `${cleanOrigin}/`;
-    const idEnc = encodeURIComponent(cleanId);
-
-    let sawAuthOr403 = false;
-    for (const { account } of getRotatedAccountOrder(provider).slice(0, 2)) {
-      const u = encodeURIComponent(account.username);
-      const p = encodeURIComponent(account.password);
-      const tsUrl = `${cleanOrigin}/live/${u}/${p}/${idEnc}.ts`;
-
-      if (getActiveDvbSessionPath(tsUrl, 'hd')) {
-        const res: ProviderLiveHealthEntry = {
-          ok: true,
-          latencyMs: Math.max(1, Date.now() - t0),
-          warm: true,
-          hasVideo: true,
-          hasAudio: true,
-        };
-        providerLiveHealthCache.set(cacheKey, res);
-        return res;
-      }
-
-      const accountBusy = hasActiveDvbSessionForAccount(tsUrl);
-
-      const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
-      const loaded = await fetchProviderPlaylistText(
-        m3u8Url,
-        referer,
-        accountBusy ? 1_200 : 1_800
-      ).catch(() => null);
-      if (loaded?.text) {
-        const avRes = await verifyM3u8AudioAndVideo(loaded.text, m3u8Url, referer).catch(() => ({
-          ok: false,
-          hasVideo: false,
-          hasAudio: false,
-          audible: false,
-          width: undefined,
-          height: undefined,
-          fps: undefined,
-          bitrateKbps: undefined,
-          qualityScore: undefined,
-          macroblockErrors: undefined,
-          reason: 'av_probe_error',
-        }));
-        if (!avRes.ok) {
-          const badRes: ProviderLiveHealthEntry = {
-            ok: false,
-            latencyMs: Math.max(1, Date.now() - t0),
-            hasVideo: avRes.hasVideo,
-            hasAudio: avRes.hasAudio && avRes.audible,
-            width: avRes.width,
-            height: avRes.height,
-            fps: avRes.fps,
-            bitrateKbps: avRes.bitrateKbps,
-            qualityScore: avRes.qualityScore,
-            macroblockErrors: avRes.macroblockErrors,
-            reason: avRes.reason || 'provider_av_failed',
-          };
-          providerLiveHealthCache.set(cacheKey, badRes);
-          return badRes;
-        }
-        const res: ProviderLiveHealthEntry = {
-          ok: true,
-          latencyMs: Math.max(1, Date.now() - t0),
-          hasVideo: true,
-          hasAudio: true,
-          width: avRes.width,
-          height: avRes.height,
-          fps: avRes.fps,
-          bitrateKbps: avRes.bitrateKbps,
-          qualityScore: avRes.qualityScore,
-          macroblockErrors: avRes.macroblockErrors,
-        };
-        providerLiveHealthCache.set(cacheKey, res);
-        return res;
-      }
-      if (loaded?.rejectedAuth) {
-        if (loaded.status === 401 || loaded.status === 403 || loaded.status === 404) {
-          sawAuthOr403 = true;
-        }
-        markAccountCooldown(
-          provider.id,
-          account,
-          loaded.status === 407 || loaded.status === 429 ? 45_000 : ACCOUNT_COOLDOWN_MS
-        );
-        continue;
-      }
-      if (accountBusy) {
-        continue;
-      }
-
-      try {
-        await assertSafeProxyUrl(tsUrl);
-        const tsRes = await streamingFetch(tsUrl, {
-          method: 'GET',
-          headers: {
-            'User-Agent': 'IPTVSmartersPlayer',
-            Accept: '*/*',
-            Referer: referer,
-          },
-          timeoutMs: 2_200,
-        });
-        if (
-          tsRes.status === 401 ||
-          tsRes.status === 403 ||
-          tsRes.status === 404 ||
-          tsRes.status === 407 ||
-          tsRes.status === 429
-        ) {
-          void tsRes.body?.cancel().catch(() => {});
-          if (tsRes.status === 401 || tsRes.status === 403 || tsRes.status === 404) {
-            sawAuthOr403 = true;
-          }
-          markAccountCooldown(
-            provider.id,
-            account,
-            tsRes.status === 407 || tsRes.status === 429 ? 45_000 : ACCOUNT_COOLDOWN_MS
-          );
-          continue;
-        }
-        const ct = String(tsRes.headers.get('content-type') || '').toLowerCase();
-        if ((tsRes.ok || tsRes.status === 206) && !ct.includes('text/html') && !ct.includes('json')) {
-          const reader = tsRes.body?.getReader?.();
-          const chunks: Buffer[] = [];
-          let total = 0;
-          if (reader) {
-            try {
-              while (total < 240_000) {
-                const { done, value } = await reader.read();
-                if (done || !value) break;
-                chunks.push(Buffer.from(value));
-                total += value.byteLength;
-              }
-            } catch {
-              // ignore
-            } finally {
-              await reader.cancel().catch(() => {});
-            }
-          }
-          const sampleBuf = Buffer.concat(chunks);
-          if (sampleBuf.length >= 4_096 && sampleBuf[0] === 0x47) {
-            const avRes = await verifyStreamBufferHasVideoAndAudio(sampleBuf, {
-              containerFormat: 'mpegts',
-            });
-            if (!avRes.ok) {
-              const badRes: ProviderLiveHealthEntry = {
-                ok: false,
-                latencyMs: Math.max(1, Date.now() - t0),
-                hasVideo: avRes.hasVideo,
-                hasAudio: avRes.hasAudio && avRes.audible,
-                width: avRes.width,
-                height: avRes.height,
-                fps: avRes.fps,
-                bitrateKbps: avRes.bitrateKbps,
-                qualityScore: avRes.qualityScore,
-                macroblockErrors: avRes.macroblockErrors,
-                reason: avRes.reason || 'provider_ts_av_failed',
-              };
-              providerLiveHealthCache.set(cacheKey, badRes);
-              return badRes;
-            }
-            const res: ProviderLiveHealthEntry = {
-              ok: true,
-              latencyMs: Math.max(1, Date.now() - t0),
-              hasVideo: true,
-              hasAudio: true,
-              width: avRes.width,
-              height: avRes.height,
-              fps: avRes.fps,
-              bitrateKbps: avRes.bitrateKbps,
-              qualityScore: avRes.qualityScore,
-              macroblockErrors: avRes.macroblockErrors,
-            };
-            providerLiveHealthCache.set(cacheKey, res);
-            return res;
-          }
-        } else {
-          await tsRes.body?.cancel?.().catch(() => {});
-        }
-      } catch {
-        // try next account
-      }
-    }
-
-    const failRes: ProviderLiveHealthEntry = {
-      ok: false,
-      latencyMs: Math.max(1, Date.now() - t0),
-      reason: sawAuthOr403 ? 'auth_or_403' : 'provider_live_unreachable',
-    };
-    providerLiveHealthCache.set(cacheKey, failRes);
-    return failRes;
-  })().finally(() => {
-    if (inFlightProviderLiveProbes.get(cacheKey) === task) {
-      inFlightProviderLiveProbes.delete(cacheKey);
-    }
-  });
-
-  inFlightProviderLiveProbes.set(cacheKey, task);
-  return task;
 }
 
 export async function resolveProviderSubPlaylist(
@@ -3167,28 +3093,10 @@ export async function streamProviderVodOrSeries(
         continue;
       }
 
-      const isFullVideoTranscode = strategy === 'ffmpeg_transcode_h264';
-      const transcodeSlotId = `vod:${provider.id}:${streamId}:${reqId}`;
-      const videoArgs = isFullVideoTranscode
-        ? ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p']
-        : ['-c:v', 'copy'];
-
-      let killRef: (() => void) | null = null;
-      if (isFullVideoTranscode) {
-        const acquired = videoTranscodeGuard.acquireSlot(transcodeSlotId, () => {
-          killRef?.();
-        });
-        if (!acquired) {
-          if (!res.writableEnded) {
-            res.setHeader('Retry-After', '5');
-            res.status(503).json({
-              success: false,
-              error: 'Transcodificador ocupado (máx. 2 vídeos simultáneos). Reintenta en unos segundos.',
-            });
-          }
-          return;
-        }
-      }
+      const videoArgs =
+        strategy === 'ffmpeg_transcode_h264'
+          ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p']
+          : ['-c:v', 'copy'];
 
       const outcome = await new Promise<'streamed' | 'failed' | 'aborted'>((resolve) => {
         const ffArgs: string[] = [
@@ -3234,7 +3142,6 @@ export async function streamProviderVodOrSeries(
         let headersSent = false;
         let settled = false;
         let forceKillTimer: ReturnType<typeof setTimeout> | null = null;
-        let lastClientActivityAt = Date.now();
 
         const killChild = () => {
           try {
@@ -3252,35 +3159,20 @@ export async function streamProviderVodOrSeries(
             }, 500);
           }
         };
-        killRef = killChild;
-
-        const inactivitySweepTimer = isFullVideoTranscode
-          ? setInterval(() => {
-              if (Date.now() - lastClientActivityAt > TRANSCODE_INACTIVITY_TTL_MS) {
-                killChild();
-              }
-              videoTranscodeGuard.sweepStale();
-            }, 5_000)
-          : null;
 
         const startupTimer = setTimeout(() => {
           if (!headersSent && !settled) {
             settled = true;
             killChild();
-            cleanupListeners();
             resolve('failed');
           }
         }, 11_000);
 
         const cleanupListeners = () => {
           clearTimeout(startupTimer);
-          if (inactivitySweepTimer) clearInterval(inactivitySweepTimer);
           if (forceKillTimer) {
             clearTimeout(forceKillTimer);
             forceKillTimer = null;
-          }
-          if (isFullVideoTranscode) {
-            videoTranscodeGuard.releaseSlot(transcodeSlotId);
           }
           req.off('close', onClientClose);
           res.off('close', onClientClose);
@@ -3297,10 +3189,6 @@ export async function streamProviderVodOrSeries(
         };
 
         const onResDrain = () => {
-          lastClientActivityAt = Date.now();
-          if (isFullVideoTranscode) {
-            videoTranscodeGuard.touchSlot(transcodeSlotId);
-          }
           ff.stdout.resume();
         };
 
@@ -3312,10 +3200,6 @@ export async function streamProviderVodOrSeries(
           if (req.destroyed || res.writableEnded) {
             killChild();
             return;
-          }
-          lastClientActivityAt = Date.now();
-          if (isFullVideoTranscode) {
-            videoTranscodeGuard.touchSlot(transcodeSlotId);
           }
           if (!headersSent) {
             headersSent = true;

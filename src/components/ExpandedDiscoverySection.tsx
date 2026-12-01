@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, Loader2, Sparkles } from 'lucide-react';
+import { ChevronRight, Loader2, Sparkles, X } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, RoomQueueItem } from '../types';
 import { pickLang } from '../utils/i18n';
+import { safeFetchJson } from '../utils/safeFetchJson';
 import { CinePosterCard } from './catalog/CinePosterCard';
 import { VirtualizedPosterGrid } from './VirtualizedPosterGrid';
 
@@ -69,6 +70,8 @@ interface ExpandedDiscoverySectionProps {
   onAddToQueue?: (item: Omit<RoomQueueItem, 'id' | 'addedBy'>) => void;
   isBookmarked?: (item: CatalogMovie) => boolean;
   onToggleBookmark?: (item: CatalogMovie) => void;
+  onClearProvider?: () => void;
+  onViewAllCollection?: (mediaType: 'movie' | 'tv') => void;
 }
 
 export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> = ({
@@ -78,6 +81,8 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
   onSelectItem,
   isBookmarked,
   onToggleBookmark,
+  onClearProvider,
+  onViewAllCollection,
 }) => {
   const [collections, setCollections] = useState<EditorialCollection[]>([]);
   const [loadingCollections, setLoadingCollections] = useState(true);
@@ -101,14 +106,15 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
   useEffect(() => {
     let active = true;
     setLoadingCollections(true);
-    fetch(`/api/catalog/collections?lang=${encodeURIComponent(lang)}`)
-      .then((r) => r.json())
-      .then((colData) => {
-        if (!active) return;
-        if (Array.isArray(colData?.collections)) {
+    safeFetchJson<{ collections?: EditorialCollection[]; genres?: CatalogGenreItem[] }>(
+      `/api/catalog/collections?lang=${encodeURIComponent(lang)}`
+    )
+      .then(({ data: colData }) => {
+        if (!active || !colData) return;
+        if (Array.isArray(colData.collections)) {
           setCollections(colData.collections);
         }
-        if (Array.isArray(colData?.genres)) {
+        if (Array.isArray(colData.genres)) {
           onGenresLoadedRef.current?.(colData.genres);
         }
       })
@@ -143,11 +149,13 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
           lang,
           page: String(pageNum),
         });
-        const resp = await fetch(`/api/catalog/discover?${params.toString()}`);
-        const data = await resp.json();
-        if (Array.isArray(data?.items)) {
-          setDiscoverItems((prev) => (append ? [...prev, ...data.items] : data.items));
-          setHasMoreDiscover(Boolean(data.hasMore));
+        const { data } = await safeFetchJson<{ items?: CatalogMovie[]; hasMore?: boolean }>(
+          `/api/catalog/discover?${params.toString()}`
+        );
+        const nextItems = Array.isArray(data?.items) ? data.items : null;
+        if (nextItems) {
+          setDiscoverItems((prev) => (append ? [...prev, ...nextItems] : nextItems));
+          setHasMoreDiscover(Boolean(data?.hasMore));
           setDiscoverPage(pageNum);
         }
       } catch {
@@ -187,17 +195,34 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
       {/* Filtered Results Grid (shown only when user sets filters inside Filtros sheet) */}
       {hasCustomDiscoveryFilter && (
         <section className="space-y-4">
-          <h3 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
-            {pickLang(lang, {
-              es: 'Resultados filtrados',
-              ca: 'Resultats filtrats',
-              en: 'Filtered results',
-            })}
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+              {activeProvider !== 'all'
+                ? `${
+                    DISCOVERY_PROVIDERS.find((p) => p.id === activeProvider)?.es ||
+                    activeProvider.toUpperCase()
+                  }`
+                : pickLang(lang, {
+                    es: 'Resultados filtrados',
+                    ca: 'Resultats filtrats',
+                    en: 'Filtered results',
+                  })}
+            </h3>
+            {activeProvider !== 'all' && onClearProvider && (
+              <button
+                type="button"
+                onClick={onClearProvider}
+                className="min-h-9 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.1] text-xs font-semibold text-[#A78BFA] hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>{pickLang(lang, { es: 'Limpiar cadena', ca: 'Netejar cadena', en: 'Clear network' })}</span>
+              </button>
+            )}
+          </div>
 
           {loadingDiscover && discoverItems.length === 0 ? (
             <div className="py-10 flex items-center justify-center gap-2 text-xs text-zinc-400">
-              <Loader2 className="w-5 h-5 animate-spin text-[var(--brand-primary)]" />
+              <Loader2 className="w-5 h-5 animate-spin text-[#9146FF]" />
               <span>
                 {pickLang(lang, {
                   es: 'Cargando títulos...',
@@ -241,7 +266,7 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
                     type="button"
                     disabled={loadingDiscover}
                     onClick={() => fetchDiscoveryGrid(discoverPage + 1, true)}
-                    className="min-h-12 px-6 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-bold text-white flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="min-h-12 px-6 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-bold text-white flex items-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {loadingDiscover ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -269,7 +294,7 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-lg bg-white/[0.04] skeleton-shimmer"
+              className="w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-2xl bg-white/[0.04] skeleton-shimmer"
             />
           ))}
         </div>
@@ -283,9 +308,21 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
 
           return (
             <section key={col.id} className="space-y-3">
-              <h3 className="font-display font-bold text-base sm:text-lg text-white tracking-tight px-0.5">
-                {title}
-              </h3>
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <h3 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
+                  {title}
+                </h3>
+                {onViewAllCollection && (
+                  <button
+                    type="button"
+                    onClick={() => onViewAllCollection(col.mediaType)}
+                    className="text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  >
+                    <span>{pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })}</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
 
               <div className="scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1">
                 {col.items.map((item, idx) => (

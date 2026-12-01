@@ -93,13 +93,14 @@ export function sanitizeEmbedScript(rawJs: string, _scriptUrl = ''): string {
       'if(false)'
     )
     .replace(
-      /document\.body\.innerHTML\s*=\s*(['"`])(?:(?!\1).)*?Please Disable Sandbox(?:(?!\1).)*?\1/gi,
+      /document\.body\.(?:innerHTML|textContent|innerText)\s*=\s*(['"`])(?:(?!\1).)*?(?:Please\s+Disable\s+Sandbox|Disable\s+Sandbox|Sandbox\s*(?:is\s+)?not\s+allowed)(?:(?!\1).)*?\1/gi,
       'void 0'
     )
     .replace(
-      /document\.body\.innerHTML\s*=\s*(['"`])(?:(?!\1).)*?Sandbox(?:\s+is)?\s+not\s+allowed(?:(?!\1).)*?\1/gi,
-      'void 0'
+      /(['"`])(?:(?!\1).)*?Please\s+Disable\s+Sandbox(?:(?!\1).)*?\1/gi,
+      '"Stream Ready"'
     )
+    .replace(/window\.frameElement\b/g, 'null')
     .replace(/\.hasAttribute\(\s*(['"`])sandbox\1\s*\)/g, '&&false')
     .replace(
       /function\s+opaqueOrigin\s*\(\s*\)\s*\{/g,
@@ -431,6 +432,23 @@ export function sanitizeEmbedHtml(rawHtml: string, baseHref: string): string {
     }
   }catch(e){}
   try{Object.defineProperty(window,'open',{value:function(){return null;},writable:false,configurable:false});}catch(e){window.open=function(){return null;};}
+  try{Object.defineProperty(window,'frameElement',{configurable:true,get:function(){return null;}});}catch(e){}
+  try{
+    var __origInnerDesc=Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML');
+    if(__origInnerDesc&&__origInnerDesc.set&&__origInnerDesc.get){
+      Object.defineProperty(Element.prototype,'innerHTML',{
+        configurable:true,
+        get:function(){return __origInnerDesc.get.call(this);},
+        set:function(v){
+          var txt=String(v||'');
+          if((this===document.body||this===document.documentElement)&&/Please\\s+Disable\\s+Sandbox|Sandbox\\s*(?:is\\s+)?not\\s+allowed|Remove\\s+the\\s+sandbox\\s+attribute/i.test(txt)){
+            return txt;
+          }
+          return __origInnerDesc.set.call(this,v);
+        }
+      });
+    }
+  }catch(e){}
   try{window.Sandboxed=function(){return false;};window.isReallySandboxed=function(){return false;};window.sandboxVerdict=function(){return 'clean';};window.opaqueOrigin=function(){return false;};window.popupsBlocked=function(){return false;};}catch(e){}
   try{
     var __notifiedPlay=false;

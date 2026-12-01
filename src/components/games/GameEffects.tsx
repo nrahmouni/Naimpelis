@@ -1,17 +1,23 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Award,
   RefreshCw,
   RotateCcw,
   Smile,
-  Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { socketService } from '../../services/socket';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import type { AppLanguage, Participant } from '../../types';
+
+const RobotMascot3DBadge = lazyWithRetry(() =>
+  import('./arcade/RobotMascot3DBadge').then((m) => ({ default: m.RobotMascot3DBadge }))
+);
+const RiveInteractiveBadge = lazyWithRetry(() =>
+  import('./arcade/RiveInteractiveBadge').then((m) => ({ default: m.RiveInteractiveBadge }))
+);
 
 export type GameSfxKind =
   | 'card_play'
@@ -377,13 +383,24 @@ export const VictoryCelebrationOverlay: React.FC<{
         }`}
       >
         <div className="rounded-[15px] bg-gradient-to-b from-[#181622] via-[#0f1118] to-[#070b14] px-5 py-5 flex flex-col items-center gap-2.5">
-          <div className="w-16 h-16 rounded-2xl bg-[#12141e]/90 border border-white/15 flex items-center justify-center shadow-inner">
-            {isDefeat ? (
-              <Award className="w-8 h-8 text-zinc-300" />
-            ) : (
-              <Trophy className={`w-8 h-8 ${isDraw ? 'text-slate-200' : 'text-amber-300'}`} />
-            )}
-          </div>
+          {/* Rigged 3D Animated Character + Rive Celebration Badges */}
+          <React.Suspense fallback={<div className="h-24 w-24" />}>
+            <div className="flex items-center justify-center gap-3">
+              <div className="w-24 h-24 rounded-lg bg-[#12141e]/80 border border-white/10 flex items-center justify-center relative overflow-hidden shadow-inner">
+                <RobotMascot3DBadge
+                  clip={isDefeat ? 'Wave' : isDraw ? 'ThumbsUp' : 'Dance'}
+                  character={isDefeat ? 'robot' : isDraw ? 'xbot' : 'robot'}
+                  className="w-24 h-24"
+                  label={title}
+                />
+              </div>
+              {!isDefeat && (
+                <div className="w-14 h-14 rounded-lg bg-[#12141e]/80 border border-white/10 overflow-hidden shrink-0">
+                  <RiveInteractiveBadge theme="vehicles" interactive className="w-full h-full" />
+                </div>
+              )}
+            </div>
+          </React.Suspense>
 
           <div
             className={`font-display text-lg font-black tracking-tight text-balance ${

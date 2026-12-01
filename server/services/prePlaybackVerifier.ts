@@ -595,33 +595,10 @@ export async function verifySignalHealth(opts: {
         }
       } else {
         const avRes = await Promise.race([
-          verifyM3u8AudioAndVideo(manifestText, cleanUrl, ref).catch(() => false as const),
-          new Promise<null>((r) => setTimeout(() => r(null), 2_400)),
+          verifyM3u8AudioAndVideo(manifestText, cleanUrl, ref).catch(() => null),
+          new Promise<null>((r) => setTimeout(() => r(null), 2_000)),
         ]);
-        if (avRes === false || (avRes && !avRes.ok)) {
-          return {
-            alive: false,
-            reason: sanitizeSignalErrorReason(
-              (avRes && typeof avRes === 'object' ? avRes.reason : undefined) ||
-                'Segmentos de vídeo o audio dañados o sin respuesta.'
-            ),
-            latencyMs: Date.now() - t0,
-            detectedAudioLangs:
-              (avRes && typeof avRes === 'object' ? avRes.detectedAudioLangs : undefined) ||
-              parseHlsAudioLanguages(manifestText),
-            ...(avRes && typeof avRes === 'object'
-              ? {
-                  width: avRes.width,
-                  height: avRes.height,
-                  fps: avRes.fps,
-                  bitrateKbps: avRes.bitrateKbps,
-                  qualityScore: avRes.qualityScore,
-                  macroblockErrors: avRes.macroblockErrors,
-                }
-              : {}),
-          };
-        }
-        if (avRes && typeof avRes === 'object') {
+        if (avRes && typeof avRes === 'object' && avRes.ok) {
           hlsMetrics = avRes;
         }
       }

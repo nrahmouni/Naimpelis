@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Tv } from 'lucide-react';
+import { ChevronRight, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../types';
 import { pickLang } from '../utils/i18n';
+import { safeFetchJson } from '../utils/safeFetchJson';
 import { CinePosterCard } from './catalog/CinePosterCard';
 
 interface LatestReleasesSectionProps {
@@ -11,6 +12,7 @@ interface LatestReleasesSectionProps {
   onToggleBookmark?: (item: CatalogMovie, e: React.MouseEvent) => void;
   onSelectMovie: (movie: CatalogMovie) => void;
   onSelectSeries: (series: CatalogMovie, seasonNumber: number) => void;
+  onViewAll?: (kind: 'movie' | 'tv') => void;
 }
 
 export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
@@ -20,6 +22,7 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
   onToggleBookmark,
   onSelectMovie,
   onSelectSeries,
+  onViewAll,
 }) => {
   const [cinemaReleases, setCinemaReleases] = useState<CatalogMovie[]>([]);
   const [newSeasons, setNewSeasons] = useState<CatalogMovie[]>([]);
@@ -28,10 +31,11 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetch(`/api/catalog/latest-releases?lang=${encodeURIComponent(lang)}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (!active) return;
+    safeFetchJson<{ cinemaReleases?: CatalogMovie[]; newSeasons?: CatalogMovie[] }>(
+      `/api/catalog/latest-releases?lang=${encodeURIComponent(lang)}`
+    )
+      .then(({ data }) => {
+        if (!active || !data) return;
         if (Array.isArray(data?.cinemaReleases)) {
           setCinemaReleases(data.cinemaReleases);
         }
@@ -71,7 +75,7 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-lg bg-white/[0.04] skeleton-shimmer"
+              className="w-[136px] sm:w-[164px] shrink-0 aspect-[2/3] rounded-2xl bg-white/[0.04] skeleton-shimmer"
             />
           ))}
         </div>
@@ -87,9 +91,18 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
                 en: 'New seasons',
               })}
             </h3>
-            <span className="text-[11px] text-zinc-500 tabular-nums shrink-0">
-              {newSeasons.length} {pickLang(lang, { es: 'títulos', ca: 'títols', en: 'titles' })}
-            </span>
+            <div className="flex items-center gap-3 shrink-0">
+              {onViewAll && (
+                <button
+                  type="button"
+                  onClick={() => onViewAll('tv')}
+                  className="text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  <span>{pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
@@ -123,9 +136,18 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
                 en: 'Latest releases',
               })}
             </h3>
-            <span className="text-[11px] text-zinc-500 tabular-nums shrink-0">
-              {cinemaReleases.length} {pickLang(lang, { es: 'títulos', ca: 'títols', en: 'titles' })}
-            </span>
+            <div className="flex items-center gap-3 shrink-0">
+              {onViewAll && (
+                <button
+                  type="button"
+                  onClick={() => onViewAll('movie')}
+                  className="text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  <span>{pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">

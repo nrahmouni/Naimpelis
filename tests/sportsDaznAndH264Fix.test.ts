@@ -505,12 +505,12 @@ describe('Live stream stall watchdog & AI match broadcast insights', () => {
 
     // Initial baseline at t=1000
     expect(monitor.check(fakeVideo, 1000).action).toBe('healthy');
-    // Freeze noticed at +2000ms -> isStalled=true
-    const earlyStall = monitor.check(fakeVideo, 3000);
+    // Freeze noticed early at +1500ms -> isStalled=true
+    const earlyStall = monitor.check(fakeVideo, 2500);
     expect(earlyStall.isStalled).toBe(true);
     expect(earlyStall.action).toBe('healthy');
-    // +2500ms -> recover_signal
-    expect(monitor.check(fakeVideo, 3500).action).toBe('recover_signal');
+    // +2200ms -> recover_signal
+    expect(monitor.check(fakeVideo, 3200).action).toBe('recover_signal');
     // +5200ms -> soft_reconnect
     expect(monitor.check(fakeVideo, 6200).action).toBe('soft_reconnect');
     // +8600ms -> switch_backup
@@ -523,13 +523,12 @@ describe('Live stream stall watchdog & AI match broadcast insights', () => {
     expect(resumed.isStalled).toBe(false);
   });
 
-  it('wires silent signal refresh overlays without alarming stall banners and auto-updating Gemini AI match insights', () => {
+  it('wires non-intrusive signal refresh overlay and auto-updating Gemini AI match insights', () => {
     const overlaysSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/player/PlayerStageOverlays.tsx'),
       'utf8'
     );
-    expect(overlaysSrc).not.toContain('Señal detenida');
-    expect(overlaysSrc).not.toContain('Señal pausada');
+    expect(overlaysSrc).toContain('rtv-signal-sweep');
     expect(overlaysSrc).toContain('streamRefreshPhase');
 
     const aiRouteSrc = fs.readFileSync(

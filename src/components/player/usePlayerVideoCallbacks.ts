@@ -3,8 +3,6 @@ import { socketService } from '../../services/socket';
 import type { VideoState } from '../../types';
 import type { StreamRefreshPhase } from './playerTypes';
 import { shouldAdvanceEpisodeOnEnded } from './playerAutoNextGuard';
-import { hotMemoryStore } from '../../hot-path';
-import { driftReconciler } from '../../reconciler';
 
 interface UsePlayerVideoCallbacksParams {
   videoState: VideoState;
@@ -56,8 +54,6 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
     const vid = e.currentTarget || p.videoRef.current;
     const domCurrentTime = vid && Number.isFinite(vid.currentTime) ? vid.currentTime : 0;
     const domDuration = vid && Number.isFinite(vid.duration) ? vid.duration : 0;
-    hotMemoryStore.updatePlayback({ isPlaying: false, currentTimeSec: domCurrentTime, durationSec: domDuration });
-    void driftReconciler.sealCheckpoint('onEnded');
     if (p.videoState.url && domDuration >= 10 && domCurrentTime >= domDuration - 10) {
       p.onVideoEnded?.();
     }
@@ -87,7 +83,6 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
     const dur = e.currentTarget.duration || 0;
     const advanced = Math.abs(ct - p.latestCurrentTimeRef.current) >= 0.03;
     p.latestCurrentTimeRef.current = ct;
-    hotMemoryStore.updatePlayback({ currentTimeSec: ct, durationSec: dur, isPlaying: !e.currentTarget.paused });
     if (!e.currentTarget.paused && (advanced || e.currentTarget.readyState >= 3)) {
       p.clearBufferingIndicator();
     }
@@ -233,12 +228,6 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
 
   const onPause = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     p.setLocalPlaying(false);
-    hotMemoryStore.updatePlayback({
-      isPlaying: false,
-      currentTimeSec: e.currentTarget.currentTime || 0,
-      durationSec: e.currentTarget.duration || 0,
-    });
-    void driftReconciler.sealCheckpoint('onPause');
     if (p.controlsTimeoutRef.current) {
       clearTimeout(p.controlsTimeoutRef.current);
       p.controlsTimeoutRef.current = null;
@@ -252,12 +241,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   };
 
   const onVolumeChange = (e: React.SyntheticEvent<HTMLVideoElement>) => {
-    const nextDomMuted = e.currentTarget.muted || e.currentTarget.volume === 0;
-    const isAutoplayBlockActive = hotMemoryStore.getPlaybackSnapshot().autoplayBlockedMute;
-    // Never leak transient browser autoplay-policy mute into persisted userMuted preference
-    if (!(isAutoplayBlockActive && nextDomMuted)) {
-      p.setIsMuted(nextDomMuted);
-    }
+    p.setIsMuted(e.currentTarget.muted || e.currentTarget.volume === 0);
     p.setVolume(e.currentTarget.volume);
   };
 

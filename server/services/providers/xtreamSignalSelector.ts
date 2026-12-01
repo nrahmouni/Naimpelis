@@ -15,13 +15,7 @@ export interface RankedAccountEntry {
   cooling: boolean;
 }
 
-export const TS_FIRST_PROVIDER_IDS = new Set<string>([
-  'shark-pro',
-  'octopus-tv',
-  'vod-4k',
-  '24tv',
-  'ultra-vip',
-]);
+export const TS_FIRST_PROVIDER_IDS = new Set<string>();
 
 export function chooseLiveStreamProtocol(
   providerId: string,
@@ -172,11 +166,16 @@ export function matchPrioritySpanishChannelKey(
 
 export const PROVIDER_RELIABILITY_SCORE: Record<string, number> = {
   'octopus-tv': 200,
-  'shark-pro': 190,
-  '24tv': 175,
-  'vod-4k': 170,
-  'ultra-vip': 130,
-  'sult-vo': 115,
+  'shark-pro': 195,
+  'vod-4k': 185,
+  '24tv': 180,
+  'sult-vo': 170,
+  'ultra-vip': 160,
+  adtupac: 70,
+  'dana-4k-pro': 65,
+  '2m2h': 60,
+  '2m2h-alt': 55,
+  'active-cdns': 50,
 };
 
 export function getProviderReliabilityScore(providerId: string): number {
@@ -201,12 +200,12 @@ export function scorePriorityLiveTrack(opts: {
   if (lang === 'ES') score += 500;
   else if (lang === 'CAT' || lang === 'VOSE') score += 260;
 
-  // Transport/codec stability weight: fast H.264 / FHD beats raw/hevc/4k on compatibility & startup
+  // Quality + codec stability weight: H.264 4K/1080p prioritized ahead of slow HEVC/RAW
   const isHevcOrRaw = /\b(?:hevc|h\.?265|x265|raw)\b/i.test(hay);
   const q = String(opts.qualityLabel || '').toUpperCase();
-  if (q.includes('1080') || q.includes('FHD')) score += isHevcOrRaw ? 140 : 290;
-  else if (q.includes('720') || q.includes('HD')) score += isHevcOrRaw ? 120 : 250;
-  else if (q.includes('4K') || q.includes('UHD')) score += isHevcOrRaw ? 110 : 210;
+  if (q.includes('4K') || q.includes('UHD')) score += isHevcOrRaw ? 130 : 285;
+  else if (q.includes('1080') || q.includes('FHD')) score += isHevcOrRaw ? 140 : 290;
+  else if (q.includes('720') || q.includes('HD')) score += isHevcOrRaw ? 120 : 245;
   else score += 160;
 
   if ((opts.freeSlots ?? 1) > 0) score += 120;

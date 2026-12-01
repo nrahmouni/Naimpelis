@@ -6,7 +6,6 @@ import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId, sanitizeItemKey } from '../../utils/storage';
 import { ChannelLogoBadge } from '../ui/ChannelLogoBadge';
 import { FlagBadgeSvg } from '../ui/LanguageBadge';
-import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 interface ChinaWorldViewProps {
   lang: AppLanguage;
@@ -199,7 +198,7 @@ export const ChinaWorldView: React.FC<ChinaWorldViewProps> = ({
   return (
     <div className="space-y-4 pb-20 sm:pb-8">
       {/* HEADER */}
-      <section className="rounded-xl bg-[#050509]/82 border border-white/[0.08] p-4 sm:p-5 space-y-3">
+      <section className="rounded-xl streamvid-surface p-4 sm:p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2.5 flex-wrap">
@@ -400,80 +399,79 @@ export const ChinaWorldView: React.FC<ChinaWorldViewProps> = ({
             );
 
             return (
-              <MagneticTiltCard key={ch.id} className="h-full" maxTiltDeg={5} sheenTone="rgba(239, 68, 68, 0.16)">
-                <div
-                  className={`h-full rounded-lg border p-3 flex items-center justify-between gap-3 transition-all ${
-                    isPlaying
-                      ? 'bg-[#DC2626]/20 border-[var(--semantic-live)] text-white'
-                      : 'bg-[#050509]/80 hover:bg-[#0a0a14]/90 border-white/[0.08] hover:border-[var(--semantic-live)]/50 text-white'
-                  }`}
+              <div
+                key={ch.id}
+                className={`rounded-lg border p-3 flex items-center justify-between gap-3 transition-all ${
+                  isPlaying
+                    ? 'bg-[#DC2626]/20 border-[var(--semantic-live)] text-white'
+                    : 'bg-[var(--bg-surface)] hover:bg-[#141724] border-white/[0.08] hover:border-[var(--semantic-live)]/50 text-white'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('success');
+                    onPlayTdtChannel(ch, 0);
+                  }}
+                  className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                 >
+                  <ChannelLogoBadge channel={ch} size="md" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <FlagBadgeSvg
+                        code="cn"
+                        className="w-3.5 h-2.5 shrink-0 rounded-[1px]"
+                      />
+                      <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
+                        {ch.name}
+                      </p>
+                    </div>
+                    <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                      {ch.network || 'China · 中文'}
+                    </p>
+                    <p className="text-[10px] font-mono text-[#FCA5A5] mt-0.5 tabular-nums">
+                      {ch.quality || 'HD'} · {Math.max(1, ch.channels.length)} {lang === 'zh' ? '路信号' : 'señ.'}
+                    </p>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onToggleChannelFavorite({
+                        favId,
+                        title: ch.name,
+                        channelLabel: ch.shortMark || ch.name.slice(0, 4).toUpperCase(),
+                        channelUrl: ch.channels[0]?.sourceUrl || '',
+                        competition: ch.network,
+                        sport: isChinaSportsChannel(ch) ? 'soccer' : 'tdt',
+                      });
+                    }}
+                    aria-label={faved ? 'Quitar favorito' : 'Añadir favorito'}
+                    className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+                      faved
+                        ? 'bg-[var(--semantic-live)]/20 border-[var(--semantic-live)]/50 text-[#FCA5A5]'
+                        : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Star className={`w-3.5 h-3.5 ${faved ? 'fill-current' : ''}`} />
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
                       triggerHaptic('success');
                       onPlayTdtChannel(ch, 0);
                     }}
-                    className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                    aria-label={`Reproducir ${ch.name}`}
+                    className="w-9 h-9 rounded-xl bg-[#DC2626] hover:bg-[var(--semantic-live)] text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
                   >
-                    <ChannelLogoBadge channel={ch} size="md" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <FlagBadgeSvg
-                          code="cn"
-                          className="w-3.5 h-2.5 shrink-0 rounded-[1px]"
-                        />
-                        <p className="font-display font-bold text-xs sm:text-[13px] text-white truncate">
-                          {ch.name}
-                        </p>
-                      </div>
-                      <p className="text-[11px] text-zinc-400 truncate mt-0.5">
-                        {ch.network || 'China · 中文'}
-                      </p>
-                      <p className="text-[10px] font-mono text-[#FCA5A5] mt-0.5 tabular-nums">
-                        {ch.quality || 'HD'} · {Math.max(1, ch.channels.length)} {lang === 'zh' ? '路信号' : 'señ.'}
-                      </p>
-                    </div>
+                    <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                   </button>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('light');
-                        onToggleChannelFavorite({
-                          favId,
-                          title: ch.name,
-                          channelLabel: ch.shortMark || ch.name.slice(0, 4).toUpperCase(),
-                          channelUrl: ch.channels[0]?.sourceUrl || '',
-                          competition: ch.network,
-                          sport: isChinaSportsChannel(ch) ? 'soccer' : 'tdt',
-                        });
-                      }}
-                      aria-label={faved ? 'Quitar favorito' : 'Añadir favorito'}
-                      className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
-                        faved
-                          ? 'bg-[var(--semantic-live)]/20 border-[var(--semantic-live)]/50 text-[#FCA5A5]'
-                          : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      <Star className={`w-3.5 h-3.5 ${faved ? 'fill-current' : ''}`} />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('success');
-                        onPlayTdtChannel(ch, 0);
-                      }}
-                      aria-label={`Reproducir ${ch.name}`}
-                      className="w-9 h-9 rounded-xl bg-[#DC2626] hover:bg-[var(--semantic-live)] text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                    </button>
-                  </div>
                 </div>
-              </MagneticTiltCard>
+              </div>
             );
           })}
         </div>

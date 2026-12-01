@@ -166,6 +166,7 @@ export function registerProvidersRoutes(
     const sort = String(req.query.sort || 'quality').trim() === 'castellano' ? 'castellano' : 'quality';
     const offset = Math.max(0, parseInt(String(req.query.offset || '0'), 10) || 0);
     const limit = Math.max(12, Math.min(120, parseInt(String(req.query.limit || '48'), 10) || 48));
+    const grouped = String(req.query.grouped || '1').trim() !== '0';
 
     if (scope !== 'all' && getDefaultProviderById(scope)) {
       await syncProviderCatalog(scope, false).catch(() => null);
@@ -180,6 +181,7 @@ export function registerProvidersRoutes(
       sort,
       offset,
       limit,
+      grouped,
     });
 
     res.json({

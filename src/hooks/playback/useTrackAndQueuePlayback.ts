@@ -2,6 +2,7 @@ import { socketService } from '../../services/socket';
 import { playCinemaSound, triggerHaptic } from '../../utils/haptics';
 import { sanitizeItemKey } from '../../utils/storage';
 import { isAbortError } from '../../utils/appSessionHelpers';
+import { safeFetchJson } from '../../utils/safeFetchJson';
 import type {
   CatalogMovie,
   MultiScreenSourceInput,
@@ -24,18 +25,11 @@ import {
 } from '../../utils/playbackFailureState';
 import {
   extractLiveStreamWithFallbacks,
-  getMaxSecondaryStreams,
-  getPlatformMaxMultiScreens,
   inferResolverType,
+  MAX_SECONDARY_STREAMS,
   removeSecondaryStreamAt,
   upsertSecondaryStreamList,
 } from './multiScreenHelpers';
-import { sanitizeClientSignalError } from '../../utils/signalErrorMessages';
-import {
-  fetchWithHardTimeout,
-  isPreplayTimeoutError,
-  verifyStreamsBeforePlay,
-} from './preplayClientGuard';
 
 const failedRuntimeUrlsByStream = new Map<string, Map<string, number>>();
 const LIVE_TRACK_FAILURE_COOLDOWN_MS = 45_000;
@@ -112,21 +106,21 @@ export function createTrackAndQueuePlaybackHandlers(
     return fallbackMode || 'hls';
   };
 
-  const handleSelectTrack = async (trackIndex: number, resumeTimeSec: number): Promise<boolean> => {
+  const handleSelectTrack = async (trackIndex: number, resumeTimeSec: number) => {
     if (!canChangeMedia) {
       showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
-      return false;
+      return;
     }
     const targetTrack = videoState.tracks[trackIndex];
-    if (!targetTrack) return false;
+    if (!targetTrack) return;
 
     if (targetTrack.resolverType === 'cloud_browser' && targetTrack.sourceUrl) {
       if (sessionMode === 'solo') {
         setExtractionError('El navegador Cloud HD requiere modo sala. Pulsa «Ver con amigos».');
-        return false;
+        return;
       }
       socketService.startCloudBrowser(targetTrack.sourceUrl, profileName);
-      return true;
+      return;
     }
 
     const resumeAt = videoState.isLive ? 0 : resumeTimeSec;
@@ -135,83 +129,15 @@ export function createTrackAndQueuePlaybackHandlers(
       videoState.isLive &&
       Boolean(
         targetTrack.sourceUrl &&
-          (/^\/api\/(?:providers\/(?:stream|live)|belix\/stream|xtream\/stream|iptv\/live|dvb-live|hls-proxy|stream\b)/i.test(
+          (/^\/api\/(?:providers\/stream|belix\/stream|xtream\/stream|iptv\/live|dvb-live|hls-proxy|stream\b)/i.test(
             targetTrack.sourceUrl
           ) ||
             /(\.m3u8|\.mp4)(\?|$)/i.test(targetTrack.sourceUrl))
       );
 
     if (targetTrack.resolvedStreamUrl || isInstantLiveTrack) {
-      let chosenTrackUrl = targetTrack.resolvedStreamUrl || targetTrack.sourceUrl;
-      const isPreVerifiedBackup =
-        Boolean(videoState.backupStreamUrl) && chosenTrackUrl === videoState.backupStreamUrl;
-      const { reqSeq, signal } = beginMediaExtraction();
-
-      if (!isPreVerifiedBackup) {
-        try {
-          const check = await verifyStreamsBeforePlay({
-            channelName: videoState.title || targetTrack.label,
-            preferLang: String(targetTrack.lang || 'ES').toUpperCase(),
-            tracks: [
-              {
-                id: targetTrack.id,
-                label: targetTrack.label,
-                lang: targetTrack.lang || 'ES',
-                sourceUrl: chosenTrackUrl,
-                resolverType: targetTrack.resolverType || (videoState.isLive ? 'tdt_hls' : 'direct_hls'),
-              },
-            ],
-            signal,
-            timeoutMs: 4_800,
-          });
-          if (reqSeq !== extractionReqSeqRef.current) return false;
-          if (check.ok && check.resolvedStreamUrl) {
-            chosenTrackUrl = check.resolvedStreamUrl;
-          }
-          if (!check.ok) {
-            isExtractingRef.current = false;
-            setIsExtracting(false);
-            const friendlyErr = sanitizeClientSignalError(
-              check.error,
-              videoState.isLive
-                ? 'Mantenemos tu emisión actual.'
-                : `La pista "${targetTrack.label}" no está operativa ahora mismo.`
-            );
-            if (videoState.isLive) {
-              showLanguageNotice({
-                type: 'warning',
-                title: `⚠️ Señal inestable o caída: ${targetTrack.label}`,
-                subtitle: friendlyErr,
-              });
-              return false;
-            }
-            setExtractionError(friendlyErr);
-            showLanguageNotice({
-              type: 'warning',
-              title: `⚠️ Pista inactiva: ${targetTrack.label}`,
-              subtitle: friendlyErr,
-            });
-            return false;
-          }
-        } catch (err) {
-          if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return false;
-          if (isPreplayTimeoutError(err)) {
-            isExtractingRef.current = false;
-            setIsExtracting(false);
-            if (!videoState.isLive) {
-              setExtractionError(err.message);
-            }
-            showLanguageNotice({
-              type: 'warning',
-              title: `⚠️ Tiempo agotado verificando ${targetTrack.label}`,
-              subtitle: 'Mantenemos tu reproducción actual para evitar bloqueos.',
-            });
-            return false;
-          }
-          return false;
-        }
-      }
-
+      const chosenTrackUrl = targetTrack.resolvedStreamUrl || targetTrack.sourceUrl;
+      beginMediaExtraction();
       clearExtractionSnapshot();
       isExtractingRef.current = false;
       setIsExtracting(false);
@@ -231,7 +157,17 @@ export function createTrackAndQueuePlaybackHandlers(
       videoStateUrlRef.current = instantState.url;
       setVideoState(instantState);
       commitVideoStateSync('change_url', instantState);
-      return true;
+      showLanguageNotice({
+        type: 'connecting',
+        title: `⏳ Conectando fuente: ${targetTrack.label}`,
+        subtitle:
+          resumeAt > 3 && (nextMode === 'hls' || nextMode === 'direct')
+            ? `Sincronizando en el segundo (${Math.floor(resumeAt / 60)}:${String(
+                Math.floor(resumeAt % 60)
+              ).padStart(2, '0')})...`
+            : 'Cargando señal HD...',
+      });
+      return;
     }
 
     const { reqSeq, signal } = beginMediaExtraction();
@@ -259,38 +195,18 @@ export function createTrackAndQueuePlaybackHandlers(
         title: videoState.title,
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
       });
-      const res = await fetchWithHardTimeout(
-        `/api/extract/stream?${params.toString()}`,
-        {},
-        signal,
-        12_500
-      );
+      const res = await fetch(`/api/extract/stream?${params.toString()}`, { signal });
       const data = await res.json().catch(() => null);
-      if (reqSeq !== extractionReqSeqRef.current) return false;
+      if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!res.ok || !data?.success || !data?.streamUrl) {
-        if (targetTrack.sourceUrl) {
-          fetch('/api/metrics/qoe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              platform: 'web',
-              startupMs: 0,
-              rebufferCount: 0,
-              rebufferMs: 0,
-              stallFailoverUsed: false,
-              sourceUrl: targetTrack.sourceUrl,
-              failed: true,
-            }),
-          }).catch(() => {});
-        }
         if (videoState.isLive) {
           showLanguageNotice({
             type: 'warning',
             title: `⚠️ Señal no disponible: ${targetTrack.label}`,
             subtitle: 'Mantenemos tu emisión actual. Puedes elegir otra señal manualmente.',
           });
-          return false;
+          return;
         }
 
         const requestedLang = String(targetTrack.lang || '').toUpperCase();
@@ -321,7 +237,7 @@ export function createTrackAndQueuePlaybackHandlers(
           setTimeout(() => {
             void handleSelectTrack(adjustedBackupIdx, resumeAt);
           }, 10);
-          return false;
+          return;
         }
 
         const msg = `El servidor de "${targetTrack.label}" no responde ahora mismo.`;
@@ -331,7 +247,7 @@ export function createTrackAndQueuePlaybackHandlers(
           title: `Servidor caído: ${targetTrack.label}`,
           subtitle: 'Se ha ocultado la pista inactiva automáticamente.',
         });
-        return false;
+        return;
       }
 
       const updatedTracks = videoState.tracks.map((tr, idx) =>
@@ -356,9 +272,15 @@ export function createTrackAndQueuePlaybackHandlers(
       videoStateUrlRef.current = nextState.url;
       setVideoState(nextState);
       commitVideoStateSync('change_url', nextState);
-      return true;
+      showLanguageNotice({
+        type: 'connecting',
+        title: `⏳ Conectando fuente: ${targetTrack.label}`,
+        subtitle: videoState.isLive
+          ? 'Abriendo señal en directo...'
+          : 'Cargando audio en la sala...',
+      });
     } catch (err: unknown) {
-      if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return false;
+      if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
       if (!videoState.isLive) {
         setExtractionError('Error al cambiar de fuente.');
       }
@@ -367,7 +289,6 @@ export function createTrackAndQueuePlaybackHandlers(
         title: `⚠️ Error al conectar ${targetTrack.label}`,
         subtitle: 'No se pudo conectar con ese servidor.',
       });
-      return false;
     } finally {
       if (reqSeq === extractionReqSeqRef.current) {
         isExtractingRef.current = false;
@@ -377,10 +298,10 @@ export function createTrackAndQueuePlaybackHandlers(
   };
 
   const handleAutoSwitchBackupTrack = async (
-    _reason = 'h264_recovery',
+    reason = 'h264_recovery',
     atSec?: number
   ): Promise<boolean> => {
-    if (!canChangeMedia || isExtractingRef.current || videoState.tracks.length <= 1) return false;
+    if (!canChangeMedia || videoState.tracks.length <= 1) return false;
 
     const streamKey = getFailureStreamKey({
       isLive: videoState.isLive,
@@ -424,110 +345,85 @@ export function createTrackAndQueuePlaybackHandlers(
           }
         }
       }
-      fetch('/api/metrics/qoe', {
+      fetch('/api/telemetry/qoe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          platform: 'web',
-          startupMs: 0,
-          rebufferCount: 0,
-          rebufferMs: 0,
-          stallFailoverUsed: true,
+          type: 'error',
           sourceUrl: currentRawUrl,
-          failed: true,
+          reason,
         }),
       }).catch(() => {});
     }
 
-    const triedIndices = new Set<number>([videoState.activeTrackIndex]);
-    const maxAttempts = Math.min(3, Math.max(1, videoState.tracks.length - 1));
-    let noticeShown = false;
-
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      if (isExtractingRef.current) return false;
-      const failedSet = new Set<string>(failedMap.keys());
-      let nextIdx = -1;
-      if (videoState.isLive) {
-        nextIdx = pickBestCleanSatelliteTrackIndex(
-          videoState.tracks,
-          videoState.activeTrackIndex,
-          failedSet
-        );
-        if (nextIdx === -1 && videoState.tracks.length > 1) {
-          const oldestBackup = videoState.tracks
-            .map((tr, idx) => ({
-              tr,
-              idx,
-              failedAt: failedMap!.get(normalizeFailureTrackUrl(tr.sourceUrl)) || 0,
-            }))
-            .filter(
-              ({ tr, idx }) =>
-                !triedIndices.has(idx) &&
-                Boolean(tr.sourceUrl) &&
-                tr.resolverType !== 'cloud_browser'
-            )
-            .sort((a, b) => a.failedAt - b.failedAt)[0];
-          if (oldestBackup) {
-            failedMap.delete(normalizeFailureTrackUrl(oldestBackup.tr.sourceUrl));
-            nextIdx = oldestBackup.idx;
-          }
+    const failedSet = new Set<string>(failedMap.keys());
+    let nextIdx = -1;
+    if (videoState.isLive) {
+      nextIdx = pickBestCleanSatelliteTrackIndex(
+        videoState.tracks,
+        videoState.activeTrackIndex,
+        failedSet
+      );
+      if (nextIdx === -1 && videoState.tracks.length > 1) {
+        const oldestBackup = videoState.tracks
+          .map((tr, idx) => ({
+            tr,
+            idx,
+            failedAt: failedMap!.get(normalizeFailureTrackUrl(tr.sourceUrl)) || 0,
+          }))
+          .filter(
+            ({ tr, idx }) =>
+              idx !== videoState.activeTrackIndex &&
+              Boolean(tr.sourceUrl) &&
+              tr.resolverType !== 'cloud_browser'
+          )
+          .sort((a, b) => a.failedAt - b.failedAt)[0];
+        if (oldestBackup) {
+          failedMap.delete(normalizeFailureTrackUrl(oldestBackup.tr.sourceUrl));
+          nextIdx = oldestBackup.idx;
         }
-      } else {
-        nextIdx = pickNextVodBackupTrackIndex(
-          videoState.tracks,
-          videoState.activeTrackIndex,
-          failedSet
+      }
+    } else {
+      nextIdx = pickNextVodBackupTrackIndex(
+        videoState.tracks,
+        videoState.activeTrackIndex,
+        failedSet
+      );
+    }
+
+    if (nextIdx === -1) {
+      if (!videoState.isLive) {
+        setIsExtracting(false);
+        isExtractingRef.current = false;
+        setExtractionError(
+          'Ninguno de los servidores disponibles respondió para este título. Prueba otra versión o título.'
         );
-      }
-
-      if (nextIdx === -1 || triedIndices.has(nextIdx)) {
-        break;
-      }
-      triedIndices.add(nextIdx);
-
-      const backupTrack = videoState.tracks[nextIdx];
-      const resumeSec = videoState.isLive
-        ? 0
-        : Math.max(0, Math.floor(atSec ?? (videoState.currentTime || 0)));
-
-      if (!noticeShown) {
-        noticeShown = true;
         showLanguageNotice({
-          type: 'warning',
-          title: videoState.isLive
-            ? '⚡ Pista HD alternativa activada'
-            : '⚡ Servidor alternativo activado',
-          subtitle: videoState.isLive
-            ? `Conmutando a ${backupTrack.label} para mantener emisión estable.`
-            : `Probando automáticamente ${backupTrack.label}.`,
+          type: 'error',
+          title: '⚠️ Sin servidores operativos',
+          subtitle: 'Se probaron todas las fuentes disponibles sin respuesta válida.',
         });
       }
-
-      const switched = await handleSelectTrack(nextIdx, resumeSec);
-      if (switched) {
-        return true;
-      }
-
-      const failMs = Date.now();
-      const failedRaw = normalizeFailureTrackUrl(backupTrack.sourceUrl);
-      const failedResolved = normalizeFailureTrackUrl(backupTrack.resolvedStreamUrl);
-      if (failedRaw) failedMap.set(failedRaw, failMs);
-      if (failedResolved) failedMap.set(failedResolved, failMs);
+      return false;
     }
 
-    if (!videoState.isLive) {
-      setIsExtracting(false);
-      isExtractingRef.current = false;
-      setExtractionError(
-        'Ninguno de los servidores disponibles respondió para este título. Prueba otra versión o título.'
-      );
-      showLanguageNotice({
-        type: 'error',
-        title: '⚠️ Sin servidores operativos',
-        subtitle: 'Se probaron todas las fuentes disponibles sin respuesta válida.',
-      });
-    }
-    return false;
+    const backupTrack = videoState.tracks[nextIdx];
+    const resumeSec = videoState.isLive
+      ? 0
+      : Math.max(0, Math.floor(atSec ?? (videoState.currentTime || 0)));
+
+    showLanguageNotice({
+      type: 'warning',
+      title: videoState.isLive
+        ? '⚡ Pista 1080p alternativa activada'
+        : '⚡ Servidor alternativo activado',
+      subtitle: videoState.isLive
+        ? `Conmutando a ${backupTrack.label} para evitar cortes H.264.`
+        : `Probando automáticamente ${backupTrack.label}.`,
+    });
+
+    await handleSelectTrack(nextIdx, resumeSec);
+    return true;
   };
 
   const handlePlayCustomUrl = async (
@@ -559,16 +455,20 @@ export function createTrackAndQueuePlaybackHandlers(
         ...(meta?.title ? { title: meta.title } : {}),
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
       });
-      const res = await fetchWithHardTimeout(
-        `/api/extract/stream?${params.toString()}`,
-        {},
-        signal,
-        12_500
-      );
-      const data = await res.json().catch(() => null);
+      const { ok: resOk, data } = await safeFetchJson<{
+        success?: boolean;
+        streamUrl?: string;
+        mode?: VideoState['mode'];
+        title?: string;
+        poster?: string;
+        backdrop?: string;
+        resolvedLabel?: string;
+        tracks?: StreamTrack[];
+        subtitles?: VideoState['subtitles'];
+      }>(`/api/extract/stream?${params.toString()}`, { signal });
       if (reqSeq !== extractionReqSeqRef.current) return;
 
-      if (res.ok && data?.success && data?.streamUrl) {
+      if (resOk && data?.success && data?.streamUrl) {
         if (data.mode === 'cloud') {
           clearExtractionSnapshot();
           if (sessionMode === 'solo') {
@@ -623,12 +523,8 @@ export function createTrackAndQueuePlaybackHandlers(
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
       clearExtractionSnapshot();
-      if (sessionMode === 'solo' || isPreplayTimeoutError(err)) {
-        setExtractionError(
-          isPreplayTimeoutError(err)
-            ? err.message
-            : 'No se pudo cargar este enlace directo.'
-        );
+      if (sessionMode === 'solo') {
+        setExtractionError('No se pudo cargar este enlace directo.');
         return;
       }
       socketService.startCloudBrowser(rawUrl, profileName);
@@ -813,7 +709,6 @@ export function createTrackAndQueuePlaybackHandlers(
         const { list } = upsertSecondaryStreamList(prev, nextItem, {
           preferredSlotIndex: optsArg.preferredSlotIndex,
           activeAudioSlot,
-          maxTotalScreens: getPlatformMaxMultiScreens(),
         });
         return list;
       });
@@ -833,10 +728,9 @@ export function createTrackAndQueuePlaybackHandlers(
   };
 
   const handleLaunchMultiMatchPreset = async (sources: MultiScreenSourceInput[]) => {
-    const platformMaxScreens = getPlatformMaxMultiScreens();
     const cleanSources = (sources || [])
       .filter((s) => Boolean(s?.sourceUrl?.trim()))
-      .slice(0, platformMaxScreens);
+      .slice(0, MAX_SECONDARY_STREAMS + 1);
     if (cleanSources.length === 0) return;
 
     if (!canChangeMedia) {
@@ -971,7 +865,7 @@ export function createTrackAndQueuePlaybackHandlers(
       setActiveMovieContext(null);
       videoStateUrlRef.current = nextMainState.url;
       setVideoState(nextMainState);
-      setSecondaryStreams(nextSecondary.slice(0, getMaxSecondaryStreams(platformMaxScreens)));
+      setSecondaryStreams(nextSecondary.slice(0, MAX_SECONDARY_STREAMS));
       setActiveAudioSlot(0);
       commitVideoStateSync('change_url', nextMainState);
       playCinemaSound('play');

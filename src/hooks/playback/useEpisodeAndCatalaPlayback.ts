@@ -5,6 +5,7 @@ import { addWatchHistoryItem, sanitizeItemKey } from '../../utils/storage';
 import { upsertCloudWatchHistory } from '../../services/userCloudSync';
 import { isAbortError } from '../../utils/appSessionHelpers';
 import { useAppStore } from '../../store/useAppStore';
+import { safeFetchJson } from '../../utils/safeFetchJson';
 import type {
   CatalaEpisodeItem,
   CatalaSeriesDetails,
@@ -13,7 +14,6 @@ import type {
   YouTubeSearchItem,
 } from '../../types';
 import type { PlaybackCoreContext } from './playbackTypes';
-import { fetchWithHardTimeout, isPreplayTimeoutError } from './preplayClientGuard';
 
 export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
   const {
@@ -75,10 +75,9 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
       if (meta.season <= 1) return;
       targetSeason = meta.season - 1;
       try {
-        const seasonRes = await fetch(
+        const { data: seasonData } = await safeFetchJson<{ details?: { episodes?: unknown[] } }>(
           `/api/catalog/tv/${meta.tmdbId}?season=${targetSeason}&lang=${lang}`
         );
-        const seasonData = await seasonRes.json();
         const epsCount = Array.isArray(seasonData?.details?.episodes)
           ? seasonData.details.episodes.length
           : 0;
@@ -138,15 +137,15 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
         title: meta.seriesTitle,
         ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
       });
-      const res = await fetchWithHardTimeout(
-        `/api/extract/stream?${params.toString()}`,
-        {},
-        signal,
-        13_500
-      );
-      const data = await res.json().catch(() => null);
+      const { ok: resOk, data } = await safeFetchJson<{
+        success?: boolean;
+        streamUrl?: string;
+        mode?: VideoState['mode'];
+        tracks?: StreamTrack[];
+        subtitles?: VideoState['subtitles'];
+      }>(`/api/extract/stream?${params.toString()}`, { signal });
       if (reqSeq !== extractionReqSeqRef.current) return;
-      if (!res.ok || !data?.success || !data?.streamUrl) {
+      if (!resOk || !data?.success || !data?.streamUrl) {
         setExtractionError(
           delta > 0
             ? 'No hay más episodios disponibles en esta temporada.'
@@ -222,9 +221,7 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
     } catch (err: unknown) {
       if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
       setExtractionError(
-        isPreplayTimeoutError(err)
-          ? err.message
-          : delta > 0
+        delta > 0
           ? 'Error al cargar el siguiente episodio.'
           : 'Error al cargar el capítulo anterior.'
       );
@@ -308,15 +305,17 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
       setLoadingItemId(episode.id);
       setExtractionLabel(`${series.title} · Carregant senyal 3Cat en català...`);
       try {
-        const res = await fetchWithHardTimeout(
+        const { ok: resOk, data } = await safeFetchJson<{
+          success?: boolean;
+          streamUrl?: string;
+          mode?: VideoState['mode'];
+          tracks?: StreamTrack[];
+        }>(
           `/api/extract/catala-3cat?vidId=${encodeURIComponent(episode.ccmaVideoId)}`,
-          {},
-          signal,
-          13_500
+          { signal }
         );
-        const data = await res.json().catch(() => null);
         if (reqSeq !== extractionReqSeqRef.current) return;
-        if (!res.ok || !data?.success || !data?.streamUrl) {
+        if (!resOk || !data?.success || !data?.streamUrl) {
           setExtractionError('Aquest capítol de 3Cat no està disponible ara mateix.');
           return;
         }
@@ -362,11 +361,7 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
         playCinemaSound('play');
       } catch (err: unknown) {
         if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
-        setExtractionError(
-          isPreplayTimeoutError(err)
-            ? err.message
-            : 'Error en connectar amb el servidor de 3Cat.'
-        );
+        setExtractionError('Error en connectar amb el servidor de 3Cat.');
       } finally {
         if (reqSeq === extractionReqSeqRef.current) {
           isExtractingRef.current = false;

@@ -1,13 +1,11 @@
-import React, { useCallback, useEffect } from 'react';
-import { Check, Search } from 'lucide-react';
+import React, { useCallback, useState } from 'react';
+import { Check } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
-import { RiffanBackIcon, RiffanLoaderR } from './components/ui/RiffanIcons';
+import { RiffanLoaderR } from './components/ui/RiffanIcons';
 import { pickLang } from './utils/i18n';
 import { socketService } from './services/socket';
-import { playTvFocusTick, triggerHaptic } from './utils/haptics';
+import { triggerHaptic } from './utils/haptics';
 import { showAppShareToast } from './utils/shareDedicatedLink';
-import { NaimBrandLogo } from './components/NaimBrandLogo';
-import { getMonogramInitials } from './components/MobileViewportGuard';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { PreviewAutoEscapeBanner } from './components/player/PreviewAutoEscapeBanner';
 import { FloatingRoomBubble } from './components/FloatingRoomBubble';
@@ -19,11 +17,14 @@ import { useAppController } from './hooks/useAppController';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { GlobalMusicLayer } from './components/music/GlobalMusicLayer';
 import { useMusicStore } from './store/useMusicStore';
-import { ToastViewport } from './design-system/primitives/Toast';
-import { RiffanCommandPaletteHost } from './components/navigation/RiffanCommandPaletteHost';
-import { MobileBottomNav } from './components/navigation/MobileBottomNav';
-import { useFeatureFlag } from './hooks/useFeatureFlag';
 import { useAppStore } from './store/useAppStore';
+import {
+  ClipboxBottomNav,
+  ClipboxDrawer,
+  ClipboxTopBar,
+  resolveActiveClipboxTab,
+  type ClipboxTabKey,
+} from './components/AppClipboxNav';
 
 const PartySidebar = lazyWithRetry(() =>
   import('./components/PartySidebar').then((m) => ({ default: m.PartySidebar }))
@@ -46,7 +47,8 @@ export function App() {
     showVoiceAssistant, setShowVoiceAssistant,
     quickPool, quickPoolLoading, nativeApkUpdate, setNativeApkUpdate,
     reducedMotion, activeWorld,
-    cineCastellano,
+    cineTab, setCineTab, cineCastellano,
+    showWatchlistOnly, setShowWatchlistOnly,
     isFloatingRoomOpen, setIsFloatingRoomOpen, showDesignSystem, setShowDesignSystem,
     showLegalModal, setShowLegalModal, showNotificationCenter, setShowNotificationCenter,
     showCommandSearch, setShowCommandSearch, showSurpriseModal, setShowSurpriseModal,
@@ -74,51 +76,45 @@ export function App() {
     exitToastVisible, restorePlaybackOrigin,
   } = c;
 
+  const [clipboxDrawerOpen, setClipboxDrawerOpen] = useState(false);
+  const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
-  const useV2CommandPalette = useFeatureFlag('v2_command_palette', true);
 
-  // Two-layer video/OSD compositor separation: disable expensive blurs & live diffused shadows while video plays
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    document.body.classList.toggle('rtv-video-playing', Boolean(isPlayerActive && !isDockedMini));
-    document.body.setAttribute(
-      'data-video-active',
-      Boolean(isPlayerActive && !isPlayerClosedLocally) ? 'true' : 'false'
-    );
-    return () => {
-      document.body.classList.remove('rtv-video-playing');
-      document.body.removeAttribute('data-video-active');
-    };
-  }, [isPlayerActive, isDockedMini, isPlayerClosedLocally]);
+  const activeClipboxTab = resolveActiveClipboxTab({
+    activeWorld,
+    cineTab,
+    showWatchlistOnly,
+  });
 
-  // Subtle 10-foot Smart TV / keyboard focus sound tick
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    let keyboardNavActive = false;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.key)) {
-        keyboardNavActive = true;
+  const handleSelectClipboxTab = useCallback(
+    (tab: ClipboxTabKey) => {
+      if (tab === 'inicio') {
+        setShowWatchlistOnly(false);
+        enterWorld('entry');
+      } else if (tab === 'tv') {
+        setShowWatchlistOnly(false);
+        enterWorld('tv');
+      } else if (tab === 'peliculas') {
+        setShowWatchlistOnly(false);
+        useAppStore.getState().setCineProvider('all');
+        setCineTab('movies');
+        enterWorld('cine');
+      } else if (tab === 'series') {
+        setShowWatchlistOnly(false);
+        useAppStore.getState().setCineProvider('all');
+        setCineTab('series');
+        enterWorld('cine');
+      } else if (tab === 'futbol') {
+        setShowWatchlistOnly(false);
+        enterWorld('futbol');
+      } else if (tab === 'mi_lista') {
+        setCineTab('movies');
+        setShowWatchlistOnly(true);
+        enterWorld('cine', { keepWatchlist: true });
       }
-    };
-    const onPointerDown = () => {
-      keyboardNavActive = false;
-    };
-    const onFocusIn = (e: FocusEvent) => {
-      if (!keyboardNavActive && !document.documentElement.classList.contains('tv-dpad-active')) return;
-      const target = e.target as HTMLElement | null;
-      if (target && target.getAttribute('data-tv-focusable') === 'true') {
-        playTvFocusTick();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('focusin', onFocusIn, true);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('focusin', onFocusIn, true);
-    };
-  }, []);
+    },
+    [enterWorld, setCineTab, setShowWatchlistOnly]
+  );
 
   const handleDismissLanguageNotice = useCallback(() => {
     playback.setLanguageNotice(null);
@@ -170,14 +166,6 @@ export function App() {
 
   const isEarlyRoute =
     isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
-
-  const showMobileBottomNav =
-    !isEarlyRoute &&
-    !isTvMode &&
-    !isMobileKeyboardOpen &&
-    !isAutoImmersiveLandscape &&
-    activeWorld !== 'music' &&
-    !(isPlayerActive && !isDockedMini && !isPlayerClosedLocally);
 
   const handleOpenMusicWorldFromBar = useCallback(() => {
     if (!inRoom && !hasEnteredApp) {
@@ -401,135 +389,28 @@ export function App() {
             />
           )}
 
-          {activeWorld === 'entry' && !isMobileChatWithKeyboard && !isAutoImmersiveLandscape && (
-            <header className="shrink-0 z-30 h-14 px-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6 bg-[#000000] border-b border-white/[0.08] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-1 min-w-0">
-                <button
-                  type="button"
-                  data-tv-focusable="true"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    c.triggerBackStep();
-                  }}
-                  aria-label={pickLang(lang, {
-                    es: 'Volver atrás',
-                    ca: 'Tornar enrere',
-                    en: 'Go back',
-                    rif: 'Ɣer deffar',
-                    zh: '返回',
-                  })}
-                  title={pickLang(lang, {
-                    es: 'Volver atrás',
-                    ca: 'Tornar enrere',
-                    en: 'Go back',
-                    rif: 'Ɣer deffar',
-                    zh: '返回',
-                  })}
-                  className="min-w-11 min-h-11 rounded-full hover:bg-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all tv-focus-ring shrink-0"
-                >
-                  <RiffanBackIcon size={18} animate="hover" />
-                </button>
-
-                <button
-                  type="button"
-                  data-tv-focusable="true"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  aria-label="RiffanTV"
-                  className="flex items-center min-h-11 py-1 px-1.5 rounded-xl cursor-pointer active:scale-95 transition-transform group tv-focus-ring shrink-0"
-                >
-                  <NaimBrandLogo variant="full" size={28} />
-                </button>
-              </div>
-
-              <nav
-                aria-label="Navegación rápida RiffanTV"
-                className="hidden md:flex items-center gap-1 lg:gap-2.5 min-w-0"
-              >
-                {(
-                  [
-                    { id: 'cine', es: 'Cine y Series', ca: 'Cine i Sèries', en: 'Movies & TV' },
-                    { id: 'tv', es: 'TV en Directo', ca: 'TV en Directe', en: 'Live TV' },
-                    { id: 'futbol', es: 'Fútbol', ca: 'Futbol', en: 'Football' },
-                    { id: 'champions', es: 'Champions', ca: 'Champions', en: 'Champions' },
-                    { id: 'music', es: 'Música', ca: 'Música', en: 'Music' },
-                  ] as ReadonlyArray<{ id: 'cine' | 'tv' | 'futbol' | 'champions' | 'music'; es: string; ca: string; en: string; isLive?: boolean }>
-                ).map((navItem) => (
-                  <button
-                    key={navItem.id}
-                    type="button"
-                    data-tv-focusable="true"
-                    onPointerEnter={() => c.preloadWorld(navItem.id)}
-                    onClick={() => {
-                      triggerHaptic('light');
-                      enterWorld(navItem.id, { withPortal: true });
-                    }}
-                    className="min-h-11 px-2.5 lg:px-3 text-xs font-semibold text-zinc-300 hover:text-white hover:underline underline-offset-8 decoration-white/50 transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
-                  >
-                    {navItem.isLive && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" aria-hidden="true" />
-                    )}
-                    <span>{pickLang(lang, { es: navItem.es, ca: navItem.ca, en: navItem.en })}</span>
-                  </button>
-                ))}
-              </nav>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  data-tv-focusable="true"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setShowCommandSearch(true);
-                  }}
-                  aria-label={pickLang(lang, {
-                    es: 'Buscar en toda la plataforma',
-                    ca: 'Cercar a tota la plataforma',
-                    en: 'Search catalog',
-                  })}
-                  className="min-w-11 min-h-11 rounded-full hover:bg-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all tv-focus-ring"
-                >
-                  <Search className="w-[18px] h-[18px]" />
-                </button>
-
-                <button
-                  type="button"
-                  data-tv-focusable="true"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setAvatarMenuOpen(true);
-                  }}
-                  aria-label={pickLang(lang, {
-                    es: 'Menú de perfil',
-                    ca: 'Menú de perfil',
-                    en: 'Profile menu',
-                    rif: 'Umuɣ n uprufil',
-                    zh: '个人菜单',
-                  })}
-                  className="relative w-9 h-9 rounded-full ring-1 ring-white/20 hover:ring-white/45 flex items-center justify-center text-xs font-bold text-white cursor-pointer active:scale-95 transition-all shrink-0 overflow-visible tv-focus-ring"
-                  style={{ backgroundColor: profile.color || '#27272A' }}
-                >
-                  {authUser?.photoURL ? (
-                    <img
-                      src={authUser.photoURL}
-                      alt={profile.name}
-                      className="w-full h-full object-cover rounded-full"
-                    />
-                  ) : (
-                    <span>{getMonogramInitials(profile.name)}</span>
-                  )}
-                  {unreadNotificationsCount > 0 && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#EB0400] ring-2 ring-[#050507]"
-                    />
-                  )}
-                </button>
-              </div>
-            </header>
+          {!isMobileChatWithKeyboard && !isAutoImmersiveLandscape && !isPlayerFullscreenStage && (
+            <ClipboxTopBar
+              lang={lang}
+              activeWorld={activeWorld}
+              profileName={profile.name}
+              profileColor={profile.color}
+              photoURL={authUser?.photoURL}
+              unreadNotificationsCount={unreadNotificationsCount}
+              onOpenDrawer={() => setClipboxDrawerOpen(true)}
+              onBackStep={() => c.triggerBackStep()}
+              onLogoClick={() => {
+                if (activeWorld === 'entry') {
+                  catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                  mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                } else {
+                  setShowWatchlistOnly(false);
+                  enterWorld('entry');
+                }
+              }}
+              onOpenSearch={() => setShowCommandSearch(true)}
+              onOpenProfile={() => setAvatarMenuOpen(true)}
+            />
           )}
 
           <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
@@ -706,11 +587,12 @@ export function App() {
                 <div
                   className={
                     hasActiveMusicBar && activeWorld !== 'music'
-                      ? showMobileBottomNav
-                        ? 'pb-36 md:pb-28'
-                        : 'pb-24 sm:pb-28'
-                      : showMobileBottomNav
-                      ? 'pb-20 md:pb-0'
+                      ? 'pb-32 sm:pb-36'
+                      : !isMobileChatWithKeyboard &&
+                        !isAutoImmersiveLandscape &&
+                        !isPlayerFullscreenStage &&
+                        !roomState.isInActiveGame
+                      ? 'pb-[68px]'
                       : ''
                   }
                 >
@@ -719,22 +601,6 @@ export function App() {
               )}
             </div>
           </div>
-
-          {showMobileBottomNav && (
-            <MobileBottomNav
-              lang={lang}
-              activeWorld={activeWorld}
-              liveMatchesCount={c.liveMatchesCount}
-              onPreloadWorld={c.preloadWorld}
-              onSelectPillar={(target) => {
-                if (target === 'entry') {
-                  c.goHome();
-                } else {
-                  enterWorld(target, { withPortal: true });
-                }
-              }}
-            />
-          )}
 
           <FloatingRoomBubble
             lang={lang}
@@ -825,7 +691,7 @@ export function App() {
             showGuestPopup={showGuestPopup}
             showNotificationCenter={showNotificationCenter}
             setShowNotificationCenter={setShowNotificationCenter}
-            showCommandSearch={showCommandSearch && !useV2CommandPalette}
+            showCommandSearch={showCommandSearch}
             setShowCommandSearch={setShowCommandSearch}
             showSurpriseModal={showSurpriseModal}
             setShowSurpriseModal={setShowSurpriseModal}
@@ -898,11 +764,37 @@ export function App() {
             enterWorld={enterWorld}
           />
 
+          <ClipboxDrawer
+            open={clipboxDrawerOpen}
+            lang={lang}
+            activeTab={activeClipboxTab}
+            activeWorld={activeWorld}
+            onClose={() => setClipboxDrawerOpen(false)}
+            onSelectMainTab={handleSelectClipboxTab}
+            onSelectWorld={(w) => {
+              setShowWatchlistOnly(false);
+              enterWorld(w);
+            }}
+            onChangeLang={setLang}
+            onOpenSettings={() => setSettingsSheetOpen(true)}
+          />
+
+          {!isMobileChatWithKeyboard &&
+            !isAutoImmersiveLandscape &&
+            !isPlayerFullscreenStage &&
+            !roomState.isInActiveGame && (
+              <ClipboxBottomNav
+                lang={lang}
+                activeTab={activeClipboxTab}
+                onSelectTab={handleSelectClipboxTab}
+              />
+            )}
+
           {deepLinkResolving && (
             <div
               role="status"
               aria-live="polite"
-              className="fixed top-16 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-full bg-[var(--bg-surface)]/95 border border-white/[0.14] text-xs font-semibold text-white shadow-[0_14px_40px_rgba(0,0,0,0.85)] flex items-center gap-2.5 pointer-events-none animate-fade-in"
+              className="fixed top-16 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-2xl bg-[#0D0D12]/96 backdrop-blur-xl border border-[#9146FF]/50 text-xs font-semibold text-white shadow-[0_14px_40px_rgba(0,0,0,0.85)] flex items-center gap-2.5 pointer-events-none animate-fade-in"
             >
               <RiffanLoaderR size={20} />
               <span>
@@ -919,10 +811,8 @@ export function App() {
             <div
               role="status"
               aria-live="polite"
-              className={`fixed ${
-                showMobileBottomNav ? 'bottom-20 md:bottom-6' : 'bottom-6'
-              } left-1/2 -translate-x-1/2 z-[135] w-auto max-w-[calc(100%-2rem)] px-4 py-2.5 rounded-full bg-[var(--bg-surface)]/95 text-xs font-semibold text-white shadow-[0_20px_50px_rgba(0,0,0,0.9)] flex items-center gap-2 pointer-events-none animate-fade-in border ${
-                exitToastVisible ? 'border-white/20' : 'border-white/[0.16]'
+              className={`fixed bottom-16 left-1/2 -translate-x-1/2 z-[135] w-auto max-w-[calc(100%-2rem)] px-4 py-2.5 rounded-2xl bg-[#0D0D12]/96 backdrop-blur-xl text-xs font-semibold text-white shadow-[0_20px_50px_rgba(0,0,0,0.9)] flex items-center gap-2 pointer-events-none animate-fade-in border ${
+                exitToastVisible ? 'border-white/20' : 'border-[#9146FF]/55'
               }`}
             >
               {exitToastVisible ? (
@@ -935,7 +825,7 @@ export function App() {
                 </span>
               ) : (
                 <>
-                  <span className="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
+                  <span className="w-5 h-5 rounded-full bg-[#9146FF]/25 border border-[#9146FF]/45 flex items-center justify-center text-[#A78BFA] shrink-0">
                     <Check className="w-3 h-3" />
                   </span>
                   <span className="leading-snug">{shareToast}</span>
@@ -954,42 +844,6 @@ export function App() {
           onOpenMusicWorld={handleOpenMusicWorldFromBar}
         />
       )}
-      {useV2CommandPalette && !isEarlyRoute && (
-        <RiffanCommandPaletteHost
-          isOpen={showCommandSearch}
-          onClose={() => setShowCommandSearch(false)}
-          lang={lang}
-          movies={quickPool.movies}
-          series={quickPool.series}
-          tdtChannels={quickPool.tdt}
-          liveMatches={c.homeFootballMatches}
-          sessionMode={sessionMode}
-          onUpgradeSoloToParty={() =>
-            void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-          }
-          onEnterWorld={(w) => enterWorld(w, { withPortal: true })}
-          onOpenMovieDetails={(mov) => useAppStore.getState().setRequestedMovieModal(mov)}
-          onOpenSeriesPage={(ser) =>
-            useAppStore.getState().setRequestedSeriesModal({ series: ser, season: 1 })
-          }
-          onPlayChannel={(ch) => {
-            void playback.handlePlayTdtChannel(ch, 0);
-          }}
-          onPlayMatch={(m) => {
-            void playback.handlePlaySportsMatch(m, 0);
-          }}
-          onOpenSurpriseWithQuery={(q) => {
-            setAiSearchLaunch((prev) => ({
-              query: q,
-              mediaType: 'all',
-              mode: 'request',
-              seq: (prev?.seq || 0) + 1,
-            }));
-            setShowSurpriseModal(true);
-          }}
-        />
-      )}
-      <ToastViewport />
     </MotionConfig>
   );
 }

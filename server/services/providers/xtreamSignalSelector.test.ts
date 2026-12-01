@@ -11,11 +11,12 @@ import {
   type AccountRuntimeMeta,
 } from './xtreamSignalSelector.ts';
 
-test('chooseLiveStreamProtocol uses ts-first for native ts Xtream portals and m3u8 otherwise', () => {
-  assert.equal(chooseLiveStreamProtocol('shark-pro'), 'ts');
-  assert.equal(chooseLiveStreamProtocol('octopus-tv'), 'ts');
-  assert.equal(chooseLiveStreamProtocol('vod-4k'), 'ts');
+test('chooseLiveStreamProtocol defaults to fast m3u8-first and honors learned protocol fallback', () => {
+  assert.equal(chooseLiveStreamProtocol('shark-pro'), 'm3u8');
+  assert.equal(chooseLiveStreamProtocol('octopus-tv'), 'm3u8');
+  assert.equal(chooseLiveStreamProtocol('vod-4k'), 'm3u8');
   assert.equal(chooseLiveStreamProtocol('crystal-pro'), 'm3u8');
+  assert.equal(chooseLiveStreamProtocol('shark-pro', 'ts'), 'ts');
   assert.equal(chooseLiveStreamProtocol('shark-pro', 'm3u8'), 'm3u8');
 });
 

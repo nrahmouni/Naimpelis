@@ -115,15 +115,6 @@ export function registerDetailsAndSubtitlesRoutes(
       const gnulaUrlHint = String(req.query.gnulaUrl || '').trim();
       const force = String(req.query.force || req.query.forceSpanish || '') === '1';
 
-      const rawYearQuery = String(req.query.year || '').trim();
-      const parenYearMatch = titleHint.match(/\(((?:19|20)\d{2})\)/);
-      const explicitYearHint = /^(?:19|20)\d{2}$/.test(rawYearQuery)
-        ? rawYearQuery
-        : parenYearMatch
-        ? parenYearMatch[1]
-        : '';
-      const cleanTitleHint = titleHint.replace(/\s*\((?:19|20)\d{2}\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
-
       let movidyMeta: MovidyPageMetadata | null = null;
       if ((!cleanId || cleanId === '0') && movidyUrlHint) {
         movidyMeta = await fetchMovidyPageMetadata(movidyUrlHint);
@@ -141,8 +132,8 @@ export function registerDetailsAndSubtitlesRoutes(
             effectiveMediaType = 'movie';
           }
         }
-        const lookupTitle = movidyMeta?.cleanTitle || gnulaMeta?.cleanTitle || cleanTitleHint || titleHint;
-        const lookupYear = movidyMeta?.year || gnulaMeta?.year || explicitYearHint || undefined;
+        const lookupTitle = movidyMeta?.cleanTitle || gnulaMeta?.cleanTitle || titleHint;
+        const lookupYear = movidyMeta?.year || gnulaMeta?.year || undefined;
         if (lookupTitle) {
           const resolved = await resolveTmdbIdByTitle(lookupTitle, effectiveMediaType, lookupYear);
           if (resolved) {

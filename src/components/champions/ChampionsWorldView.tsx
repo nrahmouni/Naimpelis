@@ -39,7 +39,6 @@ import {
   pickPreferredChannelIndex,
 } from '../sports/FootballMatchboardHelpers';
 import { ChampionsStandingsPanel } from './ChampionsStandingsPanel';
-import { MagneticTiltCard } from '../ui/MagneticTiltCard';
 
 export interface ChampionsHubMultiplexChannel {
   id: string;
@@ -543,7 +542,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
       ) : activeTab !== 'clasificacion' ? (
         <div className="space-y-5 pb-20 sm:pb-24">
           {/* PASO 1: TUS PANTALLAS ELEGIDAS (P1 - P4) */}
-          <section className="rounded-xl bg-gradient-to-br from-[#0A1329]/85 via-[#070b18]/85 to-[#050509]/85 border border-sky-400/30 p-4 sm:p-5 space-y-4 shadow-[0_18px_44px_rgba(3,10,30,0.55)]">
+          <section className="rounded-xl bg-gradient-to-br from-[#0A1329] via-[#0B1020] to-[var(--bg-surface)] border border-sky-400/30 p-4 sm:p-5 space-y-4 shadow-[0_18px_44px_rgba(3,10,30,0.55)]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -778,102 +777,101 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                   const selected = slotIdx !== -1;
                   const showScore = hasValidScore(m.homeScore, m.awayScore);
                   return (
-                    <MagneticTiltCard key={`pick-m-${m.id}`} maxTiltDeg={4.5} sheenTone="rgba(56, 189, 248, 0.16)">
-                      <div
-                        role={src ? 'button' : undefined}
-                        tabIndex={src ? 0 : undefined}
-                        onClick={() => {
-                          if (src) toggleBuilderSource(src);
-                        }}
-                        onKeyDown={(e) => {
-                          if (src && (e.key === 'Enter' || e.key === ' ')) {
-                            e.preventDefault();
-                            toggleBuilderSource(src);
-                          }
-                        }}
-                        className={`rounded-lg p-3.5 border flex items-center justify-between gap-3 transition-all text-left ${
-                          src ? 'cursor-pointer active:scale-[0.99]' : 'opacity-65'
-                        } ${
-                          selected
-                            ? 'bg-emerald-500/[0.14] border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.18)]'
-                            : 'bg-[#050509]/82 hover:bg-[#090912]/90 border-white/[0.08] hover:border-sky-400/50'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="flex -space-x-2 shrink-0">
-                            <TeamCrestImg src={m.homeLogo} shortCode={m.homeShort} alt={m.homeTeam} />
-                            <TeamCrestImg src={m.awayLogo} shortCode={m.awayShort} alt={m.awayTeam} />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {m.statusState === 'live' && (
-                                <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-[10px] font-extrabold text-rose-300">
-                                  EN VIVO
-                                </span>
-                              )}
-                              <span className="text-[11px] font-semibold text-sky-300/90 truncate">
-                                {m.leagueName || m.groupTitle}
-                              </span>
-                            </div>
-                            <p className="text-sm font-bold text-white truncate mt-0.5">
-                              {m.homeTeam}
-                              {showScore ? ` ${m.homeScore}–${m.awayScore} ` : ' vs '}
-                              {m.awayTeam}
-                            </p>
-                            <p className="text-[11px] text-zinc-400 truncate">
-                              {m.statusState === 'live'
-                                ? m.statusLabel || 'Directo'
-                                : `${m.kickoffDateLabel || 'Hoy'} · ${m.kickoffTime}`}
-                            </p>
-                          </div>
+                    <div
+                      key={`pick-m-${m.id}`}
+                      role={src ? 'button' : undefined}
+                      tabIndex={src ? 0 : undefined}
+                      onClick={() => {
+                        if (src) toggleBuilderSource(src);
+                      }}
+                      onKeyDown={(e) => {
+                        if (src && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          toggleBuilderSource(src);
+                        }
+                      }}
+                      className={`rounded-lg p-3.5 border flex items-center justify-between gap-3 transition-all text-left ${
+                        src ? 'cursor-pointer active:scale-[0.99]' : 'opacity-65'
+                      } ${
+                        selected
+                          ? 'bg-emerald-500/[0.14] border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.18)]'
+                          : 'bg-[var(--bg-surface)] border-white/[0.08] hover:border-sky-400/50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="flex -space-x-2 shrink-0">
+                          <TeamCrestImg src={m.homeLogo} shortCode={m.homeShort} alt={m.homeTeam} />
+                          <TeamCrestImg src={m.awayLogo} shortCode={m.awayShort} alt={m.awayTeam} />
                         </div>
-
-                        {src ? (
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span
-                              className={`min-h-10 px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border whitespace-nowrap ${
-                                selected
-                                  ? 'bg-emerald-500 border-emerald-300 text-[#04130d]'
-                                  : 'bg-white/[0.07] border-white/[0.12] text-zinc-100'
-                              }`}
-                            >
-                              {selected ? (
-                                <>
-                                  <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                                  <span>P{slotIdx + 1}</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Plus className="w-3.5 h-3.5" />
-                                  <span>{pickLang(lang, { es: 'Elegir', ca: 'Triar', en: 'Pick' })}</span>
-                                </>
-                              )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {m.statusState === 'live' && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-[10px] font-extrabold text-rose-300">
+                                EN VIVO
+                              </span>
+                            )}
+                            <span className="text-[11px] font-semibold text-sky-300/90 truncate">
+                              {m.leagueName || m.groupTitle}
                             </span>
-
-                            <button
-                              type="button"
-                              disabled={Boolean(loadingItemId)}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                triggerHaptic('medium');
-                                onPlaySportsMatch(toSportsMatch(m, lang), 0);
-                              }}
-                              title={pickLang(lang, { es: 'Ver solo este partido', ca: 'Veure només aquest partit', en: 'Watch only this match' })}
-                              aria-label={pickLang(lang, { es: 'Ver solo', ca: 'Veure sol', en: 'Watch single' })}
-                              className="min-h-10 min-w-10 rounded-xl bg-white/[0.05] hover:bg-white border border-white/[0.1] text-zinc-200 hover:text-black inline-flex items-center justify-center cursor-pointer transition-colors shadow-sm"
-                            >
-                              <Play className="w-3.5 h-3.5 fill-current" />
-                            </button>
                           </div>
-                        ) : (
-                          <span className="text-[11px] font-semibold text-zinc-500 shrink-0">
-                            {m.statusState === 'finished'
-                              ? pickLang(lang, { es: 'Finalizado', ca: 'Finalitzat', en: 'Full time' })
-                              : pickLang(lang, { es: 'Sin señal aún', ca: 'Sense senyal encara', en: 'Feed TBA' })}
-                          </span>
-                        )}
+                          <p className="text-sm font-bold text-white truncate mt-0.5">
+                            {m.homeTeam}
+                            {showScore ? ` ${m.homeScore}–${m.awayScore} ` : ' vs '}
+                            {m.awayTeam}
+                          </p>
+                          <p className="text-[11px] text-zinc-400 truncate">
+                            {m.statusState === 'live'
+                              ? m.statusLabel || 'Directo'
+                              : `${m.kickoffDateLabel || 'Hoy'} · ${m.kickoffTime}`}
+                          </p>
+                        </div>
                       </div>
-                    </MagneticTiltCard>
+
+                      {src ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`min-h-10 px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border whitespace-nowrap ${
+                              selected
+                                ? 'bg-emerald-500 border-emerald-300 text-[#04130d]'
+                                : 'bg-white/[0.07] border-white/[0.12] text-zinc-100'
+                            }`}
+                          >
+                            {selected ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                                <span>P{slotIdx + 1}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>{pickLang(lang, { es: 'Elegir', ca: 'Triar', en: 'Pick' })}</span>
+                              </>
+                            )}
+                          </span>
+
+                          <button
+                            type="button"
+                            disabled={Boolean(loadingItemId)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerHaptic('medium');
+                              onPlaySportsMatch(toSportsMatch(m, lang), 0);
+                            }}
+                            title={pickLang(lang, { es: 'Ver solo este partido', ca: 'Veure només aquest partit', en: 'Watch only this match' })}
+                            aria-label={pickLang(lang, { es: 'Ver solo', ca: 'Veure sol', en: 'Watch single' })}
+                            className="min-h-10 min-w-10 rounded-xl bg-white/[0.05] hover:bg-white border border-white/[0.1] text-zinc-200 hover:text-black inline-flex items-center justify-center cursor-pointer transition-colors shadow-sm"
+                          >
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-zinc-500 shrink-0">
+                          {m.statusState === 'finished'
+                            ? pickLang(lang, { es: 'Finalizado', ca: 'Finalitzat', en: 'Full time' })
+                            : pickLang(lang, { es: 'Sin señal aún', ca: 'Sense senyal encara', en: 'Feed TBA' })}
+                        </span>
+                      )}
+                    </div>
                   );
                 })}
 
@@ -885,85 +883,84 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                     const slotIdx = isSourceInBuilder(src);
                     const selected = slotIdx !== -1;
                     return (
-                      <MagneticTiltCard key={`pick-mux-${ch.id}`} maxTiltDeg={4.5} sheenTone="rgba(56, 189, 248, 0.16)">
-                        <div
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => toggleBuilderSource(src)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              toggleBuilderSource(src);
-                            }
-                          }}
-                          className={`rounded-lg p-3.5 border flex items-center justify-between gap-3 transition-all cursor-pointer active:scale-[0.99] text-left ${
-                            selected
-                              ? 'bg-emerald-500/[0.14] border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.18)]'
-                              : 'bg-[#050509]/82 hover:bg-[#090912]/90 border-white/[0.08] hover:border-sky-400/50'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <span className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300 font-display font-extrabold text-[11px] shrink-0">
-                              {ch.shortMark.slice(0, 5)}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-sm font-bold text-white truncate">{ch.name}</p>
-                              <p className="text-[11px] text-zinc-400 truncate">
-                                {ch.network} · {ch.quality}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span
-                              className={`min-h-10 px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border whitespace-nowrap ${
-                                selected
-                                  ? 'bg-emerald-500 border-emerald-300 text-[#04130d]'
-                                  : 'bg-white/[0.07] border-white/[0.12] text-zinc-100'
-                              }`}
-                            >
-                              {selected ? (
-                                <>
-                                  <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                                  <span>P{slotIdx + 1}</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Plus className="w-3.5 h-3.5" />
-                                  <span>{pickLang(lang, { es: 'Elegir', ca: 'Triar', en: 'Pick' })}</span>
-                                </>
-                              )}
-                            </span>
-
-                            <button
-                              type="button"
-                              disabled={Boolean(loadingItemId)}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                triggerHaptic('medium');
-                                onPlaySportsMatch(
-                                  {
-                                    id: ch.id,
-                                    title: ch.name,
-                                    competition: ch.network,
-                                    sport: 'soccer',
-                                    time: 'EN VIVO',
-                                    isLive: true,
-                                    is247Channel: true,
-                                    channels: ch.channels,
-                                  },
-                                  0
-                                );
-                              }}
-                              title={pickLang(lang, { es: 'Ver solo este canal', ca: 'Veure només aquest canal', en: 'Watch only this channel' })}
-                              aria-label={pickLang(lang, { es: 'Ver solo', ca: 'Veure sol', en: 'Watch single' })}
-                              className="min-h-10 min-w-10 rounded-xl bg-white/[0.05] hover:bg-white border border-white/[0.1] text-zinc-200 hover:text-black inline-flex items-center justify-center cursor-pointer transition-colors shadow-sm"
-                            >
-                              <Play className="w-3.5 h-3.5 fill-current" />
-                            </button>
+                      <div
+                        key={`pick-mux-${ch.id}`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => toggleBuilderSource(src)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            toggleBuilderSource(src);
+                          }
+                        }}
+                        className={`rounded-lg p-3.5 border flex items-center justify-between gap-3 transition-all cursor-pointer active:scale-[0.99] text-left ${
+                          selected
+                            ? 'bg-emerald-500/[0.14] border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.18)]'
+                            : 'bg-[var(--bg-surface)] border-white/[0.08] hover:border-sky-400/50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <span className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300 font-display font-extrabold text-[11px] shrink-0">
+                            {ch.shortMark.slice(0, 5)}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-bold text-white truncate">{ch.name}</p>
+                            <p className="text-[11px] text-zinc-400 truncate">
+                              {ch.network} · {ch.quality}
+                            </p>
                           </div>
                         </div>
-                      </MagneticTiltCard>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`min-h-10 px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border whitespace-nowrap ${
+                              selected
+                                ? 'bg-emerald-500 border-emerald-300 text-[#04130d]'
+                                : 'bg-white/[0.07] border-white/[0.12] text-zinc-100'
+                            }`}
+                          >
+                            {selected ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                                <span>P{slotIdx + 1}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>{pickLang(lang, { es: 'Elegir', ca: 'Triar', en: 'Pick' })}</span>
+                              </>
+                            )}
+                          </span>
+
+                          <button
+                            type="button"
+                            disabled={Boolean(loadingItemId)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerHaptic('medium');
+                              onPlaySportsMatch(
+                                {
+                                  id: ch.id,
+                                  title: ch.name,
+                                  competition: ch.network,
+                                  sport: 'soccer',
+                                  time: 'EN VIVO',
+                                  isLive: true,
+                                  is247Channel: true,
+                                  channels: ch.channels,
+                                },
+                                0
+                              );
+                            }}
+                            title={pickLang(lang, { es: 'Ver solo este canal', ca: 'Veure només aquest canal', en: 'Watch only this channel' })}
+                            aria-label={pickLang(lang, { es: 'Ver solo', ca: 'Veure sol', en: 'Watch single' })}
+                            className="min-h-10 min-w-10 rounded-xl bg-white/[0.05] hover:bg-white border border-white/[0.1] text-zinc-200 hover:text-black inline-flex items-center justify-center cursor-pointer transition-colors shadow-sm"
+                          >
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                          </button>
+                        </div>
+                      </div>
                     );
                   })}
               </div>

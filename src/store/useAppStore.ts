@@ -33,9 +33,10 @@ export type PrimaryWorldId =
   | 'movistardazn'
   | 'music'
   | 'server'
-  | 'mas';
+  | 'elecciones29n';
 export type WorldId = 'entry' | PrimaryWorldId | 'youtube';
 export type ServerPortalTab = 'overview' | 'live' | 'movies' | 'series' | 'china_sport';
+export type EleccionesSubTab = 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
 export type CineSubTab = 'movies' | 'series';
 export type FutbolSubTab = 'matches' | 'channels';
 export type HomeSearchCategoryFilter =
@@ -104,7 +105,7 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'movistardazn',
   'music',
   'server',
-  'mas',
+  'elecciones29n',
 ];
 
 function loadLastUsedWorld(): PrimaryWorldId | null {
@@ -173,9 +174,9 @@ interface AppShellState {
   cineSeriesGenre: string;
   cineSeriesLangMode: 'ES' | 'LAT' | 'VOSE' | 'EN';
   cineAudioOverride: 'ES' | 'VOSE' | 'EN';
+  cineProvider: string;
   tvFavOnly: boolean;
   tvEpgFilter: 'all' | 'sports_now' | 'cinema_now';
-  tvInlineQuery: string;
   futbolLangFilter: 'all' | 'ZH';
   futbolTab: FutbolSubTab;
   clipboxTab: 'search' | 'vault' | 'decoder';
@@ -186,6 +187,7 @@ interface AppShellState {
   movistarDaznCategory: 'all' | 'futbol' | 'motor' | 'deportes' | 'entretenimiento' | 'series';
   activeServerId: string;
   serverTab: ServerPortalTab;
+  eleccionesTab: EleccionesSubTab;
   isFloatingRoomOpen: boolean;
   floatingBubbleSuppressCount: number;
   showDesignSystem: boolean;
@@ -244,9 +246,9 @@ interface AppShellState {
   setCineSeriesGenre: (genre: string) => void;
   setCineSeriesLangMode: (mode: 'ES' | 'LAT' | 'VOSE' | 'EN') => void;
   setCineAudioOverride: (override: 'ES' | 'VOSE' | 'EN') => void;
+  setCineProvider: (provider: string) => void;
   setTvFavOnly: (val: boolean) => void;
   setTvEpgFilter: (filter: 'all' | 'sports_now' | 'cinema_now') => void;
-  setTvInlineQuery: (q: string) => void;
   setFutbolLangFilter: (filter: 'all' | 'ZH') => void;
   setFutbolTab: (tab: FutbolSubTab) => void;
   setClipboxTab: (tab: 'search' | 'vault' | 'decoder') => void;
@@ -261,6 +263,7 @@ interface AppShellState {
   ) => void;
   setActiveServerId: (serverId: string) => void;
   setServerTab: (tab: ServerPortalTab) => void;
+  setEleccionesTab: (tab: EleccionesSubTab) => void;
   setIsFloatingRoomOpen: (open: boolean) => void;
   pushBubbleSuppression: () => void;
   popBubbleSuppression: () => void;
@@ -360,9 +363,9 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   cineSeriesGenre: '',
   cineSeriesLangMode: 'ES',
   cineAudioOverride: 'ES',
+  cineProvider: 'all',
   tvFavOnly: false,
   tvEpgFilter: 'all',
-  tvInlineQuery: '',
   futbolLangFilter: 'all',
   futbolTab: 'matches',
   clipboxTab: 'search',
@@ -373,6 +376,7 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   movistarDaznCategory: 'all',
   activeServerId: 'shark-pro',
   serverTab: 'overview',
+  eleccionesTab: 'escrutinio',
   isFloatingRoomOpen: false,
   floatingBubbleSuppressCount: 0,
   showDesignSystem:
@@ -616,6 +620,11 @@ export const useAppStore = create<AppShellState>((set, get) => ({
     if (get().cineAudioOverride === cineAudioOverride) return;
     set({ cineAudioOverride });
   },
+  setCineProvider: (cineProvider) => {
+    const clean = String(cineProvider || 'all').trim().toLowerCase() || 'all';
+    if (get().cineProvider === clean) return;
+    set({ cineProvider: clean });
+  },
   setTvFavOnly: (tvFavOnly) => {
     if (get().tvFavOnly === tvFavOnly) return;
     set({ tvFavOnly });
@@ -623,10 +632,6 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   setTvEpgFilter: (tvEpgFilter) => {
     if (get().tvEpgFilter === tvEpgFilter) return;
     set({ tvEpgFilter });
-  },
-  setTvInlineQuery: (tvInlineQuery) => {
-    if (get().tvInlineQuery === tvInlineQuery) return;
-    set({ tvInlineQuery });
   },
   setFutbolLangFilter: (futbolLangFilter) => {
     if (get().futbolLangFilter === futbolLangFilter) return;
@@ -668,6 +673,10 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   setServerTab: (serverTab) => {
     if (get().serverTab === serverTab) return;
     set({ serverTab });
+  },
+  setEleccionesTab: (eleccionesTab) => {
+    if (get().eleccionesTab === eleccionesTab) return;
+    set({ eleccionesTab });
   },
   setIsFloatingRoomOpen: (isFloatingRoomOpen) => {
     if (get().isFloatingRoomOpen === isFloatingRoomOpen) return;

@@ -121,7 +121,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
             isSeries ? <Tv className="w-6 h-6 text-zinc-500" /> : <Film className="w-6 h-6 text-zinc-500" />
           }
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-surface)] via-[var(--bg-surface)]/45 to-black/30 pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0D0D12] via-[#0D0D12]/40 to-black/30 pointer-events-none" />
         {details?.trailerKey && (
           <button
             type="button"
@@ -130,9 +130,9 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
               setTrailerMuted(false);
               setPlayTrailer(true);
             }}
-            className="absolute left-4 bottom-4 z-20 min-h-10 px-4 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-xs font-semibold text-white flex items-center gap-2 shadow-xl cursor-pointer transition-all active:scale-95"
+            className="absolute left-4 bottom-4 z-20 min-h-[42px] px-4 rounded-xl bg-[#0D0D12]/90 hover:bg-[#14141C] border border-white/15 text-xs font-bold text-[#EFEFF1] flex items-center gap-2 backdrop-blur-xl shadow-xl cursor-pointer transition-all active:scale-95"
           >
-            <Youtube className="w-4 h-4 text-rose-400" />
+            <Youtube className="w-4 h-4 text-[#A78BFA]" />
             <span>
               {pickLang(lang, {
                 es: '▶ Ver Tráiler 4K',
@@ -158,10 +158,10 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
         <button
           type="button"
           onClick={onToggleTrailerMute}
-          className={`min-h-9 px-3.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+          className={`min-h-[36px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 backdrop-blur-md cursor-pointer transition-colors ${
             trailerMuted
-              ? 'rtv-cta-primary border-transparent'
-              : 'bg-black/65 hover:bg-black/85 border-white/15 text-white'
+              ? 'bg-[#9146FF] border-[#9146FF] text-white'
+              : 'bg-[#0D0D12]/85 hover:bg-[#14141C] border-white/20 text-white'
           }`}
           title={
             trailerMuted
@@ -184,7 +184,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
             </>
           ) : (
             <>
-              <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+              <Volume2 className="w-3.5 h-3.5 text-[#00F593]" />
               <span>{pickLang(lang, { es: 'Sonido', ca: 'So', en: 'Sound' })}</span>
             </>
           )}
@@ -200,9 +200,9 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
               return next;
             });
           }}
-          className="min-h-9 px-3.5 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+          className="min-h-[36px] px-3 rounded-xl bg-[#0D0D12]/85 hover:bg-[#14141C] border border-white/20 text-xs font-semibold text-white flex items-center gap-1.5 backdrop-blur-md cursor-pointer active:scale-95 transition-all"
         >
-          <Youtube className="w-3.5 h-3.5 text-rose-400" />
+          <Youtube className="w-3.5 h-3.5 text-[#A78BFA]" />
           <span>
             {playTrailer
               ? pickLang(lang, { es: 'Ocultar tráiler', ca: 'Amagar tràiler', en: 'Hide trailer' })
@@ -214,7 +214,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
         type="button"
         onClick={onClose}
         aria-label={pickLang(lang, { es: 'Cerrar ficha', ca: 'Tancar fitxa', en: 'Close details' })}
-        className="w-10 h-10 rounded-full bg-black/65 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white cursor-pointer active:scale-95 transition-all"
+        className="w-10 h-10 rounded-xl bg-[#0D0D12]/85 hover:bg-[#9146FF] border border-white/20 flex items-center justify-center text-white backdrop-blur-md cursor-pointer active:scale-95 transition-all"
       >
         <X className="w-4 h-4" />
       </button>
@@ -240,7 +240,7 @@ export const MediaDetailsCastAndSimilar: React.FC<MediaDetailsCastAndSimilarProp
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <h3 className="font-display font-semibold text-xs sm:text-sm text-zinc-200 flex items-center gap-1.5">
-            <Users className="w-4 h-4 text-zinc-300" />
+            <Users className="w-4 h-4 text-[#A78BFA]" />
             <span>
               {pickLang(lang, { es: 'Reparto Principal', ca: 'Repartiment Principal', en: 'Top Cast' })}
             </span>
@@ -259,7 +259,7 @@ export const MediaDetailsCastAndSimilar: React.FC<MediaDetailsCastAndSimilarProp
           {details.cast.map((actor) => (
             <div
               key={actor.id}
-              className="w-[114px] sm:w-[126px] shrink-0 rounded-lg bg-white/[0.03] border border-white/[0.08] p-2.5 flex flex-col items-center text-center gap-1.5"
+              className="w-[114px] sm:w-[126px] shrink-0 rounded-2xl bg-[#0D0D12] border border-white/[0.08] p-2.5 flex flex-col items-center text-center gap-1.5"
             >
               {actor.photo ? (
                 <img
@@ -298,7 +298,7 @@ export const MediaDetailsCastAndSimilar: React.FC<MediaDetailsCastAndSimilarProp
                 triggerHaptic('light');
                 onSelectSimilar(sim);
               }}
-              className="group text-left rounded-lg overflow-hidden bg-white/[0.03] nc-card-sheen border border-white/[0.08] hover:border-white/25 active:scale-95 transition-all cursor-pointer flex flex-col"
+              className="group text-left rounded-2xl overflow-hidden bg-[#0D0D12] nc-card-sheen border border-white/[0.08] hover:border-[#9146FF]/60 active:scale-95 transition-all cursor-pointer flex flex-col"
             >
               <PosterImage
                 src={sim.poster}

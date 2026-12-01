@@ -55,7 +55,7 @@ import { registerAtresplayerRoutes } from './server/routes/atresplayerRoutes.ts'
 import { registerMovistarDaznRoutes } from './server/routes/movistarDaznRoutes.ts';
 import { registerMusicRoutes } from './server/routes/musicRoutes.ts';
 import { registerVpnGatewayRoutes } from './server/routes/vpnGatewayRoutes.ts';
-import { registerUiManifestRoutes } from './server/routes/uiManifestRoutes.ts';
+import { registerEleccionesRoutes } from './server/routes/eleccionesRoutes.ts';
 import { getMovistarDaznHome } from './server/services/movistarDaznCatalogService.ts';
 import { initBelixFromEnv } from './server/services/belix/belixXtreamClient.ts';
 import {
@@ -300,7 +300,7 @@ registerAtresplayerRoutes(app);
 registerMovistarDaznRoutes(app);
 registerMusicRoutes(app);
 registerVpnGatewayRoutes(app);
-registerUiManifestRoutes(app);
+registerEleccionesRoutes(app);
 registerVoiceAssistantRoutes(app, {
   getChannels: getLiveVoiceChannels,
   resolveLogoUrl: resolveOfficialChannelLogoUrl,
@@ -539,6 +539,15 @@ async function startServer() {
   const PORT = ENV.port;
   const isProd = ENV.isProd;
 
+  // Guarantee unknown /api/* routes always return JSON instead of falling through to SPA index.html
+  app.use('/api', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(404).json({
+      success: false,
+      error: 'Endpoint API no encontrado',
+    });
+  });
+
   app.use(expressErrorHandler);
 
   mountSpaFrontend(app, {
@@ -599,15 +608,6 @@ async function startServer() {
             3 * 60 * 1000,
             4_500
           );
-          setTimeout(() => {
-            void channelHealthMonitor.prewarmFlagshipSignals(
-              [
-                ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
-                ...getPermanent247SportsMatches(),
-              ],
-              20
-            );
-          }, 2_200).unref?.();
           startCatalogRefreshScheduler(15 * 60 * 1000);
         } catch (err) {
           logger.error({ err }, 'background_scheduler_init_error');

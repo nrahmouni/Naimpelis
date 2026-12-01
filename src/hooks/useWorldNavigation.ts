@@ -165,8 +165,8 @@ export function useWorldNavigation({
       void import('../components/music/RiffanMusicWorldView').catch(noop);
     } else if (world === 'server') {
       void import('../components/providers/ServerPortalAppView').catch(noop);
-    } else if (world === 'mas') {
-      void import('../components/mas/MasHubWorldView').catch(noop);
+    } else if (world === 'elecciones29n') {
+      void import('../components/elecciones/Elecciones29NWorldView').catch(noop);
     }
   }, []);
 
@@ -179,18 +179,15 @@ export function useWorldNavigation({
         isBack?: boolean;
         restoreScroll?: boolean;
         clearHistory?: boolean;
+        keepWatchlist?: boolean;
       }
     ) => {
-      if (
-        nextWorld === 'sala' &&
-        useAppStore.getState().sessionMode === 'solo' &&
-        onUpgradeSoloToPartyRef.current
-      ) {
+      if (nextWorld === 'sala' && sessionMode === 'solo' && onUpgradeSoloToPartyRef.current) {
         onUpgradeSoloToPartyRef.current({ targetWorld: 'sala' });
         return;
       }
 
-      if (!opts?.isBack) {
+      if (!opts?.keepWatchlist) {
         setShowWatchlistOnly(false);
       }
       const navStore = useAppStore.getState();
@@ -216,7 +213,7 @@ export function useWorldNavigation({
 
       navStore.setRequestedMovieModal(null);
       navStore.setRequestedSeriesModal(null);
-      if (!opts?.isBack && nextWorld === 'entry') {
+      if (nextWorld === 'entry') {
         navStore.setCineSpecialPortal('none');
       }
       clearPortalTimers();
@@ -244,7 +241,7 @@ export function useWorldNavigation({
           nextWorld === 'champions' ||
           nextWorld === 'music' ||
           nextWorld === 'server' ||
-          nextWorld === 'mas')
+          nextWorld === 'elecciones29n')
       ) {
         if (nextWorld !== 'sala') preloadWorld(nextWorld);
         playWorldPortalSound(nextWorld);

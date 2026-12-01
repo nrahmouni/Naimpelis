@@ -1,47 +1,10 @@
 import { MAX_MULTI_SCREENS, type SecondaryStreamState, type StreamTrack } from '../../types';
 
-export const DESKTOP_MAX_MULTI_SCREENS = MAX_MULTI_SCREENS; // 4
-export const MOBILE_MAX_MULTI_SCREENS = 2;
 export const MAX_SECONDARY_STREAMS = MAX_MULTI_SCREENS - 1; // 3 secondary + 1 primary = 4 screens max
-
-export function getPlatformMaxMultiScreens(
-  viewportWidth?: number,
-  userAgent?: string
-): number {
-  const width =
-    typeof viewportWidth === 'number'
-      ? viewportWidth
-      : typeof window !== 'undefined'
-      ? window.innerWidth
-      : 1280;
-  const ua =
-    typeof userAgent === 'string'
-      ? userAgent
-      : typeof navigator !== 'undefined'
-      ? navigator.userAgent || ''
-      : '';
-  const isMobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
-  if (width < 768 || (isMobileUa && width < 1024)) {
-    return MOBILE_MAX_MULTI_SCREENS;
-  }
-  return DESKTOP_MAX_MULTI_SCREENS;
-}
-
-export function getMaxSecondaryStreams(maxTotalScreens?: number): number {
-  const total =
-    typeof maxTotalScreens === 'number' && maxTotalScreens >= 2
-      ? maxTotalScreens
-      : getPlatformMaxMultiScreens();
-  return Math.max(1, total - 1);
-}
 
 export function isInstantDirectMultiStream(sourceUrl: string, resolverType: string): boolean {
   if (!sourceUrl) return false;
-  if (
-    /^\/api\/(?:hls-proxy|iptv\/live|dvb-live|vod-manifest|providers\/live|providers\/stream|belix\/stream)/i.test(
-      sourceUrl
-    )
-  ) {
+  if (/^\/api\/(?:hls-proxy|iptv\/live|dvb-live|vod-manifest)/i.test(sourceUrl)) {
     return true;
   }
   if (
@@ -131,7 +94,7 @@ export async function extractLiveStreamWithFallbacks(opts: {
 }
 
 /**
- * Adds or updates a secondary stream slot (desktop max 3 secondary => 4 total; mobile max 1 secondary => 2 total).
+ * Adds or updates a secondary stream slot (max 3 secondary screens => 4 total).
  * Forces 'split' grid mode whenever 2+ secondary streams exist (3+ total screens).
  */
 export function upsertSecondaryStreamList(
@@ -140,10 +103,8 @@ export function upsertSecondaryStreamList(
   opts?: {
     preferredSlotIndex?: number; // 1, 2, or 3 (screen #2, #3, or #4)
     activeAudioSlot?: number;
-    maxTotalScreens?: number;
   }
 ): { list: SecondaryStreamState[]; assignedSlot: number; duplicateFound: boolean } {
-  const maxSecondary = getMaxSecondaryStreams(opts?.maxTotalScreens);
   const existingIdx = prev.findIndex((s) => {
     if (s.matchId && nextStream.matchId) {
       return s.matchId === nextStream.matchId;
@@ -162,19 +123,19 @@ export function upsertSecondaryStreamList(
         : item
     );
     return {
-      list: updated.slice(0, maxSecondary),
-      assignedSlot: Math.min(existingIdx + 1, maxSecondary),
+      list: updated,
+      assignedSlot: existingIdx + 1,
       duplicateFound: true,
     };
   }
 
-  let nextList = [...prev].slice(0, maxSecondary);
+  let nextList = [...prev];
   let assignedSecIdx: number;
 
   if (
     typeof opts?.preferredSlotIndex === 'number' &&
     opts.preferredSlotIndex >= 1 &&
-    opts.preferredSlotIndex <= maxSecondary
+    opts.preferredSlotIndex <= MAX_SECONDARY_STREAMS
   ) {
     const requestedSecIdx = opts.preferredSlotIndex - 1;
     if (requestedSecIdx < nextList.length) {
@@ -184,17 +145,17 @@ export function upsertSecondaryStreamList(
       nextList.push(nextStream);
       assignedSecIdx = nextList.length - 1;
     }
-  } else if (nextList.length < maxSecondary) {
+  } else if (nextList.length < MAX_SECONDARY_STREAMS) {
     nextList.push(nextStream);
     assignedSecIdx = nextList.length - 1;
   } else {
-    // Full (4 screens desktop or 2 screens mobile): replace last slot unless audio focuses slot 3
-    const replaceIdx = opts?.activeAudioSlot === 3 && maxSecondary >= 3 ? 1 : maxSecondary - 1;
+    // Full (already 4 screens total): replace the last slot unless audio is focused on slot 3
+    const replaceIdx = opts?.activeAudioSlot === 3 ? 1 : MAX_SECONDARY_STREAMS - 1;
     nextList[replaceIdx] = nextStream;
     assignedSecIdx = replaceIdx;
   }
 
-  nextList = nextList.slice(0, maxSecondary);
+  nextList = nextList.slice(0, MAX_SECONDARY_STREAMS);
   if (nextList.length >= 2 || nextStream.layout === 'split') {
     nextList = nextList.map((s) => ({ ...s, layout: 'split' }));
   }
