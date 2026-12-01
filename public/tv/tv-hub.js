@@ -216,7 +216,7 @@ function buildCardButton(item, kind) {
       '<div class="tv-channel-stage" style="background:' + grad + ';">' +
       '<div class="tv-channel-stage-top">' +
       '<span class="tv-channel-dial">' + escapeHtml(dialText) + '</span>' +
-      '<span class="tv-channel-live">' + escapeHtml(tvT('liveBadge')) + '</span>' +
+      '<span class="tv-channel-live"><span class="tv-live-dot"></span>' + escapeHtml(tvT('liveBadge')) + '</span>' +
       '</div>' +
       '<div class="tv-channel-logo-stage">' + logoHtml + '</div>' +
       '</div>' +
@@ -378,19 +378,24 @@ function buildHeroCard(featured, showLiveShortcut) {
   var hero = document.createElement('div');
   hero.className = 'tv-hero';
   var bgSrc = featured.backdrop || featured.poster || '';
+  var posterSrc = featured.poster || featured.backdrop || '';
   var isTv = featured.mediaType === 'tv';
+  var metaStr = (isTv ? tvT('heroSeriesMeta') : tvT('heroMovieMeta')) +
+    (featured.year ? ' · ' + featured.year : '') +
+    (featured.rating ? ' · ★ ' + featured.rating : '');
   hero.innerHTML =
     (bgSrc ? '<img class="tv-hero-bg" src="' + escapeHtml(bgSrc) + '" alt="" />' : '') +
     '<div class="tv-hero-grad"></div>' +
     '<div class="tv-hero-content">' +
-    '<div class="tv-hero-meta">' + escapeHtml((isTv ? tvT('heroSeriesMeta') : tvT('heroMovieMeta')) + (featured.year ? ' · ' + featured.year : '') + (featured.rating ? ' · ' + featured.rating + '/10' : '')) + '</div>' +
+    '<div class="tv-hero-meta">' + escapeHtml(metaStr) + '</div>' +
     '<h1 class="tv-hero-title">' + escapeHtml(featured.title) + '</h1>' +
     '<p class="tv-hero-desc">' + escapeHtml(featured.overview || tvT('heroDescFallback')) + '</p>' +
     '<div class="tv-hero-btns">' +
-    '<button type="button" class="tv-btn-primary" id="btn-hero-play" tabindex="0">' + escapeHtml(isTv ? tvT('heroWatchSeasons') : tvT('heroPlayNow')) + '</button>' +
+    '<button type="button" class="tv-btn-primary" id="btn-hero-play" tabindex="0">' + SVG_ICON_PLAY + '<span>' + escapeHtml(isTv ? tvT('heroWatchSeasons') : tvT('heroPlayNow')) + '</span></button>' +
     (showLiveShortcut ? '<button type="button" class="tv-btn" id="btn-hero-live" tabindex="0">' + escapeHtml(tvT('heroLiveAction')) + '</button>' : '') +
     '<button type="button" class="tv-btn" id="btn-hero-surprise" tabindex="0">' + escapeHtml(tvT('heroSurprise')) + '</button>' +
-    '</div></div>';
+    '</div></div>' +
+    (posterSrc ? '<div class="tv-hero-poster-wrap"><img class="tv-hero-poster-img" src="' + escapeHtml(posterSrc) + '" alt="" /></div>' : '');
 
   setTimeout(function () {
     var pBtn = document.getElementById('btn-hero-play');

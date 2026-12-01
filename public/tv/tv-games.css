@@ -12,10 +12,10 @@
   -webkit-justify-content: space-between;
   justify-content: space-between;
   padding: 24px 28px;
-  border-radius: 22px;
-  border: 2px solid rgba(56, 189, 248, 0.42);
-  background: linear-gradient(135deg, #0b2239 0%, #151435 55%, #1d1035 100%);
-  margin-bottom: 24px;
+  border-radius: 18px;
+  border: 1px solid rgba(145, 70, 255, 0.35);
+  background: linear-gradient(135deg, rgba(145, 70, 255, 0.22) 0%, #0D0D14 55%, #000000 100%);
+  margin-bottom: 22px;
 }
 
 .tv-kids-hero-copy {
@@ -24,15 +24,14 @@
 
 .tv-kids-pill {
   display: inline-block;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: #0284c7;
-  color: #ffffff;
+  padding: 0;
+  background: transparent;
+  color: #A78BFA;
   font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
+  font-weight: 800;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .tv-kids-title {
@@ -46,7 +45,7 @@
 .tv-kids-sub {
   font-size: 15px;
   font-weight: 600;
-  color: #bae6fd;
+  color: #D4D4D8;
   line-height: 1.45;
 }
 
@@ -64,9 +63,9 @@
 /* Games Catalog View */
 .tv-games-hero {
   padding: 22px 26px;
-  border-radius: 20px;
-  border: 1.5px solid rgba(167, 139, 250, 0.35);
-  background: linear-gradient(135deg, #130f2b 0%, #0b1426 65%, #07191f 100%);
+  border-radius: 18px;
+  border: 1px solid rgba(145, 70, 255, 0.3);
+  background: linear-gradient(135deg, rgba(145, 70, 255, 0.22) 0%, #0D0D14 60%, #000000 100%);
   margin-bottom: 22px;
   display: -webkit-flex;
   display: flex;
@@ -86,7 +85,7 @@
 .tv-games-hero-sub {
   font-size: 15px;
   font-weight: 600;
-  color: #cbd5e1;
+  color: #D4D4D8;
 }
 
 .tv-games-grid {
@@ -102,9 +101,9 @@
   min-width: 280px;
   margin: 0 1.7% 18px 0;
   padding: 0;
-  border-radius: 20px;
-  border: 2px solid rgba(255, 255, 255, 0.14);
-  background: #0e121f;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0D0D12;
   color: #f8fafc;
   text-align: left;
   overflow: hidden;
@@ -118,7 +117,7 @@
 .tv-game-card:focus,
 .tv-game-card:hover {
   border-color: #ffffff;
-  background: #171d32;
+  background: #14141C;
 }
 
 .tv-game-card-stage {

@@ -1,16 +1,16 @@
 /* =================================================================== */
-/* TV v2 OBSIDIAN CARDS, WIDESCREEN CHANNELS & 10-FOOT MODALS          */
+/* CLIPBOX OLED CARDS, WIDESCREEN CHANNELS & 10-FOOT MODALS            */
 /* =================================================================== */
 .tv-card {
   position: relative;
-  width: 204px;
+  width: 196px;
   -webkit-flex-shrink: 0;
   flex-shrink: 0;
-  margin-right: 16px;
-  margin-bottom: 16px;
-  border-radius: 16px;
-  background: #0E1018;
-  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  margin-right: 14px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   overflow: hidden;
   cursor: pointer;
   text-align: left;
@@ -22,8 +22,8 @@
 }
 .tv-card:focus,
 .tv-card:hover {
-  -webkit-transform: scale(1.055);
-  transform: scale(1.055);
+  -webkit-transform: scale(1.05);
+  transform: scale(1.05);
   border-color: #FFFFFF;
   z-index: 6;
 }
@@ -32,13 +32,13 @@ html.is-smart-tv .tv-card:hover {
   -webkit-transform: none !important;
   transform: none !important;
   border-color: #FFFFFF;
-  background: #1C1635;
+  background: #171226;
 }
 .tv-card-poster-wrap {
   position: relative;
   width: 100%;
-  height: 280px;
-  background: #141724;
+  height: 272px;
+  background: #09090D;
   overflow: hidden;
 }
 .tv-card-poster {
@@ -59,50 +59,51 @@ html.is-smart-tv .tv-card:hover {
   text-align: center;
   font-size: 16px;
   font-weight: 800;
-  color: #E2E4EF;
-  background: #1B1830;
+  color: #E4E4E7;
+  background: #14111E;
 }
 .tv-card-poster-grad {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 64px;
-  background: linear-gradient(to top, rgba(14, 16, 24, 0.98) 0%, rgba(14, 16, 24, 0) 100%);
+  height: 60px;
+  background: linear-gradient(to top, rgba(13, 13, 18, 0.98) 0%, rgba(13, 13, 18, 0) 100%);
   pointer-events: none;
 }
 .tv-card-body {
-  padding: 12px 14px 14px 14px;
+  padding: 11px 13px 13px 13px;
 }
 .tv-card-title {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 800;
   color: #FFFFFF;
   line-height: 1.24;
   word-break: break-word;
 }
 .tv-card-meta {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  color: #999FB5;
+  color: #A1A1AA;
   margin-top: 4px;
   line-height: 1.3;
+  font-variant-numeric: tabular-nums;
 }
 
 /* =================================================================== */
 /* WIDESCREEN 16:9 BROADCAST CHANNEL CARDS (TDT · DAZN · MOVISTAR)     */
 /* =================================================================== */
 .tv-card.channel-card {
-  width: 304px;
-  border-radius: 18px;
-  background: #0E1018;
-  border: 1.5px solid rgba(255, 255, 255, 0.11);
+  width: 292px;
+  border-radius: 14px;
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 .tv-channel-stage {
   position: relative;
   width: 100%;
-  height: 156px;
-  padding: 12px 16px;
+  height: 148px;
+  padding: 12px 14px;
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -118,7 +119,7 @@ html.is-smart-tv .tv-card:hover {
   right: 0;
   bottom: 0;
   height: 46px;
-  background: linear-gradient(to top, rgba(14, 16, 24, 0.94) 0%, rgba(14, 16, 24, 0) 100%);
+  background: linear-gradient(to top, rgba(13, 13, 18, 0.96) 0%, rgba(13, 13, 18, 0) 100%);
   pointer-events: none;
 }
 .tv-channel-stage-top {
@@ -133,20 +134,36 @@ html.is-smart-tv .tv-card:hover {
 }
 .tv-channel-dial {
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  font-weight: 900;
+  font-size: 12px;
+  font-weight: 800;
   color: #FFFFFF;
   letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.56);
 }
 .tv-channel-live {
-  font-size: 11px;
-  font-weight: 900;
-  color: #FECACA;
+  font-size: 10px;
+  font-weight: 800;
+  color: #FFFFFF;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   padding: 3px 8px;
   border-radius: 6px;
-  background: #991B1B;
+  background: rgba(0, 0, 0, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+.tv-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: #EF4444;
+  margin-right: 5px;
+  display: inline-block;
 }
 .tv-channel-logo-stage {
   position: relative;
@@ -165,14 +182,14 @@ html.is-smart-tv .tv-card:hover {
 }
 .tv-channel-logo-img {
   max-width: 80%;
-  max-height: 74px;
+  max-height: 70px;
   width: auto;
   height: auto;
   object-fit: contain;
   display: block;
 }
 .tv-channel-mark {
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 900;
   letter-spacing: 0.02em;
   color: #FFFFFF;
@@ -181,9 +198,9 @@ html.is-smart-tv .tv-card:hover {
   text-overflow: ellipsis;
 }
 .tv-channel-epg-now {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
-  color: #BFC4D6;
+  color: #A1A1AA;
   margin-top: 4px;
   line-height: 1.3;
   white-space: nowrap;
@@ -192,15 +209,15 @@ html.is-smart-tv .tv-card:hover {
 }
 .tv-channel-epg-bar {
   width: 100%;
-  height: 4px;
-  background: rgba(255, 255, 255, 0.14);
+  height: 3.5px;
+  background: rgba(255, 255, 255, 0.12);
   border-radius: 99px;
   overflow: hidden;
-  margin-top: 9px;
+  margin-top: 8px;
 }
 .tv-channel-epg-fill {
   height: 100%;
-  background: #8B5CF6;
+  background: #9146FF;
 }
 
 /* =================================================================== */
@@ -213,7 +230,7 @@ html.is-smart-tv .tv-card:hover {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(6, 7, 11, 0.96);
+  background: rgba(0, 0, 0, 0.96);
   z-index: 45;
   padding: 28px 46px;
   overflow-y: auto;
@@ -221,9 +238,9 @@ html.is-smart-tv .tv-card:hover {
 .voice-modal-card {
   max-width: 1100px;
   margin: 0 auto;
-  border-radius: 22px;
-  background: #0E1018;
-  border: 1.5px solid rgba(167, 139, 250, 0.4);
+  border-radius: 18px;
+  background: #0D0D12;
+  border: 1px solid rgba(145, 70, 255, 0.42);
   padding: 26px 30px;
 }
 .voice-modal-head {
@@ -236,7 +253,7 @@ html.is-smart-tv .tv-card:hover {
   margin-bottom: 16px;
 }
 .voice-modal-heading {
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 900;
   color: #FFFFFF;
 }
@@ -248,45 +265,46 @@ html.is-smart-tv .tv-card:hover {
 }
 .voice-head-actions > * { margin-left: 12px; }
 .voice-reply-banner {
-  padding: 16px 20px;
-  border-radius: 14px;
-  background: #17132B;
-  border: 1px solid rgba(167, 139, 250, 0.35);
-  font-size: 18px;
-  font-weight: 800;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: rgba(145, 70, 255, 0.14);
+  border: 1px solid rgba(145, 70, 255, 0.35);
+  font-size: 16px;
+  font-weight: 700;
   color: #FFFFFF;
   margin-bottom: 16px;
 }
 
 .tv-search-panel {
-  padding: 20px 24px;
-  border-radius: 18px;
-  background: #0E1018;
-  border: 1.5px solid rgba(255, 255, 255, 0.1);
-  margin-bottom: 18px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 16px;
 }
 .tv-search-row {
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
   align-items: center;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 .tv-search-input {
   -webkit-flex: 1;
   flex: 1;
-  height: 56px;
-  padding: 0 22px;
-  border-radius: 14px;
-  border: 1.5px solid rgba(255, 255, 255, 0.16);
-  background: #06070B;
+  height: 50px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #000000;
   color: #FFFFFF;
-  font-size: 19px;
+  font-size: 17px;
   font-weight: 700;
   margin-right: 12px;
 }
 .tv-search-input:focus {
-  background: #0B0D14;
+  background: #09090D;
+  border-color: #9146FF;
 }
 .tv-chips-row {
   display: -webkit-flex;
@@ -295,15 +313,15 @@ html.is-smart-tv .tv-card:hover {
   flex-wrap: wrap;
 }
 .tv-chip-btn {
-  height: 44px;
-  padding: 0 18px;
-  margin: 4px 10px 4px 0;
-  border-radius: 12px;
-  border: 1.5px solid rgba(255, 255, 255, 0.13);
-  background: #141724;
-  color: #FFFFFF;
-  font-size: 14px;
-  font-weight: 800;
+  height: 38px;
+  padding: 0 15px;
+  margin: 4px 8px 4px 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #14141C;
+  color: #F4F4F5;
+  font-size: 13px;
+  font-weight: 700;
   cursor: pointer;
   -webkit-transition: background 0.12s ease, color 0.12s ease, -webkit-transform 0.12s ease;
   transition: background 0.12s ease, color 0.12s ease, transform 0.12s ease;
@@ -311,10 +329,10 @@ html.is-smart-tv .tv-card:hover {
 .tv-chip-btn:focus,
 .tv-chip-btn:hover {
   background: #FFFFFF;
-  color: #06070B;
+  color: #000000;
   border-color: #FFFFFF;
-  -webkit-transform: scale(1.04);
-  transform: scale(1.04);
+  -webkit-transform: scale(1.03);
+  transform: scale(1.03);
 }
 
 #tv-series-modal {
@@ -324,18 +342,18 @@ html.is-smart-tv .tv-card:hover {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(6, 7, 11, 0.96);
+  background: rgba(0, 0, 0, 0.96);
   z-index: 40;
-  padding: 30px 46px;
+  padding: 28px 44px;
   overflow-y: auto;
 }
 .series-modal-card {
   max-width: 1140px;
   margin: 0 auto;
-  border-radius: 22px;
-  background: #0E1018;
-  border: 1.5px solid rgba(255, 255, 255, 0.11);
-  padding: 28px 32px;
+  border-radius: 18px;
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 26px 30px;
 }
 .series-modal-top {
   display: -webkit-flex;
@@ -356,25 +374,26 @@ html.is-smart-tv .tv-card:hover {
   margin-right: 18px;
 }
 .series-modal-poster {
-  width: 126px;
-  height: 184px;
-  border-radius: 14px;
+  width: 120px;
+  height: 178px;
+  border-radius: 12px;
   object-fit: cover;
   margin-right: 22px;
   -webkit-flex-shrink: 0;
   flex-shrink: 0;
-  background: #141724;
+  background: #09090D;
+  border: 1px solid rgba(255, 255, 255, 0.12);
 }
 .sm-modal-heading {
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 900;
   color: #FFFFFF;
   margin-bottom: 8px;
 }
 .sm-modal-overview {
-  font-size: 15px;
-  color: #BFC4D6;
-  line-height: 1.46;
+  font-size: 14px;
+  color: #D4D4D8;
+  line-height: 1.48;
   max-width: 720px;
 }
 .series-lang-row,
@@ -386,26 +405,26 @@ html.is-smart-tv .tv-card:hover {
   margin-bottom: 12px;
 }
 .series-pill-btn {
-  height: 46px;
-  padding: 0 20px;
-  margin: 0 10px 10px 0;
-  border-radius: 12px;
-  border: 1.5px solid rgba(255, 255, 255, 0.12);
-  background: #141724;
-  color: #E2E5F0;
-  font-size: 15px;
-  font-weight: 800;
+  height: 42px;
+  padding: 0 18px;
+  margin: 0 8px 8px 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #14141C;
+  color: #E4E4E7;
+  font-size: 14px;
+  font-weight: 700;
   cursor: pointer;
 }
 .series-pill-btn.active {
-  background: #7C3AED;
-  border-color: #DDD6FE;
+  background: #9146FF;
+  border-color: rgba(167, 139, 250, 0.7);
   color: #FFFFFF;
 }
 .series-pill-btn:hover,
 .series-pill-btn:focus {
   background: #FFFFFF;
-  color: #06070B;
+  color: #000000;
 }
 .series-episodes-grid {
   display: -webkit-flex;
@@ -419,10 +438,10 @@ html.is-smart-tv .tv-card:hover {
 .ep-tile-btn {
   width: 31.8%;
   margin: 0 1.5% 12px 0;
-  padding: 15px 17px;
-  border-radius: 14px;
-  border: 1.5px solid rgba(255, 255, 255, 0.1);
-  background: #141724;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #14141C;
   color: #FFFFFF;
   text-align: left;
   cursor: pointer;
@@ -430,21 +449,21 @@ html.is-smart-tv .tv-card:hover {
 .ep-tile-btn:focus,
 .ep-tile-btn:hover {
   background: #FFFFFF;
-  color: #06070B;
+  color: #000000;
   border-color: #FFFFFF;
 }
 .ep-tile-btn:focus .ep-tile-num,
 .ep-tile-btn:hover .ep-tile-num {
-  color: #6D28D9;
+  color: #9146FF;
 }
 .ep-tile-num {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 900;
-  color: #C4B5FD;
+  color: #A78BFA;
   margin-bottom: 4px;
 }
 .ep-tile-title {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 800;
   line-height: 1.3;
   word-break: break-word;

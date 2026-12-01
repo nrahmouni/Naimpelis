@@ -12,7 +12,7 @@
   -webkit-justify-content: space-between;
   justify-content: space-between;
   padding: 24px 48px;
-  background: #06070B;
+  background: #000000;
 }
 .tv-header,
 .brand-row,
@@ -28,17 +28,17 @@
 }
 .status-row > * { margin-left: 12px; }
 .status-badge {
-  padding: 10px 16px;
-  border-radius: 11px;
-  font-size: 14px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  font-size: 13px;
   font-weight: 800;
-  background: #102B22;
-  border: 1.5px solid rgba(52, 211, 153, 0.5);
+  background: #0A241B;
+  border: 1px solid rgba(52, 211, 153, 0.48);
   color: #6EE7B7;
 }
 .status-badge.connecting {
-  background: #2B200E;
-  border-color: rgba(251, 191, 36, 0.5);
+  background: #241908;
+  border-color: rgba(251, 191, 36, 0.45);
   color: #FCD34D;
 }
 
@@ -65,11 +65,11 @@
   flex-direction: column;
 }
 .eyebrow {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.13em;
-  color: #C4B5FD;
+  letter-spacing: 0.12em;
+  color: #A78BFA;
   margin-bottom: 8px;
 }
 .main-heading {
@@ -81,8 +81,8 @@
   margin-bottom: 10px;
 }
 .sub-heading {
-  font-size: 17px;
-  color: #B8BDCE;
+  font-size: 16px;
+  color: #A1A1AA;
   margin-bottom: 22px;
   line-height: 1.46;
 }
@@ -96,9 +96,9 @@
   width: 168px;
   height: 168px;
   padding: 10px;
-  border-radius: 18px;
+  border-radius: 16px;
   background: #FFFFFF;
-  border: 2px solid rgba(167, 139, 250, 0.6);
+  border: 2px solid rgba(145, 70, 255, 0.65);
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
@@ -127,9 +127,9 @@
   width: 84px;
   height: 110px;
   margin-right: 12px;
-  border-radius: 18px;
-  background: #121521;
-  border: 2px solid rgba(139, 92, 246, 0.58);
+  border-radius: 16px;
+  background: #0D0D12;
+  border: 1.5px solid rgba(145, 70, 255, 0.58);
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
@@ -156,8 +156,8 @@
   width: 100%;
   padding: 16px 18px;
   border-radius: 16px;
-  background: #0E1018;
-  border: 1.5px solid rgba(255, 255, 255, 0.11);
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -172,43 +172,43 @@
   margin-top: 10px;
 }
 .direct-room-label {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
-  color: #C2C7D8;
+  color: #D4D4D8;
   text-align: left;
 }
 .direct-room-input {
   -webkit-flex: 1;
   flex: 1;
-  height: 48px;
+  height: 46px;
   padding: 0 14px;
   border-radius: 11px;
-  border: 1.5px solid rgba(255, 255, 255, 0.16);
-  background: #06070B;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #000000;
   color: #FFFFFF;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 800;
   text-align: center;
   text-transform: uppercase;
   margin-right: 10px;
 }
 .direct-room-submit {
-  height: 48px;
+  height: 46px;
   padding: 0 22px;
   border-radius: 11px;
-  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border: 1px solid #FFFFFF;
   background: #FFFFFF;
-  color: #06070B;
-  font-size: 15px;
+  color: #000000;
+  font-size: 14px;
   font-weight: 900;
   cursor: pointer;
 }
 .tv-ota-status-card {
   width: 100%;
-  padding: 15px 18px;
+  padding: 14px 18px;
   border-radius: 16px;
-  background: #0E1018;
-  border: 1.5px solid rgba(52, 211, 153, 0.35);
+  background: #0D0D12;
+  border: 1px solid rgba(52, 211, 153, 0.35);
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
@@ -220,14 +220,14 @@
   padding-right: 12px;
 }
 .ota-status-title {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 800;
   color: #A7F3D0;
 }
 .ota-status-sub {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
-  color: #9DA4BA;
+  color: #A1A1AA;
   margin-top: 3px;
 }
 .paired-banner {
@@ -235,8 +235,8 @@
   margin-top: 14px;
   padding: 14px 18px;
   border-radius: 14px;
-  background: #10352A;
-  border: 1.5px solid #34D399;
+  background: #0F291E;
+  border: 1px solid #34D399;
   color: #D1FAE5;
   font-size: 18px;
   font-weight: 800;
@@ -254,21 +254,21 @@
   width: 32%;
   padding: 14px 16px;
   border-radius: 14px;
-  background: #0E1018;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: flex-start;
   align-items: flex-start;
 }
 .step-num {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 9px;
-  background: #231942;
-  border: 1px solid rgba(167, 139, 250, 0.5);
+  background: rgba(145, 70, 255, 0.2);
+  border: 1px solid rgba(167, 139, 250, 0.45);
   color: #E4D8FF;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 900;
   display: -webkit-flex;
   display: flex;
@@ -281,14 +281,14 @@
   flex-shrink: 0;
 }
 .step-text {
-  font-size: 13px;
-  color: #9FA5BA;
+  font-size: 12.5px;
+  color: #A1A1AA;
   line-height: 1.4;
 }
 .step-text strong {
   display: block;
   color: #FFFFFF;
-  font-size: 15px;
+  font-size: 14px;
   margin-bottom: 2px;
 }
 
@@ -361,8 +361,8 @@
   bottom: 0;
   width: 430px;
   max-width: 82vw;
-  background: #0B0D14;
-  border-right: 1.5px solid rgba(255, 255, 255, 0.14);
+  background: #050508;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
   z-index: 38;
   padding: 22px 20px 18px 20px;
   -webkit-flex-direction: column;
@@ -405,26 +405,26 @@
   margin-bottom: 12px;
 }
 .mg-filter-btn {
-  height: 38px;
+  height: 36px;
   padding: 0 12px;
   margin: 0 8px 8px 0;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #141724;
-  color: #BFC4D6;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #0D0D12;
+  color: #A1A1AA;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
   cursor: pointer;
 }
 .mg-filter-btn.active {
-  background: #7C3AED;
-  border-color: #DDD6FE;
+  background: #9146FF;
+  border-color: rgba(167, 139, 250, 0.7);
   color: #FFFFFF;
 }
 .mg-filter-btn:focus,
 .mg-filter-btn:hover {
   background: #FFFFFF;
-  color: #06070B;
+  color: #000000;
 }
 .mg-channel-list {
   -webkit-flex: 1;
@@ -434,7 +434,7 @@
 }
 .mg-channel-list::-webkit-scrollbar { width: 5px; }
 .mg-channel-list::-webkit-scrollbar-thumb {
-  background: rgba(167, 139, 250, 0.45);
+  background: rgba(145, 70, 255, 0.45);
   border-radius: 99px;
 }
 .mg-ch-row {
@@ -442,8 +442,8 @@
   padding: 11px 12px;
   margin-bottom: 8px;
   border-radius: 12px;
-  border: 1.5px solid rgba(255, 255, 255, 0.08);
-  background: #121521;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0D0D12;
   color: #FFFFFF;
   display: -webkit-flex;
   display: flex;
@@ -453,13 +453,13 @@
   cursor: pointer;
 }
 .mg-ch-row.active-ch {
-  background: #231942;
-  border-color: #A78BFA;
+  background: rgba(145, 70, 255, 0.2);
+  border-color: #9146FF;
 }
 .mg-ch-row:focus,
 .mg-ch-row:hover {
   background: #FFFFFF;
-  color: #06070B;
+  color: #000000;
   border-color: #FFFFFF;
 }
 .mg-ch-dial {
@@ -467,19 +467,19 @@
   font-variant-numeric: tabular-nums;
   font-size: 14px;
   font-weight: 900;
-  color: #C4B5FD;
+  color: #A78BFA;
   -webkit-flex-shrink: 0;
   flex-shrink: 0;
 }
 .mg-ch-row:focus .mg-ch-dial,
 .mg-ch-row:hover .mg-ch-dial {
-  color: #6D28D9;
+  color: #9146FF;
 }
 .mg-ch-logo {
   width: 44px;
   height: 30px;
   border-radius: 7px;
-  background: #0A0C12;
+  background: #000000;
   padding: 3px 5px;
   margin-right: 12px;
   display: -webkit-flex;
@@ -511,7 +511,7 @@
 .mg-ch-epg {
   font-size: 12px;
   font-weight: 600;
-  color: #9DA3B8;
+  color: #A1A1AA;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -519,7 +519,7 @@
 }
 .mg-ch-row:focus .mg-ch-epg,
 .mg-ch-row:hover .mg-ch-epg {
-  color: #374151;
+  color: #3F3F46;
 }
 
 /* Numeric Remote Dial OSD (0-9 keys) */
@@ -529,9 +529,9 @@
   top: 28px;
   right: 44px;
   padding: 12px 22px;
-  border-radius: 16px;
-  background: #0E1018;
-  border: 2px solid #8B5CF6;
+  border-radius: 14px;
+  background: #0D0D12;
+  border: 2px solid #9146FF;
   z-index: 42;
   -webkit-align-items: baseline;
   align-items: baseline;
@@ -540,7 +540,7 @@
   font-size: 12px;
   font-weight: 900;
   letter-spacing: 0.14em;
-  color: #C4B5FD;
+  color: #A78BFA;
   margin-right: 12px;
 }
 #tv-dial-osd-num {
@@ -560,9 +560,9 @@
   max-width: 700px;
   min-width: 440px;
   padding: 16px 20px;
-  border-radius: 18px;
-  background: #0E1018;
-  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  border-radius: 16px;
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   z-index: 34;
   -webkit-align-items: center;
   align-items: center;
@@ -588,8 +588,8 @@
   width: 72px;
   height: 46px;
   border-radius: 10px;
-  background: #161A29;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #000000;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   padding: 4px 8px;
   display: -webkit-flex;
   display: flex;
@@ -629,8 +629,9 @@
   font-weight: 900;
   padding: 2px 7px;
   border-radius: 5px;
-  background: #991B1B;
-  color: #FECACA;
+  background: rgba(0, 0, 0, 0.72);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #FCA5A5;
   margin-right: 8px;
   -webkit-flex-shrink: 0;
   flex-shrink: 0;
@@ -638,13 +639,13 @@
 .zap-signal-meta {
   font-size: 12px;
   font-weight: 700;
-  color: #9EA4B8;
+  color: #A1A1AA;
   white-space: nowrap;
 }
 .zap-now-title {
   font-size: 15px;
   font-weight: 700;
-  color: #E2E5F0;
+  color: #E4E4E7;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -660,12 +661,12 @@
 .zap-progress-fill {
   width: 35%;
   height: 100%;
-  background: #8B5CF6;
+  background: #9146FF;
 }
 .zap-next-title {
   font-size: 13px;
   font-weight: 600;
-  color: #9298AE;
+  color: #A1A1AA;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -677,7 +678,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: radial-gradient(circle at center, #131624 0%, #06070B 82%);
+  background: radial-gradient(circle at center, #0D0D14 0%, #000000 82%);
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -694,9 +695,9 @@
   display: none;
   width: 124px;
   height: 70px;
-  border-radius: 16px;
-  background: #141724;
-  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   padding: 10px 14px;
   margin-bottom: 18px;
   -webkit-align-items: center;
@@ -710,10 +711,10 @@
   object-fit: contain;
 }
 .tv-spinner {
-  width: 48px;
-  height: 48px;
+  width: 46px;
+  height: 46px;
   border-radius: 999px;
-  border: 4px solid rgba(167, 139, 250, 0.22);
+  border: 4px solid rgba(145, 70, 255, 0.25);
   border-top-color: #FFFFFF;
   margin-bottom: 18px;
   -webkit-animation: tvspin 0.8s linear infinite;
@@ -728,12 +729,12 @@
   to { transform: rotate(360deg); }
 }
 .room-live-pill {
-  padding: 8px 16px;
-  border-radius: 11px;
-  background: #1F1838;
-  border: 1px solid rgba(167, 139, 250, 0.45);
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: rgba(145, 70, 255, 0.16);
+  border: 1px solid rgba(145, 70, 255, 0.45);
   color: #E4D8FF;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 800;
   margin-bottom: 14px;
 }
@@ -744,8 +745,8 @@
   margin-bottom: 8px;
 }
 .standby-sub {
-  font-size: 17px;
-  color: #B6BCCF;
+  font-size: 16px;
+  color: #A1A1AA;
   max-width: 640px;
   line-height: 1.46;
   margin-bottom: 24px;
@@ -767,9 +768,9 @@
   display: none;
   width: 68px;
   height: 44px;
-  border-radius: 11px;
-  background: #141724;
-  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.18);
   padding: 4px 8px;
   -webkit-align-items: center;
   align-items: center;
@@ -882,7 +883,7 @@
   width: 0%;
   height: 100%;
   border-radius: 99px;
-  background: #8B5CF6;
+  background: #9146FF;
 }
 .dock-progress-fill.live-fill {
   width: 100%;
@@ -916,10 +917,10 @@
   transform: translateX(-50%);
   padding: 12px 24px;
   border-radius: 14px;
-  background: #0E1018;
-  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.24);
   color: #FFFFFF;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 800;
   z-index: 55;
 }
@@ -949,8 +950,8 @@
   z-index: 60;
   padding: 12px 18px;
   border-radius: 14px;
-  background: #0E1018;
-  border: 1.5px solid #8B5CF6;
+  background: #0D0D12;
+  border: 1.5px solid #9146FF;
   -webkit-align-items: center;
   align-items: center;
 }
@@ -1028,11 +1029,11 @@
 /* =================================================================== */
 .tv-ucl-hero {
   position: relative;
-  border-radius: 20px;
+  border-radius: 18px;
   padding: 24px 28px;
-  margin-bottom: 22px;
-  background: linear-gradient(135deg, #0b1636 0%, #172554 48%, #090b12 100%);
-  border: 1.5px solid rgba(96, 165, 250, 0.35);
+  margin-bottom: 20px;
+  background: linear-gradient(135deg, rgba(145, 70, 255, 0.24) 0%, #0D0D14 55%, #000000 100%);
+  border: 1px solid rgba(145, 70, 255, 0.35);
   overflow: hidden;
 }
 .tv-ucl-eyebrow {
@@ -1040,7 +1041,7 @@
   font-weight: 900;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #93c5fd;
+  color: #A78BFA;
   margin-bottom: 6px;
 }
 .tv-ucl-title {
@@ -1052,7 +1053,7 @@
 }
 .tv-ucl-sub {
   font-size: 15px;
-  color: #cbd5e1;
+  color: #D4D4D8;
   margin-bottom: 18px;
   max-width: 780px;
   line-height: 1.4;
@@ -1070,11 +1071,11 @@
 }
 
 .tv-ucl-builder-panel {
-  border-radius: 18px;
+  border-radius: 16px;
   padding: 18px 22px;
   margin-bottom: 24px;
-  background: #0d101b;
-  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 .tv-ucl-builder-head {
   display: -webkit-flex;
@@ -1094,7 +1095,7 @@
 }
 .tv-ucl-builder-sub {
   font-size: 13px;
-  color: #94a3b8;
+  color: #A1A1AA;
   margin-top: 2px;
 }
 .tv-ucl-slots-grid {
@@ -1113,8 +1114,8 @@
   border-radius: 14px;
   padding: 12px 14px;
   min-height: 104px;
-  background: #141827;
-  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  background: #14141C;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -1124,7 +1125,7 @@
 }
 .tv-ucl-slot-inner.filled {
   border-color: rgba(52, 211, 153, 0.55);
-  background: #10202b;
+  background: #0D1F1A;
 }
 .tv-ucl-slot-badge {
   font-size: 11px;
@@ -1134,7 +1135,7 @@
   margin-bottom: 4px;
 }
 .tv-ucl-slot-inner.empty .tv-ucl-slot-badge {
-  color: #64748b;
+  color: #71717A;
 }
 .tv-ucl-slot-name {
   font-size: 14px;
@@ -1156,8 +1157,8 @@
   padding: 0 11px;
   margin-right: 6px;
   border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: #1e2438;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #1B1B24;
   color: #f8fafc;
   font-size: 12px;
   font-weight: 800;
@@ -1176,7 +1177,7 @@
 .tv-ucl-mini-btn:focus,
 .tv-ucl-mini-btn:hover {
   background: #ffffff;
-  color: #06070b;
+  color: #000000;
   border-color: #ffffff;
 }
 
@@ -1197,10 +1198,10 @@
   .tv-ucl-slot-card { width: 50%; }
 }
 .tv-ucl-match-card {
-  border-radius: 16px;
+  border-radius: 14px;
   padding: 16px;
-  background: #101422;
-  border: 2px solid rgba(255, 255, 255, 0.12);
+  background: #0D0D12;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
@@ -1210,7 +1211,7 @@
   min-height: 158px;
 }
 .tv-ucl-match-card.selected {
-  background: #0c2220;
+  background: #0D1F1A;
   border-color: #34d399;
   box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.25);
 }
@@ -1235,7 +1236,7 @@
   justify-content: space-between;
   font-size: 11px;
   font-weight: 800;
-  color: #93c5fd;
+  color: #A78BFA;
   margin-bottom: 10px;
 }
 .tv-ucl-live-badge {
@@ -1265,10 +1266,10 @@
 }
 
 .tv-ucl-table-wrap {
-  border-radius: 16px;
+  border-radius: 14px;
   overflow: hidden;
-  border: 1.5px solid rgba(255, 255, 255, 0.1);
-  background: #0d101b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0D0D12;
   margin-bottom: 28px;
 }
 .tv-ucl-table {
@@ -1285,12 +1286,12 @@
 .tv-ucl-table th {
   font-size: 12px;
   font-weight: 800;
-  color: #94a3b8;
+  color: #A1A1AA;
   text-transform: uppercase;
-  background: #121627;
+  background: #14141C;
 }
 .tv-ucl-table td {
-  color: #e2e8f0;
+  color: #E4E4E7;
   font-weight: 700;
 }
 .tv-ucl-table .num {
@@ -1306,7 +1307,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: #04050a;
+  background: #000000;
   z-index: 36;
   padding: 18px 28px 14px 28px;
   -webkit-flex-direction: column;
@@ -1322,7 +1323,7 @@
   height: 75vh;
   max-height: 78vh;
   min-height: 360px;
-  background: #05070e;
+  background: #050508;
   border-radius: 14px;
   overflow: hidden;
   margin-bottom: 14px;

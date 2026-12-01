@@ -198,7 +198,7 @@ export function buildSignedApkBuffer(flavor: ApkFlavor, origin: string): Buffer 
       : flavor === 'music'
         ? `${cleanOrigin}/musica?platform=android-music&web=1&apkv=${apkVersionCode}`
         : `${cleanOrigin}/?platform=android&web=1&apkv=${apkVersionCode}`;
-  const cacheKey = `${flavor}|${launchUrl}|v2`;
+  const cacheKey = `${flavor}|${launchUrl}|v3`;
 
   const cached = generatedApkCache.get(cacheKey);
   if (cached) {

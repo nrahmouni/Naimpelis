@@ -30,15 +30,22 @@ export const CinemaProjectorCanvas = React.forwardRef<
     ref,
     () => ({
       playEnterTransition(commit: () => void) {
-        if (committedRef.current) return;
+        if (committedRef.current) {
+          commit();
+          return;
+        }
         committedRef.current = true;
         setFlareActive(true);
         const reduced =
           typeof window !== 'undefined' &&
           window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         const delayMs = reduced ? 20 : 170;
+        if (timerRef.current !== null) {
+          window.clearTimeout(timerRef.current);
+        }
         timerRef.current = window.setTimeout(() => {
           timerRef.current = null;
+          committedRef.current = false;
           commit();
         }, delayMs);
       },

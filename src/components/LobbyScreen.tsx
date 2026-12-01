@@ -190,9 +190,26 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     };
   };
 
+  const enterGuardTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (enterGuardTimerRef.current !== null) {
+        window.clearTimeout(enterGuardTimerRef.current);
+      }
+    };
+  }, []);
+
   const runCameraTransitionThen = (commit: () => void) => {
     if (isEnteringStage) return;
     setIsEnteringStage(true);
+    if (enterGuardTimerRef.current !== null) {
+      window.clearTimeout(enterGuardTimerRef.current);
+    }
+    enterGuardTimerRef.current = window.setTimeout(() => {
+      enterGuardTimerRef.current = null;
+      setIsEnteringStage(false);
+    }, 900);
     if (projectorRef.current) {
       projectorRef.current.playEnterTransition(commit);
     } else {

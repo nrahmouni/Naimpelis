@@ -179,7 +179,6 @@ export function useCloudSyncSubscriptions(params: {
 
       if (
         effectiveUser.emailVerified &&
-        sessionModeRef.current !== 'solo' &&
         !hasEnteredAppRef.current &&
         !inRoomRef.current &&
         !manualLobbyStayRef.current &&
@@ -202,12 +201,21 @@ export function useCloudSyncSubscriptions(params: {
           primaryCloudRoom?.roomName ||
           lastLocalRoom?.name ||
           `Sala de ${firstName}`;
+        const store = useAppStore.getState();
+        store.setActiveWorld('entry');
         setShowIntro(false);
         setCatalogSection('home');
         setMobileTab('home');
-        setRoomId(targetCode);
-        setRoomName(targetRoomTitle);
-        setInRoom(true);
+        if (sessionModeRef.current === 'solo') {
+          store.setSessionMode('solo');
+          store.setHasEnteredApp(true);
+        } else {
+          store.setSessionMode('party');
+          store.setHasEnteredApp(true);
+          setRoomId(targetCode);
+          setRoomName(targetRoomTitle);
+          setInRoom(true);
+        }
       }
 
       // 2. Attach Firestore real-time listeners when Firebase SDK session is verified

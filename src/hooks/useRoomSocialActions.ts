@@ -211,7 +211,7 @@ export function useRoomSocialActions({
   const handleGoogleSignIn = async () => {
     manualLobbyStayRef.current = false;
     useAppStore.getState().setAuthNotice(null);
-    const res = await signInWithGoogleAccountDetailed();
+    const res = await signInWithGoogleAccountDetailed({ allowRedirectFallback: true });
     if (res.user) {
       useAppStore.getState().setAuthNotice(null);
       return;

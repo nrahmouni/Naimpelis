@@ -22,6 +22,7 @@ import {
   OperationType,
 } from '../../firebase';
 import { StoredProfile } from '../../utils/storage';
+import { detectNativeApkContext } from '../../utils/versionSync';
 import {
   clampString,
   clearCloudSyncCaches,
@@ -68,6 +69,9 @@ export async function signInWithGoogleAccountDetailed(
 ): Promise<GoogleSignInResult> {
   const hostname =
     typeof window !== 'undefined' ? window.location.hostname : '';
+  const isNativeApk =
+    typeof window !== 'undefined' && detectNativeApkContext().isNativeApkShell;
+  const allowRedirect = options?.allowRedirectFallback ?? isNativeApk;
   try {
     if (options?.preferRedirect) {
       await signInWithRedirect(auth, googleProvider);
@@ -87,9 +91,12 @@ export async function signInWithGoogleAccountDetailed(
       return { user: null };
     }
     if (
-      options?.allowRedirectFallback &&
+      allowRedirect &&
       (code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment')
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        code === 'auth/web-storage-unsupported' ||
+        code === 'auth/internal-error' ||
+        isNativeApk)
     ) {
       try {
         await signInWithRedirect(auth, googleProvider);
