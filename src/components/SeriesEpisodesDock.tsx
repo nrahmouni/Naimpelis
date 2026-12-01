@@ -108,7 +108,7 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
       {/* Compact Header Row */}
       <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06]">
         <div className="flex items-center gap-2 min-w-0">
-          <Tv className="w-4 h-4 text-zinc-300 shrink-0" />
+          <Tv className="w-4 h-4 text-[#A78BFA] shrink-0" />
           <div className="min-w-0 flex items-center gap-2">
             <h3 className="font-display font-bold text-xs sm:text-sm text-white whitespace-nowrap">
               {pickLang(lang, {
@@ -125,7 +125,7 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
                 })}
               </span>
             </h3>
-            <span className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-white/[0.09] border border-white/[0.15] text-white shrink-0">
+            <span className="text-[11px] font-mono font-bold tabular-nums px-2 py-0.5 rounded-full bg-[#9146FF]/20 border border-[#9146FF]/45 text-[#C4B5FD] shrink-0">
               {seriesMeta.season}x{String(seriesMeta.episode).padStart(2, '0')}
             </span>
           </div>
@@ -240,10 +240,10 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
                     aria-label={`${codeLabel} ${ep.title}`}
                     className={`w-[178px] sm:w-[205px] shrink-0 rounded-lg overflow-hidden text-left border transition-all cursor-pointer group flex flex-col ${
                       isCurrent
-                        ? 'bg-white/[0.09] border-white/35'
+                        ? 'bg-[#9146FF]/16 border-[#9146FF]/65 shadow-[0_8px_22px_rgba(145,70,255,0.22)]'
                         : isNext
-                        ? 'bg-white/[0.05] border-white/20 hover:border-white/35'
-                        : 'bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.07] hover:border-white/20'
+                        ? 'bg-white/[0.05] border-white/20 hover:border-[#9146FF]/50'
+                        : 'bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.07] hover:border-[#9146FF]/45'
                     }`}
                   >
                     <div className="relative w-full aspect-video bg-[#0B0C12] overflow-hidden">
@@ -266,7 +266,7 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
                         className={`absolute bottom-1.5 right-2 w-7 h-7 rounded-full flex items-center justify-center shadow-md transition-colors ${
                           isCurrent
                             ? 'rtv-cta-primary'
-                            : 'bg-black/70 border border-white/25 text-white group-hover:bg-white group-hover:text-black'
+                            : 'bg-black/70 border border-white/25 text-white group-hover:bg-[#9146FF] group-hover:border-[#A78BFA] group-hover:text-white'
                         }`}
                       >
                         {isLoadingThis ? (

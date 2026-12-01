@@ -20,7 +20,8 @@ import {
 export interface PrimaryButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   children: React.ReactNode;
   fullWidth?: boolean;
-  size?: 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg';
+  variant?: 'primary' | 'glass' | 'danger' | 'ghost' | 'secondary';
   loading?: boolean;
 }
 
@@ -28,6 +29,7 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
   children,
   fullWidth = false,
   size = 'md',
+  variant = 'primary',
   loading = false,
   disabled,
   className = '',
@@ -36,12 +38,24 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
   const sizeClass =
     size === 'lg'
       ? 'min-h-12 px-6 py-3 text-sm rounded-xl'
+      : size === 'sm'
+      ? 'min-h-9 px-3 py-1.5 text-xs rounded-lg'
       : 'min-h-11 px-4 py-2.5 text-xs rounded-xl';
+  const variantClass =
+    variant === 'glass'
+      ? 'bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.16] text-white'
+      : variant === 'danger'
+      ? 'bg-rose-600 hover:bg-rose-500 border border-rose-400/40 text-white'
+      : variant === 'ghost'
+      ? 'bg-transparent hover:bg-white/[0.08] text-zinc-300 hover:text-white'
+      : variant === 'secondary'
+      ? 'bg-[#0A0A0E] hover:bg-[#14141C] border border-white/[0.1] hover:border-white/[0.22] text-zinc-200 hover:text-white'
+      : 'rtv-cta-primary';
   return (
     <button
       {...props}
       disabled={disabled || loading}
-      className={`group relative overflow-hidden inline-flex items-center justify-center gap-2 font-display font-bold tracking-tight rtv-cta-primary active:scale-[0.98] transition-all duration-150 disabled:opacity-45 disabled:pointer-events-none select-none cursor-pointer ${
+      className={`group relative overflow-hidden inline-flex items-center justify-center gap-2 font-display font-bold tracking-tight ${variantClass} active:scale-[0.98] transition-all duration-150 disabled:opacity-45 disabled:pointer-events-none select-none cursor-pointer ${
         fullWidth ? 'w-full' : ''
       } ${sizeClass} ${className}`}
     >
@@ -537,3 +551,32 @@ export const Poster: React.FC<PosterProps> = ({
 export const Skeleton = SkeletonPosterGrid;
 export const EmptyState = EmptyStateCard;
 
+export const Segmented = SegmentedControl;
+
+export {
+  Avatar,
+  Badge,
+  Checkbox,
+  CommandPalette,
+  Divider,
+  Input,
+  LiveBadge,
+  MediaCard,
+  Modal,
+  ProgressBar,
+  Radio,
+  Rail,
+  Select,
+  Switch,
+  Tabs,
+  Tag,
+  toast,
+  type AvatarProps,
+  type CommandPaletteItem,
+  type InputProps,
+  type SelectOption,
+  type SelectProps,
+  type TabsItem,
+  type TagProps,
+  type ToneVariant,
+} from './DesignPrimitives';

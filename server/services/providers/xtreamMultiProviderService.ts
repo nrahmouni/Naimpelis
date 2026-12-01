@@ -3341,3 +3341,60 @@ export async function streamProviderVodOrSeries(
     res.status(502).json({ success: false, error: 'Stream no disponible temporalmente' });
   }
 }
+
+export async function probeProviderLiveHealth(
+  providerId: string,
+  streamId: string
+): Promise<{
+  ok: boolean;
+  latencyMs: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
+  qualityScore?: number;
+  macroblockErrors?: number;
+  reason?: string;
+}> {
+  const startedAt = Date.now();
+  try {
+    const manifest = await Promise.race([
+      resolveProviderLiveManifest(providerId, streamId),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_200)),
+    ]);
+    const ok = Boolean(manifest && manifest.includes('#EXTM3U'));
+    let width: number | undefined;
+    let height: number | undefined;
+    let fps: number | undefined;
+    let bitrateKbps: number | undefined;
+    if (manifest) {
+      const resMatch = manifest.match(/RESOLUTION=(\d{2,5})x(\d{2,5})/i);
+      if (resMatch) {
+        width = Number(resMatch[1]) || undefined;
+        height = Number(resMatch[2]) || undefined;
+      }
+      const fpsMatch = manifest.match(/FRAME-RATE=([0-9]+(?:\.[0-9]+)?)/i);
+      if (fpsMatch) fps = Math.round(Number(fpsMatch[1])) || undefined;
+      const bwMatch = manifest.match(/(?:AVERAGE-)?BANDWIDTH=(\d+)/i);
+      if (bwMatch) bitrateKbps = Math.round(Number(bwMatch[1]) / 1000) || undefined;
+    }
+    const qualityScore = ok ? (height || 720) + (fps && fps >= 48 ? 220 : 0) : undefined;
+    return {
+      ok,
+      latencyMs: Date.now() - startedAt,
+      width,
+      height,
+      fps,
+      bitrateKbps,
+      qualityScore,
+      macroblockErrors: ok ? 0 : undefined,
+      reason: ok ? undefined : 'Canal del proveedor sin señal activa',
+    };
+  } catch {
+    return {
+      ok: false,
+      latencyMs: Date.now() - startedAt,
+      reason: 'Sin respuesta del servidor IPTV',
+    };
+  }
+}

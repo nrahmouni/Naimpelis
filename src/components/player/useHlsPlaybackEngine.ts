@@ -36,8 +36,11 @@ interface UseHlsPlaybackEngineOptions {
     tracks: { id: number; name: string; lang: string; default?: boolean }[]
   ) => void;
   setSelectedHlsAudioTrack: (trackId: number) => void;
-  setActiveHudMenu: (menu: 'quality' | 'audio' | null) => void;
+  setActiveHudMenu: (menu: 'quality' | 'audio' | 'cc' | null) => void;
+  userMuted?: boolean;
   setIsMuted: (muted: boolean) => void;
+  onAutoplayBlockedMute?: () => void;
+  onClearAutoplayBlockedMute?: () => void;
   setLocalPlaying: (playing: boolean) => void;
   scheduleHideControls: () => void;
   showTransientToast: (msg: string) => void;
@@ -72,7 +75,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     setHlsAudioTracks,
     setSelectedHlsAudioTrack,
     setActiveHudMenu,
+    userMuted = false,
     setIsMuted,
+    onAutoplayBlockedMute,
+    onClearAutoplayBlockedMute,
     setLocalPlaying,
     scheduleHideControls,
     showTransientToast,
@@ -221,19 +227,23 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
 
       try {
-        video.muted = isCastingToTv ? true : false;
+        video.muted = Boolean(isCastingToTv || userMuted);
         await video.play();
         if (cancelled) {
           video.pause();
           return;
         }
         setIsMuted(video.muted);
+        if (!video.muted) {
+          onClearAutoplayBlockedMute?.();
+        }
         setLocalPlaying(true);
         scheduleHideControls();
       } catch {
         if (cancelled) return;
         video.muted = true;
         setIsMuted(true);
+        onAutoplayBlockedMute?.();
         try {
           await video.play();
           setLocalPlaying(true);

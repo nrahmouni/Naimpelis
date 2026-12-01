@@ -67,6 +67,11 @@ const Elecciones29NWorldView = lazyWithRetry(() =>
     default: m.Elecciones29NWorldView,
   }))
 );
+const MasHubWorldView = lazyWithRetry(() =>
+  import('./mas/MasHubWorldView').then((m) => ({
+    default: m.MasHubWorldView,
+  }))
+);
 
 interface AppWorldsContentProps {
   controller: ReturnType<typeof useAppController>;
@@ -287,6 +292,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         tab === 'pactometro'
           ? 'Sumar Gobierno · Pactómetro 29N — RiffanTV'
           : 'Especial 29N · Escrutinio, Mapa y Canales TV — RiffanTV';
+    } else if (activeWorld === 'mas') {
+      target = { kind: 'world', world: 'mas' };
+      title = 'RiffanTV · Más y Servidores';
     }
 
     void shareDedicatedLink({ target, roomId: shareRoomId, title });
@@ -913,7 +921,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           isChannelFavorited={isChannelFavorited}
           onToggleChannelFavorite={socialActions.handleToggleChannelFavorite}
           onPlayTdtChannel={(ch, idx, liveHint) => {
-            void playback.handlePlayTdtChannel(ch, idx, liveHint);
+            void playback.handlePlayTdtChannel(ch, idx, liveHint?.label);
           }}
           onPlaySecondaryChannel={(src) => {
             void playback.handlePlaySecondaryChannel(src);
@@ -922,6 +930,62 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             void playback.handleLaunchMultiMatchPreset(sources);
           }}
           onCloseAllMultiScreens={playback.handleCloseAllSecondaryStreams}
+        />
+      </WorldShell>
+    );
+  }
+
+  if (activeWorld === 'mas') {
+    return (
+      <WorldShell
+        world="mas"
+        title={pickLang(lang, {
+          es: 'Más Mundos y Servidores',
+          ca: 'Més Mons i Servidors',
+          en: 'More Worlds & Servers',
+        })}
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <MasHubWorldView
+          lang={lang}
+          sessionMode={sessionMode}
+          roomParticipantsCount={roomState.participants.length}
+          hasConnectedSmartTv={hasConnectedSmartTv}
+          onPreloadWorld={preloadWorld}
+          onSelectWorld={(world, originRect) =>
+            enterWorld(world, {
+              withPortal: world !== 'youtube',
+              originRect,
+            })
+          }
+          onOpenServerPortal={(serverId, originRect) => {
+            if (serverId === 'china_sport') {
+              setActiveServerId('all');
+              setServerTab('china_sport');
+            } else {
+              setActiveServerId(serverId);
+              setServerTab('overview');
+            }
+            enterWorld('server', { withPortal: true, originRect });
+          }}
+          onOpenSmartTvModal={() => c.setSmartTvModalOpen(true)}
+          onOpenInstallModal={() => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('riffan:open-install'));
+            }
+          }}
+          onOpenSettingsModal={() => c.setSettingsSheetOpen(true)}
+          onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+          onOpenControllerPage={() => c.setIsControllerPage(true)}
         />
       </WorldShell>
     );

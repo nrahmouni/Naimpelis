@@ -36,6 +36,9 @@ export const RiffanBrandLogo: React.FC<RiffanBrandLogoProps> = ({
   const resolvedFrame: 'glass' | 'none' | 'obsidian' =
     frameStyle ?? (withFrame && !isMonochrome ? 'glass' : 'none');
 
+  const bgGradId = `rtv-bg-${uid}`;
+  const glowVioletId = `rtv-gv-${uid}`;
+  const glowCyanId = `rtv-gc-${uid}`;
   const stemGradId = `rtv-stem-${uid}`;
   const legGradId = `rtv-leg-${uid}`;
   const archGradId = `rtv-arch-${uid}`;
@@ -44,51 +47,55 @@ export const RiffanBrandLogo: React.FC<RiffanBrandLogoProps> = ({
   const dropFilterId = `rtv-drop-${uid}`;
   const wordGradId = `rtv-word-${uid}`;
 
-  const svgViewBox = resolvedFrame === 'obsidian' ? '0 0 512 512' : '96 80 320 352';
+  const showSquircleFrame = !isMonochrome && resolvedFrame !== 'none';
+  const svgViewBox = showSquircleFrame ? '0 0 512 512' : '96 80 320 352';
 
-  const frameClasses =
-    resolvedFrame === 'glass'
-      ? 'rounded-[28%] bg-gradient-to-br from-[#171A2B]/95 via-[#090A10]/95 to-[#030407] backdrop-blur-xl border border-white/[0.15] shadow-[0_6px_22px_rgba(0,0,0,0.48),0_0_24px_rgba(145,70,255,0.24),inset_0_1px_0_rgba(255,255,255,0.18)] group-hover:border-[#9146FF]/60 transition-all'
-      : resolvedFrame === 'obsidian'
-      ? 'rounded-[26%] bg-gradient-to-br from-[#171A2B] via-[#07080C] to-[#020306] border border-white/15 shadow-[0_12px_36px_rgba(0,0,0,0.75)]'
-      : 'bg-transparent';
-
-  const svgPaddingClass =
-    resolvedFrame === 'glass'
-      ? 'p-[11%]'
-      : resolvedFrame === 'obsidian'
-      ? 'p-[6%]'
-      : '';
+  const frameClasses = showSquircleFrame
+    ? resolvedFrame === 'glass'
+      ? 'rounded-[24%] shadow-[0_6px_22px_rgba(0,0,0,0.52),0_0_24px_rgba(145,70,255,0.28)] group-hover:shadow-[0_8px_28px_rgba(145,70,255,0.42)] transition-all'
+      : 'rounded-[24%] shadow-[0_12px_36px_rgba(0,0,0,0.75),0_0_28px_rgba(145,70,255,0.24)]'
+    : 'bg-transparent';
 
   const markImg = (
     <div
-      className={`relative inline-flex items-center justify-center shrink-0 select-none overflow-hidden ${frameClasses} ${
+      className={`relative inline-flex items-center justify-center shrink-0 select-none ${frameClasses} ${
         animated ? 'transition-transform duration-500 will-change-transform hover:scale-105' : ''
       } ${variant === 'mark' || variant === 'monochrome' ? className : ''}`}
       style={{ width: size, height: size }}
       aria-label="RiffanTV Logo"
     >
-      {resolvedFrame !== 'none' && !isMonochrome && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-1/2 -left-1/4 w-[150%] h-[85%] bg-gradient-to-b from-[#8B5CF6]/28 via-[#38BDF8]/10 to-transparent blur-md"
-        />
-      )}
-
       <svg
         viewBox={svgViewBox}
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         role="img"
         aria-label="RiffanTV"
-        className={`relative z-10 w-full h-full pointer-events-none select-none overflow-visible ${svgPaddingClass} ${
+        className={`relative z-10 w-full h-full pointer-events-none select-none overflow-visible ${
           resolvedFrame === 'none'
             ? 'drop-shadow-[0_2px_10px_rgba(0,0,0,0.5)]'
-            : 'drop-shadow-[0_3px_8px_rgba(0,0,0,0.55)]'
+            : ''
         }`}
       >
         {!isMonochrome && (
           <defs>
+            {showSquircleFrame && (
+              <>
+                <linearGradient id={bgGradId} x1="60" y1="30" x2="452" y2="482" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#171A2B" />
+                  <stop offset="55%" stopColor="#07080C" />
+                  <stop offset="100%" stopColor="#020306" />
+                </linearGradient>
+                <radialGradient id={glowVioletId} cx="46%" cy="30%" r="58%">
+                  <stop offset="0%" stopColor="#8B5CF6" stopOpacity="0.45" />
+                  <stop offset="52%" stopColor="#6366F1" stopOpacity="0.16" />
+                  <stop offset="100%" stopColor="#07080C" stopOpacity="0" />
+                </radialGradient>
+                <radialGradient id={glowCyanId} cx="72%" cy="76%" r="46%">
+                  <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="#07080C" stopOpacity="0" />
+                </radialGradient>
+              </>
+            )}
             <linearGradient
               id={stemGradId}
               x1="165"
@@ -155,6 +162,24 @@ export const RiffanBrandLogo: React.FC<RiffanBrandLogoProps> = ({
           </defs>
         )}
 
+        {showSquircleFrame && (
+          <>
+            <rect
+              x="12"
+              y="12"
+              width="488"
+              height="488"
+              rx="116"
+              fill={`url(#${bgGradId})`}
+              stroke="rgba(255,255,255,0.18)"
+              strokeWidth="10"
+            />
+            <rect x="12" y="12" width="488" height="488" rx="116" fill={`url(#${glowVioletId})`} />
+            <rect x="12" y="12" width="488" height="488" rx="116" fill={`url(#${glowCyanId})`} />
+            <path d="M 148 18 H 364" stroke="rgba(255,255,255,0.24)" strokeWidth="5" strokeLinecap="round" />
+          </>
+        )}
+
         <g id={`rtv-ribbon-r-${uid}`}>
           {/* Fold 1: Left Slanted Pillar (Back Layer) */}
           <path
@@ -207,7 +232,7 @@ export const RiffanBrandLogo: React.FC<RiffanBrandLogoProps> = ({
     return markImg;
   }
 
-  const fontSizeRem = `${Math.max(1.05, (size * 0.62) / 16).toFixed(3)}rem`;
+  const fontSizeRem = `${Math.max(1.06, (size * 0.62) / 16).toFixed(3)}rem`;
 
   const wordmark = (
     <span
@@ -217,7 +242,7 @@ export const RiffanBrandLogo: React.FC<RiffanBrandLogoProps> = ({
       <span className="text-white">Riffan</span>
       <span
         id={wordGradId}
-        className="bg-gradient-to-r from-[#A78BFA] via-[#9146FF] to-[#38BDF8] bg-clip-text text-transparent"
+        className="ml-[0.06em] bg-gradient-to-r from-[#A78BFA] via-[#9146FF] to-[#38BDF8] bg-clip-text text-transparent drop-shadow-[0_0_12px_rgba(145,70,255,0.38)]"
       >
         TV
       </span>
@@ -233,7 +258,7 @@ export const RiffanBrandLogo: React.FC<RiffanBrandLogoProps> = ({
   }
 
   return (
-    <span className={`inline-flex items-center gap-2 shrink-0 ${className}`}>
+    <span className={`inline-flex items-center gap-2.5 shrink-0 ${className}`}>
       {markImg}
       {wordmark}
     </span>

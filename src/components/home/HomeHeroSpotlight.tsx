@@ -342,7 +342,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
         touchStartXRef.current = null;
         setPaused(false);
       }}
-      className="group relative w-full min-h-[290px] sm:min-h-[360px] lg:min-h-[410px] rounded-2xl overflow-hidden bg-[#000000] border border-white/[0.08] shadow-[0_24px_60px_rgba(0,0,0,0.85)] flex items-stretch"
+      className="group relative w-full min-h-[290px] sm:min-h-[360px] lg:min-h-[410px] rounded-2xl overflow-hidden bg-[#050508] border border-[#9146FF]/22 shadow-[0_24px_60px_rgba(0,0,0,0.85),0_0_48px_rgba(145,70,255,0.14)] flex items-stretch"
     >
       {/* Absolute Background Artwork Layer */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -456,7 +456,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
               <button
                 type="button"
                 onClick={handlePrimaryAction}
-                className="min-h-11 px-5 sm:px-6 rounded-xl bg-white hover:bg-zinc-200 text-xs sm:text-sm font-bold text-black inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all shadow-lg whitespace-nowrap"
+                className="rtv-cta-primary min-h-11 px-5 sm:px-6 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all whitespace-nowrap"
               >
                 <Play className="w-4 h-4 fill-current shrink-0" />
                 <span>
@@ -478,9 +478,9 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                     onPlayMovie(activeSlide.item);
                   }
                 }}
-                className="min-h-11 px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all backdrop-blur-md whitespace-nowrap"
+                className="min-h-11 px-4 rounded-xl bg-white/10 hover:bg-[#9146FF]/22 border border-white/18 hover:border-[#9146FF]/50 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all backdrop-blur-md whitespace-nowrap"
               >
-                <Info className="w-4 h-4 shrink-0" />
+                <Info className="w-4 h-4 shrink-0 text-[#A78BFA]" />
                 <span>{pickLang(lang, { es: 'Info', ca: 'Info', en: 'Info' })}</span>
               </button>
             </div>
@@ -496,7 +496,9 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                       onClick={() => setSlideIndex(idx)}
                       aria-label={`Destacado ${idx + 1}`}
                       className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                        active ? 'w-6 bg-[#9146FF]' : 'w-1.5 bg-white/35 hover:bg-white/60'
+                        active
+                          ? 'w-6 bg-gradient-to-r from-[#9146FF] to-[#38BDF8] shadow-[0_0_10px_rgba(145,70,255,0.75)]'
+                          : 'w-1.5 bg-white/35 hover:bg-white/60'
                       }`}
                     />
                   );

@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import type { AppLanguage } from '../../types';
 
-export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server';
+export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'elecciones29n';
 
 export interface WorldSpec {
   accent: string;
@@ -116,6 +116,48 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       en: 'MultiChampions & up to 4 live matches at once',
       rif: 'MultiChampions · 4 timdyazin srid',
       zh: '多路欧冠 · 最多四屏同看',
+    },
+  },
+  mas: {
+    accent: '#A855F7',
+    secondary: '#38BDF8',
+    glowRgb: '168,85,247',
+    ambient:
+      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(168,85,247,0.22) 0%, rgba(56,189,248,0.10) 44%, rgba(6,7,12,0) 76%)',
+    title: {
+      es: 'Más y Servidores',
+      ca: 'Més i Servidors',
+      en: 'More & Servers',
+      rif: 'Ugar d Iseɣzanen',
+      zh: '更多与服务器',
+    },
+    subtitle: {
+      es: 'Salas, Música, Juegos, Smart TV y Portales',
+      ca: 'Sales, Música, Jocs, Smart TV i Portals',
+      en: 'Rooms, Music, Games, Smart TV & Portals',
+      rif: 'Tizqa, Aẓawan, Uraren d Smart TV',
+      zh: '观影房、音乐、游戏与智能电视',
+    },
+  },
+  elecciones29n: {
+    accent: '#F43F5E',
+    secondary: '#38BDF8',
+    glowRgb: '244,63,94',
+    ambient:
+      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(244,63,94,0.24) 0%, rgba(56,189,248,0.12) 44%, rgba(6,7,12,0) 76%)',
+    title: {
+      es: 'Especial 29N',
+      ca: 'Especial 29N',
+      en: '29N Election Special',
+      rif: 'Especial 29N',
+      zh: '29N 特别直播',
+    },
+    subtitle: {
+      es: 'Escrutinio, Pactómetro 176 y Directo TV',
+      ca: 'Escrutini, Pactòmetre 176 i Directe TV',
+      en: 'Live count, coalitions & TV desk',
+      rif: 'Escrutinio d TV srid',
+      zh: '实时开票与电视直播',
     },
   },
   tv: {
@@ -1085,6 +1127,26 @@ export const WorldEmblemTile: React.FC<{
           <circle cx="38" cy="60" r="2.6" fill={spec.accent} />
           <circle cx="38" cy="81.5" r="2.6" fill={`url(#${ids.platinum})`} />
           <path d="M 48 38.5 H 82 M 48 60 H 82 M 48 81.5 H 74" stroke={`url(#${ids.platinum})`} strokeWidth="2.4" strokeLinecap="round" opacity="0.85" />
+        </g>
+      )}
+
+      {kind === 'mas' && (
+        <g filter={`url(#${ids.drop})`}>
+          <rect x="30" y="30" width="26" height="26" rx="7" fill={`url(#${ids.accentSoft})`} stroke={`url(#${ids.accent})`} strokeWidth="2" />
+          <rect x="64" y="30" width="26" height="26" rx="7" fill="#0A0B14" stroke={`url(#${ids.platinum})`} strokeWidth="1.9" />
+          <rect x="30" y="64" width="26" height="26" rx="7" fill="#0A0B14" stroke={`url(#${ids.platinum})`} strokeWidth="1.9" />
+          <rect x="64" y="64" width="26" height="26" rx="7" fill={`url(#${ids.accentSoft})`} stroke={spec.secondary} strokeWidth="2" />
+          <circle cx="43" cy="43" r="4" fill={spec.accent} />
+          <circle cx="77" cy="77" r="4" fill={spec.secondary} />
+        </g>
+      )}
+
+      {kind === 'elecciones29n' && (
+        <g filter={`url(#${ids.drop})`}>
+          <path d="M 32 76 H 88 V 83 H 32 Z" fill={`url(#${ids.platinum})`} />
+          <path d="M 36 72 C 36 53 47 41 60 41 C 73 41 84 53 84 72" fill={`url(#${ids.accentSoft})`} stroke={`url(#${ids.accent})`} strokeWidth="2.4" />
+          <path d="M 44 72 C 44 59 51 50 60 50 C 69 50 76 59 76 72" fill="none" stroke={spec.secondary} strokeWidth="2" strokeDasharray="5 4" />
+          <circle cx="60" cy="33" r="4" fill={spec.accent} />
         </g>
       )}
 

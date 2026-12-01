@@ -117,7 +117,7 @@ export function registerIptvAndTdtRoutes(
 ): void {
   const { getPublicOrigin } = deps;
 
-  app.get('/api/catalog/tdt', async (req, res) => {
+  app.get(['/api/catalog/tdt', '/api/tdt/channels'], async (req, res) => {
     const forceRefresh = req.query.refresh === '1';
     if (forceRefresh) {
       await refreshLiveIptvRegistry(true).catch(() => undefined);

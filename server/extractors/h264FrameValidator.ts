@@ -277,3 +277,109 @@ export async function verifyM3u8HasCleanVideoFrame(
     return true;
   }
 }
+
+export interface M3u8AudioAndVideoCheckResult {
+  ok: boolean;
+  reason?: string;
+  detectedAudioLangs: string[];
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
+  qualityScore?: number;
+  macroblockErrors: number;
+}
+
+export function parseM3u8MetricsFromText(m3uText: string): {
+  detectedAudioLangs: string[];
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
+  qualityScore?: number;
+} {
+  const langs = new Set<string>();
+  let maxWidth: number | undefined;
+  let maxHeight: number | undefined;
+  let maxFps: number | undefined;
+  let maxBitrateKbps: number | undefined;
+
+  const lines = String(m3uText || '').split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line.startsWith('#')) continue;
+
+    if (line.startsWith('#EXT-X-MEDIA:') && /TYPE=AUDIO/i.test(line)) {
+      const langMatch = line.match(/LANGUAGE="([^"]+)"/i);
+      const nameMatch = line.match(/NAME="([^"]+)"/i);
+      const rawLang = (langMatch?.[1] || nameMatch?.[1] || '').trim().toUpperCase();
+      if (rawLang) {
+        if (/^(ES|SPA|ESP|CAST|ESPAÑOL|CASTELLANO)/.test(rawLang)) langs.add('ES');
+        else if (/^(CA|CAT|VAL|CATAL)/.test(rawLang)) langs.add('CA');
+        else if (/^(EN|ENG|ENGLISH)/.test(rawLang)) langs.add('EN');
+        else langs.add(rawLang.slice(0, 6));
+      }
+    }
+
+    if (line.startsWith('#EXT-X-STREAM-INF:')) {
+      const resMatch = line.match(/RESOLUTION=(\d{2,5})x(\d{2,5})/i);
+      if (resMatch) {
+        const w = Number(resMatch[1]);
+        const h = Number(resMatch[2]);
+        if (Number.isFinite(w) && Number.isFinite(h)) {
+          if (!maxHeight || h > maxHeight) {
+            maxWidth = w;
+            maxHeight = h;
+          }
+        }
+      }
+      const fpsMatch = line.match(/FRAME-RATE=([0-9]+(?:\.[0-9]+)?)/i);
+      if (fpsMatch) {
+        const fpsVal = Number(fpsMatch[1]);
+        if (Number.isFinite(fpsVal) && (!maxFps || fpsVal > maxFps)) {
+          maxFps = Math.round(fpsVal);
+        }
+      }
+      const bwMatch = line.match(/(?:AVERAGE-)?BANDWIDTH=(\d+)/i);
+      if (bwMatch) {
+        const kbps = Math.round(Number(bwMatch[1]) / 1000);
+        if (Number.isFinite(kbps) && kbps > 0 && (!maxBitrateKbps || kbps > maxBitrateKbps)) {
+          maxBitrateKbps = kbps;
+        }
+      }
+    }
+  }
+
+  const heightScore = maxHeight || 720;
+  const fpsBonus = maxFps && maxFps >= 48 ? 220 : 0;
+  const qualityScore = heightScore + fpsBonus;
+
+  return {
+    detectedAudioLangs: Array.from(langs),
+    width: maxWidth,
+    height: maxHeight,
+    fps: maxFps,
+    bitrateKbps: maxBitrateKbps,
+    qualityScore,
+  };
+}
+
+export async function verifyM3u8AudioAndVideo(
+  m3uText: string,
+  m3uUrl: string,
+  referer: string
+): Promise<M3u8AudioAndVideoCheckResult> {
+  const metrics = parseM3u8MetricsFromText(m3uText);
+  const cleanVideo = await verifyM3u8HasCleanVideoFrame(m3uText, m3uUrl, referer).catch(() => true);
+  return {
+    ok: cleanVideo,
+    reason: cleanVideo ? undefined : 'h264_macroblock_or_empty_frame',
+    detectedAudioLangs: metrics.detectedAudioLangs,
+    width: metrics.width,
+    height: metrics.height,
+    fps: metrics.fps,
+    bitrateKbps: metrics.bitrateKbps,
+    qualityScore: metrics.qualityScore,
+    macroblockErrors: cleanVideo ? 0 : 1,
+  };
+}

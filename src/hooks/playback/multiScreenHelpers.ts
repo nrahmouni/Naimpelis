@@ -2,6 +2,13 @@ import { MAX_MULTI_SCREENS, type SecondaryStreamState, type StreamTrack } from '
 
 export const MAX_SECONDARY_STREAMS = MAX_MULTI_SCREENS - 1; // 3 secondary + 1 primary = 4 screens max
 
+export function getPlatformMaxMultiScreens(): number {
+  if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 640) {
+    return Math.min(2, MAX_MULTI_SCREENS);
+  }
+  return MAX_MULTI_SCREENS;
+}
+
 export function isInstantDirectMultiStream(sourceUrl: string, resolverType: string): boolean {
   if (!sourceUrl) return false;
   if (/^\/api\/(?:hls-proxy|iptv\/live|dvb-live|vod-manifest)/i.test(sourceUrl)) {

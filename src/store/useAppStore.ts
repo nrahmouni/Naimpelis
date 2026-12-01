@@ -33,6 +33,7 @@ export type PrimaryWorldId =
   | 'movistardazn'
   | 'music'
   | 'server'
+  | 'mas'
   | 'elecciones29n';
 export type WorldId = 'entry' | PrimaryWorldId | 'youtube';
 export type ServerPortalTab = 'overview' | 'live' | 'movies' | 'series' | 'china_sport';
@@ -105,6 +106,7 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'movistardazn',
   'music',
   'server',
+  'mas',
   'elecciones29n',
 ];
 

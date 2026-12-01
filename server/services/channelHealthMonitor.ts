@@ -139,7 +139,10 @@ export class ChannelHealthMonitor {
     this.schedulePersist();
   }
 
-  prioritizeTracks<T extends HealthProbeTrack>(tracks: T[]): T[] {
+  prioritizeTracks<T extends HealthProbeTrack>(
+    tracks: T[],
+    opts?: { discardDownTracks?: boolean }
+  ): T[] {
     if (!Array.isArray(tracks) || tracks.length === 0) return [];
     const indexed = tracks.map((track, originalIndex) => {
       const unwrapped = unwrapProxyTargetUrl(track.sourceUrl);
@@ -202,7 +205,11 @@ export class ChannelHealthMonitor {
       };
     });
 
-    indexed.sort((a, b) => {
+    const filtered = opts?.discardDownTracks
+      ? indexed.filter((entry) => entry.status !== 'down')
+      : indexed;
+
+    filtered.sort((a, b) => {
       if (a.status !== 'down' && b.status !== 'down' && a.isUhdHevc !== b.isUhdHevc) {
         return a.isUhdHevc ? 1 : -1;
       }
@@ -229,7 +236,7 @@ export class ChannelHealthMonitor {
       return a.originalIndex - b.originalIndex;
     });
 
-    return indexed.map((entry) => entry.track);
+    return filtered.map((entry) => entry.track);
   }
 
   prioritizeChannels<C extends HealthProbeChannel>(channels: C[]): C[] {

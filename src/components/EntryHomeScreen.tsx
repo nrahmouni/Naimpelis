@@ -176,7 +176,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   };
 
   return (
-    <div className="relative w-full bg-[#000000] overflow-x-clip">
+    <div className="relative w-full bg-[#000000] nc-aurora-ambient overflow-x-clip">
       <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-10 space-y-6">
         {/* 1. CLIPBOX FULL-BLEED HERO CAROUSEL */}
         <HomeHeroSpotlight
@@ -254,6 +254,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                         src={item.backdrop || item.poster}
                         alt={item.title}
                         aspect="video"
+                        priority
                         fallbackTitle={item.title}
                         imgClassName="sm:group-hover:scale-105 transition-transform duration-300"
                       />
@@ -311,11 +312,12 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               </button>
             </div>
             <div className="streamvid-rail no-scrollbar">
-              {movies.slice(0, 16).map((mov) => (
+              {movies.slice(0, 16).map((mov, idx) => (
                 <CinePosterCard
                   key={`home-mov-${mov.id}`}
                   item={mov}
                   forcedKind="movie"
+                  priority={idx < 8}
                   onSelect={onOpenMovieDetails}
                   className="scroll-snap-item w-[124px] sm:w-[146px] shrink-0"
                 />
@@ -478,7 +480,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 key={st.id}
                 type="button"
                 onClick={() => openCineSection({ tab: 'movies', search: st.query })}
-                className="min-h-[58px] px-3 py-2.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141B] border border-white/[0.08] hover:border-white/30 flex items-center justify-center text-center cursor-pointer active:scale-[0.98] transition-all"
+                className="min-h-[58px] px-3 py-2.5 rounded-xl bg-[#0D0D12] hover:bg-[#14141B] border border-white/[0.08] hover:border-[#9146FF]/60 flex items-center justify-center text-center cursor-pointer active:scale-[0.98] transition-all"
               >
                 <span className="font-display font-black text-xs sm:text-sm tracking-wide text-white">
                   {st.label}
@@ -509,11 +511,12 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               </button>
             </div>
             <div className="streamvid-rail no-scrollbar">
-              {series.slice(0, 16).map((ser) => (
+              {series.slice(0, 16).map((ser, idx) => (
                 <CinePosterCard
                   key={`home-ser-${ser.id}`}
                   item={ser}
                   forcedKind="tv"
+                  priority={idx < 6}
                   onSelect={onOpenSeriesPage}
                   className="scroll-snap-item w-[124px] sm:w-[146px] shrink-0"
                 />

@@ -448,7 +448,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                       onClose();
                       onOpenSeriesEpisodes(id);
                     }}
-                    className="min-h-[48px] px-6 rounded-xl bg-white hover:bg-zinc-200 text-xs sm:text-sm font-extrabold text-black flex items-center gap-2 cursor-pointer transition-all active:scale-95 shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
+                    className="rtv-cta-primary min-h-[48px] px-6 rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer transition-all active:scale-95"
                   >
                     <Play className="w-4 h-4 fill-current shrink-0" />
                     <span>
@@ -507,7 +507,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                       onClose();
                       onPlayMovie(enrichedMovie, selectedAudioLang);
                     }}
-                    className="flex-1 sm:flex-initial min-h-[48px] px-6 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm font-extrabold text-black flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
+                    className="rtv-cta-primary flex-1 sm:flex-initial min-h-[48px] px-6 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95"
                   >
                     {loading && !hasProbedLanguages ? (
                       <RiffanSpinner size={16} tone="current" />

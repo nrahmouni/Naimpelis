@@ -69,6 +69,7 @@ export interface ClipboxParsedInventory {
     sdkHosts: number;
   };
   categoryCounts: Record<ClipboxCategoryId, number>;
+  languageCounts: Record<string, number>;
   hosts: ClipboxHostEntry[];
   decodedTokens: ClipboxDecodedToken[];
   routePatterns: ClipboxRoutePattern[];

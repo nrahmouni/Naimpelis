@@ -11,6 +11,7 @@ import {
   useBackInterceptor,
 } from '../../lib/backInterceptor';
 import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
+import { NaimBrandLogo } from '../NaimBrandLogo';
 import { AppErrorBoundary } from '../AppErrorBoundary';
 import { SkeletonPosterGrid } from '../ui/DesignSystem';
 import { RiffanBackIcon, RiffanCloseIcon, RiffanSearchIcon } from '../ui/RiffanIcons';
@@ -269,7 +270,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         className={
           isMusicWorld
             ? 'relative z-30 shrink-0 px-2.5 sm:px-5 pt-1.5 pb-1 pointer-events-none'
-            : 'relative z-20 shrink-0 bg-[#040406]/92 border-b border-white/[0.09] px-4 sm:px-6'
+            : 'relative z-20 shrink-0 bg-[#050508]/94 border-b border-[#9146FF]/20 px-4 sm:px-6'
         }
       >
         <div
@@ -363,9 +364,12 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                   {isMusicWorld ? (
                     <RiffanMusicLogo variant="full" size={15} withFrame={false} animated />
                   ) : (
-                    <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-[-0.02em] leading-tight">
-                      {title}
-                    </h2>
+                    <>
+                      <NaimBrandLogo variant="mark" size={26} />
+                      <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-[-0.02em] leading-tight truncate">
+                        {title}
+                      </h2>
+                    </>
                   )}
                 </button>
               </div>

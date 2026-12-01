@@ -1250,4 +1250,29 @@ async function resolveBelixManifestInternal(
   return null;
 }
 
+export async function probeBelixTrackHealth(
+  streamId: string,
+  sessionKey = DEFAULT_BELIX_SESSION_KEY
+): Promise<{ ok: boolean; latencyMs: number; reason?: string }> {
+  const startedAt = Date.now();
+  try {
+    const manifest = await Promise.race([
+      resolveBelixManifest(streamId, '', sessionKey),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_800)),
+    ]);
+    const ok = Boolean(manifest && manifest.includes('#EXTM3U'));
+    return {
+      ok,
+      latencyMs: Date.now() - startedAt,
+      reason: ok ? undefined : 'Señal Belix sin manifiesto activo',
+    };
+  } catch {
+    return {
+      ok: false,
+      latencyMs: Date.now() - startedAt,
+      reason: 'Error comprobando señal Belix',
+    };
+  }
+}
+
 export { resolveBelixSubPlaylist, fetchBelixOpaqueSegment };

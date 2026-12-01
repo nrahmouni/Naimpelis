@@ -501,7 +501,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
                 triggerHaptic('light');
                 setShowWatchlistOnly(false);
               }}
-              className="min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-extrabold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+              className="rtv-cta-primary min-h-[44px] px-4 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
             >
               <Film className="w-4 h-4 shrink-0" />
               <span>
@@ -617,7 +617,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
                           {ch.channelLabel || ch.competition}
                         </div>
                       </div>
-                      <span className="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center shrink-0">
+                      <span className="w-8 h-8 rounded-full bg-[#9146FF] text-white shadow-[0_4px_14px_rgba(145,70,255,0.45)] flex items-center justify-center shrink-0">
                         <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                       </span>
                     </button>
@@ -708,7 +708,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
                           />
                           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
                           <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                            <span className="w-10 h-10 rounded-full bg-white text-black shadow-lg flex items-center justify-center group-hover:scale-105 transition-transform">
+                            <span className="w-10 h-10 rounded-full bg-[#9146FF] text-white shadow-[0_6px_18px_rgba(145,70,255,0.5)] flex items-center justify-center group-hover:scale-105 transition-transform">
                               <Play className="w-4 h-4 fill-current ml-0.5" />
                             </span>
                           </span>

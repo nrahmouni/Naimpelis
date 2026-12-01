@@ -407,7 +407,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                     onClick={() => setLangFilter('ALL')}
                     className={`min-h-7 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       langFilter === 'ALL'
-                        ? 'bg-white text-black'
+                        ? 'bg-[#9146FF] text-white shadow-[0_4px_12px_rgba(145,70,255,0.4)]'
                         : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
                     }`}
                   >
@@ -424,7 +424,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                         onClick={() => setLangFilter(code)}
                         className={`min-h-7 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                           active
-                            ? 'bg-white text-black'
+                            ? 'bg-[#9146FF] text-white shadow-[0_4px_12px_rgba(145,70,255,0.4)]'
                             : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
                         }`}
                       >

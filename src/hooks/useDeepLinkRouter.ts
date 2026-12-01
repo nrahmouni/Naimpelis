@@ -150,6 +150,9 @@ export function useDeepLinkRouter({
         if (target.cineTab) store.setCineTab(target.cineTab);
         if (typeof target.cineCastellano === 'boolean') store.setCineCastellano(target.cineCastellano);
         if (target.futbolTab) store.setFutbolTab(target.futbolTab);
+        if (target.world === 'elecciones29n' && target.eleccionesTab) {
+          store.setEleccionesTab(target.eleccionesTab);
+        }
         if (target.world === 'server' && target.serverId) {
           store.setActiveServerId(target.serverId);
           store.setServerTab('overview');
@@ -430,6 +433,12 @@ export function useDeepLinkRouter({
       nextRoute = '/musica';
     } else if (activeWorld === 'mas') {
       nextRoute = '/mas';
+    } else if (activeWorld === 'elecciones29n') {
+      nextRoute = buildCanonicalRoute({
+        kind: 'world',
+        world: 'elecciones29n',
+        eleccionesTab: useAppStore.getState().eleccionesTab,
+      });
     } else if (activeWorld === 'server') {
       nextRoute = buildCanonicalRoute({
         kind: 'world',
@@ -538,6 +547,7 @@ export function useDeepLinkRouter({
       china: 'RiffanTV · China TV & Deportes',
       server: 'RiffanTV · Catálogo de Servidores',
       mas: 'RiffanTV · Más Mundos',
+      elecciones29n: 'RiffanTV · Especial 29N',
       youtube: 'RiffanTV · YouTube',
     };
 

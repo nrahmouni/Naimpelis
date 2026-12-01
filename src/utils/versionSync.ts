@@ -195,12 +195,9 @@ export async function checkRemoteAppVersion(
     const remoteWebVersion = String(data?.web?.version || data?.versionName || '').trim();
     if (!remoteWebVersion) return;
 
-    let knownVersion = CLIENT_APP_VERSION;
     try {
       const prev = localStorage.getItem(VERSION_STORAGE_KEY);
-      if (prev) {
-        knownVersion = prev;
-      } else {
+      if (!prev) {
         localStorage.setItem(VERSION_STORAGE_KEY, CLIENT_APP_VERSION);
       }
     } catch {
@@ -257,25 +254,41 @@ export async function checkRemoteAppVersion(
       }
     }
 
-    // If backend serves a newer build than currently running client bundle, auto-sync when safe
-    if (remoteWebVersion !== CLIENT_APP_VERSION || remoteWebVersion !== knownVersion) {
-      if (remoteWebVersion !== CLIENT_APP_VERSION) {
-        if (opts.shouldDeferReload?.()) {
-          opts.onDeferredUpdate?.(remoteWebVersion);
-          return;
-        }
-        try {
-          localStorage.setItem(VERSION_STORAGE_KEY, remoteWebVersion);
-        } catch {
-          // ignore
-        }
-        await clearStaleCachesAndReload();
-      } else {
-        try {
-          localStorage.setItem(VERSION_STORAGE_KEY, remoteWebVersion);
-        } catch {
-          // ignore
-        }
+    // If backend serves a strictly newer build than currently running client bundle, auto-sync when safe
+    const isStrictlyNewer = (() => {
+      const parse = (v: string) =>
+        v
+          .replace(/^v/i, '')
+          .split('.')
+          .map((n) => parseInt(n.replace(/[^\d]/g, ''), 10) || 0);
+      const r = parse(remoteWebVersion);
+      const c = parse(CLIENT_APP_VERSION);
+      const len = Math.max(r.length, c.length);
+      for (let i = 0; i < len; i += 1) {
+        const rv = r[i] ?? 0;
+        const cv = c[i] ?? 0;
+        if (rv > cv) return true;
+        if (rv < cv) return false;
+      }
+      return false;
+    })();
+
+    if (isStrictlyNewer) {
+      if (opts.shouldDeferReload?.()) {
+        opts.onDeferredUpdate?.(remoteWebVersion);
+        return;
+      }
+      try {
+        localStorage.setItem(VERSION_STORAGE_KEY, remoteWebVersion);
+      } catch {
+        // ignore
+      }
+      await clearStaleCachesAndReload();
+    } else {
+      try {
+        localStorage.setItem(VERSION_STORAGE_KEY, CLIENT_APP_VERSION);
+      } catch {
+        // ignore
       }
     }
   } catch {

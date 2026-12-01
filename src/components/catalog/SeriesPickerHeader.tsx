@@ -342,7 +342,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
               triggerHaptic('success');
               onReplayHistoryItem(selectedSeriesHistory, false);
             }}
-            className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-5 rounded-xl bg-white hover:bg-zinc-200 text-xs sm:text-sm font-extrabold text-black flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+            className="rtv-cta-primary flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
           >
             <Play className="w-4 h-4 fill-current shrink-0" />
             <span className="tabular-nums">
@@ -365,7 +365,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                 forceSpanishSeriesActive ? { forceSpanish: true } : undefined
               );
             }}
-            className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-5 rounded-xl bg-white hover:bg-zinc-200 text-xs sm:text-sm font-extrabold text-black flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+            className="rtv-cta-primary flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
           >
             <Play className="w-4 h-4 fill-current shrink-0" />
             <span className="tabular-nums">
@@ -383,7 +383,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
               triggerHaptic('success');
               onReplayHistoryItem(selectedSeriesHistory, false);
             }}
-            className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-5 rounded-xl bg-white hover:bg-zinc-200 text-xs sm:text-sm font-extrabold text-black flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+            className="rtv-cta-primary flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
           >
             <Play className="w-4 h-4 fill-current shrink-0" />
             <span className="tabular-nums">

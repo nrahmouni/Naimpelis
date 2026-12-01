@@ -80,8 +80,8 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
     activeWorld !== 'futbol';
 
   return (
-    <header className="shrink-0 z-30 h-12 sm:h-14 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 bg-[#000000]/92 backdrop-blur-2xl border-b border-white/[0.08] grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-      <div className="flex items-center gap-1 justify-start min-w-0">
+    <header className="shrink-0 z-30 h-13 sm:h-14 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 bg-[#050508]/94 backdrop-blur-2xl border-b border-[#9146FF]/20 shadow-[0_6px_28px_rgba(0,0,0,0.75),0_1px_0_rgba(145,70,255,0.16)] grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+      <div className="flex items-center gap-1.5 justify-start min-w-0">
         <button
           type="button"
           data-tv-focusable="true"
@@ -90,9 +90,9 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
             onOpenDrawer();
           }}
           aria-label={pickLang(lang, { es: 'Abrir menú', ca: 'Obrir menú', en: 'Open menu' })}
-          className="min-w-11 min-h-11 rounded-xl hover:bg-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all"
+          className="min-w-10 min-h-10 rounded-full bg-white/[0.05] hover:bg-[#9146FF]/18 border border-white/[0.1] hover:border-[#9146FF]/45 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all"
         >
-          <Menu className="w-5 h-5" />
+          <Menu className="w-4.5 h-4.5" />
         </button>
 
         {showBackArrow && (
@@ -104,9 +104,9 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
               onBackStep();
             }}
             aria-label={pickLang(lang, { es: 'Volver atrás', ca: 'Tornar enrere', en: 'Go back' })}
-            className="min-w-11 min-h-11 rounded-xl hover:bg-white/[0.08] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all"
+            className="min-w-10 min-h-10 rounded-full bg-white/[0.05] hover:bg-[#9146FF]/18 border border-white/[0.1] hover:border-[#9146FF]/45 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer active:scale-95 transition-all"
           >
-            <ChevronLeft className="w-5 h-5" />
+            <ChevronLeft className="w-4.5 h-4.5" />
           </button>
         )}
       </div>
@@ -119,12 +119,12 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
           onLogoClick();
         }}
         aria-label="RiffanTV"
-        className="min-h-11 px-2 flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+        className="min-h-11 px-2.5 flex items-center justify-center cursor-pointer active:scale-95 transition-transform group"
       >
-        <NaimBrandLogo variant="full" size={28} />
+        <NaimBrandLogo variant="full" size={30} />
       </button>
 
-      <div className="flex items-center gap-1 sm:gap-2 justify-end shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 justify-end shrink-0">
         <button
           type="button"
           data-tv-focusable="true"
@@ -137,9 +137,9 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
             ca: 'Cercar a RiffanTV',
             en: 'Search RiffanTV',
           })}
-          className="min-w-11 min-h-11 rounded-full hover:bg-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all"
+          className="min-w-10 min-h-10 rounded-full bg-white/[0.05] hover:bg-[#9146FF]/18 border border-white/[0.1] hover:border-[#9146FF]/45 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-95 transition-all"
         >
-          <Search className="w-5 h-5" />
+          <Search className="w-4.5 h-4.5" />
         </button>
 
         <button
@@ -154,10 +154,10 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
             ca: 'Menú de perfil',
             en: 'Profile menu',
           })}
-          className="min-w-11 min-h-11 flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+          className="min-w-10 min-h-10 flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
         >
           <span
-            className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-white/20 flex items-center justify-center text-xs font-bold text-white overflow-visible shadow-[0_0_0_2px_rgba(145,70,255,0.28)]"
+            className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-[#A78BFA]/50 flex items-center justify-center text-xs font-bold text-white overflow-visible shadow-[0_0_0_2px_rgba(145,70,255,0.34),0_4px_14px_rgba(145,70,255,0.3)]"
             style={{ backgroundColor: profileColor || '#9146FF' }}
           >
             {photoURL ? (
@@ -172,7 +172,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
             {unreadNotificationsCount > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#9146FF] ring-2 ring-[#000000]"
+                className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#38BDF8] ring-2 ring-[#000000]"
               />
             )}
           </span>
@@ -274,9 +274,9 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
                     onSelectMainTab(id);
                     onClose();
                   }}
-                  className={`w-full min-h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-semibold cursor-pointer transition-colors ${
+                  className={`w-full min-h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-semibold cursor-pointer transition-all ${
                     isActive
-                      ? 'bg-[#9146FF] text-white'
+                      ? 'bg-gradient-to-r from-[#9146FF] to-[#7C3AED] text-white shadow-[0_6px_18px_rgba(145,70,255,0.35)]'
                       : 'text-zinc-200 hover:text-white hover:bg-white/[0.06]'
                   }`}
                 >
@@ -377,9 +377,9 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = ({
   return (
     <nav
       aria-label="Navegación principal RiffanTV"
-      className="fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#050507]/95 backdrop-blur-2xl border-t border-white/[0.08]"
+      className="fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#050508]/95 backdrop-blur-2xl border-t border-[#9146FF]/22 shadow-[0_-8px_28px_rgba(0,0,0,0.75)]"
     >
-      <div className="max-w-3xl mx-auto h-[52px] grid grid-cols-6 items-center px-1">
+      <div className="max-w-3xl mx-auto h-[54px] grid grid-cols-6 items-center px-1.5">
         {items.map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
           return (
@@ -392,12 +392,18 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = ({
                 onSelectTab(id);
               }}
               aria-current={isActive ? 'page' : undefined}
-              className={`min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
-                isActive ? 'text-[#A78BFA]' : 'text-zinc-400 hover:text-zinc-200'
+              className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+                isActive ? 'text-[#C4B5FD]' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              <Icon className={`w-4.5 h-4.5 sm:w-5 sm:h-5 ${isActive ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
-              <span className="text-[10px] sm:text-[11px] font-semibold tracking-tight whitespace-nowrap leading-none">
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 inset-x-3 h-[2px] rounded-full bg-gradient-to-r from-[#9146FF] to-[#38BDF8] shadow-[0_0_10px_rgba(145,70,255,0.75)]"
+                />
+              )}
+              <Icon className={`w-4.5 h-4.5 sm:w-5 sm:h-5 ${isActive ? 'stroke-[2.4] text-[#A78BFA]' : 'stroke-[1.8]'}`} />
+              <span className={`text-[10px] sm:text-[11px] font-semibold tracking-tight whitespace-nowrap leading-none ${isActive ? 'text-white' : ''}`}>
                 {label}
               </span>
             </button>
