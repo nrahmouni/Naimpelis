@@ -47,6 +47,8 @@ import {
   seriesCatalogStaleCache,
 } from './server/routes/vodCatalogRoutes.ts';
 import { registerStreamExtractRoute } from './server/routes/streamExtractRoutes.ts';
+import { registerStreamResolveRoutes } from './server/routes/streamResolveRoutes.ts';
+import { registerElectionsRoutes } from './server/routes/electionsRoutes.ts';
 import { registerClipboxRoutes } from './server/routes/clipboxRoutes.ts';
 import { registerRbtvRoutes } from './server/routes/rbtvRoutes.ts';
 import { registerBelixRoutes } from './server/routes/belixRoutes.ts';
@@ -475,6 +477,9 @@ registerStreamExtractRoute(app, {
   getPublicOrigin,
   rankCandidateTracks,
 });
+
+registerStreamResolveRoutes(app, { getPublicOrigin });
+registerElectionsRoutes(app);
 
 registerDetailsAndSubtitlesRoutes(app, {
   resolveTmdbIdByTitle,

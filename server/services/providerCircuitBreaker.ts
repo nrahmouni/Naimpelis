@@ -135,6 +135,10 @@ export function importProviderCircuitBuckets(buckets: ProviderCircuitBucket[]): 
   }
 }
 
+export function getProviderCircuitSnapshot(): ProviderCircuitBucket[] {
+  return exportProviderCircuitBuckets();
+}
+
 export function clearProviderCircuits(): void {
   circuitStore.clear();
 }

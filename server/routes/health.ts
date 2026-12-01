@@ -19,6 +19,13 @@ import { getTelemetryStorageStatus, persistQoeSample } from '../services/telemet
 import { livePushHub } from '../services/livePushHub.ts';
 import { getMediaPlaneSnapshot } from '../services/mediaPlaneRouter.ts';
 import { getTvBuildSignature } from '../utils/tvBuildSignature.ts';
+import {
+  MAX_CONCURRENT_VIDEO_TRANSCODES,
+  TRANSCODE_INACTIVITY_TTL_MS,
+  videoTranscodeGuard,
+} from '../services/videoTranscodeGuard.ts';
+import { providerCircuitRegistry } from '../services/liveSignalOrchestrator.ts';
+import { getProviderCircuitSnapshot } from '../services/providerCircuitBreaker.ts';
 
 export interface QoeSample {
   id: string;
@@ -97,6 +104,11 @@ export function registerOperationalRoutes(
     const snap = runtimeMetrics.getSnapshot();
     const storage = getTelemetryStorageStatus();
     const mediaPlane = getMediaPlaneSnapshot();
+    const orchestratorCircuits = providerCircuitRegistry.getAllSnapshots();
+    const steeringCircuits = getProviderCircuitSnapshot();
+    const openBreakerCount =
+      orchestratorCircuits.filter((c) => c.state === 'OPEN').length +
+      steeringCircuits.filter((c) => c.state === 'open').length;
     res.json({
       ok: true,
       service: 'riffantv-engine',
@@ -112,6 +124,15 @@ export function registerOperationalRoutes(
         deploymentMode: mediaPlane.deploymentMode,
         activeDvbFfmpegSessions: mediaPlane.activeDvbFfmpegSessions,
         directPlayEligiblePct: mediaPlane.directPlayEligiblePct,
+      },
+      transcodeGuard: {
+        active: videoTranscodeGuard.getActiveCount(),
+        maxConcurrent: MAX_CONCURRENT_VIDEO_TRANSCODES,
+        inactivityTtlMs: TRANSCODE_INACTIVITY_TTL_MS,
+      },
+      circuitBreakers: {
+        openCount: openBreakerCount,
+        totalTracked: orchestratorCircuits.length + steeringCircuits.length,
       },
       microservices: serviceMesh.getAllStatuses().map((s) => ({
         id: s.id,

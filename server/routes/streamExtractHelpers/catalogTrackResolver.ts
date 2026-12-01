@@ -236,7 +236,10 @@ export async function resolveOrderedCandidateTracks(opts: {
     return null;
   };
 
+  const overallDeadlineAt = Date.now() + 8500;
+
   for (const tierScore of tierScores) {
+    if (Date.now() >= overallDeadlineAt) break;
     const tierIndices: number[] = [];
     for (let i = 0; i < orderedTracks.length; i++) {
       if (getLangScore(orderedTracks[i].lang) === tierScore) {
@@ -245,6 +248,7 @@ export async function resolveOrderedCandidateTracks(opts: {
     }
 
     for (let b = 0; b < tierIndices.length; b += 3) {
+      if (Date.now() >= overallDeadlineAt) break;
       const batchIndices = tierIndices.slice(b, b + 3);
       const batchResults = await Promise.all(
         batchIndices.map((idx) => resolveSingleCandidate(idx, orderedTracks[idx]))

@@ -148,6 +148,7 @@ export interface CustomPlayMeta {
 export type PlaybackEngineMode =
   | 'idle'
   | 'hls'
+  | 'dash'
   | 'direct'
   | 'youtube'
   | 'embed'

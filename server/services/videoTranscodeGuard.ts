@@ -6,8 +6,10 @@ interface ActiveTranscodeSlot {
   onEvict: () => void;
 }
 
-const DEFAULT_MAX_SLOTS = 4;
-const STALE_SLOT_TTL_MS = 95_000;
+export const MAX_CONCURRENT_VIDEO_TRANSCODES = 4;
+export const TRANSCODE_INACTIVITY_TTL_MS = 95_000;
+const DEFAULT_MAX_SLOTS = MAX_CONCURRENT_VIDEO_TRANSCODES;
+const STALE_SLOT_TTL_MS = TRANSCODE_INACTIVITY_TTL_MS;
 
 class VideoTranscodeGuard {
   private readonly slots = new Map<string, ActiveTranscodeSlot>();
