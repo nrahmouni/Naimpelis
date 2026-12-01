@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   rankVerifiedSignals,
   sanitizeSignalErrorReason,
-} from './signalQualityEngine.ts';
+} from './signalQualityEngine';
 
 test('rankVerifiedSignals prefers clean 1080p over faster 720p, macroblocked feeds, or unverified language', () => {
   const ranked = rankVerifiedSignals([

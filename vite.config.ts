@@ -251,11 +251,64 @@ export default defineConfig(() => {
             if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
               return 'vendor-react';
             }
+            if (id.includes('node_modules/@tanstack/')) {
+              return 'vendor-tanstack';
+            }
+            if (id.includes('node_modules/zod/')) {
+              return 'vendor-zod';
+            }
+            if (id.includes('node_modules/firebase/') || id.includes('node_modules/@firebase/')) {
+              return 'vendor-firebase';
+            }
             if (id.includes('node_modules/hls.js/')) {
               return 'vendor-media';
             }
+            if (id.includes('node_modules/jszip/')) {
+              return 'vendor-zip';
+            }
+            if (id.includes('node_modules/gsap/')) {
+              return 'vendor-gsap';
+            }
+            if (id.includes('node_modules/pixi.js/') || id.includes('node_modules/@pixi/')) {
+              return 'vendor-pixi';
+            }
             if (id.includes('node_modules/lucide-react/')) {
               return 'vendor-icons';
+            }
+            if (id.includes('node_modules/motion/')) {
+              return 'vendor-motion';
+            }
+            if (
+              id.includes('node_modules/zustand/') ||
+              id.includes('node_modules/qrcode.react/') ||
+              id.includes('node_modules/canvas-confetti/')
+            ) {
+              return 'vendor-state';
+            }
+            if (id.includes('/src/components/kids/') || id.includes('/src/store/useKidsStore')) {
+              return 'feature-kids';
+            }
+            if (id.includes('/src/components/music/') || id.includes('/src/store/useMusicStore')) {
+              return 'feature-music';
+            }
+            if (
+              id.includes('/src/components/liveMatch/') ||
+              id.includes('/src/components/LiveMatchCenter') ||
+              id.includes('/src/components/sports/') ||
+              id.includes('FootballWorldView')
+            ) {
+              return 'feature-sports';
+            }
+            if (
+              id.includes('/src/components/GamesHubSection') ||
+              id.includes('/src/components/games/GamesHubLobby') ||
+              id.includes('/src/components/games/GameSwitcherModal') ||
+              id.includes('/src/components/games/useGamesHubController')
+            ) {
+              return 'feature-games';
+            }
+            if (id.includes('/src/components/admin/')) {
+              return 'feature-admin';
             }
           },
         },
@@ -268,8 +321,21 @@ export default defineConfig(() => {
         'react-dom/client',
         'react/jsx-runtime',
         'react/jsx-dev-runtime',
+        '@tanstack/react-query',
+        '@tanstack/react-virtual',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+        'gsap',
         'hls.js',
+        'jszip',
+        'modern-screenshot',
+        'motion/react',
         'lucide-react',
+        'zustand',
+        'canvas-confetti',
+        'qrcode.react',
+        'pixi.js',
       ],
     },
     resolve: {

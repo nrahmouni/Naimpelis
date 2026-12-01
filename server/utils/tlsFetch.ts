@@ -432,7 +432,6 @@ function relaxedHttpsRequest(
 export interface StreamingFetchOptions extends RequestInit {
   timeoutMs?: number;
   allowTlsFallback?: boolean;
-  headersTimeoutOnly?: boolean;
 }
 
 /**

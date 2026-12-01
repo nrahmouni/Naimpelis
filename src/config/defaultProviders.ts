@@ -20,42 +20,6 @@ export interface DefaultProviderConfig {
   accentColor: string;
 }
 
-export interface DefaultProviderServerAccount {
-  user: string;
-  pass: string;
-  label?: string;
-}
-
-export interface DefaultProviderEntry {
-  id: string;
-  name: string;
-  serverUrl: string;
-  accounts: DefaultProviderServerAccount[];
-  defaultMediaFocus?: 'live' | 'vod' | 'series';
-}
-
-export interface XtreamProviderUiSpec {
-  id: string;
-  name: string;
-  accentColor: string;
-  defaultMediaFocus: 'live' | 'vod' | 'series';
-  badge: string;
-}
-
-export const XTREAM_PROVIDER_UI_SPECS: XtreamProviderUiSpec[] = [
-  { id: 'primary', name: 'Shark Pro', accentColor: '#F43F5E', defaultMediaFocus: 'live', badge: 'LIVE' },
-  { id: 'vod4k', name: 'VOD 4K', accentColor: '#8B5CF6', defaultMediaFocus: 'vod', badge: '4K' },
-  { id: '24tv', name: '24TV', accentColor: '#38BDF8', defaultMediaFocus: 'live', badge: 'HD' },
-  { id: '2m2h', name: '2M2H', accentColor: '#0EA5E9', defaultMediaFocus: 'live', badge: 'HD' },
-  { id: '2m2h-alt', name: '2M2H Alt', accentColor: '#0284C7', defaultMediaFocus: 'live', badge: 'HD' },
-  { id: 'dana4k', name: 'Dana 4K Pro', accentColor: '#EC4899', defaultMediaFocus: 'live', badge: 'FHD' },
-  { id: 'activecdns', name: 'Active CDNS', accentColor: '#22C55E', defaultMediaFocus: 'live', badge: 'CDN' },
-  { id: 'octopus', name: 'Octopus TV', accentColor: '#F97316', defaultMediaFocus: 'live', badge: 'ES' },
-  { id: 'adtupac', name: 'Adtupac', accentColor: '#10B981', defaultMediaFocus: 'live', badge: 'VIP' },
-  { id: 'ultra-vip', name: 'Ultra VIP', accentColor: '#A855F7', defaultMediaFocus: 'live', badge: 'VIP' },
-  { id: 'sult-vo', name: 'Sult-Vo', accentColor: '#14B8A6', defaultMediaFocus: 'live', badge: 'MULTI' },
-];
-
 export const DEFAULT_PROVIDERS: DefaultProviderConfig[] = [
   {
     id: 'shark-pro',
@@ -116,81 +80,6 @@ export const DEFAULT_PROVIDERS: DefaultProviderConfig[] = [
   },
 ];
 
-export function getDefaultProvidersForServer(): DefaultProviderEntry[] {
-  const shark = DEFAULT_PROVIDERS.find((p) => p.id === 'shark-pro');
-  const vod4k = DEFAULT_PROVIDERS.find((p) => p.id === 'vod-4k');
-  const tv24 = DEFAULT_PROVIDERS.find((p) => p.id === '24tv');
-  const octo = DEFAULT_PROVIDERS.find((p) => p.id === 'octopus-tv');
-
-  return [
-    {
-      id: 'primary',
-      name: 'Shark Pro',
-      serverUrl: shark?.baseUrl || 'http://1.sharkpro.ink:80',
-      accounts: (shark?.accounts || []).map((a, idx) => ({
-        user: a.username,
-        pass: a.password,
-        label: `Shark Pro #${idx + 1}`,
-      })),
-      defaultMediaFocus: 'live',
-    },
-    {
-      id: 'vod4k',
-      name: 'VOD 4K',
-      serverUrl: vod4k?.baseUrl || 'http://vod4k.cc:80',
-      accounts: (vod4k?.accounts || []).map((a, idx) => ({
-        user: a.username,
-        pass: a.password,
-        label: `VOD 4K #${idx + 1}`,
-      })),
-      defaultMediaFocus: 'vod',
-    },
-    {
-      id: '24tv',
-      name: '24TV',
-      serverUrl: tv24?.baseUrl || 'http://a1.24tv.tn:2052',
-      accounts: (tv24?.accounts || []).map((a) => ({
-        user: a.username,
-        pass: a.password,
-        label: '24TV',
-      })),
-      defaultMediaFocus: 'live',
-    },
-    {
-      id: '2m2h',
-      name: '2M2H',
-      serverUrl: 'http://2kzbmq.2m2h.im:80',
-      accounts: [],
-      defaultMediaFocus: 'live',
-    },
-    {
-      id: 'dana4k',
-      name: 'Dana 4K Pro',
-      serverUrl: 'http://dana4kpro.com:8080',
-      accounts: [],
-      defaultMediaFocus: 'live',
-    },
-    {
-      id: 'activecdns',
-      name: 'Active CDNS',
-      serverUrl: 'http://active.cdns.today:80',
-      accounts: [],
-      defaultMediaFocus: 'live',
-    },
-    {
-      id: 'octopus',
-      name: 'Octopus TV',
-      serverUrl: octo?.baseUrl || 'http://octopustv.xyz:80',
-      accounts: (octo?.accounts || []).map((a) => ({
-        user: a.username,
-        pass: a.password,
-        label: 'Octopus TV',
-      })),
-      defaultMediaFocus: 'live',
-    },
-  ];
-}
-
 const CANONICAL_TO_LEGACY_PROVIDER_ID: Record<string, string> = {};
 
 export function getDefaultProviderById(providerId: string): DefaultProviderConfig | undefined {
@@ -207,6 +96,10 @@ export function getDefaultProviderById(providerId: string): DefaultProviderConfi
   return undefined;
 }
 
+/**
+ * Builds an Xtream player_api.php request URL, always applying encodeURIComponent()
+ * to usernames and passwords so whitespace and special characters (@, -) are preserved safely.
+ */
 export function buildXtreamPlayerApiUrl(
   baseUrl: string,
   account: XtreamAccountCredential,

@@ -40,10 +40,6 @@ export interface StreamTrack {
     | 'cloud_browser';
   /** Cached proxied HLS or direct URL ready for <video> */
   resolvedStreamUrl?: string;
-  /** Optional provider attribution & localized language label */
-  providerId?: string;
-  providerName?: string;
-  langLabel?: string;
   /** Live health status measured by server channel health monitor */
   health?: TrackHealthInfo;
 }
