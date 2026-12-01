@@ -162,8 +162,409 @@ httpServer.on('upgrade', (req, socket, head) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit('connection', ws, req);
     });
+<<<<<<< HEAD
   } else if (pathname === '/ws/gemini-live' && geminiLiveBridge) {
     geminiLiveBridge.handleUpgrade(req, socket, head);
+=======
+  } catch (err: any) {
+    console.error('Error resolving movie URL:', err);
+    return res.status(500).json({ success: false, error: 'Failed to resolve movie URL' });
+  }
+});
+
+// Movie Catalog Search Endpoint for Virtual Browser Movie Finder
+app.get('/api/search-movies', async (req, res) => {
+  const query = (req.query.query as string) || '';
+  const category = (req.query.category as string) || 'trending';
+  const tmdbApiKey = '90b2cae8d7161e8ba0f3836240d7d352';
+
+  try {
+    let searchUrl = '';
+    
+    if (query.trim()) {
+      searchUrl = `https://api.themoviedb.org/3/search/multi?api_key=${tmdbApiKey}&language=es-ES&query=${encodeURIComponent(query)}&page=1`;
+    } else if (category === 'english') {
+      searchUrl = `https://api.themoviedb.org/3/discover/movie?api_key=${tmdbApiKey}&language=en-US&sort_by=popularity.desc&with_original_language=en&page=1`;
+    } else if (category === 'movidy') {
+      searchUrl = `https://api.themoviedb.org/3/discover/movie?api_key=${tmdbApiKey}&language=es-ES&sort_by=popularity.desc&page=1`;
+    } else {
+      searchUrl = `https://api.themoviedb.org/3/trending/movie/week?api_key=${tmdbApiKey}&language=es-ES`;
+    }
+
+    const r = await fetch(searchUrl);
+    const data = await r.json();
+
+    const items = (data.results || [])
+      .filter((m: any) => m.media_type !== 'person')
+      .slice(0, 18)
+      .map((m: any) => {
+        const isTv = m.media_type === 'tv' || !!m.first_air_date;
+        const id = m.id;
+        const title = m.title || m.name || m.original_title || m.original_name;
+        const year = (m.release_date || m.first_air_date || '').split('-')[0];
+        const poster = m.poster_path ? `https://image.tmdb.org/t/p/w500${m.poster_path}` : '';
+        const backdrop = m.backdrop_path ? `https://image.tmdb.org/t/p/w780${m.backdrop_path}` : '';
+        const rating = m.vote_average ? m.vote_average.toFixed(1) : '';
+
+        // Choose stream provider based on category preference
+        let streamUrl = '';
+        if (category === 'movidy') {
+          // Use a provider that defaults to or supports Spanish more easily
+          streamUrl = isTv
+            ? `https://vidsrc.me/embed/tv?tmdb=${id}&season=1&episode=1&lang=es`
+            : `https://vidsrc.me/embed/movie?tmdb=${id}&lang=es`;
+        } else {
+          // Default or English preference
+          streamUrl = isTv
+            ? `https://vidsrc.pm/embed/tv/${id}/1/1`
+            : `https://vidsrc.pm/embed/movie/${id}`;
+        }
+
+        const bingetrixUrl = `https://bingetrix.sc/watch/${id}`;
+        const movidyUrl = isTv
+          ? `https://movidy.pw/embed/tv/${id}/1/1`
+          : `https://movidy.pw/embed/movie/${id}`;
+
+        return {
+          id,
+          title,
+          year,
+          overview: m.overview || 'Sinopsis no disponible en español.',
+          poster,
+          backdrop,
+          rating,
+          isTv,
+          streamUrl,
+          bingetrixUrl,
+          movidyUrl,
+        };
+      });
+
+    res.json({ results: items });
+  } catch (err: any) {
+    console.error('Search movies error:', err);
+    res.status(500).json({ error: 'Error al buscar películas' });
+  }
+});
+
+// Sports Events Scraper
+app.get('/api/sports-events', async (req, res) => {
+  let browser;
+  try {
+    const targetUrl = 'https://www.livesoccertv.com/';
+    
+    browser = await puppeteer.launch({ 
+      headless: 'new',
+      args: ['--no-sandbox', '--disable-setuid-sandbox'] 
+    });
+    const page = await browser.newPage();
+    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
+    await page.goto(targetUrl, { waitUntil: 'networkidle2' });
+    
+    const events = await page.evaluate(() => {
+      const items = document.querySelectorAll('a[href*="/match/"]');
+      const results: any[] = [];
+      items.forEach(item => {
+        const text = item.textContent?.trim() || '';
+        if (text.includes(' vs ')) {
+          results.push({
+            id: `sport-${Math.random().toString(36).substring(2, 9)}`,
+            title: text.replace(/\s+/g, ' '),
+            sport: 'soccer',
+            sourceUrl: (item as HTMLAnchorElement).href,
+            status: 'live',
+            time: 'Live'
+          });
+        }
+      });
+      return results.slice(0, 20);
+    });
+    
+    console.log('Scraped events:', events);
+    
+    await browser.close();
+    res.json({ success: true, events });
+  } catch (err: any) {
+    if (browser) await browser.close();
+    console.error('Sports scraper error:', err);
+    res.status(500).json({ success: false, error: 'Failed to fetch sports events' });
+  }
+});
+
+// Sports Match Options Scraper
+app.get('/api/sports-match-options', async (req, res) => {
+  const matchUrl = req.query.url as string;
+  if (!matchUrl) return res.status(400).json({ error: 'Missing URL' });
+  
+  let browser;
+  try {
+    browser = await puppeteer.launch({ 
+      headless: 'new',
+      args: ['--no-sandbox', '--disable-setuid-sandbox'] 
+    });
+    const page = await browser.newPage();
+    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
+    await page.goto(matchUrl, { waitUntil: 'networkidle2' });
+    
+    const options = await page.evaluate(() => {
+      const links = document.querySelectorAll('a[href*="http"]');
+      const results: any[] = [];
+      links.forEach(link => {
+        const url = (link as HTMLAnchorElement).href;
+        if (url.includes('stream') || url.includes('player') || url.includes('watch')) {
+          results.push({
+            label: link.textContent?.trim() || 'Ver Stream',
+            url: url
+          });
+        }
+      });
+      return results.slice(0, 10);
+    });
+    
+    await browser.close();
+    res.json({ success: true, options });
+  } catch (err: any) {
+    if (browser) await browser.close();
+    console.error('Match options scraper error:', err);
+    res.status(500).json({ success: false, error: 'Failed to fetch stream options' });
+  }
+});
+
+  try {
+    let finalUrl = targetUrl;
+    if (!/^https?:\/\//i.test(finalUrl)) {
+      finalUrl = 'https://' + finalUrl;
+    }
+    const parsed = new URL(finalUrl);
+    const response = await fetch(finalUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+      },
+    });
+
+    const contentType = response.headers.get('content-type') || 'text/html';
+    res.setHeader('Content-Type', contentType);
+    res.removeHeader('X-Frame-Options');
+    res.removeHeader('Content-Security-Policy');
+
+    if (contentType.includes('text/html')) {
+      let html = await response.text();
+
+      // Interceptor script injected into virtual browser:
+      // 1. Intercepts link clicks and form submits, converting them to proxy URLs
+      // 2. Notifies parent Watch2Gether app of URL changes so other users navigate simultaneously
+      // 3. Intercepts HTML5 video play, pause, seek and timeupdate events to synchronize playback across room
+      // 4. Blocks popunder and intrusive new window redirects (window.open = noop)
+      const syncScript = `
+        <base href="${parsed.origin}/">
+        <style>
+          /* Enhanced Ad-Blocking CSS for common movie portals */
+          iframe[src*="doubleclick.net"], 
+          iframe[src*="googleads"], 
+          iframe[src*="ad-delivery"],
+          iframe[src*="adnxs"],
+          div[class*="ad-"], 
+          div[class*="ads-"],
+          div[id*="ad-"], 
+          div[id*="ads-"],
+          div[class*="banner"],
+          .vjs-overlay,
+          .player-overlay,
+          #over_player,
+          .popunder,
+          .mgid-box {
+            display: none !important;
+            visibility: hidden !important;
+            pointer-events: none !important;
+            opacity: 0 !important;
+            height: 0 !important;
+            width: 0 !important;
+          }
+          
+          /* Prevent layout shifts from hidden ads */
+          body {
+            overflow-x: hidden !important;
+          }
+        </style>
+        <script>
+          (function() {
+            // Strictly block popups and new windows
+            const noop = function() { console.log('Action blocked by Watch2Gether Security'); return null; };
+            window.open = function(url) {
+               console.log('Blocked window.open attempt to:', url);
+               return { close: noop, focus: noop, blur: noop, postMessage: noop };
+            };
+            window.alert = noop;
+            window.confirm = function() { return true; };
+            window.prompt = noop;
+            
+            // Prevent "leaving site" dialogs from ads
+            window.onbeforeunload = null;
+            Object.defineProperty(window, 'onbeforeunload', {
+              get: function() { return null; },
+              set: function() { },
+              configurable: false
+            });
+
+            // Listen to ALL clicks to catch target="_blank" and other navigation attempts
+            document.addEventListener('click', function(e) {
+              const link = e.target.closest('a');
+              if (link && link.href) {
+                const href = link.getAttribute('href');
+                // Ignore hash links and javascript
+                if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  
+                  let resolved = new URL(href, "${finalUrl}").href;
+                  
+                  // Notify parent to sync navigation for everyone
+                  if (window.parent && window.parent !== window) {
+                    window.parent.postMessage({ type: 'VIRTUAL_BROWSER_NAVIGATE', url: resolved }, '*');
+                  }
+                  
+                  // Stay within the proxy
+                  window.location.href = '/api/proxy-web?url=' + encodeURIComponent(resolved) + '&roomId=${roomId}';
+                }
+              }
+            }, true);
+
+            // Intercept form submissions (common for search and some ad redirects)
+            document.addEventListener('submit', function(e) {
+              const form = e.target;
+              if (form && form.action) {
+                e.preventDefault();
+                const formData = new FormData(form);
+                const params = new URLSearchParams();
+                for (const pair of formData.entries()) {
+                  params.append(pair[0], pair[1].toString());
+                }
+                
+                const method = form.method.toUpperCase();
+                let targetUrl = new URL(form.action, "${finalUrl}").href;
+                
+                if (method === 'GET') {
+                  targetUrl += (targetUrl.includes('?') ? '&' : '?') + params.toString();
+                  window.location.href = '/api/proxy-web?url=' + encodeURIComponent(targetUrl) + '&roomId=${roomId}';
+                } else {
+                  // For POST, we might need more complex handling, but let's at least try to notify
+                  console.log('Intercepted POST form submission to:', targetUrl);
+                  // Optional: Implement a proxy POST handler if needed
+                  form.submit(); // Fallback
+                }
+              }
+            }, true);
+
+            // Auto-detect and attach synchronization listeners to all <video> elements inside proxy
+            function attachVideoSyncListeners() {
+              const videos = document.querySelectorAll('video');
+              videos.forEach(function(vid) {
+                if (vid.dataset.w2gListening) return;
+                vid.dataset.w2gListening = 'true';
+
+                function sendSyncEvent(action) {
+                  if (window.parent && window.parent !== window) {
+                    window.parent.postMessage({
+                      type: 'VIRTUAL_BROWSER_VIDEO_SYNC',
+                      currentTime: vid.currentTime || 0,
+                      isPlaying: !vid.paused,
+                      duration: vid.duration || 0,
+                      action: action || 'sync'
+                    }, '*');
+                  }
+                }
+
+                vid.addEventListener('play', function() { sendSyncEvent('play'); });
+                vid.addEventListener('pause', function() { sendSyncEvent('pause'); });
+                vid.addEventListener('seeked', function() { sendSyncEvent('seek'); });
+
+                let lastUpdate = 0;
+                vid.addEventListener('timeupdate', function() {
+                  const now = Date.now();
+                  if (now - lastUpdate > 1500 && !vid.paused) {
+                    lastUpdate = now;
+                    sendSyncEvent('timeupdate');
+                  }
+                });
+              });
+            }
+
+            setInterval(attachVideoSyncListeners, 1000);
+            window.addEventListener('DOMContentLoaded', attachVideoSyncListeners);
+            window.addEventListener('load', attachVideoSyncListeners);
+
+            // Receive remote sync commands from parent Watch2Gether room
+            window.addEventListener('message', function(e) {
+              if (e.data && e.data.type === 'W2G_REMOTE_VIDEO_COMMAND') {
+                const targetTime = e.data.currentTime;
+                const shouldPlay = e.data.isPlaying;
+                const videos = document.querySelectorAll('video');
+                videos.forEach(function(vid) {
+                  if (typeof targetTime === 'number' && Math.abs(vid.currentTime - targetTime) > 1.5) {
+                    vid.currentTime = targetTime;
+                  }
+                  if (shouldPlay && vid.paused) {
+                    vid.play().catch(function(){});
+                  } else if (!shouldPlay && !vid.paused) {
+                    vid.pause();
+                  }
+                });
+              }
+            });
+
+            // Notify parent when DOM finishes loading
+            window.addEventListener('load', function() {
+              if (window.parent && window.parent !== window) {
+                window.parent.postMessage({ type: 'VIRTUAL_BROWSER_URL_CHANGED', url: "${finalUrl}" }, '*');
+              }
+            });
+          })();
+        </script>
+      `;
+
+      // Rewrite child iframe src attributes to route through /api/proxy-web so inner video elements are ALSO proxied and intercepted!
+      html = html.replace(/<iframe\s+([^>]*?)src=["'](https?:\/\/[^"']+)["']/gi, (match, prefix, iframeSrc) => {
+        const proxiedIframeSrc = `/api/proxy-web?url=${encodeURIComponent(iframeSrc)}&roomId=${roomId}`;
+        return `<iframe ${prefix}src="${proxiedIframeSrc}"`;
+      });
+
+      if (html.includes('<head>')) {
+        html = html.replace('<head>', `<head>${syncScript}`);
+      } else {
+        html = syncScript + html;
+      }
+      return res.send(html);
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+    res.send(Buffer.from(arrayBuffer));
+  } catch (err: any) {
+    console.error('Virtual browser proxy error:', err);
+    res.status(200).send(`
+      <div style="background:#090d16;color:#e2e8f0;padding:24px;font-family:sans-serif;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">
+        <h3 style="margin-bottom:8px;color:#f87171;">Cargando Movidy / Portal Externo</h3>
+        <p style="color:#94a3b8;font-size:13px;max-width:400px;margin-bottom:16px;">El sitio externo puede requerir apertura directa o estar protegido contra incrustación por proxy.</p>
+        <a href="${targetUrl}" target="_blank" style="background:#2563eb;color:white;padding:10px 20px;border-radius:12px;text-decoration:none;font-size:13px;font-weight:bold;box-shadow:0 4px 12px rgba(37,99,235,0.4);">Abrir Portal en Pestaña Nueva</a>
+      </div>
+    `);
+  }
+});
+
+// Vite Integration
+async function startServer() {
+  const PORT = process.env.PORT || 3000;
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: process.env.DISABLE_HMR !== 'true' },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+>>>>>>> 159e7fd (Revert "fix: repair app startup and movie browser")
   } else {
     socket.destroy();
   }
