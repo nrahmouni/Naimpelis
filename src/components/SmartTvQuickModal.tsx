@@ -419,6 +419,24 @@ export const SmartTvQuickModal: React.FC<SmartTvQuickModalProps> = ({
           </div>
 
           <a
+            href="/proyectar"
+            onClick={() => triggerHaptic('medium')}
+            className="w-full min-h-11 px-3.5 py-2.5 rounded-lg bg-[#9146FF]/15 hover:bg-[#9146FF]/25 border border-[#9146FF]/40 text-xs font-bold text-white flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <span className="flex items-center gap-2.5">
+              <RiffanCastIcon size={17} animate="hover" className="text-[#C4B5FD]" />
+              <span>
+                {pickLang(lang, {
+                  es: 'Proyectar pantalla, fotos, vídeo y música desde navegador',
+                  ca: 'Projectar pantalla, fotos, vídeo i música des de navegador',
+                  en: 'Cast screen, photos, video & music from any browser',
+                })}
+              </span>
+            </span>
+            <RiffanChevronRightIcon size={16} animate="hover" />
+          </a>
+
+          <a
             href={`/volante${roomId ? `?room=${encodeURIComponent(roomId)}` : ''}`}
             onClick={() => triggerHaptic('medium')}
             className="w-full min-h-11 px-3.5 py-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-bold text-white flex items-center justify-between gap-2 cursor-pointer transition-colors"

@@ -83,6 +83,7 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
       'tv/tv-games-action.js',
       'tv/tv-games-retro.js',
       'tv/tv-games-quiz.js',
+      'tv/tv-aircast.js',
       'tv/tv-nav-voice.js',
       'vendor/hls.min.js',
       'vendor/riffan-racing-3d.iife.js',

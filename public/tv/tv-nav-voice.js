@@ -2,6 +2,10 @@
 // ROW-AWARE SPATIAL 10-FOOT D-PAD, MINI-GUIDE & TIZEN REMOTE (ES5)
 // ===================================================================
 function getFocusableRoot() {
+  if (typeof window.isTvAirCastActive === 'function' && window.isTvAirCastActive()) {
+    var acOverlay = document.getElementById('tv-aircast-overlay');
+    if (acOverlay) return acOverlay;
+  }
   if (typeof window.isTvGameActive === 'function' && window.isTvGameActive()) {
     var gs = document.getElementById('tv-games-screen');
     if (gs) return gs;
@@ -538,6 +542,11 @@ document.addEventListener('keydown', function (e) {
     }
   }
   var code = e.keyCode || e.which;
+  if (typeof window.isTvAirCastActive === 'function' && window.isTvAirCastActive()) {
+    if (typeof window.handleTvAirCastKey === 'function' && window.handleTvAirCastKey(code, e)) {
+      return;
+    }
+  }
   var keyName = e.key || '';
   var activeEl = document.activeElement;
   var targetTag = activeEl && activeEl.tagName ? String(activeEl.tagName).toUpperCase() : '';

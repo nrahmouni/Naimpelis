@@ -545,12 +545,17 @@ function applyVideoState(vs, forceReload) {
   standbyOverlay.style.display = 'flex';
   destroyHls();
 
-  videoWatchdogTimer = setTimeout(function () {
-    if (currentMode !== nextMode || currentUrl !== nextUrl) return;
-    if (!videoEl.videoWidth || videoEl.videoWidth === 0 || videoEl.readyState < 2) {
-      triggerPlaybackFailover('Tiempo de carga agotado');
-    }
-  }, isLive ? 6500 : 16000);
+  var smartTv = typeof isSmartTvUa !== 'undefined' && Boolean(isSmartTvUa);
+  var scheduleVideoWatchdog = function (timeoutMs) {
+    clearVideoWatchdog();
+    videoWatchdogTimer = setTimeout(function () {
+      if (currentMode !== nextMode || currentUrl !== nextUrl) return;
+      if (!videoEl.videoWidth || videoEl.videoWidth === 0 || videoEl.readyState < 2) {
+        triggerPlaybackFailover('Tiempo de carga agotado');
+      }
+    }, timeoutMs);
+  };
+  scheduleVideoWatchdog(isLive ? 6500 : 16000);
   if (isLive) startLiveStallMonitor();
   else stopLiveStallMonitor();
 
@@ -587,23 +592,23 @@ function applyVideoState(vs, forceReload) {
       nextUrl.indexOf('/api/belix/stream/') !== -1;
 
     var hls = new window.Hls({
-      enableWorker: !isSmartTvUa,
+      enableWorker: !smartTv,
       lowLatencyMode: false,
       startFragPrefetch: true,
       startPosition: isLive ? -1 : targetSec,
       liveSyncDurationCount: isLive ? (isDvbLive ? 1 : 2) : 3,
       liveMaxLatencyDurationCount: isLive ? (isDvbLive ? 7 : 9) : 12,
       maxLiveSyncPlaybackRate: 1,
-      backBufferLength: isLive ? 18 : 30,
-      maxBufferLength: isLive ? 28 : 40,
-      maxMaxBufferLength: isLive ? 60 : 80,
-      maxBufferHole: isLive ? 0.5 : 0.5,
+      backBufferLength: smartTv ? 8 : (isLive ? 18 : 30),
+      maxBufferLength: smartTv ? 12 : (isLive ? 28 : 40),
+      maxMaxBufferLength: smartTv ? 24 : (isLive ? 60 : 80),
+      maxBufferHole: 0.5,
       highBufferWatchdogPeriod: 2,
-      nudgeOffset: isLive ? 0.1 : 0.1,
+      nudgeOffset: 0.1,
       nudgeMaxRetry: 10,
       capLevelToPlayerSize: true,
       maxAudioFramesDrift: isLive ? 3 : 4,
-      abrEwmaDefaultEstimate: isLive ? 4500000 : 5500000,
+      abrEwmaDefaultEstimate: smartTv ? 1800000 : (isLive ? 4500000 : 5500000),
       manifestLoadingTimeOut: isDvbLive ? 9000 : 12000,
       manifestLoadingMaxRetry: 4,
       manifestLoadingRetryDelay: 250,
@@ -618,6 +623,9 @@ function applyVideoState(vs, forceReload) {
     hls.loadSource(nextUrl);
     hls.attachMedia(videoEl);
     hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+      if (isLive && smartTv && (!videoEl.videoWidth || videoEl.readyState < 2)) {
+        scheduleVideoWatchdog(9500);
+      }
       playVideoSafely(targetSec, shouldPlay);
     });
     var nonFatalMediaErrors = 0;

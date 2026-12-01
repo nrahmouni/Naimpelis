@@ -108,12 +108,17 @@ function prewarmTdtChannelOnTv(ch, trackIndex) {
 
   xhrJson('POST', '/api/verify/preplay', payload, function (err, data) {
     delete tvPrewarmInFlight[k];
-    if (!err && data && data.ok && data.resolvedStreamUrl) {
+    if (!err && data && (data.success || data.ok) && data.resolvedStreamUrl) {
+      var pickedCand =
+        typeof data.selectedTrackIndex === 'number' && candidates[data.selectedTrackIndex]
+          ? candidates[data.selectedTrackIndex]
+          : null;
       setCachedTvPreplay(ch.id, idx, {
         streamUrl: data.resolvedStreamUrl,
         backupStreamUrl: data.backupStreamUrl || '',
-        resolvedLabel: data.resolvedLabel || '',
-        selectedTrackId: data.selectedTrackId || ''
+        resolvedLabel: (pickedCand && pickedCand.label) || data.resolvedLabel || '',
+        selectedTrackIndex: pickedCand ? pickedCand._origIdx : idx,
+        selectedTrackId: (pickedCand && pickedCand.id) || data.selectedTrackId || ''
       });
     }
   });
@@ -582,8 +587,12 @@ function playLocalStream(itemTitle, itemSub, extractQueryUrl) {
   });
 }
 
+var activeTvTuneSeq = 0;
+
 function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   if (!ch || !ch.channels || !ch.channels.length) return;
+  activeTvTuneSeq += 1;
+  var tuneSeq = activeTvTuneSeq;
   if (typeof stopTvMultiPlayback === 'function') stopTvMultiPlayback(true);
   if (!isFailoverAttempt) {
     activeLiveFailedTrackIdxs = {};
@@ -599,6 +608,19 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
       playTdtChannelOnTv(ch, idx + 1, true);
     }
     return;
+  }
+
+  // Release previous hardware decoder & HLS sockets immediately before tuning next channel
+  clearVideoWatchdog();
+  if (typeof stopLiveStallMonitor === 'function') stopLiveStallMonitor();
+  destroyHls();
+  clearEmbedFrame();
+  if (videoEl) {
+    try {
+      videoEl.pause();
+      videoEl.removeAttribute('src');
+      videoEl.load();
+    } catch (e) {}
   }
 
   isLocalPlayback = true;
@@ -645,7 +667,7 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   syncPlayerDockMode(true);
 
   function startMatchedLiveUrl(targetUrl, resolvedIdx, backupUrl, resolvedLbl) {
-    if (!isLocalPlayback || activeLiveChannel !== ch) return;
+    if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
     if (typeof resolvedIdx === 'number' && resolvedIdx >= 0 && ch.channels[resolvedIdx]) {
       activeLiveTrackIdx = resolvedIdx;
       localTrackIdx = resolvedIdx;
@@ -679,7 +701,7 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   if (!isFailoverAttempt) {
     var cachedPreplay = getCachedTvPreplay(ch.id, idx);
     if (cachedPreplay && cachedPreplay.streamUrl) {
-      var cachedOrigIdx = idx;
+      var cachedOrigIdx = typeof cachedPreplay.selectedTrackIndex === 'number' ? cachedPreplay.selectedTrackIndex : idx;
       if (cachedPreplay.selectedTrackId) {
         for (var ci = 0; ci < ch.channels.length; ci++) {
           if (ch.channels[ci] && ch.channels[ci].id === cachedPreplay.selectedTrackId) {
@@ -718,26 +740,35 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
       tracks: preplayCandidates
     };
     xhrJson('POST', '/api/verify/preplay', preplayReq, function (preErr, preData) {
-      if (!isLocalPlayback || activeLiveChannel !== ch) return;
-      if (!preErr && preData && preData.ok && preData.resolvedStreamUrl) {
-        var matchedIdx = idx;
-        for (var pi = 0; pi < preplayCandidates.length; pi++) {
-          if (preData.selectedTrackId && preplayCandidates[pi].id === preData.selectedTrackId) {
-            matchedIdx = preplayCandidates[pi]._origIdx;
-            break;
+      if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
+      if (!preErr && preData && (preData.success || preData.ok) && preData.resolvedStreamUrl) {
+        var pickedPreCand =
+          typeof preData.selectedTrackIndex === 'number' && preplayCandidates[preData.selectedTrackIndex]
+            ? preplayCandidates[preData.selectedTrackIndex]
+            : null;
+        var matchedIdx = pickedPreCand ? pickedPreCand._origIdx : idx;
+        if (!pickedPreCand && preData.selectedTrackId) {
+          for (var pi = 0; pi < preplayCandidates.length; pi++) {
+            if (preplayCandidates[pi].id === preData.selectedTrackId) {
+              pickedPreCand = preplayCandidates[pi];
+              matchedIdx = pickedPreCand._origIdx;
+              break;
+            }
           }
         }
+        var pickedLabel = (pickedPreCand && pickedPreCand.label) || preData.resolvedLabel || '';
         setCachedTvPreplay(ch.id, idx, {
           streamUrl: preData.resolvedStreamUrl,
           backupStreamUrl: preData.backupStreamUrl || '',
-          resolvedLabel: preData.resolvedLabel || '',
-          selectedTrackId: preData.selectedTrackId || ''
+          resolvedLabel: pickedLabel,
+          selectedTrackIndex: matchedIdx,
+          selectedTrackId: (pickedPreCand && pickedPreCand.id) || preData.selectedTrackId || ''
         });
         startMatchedLiveUrl(
           preData.resolvedStreamUrl,
           matchedIdx,
           preData.backupStreamUrl,
-          preData.resolvedLabel
+          pickedLabel
         );
         return;
       }
@@ -747,7 +778,7 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   }
 
   function fallbackExtractSingleTrack() {
-    if (!isLocalPlayback || activeLiveChannel !== ch) return;
+    if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
     if (streamUrl.indexOf('/api/') === 0 || (rType === 'tdt_hls' && isDirectCorsPublicStream(streamUrl))) {
       startMatchedLiveUrl(streamUrl, idx, '', track.label);
       return;
@@ -765,7 +796,7 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
       '&title=' + encodeURIComponent(ch.name || 'Live TV');
 
     xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
-      if (!isLocalPlayback || activeLiveChannel !== ch) return;
+      if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
       if (!err && data && data.success && data.streamUrl) {
         setCachedLiveExtract(rType, streamUrl, data);
         startMatchedLiveUrl(data.streamUrl, idx, '', track.label);

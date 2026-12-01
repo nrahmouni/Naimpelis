@@ -109,6 +109,13 @@
             </span>
             <span class="rail-label" data-i18n-tab="games">Juegos</span>
           </button>
+
+          <button type="button" class="hub-tab-btn rail-item" data-tab="aircast" tabindex="0">
+            <span class="rail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><line x1="2" y1="20" x2="2.01" y2="20"/></svg>
+            </span>
+            <span class="rail-label" data-i18n-tab="aircast">Proyectar</span>
+          </button>
         </nav>
 
         <div class="rail-footer">
@@ -555,6 +562,80 @@
       </button>
     </div>
 
+    <!-- =================================================================== -->
+    <!-- AIRCAST FULL-SCREEN RECEIVER OVERLAY (MIRROR / PHOTO / VIDEO / MUSIC) -->
+    <!-- =================================================================== -->
+    <div id="tv-aircast-overlay" style="display: none;">
+      <video id="tv-aircast-video" playsinline webkit-playsinline autoplay></video>
+      <canvas id="tv-aircast-canvas" style="display: none;"></canvas>
+
+      <div id="tv-aircast-photo-wrap" style="display: none;">
+        <img id="tv-aircast-photo" alt="Foto proyectada" />
+      </div>
+
+      <div id="tv-aircast-music-stage" style="display: none;">
+        <div class="aircast-music-card">
+          <div class="aircast-vinyl-disc" aria-hidden="true">
+            <div class="aircast-vinyl-inner">
+              <div class="aircast-vinyl-hole"></div>
+            </div>
+          </div>
+          <div class="aircast-music-meta">
+            <div class="aircast-music-kicker">MÚSICA EN DIRECTO</div>
+            <div id="tv-aircast-music-title" class="aircast-music-title">Canción en reproducción</div>
+            <div id="tv-aircast-music-artist" class="aircast-music-artist">Riffan AirCast</div>
+            <div class="aircast-eq-bars" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <div class="aircast-music-prog-wrap">
+              <span id="tv-aircast-music-cur">00:00</span>
+              <div class="aircast-music-track">
+                <div id="tv-aircast-music-fill" class="aircast-music-fill"></div>
+              </div>
+              <span id="tv-aircast-music-dur">--:--</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <audio id="tv-aircast-audio" preload="auto"></audio>
+
+      <div id="tv-aircast-hud" class="aircast-hud">
+        <div class="aircast-hud-left">
+          <button type="button" id="btn-aircast-close" class="tv-btn" tabindex="0">Salir</button>
+          <span id="tv-aircast-state-badge" class="aircast-state-badge">AIRCAST</span>
+          <div class="aircast-hud-titles">
+            <div id="tv-aircast-hud-title" class="aircast-hud-title">Riffan AirCast</div>
+            <div id="tv-aircast-hud-sub" class="aircast-hud-sub">Conectado</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="tv-aircast-unmute-banner" class="aircast-unmute-banner" style="display: none;">
+        <button type="button" id="btn-aircast-unmute-now" class="tv-btn-primary" tabindex="0">
+          Pulsa OK para activar sonido
+        </button>
+      </div>
+
+      <div id="tv-aircast-dock" class="aircast-dock">
+        <div id="tv-aircast-progress-row" class="aircast-dock-prog">
+          <span id="tv-aircast-time-cur">00:00</span>
+          <div class="dock-progress-track">
+            <div id="tv-aircast-progress-fill" class="dock-progress-fill"></div>
+          </div>
+          <span id="tv-aircast-time-dur">--:--</span>
+        </div>
+        <div class="aircast-dock-btns">
+          <button type="button" id="btn-aircast-rew" class="tv-btn" tabindex="0">-10s</button>
+          <button type="button" id="btn-aircast-playpause" class="tv-btn-primary" tabindex="0">Pausar</button>
+          <button type="button" id="btn-aircast-ff" class="tv-btn" tabindex="0">+10s</button>
+          <button type="button" id="btn-aircast-rotate" class="tv-btn" tabindex="0">Girar 90°</button>
+          <button type="button" id="btn-aircast-mute" class="tv-btn" tabindex="0">Silenciar</button>
+          <button type="button" id="btn-aircast-aspect" class="tv-btn" tabindex="0">Ajustar</button>
+        </div>
+      </div>
+    </div>
+
     <div id="tv-games-screen" style="display:none;"></div>
     <div id="tv-footer-version" style="position:fixed;bottom:6px;right:14px;font-size:11px;letter-spacing:0.06em;color:rgba(161,161,170,0.65);pointer-events:none;z-index:15;">RiffanTV v5.0.0</div>
 
@@ -579,6 +660,7 @@
     <script src="/tv/tv-games-action.js?v=20261124d"></script>
     <script src="/tv/tv-games-retro.js?v=20261124d"></script>
     <script src="/tv/tv-games-quiz.js?v=20261124d"></script>
+    <script src="/tv/tv-aircast.js"></script>
     <script src="/tv/tv-nav-voice.js"></script>
   </body>
 </html>

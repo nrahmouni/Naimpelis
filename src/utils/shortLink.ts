@@ -61,6 +61,8 @@ export function parseRoomFromWindow(): {
   isWebOsPage?: boolean;
   isControllerPage?: boolean;
   controllerPairCode?: string;
+  isCastPage?: boolean;
+  castPairCode?: string;
   isAuthBridgePage?: boolean;
   authBridgeSessionId?: string;
   gameType?: string;
@@ -77,6 +79,7 @@ export function parseRoomFromWindow(): {
       isSamsungPage: false,
       isWebOsPage: false,
       isControllerPage: false,
+      isCastPage: false,
       isAuthBridgePage: false,
       routeTarget: { kind: 'home' },
       isDedicatedEntry: false,
@@ -172,6 +175,22 @@ export function parseRoomFromWindow(): {
         isSamsungPage: false,
         isControllerPage: true,
         controllerPairCode: target.pairCode || '',
+        isCastPage: false,
+        routeTarget: target,
+        isDedicatedEntry: false,
+      };
+    }
+    if (target.systemType === 'cast') {
+      return {
+        roomId: target.roomId || '',
+        isTvMode: false,
+        isTvPairLobby: false,
+        isAdsPage: false,
+        isAdminPage: false,
+        isSamsungPage: false,
+        isControllerPage: false,
+        isCastPage: true,
+        castPairCode: target.castCode || '',
         routeTarget: target,
         isDedicatedEntry: false,
       };
@@ -184,6 +203,7 @@ export function parseRoomFromWindow(): {
       isAdminPage: false,
       isSamsungPage: false,
       isControllerPage: false,
+      isCastPage: false,
       routeTarget: target,
       isDedicatedEntry: false,
     };

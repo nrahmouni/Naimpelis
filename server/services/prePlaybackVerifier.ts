@@ -1058,26 +1058,12 @@ export function registerPrePlaybackRoutes(app: Express): void {
             r.verification.langVerified &&
             !r.verification.mseIncompatible &&
             (r.verification.macroblockErrors || 0) === 0 &&
-            ((r.verification.qualityScore ?? 0) >= 78 || (r.verification.height ?? 0) >= 1000)
+            ((r.verification.qualityScore ?? 0) >= 720 || (r.verification.height ?? 0) >= 720)
         );
 
-      const normPreplayChanId = channelId.toLowerCase();
-      const isExplicitPreferredTrack = (tr: PreplayTrackInput): boolean => {
-        const lbl = String(tr.label || '');
-        const src = String(tr.sourceUrl || '');
-        if (normPreplayChanId === 'tdt-antena3') {
-          const isShark = /shark\s*pro/i.test(lbl) || /\/api\/providers\/live\/shark-pro\//i.test(src);
-          return (
-            isShark &&
-            (/720p/i.test(lbl) || (/\bhd\b/i.test(lbl) && !/\b(?:1080|fhd|4k|uhd|2160|sd)\b/i.test(lbl)))
-          );
-        }
-        if (normPreplayChanId === 'tdt-lasexta') {
-          const isUltra = /ultra\s*vip/i.test(lbl) || /\/api\/providers\/live\/ultra-vip\//i.test(src);
-          return isUltra && /\b(?:4k|uhd|2160)\b/i.test(lbl);
-        }
-        return false;
-      };
+      const isExplicitPreferredTrack = (
+        _tr: PreplayTrackInput
+      ): boolean => false;
 
       const runWave = async (entries: typeof workingList) => {
         let waveResolved = false;
@@ -1198,7 +1184,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
         }))
       );
 
-      const explicitIdx = rankedAlive.findIndex((m) => isExplicitPreferredTrack(m.tr));
+      const explicitIdx = rankedAlive.findIndex(
+        (m) => !m.verification.mseIncompatible && isExplicitPreferredTrack(m.tr)
+      );
       if (explicitIdx > 0) {
         const [preferredMatch] = rankedAlive.splice(explicitIdx, 1);
         rankedAlive.unshift(preferredMatch);

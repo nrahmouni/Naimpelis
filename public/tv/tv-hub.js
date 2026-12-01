@@ -47,6 +47,7 @@ function getChannelBrandGradient(ch) {
 
 var SVG_ICON_KIDS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4 4 0 0 0 7 0"/><line x1="9" y1="9.5" x2="9.01" y2="9.5"/><line x1="15" y1="9.5" x2="15.01" y2="9.5"/></svg>';
 var SVG_ICON_GAMES = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15.5" cy="10.5" r="1"/><circle cx="17.5" cy="13" r="1"/></svg>';
+var SVG_ICON_AIRCAST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><line x1="2" y1="20" x2="2.01" y2="20"/></svg>';
 
 function isSpanishKidsChannel(ch) {
   if (!ch) return false;
@@ -227,13 +228,12 @@ function buildCardButton(item, kind) {
       '</div>';
 
     btn.onfocus = function () {
-      if (item.id === 'tdt-antena3') return;
       if (tvPrewarmTimer) clearTimeout(tvPrewarmTimer);
       tvPrewarmTimer = setTimeout(function () {
         if (typeof prewarmTdtChannelOnTv === 'function') {
           prewarmTdtChannelOnTv(item, 0);
         }
-      }, 100);
+      }, 240);
     };
     btn.onclick = function () {
       lastHubFocusedEl = btn;
@@ -305,7 +305,8 @@ function updateStageHeaderTitle(tabKey) {
     series: 'tabSeries',
     anime: 'tabAnime',
     kids: 'tabKids',
-    games: 'tabGames'
+    games: 'tabGames',
+    aircast: 'tabAirCast'
   };
   if (tvStageTitleEl && map[tabKey]) {
     tvStageTitleEl.textContent = tvT(map[tabKey]);
@@ -344,6 +345,7 @@ function buildQuickActionDock() {
     '<button type="button" class="tv-quick-btn featured" id="btn-quick-sports" tabindex="0">' + SVG_ICON_SPORTS + '<span>' + escapeHtml(tvT('quickSportsBtn')) + '</span></button>' +
     '<button type="button" class="tv-quick-btn featured" id="btn-quick-kids" tabindex="0">' + SVG_ICON_KIDS + '<span>' + escapeHtml(tvT('quickKidsBtn')) + '</span></button>' +
     '<button type="button" class="tv-quick-btn featured" id="btn-quick-games" tabindex="0">' + SVG_ICON_GAMES + '<span>' + escapeHtml(tvT('quickGamesBtn')) + '</span></button>' +
+    '<button type="button" class="tv-quick-btn featured" id="btn-quick-aircast" tabindex="0">' + SVG_ICON_AIRCAST + '<span>' + escapeHtml(tvT('quickAirCastBtn')) + '</span></button>' +
     '<button type="button" class="tv-quick-btn" id="btn-quick-search" tabindex="0">' + SVG_ICON_SEARCH + '<span>' + escapeHtml(tvT('quickSearchBtn')) + '</span></button>' +
     '<button type="button" class="tv-quick-btn" id="btn-quick-pair" tabindex="0">' + SVG_ICON_PHONE + '<span>' + escapeHtml(tvT('quickPairBtn')) + '</span></button>';
   dock.innerHTML = html;
@@ -356,6 +358,7 @@ function buildQuickActionDock() {
     var bSpr = document.getElementById('btn-quick-sports');
     var bKid = document.getElementById('btn-quick-kids');
     var bGam = document.getElementById('btn-quick-games');
+    var bAir = document.getElementById('btn-quick-aircast');
     var bSrc = document.getElementById('btn-quick-search');
     var bPr = document.getElementById('btn-quick-pair');
     if (bRes && resumeCh) {
@@ -371,6 +374,7 @@ function buildQuickActionDock() {
     if (bSpr) bSpr.onclick = function () { selectHubTabProgrammatic('tdt', 'es_sports'); };
     if (bKid) bKid.onclick = function () { selectHubTabProgrammatic('kids'); };
     if (bGam) bGam.onclick = function () { selectHubTabProgrammatic('games'); };
+    if (bAir) bAir.onclick = function () { selectHubTabProgrammatic('aircast'); };
     if (bSrc) bSrc.onclick = function () { selectHubTabProgrammatic('search'); };
     if (bPr) bPr.onclick = function () { switchTvScreen('pairing'); };
   }, 0);
@@ -795,6 +799,10 @@ function renderHubContent(focusFirstResult) {
   } else if (activeHubTab === 'games') {
     if (typeof window.renderTvGamesCatalogInto === 'function') {
       window.renderTvGamesCatalogInto(hubDynamicContent);
+    }
+  } else if (activeHubTab === 'aircast') {
+    if (typeof window.renderTvAirCastInto === 'function') {
+      window.renderTvAirCastInto(hubDynamicContent);
     }
   }
 }

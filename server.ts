@@ -56,6 +56,7 @@ import { registerMovistarDaznRoutes } from './server/routes/movistarDaznRoutes.t
 import { registerMusicRoutes } from './server/routes/musicRoutes.ts';
 import { registerVpnGatewayRoutes } from './server/routes/vpnGatewayRoutes.ts';
 import { registerEleccionesRoutes } from './server/routes/eleccionesRoutes.ts';
+import { registerCastRoutes } from './server/routes/castRoutes.ts';
 import { getMovistarDaznHome } from './server/services/movistarDaznCatalogService.ts';
 import { initBelixFromEnv } from './server/services/belix/belixXtreamClient.ts';
 import {
@@ -189,7 +190,8 @@ app.use(
         p.startsWith('/api/providers/seg') ||
         p.startsWith('/api/providers/vod') ||
         p.startsWith('/api/providers/series-stream') ||
-        p.startsWith('/api/music/stream-proxy')
+        p.startsWith('/api/music/stream-proxy') ||
+        p.startsWith('/api/cast/media')
       ) {
         return false;
       }
@@ -483,6 +485,7 @@ registerDetailsAndSubtitlesRoutes(app, {
 
 registerTizenRoutes(app, __dirname);
 registerWebOsRoutes(app, __dirname);
+registerCastRoutes(app);
 // ============================================================================
 // DOWNLOADABLE 100-POINT & 100-IMPROVEMENTS AUDIT REPORTS
 // ============================================================================

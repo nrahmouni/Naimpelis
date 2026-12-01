@@ -9,6 +9,7 @@ import type { FutbolChapasState } from '../../src/shared/futbolChapas.ts';
 import type { RoomChatMessageRecord } from './roomHubHelpers.ts';
 import type { RoomHubContext } from './handlers/types.ts';
 import { cleanupRacingGyroPeer } from './handlers/racingGyroHandlers.ts';
+import { cleanupCastPeer } from './handlers/castHandlers.ts';
 
 export async function handleSocketDisconnect(
   ws: WebSocket,
@@ -43,6 +44,7 @@ export async function handleSocketDisconnect(
   const meta = clients.get(ws);
   clients.delete(ws);
   cleanupRacingGyroPeer(ws, ctx);
+  cleanupCastPeer(ws);
   scheduleBroadcastOnlineUsers();
   if (!meta?.roomId || !meta?.userId) return;
 

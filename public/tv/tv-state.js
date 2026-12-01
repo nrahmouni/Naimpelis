@@ -639,6 +639,9 @@ function renderDigits(code) {
     hubPairCodeEl.textContent = code && code.length === 4 ? code : '••••';
   }
   renderPairingQrSvg(code);
+  if (typeof window.syncTvAirCastCode === 'function') {
+    window.syncTvAirCastCode(code);
+  }
 }
 
 function setServerReady(ready) {

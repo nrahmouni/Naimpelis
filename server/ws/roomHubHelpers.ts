@@ -25,7 +25,7 @@ import type {
   VoicePeerState,
 } from '../../src/shared/protocol.ts';
 
-export const MAX_WS_PAYLOAD_BYTES = 32_768;
+export const MAX_WS_PAYLOAD_BYTES = 262_144;
 
 export interface CloudRoomSession extends CloudSessionLite {
   closed: boolean;

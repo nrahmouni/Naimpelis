@@ -628,6 +628,7 @@ export async function buildTizenWgtArchive(
           'tv/tv-player-core.js',
           'tv/tv-player-modes.js',
           'tv/tv-hub.js',
+          'tv/tv-aircast.js',
           'tv/tv-nav-voice.js',
           'vendor/hls.min.js',
         ];

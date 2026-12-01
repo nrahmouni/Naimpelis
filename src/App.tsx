@@ -44,6 +44,7 @@ export function App() {
     isTvMode, setIsTvMode, isTvPairLobby, setIsTvPairLobby, isAdsPageOpen, setIsAdsPageOpen,
     isAdminPage, setIsAdminPage, isSamsungPage, setIsSamsungPage, isWebOsPage, setIsWebOsPage,
     isControllerPage, setIsControllerPage, controllerPairCode,
+    isCastPage, setIsCastPage, castPairCode,
     setTvAuthToken, savedRooms, pinPromptState, tvClaimStatus, smartTvModalOpen, setSmartTvModalOpen,
     showIntro, setShowIntro, introWithSound, setIntroWithSound,
     showVoiceAssistant, setShowVoiceAssistant,
@@ -182,7 +183,7 @@ export function App() {
   }, [friendNoticeTimerRef, setFriendAddedNotice]);
 
   const isEarlyRoute =
-    isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
+    isCastPage || isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
 
   const handleOpenMusicWorldFromBar = useCallback(() => {
     if (!inRoom && !hasEnteredApp) {
@@ -200,6 +201,8 @@ export function App() {
       isWebOsPage={isWebOsPage}
       isControllerPage={isControllerPage}
       controllerPairCode={controllerPairCode}
+      isCastPage={isCastPage}
+      castPairCode={castPairCode}
       isTvPairLobby={isTvPairLobby}
       inRoom={inRoom}
       hasEnteredApp={hasEnteredApp}
@@ -236,6 +239,7 @@ export function App() {
       setIsSamsungPage={setIsSamsungPage}
       setIsWebOsPage={setIsWebOsPage}
       setIsControllerPage={setIsControllerPage}
+      setIsCastPage={setIsCastPage}
       setIsTvPairLobby={setIsTvPairLobby}
       setIsTvMode={setIsTvMode}
       setTvAuthToken={setTvAuthToken}

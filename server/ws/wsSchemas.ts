@@ -515,6 +515,119 @@ export const wsRacingTelemetrySchema = z.object({
   autoGas: z.boolean().optional(),
 });
 
+export const wsCastCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}$/);
+
+export const wsCastRegisterSchema = z.object({
+  code: wsCastCodeSchema,
+  deviceName: z.string().trim().min(1).max(60).optional().default('RiffanTV Smart TV'),
+  platform: z.string().trim().max(32).optional().default('tv'),
+  enabled: z.boolean().optional().default(true),
+  supportsWebRtc: z.boolean().optional().default(true),
+});
+
+export const wsCastToggleSchema = z.object({
+  code: wsCastCodeSchema,
+  enabled: z.boolean(),
+});
+
+export const wsCastSenderJoinSchema = z.object({
+  code: wsCastCodeSchema,
+  senderId: safeIdSchema,
+  senderName: z.string().trim().min(1).max(50).optional().default('Navegador'),
+  browserInfo: z.string().trim().max(80).optional(),
+});
+
+export const wsCastSenderLeaveSchema = z.object({
+  code: wsCastCodeSchema,
+  senderId: safeIdSchema.optional(),
+});
+
+export const wsCastSignalSchema = z.object({
+  code: wsCastCodeSchema,
+  senderId: safeIdSchema,
+  signalType: z.enum(['offer', 'answer', 'ice']),
+  sdp: z
+    .object({
+      type: z.string().min(1).max(32),
+      sdp: z.string().max(48_000).optional(),
+    })
+    .optional(),
+  candidate: z
+    .object({
+      candidate: z.string().max(4096),
+      sdpMid: z.string().max(64).nullable().optional(),
+      sdpMLineIndex: z.number().int().min(0).max(64).nullable().optional(),
+      usernameFragment: z.string().max(256).nullable().optional(),
+    })
+    .optional(),
+});
+
+export const wsCastMediaEventSchema = z.object({
+  code: wsCastCodeSchema,
+  senderId: safeIdSchema.optional(),
+  action: z.enum([
+    'mirror_start',
+    'mirror_stop',
+    'show_photo',
+    'play_media',
+    'play_url',
+    'control',
+    'ping',
+  ]),
+  kind: z.enum(['screen', 'camera', 'canvas', 'photo', 'video', 'audio', 'url']).optional(),
+  mediaUrl: z.string().max(1500).optional(),
+  title: z.string().max(180).optional(),
+  subtitle: z.string().max(180).optional(),
+  mimeType: z.string().max(100).optional(),
+  senderName: z.string().max(50).optional(),
+  index: z.number().int().min(0).max(500).optional(),
+  total: z.number().int().min(0).max(500).optional(),
+  rotation: z.number().int().min(0).max(360).optional(),
+  hasAudio: z.boolean().optional(),
+  cmd: z
+    .enum([
+      'play',
+      'pause',
+      'toggle_play',
+      'seek',
+      'seek_delta',
+      'volume',
+      'mute',
+      'unmute',
+      'rotate',
+      'stop',
+    ])
+    .optional(),
+  value: z.number().min(-3600).max(86400).optional(),
+});
+
+export const wsCastFrameChunkSchema = z.object({
+  code: wsCastCodeSchema,
+  senderId: safeIdSchema,
+  frameData: z.string().min(32).max(220_000),
+  width: z.number().int().min(64).max(1920).optional(),
+  height: z.number().int().min(64).max(1080).optional(),
+  seq: z.number().int().min(0).max(10_000_000).optional(),
+});
+
+export const wsCastPlaybackStatusSchema = z.object({
+  code: wsCastCodeSchema,
+  senderId: safeIdSchema.optional(),
+  activeKind: z.enum(['idle', 'screen', 'camera', 'canvas', 'photo', 'video', 'audio', 'url']),
+  state: z.enum(['idle', 'connecting', 'playing', 'paused', 'ended', 'error']),
+  title: z.string().max(180).optional(),
+  currentTime: z.number().min(0).max(86400).optional(),
+  duration: z.number().min(0).max(86400).optional(),
+  paused: z.boolean().optional(),
+  muted: z.boolean().optional(),
+  volume: z.number().min(0).max(1).optional(),
+  rotation: z.number().int().min(0).max(360).optional(),
+  error: z.string().max(200).optional(),
+});
+
 export const wsEnvelopeSchema = z.object({
   type: z.string().trim().min(1).max(48),
   payload: z.record(z.string(), z.any()).optional().default({}),
@@ -559,6 +672,14 @@ const WS_EVENT_LIMITS: Record<string, { max: number; windowMs: number }> = {
   GYRO_CONTROLLER_JOIN: { max: 20, windowMs: 10_000 },
   GYRO_INPUT_UPDATE: { max: 450, windowMs: 5_000 },
   RACING_TV_TELEMETRY: { max: 200, windowMs: 5_000 },
+  CAST_REGISTER_RECEIVER: { max: 25, windowMs: 10_000 },
+  CAST_RECEIVER_TOGGLE: { max: 20, windowMs: 10_000 },
+  CAST_SENDER_JOIN: { max: 20, windowMs: 10_000 },
+  CAST_SENDER_LEAVE: { max: 20, windowMs: 10_000 },
+  CAST_SIGNAL: { max: 240, windowMs: 10_000 },
+  CAST_MEDIA_EVENT: { max: 120, windowMs: 10_000 },
+  CAST_FRAME_CHUNK: { max: 180, windowMs: 5_000 },
+  CAST_PLAYBACK_STATUS: { max: 60, windowMs: 5_000 },
   __GLOBAL__: { max: 1200, windowMs: 10_000 },
 };
 

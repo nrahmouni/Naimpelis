@@ -2262,8 +2262,11 @@ export function injectPriorityXtreamTracksIntoChannels(
       const qMeta = inferProviderQualityMeta(item.name, item.categoryName);
       const knownHealth = channelHealthMonitor.getTrackHealth(item.playbackUrl);
       if (knownHealth?.status === 'down') continue;
-      const baseScore = scorePriorityLiveTrack({
-        name: item.name,
+      const isKnownHevc =
+        /\/live\/ultra-vip\/(?:738727|738728|738729|720483)\b/i.test(item.playbackUrl) ||
+        /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(`${item.name} ${item.categoryName}`);
+      const score = scorePriorityLiveTrack({
+        name: isKnownHevc && !/\bhevc\b/i.test(item.name) ? `${item.name} HEVC` : item.name,
         categoryName: item.categoryName,
         langTag: lang,
         qualityLabel: qMeta.qualityLabel,
@@ -2271,17 +2274,6 @@ export function injectPriorityXtreamTracksIntoChannels(
         freeSlots,
         latencyMs: knownHealth?.latencyMs,
       });
-      const isAntena3Shark720 =
-        targetId === 'tdt-antena3' &&
-        cat.providerId === 'shark-pro' &&
-        (qMeta.qualityLabel === '720p HD' ||
-          qMeta.qualityLabel === 'HD' ||
-          (/\b(?:720p?|hd)\b/i.test(item.name) && !/\b(?:1080|fhd|4k|uhd|2160|sd)\b/i.test(item.name)));
-      const isLasextaUltra4k =
-        targetId === 'tdt-lasexta' &&
-        cat.providerId === 'ultra-vip' &&
-        (qMeta.qualityLabel === '4K UHD' || /\b(?:4k|uhd|2160)\b/i.test(`${item.name} ${item.categoryName}`));
-      const score = baseScore + (isAntena3Shark720 || isLasextaUltra4k ? 50_000 : 0);
 
       const list = byChannelId.get(targetId) || [];
       list.push({

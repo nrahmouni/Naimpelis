@@ -103,6 +103,7 @@ var TV_I18N = {
     tabAnime: 'Anime',
     tabKids: 'Niños',
     tabGames: 'Juegos',
+    tabAirCast: 'Proyectar',
     railVoice: 'Voz IA',
     railPair: 'Conectar Móvil',
     railLang: 'Idioma · ES',
@@ -206,6 +207,7 @@ var TV_I18N = {
     quickGamesBtn: 'Juegos TV',
     quickSearchBtn: 'Buscar canal o película',
     quickPairBtn: 'Conectar Móvil',
+    quickAirCastBtn: 'AirCast · Proyectar',
     futLiveTab: 'En vivo',
     futUpcomingTab: 'Próximos',
     futAllTab: 'Todos',
@@ -344,6 +346,7 @@ var TV_I18N = {
     tabAnime: 'Anime',
     tabKids: 'Niños · ES',
     tabGames: 'Jocs',
+    tabAirCast: 'Projectar',
     railVoice: 'Veu IA',
     railPair: 'Connectar Mòbil',
     railLang: 'Idioma · CA',
@@ -447,6 +450,7 @@ var TV_I18N = {
     quickGamesBtn: 'Jocs TV',
     quickSearchBtn: 'Cercar canal o pel·lícula',
     quickPairBtn: 'Connectar Mòbil',
+    quickAirCastBtn: 'AirCast · Projectar',
     futLiveTab: 'En directe',
     futUpcomingTab: 'Pròxims',
     futAllTab: 'Tots',
@@ -585,6 +589,7 @@ var TV_I18N = {
     tabAnime: 'Anime',
     tabKids: 'Niños (ES)',
     tabGames: 'Games',
+    tabAirCast: 'AirCast',
     railVoice: 'Voice AI',
     railPair: 'Pair Phone',
     railLang: 'Lang · EN',
@@ -688,6 +693,7 @@ var TV_I18N = {
     quickGamesBtn: 'TV Games',
     quickSearchBtn: 'Search Channel or Movie',
     quickPairBtn: 'Pair Phone',
+    quickAirCastBtn: 'AirCast · Cast',
     futLiveTab: 'Live',
     futUpcomingTab: 'Upcoming',
     futAllTab: 'All',
@@ -859,7 +865,8 @@ function applyTvLanguage(nextLang) {
     series: 'tabSeries',
     anime: 'tabAnime',
     kids: 'tabKids',
-    games: 'tabGames'
+    games: 'tabGames',
+    aircast: 'tabAirCast'
   };
   var tabLabels = document.querySelectorAll('#hub-nav-tabs .rail-label[data-i18n-tab]');
   for (var i = 0; i < tabLabels.length; i++) {

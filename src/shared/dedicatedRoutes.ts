@@ -691,6 +691,9 @@ export const SYSTEM_RESERVED_SLUGS = new Set([
   'lg',
   'volante',
   'controller',
+  'proyectar',
+  'cast',
+  'aircast',
   'sala',
   's',
   'r',
@@ -718,7 +721,7 @@ export const ALL_RESERVED_SLUGS = new Set<string>([
 
 export type AppRouteTarget =
   | { kind: 'home'; roomId?: string }
-  | { kind: 'system'; systemType: 'tv' | 'ads' | 'auth-bridge' | 'design-system' | 'admin' | 'samsung' | 'webos' | 'controller'; roomId?: string; pairCode?: string }
+  | { kind: 'system'; systemType: 'tv' | 'ads' | 'auth-bridge' | 'design-system' | 'admin' | 'samsung' | 'webos' | 'controller' | 'cast'; roomId?: string; pairCode?: string; castCode?: string }
   | { kind: 'room'; roomId: string; gameType?: string; isTvMode?: boolean }
   | {
       kind: 'world';
@@ -822,6 +825,21 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
       systemType: 'controller',
       roomId: queryRoomId,
       pairCode: rawPair.length === 4 ? rawPair : undefined,
+    };
+  }
+  if (
+    seg0 === 'proyectar' ||
+    seg0 === 'cast' ||
+    seg0 === 'aircast' ||
+    params.get('proyectar') === '1' ||
+    params.get('cast') === '1'
+  ) {
+    const rawCastCode = (params.get('code') || params.get('pair') || '').replace(/\D/g, '').slice(0, 4);
+    return {
+      kind: 'system',
+      systemType: 'cast',
+      roomId: queryRoomId,
+      castCode: rawCastCode.length === 4 ? rawCastCode : undefined,
     };
   }
   if (params.get('tvpair') === '1' || seg0 === 'tv' || seg0 === 'tvlg' || seg0 === 'lgtv') {

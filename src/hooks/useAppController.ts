@@ -108,6 +108,8 @@ export function useAppController() {
     Boolean(initialRoute.isControllerPage)
   );
   const controllerPairCode = initialRoute.controllerPairCode || '';
+  const [isCastPage, setIsCastPage] = useState<boolean>(Boolean(initialRoute.isCastPage));
+  const castPairCode = initialRoute.castPairCode || '';
   const initialDeepLinkGame =
     !initialRoute.isTvMode &&
     !initialRoute.isTvPairLobby &&
@@ -115,7 +117,8 @@ export function useAppController() {
     !initialRoute.isAdminPage &&
     !initialRoute.isSamsungPage &&
     !initialRoute.isWebOsPage &&
-    !initialRoute.isControllerPage
+    !initialRoute.isControllerPage &&
+    !initialRoute.isCastPage
       ? normalizeDeepLinkGameType(initialRoute.gameType)
       : null;
   const [tvAuthToken, setTvAuthToken] = useState<string>('');
@@ -207,6 +210,7 @@ export function useAppController() {
     !initialRoute.isSamsungPage &&
     !initialRoute.isWebOsPage &&
     !initialRoute.isControllerPage &&
+    !initialRoute.isCastPage &&
     !initialRoute.isDedicatedEntry &&
     !/[?&]hub=1\b/i.test(window.location.search || '');
   const isDedicatedSoloBoot = !effectiveInitialRoom && (initialRoute.isDedicatedEntry || isTizenAutoBoot);
@@ -1009,7 +1013,8 @@ export function useAppController() {
       !isAdminPage &&
       !isSamsungPage &&
       !isWebOsPage &&
-      !isControllerPage,
+      !isControllerPage &&
+      !isCastPage,
     inRoom,
     hasEnteredApp,
     activeWorld,
@@ -1051,6 +1056,7 @@ export function useAppController() {
     profileHubOpen, setProfileHubOpen, profileHubTab, setProfileHubTab, isTvMode, setIsTvMode,
     isTvPairLobby, setIsTvPairLobby, isAdsPageOpen, setIsAdsPageOpen, isAdminPage, setIsAdminPage,
     isSamsungPage, setIsSamsungPage, isWebOsPage, setIsWebOsPage, isControllerPage, setIsControllerPage, controllerPairCode,
+    isCastPage, setIsCastPage, castPairCode,
     setTvAuthToken, savedRooms,
     pinPromptState, tvClaimStatus, smartTvModalOpen, setSmartTvModalOpen, showIntro, setShowIntro,
     introWithSound, setIntroWithSound, showWatchlistOnly, setShowWatchlistOnly, showVoiceAssistant,

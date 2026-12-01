@@ -51,6 +51,9 @@ const LgWebOsTvGuidePage = lazyWithRetry(() =>
 const PhoneGyroController = lazyWithRetry(() =>
   import('./games/racing/PhoneGyroController').then((m) => ({ default: m.PhoneGyroController }))
 );
+const BrowserCastSenderPage = lazyWithRetry(() =>
+  import('./cast/BrowserCastSenderPage').then((m) => ({ default: m.BrowserCastSenderPage }))
+);
 
 interface AppEarlyRouteViewProps {
   showDesignSystem: boolean;
@@ -60,6 +63,8 @@ interface AppEarlyRouteViewProps {
   isWebOsPage: boolean;
   isControllerPage: boolean;
   controllerPairCode?: string;
+  isCastPage: boolean;
+  castPairCode?: string;
   isTvPairLobby: boolean;
   inRoom: boolean;
   hasEnteredApp: boolean;
@@ -96,6 +101,7 @@ interface AppEarlyRouteViewProps {
   setIsSamsungPage: (open: boolean) => void;
   setIsWebOsPage: (open: boolean) => void;
   setIsControllerPage: (open: boolean) => void;
+  setIsCastPage: (open: boolean) => void;
   setIsTvPairLobby: (open: boolean) => void;
   setIsTvMode: (open: boolean) => void;
   setTvAuthToken: (token: string) => void;
@@ -144,6 +150,8 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   isWebOsPage,
   isControllerPage,
   controllerPairCode,
+  isCastPage,
+  castPairCode,
   isTvPairLobby,
   inRoom,
   hasEnteredApp,
@@ -180,6 +188,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   setIsSamsungPage,
   setIsWebOsPage,
   setIsControllerPage,
+  setIsCastPage,
   setIsTvPairLobby,
   setIsTvMode,
   setTvAuthToken,
@@ -235,6 +244,23 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
     clearFriendNoticeTimer();
     setFriendAddedNotice(null);
   }, [clearFriendNoticeTimer, setFriendAddedNotice]);
+
+  if (isCastPage) {
+    return (
+      <React.Suspense fallback={null}>
+        <BrowserCastSenderPage
+          lang={lang}
+          initialCode={castPairCode}
+          onExit={() => {
+            setIsCastPage(false);
+            if (typeof window !== 'undefined') {
+              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
+            }
+          }}
+        />
+      </React.Suspense>
+    );
+  }
 
   if (isControllerPage) {
     return (
