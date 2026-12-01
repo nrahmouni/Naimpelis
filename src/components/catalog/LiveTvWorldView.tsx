@@ -4,7 +4,7 @@
  * untruncated channel/EPG names, real-time EPG indicator bars, and region/EPG filter bottom sheet.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Clock, Film, Globe, Loader2, Play, Radio, SlidersHorizontal, Star, Trophy } from 'lucide-react';
+import { Clock, Film, Globe, Loader2, Radio, SlidersHorizontal, Star, Trophy } from 'lucide-react';
 import type {
   AppLanguage,
   ChannelLiveEpg,

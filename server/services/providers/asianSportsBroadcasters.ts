@@ -257,7 +257,7 @@ const HK_TW_KEYWORD_REGEXES = new Map<string, RegExp[]>(
 );
 
 const HK_TW_BROADCASTER_ITEM_RE =
-  /\b(?:now\s*(?:sports?|player|premier|62\d|63\d)|bein.*(?:hk|hong\s*kong)|elta(?:\s*sports|\s*tv)?|hami\s*video|dazn.*(?:tw|taiwan)|chunghwa|mod.*(?:tw|taiwan)|eleven\s*sports.*tw|videoland|tvb|viutv|viu\s*tv|rthk|hoy\s*tv|tvbs|ttv|ctv|cts|ftv|ebc|cti|set\s*tv|pts|hong\s*kong|taiwan|taiwán)\b|(?:^|[\s|\[:(])(?:hk|tw|hkg|twn)\s*(?:[|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|繁體/i;
+  /\b(?:now\s*(?:sports?|player|premier|62\d|63\d)|bein.*(?:hk|hong\s*kong)|elta(?:\s*sports|\s*tv)?|hami\s*video|dazn.*(?:tw|taiwan)|chunghwa|mod.*(?:tw|taiwan)|eleven\s*sports.*tw|videoland|tvb|viutv|viu\s*tv|rthk|hoy\s*tv|tvbs|ftv|ebc|set\s*tv|hong\s*kong|taiwan|taiwán)\b|(?:^|[\s|\[:(])(?:hk|tw|hkg|twn)\s*(?:[|:\-\])]|$)|香港|翡翠|明珠|無線|無綫|有線|港台|粵語|廣東話|台灣|臺灣|愛爾達|緯來|博斯|台視|中視|華視|民視|三立|東森|中天|公視|年代|繁體/i;
 
 const HK_TW_SPORTS_RE =
   /\b(?:sport|sports|now\s*(?:sports?|player|premier|62\d|63\d)|elta|hami\s*video|dazn|bein|eleven|fox\s*sports|espn|nba|golf|tennis|racing|horseracing|mod.*sports)\b|體育|体育|運動|运动|緯來體育|緯來育樂|博斯|愛爾達|高爾夫|賽馬/i;
@@ -273,6 +273,207 @@ const EXPLICIT_HK_TW_BRAND_RE =
   /\b(?:hong\s*kong|taiwan|taiwán|now\s*sports?|now\s*player|elta\s*sports?|hami\s*video|viutv|rthk|hoy\s*tv)\b|香港|台灣|臺灣|愛爾達|翡翠|明珠|緯來|博斯/i;
 
 const ADULT_EXCLUDE_RE = /\b(?:adult|xxx|18\+|porn|erotic|sexy)\b/i;
+
+export const VERIFIED_HK_TW_LIVE_CHANNELS: Array<{
+  id: string;
+  dial: number;
+  region: 'HK' | 'TW';
+  name: string;
+  shortMark: string;
+  brandTone: string;
+  category: TdtCategory;
+  quality: string;
+  description: string;
+  urls: string[];
+}> = [
+  // Hong Kong (verified downloadable live HLS segments)
+  {
+    id: 'hktw-ver-hk-viutv',
+    dial: 881,
+    region: 'HK',
+    name: 'ViuTV (香港 · 1080i)',
+    shortMark: 'VIUTV',
+    brandTone: '#2563EB',
+    category: 'entretenimiento',
+    quality: '1080p',
+    description: 'ViuTV 99台 · Televisión generalista, deportes y directos de Hong Kong en cantonés',
+    urls: ['http://php.jdshipin.com/TVOD/iptv.php?id=viutv'],
+  },
+  {
+    id: 'hktw-ver-hk-rthk31',
+    dial: 882,
+    region: 'HK',
+    name: 'RTHK TV 31 (香港電台 · 1080p)',
+    shortMark: 'RTHK31',
+    brandTone: '#E11D48',
+    category: 'entretenimiento',
+    quality: '1080p',
+    description: 'RTHK 港台電視 31 · Cadena pública oficial de Hong Kong en 1080p',
+    urls: ['https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8'],
+  },
+  {
+    id: 'hktw-ver-hk-kix',
+    dial: 883,
+    region: 'HK',
+    name: 'KIX HD · Acción & Deportes de Combate (HK)',
+    shortMark: 'KIX',
+    brandTone: '#DC2626',
+    category: 'hk_tw_sports',
+    quality: '1080p',
+    description: 'KIX Asia Hong Kong · MMA, artes marciales, deportes de combate y cine de acción',
+    urls: ['https://freem3u.xyz/api/live/play.m3u8?vid=9901'],
+  },
+  {
+    id: 'hktw-ver-hk-newsworld',
+    dial: 884,
+    region: 'HK',
+    name: 'NewsWorld FAST (Hong Kong)',
+    shortMark: 'NEWS',
+    brandTone: '#0284C7',
+    category: 'entretenimiento',
+    quality: '1080p',
+    description: 'NewsWorld Hong Kong · Noticias internacionales y actualidad asiática 24/7',
+    urls: ['https://amg01076-lightning-amg01076c5-rakuten-us-1788.playouts.now.amagi.tv/playlist/amg01076-lightning-newsworld-rakutenus/playlist.m3u8'],
+  },
+  {
+    id: 'hktw-ver-hk-petclub',
+    dial: 885,
+    region: 'HK',
+    name: 'Pet Club TV HD (Hong Kong)',
+    shortMark: 'PETTV',
+    brandTone: '#16A34A',
+    category: 'entretenimiento',
+    quality: '1080p',
+    description: 'Pet Club TV Hong Kong · Documentales y entretenimiento familiar 1080p',
+    urls: [
+      'https://petclub-samsungaus.amagi.tv/playlist.m3u8',
+      'https://cdn-apse1-prod.tsv2.amagi.tv/linear/amg01076-lightningintern-petclub-samsungnz/playlist.m3u8',
+    ],
+  },
+  // Taiwán (verified downloadable live HLS segments)
+  {
+    id: 'hktw-ver-tw-tvbs',
+    dial: 886,
+    region: 'TW',
+    name: 'TVBS-Asia (台灣 · 1080p)',
+    shortMark: 'TVBS',
+    brandTone: '#0284C7',
+    category: 'entretenimiento',
+    quality: '1080p',
+    description: 'TVBS Asia Taiwán · Programación generalista, noticias y entretenimiento en mandarín 1080p',
+    urls: ['http://38.64.72.148/hls/modn/list/4005/playlist.m3u8'],
+  },
+  {
+    id: 'hktw-ver-tw-ttvnews',
+    dial: 887,
+    region: 'TW',
+    name: 'TTV News 台視新聞 (Taiwán)',
+    shortMark: 'TTV',
+    brandTone: '#1D4ED8',
+    category: 'entretenimiento',
+    quality: '1080p',
+    description: 'Taiwan Television (TTV 台視新聞) · Emisión en directo desde Taipéi',
+    urls: ['https://live.wcetv.com/hls/master-ttvnews.m3u8'],
+  },
+  {
+    id: 'hktw-ver-tw-taiwanplus',
+    dial: 888,
+    region: 'TW',
+    name: 'TaiwanPlus TV (台灣 · 1080p)',
+    shortMark: 'TW+',
+    brandTone: '#0EA5E9',
+    category: 'documentales',
+    quality: '1080p',
+    description: 'TaiwanPlus · Cultura, documentales, deportes y actualidad de Taiwán en HD',
+    urls: [
+      'https://fastly.live.brightcove.com/6385235869112/ap-northeast-1/6282251407001/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJob3N0IjoiaWU4OWZvLmVncmVzcy5pdjNqZDgiLCJhY2NvdW50X2lkIjoiNjI4MjI1MTQwNzAwMSIsImVobiI6ImZhc3RseS5saXZlLmJyaWdodGNvdmUuY29tIiwiaXNzIjoiYmxpdmUtcGxheWJhY2stc291cmNlLWFwaSIsInN1YiI6InBhdGhtYXB0b2tlbiIsImF1ZCI6WyI2MjgyMjUxNDA3MDAxIl0sImp0aSI6IjYzODUyMzU4NjkxMTIifQ.4c-V1Ks3nBx9nRljtn5-jCNP_nLuWBbk-pw9BFWZfMQ/playlist-hls.m3u8',
+    ],
+  },
+  {
+    id: 'hktw-ver-tw-hakka',
+    dial: 889,
+    region: 'TW',
+    name: 'Hakka TV 客家電視台 (Taiwán)',
+    shortMark: 'HAKKA',
+    brandTone: '#EA580C',
+    category: 'entretenimiento',
+    quality: '1080p',
+    description: 'Hakka TV 客家電視台 · Televisión pública de Taiwán en directo',
+    urls: ['https://h5cul1yar48um3t.wcetv.com/hls/hakkatv.m3u8'],
+  },
+  {
+    id: 'hktw-ver-tw-dalitv',
+    dial: 890,
+    region: 'TW',
+    name: 'Dali TV 大立電視台 (Taiwán)',
+    shortMark: 'DALI',
+    brandTone: '#7C3AED',
+    category: 'entretenimiento',
+    quality: '720p',
+    description: 'Dali TV Taiwán · Entretenimiento y programación en directo',
+    urls: ['http://www.dalitv.com.tw:4568/live/dali/index.m3u8'],
+  },
+  {
+    id: 'hktw-ver-tw-ntdtv',
+    dial: 891,
+    region: 'TW',
+    name: 'NTD TV Asia-Pacific 新唐人亞太台 (Taiwán)',
+    shortMark: 'NTDTW',
+    brandTone: '#0369A1',
+    category: 'entretenimiento',
+    quality: '720p',
+    description: 'NTD Asia-Pacific Taiwán · Actualidad, cultura y programas en chino',
+    urls: ['https://live.ntdtv.com/aplive200/playlist.m3u8'],
+  },
+  {
+    id: 'hktw-ver-tw-goodtv',
+    dial: 892,
+    region: 'TW',
+    name: 'Good TV 好消息台 (Taiwán 720p)',
+    shortMark: 'GOOD1',
+    brandTone: '#10B981',
+    category: 'entretenimiento',
+    quality: '720p',
+    description: 'Good TV 1 Taiwán · Televisión taiwanesa en directo',
+    urls: ['https://live.streamingfast.net/osmflivech1.m3u8'],
+  },
+  {
+    id: 'hktw-ver-tw-good2',
+    dial: 893,
+    region: 'TW',
+    name: 'Good 2 好消息 2 台 (Taiwán 720p)',
+    shortMark: 'GOOD2',
+    brandTone: '#059669',
+    category: 'entretenimiento',
+    quality: '720p',
+    description: 'Good TV 2 Taiwán · Segunda señal en directo',
+    urls: ['https://live.streamingfast.net/osmflivech2.m3u8'],
+  },
+  {
+    id: 'hktw-ver-tw-wxtv',
+    dial: 894,
+    region: 'TW',
+    name: 'WXTV 唯心電視 (Taiwán)',
+    shortMark: 'WXTV',
+    brandTone: '#9333EA',
+    category: 'entretenimiento',
+    quality: '480p',
+    description: 'Wei Xin TV Taiwán · Cultura tradicional y programación 24/7',
+    urls: ['https://mobile.ccdntech.com/transcoder/_definst_/vod164_Live/live/chunklist_w1177047531.m3u8'],
+  },
+  {
+    id: 'hktw-ver-tw-cgntv',
+    dial: 895,
+    region: 'TW',
+    name: 'CGNTV Chinese (台灣 · 1080p)',
+    shortMark: 'CGN',
+    brandTone: '#0EA5E9',
+    category: 'entretenimiento',
+    quality: '1080p',
+    description: 'CGNTV Chino · Emisión continua en 1080p',
+    urls: ['https://d3e05csss9c272.cloudfront.net/out/v1/f0bf71c57581470fb9379f603e8f5d83/CGNWebLiveCN.m3u8'],
+  },
+];
 
 let hydratedHkTwCache: { sig: string; ts: number; channels: SpanishTdtChannel[] } | null = null;
 let allHkTwCatalogCache: { sig: string; ts: number; channels: SpanishTdtChannel[] } | null = null;
@@ -388,7 +589,6 @@ export async function getAllServerHkTwLiveChannels(opts?: {
   const catalogs = opts?.ensureWarm
     ? await waitForWarmCatalogs(2800)
     : getAllWarmProviderCatalogs();
-  if (catalogs.length === 0) return [];
 
   const catalogSig = catalogs
     .map((c) => `${c.providerId}:${c.syncedAt || 0}:${c.liveStreams.length}`)
@@ -567,7 +767,34 @@ export async function getAllServerHkTwLiveChannels(opts?: {
       });
     }
 
-    fullList = [...flagshipChannels, ...individualChannels];
+    const verifiedSeedChannels: SpanishTdtChannel[] = VERIFIED_HK_TW_LIVE_CHANNELS.map((v) => ({
+      id: v.id,
+      dial: v.dial,
+      name: v.name,
+      shortMark: v.shortMark,
+      brandTone: v.brandTone,
+      network: `${v.region === 'HK' ? 'Hong Kong' : 'Taiwán'} · Directo Verificado`,
+      category: v.category,
+      quality: v.quality,
+      description: v.description,
+      countryCode: v.region,
+      sourceHub: 'famelack',
+      channels: v.urls.map((u, idx) => ({
+        id: `${v.id}-tr-${idx}`,
+        label: `${v.name} · Señal Verificada ${idx + 1}`,
+        lang: v.region,
+        quality: v.quality,
+        sourceUrl: u,
+        resolverType: 'tdt_hls' as const,
+      })),
+    }));
+
+    const seenSeeds = new Set(verifiedSeedChannels.map((c) => normalizeAsianChannelGroupingKey(c.name)));
+    const filteredIndividual = individualChannels.filter(
+      (c) => !seenSeeds.has(normalizeAsianChannelGroupingKey(c.name))
+    );
+
+    fullList = [...verifiedSeedChannels, ...flagshipChannels, ...filteredIndividual];
     allHkTwCatalogCache = {
       sig: catalogSig,
       ts: Date.now(),
@@ -650,37 +877,45 @@ export async function getUnifiedChinaSportChannels(opts?: {
       if (dedupedTracks.length >= 12) break;
     }
 
-    flagshipChannels.push({
-      id: liveId,
-      dial: direct?.dial || flagshipDial++,
-      name: def.displayName,
-      shortMark: def.shortMark,
-      brandTone: def.brandTone,
-      logoUrl: direct?.logoUrl,
-      network: `${def.region === 'HK' ? 'Hong Kong' : 'Taiwán'} · ${
-        dedupedTracks.length > 0 ? dedupedTracks[0].quality || 'HD' : 'Oficial'
-      }`,
-      category: 'hk_tw_sports',
-      quality: dedupedTracks[0]?.quality || 'HD',
-      description: def.rightsSummary,
-      countryCode: def.region,
-      sourceHub: 'xtream',
-      channels: dedupedTracks,
-    });
+    if (dedupedTracks.length > 0) {
+      flagshipChannels.push({
+        id: liveId,
+        dial: direct?.dial || flagshipDial++,
+        name: def.displayName,
+        shortMark: def.shortMark,
+        brandTone: def.brandTone,
+        logoUrl: direct?.logoUrl,
+        network: `${def.region === 'HK' ? 'Hong Kong' : 'Taiwán'} · ${
+          dedupedTracks[0].quality || 'HD'
+        }`,
+        category: 'hk_tw_sports',
+        quality: dedupedTracks[0]?.quality || 'HD',
+        description: def.rightsSummary,
+        countryCode: def.region,
+        sourceHub: 'xtream',
+        channels: dedupedTracks,
+      });
+    }
   }
 
   const flagshipIds = new Set(flagshipChannels.map((c) => c.id));
-  const extraHkTwSports = allHkTw.filter(
-    (ch) => !flagshipIds.has(ch.id) && (ch.category === 'hk_tw_sports' || HK_TW_SPORTS_RE.test(`${ch.name} ${ch.description || ''}`))
-  );
+  const extraHkTw = allHkTw.filter((ch) => !flagshipIds.has(ch.id) && ch.channels.length > 0);
+  const sortWithSportsFirst = (a: SpanishTdtChannel, b: SpanishTdtChannel) => {
+    const aSport = a.category === 'hk_tw_sports' || HK_TW_SPORTS_RE.test(a.name) ? 0 : 1;
+    const bSport = b.category === 'hk_tw_sports' || HK_TW_SPORTS_RE.test(b.name) ? 0 : 1;
+    if (aSport !== bSport) return aSport - bSport;
+    const aVerified = a.id.startsWith('hktw-ver-') ? 0 : 1;
+    const bVerified = b.id.startsWith('hktw-ver-') ? 0 : 1;
+    return aVerified - bVerified;
+  };
 
   const hkChannels = [
     ...flagshipChannels.filter((c) => c.countryCode === 'HK'),
-    ...extraHkTwSports.filter((c) => c.countryCode === 'HK'),
+    ...extraHkTw.filter((c) => c.countryCode === 'HK').sort(sortWithSportsFirst),
   ];
   const twChannels = [
     ...flagshipChannels.filter((c) => c.countryCode === 'TW'),
-    ...extraHkTwSports.filter((c) => c.countryCode === 'TW'),
+    ...extraHkTw.filter((c) => c.countryCode === 'TW').sort(sortWithSportsFirst),
   ];
   const cnSportsAndMain = allChina.filter(
     (ch) =>

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatMessage, CloudBrowserState, LanguageNoticePopup, VideoState } from '../../types';
+import {
+  computeFullscreenStageGeometry,
+  getDocumentFullscreenElement,
+  readVisualViewportRect,
+  type VisualViewportRect,
+} from '../../utils/appleSafari';
 import { evaluateSeriesAutoNext } from './playerAutoNextGuard';
 
 interface UseNativePlayerStageStateArgs {
@@ -69,6 +75,7 @@ export function useNativePlayerStageState({
   const langPopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [recentIncomingChatBubble, setRecentIncomingChatBubble] = useState<ChatMessage | null>(null);
   const lastSeenMsgIdRef = useRef<string>('');
+  const [viewportRect, setViewportRect] = useState<VisualViewportRect>(() => readVisualViewportRect());
 
   const triggerLocalLanguagePopup = useCallback(
     (popup: Omit<LanguageNoticePopup, 'id'>) => {
@@ -159,20 +166,25 @@ export function useNativePlayerStageState({
   }, [videoState.url, videoState.mode]);
 
   useEffect(() => {
-    const readVisibleViewport = (): { w: number; h: number } => {
-      const vv = window.visualViewport;
-      const nextW = Math.round(vv?.width || window.innerWidth);
-      const nextH = Math.round(vv?.height || window.innerHeight);
-      return { w: nextW, h: nextH };
-    };
-
     const updateViewportOrientation = () => {
-      const { w: nextW, h: nextH } = readVisibleViewport();
-      setViewportDims((prev) => (prev.w === nextW && prev.h === nextH ? prev : { w: nextW, h: nextH }));
+      const nextRect = readVisualViewportRect();
+      setViewportRect((prev) =>
+        prev.top === nextRect.top &&
+        prev.left === nextRect.left &&
+        prev.w === nextRect.w &&
+        prev.h === nextRect.h
+          ? prev
+          : nextRect
+      );
+      setViewportDims((prev) =>
+        prev.w === nextRect.w && prev.h === nextRect.h
+          ? prev
+          : { w: nextRect.w, h: nextRect.h }
+      );
     };
 
     const onFsChange = () => {
-      const activeFs = Boolean(document.fullscreenElement);
+      const activeFs = Boolean(getDocumentFullscreenElement());
       setIsFullscreen((prev) => (prev === activeFs ? prev : activeFs));
       if (!activeFs) {
         setIsHorizontalFullscreen((prev) => (prev ? false : prev));
@@ -218,6 +230,7 @@ export function useNativePlayerStageState({
     window.visualViewport?.addEventListener('resize', updateViewportOrientation);
     window.visualViewport?.addEventListener('scroll', updateViewportOrientation);
     document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
     return () => {
       window.cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
@@ -228,6 +241,7 @@ export function useNativePlayerStageState({
       window.visualViewport?.removeEventListener('resize', updateViewportOrientation);
       window.visualViewport?.removeEventListener('scroll', updateViewportOrientation);
       document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
     };
   }, [
     isFullscreen,
@@ -297,8 +311,17 @@ export function useNativePlayerStageState({
   }, [cloudState?.url, setCloudUrlInput, videoState.mode, videoState.url]);
 
   const isStageFullscreen = !isMinimized && (isFullscreen || isHorizontalFullscreen);
-  const shouldRotate90 =
-    isStageFullscreen && forceLandscapeRotation && viewportDims.h > viewportDims.w;
+  const isNativeBrowserFullscreen =
+    typeof document !== 'undefined' ? Boolean(getDocumentFullscreenElement()) : false;
+  const stageGeometry = computeFullscreenStageGeometry({
+    vvTop: viewportRect.top,
+    vvLeft: viewportRect.left,
+    vvWidth: viewportRect.w || viewportDims.w,
+    vvHeight: viewportRect.h || viewportDims.h,
+    forceLandscapeRotation,
+    isStageFullscreen,
+    isNativeBrowserFullscreen,
+  });
 
   return {
     localLangPopup,
@@ -310,6 +333,8 @@ export function useNativePlayerStageState({
     hideControlsImmediately,
     revealControls,
     isStageFullscreen,
-    shouldRotate90,
+    shouldRotate90: stageGeometry.shouldRotate90,
+    stageRect: stageGeometry.stageRect,
+    rotatedBox: stageGeometry.rotatedBox,
   };
 }

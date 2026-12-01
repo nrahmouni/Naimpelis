@@ -1,5 +1,5 @@
-export const CLIENT_APP_VERSION = '3.3.3';
-export const CLIENT_APK_VERSION_CODE = 305;
+export const CLIENT_APP_VERSION = '3.3.4';
+export const CLIENT_APK_VERSION_CODE = 306;
 
 const VERSION_STORAGE_KEY = 'naim_cine_client_version_v1';
 const BUILD_STORAGE_KEY = 'naim_cine_web_build_v1';
@@ -45,10 +45,17 @@ export function detectNativeApkContext(): {
   isAndroidMobileApk: boolean;
   isGoogleTvApk: boolean;
   isMusicApk: boolean;
+  isNativeApkShell: boolean;
   installedCode: number | null;
 } {
   if (typeof window === 'undefined') {
-    return { isAndroidMobileApk: false, isGoogleTvApk: false, isMusicApk: false, installedCode: null };
+    return {
+      isAndroidMobileApk: false,
+      isGoogleTvApk: false,
+      isMusicApk: false,
+      isNativeApkShell: false,
+      installedCode: null,
+    };
   }
 
   const params = new URLSearchParams(window.location.search);
@@ -79,6 +86,14 @@ export function detectNativeApkContext(): {
   }
 
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const hasWebViewMarker =
+    /NaimCineMobile|NaimCineGoogleTV|RiffanMusic|;\s*wv\)/i.test(ua) ||
+    platformParam === 'android' ||
+    platformParam === 'googletv' ||
+    platformParam === 'android-music' ||
+    apkvParam > 0 ||
+    storedCode > 0;
+
   const isGoogleTvApk =
     platformParam === 'googletv' ||
     storedFlavor === 'tv' ||
@@ -96,13 +111,17 @@ export function detectNativeApkContext(): {
     !isMusicApk &&
     (platformParam === 'android' ||
       storedFlavor === 'mobile' ||
-      /Android/i.test(ua) ||
-      apkvParam > 0);
+      apkvParam > 0 ||
+      (/Android/i.test(ua) && /;\s*wv\)|NaimCineMobile/i.test(ua)));
+
+  const isNativeApkShell =
+    hasWebViewMarker && (isAndroidMobileApk || isGoogleTvApk || isMusicApk);
 
   return {
     isAndroidMobileApk,
     isGoogleTvApk,
     isMusicApk,
+    isNativeApkShell,
     installedCode: storedCode > 0 ? storedCode : null,
   };
 }

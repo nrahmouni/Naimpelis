@@ -745,8 +745,7 @@ export function verifyEpgProgramMatch(opts: {
     const matchesFixture =
       !isNonLiveReplay &&
       doesEpgTextMatchFixture(
-        activeEv.title,
-        `${activeEv.subtitle || ''} ${activeEv.description || ''}`,
+        `${activeEv.title} ${activeEv.subtitle || ''} ${activeEv.description || ''}`,
         vsParts[0],
         vsParts[1]
       );

@@ -131,12 +131,12 @@ export const HkTwWorldView: React.FC<HkTwWorldViewProps> = ({
       const pushList = (list?: SpanishTdtChannel[]) => {
         if (!Array.isArray(list)) return;
         for (const ch of list) {
-          if (!ch?.id || !isHkOrTwChannel(ch)) continue;
+          if (!ch?.id || !Array.isArray(ch.channels) || ch.channels.length === 0 || !isHkOrTwChannel(ch)) continue;
           const mergeKey = normalizeHkTwMergeKey(ch.name) || ch.id;
           const existing = mergedMap.get(mergeKey);
           if (!existing) {
-            mergedMap.set(mergeKey, { ...ch, channels: [...(ch.channels || [])] });
-          } else if (Array.isArray(ch.channels)) {
+            mergedMap.set(mergeKey, { ...ch, channels: [...ch.channels] });
+          } else {
             const seenUrls = new Set(existing.channels.map((s) => s.sourceUrl));
             for (const tr of ch.channels) {
               if (tr?.sourceUrl && !seenUrls.has(tr.sourceUrl)) {
@@ -153,6 +153,9 @@ export const HkTwWorldView: React.FC<HkTwWorldViewProps> = ({
       pushList(worldRes?.channels);
 
       const list = Array.from(mergedMap.values()).sort((a, b) => {
+        const aVer = a.id.startsWith('hktw-ver-') ? 0 : 1;
+        const bVer = b.id.startsWith('hktw-ver-') ? 0 : 1;
+        if (aVer !== bVer) return aVer - bVer;
         const aSport = isHkTwSportsChannel(a) ? 0 : 1;
         const bSport = isHkTwSportsChannel(b) ? 0 : 1;
         if (aSport !== bSport) return aSport - bSport;

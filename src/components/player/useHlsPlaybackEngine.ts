@@ -1,6 +1,7 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import Hls from 'hls.js';
 import { pickLang } from '../../utils/i18n';
+import { isAppleSafariEngine } from '../../utils/appleSafari';
 import type { AppLanguage, VideoState } from '../../types';
 import { formatTimecode, type StreamRefreshPhase } from './playerTypes';
 import {
@@ -754,42 +755,137 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
     let cleanupDirectListeners: (() => void) | null = null;
     if (videoState.mode === 'hls') {
-      // On iOS / iPadOS / macOS Safari, prefer Native Apple HLS first so AirPlay 2 always sends
-      // full 1080p Video + Audio to the TV (Hls.js blob: MediaSource only sends audio over AirPlay!).
+      // On iOS / iPadOS / macOS Safari & iOS WebKit browsers, prefer Native Apple HLS first so AirPlay 2
+      // always sends full 1080p Video + Audio to TV and live streams run on native AVFoundation.
       const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+      const touchPoints = typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0;
+      const canPlayNativeHls = Boolean(video.canPlayType('application/vnd.apple.mpegurl'));
       const isAppleSafariOrIos =
-        Boolean(video.canPlayType('application/vnd.apple.mpegurl')) &&
-        /iPhone|iPad|iPod|Macintosh|AppleTV/i.test(ua) &&
-        !/Chrome|CriOS|FxiOS|EdgiOS|Android/i.test(ua);
+        canPlayNativeHls && (isAppleSafariEngine(ua, touchPoints) || !Hls.isSupported());
 
-      if (
-        isAppleSafariOrIos ||
-        (isCastingToTv && Boolean(video.canPlayType('application/vnd.apple.mpegurl')))
-      ) {
-        video.src = videoState.url;
-        const onNativeLoaded = () => {
-          setIsBuffering(false);
-          startPlaybackSafely();
-        };
-        const onNativeError = () => {
-          video.removeEventListener('loadedmetadata', onNativeLoaded);
-          if (!attachHlsJs()) {
-            setIsBuffering(false);
+      const attachNativeAppleHls = () => {
+        let nativeRetryCount = 0;
+        let nativeMonitorInterval: ReturnType<typeof setInterval> | null = null;
+        let nativeLastTime = -1;
+        let nativeFrozenSince = 0;
+
+        const stopNativeMonitor = () => {
+          if (nativeMonitorInterval) {
+            clearInterval(nativeMonitorInterval);
+            nativeMonitorInterval = null;
           }
         };
-        video.addEventListener('loadedmetadata', onNativeLoaded, { once: true });
-        video.addEventListener('error', onNativeError, { once: true });
+
+        const armNativeLiveMonitor = () => {
+          stopNativeMonitor();
+          if (!videoState.isLive) return;
+          nativeLastTime = video.currentTime;
+          nativeFrozenSince = 0;
+          nativeMonitorInterval = setInterval(() => {
+            if (cancelled || !videoState.isLive) {
+              stopNativeMonitor();
+              return;
+            }
+            if (video.paused || video.readyState < 1) {
+              nativeFrozenSince = 0;
+              nativeLastTime = video.currentTime;
+              return;
+            }
+            const cur = video.currentTime;
+            if (Math.abs(cur - nativeLastTime) < 0.05) {
+              if (!nativeFrozenSince) nativeFrozenSince = Date.now();
+              const frozenMs = Date.now() - nativeFrozenSince;
+              if (frozenMs > 7_500 && nativeRetryCount < 1) {
+                nativeRetryCount += 1;
+                nativeFrozenSince = Date.now();
+                setStreamRefreshPhase('reconnecting');
+                setIsBuffering(true);
+                try {
+                  video.src = videoState.url;
+                  video.load();
+                  startPlaybackSafely();
+                } catch {
+                  // ignore
+                }
+              } else if (frozenMs > 15_000) {
+                stopNativeMonitor();
+                if (!triggerBackupSwitch('native_hls_frozen_stall')) {
+                  setStreamRefreshPhase('reconnecting');
+                  setIsBuffering(true);
+                  video.src = videoState.url;
+                  video.load();
+                  startPlaybackSafely();
+                }
+              }
+            } else {
+              nativeLastTime = cur;
+              nativeFrozenSince = 0;
+            }
+          }, 4000);
+        };
+
+        const onNativeLoaded = () => {
+          if (cancelled) return;
+          clearBufferingIndicator();
+          startPlaybackSafely();
+          armNativeLiveMonitor();
+        };
+
+        const onNativePlaying = () => {
+          if (cancelled) return;
+          nativeFrozenSince = 0;
+          clearBufferingIndicator();
+        };
+
+        const onNativeError = () => {
+          if (cancelled) return;
+          if (!attachHlsJs()) {
+            if (videoState.isLive && nativeRetryCount < 1) {
+              nativeRetryCount += 1;
+              setStreamRefreshPhase('reconnecting');
+              setIsBuffering(true);
+              setTimeout(() => {
+                if (cancelled) return;
+                video.src = videoState.url;
+                video.load();
+                startPlaybackSafely();
+              }, 1200);
+              return;
+            }
+            stopNativeMonitor();
+            if (!triggerBackupSwitch('native_hls_error')) {
+              clearBufferingIndicator();
+              setStreamError(
+                pickLang(lang, {
+                  es: 'Esta señal no responde ahora mismo en Safari. Pulsa Reintentar o elige otro servidor.',
+                  ca: 'Aquest senyal no respon ara mateix a Safari. Prem Reintentar o tria un altre servidor.',
+                  en: 'This stream is not responding in Safari right now. Press Retry or select another signal.',
+                })
+              );
+            }
+          } else {
+            stopNativeMonitor();
+          }
+        };
+
+        video.src = videoState.url;
+        video.addEventListener('loadedmetadata', onNativeLoaded);
+        video.addEventListener('playing', onNativePlaying);
+        video.addEventListener('error', onNativeError);
+
+        cleanupDirectListeners = () => {
+          stopNativeMonitor();
+          video.removeEventListener('loadedmetadata', onNativeLoaded);
+          video.removeEventListener('playing', onNativePlaying);
+          video.removeEventListener('error', onNativeError);
+        };
+      };
+
+      if (isAppleSafariOrIos || (isCastingToTv && canPlayNativeHls)) {
+        attachNativeAppleHls();
       } else if (!attachHlsJs()) {
-        if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = videoState.url;
-          video.addEventListener(
-            'loadedmetadata',
-            () => {
-              setIsBuffering(false);
-              startPlaybackSafely();
-            },
-            { once: true }
-          );
+        if (canPlayNativeHls) {
+          attachNativeAppleHls();
         } else {
           setIsBuffering(false);
           setStreamError('HLS not supported on this browser');

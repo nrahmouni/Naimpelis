@@ -41,6 +41,7 @@ export interface PlayerViewportContentProps {
   forceLandscapeRotation: boolean;
   shouldRotate90: boolean;
   viewportDims: { w: number; h: number };
+  rotatedBox?: { width: number; height: number } | null;
   showControls: boolean;
   localPlaying: boolean;
   duration: number;
@@ -205,18 +206,22 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
       ? 'grid grid-cols-1 md:grid-cols-2 grid-rows-2 md:grid-rows-1 gap-1 bg-[var(--bg-obsidian)]'
       : 'block';
 
+  const rotatedW = p.rotatedBox?.width || p.viewportDims.h;
+  const rotatedH = p.rotatedBox?.height || p.viewportDims.w;
+
   return (
     <div
+      data-player-rotated-stage={p.shouldRotate90 ? 'true' : 'false'}
       style={
         p.shouldRotate90
           ? {
-              position: 'fixed',
+              position: 'absolute',
               top: '50%',
               left: '50%',
-              width: `${p.viewportDims.h}px`,
-              height: `${p.viewportDims.w}px`,
-              maxWidth: `${p.viewportDims.h}px`,
-              maxHeight: `${p.viewportDims.w}px`,
+              width: `${rotatedW}px`,
+              height: `${rotatedH}px`,
+              maxWidth: `${rotatedW}px`,
+              maxHeight: `${rotatedH}px`,
               transform: 'translate(-50%, -50%) rotate(90deg)',
               transformOrigin: 'center center',
             }
@@ -395,7 +400,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
           playsInline
           muted
           x-webkit-airplay="allow"
-          className="fixed bottom-0 right-0 w-[2px] h-[2px] opacity-[0.01] pointer-events-none -z-10"
+          className="absolute bottom-0 right-0 w-[2px] h-[2px] opacity-[0.01] pointer-events-none -z-10"
         />
 
         {isMultiGrid &&

@@ -15,7 +15,7 @@ export interface RankedAccountEntry {
   cooling: boolean;
 }
 
-export const TS_FIRST_PROVIDER_IDS = new Set<string>();
+export const TS_FIRST_PROVIDER_IDS = new Set<string>(['octopus-tv']);
 
 export function chooseLiveStreamProtocol(
   providerId: string,

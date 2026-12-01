@@ -106,11 +106,12 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
 
   return (
     <div
+      data-player-transport-bar="true"
       className={`pointer-events-none absolute bottom-0 inset-x-0 ${
         activeHudMenu ? 'z-50' : 'z-30'
-      } pt-4 bg-gradient-to-t from-black/95 via-black/75 to-transparent transition-opacity duration-300 ${
+      } pt-3 bg-gradient-to-t from-black/90 via-black/60 to-transparent transition-opacity duration-300 ${
         shouldRotate90
-          ? 'px-4 pb-2.5'
+          ? 'pl-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-bottom))] pb-2'
           : 'px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3'
       } ${controlsActive ? 'opacity-100' : 'opacity-0'}`}
     >

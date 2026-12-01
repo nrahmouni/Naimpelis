@@ -382,7 +382,7 @@ export function buildDvbLiveFfmpegArgs(options: {
 
   ffArgs.push(
     ...(isPipeInput
-      ? ['-f', 'mpegts']
+      ? [...(isXtreamLive ? ['-re'] : []), '-f', 'mpegts']
       : [
           ...(isXtreamLive
             ? []
@@ -416,7 +416,7 @@ export function buildDvbLiveFfmpegArgs(options: {
     '-hls_time',
     '2',
     '-hls_list_size',
-    '12',
+    '24',
     '-hls_flags',
     'delete_segments+independent_segments+omit_endlist+temp_file',
     '-hls_segment_filename',
@@ -484,21 +484,27 @@ export async function openSingleSocketMpegTsStream(options: {
     const reader = resp.body.getReader();
     const chunks: Buffer[] = [];
     let totalBytes = 0;
-    const targetPreamble = cachedProbe ? 48_000 : 128_000;
-    while (totalBytes < targetPreamble) {
-      let readTimer: ReturnType<typeof setTimeout> | null = null;
-      const readTimeout = new Promise<{ done: true; value: undefined }>((resolve) => {
-        readTimer = setTimeout(() => resolve({ done: true, value: undefined }), 2_500);
-      });
-      const { done, value } = await Promise.race([reader.read(), readTimeout]).finally(() => {
-        if (readTimer) clearTimeout(readTimer);
-      });
-      if (done) break;
-      if (value && value.byteLength > 0) {
-        chunks.push(Buffer.from(value));
-        totalBytes += value.byteLength;
+    const targetPreamble = cachedProbe ? 48_000 : 524_288;
+    const preambleDeadline = Date.now() + (cachedProbe ? 1_400 : 2_000);
+    const readUntil = async (byteGoal: number) => {
+      while (totalBytes < byteGoal && Date.now() < preambleDeadline) {
+        let readTimer: ReturnType<typeof setTimeout> | null = null;
+        const remainingMs = Math.max(250, preambleDeadline - Date.now());
+        const readTimeout = new Promise<{ done: true; value: undefined }>((resolve) => {
+          readTimer = setTimeout(() => resolve({ done: true, value: undefined }), Math.min(2_000, remainingMs));
+        });
+        const { done, value } = await Promise.race([reader.read(), readTimeout]).finally(() => {
+          if (readTimer) clearTimeout(readTimer);
+        });
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          chunks.push(Buffer.from(value));
+          totalBytes += value.byteLength;
+        }
       }
-    }
+    };
+
+    await readUntil(targetPreamble);
 
     if (totalBytes < 188) {
       ac.abort();
@@ -506,8 +512,23 @@ export async function openSingleSocketMpegTsStream(options: {
       return null;
     }
 
-    const preamble = Buffer.concat(chunks);
-    const probe = cachedProbe || (await probeDvbStreamFromBuffer(preamble, cleanUpstream));
+    let preamble = Buffer.concat(chunks);
+    let probe = cachedProbe || (await probeDvbStreamFromBuffer(preamble, cleanUpstream));
+    if (
+      !cachedProbe &&
+      probe &&
+      probe.hasAudio &&
+      (!probe.audioSampleRate || probe.audioSampleRate <= 0) &&
+      Date.now() < preambleDeadline + 400
+    ) {
+      await readUntil(totalBytes + 384_000);
+      preamble = Buffer.concat(chunks);
+      const retryProbe = await probeDvbStreamFromBuffer(preamble, '');
+      if (retryProbe && retryProbe.audioSampleRate && retryProbe.audioSampleRate > 0) {
+        probe = retryProbe;
+        probedStreamCache.set(cleanUpstream, retryProbe);
+      }
+    }
     return { reader, preamble, abortController: ac, probe };
   } catch (err) {
     clearTimeout(connectTimer);
@@ -568,7 +589,9 @@ export function pumpMpegTsPipeToFfmpeg(options: {
 
   void (async () => {
     let activePipe = pipe;
-    let reconnectAttempts = 0;
+    let consecutiveFailedReconnects = 0;
+    let bytesSinceConnect = pipe.preamble.length;
+    let lastReconnectAt = Date.now();
     try {
       if (!stdin.write(activePipe.preamble)) {
         if (!(await waitStdinReady())) return;
@@ -584,21 +607,34 @@ export function pumpMpegTsPipeToFfmpeg(options: {
         if (isDead()) break;
 
         if (!readResult || readResult.done) {
-          if (reconnectAttempts < 1 && reconnectFactory && !isDead()) {
-            reconnectAttempts += 1;
+          if (bytesSinceConnect >= 65_536) {
+            consecutiveFailedReconnects = 0;
+          }
+          if (consecutiveFailedReconnects < 4 && reconnectFactory && !isDead()) {
+            consecutiveFailedReconnects += 1;
             try {
               activePipe.abortController.abort();
             } catch {
               // ignore
             }
+            const sinceLastMs = Date.now() - lastReconnectAt;
+            const backoffMs =
+              bytesSinceConnect >= 256 * 1024 && sinceLastMs >= 800
+                ? 120
+                : 350 * consecutiveFailedReconnects;
+            await new Promise((r) => setTimeout(r, backoffMs));
+            if (isDead()) break;
+            lastReconnectAt = Date.now();
             const nextPipe = await reconnectFactory().catch(() => null);
             if (nextPipe && !isDead()) {
               activePipe = nextPipe;
+              bytesSinceConnect = nextPipe.preamble.length;
               if (!stdin.write(activePipe.preamble)) {
                 if (!(await waitStdinReady())) break;
               }
               continue;
             }
+            continue;
           }
           if (!isDead()) {
             onStall?.();
@@ -607,6 +643,10 @@ export function pumpMpegTsPipeToFfmpeg(options: {
         }
 
         if (readResult.value && readResult.value.byteLength > 0) {
+          bytesSinceConnect += readResult.value.byteLength;
+          if (bytesSinceConnect >= 65_536) {
+            consecutiveFailedReconnects = 0;
+          }
           if (!stdin.write(Buffer.from(readResult.value))) {
             if (!(await waitStdinReady())) break;
           }

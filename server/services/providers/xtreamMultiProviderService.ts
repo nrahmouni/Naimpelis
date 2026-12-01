@@ -2696,7 +2696,7 @@ export async function resolveProviderLiveManifest(
 
   const task = (async (): Promise<string | null> => {
     const startedAt = Date.now();
-    const resolveDeadline = startedAt + 4_800;
+    const resolveDeadline = startedAt + 10_500;
     const feedbackTrackUrl = `/api/providers/live/${provider.id}/${cleanId}.m3u8`;
     const cleanOrigin = provider.baseUrl.replace(/\/+$/, '');
     const referer = `${cleanOrigin}/`;
@@ -2740,7 +2740,6 @@ export async function resolveProviderLiveManifest(
         if (warmManifest) {
           activeAccountIndexMap.set(provider.id, index);
           recordAccountSuccessMeta(provider.id, account);
-          liveManifestResponseCache.set(cacheKey, warmManifest);
           return recordSuccess(warmManifest);
         }
       }
@@ -2748,6 +2747,7 @@ export async function resolveProviderLiveManifest(
       const accMeta = accountMetaMap.get(buildAccountMetaKey(provider.id, account));
       const accountIsCooling = Boolean(accMeta?.cooldownUntil && accMeta.cooldownUntil > Date.now());
       const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
+      let m3u8AttemptedAndFailed = false;
 
       if (preferredProto === 'm3u8' || accountIsCooling) {
         const m3u8Timeout = isTestEnv
@@ -2766,16 +2766,20 @@ export async function resolveProviderLiveManifest(
           activeAccountIndexMap.set(provider.id, index);
           recordAccountSuccessMeta(provider.id, account);
           providerLiveProtoPreference.set(provider.id, 'm3u8');
+          const isMasterManifest = loaded.text.includes('#EXT-X-STREAM-INF');
           const rewritten = rewriteProviderPlaylist(
             loaded.text,
             loaded.baseUrl,
             referer,
             originPrefix,
-            !isTestEnv && !loaded.text.includes('#EXT-X-STREAM-INF')
+            !isTestEnv && !isMasterManifest
           );
-          liveManifestResponseCache.set(cacheKey, rewritten);
+          if (isMasterManifest) {
+            liveManifestResponseCache.set(cacheKey, rewritten);
+          }
           return recordSuccess(rewritten);
         }
+        m3u8AttemptedAndFailed = true;
         if (loaded?.rejectedAuth) {
           applyRejectedCooldown(account, loaded.status);
           continue;
@@ -2789,8 +2793,9 @@ export async function resolveProviderLiveManifest(
           if (tsManifest) {
             activeAccountIndexMap.set(provider.id, index);
             recordAccountSuccessMeta(provider.id, account);
-            providerLiveProtoPreference.set(provider.id, 'ts');
-            liveManifestResponseCache.set(cacheKey, tsManifest);
+            if (preferredProto === 'ts' || m3u8AttemptedAndFailed) {
+              providerLiveProtoPreference.set(provider.id, 'ts');
+            }
             return recordSuccess(tsManifest);
           }
         }
@@ -2806,20 +2811,27 @@ export async function resolveProviderLiveManifest(
           activeAccountIndexMap.set(provider.id, index);
           recordAccountSuccessMeta(provider.id, account);
           providerLiveProtoPreference.set(provider.id, 'm3u8');
+          const isMasterManifest = loaded.text.includes('#EXT-X-STREAM-INF');
           const rewritten = rewriteProviderPlaylist(
             loaded.text,
             loaded.baseUrl,
             referer,
             originPrefix,
-            !isTestEnv && !loaded.text.includes('#EXT-X-STREAM-INF')
+            !isTestEnv && !isMasterManifest
           );
-          liveManifestResponseCache.set(cacheKey, rewritten);
+          if (isMasterManifest) {
+            liveManifestResponseCache.set(cacheKey, rewritten);
+          }
           return recordSuccess(rewritten);
         }
         if (loaded?.rejectedAuth) {
           applyRejectedCooldown(account, loaded.status);
+          continue;
         }
       }
+
+      // Cool down unresponsive account briefly so subsequent polls immediately rotate to a healthy one
+      markAccountCooldown(provider.id, account, 20_000);
     }
 
     if (!isTestEnv) {
@@ -2879,7 +2891,7 @@ export async function fetchProviderOpaqueSegment(
   if (rangeHeader) headers['Range'] = rangeHeader;
 
   try {
-    const res = await streamingFetch(entry.rawUrl, { headers, timeoutMs: 8000 });
+    const res = await streamingFetch(entry.rawUrl, { headers, timeoutMs: 12_000 });
     if (res.ok || res.status === 206) {
       const buf = Buffer.from(await res.arrayBuffer());
       if (buf.length > 0) {
@@ -2894,7 +2906,7 @@ export async function fetchProviderOpaqueSegment(
     // curl fallback
   }
 
-  const curlRes = await curlGetBufferWithStatus(entry.rawUrl, headers, 8).catch(() => ({
+  const curlRes = await curlGetBufferWithStatus(entry.rawUrl, headers, 12).catch(() => ({
     buf: Buffer.alloc(0),
     status: 502,
   }));

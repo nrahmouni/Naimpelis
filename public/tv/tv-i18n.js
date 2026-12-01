@@ -1,4 +1,4 @@
-var TV_WEB_VERSION = '3.4.0';
+var TV_WEB_VERSION = '3.3.4';
 var TV_APK_STORAGE_KEY = 'naim_tv_native_apk_code_v1';
 var TV_WEB_VER_KEY = 'naim_tv_web_ver_v1';
 var TV_WEB_BUILD_KEY = 'naim_tv_web_build_v1';
@@ -143,7 +143,7 @@ var TV_I18N = {
     otaStatusQueued: 'Nueva mejora lista · Se aplicará al volver al menú',
     otaCheckBtn: 'Forzar actualización',
     otaChecking: 'Buscando...',
-    otaUpdatedToast: 'TV al día (v3.4 · Auto-update activo)',
+    otaUpdatedToast: 'TV al día (v3.3.4 · Auto-update activo)',
     otaApplyingToast: 'Aplicando actualización automática...',
     autoSyncIdle: 'Auto-sync',
     autoSyncQueued: 'Actualización lista',
@@ -738,7 +738,8 @@ function applyTvLanguage(nextLang) {
   try { document.documentElement.lang = activeTvLang; } catch (e) {}
   try { document.title = tvT('docTitle'); } catch (e) {}
 
-  setElText('hub-version-label', tvT('hubVer'));
+  setElText('hub-version-label', tvT('hubVer') + ' · v' + TV_WEB_VERSION);
+  setElText('tv-footer-version', 'Riffan TV v' + TV_WEB_VERSION);
   setElText('host-url-label', hostLabel + '/tv · ' + tvT('hostSub'));
   setElText('step-domain-label', hostLabel || tvT('stepDomainFallback'));
   setElText('btn-pairing-lang', tvT('langBtn'));

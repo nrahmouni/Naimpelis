@@ -6,6 +6,7 @@ import {
   subscribeBackInterceptorCount,
   tryConsumeBackInterceptor,
 } from '../lib/backInterceptor';
+import { getDocumentFullscreenElement } from '../utils/appleSafari';
 
 interface GuardHistoryState {
   __riffanGuard?: 'root' | 'layer';
@@ -204,7 +205,7 @@ export function useAppNavigationHistory(params: {
       }
 
       // Step 2: Exit browser fullscreen if active
-      if (cur.isFullscreen || document.fullscreenElement) {
+      if (cur.isFullscreen || getDocumentFullscreenElement()) {
         markBackPopHandled();
         disarmExitWindow();
         cur.onExitFullscreen();
@@ -272,7 +273,7 @@ export function useAppNavigationHistory(params: {
       return true;
     }
     const cur = latestRef.current;
-    if (cur.isFullscreen || document.fullscreenElement) {
+    if (cur.isFullscreen || getDocumentFullscreenElement()) {
       disarmExitWindow();
       cur.onExitFullscreen();
       return true;

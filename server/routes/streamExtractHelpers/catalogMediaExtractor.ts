@@ -403,7 +403,6 @@ export async function handleCatalogMediaExtract(
             season: effectiveSeason,
             episode: effectiveEpisode,
             titleHints: combinedTitleHints,
-            preferLang,
           }),
           6000,
           [] as TrackRecord[]

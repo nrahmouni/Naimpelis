@@ -3,6 +3,14 @@ import Hls from 'hls.js';
 import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
 import { detectNativeApkContext } from '../../utils/versionSync';
+import {
+  exitDocumentFullscreen,
+  getDocumentFullscreenElement,
+  isIosOrIpadOsUserAgent,
+  isPhonePortraitDimensions,
+  readVisualViewportRect,
+  requestElementFullscreen,
+} from '../../utils/appleSafari';
 import { resolveTrackLang } from './trackLabelUtils';
 import type { AppLanguage, LanguageNoticePopup, VideoState } from '../../types';
 import type {
@@ -291,10 +299,10 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     onSyncAction('seek', { currentTime: nextSec, isPlaying: !video.paused });
   };
 
-  const readVisualViewportDims = () => ({
-    w: Math.round(window.visualViewport?.width || window.innerWidth),
-    h: Math.round(window.visualViewport?.height || window.innerHeight),
-  });
+  const readVisualViewportDims = () => {
+    const r = readVisualViewportRect();
+    return { w: r.w, h: r.h };
+  };
 
   const handleToggleFullscreen = async (e?: React.MouseEvent, preferCssStageOnly = false) => {
     e?.stopPropagation();
@@ -304,13 +312,12 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     const video = videoRef.current as WebKitVideoElement | null;
 
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-    const isIosDevice =
-      /iPhone|iPad|iPod/i.test(ua) ||
-      (/Macintosh/i.test(ua) && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1);
+    const touchPoints = typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0;
+    const isIosDevice = isIosOrIpadOsUserAgent(ua, touchPoints);
     const isNativeVideoMode = videoState.mode === 'hls' || videoState.mode === 'direct';
 
     const currentlyFull =
-      Boolean(document.fullscreenElement) || isHorizontalFullscreen || isFullscreen;
+      Boolean(getDocumentFullscreenElement()) || isHorizontalFullscreen || isFullscreen;
     if (currentlyFull) {
       setIsHorizontalFullscreen(false);
       setIsFullscreen(false);
@@ -320,9 +327,9 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
       } catch {
         // ignore
       }
-      if (document.fullscreenElement) {
+      if (getDocumentFullscreenElement()) {
         try {
-          await document.exitFullscreen();
+          await exitDocumentFullscreen();
         } catch {
           // ignore
         }
@@ -343,7 +350,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     }
 
     // On iOS Safari, invoking native webkitEnterFullscreen directly gives true edge-to-edge full screen
-    // without colliding with rotated CSS fixed overlays or Safari toolbars.
+    // when metadata is ready, unless the user explicitly requested the CSS landscape rotation stage.
     if (!preferCssStageOnly && isIosDevice && isNativeVideoMode && video?.webkitEnterFullscreen) {
       try {
         setForceLandscapeRotation(false);
@@ -351,21 +358,22 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
         video.webkitEnterFullscreen();
         return;
       } catch {
-        // Fall through cleanly to CSS fullscreen stage if native call throws
+        // Fall through cleanly to CSS fullscreen stage if native call throws (e.g. before loadedmetadata)
       }
     }
 
-    setForceLandscapeRotation(true);
+    const initialDims = readVisualViewportDims();
+    const shouldDefaultRotate =
+      preferCssStageOnly || isPhonePortraitDimensions(initialDims.w, initialDims.h);
+    setForceLandscapeRotation(shouldDefaultRotate);
     setIsHorizontalFullscreen(true);
     setIsFullscreen(true);
-    setViewportDims(readVisualViewportDims());
+    setViewportDims(initialDims);
 
     try {
-      if (container?.requestFullscreen) {
-        await container.requestFullscreen();
-      }
+      await requestElementFullscreen(container);
     } catch {
-      // Fallback: CSS Horizontal Fullscreen Stage is active at 100dvw x 100dvh
+      // Fallback: CSS Horizontal Fullscreen Stage is active bounded to visualViewport
     }
 
     try {
@@ -385,11 +393,17 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     }, 350);
 
     showTransientToast(
-      pickLang(lang, {
-        es: 'Pantalla completa horizontal (16:9) activada',
-        ca: 'Pantalla completa horitzontal (16:9) activada',
-        en: 'Landscape fullscreen enabled',
-      })
+      shouldDefaultRotate
+        ? pickLang(lang, {
+            es: 'Pantalla completa horizontal (16:9) activada',
+            ca: 'Pantalla completa horitzontal (16:9) activada',
+            en: 'Landscape fullscreen enabled',
+          })
+        : pickLang(lang, {
+            es: 'Pantalla completa activada',
+            ca: 'Pantalla completa activada',
+            en: 'Fullscreen enabled',
+          })
     );
   };
 
@@ -457,6 +471,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
 
     const nativeCtx = detectNativeApkContext();
     if (
+      nativeCtx.isNativeApkShell &&
       (nativeCtx.isAndroidMobileApk || nativeCtx.isGoogleTvApk) &&
       typeof window !== 'undefined'
     ) {
@@ -477,10 +492,22 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
         setIsInPiP(false);
         return;
       }
-      if (video?.requestPictureInPicture) {
-        await video.requestPictureInPicture();
-        setIsInPiP(true);
+      if (
+        video?.webkitPresentationMode === 'picture-in-picture' &&
+        video?.webkitSetPresentationMode
+      ) {
+        video.webkitSetPresentationMode('inline');
+        setIsInPiP(false);
         return;
+      }
+      if (video?.requestPictureInPicture) {
+        try {
+          await video.requestPictureInPicture();
+          setIsInPiP(true);
+          return;
+        } catch {
+          // Safari iOS/macOS may reject requestPictureInPicture while supporting webkitSetPresentationMode
+        }
       }
       if (
         video?.webkitSupportsPresentationMode?.('picture-in-picture') &&
@@ -641,7 +668,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
       ) {
         return;
       }
-      if (e.key === 'Escape' && !document.fullscreenElement) {
+      if (e.key === 'Escape' && !getDocumentFullscreenElement()) {
         if (isHorizontalFullscreen) {
           void handleToggleFullscreen();
         } else if (isCinemaMode) {

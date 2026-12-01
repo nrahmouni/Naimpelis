@@ -50,14 +50,6 @@ export const CHINESE_FOOTBALL_CHANNELS: ChineseFootballChannelDef[] = [
         sourceUrl: 'http://38.75.136.137:98/gslb/dsdqbv/cctv5hd.m3u8?auth=test20251009',
         resolverType: 'tdt_hls',
       },
-      {
-        id: 'cn-cctv5-2',
-        label: 'CCTV-5 1080p · Respaldo P2 (中文)',
-        lang: 'ZH',
-        quality: '1080p',
-        sourceUrl: 'http://38.75.136.137:98/gslb/dsdqpub/cctv5p.m3u8?auth=testpub',
-        resolverType: 'tdt_hls',
-      },
     ],
   },
   {
@@ -213,6 +205,170 @@ export const CHINESE_FOOTBALL_CHANNELS: ChineseFootballChannelDef[] = [
         resolverType: 'tdt_hls',
       },
     ],
+  },
+  {
+    id: 'cn-cctv-golf',
+    dial: 157,
+    name: 'CCTV 高尔夫网球 HD (Golf & Tennis)',
+    shortMark: '高尔夫网球',
+    brandTone: '#059669',
+    network: '央视体育 · 中文',
+    category: 'china_football',
+    quality: '1080p 中文',
+    description: 'CCTV 高尔夫·网球 1080p · Golf, ATP/WTA Tenis y torneos internacionales en directo',
+    channels: [
+      {
+        id: 'cn-gefwq-1',
+        label: 'CCTV 高尔夫网球 1080p (中文)',
+        lang: 'ZH',
+        quality: '1080p',
+        sourceUrl: 'http://38.75.136.137:98/gslb/dsdqpub/gefwq.m3u8?auth=testpub',
+        resolverType: 'tdt_hls',
+      },
+    ],
+  },
+  {
+    id: 'cn-cctv-billiards',
+    dial: 158,
+    name: 'CCTV 央视台球 HD (Snooker/Billiards)',
+    shortMark: '央视台球',
+    brandTone: '#0D9488',
+    network: '央视台球 · 中文',
+    category: 'china_football',
+    quality: '1080p 中文',
+    description: 'CCTV 央视台球 1080p · World Snooker Tour, 9-Ball y campeonatos en directo',
+    channels: [
+      {
+        id: 'cn-ystq-1',
+        label: 'CCTV 央视台球 1080p (中文)',
+        lang: 'ZH',
+        quality: '1080p',
+        sourceUrl: 'http://38.75.136.137:98/gslb/dsdqpub/ystq.m3u8?auth=testpub',
+        resolverType: 'tdt_hls',
+      },
+    ],
+  },
+];
+
+export const VERIFIED_CHINA_GENERAL_CHANNELS: Array<{
+  id: string;
+  dial: number;
+  name: string;
+  shortMark: string;
+  brandTone: string;
+  network: string;
+  category: TdtCategory;
+  quality: string;
+  description: string;
+  url: string;
+}> = [
+  {
+    id: 'cn-ver-cctv1',
+    dial: 161,
+    name: 'CCTV-1 综合 HD (China)',
+    shortMark: 'CCTV1',
+    brandTone: '#DC2626',
+    network: '央视综合 · 中文',
+    category: 'entretenimiento',
+    quality: '720p',
+    description: 'CCTV-1 General · Cadena principal nacional de China en directo',
+    url: 'http://74.91.26.218:82/live/cctv1hd.m3u8',
+  },
+  {
+    id: 'cn-ver-cctv3',
+    dial: 162,
+    name: 'CCTV-3 综艺 HD (Entretenimiento)',
+    shortMark: 'CCTV3',
+    brandTone: '#E11D48',
+    network: '央视综艺 · 中文',
+    category: 'entretenimiento',
+    quality: '720p',
+    description: 'CCTV-3 Variedades, galas y música en directo en chino',
+    url: 'http://74.91.26.218:82/live/cctv3hd.m3u8',
+  },
+  {
+    id: 'cn-ver-cctv6',
+    dial: 163,
+    name: 'CCTV-6 电影 HD (Cine China)',
+    shortMark: 'CCTV6',
+    brandTone: '#7C3AED',
+    network: '央视电影 · 中文',
+    category: 'cine_series',
+    quality: '1080p',
+    description: 'CCTV-6 Cine · Películas y estrenos 24/7 en 1080p',
+    url: 'http://69.30.245.50/live/cctv6.m3u8',
+  },
+  {
+    id: 'cn-ver-cctv8',
+    dial: 164,
+    name: 'CCTV-8 电视剧 HD (Series)',
+    shortMark: 'CCTV8',
+    brandTone: '#9333EA',
+    network: '央视电视剧 · 中文',
+    category: 'cine_series',
+    quality: '720p',
+    description: 'CCTV-8 Series y dramas chinos 24/7 en directo',
+    url: 'http://74.91.26.218:82/live/cctv8hd.m3u8',
+  },
+  {
+    id: 'cn-ver-cctv10',
+    dial: 165,
+    name: 'CCTV-10 科教 HD (Ciencia)',
+    shortMark: 'CCTV10',
+    brandTone: '#0284C7',
+    network: '央视科教 · 中文',
+    category: 'documentales',
+    quality: '720p',
+    description: 'CCTV-10 Ciencia, educación y documentales en directo',
+    url: 'http://74.91.26.218:82/live/cctv10hd.m3u8',
+  },
+  {
+    id: 'cn-ver-cctv13',
+    dial: 166,
+    name: 'CCTV-13 新闻 HD (Noticias)',
+    shortMark: 'CCTV13',
+    brandTone: '#B91C1C',
+    network: '央视新闻 · 中文',
+    category: 'entretenimiento',
+    quality: '720p',
+    description: 'CCTV-13 Noticias 24 horas en directo en mandarín',
+    url: 'http://74.91.26.218:82/live/cctv13hd.m3u8',
+  },
+  {
+    id: 'cn-ver-cctv14',
+    dial: 167,
+    name: 'CCTV-14 少儿 HD (Infantil)',
+    shortMark: 'CCTV14',
+    brandTone: '#F59E0B',
+    network: '央视少儿 · 中文',
+    category: 'infantil_autonomicas',
+    quality: '1080p',
+    description: 'CCTV-14 Infantil y animación 1080p en chino',
+    url: 'http://74.91.26.218:82/live/cctv14hd.m3u8',
+  },
+  {
+    id: 'cn-ver-cgtn-es',
+    dial: 168,
+    name: 'CGTN Español HD',
+    shortMark: 'CGTNES',
+    brandTone: '#DC2626',
+    network: 'CGTN · Español',
+    category: 'documentales',
+    quality: '1080p',
+    description: 'CGTN Español · Noticias, cultura y documentales de China en español',
+    url: 'https://amg01314-cgtn-amg01314c3-rakuten-uk-1318.playouts.now.amagi.tv/cgtn-es-rakuten/playlist.m3u8',
+  },
+  {
+    id: 'cn-ver-cgtn-doc',
+    dial: 169,
+    name: 'CGTN Documentary HD',
+    shortMark: 'CGTNDOC',
+    brandTone: '#0284C7',
+    network: 'CGTN · Documentales',
+    category: 'documentales',
+    quality: '1080p',
+    description: 'CGTN Documentary · Documentales de naturaleza, historia y cultura china',
+    url: 'https://amg00405-rakutentv-cgtndocumentary-rakuten-0ql8j.amagi.tv/master.m3u8',
   },
 ];
 
@@ -642,7 +798,42 @@ export async function getHydratedChinaLiveChannels(opts?: {
       }
     }
 
-    // 3. Merge existing Famelack/iptv-org China public TV channels
+    // 3. Merge verified working Mainland China general/documentary/cinema feeds
+    for (const vCh of VERIFIED_CHINA_GENERAL_CHANNELS) {
+      const key = canonicalizeChinaName(vCh.name);
+      if (!key) continue;
+      const track: TrackRecord = {
+        id: `${vCh.id}-tr`,
+        label: `${vCh.name} · ${vCh.quality}`,
+        lang: 'ZH',
+        quality: vCh.quality,
+        sourceUrl: vCh.url,
+        resolverType: 'tdt_hls',
+      };
+      const existing = buckets.get(key);
+      if (!existing) {
+        buckets.set(key, {
+          key,
+          isSports: false,
+          isCctv: /cctv|cgtn/i.test(vCh.name),
+          bestScore: 950,
+          bestName: vCh.name,
+          bestShortMark: vCh.shortMark,
+          bestBrandTone: vCh.brandTone,
+          bestNetwork: vCh.network,
+          bestCategoryName: vCh.category,
+          bestDescription: vCh.description,
+          bestQualityLabel: vCh.quality,
+          curatedId: vCh.id,
+          curatedDial: vCh.dial,
+          tracks: [{ score: 950, track }],
+        });
+      } else {
+        existing.tracks.unshift({ score: 950, track });
+      }
+    }
+
+    // 4. Merge existing Famelack/iptv-org China public TV channels
     for (const fCh of famelackCn) {
       const hay = `${fCh.network || ''} ${fCh.name}`;
       if (ADULT_EXCLUDE_RE.test(hay)) continue;

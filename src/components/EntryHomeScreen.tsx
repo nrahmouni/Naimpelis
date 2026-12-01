@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import type { PrimaryWorldId } from '../store/useAppStore';
 import { pickLang } from '../utils/i18n';
+import { CLIENT_APP_VERSION } from '../utils/versionSync';
 import { triggerHaptic } from '../utils/haptics';
 import { PosterImage } from './ui/PosterImage';
 import { HomeHeroSpotlight } from './home/HomeHeroSpotlight';
@@ -583,6 +584,13 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             </span>
           </button>
         </div>
+
+        <footer
+          data-testid="app-version-footer"
+          className="pt-1 pb-2 flex items-center justify-center text-[11px] font-mono tracking-wider text-zinc-500/80 select-none"
+        >
+          <span>Riffan v{CLIENT_APP_VERSION}</span>
+        </footer>
       </div>
     </div>
   );

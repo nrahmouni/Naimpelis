@@ -56,6 +56,9 @@ const FAMELACK_COUNTRIES: Array<{
   { code: 'ae', file: 'ae', label: 'Emiratos Árabes', lang: 'AR', defaultCategory: 'elahmad_mena', tone: '#047857', maxCount: 24 },
   { code: 'in', file: 'in', label: 'India · Cricket & Sports', lang: 'EN', defaultCategory: 'world_cricket', tone: '#EA580C', maxCount: 24 },
   { code: 'pk', file: 'pk', label: 'Pakistán', lang: 'EN', defaultCategory: 'world_cricket', tone: '#15803D', maxCount: 14 },
+  { code: 'hk', file: 'hk', label: 'Hong Kong', lang: 'HK', defaultCategory: 'hk_tw_sports', tone: '#E11D48', maxCount: 18 },
+  { code: 'tw', file: 'tw', label: 'Taiwán', lang: 'TW', defaultCategory: 'hk_tw_sports', tone: '#0284C7', maxCount: 26 },
+  { code: 'cn', file: 'cn', label: 'China', lang: 'ZH', defaultCategory: 'china_football', tone: '#DC2626', maxCount: 36 },
 ];
 
 let cachedWorldChannels: WorldIptvChannelEntry[] = [];

@@ -158,8 +158,24 @@ export function getPlayerSectionClass(opts: {
   return 'w-full overflow-hidden bg-black lg:rounded-lg lg:border lg:border-white/[0.08] lg:shadow-2xl lg:shadow-black/60';
 }
 
-export function getStageWrapperStyle(isStageFullscreen: boolean): React.CSSProperties | undefined {
+export function getStageWrapperStyle(
+  isStageFullscreen: boolean,
+  stageRect?: { top: number; left: number; width: number; height: number } | null
+): React.CSSProperties | undefined {
   if (!isStageFullscreen) return undefined;
+  if (stageRect) {
+    return {
+      position: 'fixed',
+      top: `${stageRect.top}px`,
+      left: `${stageRect.left}px`,
+      width: `${stageRect.width}px`,
+      height: `${stageRect.height}px`,
+      maxWidth: `${stageRect.width}px`,
+      maxHeight: `${stageRect.height}px`,
+      zIndex: 9999,
+      borderRadius: 0,
+    };
+  }
   return {
     position: 'fixed',
     inset: 0,

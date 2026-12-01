@@ -223,6 +223,8 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     revealControls,
     isStageFullscreen,
     shouldRotate90,
+    stageRect,
+    rotatedBox,
   } = useNativePlayerStageState({
     videoState,
     cloudState,
@@ -511,7 +513,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
 
   const fullscreenVoiceSlot =
     !isTvMode && (isFullscreen || isHorizontalFullscreen) && voiceChat ? (
-      <PlayerFullscreenVoiceControls lang={lang} voiceChat={voiceChat} />
+      <PlayerFullscreenVoiceControls lang={lang} voiceChat={voiceChat} compact={shouldRotate90} />
     ) : null;
 
   const stripVoiceSlot = voiceChat ? (
@@ -617,8 +619,10 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     <section className={getPlayerSectionClass({ isTvMode, isMinimized, isCinemaMode, isStageFullscreen })}>
       <div
         ref={stageWrapperRef}
+        data-player-stage-wrapper="true"
+        data-stage-fullscreen={isStageFullscreen ? 'true' : 'false'}
         {...stagePointerHandlers}
-        style={getStageWrapperStyle(isStageFullscreen)}
+        style={getStageWrapperStyle(isStageFullscreen, stageRect)}
         className={getStageWrapperClass({
           isTvMode,
           isStageFullscreen,
@@ -634,7 +638,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           lang={lang} videoState={videoState} isTvMode={isTvMode} isMinimized={isMinimized}
           isCompressed={isCompressed} isStageFullscreen={isStageFullscreen} isFullscreen={isFullscreen}
           isHorizontalFullscreen={isHorizontalFullscreen} forceLandscapeRotation={forceLandscapeRotation}
-          shouldRotate90={shouldRotate90} viewportDims={viewportDims} showControls={showControls}
+          shouldRotate90={shouldRotate90} viewportDims={viewportDims} rotatedBox={rotatedBox} showControls={showControls}
           localPlaying={localPlaying} duration={duration} currentTime={currentTime}
           playbackSpeed={playbackSpeed} isMuted={isMuted} volume={volume} isBuffering={isBuffering}
           streamRefreshPhase={streamRefreshPhase} isExtracting={isExtracting} streamError={streamError}

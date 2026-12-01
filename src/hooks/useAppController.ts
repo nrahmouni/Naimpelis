@@ -56,6 +56,7 @@ import { useAppNavigationHistory } from './useAppNavigationHistory';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import { isGoogleTvEnvironment, isTizenTvRuntime } from '../utils/tvSpatialNav';
 import { reportClientVitalsOnce } from '../utils/clientTelemetry';
+import { exitDocumentFullscreen, getDocumentFullscreenElement } from '../utils/appleSafari';
 import {
   checkIsNestedSandboxFrame,
   CINEMA_MODE_SESSION_KEY,
@@ -257,7 +258,7 @@ export function useAppController() {
   const [pinFullPlayerOnChat, setPinFullPlayerOnChat] = useState<boolean>(true);
   const [isPlayerClosedLocally, setIsPlayerClosedLocally] = useState<boolean>(false);
   const [isDocumentFullscreen, setIsDocumentFullscreen] = useState<boolean>(() =>
-    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
+    typeof document !== 'undefined' ? Boolean(getDocumentFullscreenElement()) : false
   );
   const [isCinemaMode, setIsCinemaMode] = useState<boolean>(() => {
     try {
@@ -275,11 +276,15 @@ export function useAppController() {
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
     const handleFsChange = () => {
-      const next = Boolean(document.fullscreenElement);
+      const next = Boolean(getDocumentFullscreenElement());
       setIsDocumentFullscreen((prev) => (prev === next ? prev : next));
     };
     document.addEventListener('fullscreenchange', handleFsChange);
-    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+    document.addEventListener('webkitfullscreenchange', handleFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFsChange);
+      document.removeEventListener('webkitfullscreenchange', handleFsChange);
+    };
   }, []);
 
   const catalogScrollRef = useRef<HTMLDivElement | null>(null);
@@ -962,8 +967,8 @@ export function useAppController() {
       // ignore
     }
     try {
-      if (document.fullscreenElement) {
-        void document.exitFullscreen?.();
+      if (getDocumentFullscreenElement()) {
+        void exitDocumentFullscreen();
       }
     } catch {
       // ignore

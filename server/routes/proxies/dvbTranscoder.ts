@@ -574,7 +574,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
   });
 
   session.readyPromise = new Promise<boolean>((resolve) => {
-    const deadline = Date.now() + (isXtreamLive ? 6_000 : 10_000);
+    const deadline = Date.now() + (isXtreamLive ? 9_500 : 10_500);
     let inTick = false;
     const poll = setInterval(async () => {
       if (session.dead) {

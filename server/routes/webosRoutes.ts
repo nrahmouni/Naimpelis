@@ -95,6 +95,7 @@ export function registerWebOsRoutes(app: express.Express, rootDir: string): void
       'tv/tv-games-gyro.js',
       'tv/tv-games-gyroplus.js',
       'tv/tv-games-pingpong.js',
+      'tv/tv-games-soccerpong.js',
       'tv/tv-games-penalty.js',
       'tv/tv-games-puzzle.js',
       'tv/tv-games-action.js',
