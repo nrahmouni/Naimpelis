@@ -1,7 +1,7 @@
 # RiffanTV & Riffan Music — Brand & Design System Constitution
 
 **Product Ecosystem:** `RiffanTV` (`RTV` · Cinema, Live TV, Football, Minigames, Watch Party) + `Riffan Music` (`RM` · Hi-Fi Audio, Live Lyrics, 24/7 Radio)  
-**Canonical Origin:** `https://tvriffan.ai.studio/`  
+**Canonical Origin:** `https://riffan.ai.studio/`  
 **Version:** `5.0.0`  
 
 ---

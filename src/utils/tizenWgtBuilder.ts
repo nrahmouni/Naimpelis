@@ -45,7 +45,7 @@ export function hasPngSignature(bytes: Uint8Array): boolean {
  * so file:// widgets map API requests safely to targetOrigin and register hardware remote keys.
  */
 export function buildTizenRuntimeShimScript(targetOrigin: string): string {
-  const safeOrigin = String(targetOrigin || 'https://tvriffan.ai.studio').replace(/\/+$/, '');
+  const safeOrigin = String(targetOrigin || 'https://riffan.ai.studio').replace(/\/+$/, '');
   return [
     '<script>',
     '(function(){',
@@ -118,7 +118,7 @@ export function rewriteHtmlForTizenFileProtocol(html: string, targetOrigin: stri
  * that redirects cleanly into the live hosted RiffanTV experience with remote control shim.
  */
 export function buildHostedTizenLauncherHtml(appName: string, targetOrigin: string): string {
-  const safeOrigin = String(targetOrigin || 'https://tvriffan.ai.studio').replace(/\/+$/, '');
+  const safeOrigin = String(targetOrigin || 'https://riffan.ai.studio').replace(/\/+$/, '');
   const launchUrl = `${safeOrigin}/?tizen=1&tv=1`;
   const tvReceiverUrl = `${safeOrigin}/tv?platform=tizen`;
   const escapedName = appName.replace(/[<>&"]/g, '');
@@ -194,7 +194,7 @@ export function buildHostedTizenLauncherAssets(
   appName: string,
   targetOrigin: string
 ): HostedTizenLauncherAssets {
-  const safeOrigin = String(targetOrigin || 'https://tvriffan.ai.studio').replace(/\/+$/, '');
+  const safeOrigin = String(targetOrigin || 'https://riffan.ai.studio').replace(/\/+$/, '');
   const tvReceiverUrl = `${safeOrigin}/tv?platform=tizen`;
   const healthUrl = `${safeOrigin}/api/health`;
   const escapedName = appName.replace(/[<>&"]/g, '');
@@ -274,7 +274,7 @@ export function buildHostedTizenLauncherAssets(
     '  var statusEl = document.getElementById("status-msg");',
     '  var btn = document.getElementById("btn-open");',
     '  var attempts = 0;',
-      '  var maxAttempts = 3;',
+    '  var maxAttempts = 4;',
     '  var launched = false;',
     '',
     '  function goNow() {',
@@ -311,30 +311,29 @@ export function buildHostedTizenLauncherAssets(
     '    if (launched) return;',
     '    attempts += 1;',
     '    if (statusEl) {',
-    '      statusEl.textContent = attempts === 1 ? "Conectando con RiffanTV..." : "Conectando Smart TV (" + attempts + "/" + maxAttempts + ")...";',
+    '      statusEl.textContent = attempts === 1 ? "Conectando con RiffanTV..." : "Reconectando Wi-Fi TV (" + attempts + "/" + maxAttempts + ")...";',
     '    }',
     '    try {',
     '      var xhr = new XMLHttpRequest();',
     '      xhr.open("GET", healthUrl + "?_=" + Date.now(), true);',
-    '      xhr.timeout = 4500;',
+    '      xhr.timeout = 6000;',
     '      xhr.onreadystatechange = function () {',
     '        if (xhr.readyState !== 4 || launched) return;',
     '        if (xhr.status >= 200 && xhr.status < 400) {',
     '          if (statusEl) statusEl.textContent = "Conectado. Abriendo RiffanTV...";',
-    '          setTimeout(goNow, 180);',
+    '          setTimeout(goNow, 220);',
     '        } else if (attempts < maxAttempts) {',
-    '          setTimeout(probeServer, 900);',
+    '          setTimeout(probeServer, 1400);',
     '        } else {',
-    '          if (statusEl) statusEl.textContent = "Abriendo RiffanTV...";',
-    '          goNow();',
+    '          if (statusEl) statusEl.textContent = "Pulsa OK para abrir RiffanTV (HTTP " + xhr.status + ").";',
     '        }',
     '      };',
     '      xhr.onerror = function () {',
-    '        if (attempts < maxAttempts) setTimeout(probeServer, 900);',
-    '        else goNow();',
+    '        if (attempts < maxAttempts) setTimeout(probeServer, 1400);',
+    '        else if (statusEl) statusEl.textContent = "Sin conexion de red. Revisa el Wi-Fi de tu TV y pulsa OK.";',
     '      };',
     '      xhr.ontimeout = function () {',
-    '        if (attempts < maxAttempts) setTimeout(probeServer, 900);',
+    '        if (attempts < maxAttempts) setTimeout(probeServer, 1200);',
     '        else goNow();',
     '      };',
     '      xhr.send();',
@@ -488,10 +487,8 @@ export async function buildTizenWgtArchive(
     !currentHost ||
     currentHost === 'localhost' ||
     currentHost === '127.0.0.1' ||
-    currentHost.startsWith('ais-dev-') ||
-    currentHost.startsWith('ais-pre-') ||
-    currentHost.endsWith('.run.app');
-  const defaultOrigin = isDevOrigin ? 'https://tvriffan.ai.studio' : currentOrigin;
+    currentHost.startsWith('ais-dev-');
+  const defaultOrigin = isDevOrigin ? 'https://riffan.ai.studio' : currentOrigin;
   const targetOrigin = (options.targetOrigin || defaultOrigin).replace(/\/+$/, '');
   const onProgress = options.onProgress;
 

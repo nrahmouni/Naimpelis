@@ -79,11 +79,10 @@ export function generateTizenConfigXml(options: TizenConfigOptions = {}): string
   const requiredVersion = (options.requiredVersion || '4.0').trim() || '4.0';
   const disableScreenSaver = options.disableScreenSaver !== false;
   const fullAppId = `${packageId}.${appSuffix}`;
-  const widgetUriSuffix = packageId === 'RiffanTv01' ? appSuffix : `${appSuffix}-${packageId}`;
 
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://tvriffan.ai.studio/${escapeXml(widgetUriSuffix)}" version="${escapeXml(version)}" viewmodes="fullscreen">`,
+    `<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://riffan.ai.studio/${escapeXml(appSuffix)}" version="${escapeXml(version)}" viewmodes="fullscreen">`,
     `    <access origin="*" subdomains="true"/>`,
     `    <tizen:allow-navigation>*</tizen:allow-navigation>`,
     `    <tizen:application id="${escapeXml(fullAppId)}" package="${escapeXml(packageId)}" required_version="${escapeXml(requiredVersion)}"/>`,

@@ -5,7 +5,7 @@
  * Shared across frontend (React router / share actions) and backend (deepLinkResolver / OG SSR).
  */
 
-export const PUBLIC_PRODUCTION_DOMAIN = 'tvriffan.ai.studio';
+export const PUBLIC_PRODUCTION_DOMAIN = 'riffan.ai.studio';
 export const PUBLIC_PRODUCTION_ORIGIN = `https://${PUBLIC_PRODUCTION_DOMAIN}`;
 
 export function slugify(text: string): string {

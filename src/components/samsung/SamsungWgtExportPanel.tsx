@@ -40,10 +40,8 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
     !currentHost ||
     currentHost === 'localhost' ||
     currentHost === '127.0.0.1' ||
-    currentHost.startsWith('ais-dev-') ||
-    currentHost.startsWith('ais-pre-') ||
-    currentHost.endsWith('.run.app');
-  const defaultOrigin = isDevHost ? 'https://tvriffan.ai.studio' : currentOrigin;
+    currentHost.startsWith('ais-dev-');
+  const defaultOrigin = isDevHost ? 'https://riffan.ai.studio' : currentOrigin;
 
   const [appName, setAppName] = useState('RiffanTV');
   const [packageId, setPackageId] = useState('RiffanTv01');
@@ -58,7 +56,7 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
   const [lastResult, setLastResult] = useState<BuildTizenWgtResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleBuildAndDownload = async (overridePackageId?: string) => {
+  const handleBuildAndDownload = async () => {
     if (building) return;
     triggerHaptic('medium');
     setBuilding(true);
@@ -67,7 +65,7 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
     setStatusLabel('Preparando empaquetado Tizen...');
 
     try {
-      const normalizedPkg = normalizeTizenPackageId(overridePackageId || packageId);
+      const normalizedPkg = normalizeTizenPackageId(packageId);
       setPackageId(normalizedPkg);
       const result = await buildTizenWgtArchive({
         appName,
@@ -91,13 +89,6 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
     } finally {
       setBuilding(false);
     }
-  };
-
-  const handleBuildSecondaryVariant = () => {
-    const match = String(packageId || '').match(/^RiffanTv(\d{2})$/);
-    const nextNum = match ? Math.max(2, (Number(match[1]) + 1) % 100) : 2;
-    const nextId = `RiffanTv${String(nextNum).padStart(2, '0')}`;
-    void handleBuildAndDownload(nextId);
   };
 
   const handleDownloadConfigXmlOnly = () => {
@@ -297,18 +288,6 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
         )}
 
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            data-tv-focusable="true"
-            disabled={building}
-            onClick={handleBuildSecondaryVariant}
-            className="min-h-10 px-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-60 border border-amber-400/35 text-xs font-semibold text-amber-200 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
-            title="Genera un .wgt con Package ID nuevo si la TV bloquea RiffanTv01 con error [118, -22]"
-          >
-            <Download className="w-3.5 h-3.5 text-amber-300" />
-            <span>Variante ID nuevo (si da error 118,-22)</span>
-          </button>
-
           <button
             type="button"
             data-tv-focusable="true"

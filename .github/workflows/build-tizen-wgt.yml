@@ -14,15 +14,7 @@ on:
       public_api_origin:
         description: 'Public Backend Origin for Live TV/VOD APIs'
         required: false
-        default: 'https://tvriffan.ai.studio'
-      package_mode:
-        description: 'Tizen WGT Mode (hosted_launcher = auto-update Tizen 4-8; full_bundle = offline SPA)'
-        required: false
-        type: choice
-        default: 'hosted_launcher'
-        options:
-          - hosted_launcher
-          - full_bundle
+        default: 'https://riffan.ai.studio'
   push:
     branches:
       - main
@@ -46,83 +38,58 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install dependencies & build bundle (if full_bundle)
-        env:
-          PACKAGE_MODE: ${{ github.event.inputs.package_mode || 'hosted_launcher' }}
+      - name: Install dependencies & build relative SPA bundle
         run: |
           if [ -f package-lock.json ]; then
             npm ci --legacy-peer-deps --no-audit --no-fund || npm install --legacy-peer-deps --no-audit --no-fund
           else
             npm install --legacy-peer-deps --no-audit --no-fund
           fi
-          if [ "$PACKAGE_MODE" = "full_bundle" ]; then
-            npm run build:tv-games
-            npx vite build --base=./
-          fi
+          npx vite build --base=./
 
       - name: Prepare Tizen staging folder (.wgt payload)
         env:
           PKG_ID: ${{ github.event.inputs.package_id || 'RiffanTv01' }}
           APP_NAME: ${{ github.event.inputs.app_name || 'RiffanTV' }}
-          PUBLIC_ORIGIN: ${{ github.event.inputs.public_api_origin || secrets.RIFFAN_PUBLIC_ORIGIN || 'https://tvriffan.ai.studio' }}
-          PACKAGE_MODE: ${{ github.event.inputs.package_mode || 'hosted_launcher' }}
+          PUBLIC_ORIGIN: ${{ github.event.inputs.public_api_origin || secrets.RIFFAN_PUBLIC_ORIGIN || 'https://riffan.ai.studio' }}
         run: |
           rm -rf tizen-build && mkdir -p tizen-build
+          cp -r dist/* tizen-build/
+          cp config.xml tizen-build/config.xml
           if [ -f public/pwa-512x512.png ]; then
             cp public/pwa-512x512.png tizen-build/icon.png
           elif [ -f public/pwa-192x192.png ]; then
             cp public/pwa-192x192.png tizen-build/icon.png
           fi
+          rm -f tizen-build/sw.js tizen-build/workbox-*.js tizen-build/registerSW.js
 
-          if [ "$PACKAGE_MODE" = "full_bundle" ] && [ -f dist/index.html ]; then
-            cp -r dist/* tizen-build/
-            cp config.xml tizen-build/config.xml
-            rm -f tizen-build/sw.js tizen-build/workbox-*.js tizen-build/registerSW.js
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const htmlPath = path.join("tizen-build", "index.html");
+            let html = fs.readFileSync(htmlPath, "utf8");
+            html = html
+              .replace(/(href|src)="\/assets\//g, "$1=\"./assets/")
+              .replace(/(href|src)="\/tv\//g, "$1=\"./tv/")
+              .replace(/(href|src)="\/vendor\//g, "$1=\"./vendor/")
+              .replace(/(href|src)="\/(favicon[^"]*|apple-touch-icon\.png|icon\.svg|pwa-[^"]*|music-[^"]*|logo-[^"]*|manifest\.webmanifest)"/g, "$1=\"./$2\"")
+              .replace(/<script[^>]*src=["\x27]\.?\/registerSW\.js["\x27][^>]*><\/script>/gi, "");
 
-            node -e '
-              const fs = require("fs");
-              const path = require("path");
-              const htmlPath = path.join("tizen-build", "index.html");
-              let html = fs.readFileSync(htmlPath, "utf8");
-              html = html
-                .replace(/(href|src)="\/assets\//g, "$1=\"./assets/")
-                .replace(/(href|src)="\/tv\//g, "$1=\"./tv/")
-                .replace(/(href|src)="\/vendor\//g, "$1=\"./vendor/")
-                .replace(/(href|src)="\/(favicon[^"]*|apple-touch-icon\.png|icon\.svg|pwa-[^"]*|music-[^"]*|logo-[^"]*|manifest\.webmanifest)"/g, "$1=\"./$2\"")
-                .replace(/<script[^>]*src=["\x27]\.?\/registerSW\.js["\x27][^>]*><\/script>/gi, "");
+            const origin = process.env.PUBLIC_ORIGIN.replace(/\/+$/, "");
+            const bootShim = `<script>(function(){if(window.location.protocol==="file:"){window.__RIFFAN_TIZEN_WIDGET__=true;window.__RIFFAN_API_ORIGIN__=${JSON.stringify(origin)};if(typeof window.fetch==="function"){var origFetch=window.fetch;window.fetch=function(input,init){if(typeof input==="string"&&input.charAt(0)==="/"){input=${JSON.stringify(origin)}+input;}return origFetch.call(this,input,init);};}}try{if(window.tizen&&window.tizen.tvinputdevice&&window.tizen.tvinputdevice.registerKeyBatch){window.tizen.tvinputdevice.registerKeyBatch(["MediaPlayPause","MediaPlay","MediaPause","MediaStop","MediaRewind","MediaFastForward","ChannelUp","ChannelDown"]);}}catch(e){}})();</script>`;
+            html = html.replace("<head>", "<head>" + bootShim);
+            fs.writeFileSync(htmlPath, html, "utf8");
 
-              const origin = process.env.PUBLIC_ORIGIN.replace(/\/+$/, "");
-              const bootShim = `<script>(function(){if(window.location.protocol==="file:"){window.__RIFFAN_TIZEN_WIDGET__=true;window.__RIFFAN_API_ORIGIN__=${JSON.stringify(origin)};if(typeof window.fetch==="function"){var origFetch=window.fetch;window.fetch=function(input,init){if(typeof input==="string"&&input.charAt(0)==="/"){input=${JSON.stringify(origin)}+input;}return origFetch.call(this,input,init);};}}try{if(window.tizen&&window.tizen.tvinputdevice&&window.tizen.tvinputdevice.registerKeyBatch){window.tizen.tvinputdevice.registerKeyBatch(["MediaPlayPause","MediaPlay","MediaPause","MediaStop","MediaRewind","MediaFastForward","ChannelUp","ChannelDown"]);}}catch(e){}})();</script>`;
-              html = html.replace("<head>", "<head>" + bootShim);
-              fs.writeFileSync(htmlPath, html, "utf8");
-
-              const cfgPath = path.join("tizen-build", "config.xml");
-              const pkg = (process.env.PKG_ID || "RiffanTv01").replace(/[^A-Za-z0-9]/g, "").slice(0, 10).padEnd(10, "0");
-              const name = (process.env.APP_NAME || "RiffanTV").replace(/[<>&"]/g, "");
-              let cfg = fs.readFileSync(cfgPath, "utf8");
-              cfg = cfg
-                .replace(/id="[^"]+\.RiffanTV"/, `id="${pkg}.RiffanTV"`)
-                .replace(/package="[^"]+"/, `package="${pkg}"`)
-                .replace(/<name>[^<]*<\/name>/, `<name>${name}<\/name>`);
-              fs.writeFileSync(cfgPath, cfg, "utf8");
-            '
-          else
-            npx tsx -e '
-              import fs from "fs";
-              import path from "path";
-              import { buildHostedTizenLauncherAssets } from "./src/utils/tizenWgtBuilder.ts";
-              import { generateTizenConfigXml, normalizeTizenPackageId } from "./src/utils/tizenConfigGenerator.ts";
-              const origin = (process.env.PUBLIC_ORIGIN || "https://tvriffan.ai.studio").replace(/\/+$/, "");
-              const pkg = normalizeTizenPackageId(process.env.PKG_ID || "RiffanTv01");
-              const appName = (process.env.APP_NAME || "RiffanTV").replace(/[<>&"]/g, "");
-              const assets = buildHostedTizenLauncherAssets(appName, origin);
-              const cfg = generateTizenConfigXml({ packageId: pkg, appName, contentSrc: "index.html", iconSrc: "icon.png", requiredVersion: "4.0", disableScreenSaver: true });
-              fs.writeFileSync(path.join("tizen-build", "index.html"), assets.indexHtml, "utf8");
-              fs.writeFileSync(path.join("tizen-build", "app.css"), assets.appCss, "utf8");
-              fs.writeFileSync(path.join("tizen-build", "main.js"), assets.mainJs, "utf8");
-              fs.writeFileSync(path.join("tizen-build", "config.xml"), cfg, "utf8");
-            '
-          fi
+            const cfgPath = path.join("tizen-build", "config.xml");
+            const pkg = (process.env.PKG_ID || "RiffanTv01").replace(/[^A-Za-z0-9]/g, "").slice(0, 10).padEnd(10, "0");
+            const name = (process.env.APP_NAME || "RiffanTV").replace(/[<>&"]/g, "");
+            let cfg = fs.readFileSync(cfgPath, "utf8");
+            cfg = cfg
+              .replace(/id="[^"]+\.RiffanTV"/, `id="${pkg}.RiffanTV"`)
+              .replace(/package="[^"]+"/, `package="${pkg}"`)
+              .replace(/<name>[^<]*<\/name>/, `<name>${name}<\/name>`);
+            fs.writeFileSync(cfgPath, cfg, "utf8");
+          '
 
       - name: Setup Java 17 & Install Tizen Studio Headless CLI
         run: |

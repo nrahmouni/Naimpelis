@@ -93,8 +93,6 @@ export function registerOperationalRoutes(
 ): void {
   // Health & Readiness endpoints (including Cloud Run / GCP health probe aliases)
   app.get(['/health', '/healthz', '/_ah/health', '/api/health'], (_req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     const stats = deps.getStats();
     const snap = runtimeMetrics.getSnapshot();
     const storage = getTelemetryStorageStatus();
@@ -174,7 +172,6 @@ export function registerOperationalRoutes(
   });
 
   app.get(['/ready', '/api/ready'], (_req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
     res.json({
       ready: true,
       ts: Date.now(),
@@ -252,7 +249,6 @@ export function registerOperationalRoutes(
 
   // In-App & Android Native OTA Manifest Endpoint (/api/app/latest)
   app.get('/api/app/latest', async (req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
     const platformParam = String(req.query.platform || 'all').toLowerCase();
