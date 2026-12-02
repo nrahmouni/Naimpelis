@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  computeMatchTiltPct,
-  deriveDangerZone,
-  derivePhaseFromPitch,
-  projectLiveLineupsToPitch,
-} from '../src/components/player/tacticalPitchEngine';
-import {
   isBarcaOrMadridMatch,
   isHalftimeStatus,
   isSecondHalfResumedStatus,
@@ -16,14 +10,6 @@ import {
   scoreChiringuitoCandidate,
 } from '../server/services/chiringuitoLiveService';
 import { shouldRenderBottomControlStrip } from '../src/components/player/buildCinemaPlayerProps';
-import {
-  computeHotspotSalience,
-  detectHotspotCarrierTeam,
-  formatSecondsAsClock,
-  isSecondHalfPeriod,
-  mapTvXToPitchX,
-  parseClockToSeconds,
-} from '../src/components/player/opticalKitAndMotion';
 import { deriveAppControllerLayoutFlags } from '../src/hooks/appControllerHelpers';
 import {
   parseEspnStandingsFallback,
@@ -32,100 +18,35 @@ import {
 import { LiveMatchCenter } from '../src/components/LiveMatchCenter';
 import { StandingsTab } from '../src/components/liveMatch/StandingsTab';
 
-describe('Sportsbook Live Pitch Engine (11v11 always-on & directional flow)', () => {
-  it('always projects all 22 players (11 home + 11 away) even without lineups', () => {
-    const dots = projectLiveLineupsToPitch({
-      homeTeam: 'FC Barcelona',
-      awayTeam: 'Real Madrid',
-      ballX: 760,
-      ballY: 420,
-      possessionTeam: 'home',
-      attackDirection: 'home',
-      attackIntensity: 74,
-    });
-
-    const homeDots = dots.filter((d) => d.team === 'home');
-    const awayDots = dots.filter((d) => d.team === 'away');
-    expect(homeDots).toHaveLength(11);
-    expect(awayDots).toHaveLength(11);
-
-    const homeGk = homeDots.find((d) => d.isGk);
-    const awayGk = awayDots.find((d) => d.isGk);
-    expect(homeGk?.x).toBeLessThan(120);
-    expect(awayGk?.x).toBeGreaterThan(880);
-    expect(dots.filter((d) => d.hasBall)).toHaveLength(1);
-  });
-
-  it('pushes attacking team line forward and marks high danger zone near opponent box', () => {
-    const homeAttackDots = projectLiveLineupsToPitch({
-      homeTeam: 'FC Barcelona',
-      awayTeam: 'Real Madrid',
-      ballX: 860,
-      ballY: 500,
-      possessionTeam: 'home',
-      attackDirection: 'home',
-      attackIntensity: 80,
-    });
-    const neutralDots = projectLiveLineupsToPitch({
-      homeTeam: 'FC Barcelona',
-      awayTeam: 'Real Madrid',
-      ballX: 500,
-      ballY: 500,
-      possessionTeam: 'contested',
-      attackDirection: 'neutral',
-      attackIntensity: 35,
-    });
-
-    const avgHomeAtkX =
-      homeAttackDots.filter((d) => d.team === 'home' && !d.isGk).reduce((s, d) => s + d.x, 0) / 10;
-    const avgHomeNeuX =
-      neutralDots.filter((d) => d.team === 'home' && !d.isGk).reduce((s, d) => s + d.x, 0) / 10;
-    expect(avgHomeAtkX).toBeGreaterThan(avgHomeNeuX);
-
-    expect(deriveDangerZone(860)).toBe('away_box');
-    expect(deriveDangerZone(140)).toBe('home_box');
-    expect(derivePhaseFromPitch(860, 'home', 80, 500)).toBe('shot_threat');
-    expect(derivePhaseFromPitch(90, 'home', 35, 500)).toBe('goal_kick');
-    expect(derivePhaseFromPitch(960, 'home', 40, 80)).toBe('corner');
-
+describe('Bottom control strip rendering & player layout rules', () => {
+  it('renders bottom control strip whenever player is inline active (not TV, mini, compressed, or cloud)', () => {
     expect(
       shouldRenderBottomControlStrip({
         isTvMode: false,
         isMinimized: false,
         isCompressed: false,
         compactVideoForMobileKeyboard: false,
-        tacticalVisionEnabled: true,
         videoMode: 'hls',
+      })
+    ).toBe(true);
+    expect(
+      shouldRenderBottomControlStrip({
+        isTvMode: false,
+        isMinimized: false,
+        isCompressed: false,
+        compactVideoForMobileKeyboard: false,
+        videoMode: 'cloud',
       })
     ).toBe(false);
     expect(
       shouldRenderBottomControlStrip({
-        isTvMode: false,
+        isTvMode: true,
         isMinimized: false,
         isCompressed: false,
         compactVideoForMobileKeyboard: false,
-        tacticalVisionEnabled: false,
         videoMode: 'hls',
       })
-    ).toBe(true);
-  });
-
-  it('computes match tilt percentage leaning cleanly toward attacking team', () => {
-    const homeTilt = computeMatchTiltPct({
-      homePossessionPct: 64,
-      attackDirection: 'home',
-      attackIntensity: 85,
-    });
-    expect(homeTilt.homeTiltPct).toBeGreaterThan(60);
-    expect(homeTilt.homeTiltPct + homeTilt.awayTiltPct).toBe(100);
-
-    const awayTilt = computeMatchTiltPct({
-      homePossessionPct: 38,
-      attackDirection: 'away',
-      attackIntensity: 80,
-    });
-    expect(awayTilt.homeTiltPct).toBeLessThan(40);
-    expect(awayTilt.awayTiltPct).toBeGreaterThan(60);
+    ).toBe(false);
   });
 });
 
@@ -227,55 +148,6 @@ describe('El Chiringuito de Jugones & Barça/Madrid Halftime Auto-Switch', () =>
     expect(sRand).toBeGreaterThan(250);
     expect(sCam).toBeLessThan(0);
     expect(sSim).toBeLessThan(sRand);
-  });
-
-  it('correctly syncs TV clock, mirrors 2nd-half horizontal sides, and identifies ball-carrier team by kit RGB', () => {
-    expect(parseClockToSeconds('59:59')).toBe(3599);
-    expect(parseClockToSeconds('61:04')).toBe(3664);
-    expect(formatSecondsAsClock(3605)).toBe('60:05');
-
-    // Second-half side swap detection (excludes 1st half & 45+ stoppage)
-    expect(isSecondHalfPeriod('59:59')).toBe(true);
-    expect(isSecondHalfPeriod('61:04')).toBe(true);
-    expect(isSecondHalfPeriod('2ª parte')).toBe(true);
-    expect(isSecondHalfPeriod("45+2'")).toBe(false);
-    expect(isSecondHalfPeriod('Descanso')).toBe(false);
-
-    // 2nd half TV camera mirror: Home defends Right (tvX=900 -> pitchX=100), Away defends Left (tvX=100 -> pitchX=900)
-    expect(mapTvXToPitchX(100, false)).toBe(100);
-    expect(mapTvXToPitchX(100, true)).toBe(900);
-    expect(mapTvXToPitchX(850, true)).toBe(150);
-
-    // Quadratic motion dominance over stationary background cells
-    expect(computeHotspotSalience(18, 0.28)).toBeGreaterThan(computeHotspotSalience(0.5, 0.65) * 40);
-
-    // White Home kit carrier vs Navy/Light-Blue Away kit carrier
-    const carrierHome = detectHotspotCarrierTeam(
-      [
-        { x: 640, y: 680, r: 232, g: 232, b: 234, w: 120, motion: 18 },
-        { x: 660, y: 690, r: 226, g: 224, b: 228, w: 98, motion: 15 },
-        { x: 300, y: 500, r: 34, g: 64, b: 112, w: 4, motion: 1 },
-      ],
-      [245, 245, 245],
-      [42, 88, 160]
-    );
-    expect(carrierHome).toBe('home');
-
-    // Live visual tilt must agree with live attacking team even if older API momentum leans away
-    const coherent = computeMatchTiltPct({
-      homePossessionPct: 48,
-      attackDirection: 'home',
-      attackIntensity: 68,
-      preferLiveVisualTilt: true,
-      details: {
-        id: 'm1',
-        momentum: [
-          { minute: 55, value: -75 },
-          { minute: 58, value: -60 },
-        ],
-      } as never,
-    });
-    expect(coherent.homeTiltPct).toBeGreaterThan(60);
   });
 
   it('keeps normal document scroll without shrinking or compressing the player stage', () => {

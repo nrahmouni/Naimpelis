@@ -212,18 +212,20 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
     });
   }, [enriched, sourceGroupFilter, langFilter]);
 
-  const quickSlots = useMemo(() => {
-    const activeEntry = enriched.find((e) => e.idx === activeTrackIndex) || enriched[0];
-    const altEntry = enriched.find((e) => e.idx !== activeEntry?.idx);
-    return altEntry ? [activeEntry, altEntry] : activeEntry ? [activeEntry] : [];
-  }, [enriched, activeTrackIndex]);
+  const activeEntry = useMemo(
+    () => enriched.find((e) => e.idx === activeTrackIndex) || enriched[0],
+    [enriched, activeTrackIndex]
+  );
 
   const activeSubTrack = useMemo(
     () => (activeSubId !== 'off' ? subtitleTracks.find((s) => s.id === activeSubId) : undefined),
     [subtitleTracks, activeSubId]
   );
 
-  if (tracks.length === 0) return null;
+  if (tracks.length === 0 || !activeEntry) return null;
+
+  const activeLangInfo =
+    LANGUAGE_LABELS[activeEntry.langCode as UnifiedLanguageCode] || LANGUAGE_LABELS.OTHER;
 
   const activateTrack = (idx: number) => {
     triggerHaptic('medium');
@@ -235,83 +237,53 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
   };
 
   return (
-    <div ref={containerRef} className="relative flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
-      <div className="flex flex-wrap items-center gap-1 bg-white/[0.04] p-1 rounded-2xl border border-white/[0.08] max-w-full">
-        {quickSlots.map(({ tr, idx, langCode, resLabel, format }, slotIdx) => {
-          const isActive = idx === activeTrackIndex;
-          const langInfo =
-            LANGUAGE_LABELS[langCode as UnifiedLanguageCode] || LANGUAGE_LABELS.OTHER;
-          return (
-            <button
-              key={`${tr.id || 'vod'}-${idx}`}
-              type="button"
-              title={`${cleanVodTrackTitle(tr, idx, lang)} · ${langInfo.title} · ${resLabel} · ${format.label}`}
-              onClick={() => activateTrack(idx)}
-              className={`min-h-[36px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap cursor-pointer active:scale-95 transition-all ${
-                slotIdx > 0 && tracks.length > 2 ? 'hidden sm:inline-flex' : 'inline-flex'
-              } items-center gap-1.5 ${
-                isActive
-                  ? 'bg-[#9146FF] text-white shadow-[0_4px_14px_rgba(145,70,255,0.4)]'
-                  : 'text-zinc-200 hover:bg-white/10'
-              }`}
-            >
-              <FlagBadgeSvg code={langInfo.flag} className="w-3.5 h-2.5 shrink-0" />
-              <span>{langInfo.short}</span>
-              <span className="text-white/75 font-semibold">
-                {pickLang(lang, { es: 'Srv', ca: 'Srv', en: 'Srv' })} {idx + 1}
-              </span>
-              <span
-                className={`font-mono text-[10px] tabular-nums ${
-                  resLabel === '4K'
-                    ? 'text-amber-300'
-                    : isActive
-                    ? 'text-white/90'
-                    : 'text-zinc-400'
-                }`}
-              >
-                {resLabel}
-              </span>
-              {format.tag !== 'MP4' && (
-                <span className="hidden xs:inline font-mono text-[9px] px-1 py-0.5 rounded bg-black/30 text-zinc-200">
-                  {format.tag}
-                </span>
-              )}
-            </button>
-          );
-        })}
-
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('light');
-            setDrawerOpen((prev) => !prev);
-          }}
-          aria-expanded={drawerOpen}
-          aria-haspopup="dialog"
-          className={`min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5 ${
-            drawerOpen
-              ? 'bg-white/[0.14] text-white'
-              : 'text-[#A78BFA] hover:bg-white/10 hover:text-white'
+    <div ref={containerRef} className="relative flex items-center min-w-0 max-w-full">
+      <button
+        type="button"
+        title={`${activeEntry.displayTitle} · ${activeLangInfo.title} · ${activeEntry.resLabel} · ${activeEntry.format.label}`}
+        onClick={() => {
+          triggerHaptic('light');
+          setDrawerOpen((prev) => !prev);
+        }}
+        aria-expanded={drawerOpen}
+        aria-haspopup="dialog"
+        className={`h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 min-w-0 max-w-full cursor-pointer active:scale-95 transition-all ${
+          drawerOpen
+            ? 'bg-[#9146FF] border-[#A78BFA]/70 text-white shadow-[0_4px_14px_rgba(145,70,255,0.4)]'
+            : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.12] text-white'
+        }`}
+      >
+        <FlagBadgeSvg code={activeLangInfo.flag} className="w-3.5 h-2.5 shrink-0" />
+        <span className="truncate">
+          {activeLangInfo.short} · Srv {activeEntry.idx + 1}
+        </span>
+        <span
+          className={`font-mono text-[10px] tabular-nums shrink-0 ${
+            activeEntry.resLabel === '4K'
+              ? 'text-amber-300'
+              : drawerOpen
+              ? 'text-white/90'
+              : 'text-[#A78BFA]'
           }`}
         >
-          <Server className="w-3.5 h-3.5 shrink-0" />
-          <span className="tabular-nums">
-            {pickLang(lang, {
-              es: `Servidores (${tracks.length})`,
-              ca: `Servidors (${tracks.length})`,
-              en: `Servers (${tracks.length})`,
-            })}
+          {activeEntry.resLabel}
+        </span>
+        {tracks.length > 1 && (
+          <span className="font-mono text-[10px] text-zinc-400 tabular-nums shrink-0">
+            ({tracks.length})
           </span>
-          {subtitleTracks.length > 0 && (
-            <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-500/20 text-sky-300 font-mono text-[10px]">
-              CC·{subtitleTracks.length}
-            </span>
-          )}
-          <ChevronDown
-            className={`w-3.5 h-3.5 transition-transform ${drawerOpen ? 'rotate-180' : ''}`}
-          />
-        </button>
-      </div>
+        )}
+        {subtitleTracks.length > 0 && (
+          <span className="hidden md:inline-flex items-center px-1 py-0.2 rounded bg-sky-500/20 text-sky-300 font-mono text-[9px] shrink-0">
+            CC
+          </span>
+        )}
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform ${
+            drawerOpen ? 'rotate-180 text-white' : ''
+          }`}
+        />
+      </button>
 
       {drawerOpen &&
         typeof document !== 'undefined' &&

@@ -96,7 +96,7 @@ export function usePlayerStagePrefs(opts: {
     return readBoolPref('naim_ambilight_v1', fallback);
   });
   const [vocalBoostEnabled, setVocalBoostEnabled] = useState<boolean>(() =>
-    readBoolPref('naim_vocal_boost_v1', false)
+    readBoolPref('naim_vocal_boost_v1', true)
   );
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
 

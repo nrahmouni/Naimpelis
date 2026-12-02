@@ -68,6 +68,7 @@ export interface PlayerProSettingsModalProps {
   autoActiveHeight: number | null;
   onChangeQuality: (idx: number) => void;
   inStageFullscreen?: boolean;
+  onJumpToLive?: () => void;
 }
 
 export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
@@ -112,6 +113,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   autoActiveHeight,
   onChangeQuality,
   inStageFullscreen = false,
+  onJumpToLive,
 }) => {
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
@@ -122,6 +124,10 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   const setVocalPreset = useAppStore((s) => s.setVocalPreset);
   const liveDvrEnabled = useAppStore((s) => s.liveDvrEnabled);
   const setLiveDvrEnabled = useAppStore((s) => s.setLiveDvrEnabled);
+  const ultraLowLatencyEnabled = useAppStore((s) => s.ultraLowLatencyEnabled);
+  const setUltraLowLatencyEnabled = useAppStore((s) => s.setUltraLowLatencyEnabled);
+  const videoFilterPreset = useAppStore((s) => s.videoFilterPreset);
+  const setVideoFilterPreset = useAppStore((s) => s.setVideoFilterPreset);
 
   const [diagLoading, setDiagLoading] = useState(false);
   const [diagResult, setDiagResult] = useState<{
@@ -756,25 +762,70 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
             </div>
 
             {videoState.isLive && (
-              <div className="flex items-center justify-between pt-1 border-t border-white/[0.06] text-[10px]">
-                <div>
-                  <span className="text-zinc-200 font-bold block">Live DVR (10 min)</span>
-                  <span className="text-zinc-400 text-[9px] block">Buffer para pausar y rebobinar</span>
+              <div className="space-y-1.5 pt-1 border-t border-white/[0.06] text-[10px]">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-zinc-200 font-bold block">Live DVR (10 min)</span>
+                    <span className="text-zinc-400 text-[9px] block">Pausa, rebobina y usa -10s/+10s en directo</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !liveDvrEnabled;
+                      setLiveDvrEnabled(next);
+                      if (next && ultraLowLatencyEnabled) {
+                        setUltraLowLatencyEnabled(false);
+                      }
+                      triggerHaptic('medium');
+                    }}
+                    className={`min-h-[32px] px-2.5 py-1 rounded-lg font-mono text-[10px] font-bold border cursor-pointer ${
+                      liveDvrEnabled
+                        ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                        : 'bg-white/10 border-white/10 text-zinc-300'
+                    }`}
+                  >
+                    {liveDvrEnabled ? 'DVR ON' : 'DVR OFF'}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLiveDvrEnabled(!liveDvrEnabled);
-                    triggerHaptic('medium');
-                  }}
-                  className={`px-2.5 py-1 rounded-lg font-mono text-[10px] font-bold border cursor-pointer ${
-                    liveDvrEnabled
-                      ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
-                      : 'bg-white/10 border-white/10 text-zinc-300'
-                  }`}
-                >
-                  {liveDvrEnabled ? 'DVR ON' : 'DVR OFF'}
-                </button>
+
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-zinc-200 font-bold block">Baja Latencia (Live)</span>
+                    <span className="text-zinc-400 text-[9px] block">Reduce retraso frente a TV real</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {onJumpToLive && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onJumpToLive();
+                          onClose();
+                        }}
+                        className="min-h-[32px] px-2 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white cursor-pointer"
+                      >
+                        Directo
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !ultraLowLatencyEnabled;
+                        setUltraLowLatencyEnabled(next);
+                        if (next && liveDvrEnabled) {
+                          setLiveDvrEnabled(false);
+                        }
+                        triggerHaptic('medium');
+                      }}
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg font-mono text-[10px] font-bold border cursor-pointer ${
+                        ultraLowLatencyEnabled
+                          ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                          : 'bg-white/10 border-white/10 text-zinc-300'
+                      }`}
+                    >
+                      {ultraLowLatencyEnabled ? 'LL ON' : 'LL OFF'}
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -815,7 +866,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-1.5 pt-1 border-t border-white/[0.06]">
+            <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
               <button
                 type="button"
                 onClick={() =>
@@ -829,7 +880,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                     return next;
                   })
                 }
-                className={`min-h-[30px] px-2.5 rounded-lg border text-[10px] font-bold flex items-center justify-between cursor-pointer ${
+                className={`w-full min-h-[30px] px-2.5 rounded-lg border text-[10px] font-bold flex items-center justify-between cursor-pointer ${
                   ambilightEnabled
                     ? 'bg-[#9146FF]/20 border-[#A78BFA]/50 text-white'
                     : 'bg-white/[0.06] border-white/[0.08] text-zinc-300'
@@ -840,6 +891,33 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                   {ambilightEnabled ? 'ON' : 'OFF'}
                 </span>
               </button>
+
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    { id: 'none', label: 'Original' },
+                    { id: 'oled', label: 'OLED' },
+                    { id: 'vivid', label: 'Vivo' },
+                    { id: 'technicolor', label: 'Cine' },
+                  ] as const
+                ).map((flt) => (
+                  <button
+                    key={flt.id}
+                    type="button"
+                    onClick={() => {
+                      setVideoFilterPreset(flt.id);
+                      triggerHaptic('light');
+                    }}
+                    className={`min-h-[28px] px-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                      videoFilterPreset === flt.id
+                        ? 'bg-[#9146FF] border-[#A78BFA] text-white'
+                        : 'bg-white/[0.04] border-white/[0.06] text-zinc-300'
+                    }`}
+                  >
+                    {flt.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {!videoState.isLive && (

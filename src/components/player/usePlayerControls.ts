@@ -2,6 +2,7 @@ import React, { useEffect, type MutableRefObject } from 'react';
 import Hls from 'hls.js';
 import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
+import { useAppStore } from '../../store/useAppStore';
 import { detectNativeApkContext } from '../../utils/versionSync';
 import {
   exitDocumentFullscreen,
@@ -12,6 +13,7 @@ import {
   requestElementFullscreen,
 } from '../../utils/appleSafari';
 import { resolveTrackLang } from './trackLabelUtils';
+import type { HlsSegmentDvrBuffer } from '../../utils/hlsSegmentDvrBuffer';
 import type { AppLanguage, LanguageNoticePopup, VideoState } from '../../types';
 import type {
   ScreenOrientationWithLock,
@@ -25,6 +27,8 @@ interface UsePlayerControlsOptions {
   stageWrapperRef: MutableRefObject<HTMLDivElement | null>;
   videoRef: MutableRefObject<HTMLVideoElement | null>;
   hlsRef: MutableRefObject<Hls | null>;
+  hlsDvrBufferRef?: MutableRefObject<HlsSegmentDvrBuffer | null>;
+  onRequestEvictedDvrReplay?: (targetSec: number) => void;
   ytPlayerRef: MutableRefObject<YouTubePlayerInstance | null>;
   showControlsRef: MutableRefObject<boolean>;
   lastMousePosRef: MutableRefObject<{ x: number; y: number } | null>;
@@ -78,6 +82,8 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     stageWrapperRef,
     videoRef,
     hlsRef,
+    hlsDvrBufferRef,
+    onRequestEvictedDvrReplay,
     ytPlayerRef,
     showControlsRef,
     lastMousePosRef,
@@ -180,9 +186,43 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     }
   };
 
+  const getLiveDvrBounds = (video: HTMLVideoElement): { start: number; end: number; mseStart: number } | null => {
+    try {
+      const segRange = hlsDvrBufferRef?.current?.getMediaRange() || null;
+      if (video.seekable && video.seekable.length > 0) {
+        const end = video.seekable.end(video.seekable.length - 1);
+        const mseStart =
+          video.buffered && video.buffered.length > 0
+            ? video.buffered.start(0)
+            : video.seekable.start(0);
+        const rawStart = segRange ? Math.min(mseStart, segRange.startSec) : video.seekable.start(0);
+        const start = Math.max(rawStart, end - 600);
+        if (Number.isFinite(start) && Number.isFinite(end) && end > start + 0.5) {
+          return { start, end, mseStart };
+        }
+      }
+      if (video.buffered && video.buffered.length > 0) {
+        const end = video.buffered.end(video.buffered.length - 1);
+        const mseStart = video.buffered.start(0);
+        const rawStart = segRange ? Math.min(mseStart, segRange.startSec) : mseStart;
+        const start = Math.max(rawStart, end - 600);
+        if (Number.isFinite(start) && Number.isFinite(end) && end > start + 0.5) {
+          return { start, end, mseStart };
+        }
+      }
+      if (segRange && segRange.endSec - segRange.startSec > 1) {
+        return { start: segRange.startSec, end: segRange.endSec, mseStart: segRange.startSec };
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
   const handleSeekRelative = (deltaSec: number, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    if (videoState.isLive) return;
+    const liveDvrEnabled = useAppStore.getState().liveDvrEnabled;
+    if (videoState.isLive && !liveDvrEnabled) return;
     triggerHaptic('light');
     revealControls();
 
@@ -190,7 +230,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     setSeekRipple(side);
     setTimeout(() => setSeekRipple(null), 550);
 
-    if (videoState.mode === 'youtube' && ytPlayerRef.current?.seekTo) {
+    if (videoState.mode === 'youtube' && ytPlayerRef.current?.seekTo && !videoState.isLive) {
       const baseTime = ytPlayerRef.current.getCurrentTime?.() || currentTime || 0;
       const target = Math.max(0, baseTime + deltaSec);
       ytPlayerRef.current.seekTo(target, true);
@@ -205,6 +245,37 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
       Number.isFinite(video.currentTime) && video.currentTime > 0
         ? video.currentTime
         : currentTime || videoState.currentTime || 0;
+
+    if (videoState.isLive && liveDvrEnabled) {
+      const bounds = getLiveDvrBounds(video);
+      if (!bounds) {
+        showTransientToast(
+          pickLang(lang, {
+            es: 'Acumulando buffer DVR (espera unos segundos)...',
+            ca: 'Acumulant buffer DVR (espera uns segons)...',
+            en: 'Buffering Live DVR window...',
+          })
+        );
+        return;
+      }
+      const target = Math.max(bounds.start, Math.min(bounds.end - 0.5, baseTime + deltaSec));
+      if (
+        target < bounds.mseStart - 2 &&
+        hlsDvrBufferRef?.current?.hasMediaTime(target) &&
+        onRequestEvictedDvrReplay
+      ) {
+        onRequestEvictedDvrReplay(target);
+        return;
+      }
+      try {
+        video.currentTime = target;
+      } catch {
+        // ignore
+      }
+      setCurrentTime(target);
+      return;
+    }
+
     const maxDur =
       Number.isFinite(video.duration) && video.duration > 0
         ? video.duration
@@ -293,10 +364,76 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
 
   const handleScrub = (nextSec: number) => {
     const video = videoRef.current;
-    if (!video || videoState.isLive) return;
+    const liveDvrEnabled = useAppStore.getState().liveDvrEnabled;
+    if (!video || (videoState.isLive && !liveDvrEnabled)) return;
+    if (videoState.isLive && liveDvrEnabled) {
+      const bounds = getLiveDvrBounds(video);
+      const clamped = bounds
+        ? Math.max(bounds.start, Math.min(bounds.end - 0.5, nextSec))
+        : Math.max(0, nextSec);
+      if (
+        bounds &&
+        clamped < bounds.mseStart - 2 &&
+        hlsDvrBufferRef?.current?.hasMediaTime(clamped) &&
+        onRequestEvictedDvrReplay
+      ) {
+        onRequestEvictedDvrReplay(clamped);
+        return;
+      }
+      try {
+        video.currentTime = clamped;
+      } catch {
+        // ignore
+      }
+      setCurrentTime(clamped);
+      return;
+    }
     video.currentTime = nextSec;
     setCurrentTime(nextSec);
     onSyncAction('seek', { currentTime: nextSec, isPlaying: !video.paused });
+  };
+
+  const handleJumpToLive = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const video = videoRef.current;
+    if (!video || !videoState.isLive) return;
+    triggerHaptic('medium');
+    revealControls();
+    let liveEdge: number | null = null;
+    const hlsLivePos = hlsRef.current?.liveSyncPosition;
+    if (typeof hlsLivePos === 'number' && Number.isFinite(hlsLivePos) && hlsLivePos > 0) {
+      liveEdge = hlsLivePos;
+    } else {
+      const bounds = getLiveDvrBounds(video);
+      if (bounds) {
+        liveEdge = Math.max(bounds.start, bounds.end - 1.2);
+      }
+    }
+    if (liveEdge !== null) {
+      try {
+        video.currentTime = liveEdge;
+        setCurrentTime(liveEdge);
+      } catch {
+        // ignore
+      }
+    } else if (hlsRef.current) {
+      try {
+        hlsRef.current.startLoad(-1);
+      } catch {
+        // ignore
+      }
+    }
+    if (video.paused) {
+      video.play().catch(() => {});
+      setLocalPlaying(true);
+    }
+    showTransientToast(
+      pickLang(lang, {
+        es: 'Sincronizado al borde del directo',
+        ca: 'Sincronitzat al directe',
+        en: 'Synced to live edge',
+      })
+    );
   };
 
   const readVisualViewportDims = () => {
@@ -714,12 +851,12 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
           setIsMuted(next);
           showTransientToast(next ? '🔇 Silenciado' : '🔊 Sonido activo');
         }
-      } else if ((key === 'arrowleft' || key === 'j') && !videoState.isLive) {
+      } else if ((key === 'arrowleft' || key === 'j') && (!videoState.isLive || useAppStore.getState().liveDvrEnabled)) {
         e.preventDefault();
         handleSeekRelative(-10);
         setSeekRipple('left');
         setTimeout(() => setSeekRipple(null), 500);
-      } else if ((key === 'arrowright' || key === 'l') && !videoState.isLive) {
+      } else if ((key === 'arrowright' || key === 'l') && (!videoState.isLive || useAppStore.getState().liveDvrEnabled)) {
         e.preventDefault();
         handleSeekRelative(10);
         setSeekRipple('right');
@@ -744,6 +881,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     handleToggleMute,
     handleVolumeSlider,
     handleScrub,
+    handleJumpToLive,
     handleToggleFullscreen,
     handleToggleLandscapeRotation,
     handleTogglePiP,

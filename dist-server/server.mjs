@@ -3285,13 +3285,13 @@ var init_tizenWgtBuilder = __esm({
 // server.ts
 init_env();
 import dns4 from "dns";
-import fs26 from "fs";
-import express3 from "express";
+import fs27 from "fs";
+import express4 from "express";
 import compression from "compression";
 import { createServer } from "http";
 import { WebSocketServer as WebSocketServer3 } from "ws";
-import path23 from "path";
-import { fileURLToPath as fileURLToPath3 } from "url";
+import path24 from "path";
+import { fileURLToPath as fileURLToPath4 } from "url";
 
 // src/shared/channelLogos.ts
 var TV_LOGOS_BASE = "https://raw.githubusercontent.com/tv-logo/tv-logos/main/";
@@ -6550,22 +6550,22 @@ function isAllowedSafePlayerLibraryUrl(absUrl) {
   try {
     const u = new URL(absUrl);
     const host = u.hostname.toLowerCase();
-    const path24 = u.pathname.toLowerCase();
+    const path25 = u.pathname.toLowerCase();
     if (host === "ajax.googleapis.com") {
-      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path24);
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path25);
     }
     if (host === "cdnjs.cloudflare.com") {
       return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr|font-awesome|clappr|shaka-player|dashjs)\//i.test(
-        path24
+        path25
       );
     }
     if (host === "cdn.jsdelivr.net" || host === "unpkg.com") {
       return /\/(jquery|hls\.js|video\.js|plyr|clappr|artplayer|shaka-player|dashjs)(?:@|\/)/i.test(
-        path24
+        path25
       );
     }
     if (host === "code.jquery.com") {
-      return /^\/jquery-/i.test(path24);
+      return /^\/jquery-/i.test(path25);
     }
   } catch {
     return false;
@@ -18043,7 +18043,16 @@ var TEAM_NORMALIZE_ALIASES = {
   stuttgart: ["vfb stuttgart", "stuttgart"],
   vfb_stuttgart: ["vfb stuttgart", "stuttgart"],
   sporting: ["sporting cp", "sporting lisbon", "sporting"],
-  sporting_cp: ["sporting cp", "sporting lisbon", "sporting"]
+  sporting_cp: ["sporting cp", "sporting lisbon", "sporting"],
+  america_de_cali: ["america de cali", "america cali", "cd america"],
+  america_cali: ["america de cali", "america cali", "cd america"],
+  millonarios: ["millonarios", "millonarios fc"],
+  atletico_nacional: ["atletico nacional", "atl nacional"],
+  atl_nacional: ["atletico nacional", "atl nacional"],
+  santa_fe: ["santa fe", "independiente santa fe", "ind santa fe"],
+  independiente_medellin: ["independiente medellin", "ind medellin", "medellin"],
+  ind_medellin: ["independiente medellin", "ind medellin", "medellin"],
+  junior: ["junior", "atletico junior", "junior de barranquilla"]
 };
 var STOPWORDS = /* @__PURE__ */ new Set([
   "fc",
@@ -18282,6 +18291,263 @@ async function findMatchingFotmobFixture(params) {
   return null;
 }
 
+// server/services/footballHelpers/liveScoreFallback.ts
+var LIVE_SCORE_URL = "https://prod-public-api.livescore.com/v1/api/app/live/soccer/0.00?MD=1";
+var liveScoreCache = null;
+var liveScoreInFlight = null;
+var espnGlobalDayCache = /* @__PURE__ */ new Map();
+var espnGlobalInFlight = /* @__PURE__ */ new Map();
+function shiftDateKeyYmd(dateKey, deltaDays) {
+  const y = Number(dateKey.slice(0, 4));
+  const m = Number(dateKey.slice(4, 6)) - 1;
+  const d = Number(dateKey.slice(6, 8));
+  const shifted = new Date(Date.UTC(y, m, d + deltaDays, 12, 0, 0));
+  return shifted.toISOString().slice(0, 10).replace(/-/g, "");
+}
+function normalizeSpanishLiveStatusLabel(rawInput, statusState) {
+  const raw = String(rawInput || "").trim();
+  if (!raw) {
+    if (statusState === "live") return "EN VIVO";
+    if (statusState === "finished") return "Final";
+    return "Por empezar";
+  }
+  const upper = raw.toUpperCase();
+  if (/^(?:HT|HALF[\s_-]*TIME|HALFTIME|DESCANSO|ENTRETIEMPO|MEDIO TIEMPO)$/i.test(upper) || upper.includes("HALFTIME")) {
+    return "Descanso";
+  }
+  if (/^(?:FT|F|FINAL|FULL[\s_-]*TIME|FINISHED)$/i.test(upper) || upper === "STATUS_FINAL" || upper === "STATUS_FULL_TIME") {
+    return "Final";
+  }
+  if (/^(?:AET|ET|PRORROGA|PRÓRROGA)$/i.test(upper)) {
+    return "Pr\xF3rroga";
+  }
+  if (/^(?:AP|PEN|PENALTIS|PENALTIES)$/i.test(upper)) {
+    return "Penaltis";
+  }
+  if (/^(?:NS|PRE|SCHEDULED|POR EMPEZAR)$/i.test(upper) || upper === "STATUS_SCHEDULED") {
+    return "Por empezar";
+  }
+  if (/^(?:PST|PPD|POSTPONED|APLAZADO)$/i.test(upper)) {
+    return "Aplazado";
+  }
+  if (/^(?:CANC|CANCELLED|CANCELADO|ABN|ABANDONED)$/i.test(upper)) {
+    return "Cancelado";
+  }
+  if (/^(?:SUSP|SUSPENDED|SUSPENDIDO|INT)$/i.test(upper)) {
+    return "Suspendido";
+  }
+  return raw;
+}
+function doesAmericaAliasMatch(aRaw, bRaw) {
+  if (doFootballTeamNamesMatch(aRaw, bRaw)) return true;
+  const a = normalizeFootballToken(aRaw);
+  const b = normalizeFootballToken(bRaw);
+  if (!a || !b) return false;
+  const isCaliA = a === "america" || a === "america de cali" || a === "america cali";
+  const isCaliB = b === "america" || b === "america de cali" || b === "america cali";
+  return isCaliA && isCaliB;
+}
+function mapLiveScoreStatus(epsRaw, esid, epr) {
+  const eps = String(epsRaw || "").trim();
+  const upper = eps.toUpperCase();
+  if (/^(?:FT|F|AET|AP|CANC|ABN|PST|PPD|SUSP)$/i.test(upper)) {
+    return {
+      statusState: "finished",
+      statusLabel: normalizeSpanishLiveStatusLabel(eps, "finished")
+    };
+  }
+  if (/^(?:HT|HALF[\s_-]*TIME)$/i.test(upper)) {
+    return { statusState: "live", statusLabel: "Descanso" };
+  }
+  if (/^\d+\s*(?:\+\s*\d+)?['′]?$/.test(eps)) {
+    const cleanMin = eps.endsWith("'") || eps.endsWith("\u2032") ? eps : `${eps}'`;
+    return { statusState: "live", statusLabel: cleanMin };
+  }
+  if (/^NS$/i.test(upper) || epr === 0) {
+    return { statusState: "upcoming", statusLabel: "Por empezar" };
+  }
+  if (epr === 1 || esid === 2 || esid === 3 || esid === 10) {
+    return { statusState: "live", statusLabel: normalizeSpanishLiveStatusLabel(eps, "live") };
+  }
+  if (epr === 2 || esid === 6) {
+    return { statusState: "finished", statusLabel: normalizeSpanishLiveStatusLabel(eps, "finished") };
+  }
+  return { statusState: "live", statusLabel: normalizeSpanishLiveStatusLabel(eps, "live") };
+}
+async function fetchLiveScoreLiveIndex() {
+  if (liveScoreCache && Date.now() - liveScoreCache.ts < 12e3) {
+    return liveScoreCache.items;
+  }
+  if (liveScoreInFlight) return liveScoreInFlight;
+  const job = (async () => {
+    try {
+      const res = await fetch(LIVE_SCORE_URL, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          Accept: "application/json"
+        },
+        signal: AbortSignal.timeout(3800)
+      });
+      if (!res.ok) return liveScoreCache?.items || [];
+      const data = await res.json();
+      const stages = Array.isArray(data?.Stages) ? data.Stages : [];
+      const out = [];
+      for (const st of stages) {
+        const compName = [st?.Cnm, st?.Snm].filter(Boolean).join(" \xB7 ") || "F\xFAtbol en Directo";
+        const events = Array.isArray(st?.Events) ? st.Events : [];
+        for (const ev of events) {
+          const homeName = String(ev?.T1?.[0]?.Nm || "").trim();
+          const awayName = String(ev?.T2?.[0]?.Nm || "").trim();
+          if (!homeName || !awayName) continue;
+          const { statusState, statusLabel } = mapLiveScoreStatus(
+            String(ev?.Eps || ""),
+            Number(ev?.Esid),
+            Number(ev?.Epr)
+          );
+          const homeScore = statusState === "upcoming" ? "-" : String(ev?.Tr1 ?? "0");
+          const awayScore = statusState === "upcoming" ? "-" : String(ev?.Tr2 ?? "0");
+          out.push({
+            source: "livescore",
+            liveScoreId: String(ev?.Eid || ""),
+            tournamentName: compName,
+            homeTeam: homeName,
+            awayTeam: awayName,
+            homeScore,
+            awayScore,
+            statusState,
+            statusLabel
+          });
+        }
+      }
+      liveScoreCache = { items: out, ts: Date.now() };
+      return out;
+    } catch {
+      return liveScoreCache?.items || [];
+    } finally {
+      liveScoreInFlight = null;
+    }
+  })();
+  liveScoreInFlight = job;
+  return job;
+}
+function findLiveScoreMatchInPool(items, homeTeam, awayTeam) {
+  if (!homeTeam || !awayTeam || !items.length) return null;
+  const match = items.find(
+    (it) => doesAmericaAliasMatch(homeTeam, it.homeTeam) && doesAmericaAliasMatch(awayTeam, it.awayTeam)
+  ) || items.find(
+    (it) => doesAmericaAliasMatch(homeTeam, it.awayTeam) && doesAmericaAliasMatch(awayTeam, it.homeTeam)
+  );
+  return match || null;
+}
+async function findMatchingLiveScoreFixture(params) {
+  const { homeTeam, awayTeam } = params;
+  if (!homeTeam || !awayTeam) return null;
+  const items = await fetchLiveScoreLiveIndex();
+  return findLiveScoreMatchInPool(items, homeTeam, awayTeam);
+}
+function extractEspnLeagueSlugFromEvent(ev) {
+  const links = Array.isArray(ev?.links) ? ev.links : [];
+  for (const lk of links) {
+    const href = String(lk?.href || "");
+    const m = href.match(/\/league\/([a-z0-9._-]+)/i);
+    if (m?.[1]) return m[1];
+  }
+  return "all";
+}
+async function fetchEspnGlobalDayIndex(dateKeyInput) {
+  const madridToday = getMadridDateKey(0);
+  const dateKey = dateKeyInput && /^\d{8}$/.test(dateKeyInput) ? dateKeyInput : madridToday;
+  const isNearLive = dateKey === madridToday || dateKey === shiftDateKeyYmd(madridToday, -1);
+  const ttlMs = isNearLive ? 18e3 : 3 * 60 * 1e3;
+  const cached = espnGlobalDayCache.get(dateKey);
+  if (cached && Date.now() - cached.ts < ttlMs) {
+    return cached.items;
+  }
+  const existingFlight = espnGlobalInFlight.get(dateKey);
+  if (existingFlight) return existingFlight;
+  const job = (async () => {
+    try {
+      const res = await fetch(
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=${dateKey}&lang=es&region=es`,
+        { signal: AbortSignal.timeout(4800) }
+      );
+      if (!res.ok) return cached?.items || [];
+      const data = await res.json();
+      const events = Array.isArray(data?.events) ? data.events : [];
+      const out = [];
+      for (const ev of events) {
+        const eventId = String(ev?.id || "").trim();
+        if (!eventId) continue;
+        const comp = ev?.competitions?.[0];
+        const competitors = Array.isArray(comp?.competitors) ? comp.competitors : [];
+        const home = competitors.find((c) => c.homeAway === "home") || competitors[0];
+        const away = competitors.find((c) => c.homeAway === "away") || competitors[1];
+        if (!home || !away) continue;
+        const homeTeam = String(home?.team?.shortDisplayName || home?.team?.displayName || "").trim();
+        const awayTeam = String(away?.team?.shortDisplayName || away?.team?.displayName || "").trim();
+        if (!homeTeam || !awayTeam) continue;
+        const rawState = String(ev?.status?.type?.state || comp?.status?.type?.state || "").toLowerCase();
+        const statusState = rawState === "in" ? "live" : rawState === "post" ? "finished" : "upcoming";
+        const statusName = String(ev?.status?.type?.name || comp?.status?.type?.name || "");
+        const rawStatus = statusState === "live" ? statusName.includes("HALFTIME") ? "HT" : String(ev?.status?.displayClock || ev?.status?.type?.shortDetail || "").trim() : statusName || String(ev?.status?.type?.shortDetail || "");
+        const statusLabel = normalizeSpanishLiveStatusLabel(rawStatus, statusState);
+        const kickoffMs = ev?.date ? new Date(ev.date).getTime() : 0;
+        out.push({
+          source: "espn_global",
+          eventId,
+          leagueSlug: extractEspnLeagueSlugFromEvent(ev),
+          tournamentName: ev?.competitions?.[0]?.notes?.[0]?.headline ? String(ev.competitions[0].notes[0].headline).trim() : void 0,
+          venue: comp?.venue?.fullName ? String(comp.venue.fullName).trim() : void 0,
+          homeTeam,
+          awayTeam,
+          homeShort: home?.team?.abbreviation ? String(home.team.abbreviation).toUpperCase() : void 0,
+          awayShort: away?.team?.abbreviation ? String(away.team.abbreviation).toUpperCase() : void 0,
+          homeLogo: String(home?.team?.logo || home?.team?.logos?.[0]?.href || "").trim() || void 0,
+          awayLogo: String(away?.team?.logo || away?.team?.logos?.[0]?.href || "").trim() || void 0,
+          homeScore: statusState === "upcoming" ? "-" : String(home?.score ?? "0"),
+          awayScore: statusState === "upcoming" ? "-" : String(away?.score ?? "0"),
+          statusState,
+          statusLabel,
+          kickoffMs: Number.isFinite(kickoffMs) ? kickoffMs : 0
+        });
+      }
+      espnGlobalDayCache.set(dateKey, { items: out, ts: Date.now() });
+      return out;
+    } catch {
+      return cached?.items || [];
+    } finally {
+      espnGlobalInFlight.delete(dateKey);
+    }
+  })();
+  espnGlobalInFlight.set(dateKey, job);
+  return job;
+}
+function findEspnGlobalMatchInPool(items, homeTeam, awayTeam) {
+  if (!homeTeam || !awayTeam || !items.length) return null;
+  const candidates = [];
+  for (const item of items) {
+    const matchesDirect = doesAmericaAliasMatch(homeTeam, item.homeTeam) && doesAmericaAliasMatch(awayTeam, item.awayTeam);
+    const matchesSwapped = doesAmericaAliasMatch(homeTeam, item.awayTeam) && doesAmericaAliasMatch(awayTeam, item.homeTeam);
+    if (matchesDirect || matchesSwapped) {
+      candidates.push(item);
+    }
+  }
+  if (candidates.length === 0) return null;
+  const rank = (s) => s === "live" ? 0 : s === "upcoming" ? 1 : 2;
+  candidates.sort((a, b) => rank(a.statusState) - rank(b.statusState));
+  return candidates[0];
+}
+async function findMatchingEspnGlobalFixture(params) {
+  const { homeTeam, awayTeam, dateKey } = params;
+  if (!homeTeam || !awayTeam) return null;
+  const baseDate = dateKey && /^\d{8}$/.test(dateKey) ? dateKey : getMadridDateKey(0);
+  const candidateDates = Array.from(
+    /* @__PURE__ */ new Set([baseDate, shiftDateKeyYmd(baseDate, -1), shiftDateKeyYmd(baseDate, 1)])
+  );
+  const dayLists = await Promise.all(candidateDates.map((dk) => fetchEspnGlobalDayIndex(dk)));
+  return findEspnGlobalMatchInPool(dayLists.flat(), homeTeam, awayTeam);
+}
+
 // server/services/footballHelpers/espnSummaryFallback.ts
 function parseEspnSummaryFallback(sj, eventId) {
   const espnHeightsByName = /* @__PURE__ */ new Map();
@@ -18297,11 +18563,14 @@ function parseEspnSummaryFallback(sj, eventId) {
   const awayName = String(
     awayComp?.team?.shortDisplayName || awayComp?.team?.displayName || ""
   ).trim();
+  const homeLogo = String(homeComp?.team?.logos?.[0]?.href || homeComp?.team?.logo || "").trim() || void 0;
+  const awayLogo = String(awayComp?.team?.logos?.[0]?.href || awayComp?.team?.logo || "").trim() || void 0;
+  const tournamentName = String(sj?.header?.league?.name || comp?.notes?.[0]?.headline || "").trim() || void 0;
   const rawState = String(comp?.status?.type?.state || "").toLowerCase();
   const statusState = rawState === "in" ? "live" : rawState === "post" ? "finished" : "upcoming";
-  const statusLabel = String(
-    comp?.status?.displayClock || comp?.status?.type?.shortDetail || ""
-  ).trim();
+  const statusTypeName = String(comp?.status?.type?.name || "").toUpperCase();
+  const rawStatus = statusState === "live" ? statusTypeName.includes("HALFTIME") ? "HT" : String(comp?.status?.displayClock || comp?.status?.type?.shortDetail || "").trim() : statusTypeName || String(comp?.status?.type?.shortDetail || "");
+  const statusLabel = normalizeSpanishLiveStatusLabel(rawStatus, statusState);
   const boxTeams = Array.isArray(sj?.boxscore?.teams) ? sj.boxscore.teams : [];
   const homeStatsArr = boxTeams.find((t) => String(t?.team?.id || "") === homeTeamId)?.statistics || boxTeams[0]?.statistics || [];
   const awayStatsArr = boxTeams.find((t) => String(t?.team?.id || "") === awayTeamId)?.statistics || boxTeams[1]?.statistics || [];
@@ -18421,7 +18690,10 @@ function parseEspnSummaryFallback(sj, eventId) {
     homeScore: statusState === "upcoming" ? "-" : String(homeComp?.score ?? "0"),
     awayScore: statusState === "upcoming" ? "-" : String(awayComp?.score ?? "0"),
     homeTeam: homeName || void 0,
-    awayTeam: awayName || void 0
+    awayTeam: awayName || void 0,
+    homeLogo,
+    awayLogo,
+    tournamentName
   };
 }
 
@@ -19021,34 +19293,52 @@ async function fetchLeagueStandings(params) {
 var fotmobDetailsCache = /* @__PURE__ */ new Map();
 async function fetchRealFootballMatchDetails(params) {
   const cleanEventId = String(params.eventId || "").trim();
-  const cleanLeagueSlug = String(params.leagueSlug || "all").replace(/[^a-z0-9._-]/gi, "") || "all";
+  let cleanLeagueSlug = String(params.leagueSlug || "all").replace(/[^a-z0-9._-]/gi, "") || "all";
   const requestedFotmobId = String(params.fotmobMatchId || "").replace(/\D/g, "");
-  const numericEspnId = /^\d+$/.test(cleanEventId) ? cleanEventId : "";
-  let fotmobId = requestedFotmobId;
-  if (!fotmobId && params.homeTeam && params.awayTeam) {
-    const matched = await findMatchingFotmobFixture({
-      homeTeam: params.homeTeam,
-      awayTeam: params.awayTeam,
-      dateKey: params.dateKey
-    });
-    if (matched) fotmobId = matched.fotmobId;
-  }
-  const cacheKey = `${fotmobId || cleanEventId || `${params.homeTeam}-${params.awayTeam}`}:${cleanLeagueSlug}`;
+  let numericEspnId = /^\d+$/.test(cleanEventId) ? cleanEventId : "";
+  const cacheKey = `${requestedFotmobId || numericEspnId || `${params.homeTeam || ""}-${params.awayTeam || ""}`}:${cleanLeagueSlug}`;
   const cached = fotmobDetailsCache.get(cacheKey);
   if (cached) {
-    const ttl = cached.details.statusState === "live" ? 15 * 1e3 : 3 * 60 * 1e3;
+    const ttl = cached.details.statusState === "live" ? 12 * 1e3 : cached.details.source === "none" || cached.details.statusState === "upcoming" ? 10 * 1e3 : 3 * 60 * 1e3;
     if (Date.now() - cached.ts < ttl) {
       return cached.details;
     }
   }
+  let fotmobId = requestedFotmobId;
+  const [matchedFotmob, matchedEspnGlobal, matchedLiveScore] = await Promise.all([
+    !fotmobId && params.homeTeam && params.awayTeam ? findMatchingFotmobFixture({
+      homeTeam: params.homeTeam,
+      awayTeam: params.awayTeam,
+      dateKey: params.dateKey
+    }).catch(() => null) : Promise.resolve(null),
+    !numericEspnId && params.homeTeam && params.awayTeam ? findMatchingEspnGlobalFixture({
+      homeTeam: params.homeTeam,
+      awayTeam: params.awayTeam,
+      dateKey: params.dateKey
+    }).catch(() => null) : Promise.resolve(null),
+    params.homeTeam && params.awayTeam ? findMatchingLiveScoreFixture({
+      homeTeam: params.homeTeam,
+      awayTeam: params.awayTeam
+    }).catch(() => null) : Promise.resolve(null)
+  ]);
+  if (!fotmobId && matchedFotmob) {
+    fotmobId = matchedFotmob.fotmobId;
+  }
+  if (!numericEspnId && matchedEspnGlobal?.eventId) {
+    numericEspnId = matchedEspnGlobal.eventId;
+    if (matchedEspnGlobal.leagueSlug && matchedEspnGlobal.leagueSlug !== "all") {
+      cleanLeagueSlug = matchedEspnGlobal.leagueSlug;
+    }
+  }
+  const espnSummaryLeague = cleanLeagueSlug.startsWith("live.") || cleanLeagueSlug.startsWith("fotmob.") ? "all" : cleanLeagueSlug;
   const [fotmobRaw, fotmobCommentary, espnRaw] = await Promise.all([
     fotmobId ? fetch(`https://www.fotmob.com/api/data/matchDetails?matchId=${fotmobId}`, {
       headers: FOTMOB_HEADERS,
-      signal: AbortSignal.timeout(6e3)
+      signal: AbortSignal.timeout(5e3)
     }).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
     fotmobId ? fetchFotmobLiveCommentary(fotmobId) : Promise.resolve([]),
-    numericEspnId && !cleanLeagueSlug.startsWith("live.") && !cleanLeagueSlug.startsWith("fotmob.") ? fetch(
-      `https://site.api.espn.com/apis/site/v2/sports/soccer/${cleanLeagueSlug}/summary?event=${numericEspnId}&lang=es&region=es`,
+    numericEspnId ? fetch(
+      `https://site.api.espn.com/apis/site/v2/sports/soccer/${espnSummaryLeague}/summary?event=${numericEspnId}&lang=es&region=es`,
       { signal: AbortSignal.timeout(4500) }
     ).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null)
   ]);
@@ -19203,25 +19493,41 @@ async function fetchRealFootballMatchDetails(params) {
     fotmobDetailsCache.set(cacheKey, { details, ts: Date.now() });
     return details;
   }
+  const baseState = espnParsed?.statusState || matchedEspnGlobal?.statusState || matchedLiveScore?.statusState;
+  const preferLiveScore = Boolean(matchedLiveScore) && (baseState !== "live" || matchedLiveScore?.statusLabel === "Descanso" || matchedLiveScore?.statusState === "finished");
+  const resolvedState = preferLiveScore ? matchedLiveScore.statusState : baseState;
+  const resolvedStatusLabel = preferLiveScore ? matchedLiveScore.statusLabel : espnParsed?.statusLabel || matchedEspnGlobal?.statusLabel || matchedLiveScore?.statusLabel;
+  const resolvedHomeScore = preferLiveScore ? matchedLiveScore.homeScore : espnParsed?.homeScore ?? matchedEspnGlobal?.homeScore ?? matchedLiveScore?.homeScore;
+  const resolvedAwayScore = preferLiveScore ? matchedLiveScore.awayScore : espnParsed?.awayScore ?? matchedEspnGlobal?.awayScore ?? matchedLiveScore?.awayScore;
+  const resolvedHomeTeam = espnParsed?.homeTeam || matchedEspnGlobal?.homeTeam || params.homeTeam;
+  const resolvedAwayTeam = espnParsed?.awayTeam || matchedEspnGlobal?.awayTeam || params.awayTeam;
+  const resolvedTournament = espnParsed?.tournamentName || matchedEspnGlobal?.tournamentName || matchedLiveScore?.tournamentName;
   const fallbackStandings = await fetchLeagueStandings({
-    leagueSlug: cleanLeagueSlug,
-    homeTeam: espnParsed?.homeTeam || params.homeTeam,
-    awayTeam: espnParsed?.awayTeam || params.awayTeam,
-    statusState: espnParsed?.statusState,
-    homeScore: espnParsed?.homeScore,
-    awayScore: espnParsed?.awayScore
+    leagueSlug: espnSummaryLeague,
+    homeTeam: resolvedHomeTeam,
+    awayTeam: resolvedAwayTeam,
+    statusState: resolvedState,
+    homeScore: resolvedHomeScore,
+    awayScore: resolvedAwayScore,
+    tournamentName: resolvedTournament
   });
+  const resolvedSource = espnParsed ? "espn" : matchedEspnGlobal || matchedLiveScore ? "espn" : "none";
   const fallbackDetails = {
-    eventId: cleanEventId,
+    eventId: numericEspnId || cleanEventId || matchedLiveScore?.liveScoreId || "",
     fotmobMatchId: fotmobId || void 0,
-    source: espnParsed ? "espn" : "none",
-    venue: espnParsed?.venue,
-    statusState: espnParsed?.statusState,
-    statusLabel: espnParsed?.statusLabel,
-    homeTeam: espnParsed?.homeTeam || params.homeTeam,
-    awayTeam: espnParsed?.awayTeam || params.awayTeam,
-    homeScore: espnParsed?.homeScore,
-    awayScore: espnParsed?.awayScore,
+    source: resolvedSource,
+    venue: espnParsed?.venue || matchedEspnGlobal?.venue,
+    tournamentName: resolvedTournament,
+    statusState: resolvedState,
+    statusLabel: resolvedStatusLabel,
+    homeTeam: resolvedHomeTeam,
+    awayTeam: resolvedAwayTeam,
+    homeShort: matchedEspnGlobal?.homeShort || (resolvedHomeTeam ? resolvedHomeTeam.slice(0, 3).toUpperCase() : void 0),
+    awayShort: matchedEspnGlobal?.awayShort || (resolvedAwayTeam ? resolvedAwayTeam.slice(0, 3).toUpperCase() : void 0),
+    homeLogo: espnParsed?.homeLogo || matchedEspnGlobal?.homeLogo,
+    awayLogo: espnParsed?.awayLogo || matchedEspnGlobal?.awayLogo,
+    homeScore: resolvedHomeScore,
+    awayScore: resolvedAwayScore,
     lineupsConfirmed: Boolean(
       espnParsed?.homeLineup && espnParsed.homeLineup.starters.length >= 11
     ),
@@ -24113,7 +24419,7 @@ function registerVoiceAssistantRoutes(app2, deps) {
 }
 
 // server/routes/aiStudio/aiMediaRoutes.ts
-import { ThinkingLevel as ThinkingLevel2, Type as Type3 } from "@google/genai";
+import { ThinkingLevel as ThinkingLevel2, Type as Type2 } from "@google/genai";
 
 // server/routes/aiStudio/matchAnalyticsFallback.ts
 function parseNum(raw) {
@@ -24353,287 +24659,8 @@ function buildTelemetryMatchInsights(input) {
   };
 }
 
-// server/routes/aiStudio/tacticalVisionRoute.ts
-import { Type as Type2 } from "@google/genai";
-function resolveChatLangLabel(lang) {
-  if (lang === "en") return "English";
-  if (lang === "ca") return "Catalan";
-  if (lang === "zh") return "Simplified Chinese";
-  return "Spanish";
-}
-var VALID_PHASES = /* @__PURE__ */ new Set([
-  "dangerous_attack",
-  "attack",
-  "possession",
-  "counter",
-  "corner",
-  "free_kick",
-  "shot_threat",
-  "goal_kick"
-]);
-var VALID_ZONES = /* @__PURE__ */ new Set([
-  "home_box",
-  "home_third",
-  "midfield",
-  "away_third",
-  "away_box"
-]);
-var VALID_CAMERAS = /* @__PURE__ */ new Set([
-  "wide_tactical",
-  "attacking_third",
-  "box_closeup",
-  "replay_or_studio"
-]);
-function registerTacticalVisionRoute(app2) {
-  app2.post("/api/ai/tactical-vision", async (req, res) => {
-    try {
-      const body = req.body || {};
-      let rawBase64 = String(body.imageBase64 || "").trim();
-      let mimeType = String(body.mimeType || "image/jpeg").trim().toLowerCase();
-      const dataUrlMatch = /^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i.exec(rawBase64);
-      if (dataUrlMatch) {
-        mimeType = dataUrlMatch[1].toLowerCase() === "image/jpg" ? "image/jpeg" : dataUrlMatch[1].toLowerCase();
-        rawBase64 = dataUrlMatch[2];
-      }
-      if (!rawBase64 || rawBase64.length < 120) {
-        res.status(400).json({ ok: false, error: "Se requiere un fotograma v\xE1lido del partido." });
-        return;
-      }
-      if (rawBase64.length > 35e5) {
-        res.status(400).json({ ok: false, error: "El fotograma excede el tama\xF1o m\xE1ximo permitido." });
-        return;
-      }
-      if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
-        mimeType = "image/jpeg";
-      }
-      const langLabel = resolveChatLangLabel(body.lang);
-      const homeTeam = String(body.homeTeam || "Local").trim();
-      const awayTeam = String(body.awayTeam || "Visitante").trim();
-      const homeShort = String(body.homeShort || homeTeam.slice(0, 3).toUpperCase()).trim();
-      const awayShort = String(body.awayShort || awayTeam.slice(0, 3).toUpperCase()).trim();
-      const homeScore = String(body.homeScore ?? "-").trim();
-      const awayScore = String(body.awayScore ?? "-").trim();
-      const statusLabel = String(body.statusLabel || "").trim();
-      const competition = String(body.competition || "").trim();
-      const formatRoster = (list) => (Array.isArray(list) ? list : []).slice(0, 11).map((p) => {
-        const num = String(p.jersey || "").trim();
-        const pname = String(p.shortName || p.name || "").trim();
-        const pos = String(p.position || "").trim();
-        return [num ? `#${num}` : "", pname, pos ? `(${pos})` : ""].filter(Boolean).join(" ");
-      }).filter(Boolean).join(", ");
-      const homeRosterText = formatRoster(body.homeRoster);
-      const awayRosterText = formatRoster(body.awayRoster);
-      const statsText = (Array.isArray(body.liveStats) ? body.liveStats : []).slice(0, 8).map((s) => `${String(s.label || "").trim()}: ${String(s.homeValue || "-")} vs ${String(s.awayValue || "-")}`).filter(Boolean).join(" \xB7 ");
-      const promptParts = [
-        `Analiza este fotograma real de f\xFAtbol: ${homeTeam} (${homeShort}, LOCAL) vs ${awayTeam} (${awayShort}, VISITANTE).`,
-        competition ? `Competici\xF3n: ${competition}` : "",
-        statusLabel ? `Minuto/Estado API: ${statusLabel} \xB7 Marcador ${homeScore}-${awayScore}` : "",
-        body.homeColor ? `Color oficial local: ${body.homeColor}` : "",
-        body.awayColor ? `Color oficial visitante: ${body.awayColor}` : "",
-        homeRosterText ? `XI Local (${homeShort}): ${homeRosterText}` : "",
-        awayRosterText ? `XI Visitante (${awayShort}): ${awayRosterText}` : "",
-        statsText ? `Estad\xEDsticas en vivo de referencia: ${statsText}` : "",
-        `Reglas CR\xCDTICAS de precisi\xF3n espacial y sincronizaci\xF3n (sistema tipo Bet365 / Opta Live Tracker):`,
-        `1. Lee el reloj visible en el marcador de TV (arriba izquierda/derecha) y devu\xE9lvelo en tvClock (ej. "59:59"). Si no se ve claro, deja "".`,
-        `2. Determina hacia qu\xE9 lado ataca ${homeShort} (LOCAL) en la imagen de TV en esta parte: si es 2\xAA parte o el portero local est\xE1 a la derecha, homeAttacksRightToLeftOnTv=true.`,
-        `3. Proyecta SIEMPRE sobre el CAMPO COMPLETO 2D can\xF3nico (x=0 porter\xEDa que defiende ${homeShort}, x=500 mediocampo, x=1000 porter\xEDa que defiende ${awayShort}; y=0 banda superior, y=1000 banda inferior).`,
-        `4. Identifica qu\xE9 color real de camiseta ves en cada equipo (observedHomeKitColor / observedAwayKitColor) y f\xEDjate en QUI\xC9N lleva el bal\xF3n o presiona en la jugada actual para fijar attackDirection ("home", "away" o "neutral") y possession.team.`,
-        `5. Si es primer plano de un jugador conduciendo o plano corto, sigue identificando por el color de camiseta qu\xE9 equipo lleva el bal\xF3n y su tercio probable; marca isMatchPitchVisible=false si no se ven l\xEDneas de campo.`,
-        `6. Indica altura t\xE1ctica del bloque (homeLineHeight 0..100; awayLineHeight 0..100).`,
-        `7. Todos los textos en ${langLabel}.`
-      ].filter(Boolean).join("\n");
-      const ai = getGenAiClient();
-      const visionResponse = await generateContentWithResilience(ai, {
-        model: "gemini-4-hydrogen",
-        contents: {
-          parts: [
-            { inlineData: { mimeType, data: rawBase64 } },
-            { text: promptParts }
-          ]
-        },
-        config: {
-          systemInstruction: `Eres el motor de visi\xF3n t\xE1ctica en tiempo real estilo Bet365 / Opta Live Match Tracker para RiffanTV. Proyectas la acci\xF3n de un fotograma de TV sobre un campo 2D completo de 105x68m (x=0 porter\xEDa local, x=1000 porter\xEDa visitante). Devuelve exclusivamente JSON v\xE1lido en ${langLabel}.`,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type2.OBJECT,
-            properties: {
-              isMatchPitchVisible: { type: Type2.BOOLEAN },
-              cameraAngle: {
-                type: Type2.STRING,
-                description: "wide_tactical, attacking_third, box_closeup o replay_or_studio."
-              },
-              tvClock: {
-                type: Type2.STRING,
-                description: "Reloj exacto visible en el marcador TV (ej. 59:59) o cadena vac\xEDa si no se distingue."
-              },
-              homeAttacksRightToLeftOnTv: {
-                type: Type2.BOOLEAN,
-                description: "true si el equipo local ataca de derecha a izquierda en pantalla TV (t\xEDpico 2\xAA parte)."
-              },
-              homeKitColor: { type: Type2.STRING },
-              awayKitColor: { type: Type2.STRING },
-              observedHomeKitColor: {
-                type: Type2.STRING,
-                description: "Hex exacto (#RRGGBB) de la camiseta real que lleva el equipo local en la imagen TV."
-              },
-              observedAwayKitColor: {
-                type: Type2.STRING,
-                description: "Hex exacto (#RRGGBB) de la camiseta real que lleva el equipo visitante en la imagen TV."
-              },
-              ballPitch: {
-                type: Type2.OBJECT,
-                properties: {
-                  x: { type: Type2.INTEGER, description: "0 (porter\xEDa local) .. 1000 (porter\xEDa visitante)." },
-                  y: { type: Type2.INTEGER, description: "0 (banda superior) .. 1000 (banda inferior)." }
-                },
-                required: ["x", "y"]
-              },
-              attackDirection: { type: Type2.STRING, description: "home, away o neutral." },
-              attackIntensity: { type: Type2.INTEGER, description: "0..100 intensidad de peligro/empuje actual." },
-              dangerZone: {
-                type: Type2.STRING,
-                description: "home_box, home_third, midfield, away_third o away_box."
-              },
-              phaseType: {
-                type: Type2.STRING,
-                description: "dangerous_attack, attack, possession, counter, corner, free_kick, shot_threat o goal_kick."
-              },
-              homeLineHeight: { type: Type2.INTEGER, description: "15..85 altura del bloque local hacia la porter\xEDa rival." },
-              awayLineHeight: { type: Type2.INTEGER, description: "15..85 altura del bloque visitante hacia la porter\xEDa rival." },
-              possession: {
-                type: Type2.OBJECT,
-                properties: {
-                  team: { type: Type2.STRING, description: "home, away o contested." },
-                  homePct: { type: Type2.INTEGER },
-                  awayPct: { type: Type2.INTEGER },
-                  zoneLabel: { type: Type2.STRING },
-                  summary: { type: Type2.STRING }
-                },
-                required: ["team", "homePct", "awayPct", "zoneLabel", "summary"]
-              },
-              attacksSummary: {
-                type: Type2.OBJECT,
-                properties: {
-                  homeAttacks: { type: Type2.INTEGER },
-                  awayAttacks: { type: Type2.INTEGER },
-                  homeDangerousAttacks: { type: Type2.INTEGER },
-                  awayDangerousAttacks: { type: Type2.INTEGER },
-                  phaseLabel: { type: Type2.STRING }
-                },
-                required: ["homeAttacks", "awayAttacks", "phaseLabel"]
-              },
-              tacticalNote: { type: Type2.STRING }
-            },
-            required: [
-              "isMatchPitchVisible",
-              "cameraAngle",
-              "homeKitColor",
-              "awayKitColor",
-              "ballPitch",
-              "attackDirection",
-              "attackIntensity",
-              "dangerZone",
-              "phaseType",
-              "possession",
-              "attacksSummary",
-              "tacticalNote"
-            ]
-          }
-        }
-      });
-      const clampCoord = (val, min = 40, max = 960) => Math.max(min, Math.min(max, Math.round(Number(val) || 500)));
-      const normalizeHex = (val, fallback) => {
-        const raw = String(val || "").trim();
-        return /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : fallback;
-      };
-      const parsed = parseGeminiJson(String(visionResponse.text || "{}"), {});
-      const rawTvClock = String(parsed.tvClock || "").trim();
-      const cleanTvClock = /^\d{1,3}:\d{2}$/.test(rawTvClock) || /^\d{1,3}(?:\+\d{1,2})?'$/.test(rawTvClock) ? rawTvClock : void 0;
-      const ballX = clampCoord(parsed.ballPitch?.x, 30, 970);
-      const ballY = clampCoord(parsed.ballPitch?.y, 60, 940);
-      const attackDirection = parsed.attackDirection === "home" || parsed.attackDirection === "away" ? parsed.attackDirection : "neutral";
-      const attackIntensity = Math.max(0, Math.min(100, Math.round(Number(parsed.attackIntensity) || 42)));
-      const homePctRaw = Math.max(15, Math.min(85, Math.round(Number(parsed.possession?.homePct) || 50)));
-      const dangerZone = VALID_ZONES.has(parsed.dangerZone) ? parsed.dangerZone : ballX > 820 ? "away_box" : ballX > 620 ? "away_third" : ballX < 180 ? "home_box" : ballX < 380 ? "home_third" : "midfield";
-      const phaseType = VALID_PHASES.has(parsed.phaseType) ? parsed.phaseType : "possession";
-      const cameraAngle = VALID_CAMERAS.has(parsed.cameraAngle) ? parsed.cameraAngle : "wide_tactical";
-      const atkTargetX = attackDirection === "home" ? Math.min(965, ballX + 165) : Math.max(35, ballX - 165);
-      const attacks = attackDirection === "neutral" ? [] : [
-        {
-          id: "gem-atk-1",
-          team: attackDirection,
-          fromX: ballX,
-          fromY: ballY,
-          toX: atkTargetX,
-          toY: Math.max(180, Math.min(820, ballY < 500 ? ballY + 55 : ballY - 55)),
-          type: phaseType === "shot_threat" || dangerZone === "home_box" || dangerZone === "away_box" ? "shot_threat" : ballY < 300 || ballY > 700 ? "wing_attack" : phaseType === "counter" ? "counter" : "through_ball",
-          label: String(parsed.attacksSummary?.phaseLabel || "").trim().slice(0, 32)
-        }
-      ];
-      res.json({
-        ok: true,
-        engineMode: "gemini",
-        analysis: {
-          engineMode: "gemini",
-          isMatchPitchVisible: Boolean(parsed.isMatchPitchVisible),
-          cameraAngle,
-          tvClock: cleanTvClock,
-          homeAttacksRightToLeftOnTv: typeof parsed.homeAttacksRightToLeftOnTv === "boolean" ? parsed.homeAttacksRightToLeftOnTv : void 0,
-          homeKitColor: normalizeHex(parsed.homeKitColor, body.homeColor || "#00F593"),
-          awayKitColor: normalizeHex(parsed.awayKitColor, body.awayColor || "#9146FF"),
-          observedHomeKitHex: normalizeHex(parsed.observedHomeKitColor, body.homeColor || "#00F593"),
-          observedAwayKitHex: normalizeHex(parsed.observedAwayKitColor, body.awayColor || "#9146FF"),
-          ballZone: { x: ballX, y: ballY },
-          attackDirection,
-          attackIntensity,
-          dangerZone,
-          phaseType,
-          homeLineHeight: Math.max(20, Math.min(82, Math.round(Number(parsed.homeLineHeight) || 48))),
-          awayLineHeight: Math.max(20, Math.min(82, Math.round(Number(parsed.awayLineHeight) || 48))),
-          possession: {
-            team: parsed.possession?.team === "home" || parsed.possession?.team === "away" ? parsed.possession.team : "contested",
-            homePct: homePctRaw,
-            awayPct: 100 - homePctRaw,
-            zoneLabel: String(parsed.possession?.zoneLabel || "").trim(),
-            summary: String(parsed.possession?.summary || "").trim()
-          },
-          players: [],
-          passingLines: [],
-          attacks,
-          attacksSummary: {
-            homeAttacks: Math.max(0, Math.round(Number(parsed.attacksSummary?.homeAttacks) || 0)),
-            awayAttacks: Math.max(0, Math.round(Number(parsed.attacksSummary?.awayAttacks) || 0)),
-            homeDangerousAttacks: Math.max(
-              0,
-              Math.round(Number(parsed.attacksSummary?.homeDangerousAttacks) || 0)
-            ),
-            awayDangerousAttacks: Math.max(
-              0,
-              Math.round(Number(parsed.attacksSummary?.awayDangerousAttacks) || 0)
-            ),
-            phaseLabel: String(parsed.attacksSummary?.phaseLabel || "").trim()
-          },
-          tacticalNote: String(parsed.tacticalNote || "").trim()
-        },
-        analyzedAt: Date.now()
-      });
-    } catch (err) {
-      if (isAiFallbackEligibleError(err)) {
-        res.json({
-          ok: true,
-          engineMode: "use_local_optical",
-          fallbackSuggested: true,
-          retryAfterMs: 65e3
-        });
-        return;
-      }
-      sendAiEndpointError(res, "ai_tactical_vision", err);
-    }
-  });
-}
-
 // server/routes/aiStudio/aiMediaRoutes.ts
-function resolveChatLangLabel2(lang) {
+function resolveChatLangLabel(lang) {
   if (lang === "en") return "English";
   if (lang === "ca") return "Catalan";
   if (lang === "zh") return "Simplified Chinese";
@@ -24684,7 +24711,7 @@ function registerAiMediaRoutes(app2) {
       const grounding = body.grounding === "search" || body.grounding === "maps" ? body.grounding : "none";
       const contents = cleanedMessages.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
       const config = {
-        systemInstruction: `Eres RiffanAI Director, el copiloto experto en cine, series, rodajes, m\xFAsica, f\xFAtbol y creaci\xF3n audiovisual dentro de RiffanTV. Responde siempre en ${resolveChatLangLabel2(body.lang)} (o en el idioma en que el usuario escriba), con formato claro, preciso y \xFAtil.`
+        systemInstruction: `Eres RiffanAI Director, el copiloto experto en cine, series, rodajes, m\xFAsica, f\xFAtbol y creaci\xF3n audiovisual dentro de RiffanTV. Responde siempre en ${resolveChatLangLabel(body.lang)} (o en el idioma en que el usuario escriba), con formato claro, preciso y \xFAtil.`
       };
       if (model !== "gemini-3.1-flash-lite") {
         const thinkingMap = {
@@ -24731,7 +24758,7 @@ function registerAiMediaRoutes(app2) {
         res.status(400).json({ ok: false, error: "Se requieren los nombres de ambos equipos." });
         return;
       }
-      const langLabel = resolveChatLangLabel2(body.lang);
+      const langLabel = resolveChatLangLabel(body.lang);
       const statusState = body.statusState === "live" || body.statusState === "finished" ? body.statusState : "upcoming";
       const statusLabel = String(body.statusLabel || "").trim();
       const homeScore = String(body.homeScore ?? "-").trim();
@@ -24791,53 +24818,53 @@ ${searchBrief}` : "",
             thinkingConfig: { thinkingLevel: ThinkingLevel2.LOW },
             responseMimeType: "application/json",
             responseSchema: {
-              type: Type3.OBJECT,
+              type: Type2.OBJECT,
               properties: {
                 headline: {
-                  type: Type3.STRING,
+                  type: Type2.STRING,
                   description: "Titular t\xE1ctico breve (m\xE1x. 95 caracteres) sobre el momento actual del partido."
                 },
                 momentum: {
-                  type: Type3.OBJECT,
+                  type: Type2.OBJECT,
                   properties: {
                     favoredTeam: {
-                      type: Type3.STRING,
+                      type: Type2.STRING,
                       description: "Valores permitidos: home, away o balanced."
                     },
                     intensity: {
-                      type: Type3.INTEGER,
+                      type: Type2.INTEGER,
                       description: "\xCDndice de dominio o intensidad de 10 a 100."
                     },
                     summary: {
-                      type: Type3.STRING,
+                      type: Type2.STRING,
                       description: "Frase corta (m\xE1x. 90 caracteres) explicando el dominio actual."
                     }
                   },
                   required: ["favoredTeam", "intensity", "summary"]
                 },
                 cards: {
-                  type: Type3.ARRAY,
+                  type: Type2.ARRAY,
                   items: {
-                    type: Type3.OBJECT,
+                    type: Type2.OBJECT,
                     properties: {
                       category: {
-                        type: Type3.STRING,
+                        type: Type2.STRING,
                         description: "Una de: tactical, danger, efficiency, trend, projection."
                       },
                       label: {
-                        type: Type3.STRING,
+                        type: Type2.STRING,
                         description: "T\xEDtulo corto de la m\xE9trica (2-4 palabras)."
                       },
                       metric: {
-                        type: Type3.STRING,
+                        type: Type2.STRING,
                         description: `Dato o comparativa clave corta (ej: "64% vs 36%", "1.82 xG", "4 tiros / 15'").`
                       },
                       teamFocus: {
-                        type: Type3.STRING,
+                        type: Type2.STRING,
                         description: "Una de: home, away, both."
                       },
                       insight: {
-                        type: Type3.STRING,
+                        type: Type2.STRING,
                         description: "Lectura profesional breve (1-2 frases directas) explicando el impacto en el partido."
                       }
                     },
@@ -24845,7 +24872,7 @@ ${searchBrief}` : "",
                   }
                 },
                 watchNext: {
-                  type: Type3.STRING,
+                  type: Type2.STRING,
                   description: "Qu\xE9 factor t\xE1ctico o jugador vigilar en los pr\xF3ximos 15 minutos (1 frase)."
                 }
               },
@@ -24905,14 +24932,14 @@ ${searchBrief}` : "",
         const ai = getGenAiClient();
         const planResp = await generateContentWithResilience(ai, {
           model: "gemini-3.1-flash-lite",
-          contents: `El usuario busca cine/series en lenguaje natural: "${query}". Sugiere entre 1 y 4 t\xEDtulos oficiales exactos (en idioma original o espa\xF1ol conocido) y una frase breve en ${resolveChatLangLabel2(lang)} explicando la coincidencia.`,
+          contents: `El usuario busca cine/series en lenguaje natural: "${query}". Sugiere entre 1 y 4 t\xEDtulos oficiales exactos (en idioma original o espa\xF1ol conocido) y una frase breve en ${resolveChatLangLabel(lang)} explicando la coincidencia.`,
           config: {
             responseMimeType: "application/json",
             responseSchema: {
-              type: Type3.OBJECT,
+              type: Type2.OBJECT,
               properties: {
-                titles: { type: Type3.ARRAY, items: { type: Type3.STRING } },
-                explanation: { type: Type3.STRING }
+                titles: { type: Type2.ARRAY, items: { type: Type2.STRING } },
+                explanation: { type: Type2.STRING }
               },
               required: ["titles", "explanation"]
             }
@@ -24970,7 +24997,7 @@ ${searchBrief}` : "",
         contents: `Obra: "${mediaTitle}". Progreso actual del espectador: ${progressCtx}.
 Pregunta: "${question}"`,
         config: {
-          systemInstruction: `Eres el gu\xEDa SIN SPOILERS de RiffanTV. Responde \xDANICAMENTE con hechos ocurridos ANTES o EN ${progressCtx} de "${mediaTitle}". Jam\xE1s reveles giros, muertes ni tramas posteriores. Si la respuesta implica spoiler futuro, advierte amablemente que se desvelar\xE1 m\xE1s adelante. Responde en ${resolveChatLangLabel2(body.lang)}.`
+          systemInstruction: `Eres el gu\xEDa SIN SPOILERS de RiffanTV. Responde \xDANICAMENTE con hechos ocurridos ANTES o EN ${progressCtx} de "${mediaTitle}". Jam\xE1s reveles giros, muertes ni tramas posteriores. Si la respuesta implica spoiler futuro, advierte amablemente que se desvelar\xE1 m\xE1s adelante. Responde en ${resolveChatLangLabel(body.lang)}.`
         }
       });
       return res.json({
@@ -24983,14 +25010,13 @@ Pregunta: "${question}"`,
       sendAiEndpointError(res, "ai_spoiler_free_qa", err);
     }
   });
-  registerTacticalVisionRoute(app2);
 }
 
 // server/routes/geminiLive.ts
 import {
   GoogleGenAI as GoogleGenAI3,
   Modality,
-  Type as Type4
+  Type as Type3
 } from "@google/genai";
 import { WebSocketServer, WebSocket } from "ws";
 init_logger();
@@ -24999,26 +25025,26 @@ var LIVE_TOOL_DECLARATIONS = [
     name: "play_or_search_media",
     description: 'Busca o reproduce una pel\xEDcula, serie, episodio concreto, canal de TV en directo o partido de f\xFAtbol en RiffanTV. IMPORTANTE: si piden una pel\xEDcula, usa kind="movie"; si piden serie o cap\xEDtulo, usa kind="series"; usa kind="channel" \xDANICAMENTE para canales de TV/TDT expl\xEDcitos (ej. DAZN, La 1, CNN).',
     parameters: {
-      type: Type4.OBJECT,
+      type: Type3.OBJECT,
       properties: {
         kind: {
-          type: Type4.STRING,
+          type: Type3.STRING,
           description: "Tipo estricto: movie | series | channel | match"
         },
         query: {
-          type: Type4.STRING,
+          type: Type3.STRING,
           description: 'T\xEDtulo limpio de pel\xEDcula/serie (sin "ponle la pel\xEDcula"), nombre exacto de canal o equipo'
         },
         autoPlay: {
-          type: Type4.BOOLEAN,
+          type: Type3.BOOLEAN,
           description: "true si el usuario pide ponerlo/reproducirlo directamente, false si solo pide opciones o recomendaciones"
         },
         season: {
-          type: Type4.INTEGER,
+          type: Type3.INTEGER,
           description: "N\xFAmero de temporada si pide un cap\xEDtulo concreto"
         },
         episode: {
-          type: Type4.INTEGER,
+          type: Type3.INTEGER,
           description: "N\xFAmero de cap\xEDtulo/episodio si pide uno concreto"
         }
       },
@@ -25029,18 +25055,18 @@ var LIVE_TOOL_DECLARATIONS = [
     name: "search_movies_by_person",
     description: "Busca las pel\xEDculas o series m\xE1s famosas de un director o actor/actriz para mostrarlas en pantalla al usuario.",
     parameters: {
-      type: Type4.OBJECT,
+      type: Type3.OBJECT,
       properties: {
         personName: {
-          type: Type4.STRING,
+          type: Type3.STRING,
           description: "Nombre del director o actor/actriz (ej. Christopher Nolan, Leonardo DiCaprio)"
         },
         role: {
-          type: Type4.STRING,
+          type: Type3.STRING,
           description: "Rol: director | actor | any"
         },
         mediaType: {
-          type: Type4.STRING,
+          type: Type3.STRING,
           description: "Tipo: movie | tv"
         }
       },
@@ -25051,10 +25077,10 @@ var LIVE_TOOL_DECLARATIONS = [
     name: "open_app_section",
     description: "Navega a una secci\xF3n de RiffanTV: cine, futbol, tv, musica, juegos, sala o amigos.",
     parameters: {
-      type: Type4.OBJECT,
+      type: Type3.OBJECT,
       properties: {
         section: {
-          type: Type4.STRING,
+          type: Type3.STRING,
           description: "Secci\xF3n destino: cine | futbol | tv | musica | juegos | sala | friends | surprise_me"
         }
       },
@@ -25065,14 +25091,14 @@ var LIVE_TOOL_DECLARATIONS = [
     name: "play_music",
     description: "Busca y reproduce una canci\xF3n, artista o \xE1lbum en Riffan Music.",
     parameters: {
-      type: Type4.OBJECT,
+      type: Type3.OBJECT,
       properties: {
         query: {
-          type: Type4.STRING,
+          type: Type3.STRING,
           description: "Nombre de la canci\xF3n, artista o \xE1lbum a reproducir"
         },
         autoPlay: {
-          type: Type4.BOOLEAN,
+          type: Type3.BOOLEAN,
           description: "true para reproducir el mejor resultado de inmediato"
         }
       },
@@ -25083,10 +25109,10 @@ var LIVE_TOOL_DECLARATIONS = [
     name: "control_player",
     description: "Controla el reproductor activo en la sala.",
     parameters: {
-      type: Type4.OBJECT,
+      type: Type3.OBJECT,
       properties: {
         command: {
-          type: Type4.STRING,
+          type: Type3.STRING,
           description: "Comando: play | pause | mute | unmute | fullscreen | next_episode"
         }
       },
@@ -26893,6 +26919,10 @@ var SOCCER_BOARD_LEAGUES = [
   { slug: "bra.1", regionName: "Brasil", leagueName: "Brasileirao Serie A", regionFlagUrl: "https://flagcdn.com/w40/br.png", priority: 22, broadcasterProfile: "americas" },
   { slug: "bra.2", regionName: "Brasil", leagueName: "Brasileirao Serie B", regionFlagUrl: "https://flagcdn.com/w40/br.png", priority: 23, broadcasterProfile: "americas" },
   { slug: "arg.1", regionName: "Argentina", leagueName: "Liga Profesional", regionFlagUrl: "https://flagcdn.com/w40/ar.png", priority: 24, broadcasterProfile: "americas" },
+  { slug: "col.1", regionName: "Colombia", leagueName: "Liga BetPlay Dimayor", regionFlagUrl: "https://flagcdn.com/w40/co.png", priority: 24, broadcasterProfile: "americas" },
+  { slug: "chi.1", regionName: "Chile", leagueName: "Primera Divisi\xF3n", regionFlagUrl: "https://flagcdn.com/w40/cl.png", priority: 25, broadcasterProfile: "americas" },
+  { slug: "per.1", regionName: "Per\xFA", leagueName: "Liga 1", regionFlagUrl: "https://flagcdn.com/w40/pe.png", priority: 25, broadcasterProfile: "americas" },
+  { slug: "uru.1", regionName: "Uruguay", leagueName: "Primera Divisi\xF3n", regionFlagUrl: "https://flagcdn.com/w40/uy.png", priority: 25, broadcasterProfile: "americas" },
   { slug: "mex.1", regionName: "M\xE9xico", leagueName: "Liga MX", regionFlagUrl: "https://flagcdn.com/w40/mx.png", priority: 25, broadcasterProfile: "americas" },
   { slug: "usa.1", regionName: "EE. UU.", leagueName: "MLS", regionFlagUrl: "https://flagcdn.com/w40/us.png", priority: 26, broadcasterProfile: "americas" }
 ];
@@ -28899,7 +28929,10 @@ var BILINGUAL_TEAM_ALIASES = {
   stuttgart: ["vfb stuttgart", "stuttgart"],
   vfb_stuttgart: ["vfb stuttgart", "stuttgart"],
   sporting: ["sporting cp", "sporting lisbon", "sporting"],
-  sporting_cp: ["sporting cp", "sporting lisbon", "sporting"]
+  sporting_cp: ["sporting cp", "sporting lisbon", "sporting"],
+  america_de_cali: ["america de cali", "america cali", "cd america"],
+  america_cali: ["america de cali", "america cali", "cd america"],
+  millonarios: ["millonarios", "millonarios fc"]
 };
 var GENERIC_TEAM_STOPWORDS = /* @__PURE__ */ new Set([
   "fc",
@@ -32657,7 +32690,15 @@ async function fetchAndCacheFootballBoard(opts) {
   const { dateKey, isToday, localToday, timeZone, preferredLang } = opts;
   try {
     const fetchEspnDates = isToday ? [shiftDateKey(dateKey, -1), dateKey] : timeZone === "Europe/Madrid" ? [dateKey] : [shiftDateKey(dateKey, -1), dateKey, shiftDateKey(dateKey, 1)];
-    const [liveFeeds, fotmobMatches, fotmobYesterdayMatches, _epgReady, ...responses] = await Promise.all([
+    const [
+      liveFeeds,
+      fotmobMatches,
+      fotmobYesterdayMatches,
+      liveScoreItems,
+      espnGlobalItems,
+      _epgReady,
+      ...responses
+    ] = await Promise.all([
       isToday ? Promise.race([
         fetchLiveSportsAgendaFeeds(),
         new Promise(
@@ -32671,6 +32712,17 @@ async function fetchAndCacheFootballBoard(opts) {
       isToday ? Promise.race([
         fetchFotmobDayIndex(shiftDateKey(dateKey, -1)).catch(() => []),
         new Promise((resolve) => setTimeout(() => resolve([]), 2400))
+      ]) : Promise.resolve([]),
+      isToday ? Promise.race([
+        fetchLiveScoreLiveIndex().catch(() => []),
+        new Promise((resolve) => setTimeout(() => resolve([]), 2800))
+      ]) : Promise.resolve([]),
+      isToday ? Promise.race([
+        Promise.all([
+          fetchEspnGlobalDayIndex(dateKey),
+          fetchEspnGlobalDayIndex(shiftDateKey(dateKey, -1))
+        ]).then(([todayList, prevList]) => [...todayList, ...prevList]).catch(() => []),
+        new Promise((resolve) => setTimeout(() => resolve([]), 3e3))
       ]) : Promise.resolve([]),
       ensureEpgScheduleReady(2200),
       ...SOCCER_BOARD_LEAGUES.flatMap(
@@ -32727,20 +32779,28 @@ async function fetchAndCacheFootballBoard(opts) {
           away.team?.shortDisplayName || away.team?.displayName || "Visitante"
         ).trim();
         const fm = findFotmobMatch(homeTeam, awayTeam);
+        const ls = findLiveScoreMatchInPool(liveScoreItems, homeTeam, awayTeam);
         if (fm) {
           matchedFotmobIds.add(fm.fotmobId);
           if (fm.statusState === "live") {
             statusState = "live";
             if (fm.statusLabel) {
-              statusLabel = /^(ht|half-time|half time)$/i.test(fm.statusLabel) ? "Descanso" : fm.statusLabel;
+              statusLabel = normalizeSpanishLiveStatusLabel(fm.statusLabel, "live");
             }
           } else if (fm.statusState === "finished" && statusState !== "finished") {
             statusState = "finished";
             statusLabel = fm.statusLabel && !/^(ft|full-time)$/i.test(fm.statusLabel) ? translateFootballStatusLabel(fm.statusLabel, "finished") : "Final";
           }
         }
-        const resolvedHomeScore = fm && fm.statusState !== "upcoming" ? fm.homeScore : statusState === "upcoming" ? "-" : String(home.score ?? "0");
-        const resolvedAwayScore = fm && fm.statusState !== "upcoming" ? fm.awayScore : statusState === "upcoming" ? "-" : String(away.score ?? "0");
+        if (ls && (ls.statusState === "live" || ls.statusState === "finished")) {
+          if (statusState === "upcoming" || ls.statusState === "live" || ls.statusState === "finished") {
+            statusState = ls.statusState;
+            statusLabel = ls.statusLabel || statusLabel;
+          }
+        }
+        statusLabel = normalizeSpanishLiveStatusLabel(statusLabel, statusState);
+        const resolvedHomeScore = ls && ls.statusState !== "upcoming" ? ls.homeScore : fm && fm.statusState !== "upcoming" ? fm.homeScore : statusState === "upcoming" ? "-" : String(home.score ?? "0");
+        const resolvedAwayScore = ls && ls.statusState !== "upcoming" ? ls.awayScore : fm && fm.statusState !== "upcoming" ? fm.awayScore : statusState === "upcoming" ? "-" : String(away.score ?? "0");
         const kickoffMs = fm?.kickoffMs || kickoffDate.getTime() || 0;
         const localizedKickoffDate = kickoffMs > 0 ? new Date(kickoffMs) : kickoffDate;
         const localizedTime = formatKickoffTimeInTimeZone(localizedKickoffDate, timeZone);
@@ -32817,15 +32877,22 @@ async function fetchAndCacheFootballBoard(opts) {
         const fmPrev = fmToday ? void 0 : findFotmobMatch(sx.homeTeam, sx.awayTeam, fotmobYesterdayMatches);
         const fm = fmToday || fmPrev;
         if (fmToday) matchedFotmobIds.add(fmToday.fotmobId);
-        if (fm?.statusState === "finished") continue;
-        const sxKickoffMs = Number(sx.kickoffMs || 0);
-        if (sxKickoffMs > 0 && nowMs - sxKickoffMs > 130 * 60 * 1e3 && fm?.statusState !== "live") {
+        const eg = findEspnGlobalMatchInPool(espnGlobalItems, sx.homeTeam, sx.awayTeam);
+        const ls = findLiveScoreMatchInPool(liveScoreItems, sx.homeTeam, sx.awayTeam);
+        if (fm?.statusState === "finished" || eg?.statusState === "finished" || ls?.statusState === "finished") {
           continue;
         }
-        const resolvedKickoffMs = fm?.kickoffMs || (sxKickoffMs > 0 ? sxKickoffMs : 0);
-        let sxStatusState = fm?.statusState || "live";
-        let sxStatusLabel = fm?.statusLabel || "EN VIVO";
-        if (!fm) {
+        const sxKickoffMs = Number(sx.kickoffMs || 0);
+        if (sxKickoffMs > 0 && nowMs - sxKickoffMs > 130 * 60 * 1e3 && fm?.statusState !== "live" && eg?.statusState !== "live" && ls?.statusState !== "live") {
+          continue;
+        }
+        const resolvedKickoffMs = fm?.kickoffMs || eg?.kickoffMs || (sxKickoffMs > 0 ? sxKickoffMs : 0);
+        let sxStatusState = ls?.statusState || fm?.statusState || eg?.statusState || "live";
+        let sxStatusLabel = normalizeSpanishLiveStatusLabel(
+          ls?.statusLabel || eg?.statusLabel || fm?.statusLabel || "EN VIVO",
+          sxStatusState
+        );
+        if (!fm && !eg && !ls) {
           if (resolvedKickoffMs > 0) {
             if (resolvedKickoffMs - nowMs > 15 * 60 * 1e3) {
               sxStatusState = "upcoming";
@@ -32853,9 +32920,9 @@ async function fetchAndCacheFootballBoard(opts) {
           ...ch,
           label: sanitizeScrapedChannelLabel(ch.label, cIdx + 1)
         }));
-        const sxSlug = fm ? `fotmob.${fm.leagueId}` : `live.${normalizeTeamToken(sx.leagueName || "directo")}`;
+        const sxSlug = eg?.leagueSlug || (fm ? `fotmob.${fm.leagueId}` : `live.${normalizeTeamToken(sx.leagueName || "directo")}`);
         const sxRegion = fm ? getRegionLabelFromCcode(fm.ccode) : codeUpper || "Internacional";
-        const sxLeagueName = fm?.leagueName || sx.leagueName || "F\xFAtbol en Vivo";
+        const sxLeagueName = eg?.tournamentName || fm?.leagueName || sx.leagueName || "F\xFAtbol en Vivo";
         const sxFlag = fm?.regionFlagUrl || `https://flagcdn.com/w40/${flagIso}.png`;
         const sxPriority = codeUpper === "ES" || fm?.ccode === "ESP" || fm?.ccode === "EUR" ? 5 : 22;
         const sxLeagueDef = {
@@ -32866,9 +32933,13 @@ async function fetchAndCacheFootballBoard(opts) {
           priority: sxPriority,
           broadcasterProfile: /laliga/i.test(sxLeagueName) ? "laliga" : fm?.ccode === "ESP" ? "laliga" : fm?.ccode === "INT" ? "spain_nt" : "europe"
         };
+        const resolvedHomeName = eg?.homeTeam || fm?.homeName || sx.homeTeam;
+        const resolvedAwayName = eg?.awayTeam || fm?.awayName || sx.awayTeam;
+        const sxHomeScore = ls && ls.statusState !== "upcoming" ? ls.homeScore : eg && eg.statusState !== "upcoming" ? eg.homeScore : fm && fm.statusState !== "upcoming" ? fm.homeScore : "-";
+        const sxAwayScore = ls && ls.statusState !== "upcoming" ? ls.awayScore : eg && eg.statusState !== "upcoming" ? eg.awayScore : fm && fm.statusState !== "upcoming" ? fm.awayScore : "-";
         items.push({
-          id: `fb-${sxId}`,
-          eventId: fm?.fotmobId || sxId,
+          id: eg?.eventId ? `fb-${eg.eventId}` : `fb-${sxId}`,
+          eventId: eg?.eventId || fm?.fotmobId || sxId,
           fotmobMatchId: fm?.fotmobId,
           leagueSlug: sxSlug,
           regionName: sxRegion,
@@ -32881,14 +32952,14 @@ async function fetchAndCacheFootballBoard(opts) {
           kickoffMs: resolvedKickoffMs || nowMs,
           statusState: sxStatusState,
           statusLabel: sxStatusLabel,
-          homeTeam: fm?.homeName || sx.homeTeam,
-          awayTeam: fm?.awayName || sx.awayTeam,
-          homeShort: (fm?.homeName || sx.homeTeam).slice(0, 3).toUpperCase(),
-          awayShort: (fm?.awayName || sx.awayTeam).slice(0, 3).toUpperCase(),
-          homeLogo: fm?.homeLogo || sx.homeLogo,
-          awayLogo: fm?.awayLogo || sx.awayLogo,
-          homeScore: fm ? fm.homeScore : sxStatusState === "upcoming" ? "-" : "\u2022",
-          awayScore: fm ? fm.awayScore : sxStatusState === "upcoming" ? "-" : "\u2022",
+          homeTeam: resolvedHomeName,
+          awayTeam: resolvedAwayName,
+          homeShort: eg?.homeShort || resolvedHomeName.slice(0, 3).toUpperCase(),
+          awayShort: eg?.awayShort || resolvedAwayName.slice(0, 3).toUpperCase(),
+          homeLogo: fm?.homeLogo || sx.homeLogo || eg?.homeLogo,
+          awayLogo: fm?.awayLogo || sx.awayLogo || eg?.awayLogo,
+          homeScore: sxHomeScore,
+          awayScore: sxAwayScore,
           homeRedCards: fm?.homeRedCards || 0,
           awayRedCards: fm?.awayRedCards || 0,
           channels: sanitizedSxChannels,
@@ -65708,10 +65779,256 @@ function registerPushRoutes(app2) {
   });
 }
 
+// server/routes/clipsRoutes.ts
+import crypto20 from "crypto";
+import fs20 from "fs";
+import os4 from "os";
+import path18 from "path";
+import { execFile as execFile4, spawn as spawn7 } from "child_process";
+import { fileURLToPath as fileURLToPath2 } from "url";
+import express2 from "express";
+init_logger();
+var __filename2 = fileURLToPath2(import.meta.url);
+var __dirname2 = path18.dirname(__filename2);
+var ROOT_DIR2 = path18.resolve(__dirname2, "../..");
+var LOGO_MARK_PATH = path18.resolve(ROOT_DIR2, "public", "logo-mark.png");
+var FFPROBE_BIN2 = FFMPEG_BIN.endsWith("ffmpeg") ? `${FFMPEG_BIN.slice(0, -"ffmpeg".length)}ffprobe` : "ffprobe";
+var clipRenderRateLimit = createSlidingWindowRateLimiter({
+  maxRequests: 25,
+  windowMs: 6e4,
+  keyPrefix: "clip-render"
+});
+function sanitizeClipTitle(raw) {
+  return String(raw || "").replace(/[^\p{L}\p{N}\s._:-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 46);
+}
+function sanitizeDownloadFilename(raw) {
+  const cleaned = String(raw || "riffantv_clip").replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "").slice(0, 48);
+  return `${cleaned || "riffantv_clip"}.mp4`;
+}
+function escapeDrawtext(text2) {
+  return text2.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'").replace(/%/g, "\\%");
+}
+function probeClipDurationSec(filePath) {
+  return new Promise((resolve) => {
+    execFile4(
+      FFPROBE_BIN2,
+      ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", filePath],
+      { timeout: 3500 },
+      (err, stdout) => {
+        if (err) {
+          resolve(null);
+          return;
+        }
+        const parsed = Number.parseFloat(String(stdout || "").trim());
+        resolve(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
+      }
+    );
+  });
+}
+function runFfmpegClipRender(args, timeoutMs = 75e3) {
+  return new Promise((resolve, reject) => {
+    const child = spawn7(FFMPEG_BIN, args, { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    const timer = setTimeout(() => {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+      }
+      reject(new Error("FFmpeg render timeout"));
+    }, timeoutMs);
+    child.stderr?.on("data", (chunk) => {
+      stderr += chunk.toString("utf8");
+      if (stderr.length > 4e3) stderr = stderr.slice(-4e3);
+    });
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`FFmpeg exited ${code}: ${stderr.slice(-500)}`));
+      }
+    });
+  });
+}
+function buildClipFfmpegArgs(opts) {
+  const { inputPath, outputPath, aspect, alreadyWatermarked, hasLogoMark, clipTitle, sseofSec } = opts;
+  const outW = aspect === "9:16" ? 576 : 1024;
+  const outH = aspect === "9:16" ? 1024 : 576;
+  const ffArgs = ["-y", "-threads", "0"];
+  if (sseofSec && sseofSec > 0) {
+    ffArgs.push("-sseof", `-${sseofSec}`);
+  }
+  ffArgs.push("-i", inputPath);
+  if (alreadyWatermarked) {
+    const aspectFilter = `scale=${outW}:${outH}:force_original_aspect_ratio=decrease,pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=#05060A,setsar=1`;
+    ffArgs.push(
+      "-vf",
+      aspectFilter,
+      "-map",
+      "0:v:0",
+      "-map",
+      "0:a?",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-tune",
+      "zerolatency",
+      "-crf",
+      "23",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "128k",
+      "-ar",
+      "44100",
+      "-movflags",
+      "+faststart",
+      outputPath
+    );
+    return ffArgs;
+  }
+  if (hasLogoMark) {
+    ffArgs.push("-i", LOGO_MARK_PATH);
+  }
+  const wmText = escapeDrawtext("RIFFAN TV");
+  const subText = clipTitle ? escapeDrawtext(clipTitle) : "";
+  let filterComplex = "";
+  if (aspect === "9:16") {
+    filterComplex = "[0:v]split=2[bg][fg];[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=6:1,eq=brightness=-0.22,scale=576:1024:flags=bilinear,setsar=1[bgblur];[fg]scale=576:-2:force_original_aspect_ratio=decrease,setsar=1[fgscaled];[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,setsar=1[base]";
+  } else {
+    filterComplex = `[0:v]scale=${outW}:${outH}:force_original_aspect_ratio=decrease,pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=#05060A,setsar=1[base]`;
+  }
+  if (hasLogoMark) {
+    filterComplex += `;[base]drawbox=x=16:y=16:w=186:h=50:color=black@0.58:t=fill[boxed];[1:v]scale=36:36,format=rgba,colorchannelmixer=aa=0.95[wm];[boxed][wm]overlay=24:23[withlogo];[withlogo]drawtext=text='${wmText}':x=68:y=32:fontsize=19:fontcolor=white@0.96:shadowcolor=black@0.8:shadowx=1:shadowy=1`;
+  } else {
+    filterComplex += `;[base]drawbox=x=16:y=16:w=148:h=42:color=black@0.58:t=fill,drawtext=text='${wmText}':x=28:y=28:fontsize=20:fontcolor=white@0.95:shadowcolor=black@0.8:shadowx=1:shadowy=1`;
+  }
+  if (subText) {
+    filterComplex += `,drawtext=text='${subText}':x=18:y=h-42:fontsize=15:fontcolor=white@0.9:box=1:boxcolor=black@0.56:boxborderw=7`;
+  }
+  filterComplex += "[vout]";
+  ffArgs.push(
+    "-filter_complex",
+    filterComplex,
+    "-map",
+    "[vout]",
+    "-map",
+    "0:a?",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "ultrafast",
+    "-tune",
+    "zerolatency",
+    "-crf",
+    "23",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "128k",
+    "-ar",
+    "44100",
+    "-movflags",
+    "+faststart",
+    outputPath
+  );
+  return ffArgs;
+}
+function registerClipsRoutes(app2) {
+  app2.post(
+    "/api/clips/render-mp4",
+    clipRenderRateLimit,
+    express2.raw({
+      type: ["video/*", "application/octet-stream"],
+      limit: "90mb"
+    }),
+    async (req, res) => {
+      req.setTimeout(95e3);
+      res.setTimeout(95e3);
+      const rawBuffer = Buffer.isBuffer(req.body) ? req.body : null;
+      if (!rawBuffer || rawBuffer.length < 1024) {
+        res.status(400).json({ ok: false, error: "Clip buffer empty or invalid" });
+        return;
+      }
+      const aspect = String(req.query.aspect || "16:9") === "9:16" ? "9:16" : "16:9";
+      const alreadyWatermarked = String(req.query.alreadyWatermarked || "0") === "1";
+      const trimLastRaw = Number(req.query.trimLastSec || 0);
+      const trimLastSec = Number.isFinite(trimLastRaw) && trimLastRaw > 0 ? Math.min(300, Math.max(3, Math.round(trimLastRaw))) : 0;
+      const clipTitle = sanitizeClipTitle(String(req.query.title || ""));
+      const downloadName = sanitizeDownloadFilename(String(req.query.filename || "riffantv_goal"));
+      const hasLogoMark = fs20.existsSync(LOGO_MARK_PATH);
+      const jobDir = path18.join(os4.tmpdir(), `riffan-clip-${crypto20.randomUUID()}`);
+      const contentType = String(req.headers["content-type"] || "").toLowerCase();
+      const inputExt = contentType.includes("mp4") ? "mp4" : "webm";
+      const inputPath = path18.join(jobDir, `input.${inputExt}`);
+      const outputPath = path18.join(jobDir, "output.mp4");
+      try {
+        await fs20.promises.mkdir(jobDir, { recursive: true });
+        await fs20.promises.writeFile(inputPath, rawBuffer);
+        let sseofSec = null;
+        if (trimLastSec > 0) {
+          const probedDuration = await probeClipDurationSec(inputPath);
+          if (probedDuration !== null && probedDuration > trimLastSec + 0.5) {
+            sseofSec = trimLastSec;
+          }
+        }
+        const primaryArgs = buildClipFfmpegArgs({
+          inputPath,
+          outputPath,
+          aspect,
+          alreadyWatermarked,
+          hasLogoMark,
+          clipTitle,
+          sseofSec
+        });
+        try {
+          await runFfmpegClipRender(primaryArgs);
+        } catch (firstErr) {
+          if (sseofSec !== null) {
+            const retryArgs = buildClipFfmpegArgs({
+              inputPath,
+              outputPath,
+              aspect,
+              alreadyWatermarked,
+              hasLogoMark,
+              clipTitle,
+              sseofSec: null
+            });
+            await runFfmpegClipRender(retryArgs);
+          } else {
+            throw firstErr;
+          }
+        }
+        const mp4Bytes = await fs20.promises.readFile(outputPath);
+        res.setHeader("Content-Type", "video/mp4");
+        res.setHeader("Content-Length", String(mp4Bytes.length));
+        res.setHeader("Content-Disposition", `attachment; filename="${downloadName}"`);
+        res.setHeader("Cache-Control", "no-store");
+        res.status(200).send(mp4Bytes);
+      } catch (err) {
+        logger.warn({ err: err?.message }, "clip_render_mp4_failed");
+        res.status(500).json({ ok: false, error: "Unable to render MP4 clip" });
+      } finally {
+        await fs20.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        });
+      }
+    }
+  );
+}
+
 // server/ws/roomHub.ts
 init_logger();
 init_lruCache2();
-import crypto23 from "crypto";
+import crypto24 from "crypto";
 import { WebSocket as WebSocket7 } from "ws";
 
 // src/shared/pinturillo/typesAndWords.ts
@@ -72925,16 +73242,16 @@ async function handleSocketDisconnect(ws, ctx) {
 }
 
 // server/ws/handlers/roomPresenceAndJoinHandlers.ts
-import crypto21 from "crypto";
+import crypto22 from "crypto";
 import { WebSocket as WebSocket5 } from "ws";
 
 // server/services/firebaseAuthVerify.ts
 init_env();
 init_lruCache2();
 init_logger();
-import crypto20 from "crypto";
-import fs20 from "fs";
-import path18 from "path";
+import crypto21 from "crypto";
+import fs21 from "fs";
+import path19 from "path";
 var GOOGLE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 var certsCache = new LruTtlCache(4, 36e5);
 var verifiedTokenCache = new LruTtlCache(500, 3e5);
@@ -72942,9 +73259,9 @@ var cachedProjectId = null;
 function getFirebaseProjectId() {
   if (cachedProjectId) return cachedProjectId;
   try {
-    const cfgPath = path18.join(ROOT_DIR, "firebase-applet-config.json");
-    if (fs20.existsSync(cfgPath)) {
-      const parsed = JSON.parse(fs20.readFileSync(cfgPath, "utf8"));
+    const cfgPath = path19.join(ROOT_DIR, "firebase-applet-config.json");
+    if (fs21.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs21.readFileSync(cfgPath, "utf8"));
       if (parsed.projectId) {
         cachedProjectId = parsed.projectId;
         return cachedProjectId;
@@ -72976,7 +73293,7 @@ async function fetchGooglePublicCerts() {
 async function verifyFirebaseIdToken(idToken) {
   const token = String(idToken || "").trim();
   if (!token || token.length > 4096) return null;
-  const tokenHash = crypto20.createHash("sha256").update(token).digest("hex");
+  const tokenHash = crypto21.createHash("sha256").update(token).digest("hex");
   const cached = verifiedTokenCache.get(tokenHash);
   if (cached) return cached;
   const parts = token.split(".");
@@ -73005,7 +73322,7 @@ async function verifyFirebaseIdToken(idToken) {
       pem = certs[header.kid];
     }
     if (!pem) return null;
-    const verifier = crypto20.createVerify("RSA-SHA256");
+    const verifier = crypto21.createVerify("RSA-SHA256");
     verifier.update(`${parts[0]}.${parts[1]}`);
     verifier.end();
     const signature = decodeBase64Url(parts[2]);
@@ -73433,7 +73750,7 @@ var handlePresenceAndJoinMessage = async (type, payload, ws, ctx) => {
     const targetRoomId = String(payload?.roomId || senderMeta?.roomId || "").trim().toLowerCase();
     if (!targetRoomId || !fromUserId) return true;
     const { room } = getOrCreateRoom(targetRoomId, payload?.roomName);
-    const inviteAuthToken = crypto21.randomBytes(16).toString("hex");
+    const inviteAuthToken = crypto22.randomBytes(16).toString("hex");
     tvAuthTokens.set(inviteAuthToken, {
       roomId: targetRoomId,
       expiresAt: Date.now() + 2 * 60 * 60 * 1e3
@@ -73898,9 +74215,9 @@ var handleRoomCloudAndPollMessage = async (type, payload, ws, ctx) => {
 // server/services/roomPubSubBridge.ts
 init_distributedStore();
 init_logger();
-import crypto22 from "crypto";
+import crypto23 from "crypto";
 import { EventEmitter } from "events";
-var NODE_ID = crypto22.randomUUID().slice(0, 8);
+var NODE_ID = crypto23.randomUUID().slice(0, 8);
 var ROOM_QUEUE_KEY = "pubsub:room-queue-v2";
 var RoomPubSubBridge = class extends EventEmitter {
   publishedCount = 0;
@@ -76793,7 +77110,7 @@ function createRoomHub(app2, wss2) {
       };
     }
     const { room } = getOrCreateRoom(targetRoomId, params.roomNameHint);
-    const tvAuthToken = crypto23.randomBytes(16).toString("hex");
+    const tvAuthToken = crypto24.randomBytes(16).toString("hex");
     const tokenEntry = {
       roomId: targetRoomId,
       expiresAt: Date.now() + 2 * 60 * 60 * 1e3
@@ -77100,8 +77417,8 @@ function createRoomHub(app2, wss2) {
 // server/services/aiMovieRequestService.ts
 init_lruCache2();
 init_logger();
-import crypto24 from "node:crypto";
-import { GoogleGenAI as GoogleGenAI4, Type as Type5, ThinkingLevel as ThinkingLevel3 } from "@google/genai";
+import crypto25 from "node:crypto";
+import { GoogleGenAI as GoogleGenAI4, Type as Type4, ThinkingLevel as ThinkingLevel3 } from "@google/genai";
 
 // server/services/aiMovieSearchHelpers.ts
 function localizedStep(lang, es, ca, en) {
@@ -77332,7 +77649,7 @@ async function verifyAndBuildCatalogMovie(candidate) {
       ...sourcesFound.length === 0 ? ["Castellano", "Latino", "VOSE"] : []
     ])
   );
-  const itemId = tmdbId ? `tmdb-${mediaType}-${tmdbId}` : `ai-${mediaType}-${crypto24.createHash("md5").update(candidate.title).digest("hex").slice(0, 10)}`;
+  const itemId = tmdbId ? `tmdb-${mediaType}-${tmdbId}` : `ai-${mediaType}-${crypto25.createHash("md5").update(candidate.title).digest("hex").slice(0, 10)}`;
   const item = {
     id: itemId,
     tmdbId,
@@ -77397,23 +77714,23 @@ Respond strictly in JSON matching the schema.`,
       thinkingConfig: { thinkingLevel: ThinkingLevel3.LOW },
       responseMimeType: "application/json",
       responseSchema: {
-        type: Type5.OBJECT,
+        type: Type4.OBJECT,
         properties: {
           candidates: {
-            type: Type5.ARRAY,
+            type: Type4.ARRAY,
             items: {
-              type: Type5.OBJECT,
+              type: Type4.OBJECT,
               properties: {
-                spanishTitle: { type: Type5.STRING, description: "Spanish localized title" },
-                originalTitle: { type: Type5.STRING, description: "Original English or native title" },
-                releaseYear: { type: Type5.STRING, description: "4-digit release year if known" },
-                mediaType: { type: Type5.STRING, description: "Either movie or tv" },
+                spanishTitle: { type: Type4.STRING, description: "Spanish localized title" },
+                originalTitle: { type: Type4.STRING, description: "Original English or native title" },
+                releaseYear: { type: Type4.STRING, description: "4-digit release year if known" },
+                mediaType: { type: Type4.STRING, description: "Either movie or tv" },
                 altQueries: {
-                  type: Type5.ARRAY,
-                  items: { type: Type5.STRING },
+                  type: Type4.ARRAY,
+                  items: { type: Type4.STRING },
                   description: "Alternative short search strings for catalog/TMDB lookup"
                 },
-                note: { type: Type5.STRING, description: "Short 1-sentence identification reason" }
+                note: { type: Type4.STRING, description: "Short 1-sentence identification reason" }
               },
               required: ["spanishTitle", "originalTitle", "mediaType", "altQueries", "note"]
             }
@@ -77666,7 +77983,7 @@ function startAiMovieRequest(opts) {
   const cleanQuery = String(opts.query || "").trim().slice(0, 180);
   const lang = String(opts.lang || "es").slice(0, 5);
   const preferredType = opts.mediaType === "movie" || opts.mediaType === "tv" ? opts.mediaType : "all";
-  const jobId = crypto24.randomBytes(6).toString("hex");
+  const jobId = crypto25.randomBytes(6).toString("hex");
   const now = Date.now();
   const job = {
     jobId,
@@ -77839,9 +78156,9 @@ function rankCandidateTracks({
 
 // server/routes/spaFrontendMount.ts
 init_logger();
-import fs21 from "fs";
-import path19 from "path";
-import express2 from "express";
+import fs22 from "fs";
+import path20 from "path";
+import express3 from "express";
 function mountSpaFrontend(app2, deps) {
   const { rootDir, isProd, httpServer: httpServer2, getPublicOrigin: getPublicOrigin2, sendSmartTvReceiverHtml: sendSmartTvReceiverHtml2 } = deps;
   if (!isProd) {
@@ -77885,9 +78202,9 @@ function mountSpaFrontend(app2, deps) {
       const isMusicReq = isMusicAppPath(req.path);
       if (req.method === "GET" && viteInstance && (isMusicReq || shouldInjectDeepLinkOg(req.path))) {
         try {
-          const indexHtmlPath = path19.resolve(rootDir, "index.html");
+          const indexHtmlPath = path20.resolve(rootDir, "index.html");
           const [rawHtml, ogMeta] = await Promise.all([
-            fs21.promises.readFile(indexHtmlPath, "utf8"),
+            fs22.promises.readFile(indexHtmlPath, "utf8"),
             shouldInjectDeepLinkOg(req.path) ? resolveOpenGraphMetaForRequest(req.originalUrl, getPublicOrigin2(req)) : Promise.resolve(null)
           ]);
           const transformed = await viteInstance.transformIndexHtml(req.originalUrl, rawHtml);
@@ -77904,7 +78221,7 @@ function mountSpaFrontend(app2, deps) {
         } catch {
         }
       }
-      const isHtmlNav = req.method === "GET" && (req.path === "/" || req.path === "/index.html" || !path19.extname(req.path) && String(req.headers.accept || "").includes("text/html"));
+      const isHtmlNav = req.method === "GET" && (req.path === "/" || req.path === "/index.html" || !path20.extname(req.path) && String(req.headers.accept || "").includes("text/html"));
       if (isHtmlNav) {
         const noStoreValue = "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
         const origSetHeader = res.setHeader.bind(res);
@@ -77922,21 +78239,21 @@ function mountSpaFrontend(app2, deps) {
     });
     return;
   }
-  const distDir = path19.resolve(rootDir, "dist");
-  const distIndex = path19.join(distDir, "index.html");
+  const distDir = path20.resolve(rootDir, "dist");
+  const distIndex = path20.join(distDir, "index.html");
   let cachedDistIndexHtml = null;
-  if (fs21.existsSync(distDir)) {
+  if (fs22.existsSync(distDir)) {
     app2.use(
-      express2.static(distDir, {
+      express3.static(distDir, {
         maxAge: "30d",
         etag: true,
         lastModified: true,
         setHeaders: (res, filePath) => {
-          if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.includes(`${path19.sep}tv${path19.sep}`)) {
+          if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.includes(`${path20.sep}tv${path20.sep}`)) {
             res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
             return;
           }
-          if (filePath.includes(`${path19.sep}assets${path19.sep}`) && /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath)) {
+          if (filePath.includes(`${path20.sep}assets${path20.sep}`) && /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath)) {
             res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
           }
         }
@@ -77958,12 +78275,12 @@ function mountSpaFrontend(app2, deps) {
       return res.status(404).setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0").type("text/plain").send("Asset not found");
     }
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
-    if (fs21.existsSync(distIndex)) {
+    if (fs22.existsSync(distIndex)) {
       const isMusicReq = isMusicAppPath(req.path);
       if (isMusicReq || shouldInjectDeepLinkOg(req.path)) {
         try {
           if (cachedDistIndexHtml === null) {
-            cachedDistIndexHtml = await fs21.promises.readFile(distIndex, "utf8");
+            cachedDistIndexHtml = await fs22.promises.readFile(distIndex, "utf8");
           }
           const ogMeta = shouldInjectDeepLinkOg(req.path) ? await resolveOpenGraphMetaForRequest(req.originalUrl, getPublicOrigin2(req)) : null;
           let finalHtml = ogMeta ? injectDynamicOgMeta(cachedDistIndexHtml, ogMeta) : cachedDistIndexHtml;
@@ -78169,20 +78486,20 @@ function getImprovementsSummary() {
 
 // server/services/workerBridge.ts
 init_logger();
-import fs22 from "fs";
-import path20 from "path";
-import { fileURLToPath as fileURLToPath2 } from "url";
+import fs23 from "fs";
+import path21 from "path";
+import { fileURLToPath as fileURLToPath3 } from "url";
 import { Worker } from "worker_threads";
-var __filename2 = fileURLToPath2(import.meta.url);
-var __dirname2 = path20.dirname(__filename2);
+var __filename3 = fileURLToPath3(import.meta.url);
+var __dirname3 = path21.dirname(__filename3);
 var BackgroundWorkerBridge = class {
   worker = null;
   heartbeatTimer = null;
   lastPongAt = 0;
   start() {
     if (process.env.NODE_ENV === "test" || this.worker) return;
-    const tsPath = path20.resolve(__dirname2, "../workers/backgroundWorker.ts");
-    if (!fs22.existsSync(tsPath)) {
+    const tsPath = path21.resolve(__dirname3, "../workers/backgroundWorker.ts");
+    if (!fs23.existsSync(tsPath)) {
       runtimeMetrics.updateWorkerStatus({ mode: "in-process", healthy: true });
       return;
     }
@@ -78257,8 +78574,8 @@ init_env();
 init_logger();
 
 // server/services/adminAuthService.ts
-import crypto25 from "crypto";
-import fs23 from "fs";
+import crypto26 from "crypto";
+import fs24 from "fs";
 import { getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 
@@ -78288,7 +78605,7 @@ var DEFAULT_ADMIN_EMAILS = [
 // server/services/adminAuthService.ts
 init_distributedStore();
 var CLAIMED_ADMIN_PATH = "/tmp/riffan-admin-claim-v1.json";
-var SESSION_SECRET = String(process.env.ADMIN_SESSION_SECRET || "").trim() || crypto25.randomBytes(32).toString("hex");
+var SESSION_SECRET = String(process.env.ADMIN_SESSION_SECRET || "").trim() || crypto26.randomBytes(32).toString("hex");
 var inMemoryClaim = null;
 var claimLoadedFromStore = false;
 function getAllowedAdminEmails() {
@@ -78308,8 +78625,8 @@ async function loadClaimedAdminRecord() {
   if (!claimLoadedFromStore) {
     claimLoadedFromStore = true;
     try {
-      if (fs23.existsSync(CLAIMED_ADMIN_PATH)) {
-        const raw = await fs23.promises.readFile(CLAIMED_ADMIN_PATH, "utf8");
+      if (fs24.existsSync(CLAIMED_ADMIN_PATH)) {
+        const raw = await fs24.promises.readFile(CLAIMED_ADMIN_PATH, "utf8");
         const parsed = JSON.parse(raw);
         if (parsed?.salt && parsed?.hash) {
           inMemoryClaim = {
@@ -78333,15 +78650,15 @@ async function loadClaimedAdminRecord() {
   return inMemoryClaim;
 }
 function hashPasscodeScrypt(passcode, saltHex) {
-  const salt = saltHex || crypto25.randomBytes(16).toString("hex");
-  const derived = crypto25.scryptSync(passcode, salt, 64).toString("hex");
+  const salt = saltHex || crypto26.randomBytes(16).toString("hex");
+  const derived = crypto26.scryptSync(passcode, salt, 64).toString("hex");
   return { salt, hash: derived };
 }
 function constantTimeStringMatch(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return crypto25.timingSafeEqual(bufA, bufB);
+  return crypto26.timingSafeEqual(bufA, bufB);
 }
 async function getAdminAuthStatus() {
   const envPasscode = String(process.env.ADMIN_PASSCODE || "").trim();
@@ -78376,7 +78693,7 @@ async function claimInitialAdminPasscode(passcode, label = "admin") {
   };
   inMemoryClaim = record;
   try {
-    await fs23.promises.writeFile(CLAIMED_ADMIN_PATH, JSON.stringify(record), "utf8");
+    await fs24.promises.writeFile(CLAIMED_ADMIN_PATH, JSON.stringify(record), "utf8");
   } catch {
   }
   if (isDistributedStoreEnabled()) {
@@ -78462,7 +78779,7 @@ async function verifyFirebaseAdminIdToken(idToken) {
 }
 function signAdminSessionToken(claims) {
   const payloadB64 = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
-  const sig = crypto25.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
+  const sig = crypto26.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
   return `${payloadB64}.${sig}`;
 }
 function verifyAdminSessionToken(token) {
@@ -78470,7 +78787,7 @@ function verifyAdminSessionToken(token) {
   if (parts.length !== 2) return null;
   const [payloadB64, sigB64] = parts;
   if (!payloadB64 || !sigB64) return null;
-  const expectedSig = crypto25.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
+  const expectedSig = crypto26.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
   if (!constantTimeStringMatch(sigB64, expectedSig)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
@@ -78977,8 +79294,8 @@ function registerAdminRoutes(app2, deps) {
 init_env();
 init_ssrfGuard();
 init_tizenConfigGenerator();
-import fs24 from "fs";
-import path21 from "path";
+import fs25 from "fs";
+import path22 from "path";
 var MAX_MANIFEST_FILES = 400;
 var SKIP_EXTS = /* @__PURE__ */ new Set([".apk", ".wgt", ".map", ".ipa", ".aab"]);
 var SKIP_FILES = /* @__PURE__ */ new Set(["sw.js", "config.xml", "registerSW.js"]);
@@ -78986,19 +79303,19 @@ function walkSafeDistFiles(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES) return;
   let entries = [];
   try {
-    entries = fs24.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs25.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (out.length >= MAX_MANIFEST_FILES) break;
-    const fullPath = path21.join(currentDir, entry.name);
-    const rel = path21.relative(baseDir, fullPath).replace(/\\/g, "/");
+    const fullPath = path22.join(currentDir, entry.name);
+    const rel = path22.relative(baseDir, fullPath).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (rel === "assets/aistudio" || rel.startsWith(".")) continue;
       walkSafeDistFiles(baseDir, fullPath, out);
     } else if (entry.isFile()) {
-      const ext = path21.extname(entry.name).toLowerCase();
+      const ext = path22.extname(entry.name).toLowerCase();
       if (SKIP_EXTS.has(ext) || SKIP_FILES.has(entry.name) || entry.name.startsWith("workbox-")) {
         continue;
       }
@@ -79008,10 +79325,10 @@ function walkSafeDistFiles(baseDir, currentDir, out) {
 }
 function registerTizenRoutes(app2, rootDir) {
   app2.get("/api/tv/tizen-wgt-manifest", (_req, res) => {
-    const distDir = path21.resolve(rootDir, "dist");
-    const distIndex = path21.join(distDir, "index.html");
+    const distDir = path22.resolve(rootDir, "dist");
+    const distIndex = path22.join(distDir, "index.html");
     const files = [];
-    if (fs24.existsSync(distIndex)) {
+    if (fs25.existsSync(distIndex)) {
       walkSafeDistFiles(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -79022,7 +79339,7 @@ function registerTizenRoutes(app2, rootDir) {
         defaultPackageId: "RiffanTv01"
       });
     }
-    const publicDir = path21.resolve(rootDir, "public");
+    const publicDir = path22.resolve(rootDir, "public");
     const candidatePublic = [
       "pwa-192x192.png",
       "pwa-512x512.png",
@@ -79060,11 +79377,11 @@ function registerTizenRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs24.existsSync(path21.join(publicDir, rel))) {
+      if (fs25.existsSync(path22.join(publicDir, rel))) {
         files.push(rel);
       }
     }
-    walkSafeDistFiles(publicDir, path21.join(publicDir, "assets", "games"), files);
+    walkSafeDistFiles(publicDir, path22.join(publicDir, "assets", "games"), files);
     res.setHeader("Cache-Control", "no-cache");
     return res.json({
       ok: true,
@@ -79122,29 +79439,29 @@ function registerTizenRoutes(app2, rootDir) {
         disableScreenSaver: true
       });
       zip.file("config.xml", xml);
-      const publicDir = path21.resolve(rootDir, "public");
-      const iconPath512 = path21.join(publicDir, "pwa-512x512.png");
-      const iconPath192 = path21.join(publicDir, "pwa-192x192.png");
-      if (fs24.existsSync(iconPath512)) {
-        zip.file("icon.png", fs24.readFileSync(iconPath512));
-      } else if (fs24.existsSync(iconPath192)) {
-        zip.file("icon.png", fs24.readFileSync(iconPath192));
+      const publicDir = path22.resolve(rootDir, "public");
+      const iconPath512 = path22.join(publicDir, "pwa-512x512.png");
+      const iconPath192 = path22.join(publicDir, "pwa-192x192.png");
+      if (fs25.existsSync(iconPath512)) {
+        zip.file("icon.png", fs25.readFileSync(iconPath512));
+      } else if (fs25.existsSync(iconPath192)) {
+        zip.file("icon.png", fs25.readFileSync(iconPath192));
       }
-      const distDir = path21.resolve(rootDir, "dist");
-      const distIndex = path21.join(distDir, "index.html");
-      if (fs24.existsSync(distIndex) && req.query.mode === "bundle") {
+      const distDir = path22.resolve(rootDir, "dist");
+      const distIndex = path22.join(distDir, "index.html");
+      if (fs25.existsSync(distIndex) && req.query.mode === "bundle") {
         const files = [];
         walkSafeDistFiles(distDir, distDir, files);
         for (const rel of files) {
-          const fullPath = path21.join(distDir, rel);
+          const fullPath = path22.join(distDir, rel);
           if (rel === "index.html") {
-            let html = fs24.readFileSync(fullPath, "utf8");
+            let html = fs25.readFileSync(fullPath, "utf8");
             html = html.replace(/(href|src)="\/assets\//g, '$1="./assets/').replace(/(href|src)="\/tv\//g, '$1="./tv/').replace(/(href|src)="\/vendor\//g, '$1="./vendor/').replace(/(href|src)="\/(favicon[^"]*|apple-touch-icon\.png|icon\.svg|pwa-[^"]*|music-[^"]*|logo-[^"]*|manifest\.webmanifest)"/g, '$1="./$2"').replace(/<script[^>]*src=["\x27]\.?\/registerSW\.js["\x27][^>]*><\/script>/gi, "");
             const { buildTizenRuntimeShimScript: buildTizenRuntimeShimScript2 } = await Promise.resolve().then(() => (init_tizenWgtBuilder(), tizenWgtBuilder_exports));
             html = html.replace("<head>", "<head>\n" + buildTizenRuntimeShimScript2(targetOrigin));
             zip.file("index.html", html);
-          } else if (fs24.existsSync(fullPath)) {
-            zip.file(rel, fs24.readFileSync(fullPath));
+          } else if (fs25.existsSync(fullPath)) {
+            zip.file(rel, fs25.readFileSync(fullPath));
           }
         }
       } else {
@@ -79168,8 +79485,8 @@ function registerTizenRoutes(app2, rootDir) {
     }
   });
   app2.get("/api/tv/tizen-workflow.yml", (_req, res) => {
-    const workflowPath = path21.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
-    if (!fs24.existsSync(workflowPath)) {
+    const workflowPath = path22.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
+    if (!fs25.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -79181,8 +79498,8 @@ function registerTizenRoutes(app2, rootDir) {
 // server/routes/webosRoutes.ts
 init_env();
 init_ssrfGuard();
-import fs25 from "fs";
-import path22 from "path";
+import fs26 from "fs";
+import path23 from "path";
 
 // src/utils/webosConfigGenerator.ts
 var PUBLISHED_RIFFAN_ORIGIN = "https://riffan.ai.studio";
@@ -79751,19 +80068,19 @@ function walkSafeDistFiles2(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES2) return;
   let entries = [];
   try {
-    entries = fs25.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs26.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (out.length >= MAX_MANIFEST_FILES2) break;
-    const fullPath = path22.join(currentDir, entry.name);
-    const rel = path22.relative(baseDir, fullPath).replace(/\\/g, "/");
+    const fullPath = path23.join(currentDir, entry.name);
+    const rel = path23.relative(baseDir, fullPath).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (rel === "assets/aistudio" || rel.startsWith(".")) continue;
       walkSafeDistFiles2(baseDir, fullPath, out);
     } else if (entry.isFile()) {
-      const ext = path22.extname(entry.name).toLowerCase();
+      const ext = path23.extname(entry.name).toLowerCase();
       if (SKIP_EXTS2.has(ext) || SKIP_FILES2.has(entry.name) || entry.name.startsWith("workbox-")) {
         continue;
       }
@@ -79779,10 +80096,10 @@ function parseTargetTier(raw) {
 }
 function registerWebOsRoutes(app2, rootDir) {
   app2.get("/api/tv/webos-manifest", (_req, res) => {
-    const distDir = path22.resolve(rootDir, "dist");
-    const distIndex = path22.join(distDir, "index.html");
+    const distDir = path23.resolve(rootDir, "dist");
+    const distIndex = path23.join(distDir, "index.html");
     const files = [];
-    if (fs25.existsSync(distIndex)) {
+    if (fs26.existsSync(distIndex)) {
       walkSafeDistFiles2(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -79793,7 +80110,7 @@ function registerWebOsRoutes(app2, rootDir) {
         defaultAppId: "com.riffantv.webos"
       });
     }
-    const publicDir = path22.resolve(rootDir, "public");
+    const publicDir = path23.resolve(rootDir, "public");
     const candidatePublic = [
       "pwa-192x192.png",
       "pwa-512x512.png",
@@ -79831,11 +80148,11 @@ function registerWebOsRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs25.existsSync(path22.join(publicDir, rel))) {
+      if (fs26.existsSync(path23.join(publicDir, rel))) {
         files.push(rel);
       }
     }
-    walkSafeDistFiles2(publicDir, path22.join(publicDir, "assets", "games"), files);
+    walkSafeDistFiles2(publicDir, path23.join(publicDir, "assets", "games"), files);
     res.setHeader("Cache-Control", "no-cache");
     return res.json({
       ok: true,
@@ -79894,26 +80211,26 @@ function registerWebOsRoutes(app2, rootDir) {
       const files = [];
       const appInfoJson = generateWebOsAppInfoJson({ appId, appName, version, targetTier });
       files.push({ relPath: "appinfo.json", bytes: Buffer.from(appInfoJson, "utf8") });
-      const publicDir = path22.resolve(rootDir, "public");
-      const iconPath192 = path22.join(publicDir, "pwa-192x192.png");
-      const iconPath512 = path22.join(publicDir, "pwa-512x512.png");
-      if (fs25.existsSync(iconPath192)) {
-        files.push({ relPath: "icon.png", bytes: fs25.readFileSync(iconPath192) });
+      const publicDir = path23.resolve(rootDir, "public");
+      const iconPath192 = path23.join(publicDir, "pwa-192x192.png");
+      const iconPath512 = path23.join(publicDir, "pwa-512x512.png");
+      if (fs26.existsSync(iconPath192)) {
+        files.push({ relPath: "icon.png", bytes: fs26.readFileSync(iconPath192) });
       }
-      if (fs25.existsSync(iconPath512)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs25.readFileSync(iconPath512) });
-      } else if (fs25.existsSync(iconPath192)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs25.readFileSync(iconPath192) });
+      if (fs26.existsSync(iconPath512)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs26.readFileSync(iconPath512) });
+      } else if (fs26.existsSync(iconPath192)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs26.readFileSync(iconPath192) });
       }
-      const distDir = path22.resolve(rootDir, "dist");
-      const distIndex = path22.join(distDir, "index.html");
-      if (fs25.existsSync(distIndex) && req.query.mode === "bundle") {
+      const distDir = path23.resolve(rootDir, "dist");
+      const distIndex = path23.join(distDir, "index.html");
+      if (fs26.existsSync(distIndex) && req.query.mode === "bundle") {
         const distFiles = [];
         walkSafeDistFiles2(distDir, distDir, distFiles);
         for (const rel of distFiles) {
-          const fullPath = path22.join(distDir, rel);
+          const fullPath = path23.join(distDir, rel);
           if (rel === "index.html") {
-            const rawHtml = fs25.readFileSync(fullPath, "utf8");
+            const rawHtml = fs26.readFileSync(fullPath, "utf8");
             files.push({
               relPath: "index.html",
               bytes: Buffer.from(
@@ -79921,8 +80238,8 @@ function registerWebOsRoutes(app2, rootDir) {
                 "utf8"
               )
             });
-          } else if (fs25.existsSync(fullPath)) {
-            files.push({ relPath: rel, bytes: fs25.readFileSync(fullPath) });
+          } else if (fs26.existsSync(fullPath)) {
+            files.push({ relPath: rel, bytes: fs26.readFileSync(fullPath) });
           }
         }
       } else {
@@ -79970,8 +80287,8 @@ function registerWebOsRoutes(app2, rootDir) {
     }
   });
   app2.get("/api/tv/webos-workflow.yml", (_req, res) => {
-    const workflowPath = path22.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
-    if (!fs25.existsSync(workflowPath)) {
+    const workflowPath = path23.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
+    if (!fs26.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -79982,8 +80299,8 @@ function registerWebOsRoutes(app2, rootDir) {
 
 // server.ts
 dns4.setDefaultResultOrder("ipv4first");
-var __filename3 = fileURLToPath3(import.meta.url);
-var __dirname3 = path23.dirname(__filename3);
+var __filename4 = fileURLToPath4(import.meta.url);
+var __dirname4 = path24.dirname(__filename4);
 function getPublicOrigin(req) {
   return resolveSafePublicOrigin(
     {
@@ -79996,7 +80313,7 @@ function getPublicOrigin(req) {
     ENV.publicDomain || "riffan.ai.studio"
   );
 }
-var app = express3();
+var app = express4();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
 app.set("etag", "strong");
@@ -80039,9 +80356,9 @@ app.use(
   })
 );
 app.use(securityHeadersMiddleware);
-app.use("/api/ai", express3.json({ limit: "10mb" }));
-app.use("/api/music/match-tracks", express3.json({ limit: "10mb" }));
-app.use(express3.json({ limit: "2mb" }));
+app.use("/api/ai", express4.json({ limit: "10mb" }));
+app.use("/api/music/match-tracks", express4.json({ limit: "10mb" }));
+app.use(express4.json({ limit: "2mb" }));
 app.use((req, res, next) => {
   if (!req.path.startsWith("/api")) return next();
   const t0 = Date.now();
@@ -80052,7 +80369,7 @@ app.use((req, res, next) => {
 });
 app.use("/api", serviceMeshGatewayMiddleware);
 app.get("/vendor/hls.min.js", (_req, res) => {
-  const hlsPath = path23.resolve(__dirname3, "node_modules", "hls.js", "dist", "hls.min.js");
+  const hlsPath = path24.resolve(__dirname4, "node_modules", "hls.js", "dist", "hls.min.js");
   res.setHeader("Content-Type", "application/javascript; charset=utf-8");
   applyPublicCacheHeaders(res, 86400, 86400);
   res.sendFile(hlsPath);
@@ -80132,6 +80449,7 @@ registerMusicRoutes(app);
 registerVpnGatewayRoutes(app);
 registerEleccionesRoutes(app);
 registerPushRoutes(app);
+registerClipsRoutes(app);
 registerVoiceAssistantRoutes(app, {
   getChannels: getLiveVoiceChannels,
   resolveLogoUrl: resolveOfficialChannelLogoUrl,
@@ -80145,7 +80463,7 @@ geminiLiveBridge = setupGeminiLiveWebSocket(httpServer, {
 app.get(
   ["/RIFFAN-TV-TV.apk", "/riffantv-tv.apk", "/NAIM-CINE-TV.apk", "/tv.apk", "/googletv.apk", "/api/download/apk-tv"],
   (req, res) => sendApkPackageResponse(req, res, {
-    rootDir: __dirname3,
+    rootDir: __dirname4,
     variant: "tv",
     filename: "RIFFAN-TV-TV.apk",
     candidateFilenames: ["RIFFAN-TV-TV.apk", "NAIM-CINE-TV.apk"],
@@ -80157,7 +80475,7 @@ app.get(
 app.get(
   ["/RIFFAN-TV.apk", "/riffantv.apk", "/NAIM-CINE.apk", "/naimcine.apk", "/movil.apk", "/api/download/apk"],
   (req, res) => sendApkPackageResponse(req, res, {
-    rootDir: __dirname3,
+    rootDir: __dirname4,
     variant: "mobile",
     filename: "RIFFAN-TV.apk",
     candidateFilenames: ["RIFFAN-TV.apk", "NAIM-CINE.apk"],
@@ -80169,7 +80487,7 @@ app.get(
 app.get(
   ["/RIFFAN-MUSIC.apk", "/riffan-music.apk", "/riffanmusic.apk", "/music.apk", "/api/download/apk-music"],
   (req, res) => sendApkPackageResponse(req, res, {
-    rootDir: __dirname3,
+    rootDir: __dirname4,
     variant: "music",
     filename: "RIFFAN-MUSIC.apk",
     candidateFilenames: ["RIFFAN-MUSIC.apk"],
@@ -80181,10 +80499,10 @@ app.get(
 app.get("/music-manifest.webmanifest", (_req, res) => {
   res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, must-revalidate");
-  const publicPath = path23.resolve(__dirname3, "public", "music-manifest.webmanifest");
-  const distPath = path23.resolve(__dirname3, "dist", "music-manifest.webmanifest");
-  const target = fs26.existsSync(publicPath) ? publicPath : distPath;
-  if (fs26.existsSync(target)) {
+  const publicPath = path24.resolve(__dirname4, "public", "music-manifest.webmanifest");
+  const distPath = path24.resolve(__dirname4, "dist", "music-manifest.webmanifest");
+  const target = fs27.existsSync(publicPath) ? publicPath : distPath;
+  if (fs27.existsSync(target)) {
     return res.sendFile(target);
   }
   return res.status(404).json({ error: "Music manifest not found" });
@@ -80196,17 +80514,17 @@ function sendSmartTvReceiverHtml(res) {
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   res.setHeader("Surrogate-Control", "no-store");
-  const publicPath = path23.resolve(__dirname3, "public", "tv-receiver.html");
-  const distPath = path23.resolve(__dirname3, "dist", "tv-receiver.html");
-  const target = fs26.existsSync(publicPath) ? publicPath : distPath;
-  if (!fs26.existsSync(target)) {
+  const publicPath = path24.resolve(__dirname4, "public", "tv-receiver.html");
+  const distPath = path24.resolve(__dirname4, "dist", "tv-receiver.html");
+  const target = fs27.existsSync(publicPath) ? publicPath : distPath;
+  if (!fs27.existsSync(target)) {
     res.status(404).type("text/plain").send("TV receiver not found");
     return;
   }
   try {
-    const sig = getTvBuildSignature(__dirname3);
+    const sig = getTvBuildSignature(__dirname4);
     if (!cachedTvHtmlBody || cachedTvHtmlSig !== sig) {
-      const raw = fs26.readFileSync(target, "utf8");
+      const raw = fs27.readFileSync(target, "utf8");
       const buildMetaTag = `<script>window.__RIFFAN_TV_BUILD__=${JSON.stringify(sig)};window.__RIFFAN_TV_AUTO_UPDATE__=true;</script>`;
       cachedTvHtmlBody = raw.replace("<head>", `<head>
     ${buildMetaTag}`).replace(/((?:href|src)=["'])(\/tv\/[^"'?]+\.(?:css|js))(["'])/gi, `$1$2?v=${sig}$3`).replace(/((?:href|src)=["'])(\/vendor\/[^"'?]+\.js)(["'])/gi, `$1$2?v=${sig}$3`);
@@ -80281,12 +80599,12 @@ registerDetailsAndSubtitlesRoutes(app, {
   resolveTmdbIdByTitle,
   extractLocalizedTmdbTitleHints
 });
-registerTizenRoutes(app, __dirname3);
-registerWebOsRoutes(app, __dirname3);
+registerTizenRoutes(app, __dirname4);
+registerWebOsRoutes(app, __dirname4);
 registerCastRoutes(app);
 app.get("/api/audit/100-points", (_req, res) => {
-  const auditPath = path23.resolve(__dirname3, "auditoria-riffantv-100-puntos.md");
-  if (!fs26.existsSync(auditPath)) {
+  const auditPath = path24.resolve(__dirname4, "auditoria-riffantv-100-puntos.md");
+  if (!fs27.existsSync(auditPath)) {
     return res.status(404).json({ error: "Audit report not found" });
   }
   res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -80295,8 +80613,8 @@ app.get("/api/audit/100-points", (_req, res) => {
   return res.sendFile(auditPath);
 });
 app.get("/api/audit/100-improvements", (_req, res) => {
-  const auditPath = path23.resolve(__dirname3, "auditoria-100-mejoras-f1-f11.md");
-  if (!fs26.existsSync(auditPath)) {
+  const auditPath = path24.resolve(__dirname4, "auditoria-100-mejoras-f1-f11.md");
+  if (!fs27.existsSync(auditPath)) {
     return res.status(404).json({ error: "100 improvements report not found" });
   }
   res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -80313,19 +80631,19 @@ app.get("/api/gyro/active-room", (_req, res) => {
   return res.json({ ok: true, active: getLatestActiveGyroRoom() });
 });
 app.get("/sw-push.js", (_req, res) => {
-  const publicPushSw = path23.resolve(__dirname3, "public", "sw-push.js");
-  const distPushSw = path23.resolve(__dirname3, "dist", "sw-push.js");
-  const target = fs26.existsSync(publicPushSw) ? publicPushSw : distPushSw;
+  const publicPushSw = path24.resolve(__dirname4, "public", "sw-push.js");
+  const distPushSw = path24.resolve(__dirname4, "dist", "sw-push.js");
+  const target = fs27.existsSync(publicPushSw) ? publicPushSw : distPushSw;
   res.setHeader("Content-Type", "application/javascript; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, must-revalidate");
-  if (fs26.existsSync(target)) {
+  if (fs27.existsSync(target)) {
     return res.sendFile(target);
   }
   return res.status(404).type("text/plain").send("// sw-push.js not found");
 });
 app.get(["/sw.js", "/service-worker.js"], (_req, res) => {
-  const distSw = path23.resolve(__dirname3, "dist", "sw.js");
-  if (ENV.isProd && fs26.existsSync(distSw)) {
+  const distSw = path24.resolve(__dirname4, "dist", "sw.js");
+  if (ENV.isProd && fs27.existsSync(distSw)) {
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
     return res.sendFile(distSw);
@@ -80353,7 +80671,7 @@ async function startServer() {
   });
   app.use(expressErrorHandler);
   mountSpaFrontend(app, {
-    rootDir: __dirname3,
+    rootDir: __dirname4,
     isProd,
     httpServer,
     getPublicOrigin,

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, RotateCcw, RotateCw, SkipForward, Tv, Unlock } from 'lucide-react';
+import { Check, RotateCcw, RotateCw, SkipForward, Tv, Unlock, X } from 'lucide-react';
 import {
   RiffanChatIcon,
   RiffanCloseIcon,
@@ -12,6 +12,7 @@ import {
 } from '../ui/RiffanIcons';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
+import { useAppStore } from '../../store/useAppStore';
 import { findActiveSubtitleText, ParsedSubtitleCue } from '../../utils/subtitles';
 import type { StreamRefreshPhase } from './playerTypes';
 import type {
@@ -126,6 +127,8 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   isTouchLocked = false,
   onToggleTouchLock,
 }) => {
+  const liveDvrEnabled = useAppStore((s) => s.liveDvrEnabled);
+  const canSeekStream = !videoState.isLive || liveDvrEnabled;
   return (
     <>
       {!isMinimized && !isCompressed && (
@@ -429,7 +432,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               showControls ? 'opacity-100' : 'opacity-0'
             }`}
           >
-            {!videoState.isLive && (
+            {canSeekStream && (
               <button
                 type="button"
                 disabled={!showControls}
@@ -462,7 +465,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               )}
             </button>
 
-            {!videoState.isLive && (
+            {canSeekStream && (
               <button
                 type="button"
                 disabled={!showControls}

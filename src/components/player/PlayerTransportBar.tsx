@@ -1,5 +1,5 @@
 import React from 'react';
-import { AudioLines, Check, RotateCw, Settings2, Subtitles, Upload } from 'lucide-react';
+import { AudioLines, Check, RotateCw, Scissors, Settings2, Subtitles, Upload } from 'lucide-react';
 import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -47,12 +47,14 @@ interface PlayerTransportBarProps {
   onToggleFullscreen: (e?: React.MouseEvent) => void;
   isTouchLocked?: boolean;
   onSeekRelative?: (delta: number, e?: React.MouseEvent) => void;
-  tacticalVisionEnabled?: boolean;
-  onToggleTacticalVision?: () => void;
   subtitleTracks?: SubtitleTrackItem[];
   activeSubId?: string;
   onSelectSubtitleTrack?: (trackId: string) => void;
   subtitleFileInputRef?: React.RefObject<HTMLInputElement | null>;
+  liveDvrEnabled?: boolean;
+  dvrRange?: { start: number; end: number } | null;
+  onJumpToLive?: (e?: React.MouseEvent) => void;
+  onOpenInstantClip?: (e?: React.MouseEvent) => void;
 }
 
 export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
@@ -92,6 +94,10 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   activeSubId = 'off',
   onSelectSubtitleTrack,
   subtitleFileInputRef,
+  liveDvrEnabled = false,
+  dvrRange = null,
+  onJumpToLive,
+  onOpenInstantClip,
 }) => {
   const t = UI_COPY[lang];
   const controlsActive = showControls && !isTouchLocked;
@@ -103,6 +109,9 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   const menuHeightClass = shouldRotate90
     ? 'max-h-[min(190px,46vw)]'
     : 'max-h-[min(220px,calc(100dvh-6.25rem))]';
+  const showDvrScrubber = Boolean(isLive && liveDvrEnabled && dvrRange && dvrRange.end > dvrRange.start + 1);
+  const dvrBehindSec = showDvrScrubber && dvrRange ? Math.max(0, Math.round(dvrRange.end - currentTime)) : 0;
+  const isBehindLive = showDvrScrubber && dvrBehindSec > 6;
 
   return (
     <div
@@ -115,57 +124,66 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
           : 'px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3'
       } ${controlsActive ? 'opacity-100' : 'opacity-0'}`}
     >
-      {/* Protected Legible Timeline Scrubber (Rotation-aware for 90deg Landscape) */}
-      {!isLive && duration > 0 && (
-        <div
-          onClick={(e) => {
-            e.stopPropagation();
-            if (!shouldRotate90) return;
-            const rect = e.currentTarget.getBoundingClientRect();
-            const ratio = Math.max(
-              0,
-              Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height))
-            );
-            onScrub(Math.round(ratio * duration));
-          }}
-          onTouchMove={(e) => {
-            if (!shouldRotate90 || !e.touches[0]) return;
-            e.stopPropagation();
-            const rect = e.currentTarget.getBoundingClientRect();
-            const ratio = Math.max(
-              0,
-              Math.min(1, (e.touches[0].clientY - rect.top) / Math.max(1, rect.height))
-            );
-            onScrub(Math.round(ratio * duration));
-          }}
-          className={`relative h-7 flex items-center px-1 mb-0.5 ${
-            controlsActive ? 'pointer-events-auto' : 'pointer-events-none'
-          }`}
-        >
-          <div className="relative w-full h-1.5 rounded-full bg-white/25 overflow-hidden pointer-events-none shadow-inner">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#9146FF] to-[#38BDF8] transition-[width] duration-100"
-              style={{
-                width: `${Math.min(100, Math.max(0, (Math.min(currentTime, duration) / Math.max(1, duration)) * 100))}%`,
-              }}
+      {/* Protected Legible Timeline Scrubber (VOD + Live DVR 10m, Rotation-aware for 90deg Landscape) */}
+      {((!isLive && duration > 0) || showDvrScrubber) && (() => {
+        const minSec = showDvrScrubber && dvrRange ? dvrRange.start : 0;
+        const maxSec = showDvrScrubber && dvrRange ? dvrRange.end : Math.max(1, duration);
+        const span = Math.max(1, maxSec - minSec);
+        const clampedVal = Math.max(minSec, Math.min(maxSec, currentTime));
+        const pct = Math.min(100, Math.max(0, ((clampedVal - minSec) / span) * 100));
+        return (
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!shouldRotate90) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratio = Math.max(
+                0,
+                Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height))
+              );
+              onScrub(Math.round(minSec + ratio * span));
+            }}
+            onTouchMove={(e) => {
+              if (!shouldRotate90 || !e.touches[0]) return;
+              e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratio = Math.max(
+                0,
+                Math.min(1, (e.touches[0].clientY - rect.top) / Math.max(1, rect.height))
+              );
+              onScrub(Math.round(minSec + ratio * span));
+            }}
+            className={`relative h-7 flex items-center px-1 mb-0.5 ${
+              controlsActive ? 'pointer-events-auto' : 'pointer-events-none'
+            }`}
+          >
+            <div className="relative w-full h-1.5 rounded-full bg-white/25 overflow-hidden pointer-events-none shadow-inner">
+              <div
+                className={`h-full rounded-full transition-[width] duration-100 ${
+                  showDvrScrubber
+                    ? 'bg-gradient-to-r from-rose-500 to-amber-400'
+                    : 'bg-gradient-to-r from-[#9146FF] to-[#38BDF8]'
+                }`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <input
+              type="range"
+              min={minSec}
+              max={maxSec}
+              step={1}
+              value={clampedVal}
+              onChange={(e) => onScrub(Number(e.target.value))}
+              aria-label={
+                showDvrScrubber
+                  ? pickLang(lang, { es: 'Línea de tiempo DVR 10m', ca: 'Línia DVR 10m', en: 'Live DVR timeline' })
+                  : pickLang(lang, { es: 'Línea de tiempo', ca: 'Línia de temps', en: 'Timeline' })
+              }
+              className="absolute inset-x-1 inset-y-0 w-[calc(100%-0.5rem)] h-full cinema-range cinema-range-overlay z-10"
             />
           </div>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(1, duration)}
-            step={1}
-            value={Math.min(currentTime, duration)}
-            onChange={(e) => onScrub(Number(e.target.value))}
-            aria-label={pickLang(lang, {
-              es: 'Línea de tiempo',
-              ca: 'Línia de temps',
-              en: 'Timeline',
-            })}
-            className="absolute inset-x-1 inset-y-0 w-[calc(100%-0.5rem)] h-full cinema-range cinema-range-overlay z-10"
-          />
-        </div>
-      )}
+        );
+      })()}
 
       <div
         onClick={(e) => e.stopPropagation()}
@@ -227,10 +245,32 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
           </div>
 
           {isLive ? (
-            <div className="flex items-center gap-1.5 pl-1 text-[11px] sm:text-xs font-bold text-white whitespace-nowrap">
-              <span className="w-2 h-2 rounded-full bg-[#EB0400]" />
-              <span>{t.liveNow}</span>
-            </div>
+            <button
+              type="button"
+              onClick={onJumpToLive}
+              title={pickLang(lang, {
+                es: 'Ir al borde del directo',
+                ca: 'Anar al directe',
+                en: 'Jump to live edge',
+              })}
+              className="flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-xl hover:bg-white/10 text-[11px] sm:text-xs font-bold text-white whitespace-nowrap cursor-pointer transition-colors"
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isBehindLive ? 'bg-amber-400' : 'bg-[#EB0400]'
+                }`}
+              />
+              {isBehindLive ? (
+                <span className="font-mono tabular-nums text-amber-300">
+                  -{formatTimecode(dvrBehindSec)} · Ir al directo
+                </span>
+              ) : (
+                <span>
+                  {t.liveNow}
+                  {liveDvrEnabled ? ' · DVR' : ''}
+                </span>
+              )}
+            </button>
           ) : (
             <div className="text-[11px] sm:text-xs font-mono tabular-nums text-zinc-200 pl-0.5 whitespace-nowrap shrink-0">
               {formatTimecode(currentTime)}
@@ -240,8 +280,24 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
           )}
         </div>
 
-        {/* Right Cluster: Fullscreen CC + HUD Audio Track + Video Quality + PiP + Orientation Rotate + Fullscreen */}
+        {/* Right Cluster: Clip MP4 + CC + HUD Audio Track + Video Quality + Orientation Rotate + Fullscreen */}
         <div className="relative flex items-center gap-1 shrink-0">
+          {onOpenInstantClip && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerHaptic('light');
+                onOpenInstantClip(e);
+              }}
+              aria-label="Crear Clip MP4"
+              title="Crear Clip MP4 con marca de agua RiffanTV"
+              className="min-h-[38px] sm:min-h-[40px] px-2 sm:px-2.5 rounded-2xl bg-[#9146FF]/85 hover:bg-[#9146FF] text-[11px] font-bold text-white flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Scissors className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Clip</span>
+            </button>
+          )}
           {!isLive && onSelectSubtitleTrack && (
             <div className="relative">
               <button

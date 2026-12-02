@@ -11,12 +11,14 @@ import {
   createVodPlaybackHealthMonitor,
   isAndroidChromeBrowser,
 } from './hlsHealthWatchdog';
+import { HlsSegmentDvrBuffer } from '../../utils/hlsSegmentDvrBuffer';
 
 interface UseHlsPlaybackEngineOptions {
   lang: AppLanguage;
   videoState: VideoState;
   videoRef: MutableRefObject<HTMLVideoElement | null>;
   hlsRef: MutableRefObject<Hls | null>;
+  hlsDvrBufferRef?: MutableRefObject<HlsSegmentDvrBuffer | null>;
   isApplyingRemoteRef: MutableRefObject<boolean>;
   streamLoadStartRef: MutableRefObject<number>;
   qoeStartupSentForUrlRef: MutableRefObject<string>;
@@ -57,6 +59,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     videoState,
     videoRef,
     hlsRef,
+    hlsDvrBufferRef,
     isApplyingRemoteRef,
     streamLoadStartRef,
     qoeStartupSentForUrlRef,
@@ -93,6 +96,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
   const prevSyncOffsetMsRef = useRef<number>(syncOffsetMs);
   const playbackSpeedRef = useRef<number>(playbackSpeed);
   playbackSpeedRef.current = playbackSpeed;
+  const liveDvrEnabled = useAppStore((s) => s.liveDvrEnabled);
+  const ultraLowLatencyEnabled = useAppStore((s) => s.ultraLowLatencyEnabled);
 
   // Pause local phone decoding when Battery Saver Remote Mode is enabled
   useEffect(() => {
@@ -123,6 +128,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+
+    if (hlsDvrBufferRef?.current) {
+      hlsDvrBufferRef.current.dispose();
+      hlsDvrBufferRef.current = null;
+    }
 
     if (hlsRef.current) {
       hlsRef.current.destroy();
@@ -157,7 +167,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     const isAndroidChrome = isAndroidChromeBrowser();
     const liveHealthMonitor = createLivePlaybackHealthMonitor();
     const vodHealthMonitor = createVodPlaybackHealthMonitor();
-    const liveDvrEnabled = useAppStore.getState().liveDvrEnabled;
+    const liveDvrNow = useAppStore.getState().liveDvrEnabled;
+    const ultraLowNow = useAppStore.getState().ultraLowLatencyEnabled;
     const pendingDeepLinkSec = useAppStore.getState().pendingDeepLinkStartSec || 0;
     const rawResumeTarget =
       !videoState.isLive && Number.isFinite(videoState.currentTime) && videoState.currentTime > 3
@@ -372,18 +383,32 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         netProfile.tier === 'saver' || netProfile.tier === 'congested'
           ? Math.min(savedAbr, netProfile.defaultAbrEstimate)
           : savedAbr;
+      const useLowLatency = Boolean(videoState.isLive && !liveDvrNow && ultraLowNow);
       const hls = new Hls({
         enableWorker: !isSmartTvUa,
-        lowLatencyMode: false,
+        lowLatencyMode: useLowLatency && !isDvbLiveUrl,
         startFragPrefetch: netProfile.allowPrefetch,
         capLevelToPlayerSize: netProfile.capLevelToPlayerSize,
         startPosition: targetResumeSec > 3 ? targetResumeSec : -1,
-        liveSyncDurationCount: videoState.isLive ? 3 : 3,
-        liveMaxLatencyDurationCount: isDvbLiveUrl ? 8 : 8,
-        maxLiveSyncPlaybackRate: 1.05,
-        backBufferLength: videoState.isLive && liveDvrEnabled ? 600 : netProfile.tier === 'saver' ? 15 : 30,
-        maxBufferLength: netProfile.maxBufferLength,
+        liveSyncDurationCount: videoState.isLive ? (useLowLatency ? 2 : 3) : 3,
+        liveMaxLatencyDurationCount:
+          videoState.isLive && liveDvrNow
+            ? Infinity
+            : useLowLatency
+            ? isDvbLiveUrl
+              ? 5
+              : 4
+            : isDvbLiveUrl
+            ? 8
+            : 8,
+        maxLiveSyncPlaybackRate: liveDvrNow ? 1.0 : useLowLatency ? 1.12 : 1.05,
+        backBufferLength: videoState.isLive && liveDvrNow ? 600 : netProfile.tier === 'saver' ? 15 : 30,
+        maxBufferLength:
+          videoState.isLive && liveDvrNow
+            ? Math.max(45, netProfile.maxBufferLength)
+            : netProfile.maxBufferLength,
         maxMaxBufferLength: netProfile.maxMaxBufferLength,
+        ...(videoState.isLive && liveDvrNow ? { maxBufferSize: 165 * 1000 * 1000 } : {}),
         maxBufferHole: 0.5,
         maxFragLookUpTolerance: 0.3,
         highBufferWatchdogPeriod: 2,
@@ -403,6 +428,15 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         fragLoadingRetryDelay: 250,
       });
       hlsRef.current = hls;
+
+      if (videoState.isLive && hlsDvrBufferRef) {
+        if (hlsDvrBufferRef.current) {
+          hlsDvrBufferRef.current.dispose();
+        }
+        const dvrBuf = new HlsSegmentDvrBuffer(videoState.url, 600);
+        dvrBuf.attachToHls(hls);
+        hlsDvrBufferRef.current = dvrBuf;
+      }
 
       hls.loadSource(videoState.url);
       hls.attachMedia(video);
@@ -1034,6 +1068,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       if (frameHealthInterval) clearInterval(frameHealthInterval);
       if (liveAutoReconnectTimer) clearTimeout(liveAutoReconnectTimer);
       setStreamRefreshPhase('idle');
+      if (hlsDvrBufferRef?.current) {
+        hlsDvrBufferRef.current.dispose();
+        hlsDvrBufferRef.current = null;
+      }
       if (hlsRef.current) {
         if (hlsRef.current.bandwidthEstimate > 0) {
           saveAbrBw(hlsRef.current.bandwidthEstimate);
@@ -1052,6 +1090,29 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       video.load();
     };
   }, [videoState.mode, videoState.url]);
+
+  // React dynamically to Live DVR (10 min) & Ultra Low Latency toggles without restarting playback
+  useEffect(() => {
+    const hls = hlsRef.current;
+    if (!hls || !videoState.isLive) return;
+    const isDvbLiveUrl = /\/api\/(?:dvb-live|belix\/stream)\//i.test(videoState.url || '');
+    const useLowLatency = Boolean(!liveDvrEnabled && ultraLowLatencyEnabled);
+    try {
+      hls.config.backBufferLength = liveDvrEnabled ? 600 : 30;
+      hls.config.lowLatencyMode = useLowLatency && !isDvbLiveUrl;
+      hls.config.liveSyncDurationCount = useLowLatency ? 2 : 3;
+      hls.config.liveMaxLatencyDurationCount = liveDvrEnabled
+        ? Infinity
+        : useLowLatency
+        ? isDvbLiveUrl
+          ? 5
+          : 4
+        : 8;
+      hls.config.maxLiveSyncPlaybackRate = liveDvrEnabled ? 1.0 : useLowLatency ? 1.12 : 1.05;
+    } catch {
+      // ignore read-only config edge cases
+    }
+  }, [liveDvrEnabled, ultraLowLatencyEnabled, videoState.isLive, videoState.url, hlsRef]);
 
   // Apply local playback speed without re-running remote seek drift sync
   useEffect(() => {

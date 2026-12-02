@@ -1,5 +1,6 @@
 import React from 'react';
 import { socketService } from '../../services/socket';
+import { useAppStore } from '../../store/useAppStore';
 import type { VideoState } from '../../types';
 import type { StreamRefreshPhase } from './playerTypes';
 import { shouldAdvanceEpisodeOnEnded } from './playerAutoNextGuard';
@@ -86,8 +87,10 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
     if (!e.currentTarget.paused && (advanced || e.currentTarget.readyState >= 3)) {
       p.clearBufferingIndicator();
     }
+    const liveDvrActive = Boolean(p.videoState.isLive && useAppStore.getState().liveDvrEnabled);
     if (
       p.activeSubId !== 'off' ||
+      (liveDvrActive && Math.abs(ct - p.currentTime) >= 0.8) ||
       (!p.videoState.isLive && (p.showControlsRef.current || Math.abs(ct - p.currentTime) >= 1))
     ) {
       p.setCurrentTime(ct);

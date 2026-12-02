@@ -392,6 +392,10 @@ export const SOCCER_BOARD_LEAGUES: SoccerLeagueFeedDef[] = [
   { slug: 'bra.1', regionName: 'Brasil', leagueName: 'Brasileirao Serie A', regionFlagUrl: 'https://flagcdn.com/w40/br.png', priority: 22, broadcasterProfile: 'americas' },
   { slug: 'bra.2', regionName: 'Brasil', leagueName: 'Brasileirao Serie B', regionFlagUrl: 'https://flagcdn.com/w40/br.png', priority: 23, broadcasterProfile: 'americas' },
   { slug: 'arg.1', regionName: 'Argentina', leagueName: 'Liga Profesional', regionFlagUrl: 'https://flagcdn.com/w40/ar.png', priority: 24, broadcasterProfile: 'americas' },
+  { slug: 'col.1', regionName: 'Colombia', leagueName: 'Liga BetPlay Dimayor', regionFlagUrl: 'https://flagcdn.com/w40/co.png', priority: 24, broadcasterProfile: 'americas' },
+  { slug: 'chi.1', regionName: 'Chile', leagueName: 'Primera División', regionFlagUrl: 'https://flagcdn.com/w40/cl.png', priority: 25, broadcasterProfile: 'americas' },
+  { slug: 'per.1', regionName: 'Perú', leagueName: 'Liga 1', regionFlagUrl: 'https://flagcdn.com/w40/pe.png', priority: 25, broadcasterProfile: 'americas' },
+  { slug: 'uru.1', regionName: 'Uruguay', leagueName: 'Primera División', regionFlagUrl: 'https://flagcdn.com/w40/uy.png', priority: 25, broadcasterProfile: 'americas' },
   { slug: 'mex.1', regionName: 'México', leagueName: 'Liga MX', regionFlagUrl: 'https://flagcdn.com/w40/mx.png', priority: 25, broadcasterProfile: 'americas' },
   { slug: 'usa.1', regionName: 'EE. UU.', leagueName: 'MLS', regionFlagUrl: 'https://flagcdn.com/w40/us.png', priority: 26, broadcasterProfile: 'americas' },
 ];

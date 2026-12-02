@@ -8,10 +8,7 @@ import {
   RefreshCw,
   UserCheck,
   X,
-  Sparkles,
-  ExternalLink,
 } from 'lucide-react';
-import { studioFetch } from '../utils/studioApi';
 import type {
   AppLanguage,
   FootballMatchDetails,
@@ -31,7 +28,6 @@ import {
 import { LineupsTab } from './liveMatch/LineupsTab';
 import { StatsAndShotsTab } from './liveMatch/StatsAndShotsTab';
 import { CommentaryTab, EventsTab } from './liveMatch/CommentaryAndEventsTabs';
-import { MatchAiBroadcastPanel } from './liveMatch/MatchAiBroadcastPanel';
 import { StandingsTab } from './liveMatch/StandingsTab';
 
 export type { MatchCenterTab };
@@ -91,83 +87,22 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
   const [selectedShot, setSelectedShot] = useState<FootballMatchShotItem | null>(null);
   const [selectedPlayer, setSelectedPlayer] = useState<FootballMatchLineupPlayer | null>(null);
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const [matchAiAnswer, setMatchAiAnswer] = useState<string | null>(null);
-  const [matchAiSources, setMatchAiSources] = useState<Array<{ title: string; uri: string }>>([]);
-  const [matchAiBusy, setMatchAiBusy] = useState(false);
+
+  const normalizeBoardScore = (raw?: string): string => {
+    const clean = String(raw ?? '').trim();
+    return !clean || clean === '•' || clean === '·' ? '-' : clean;
+  };
 
   const resolvedHomeTeam = details?.homeTeam || homeTeam;
   const resolvedAwayTeam = details?.awayTeam || awayTeam;
   const resolvedHomeLogo = details?.homeLogo || homeLogo;
   const resolvedAwayLogo = details?.awayLogo || awayLogo;
-  const resolvedHomeScore = details?.homeScore ?? homeScore ?? '-';
-  const resolvedAwayScore = details?.awayScore ?? awayScore ?? '-';
+  const resolvedHomeScore = normalizeBoardScore(details?.homeScore ?? homeScore);
+  const resolvedAwayScore = normalizeBoardScore(details?.awayScore ?? awayScore);
   const resolvedState = details?.statusState || statusState || 'upcoming';
-  const resolvedStatusLabel = details?.statusLabel || statusLabel || '';
-
-  const handleAskMatchAi = async () => {
-    if (matchAiBusy) return;
-    triggerHaptic('light');
-    setMatchAiBusy(true);
-    try {
-      const data = await studioFetch<{
-        ok: boolean;
-        reply: string;
-        sources?: Array<{ kind: 'web' | 'maps'; title: string; uri: string }>;
-      }>('/api/ai/chat', {
-        method: 'POST',
-        body: JSON.stringify({
-          model: 'gemini-4-hydrogen',
-          grounding: 'search',
-          lang,
-          messages: [
-            {
-              role: 'user',
-              text: `Dame las claves tácticas, bajas importantes, racha reciente y datos clave del partido ${resolvedHomeTeam} vs ${resolvedAwayTeam}${
-                competition ? ` (${competition})` : ''
-              }. Sé breve, directo y con viñetas claras.`,
-            },
-          ],
-        }),
-      });
-      setMatchAiAnswer(data.reply);
-      setMatchAiSources(
-        Array.isArray(data.sources)
-          ? data.sources.slice(0, 4).map((s) => ({ title: s.title, uri: s.uri }))
-          : []
-      );
-    } catch {
-      const statsList = details?.statsByPeriod?.all?.length ? details.statsByPeriod.all : details?.stats || [];
-      const topStats = statsList
-        .slice(0, 4)
-        .map((s) => `• ${s.label}: ${s.homeValue} vs ${s.awayValue}`);
-      const recentEvs = (details?.events || [])
-        .slice(-4)
-        .map((e) => `• ${e.clock || ''} ${e.typeLabel || e.type} — ${e.playerName || ''}`.trim());
-      const homeXI = (details?.homeLineup?.starters || []).slice(0, 3).map((p) => p.shortName || p.name).filter(Boolean);
-      const awayXI = (details?.awayLineup?.starters || []).slice(0, 3).map((p) => p.shortName || p.name).filter(Boolean);
-
-      const fallbackLines = [
-        `${resolvedHomeTeam} ${resolvedHomeScore} - ${resolvedAwayScore} ${resolvedAwayTeam}${resolvedStatusLabel ? ` (${resolvedStatusLabel})` : ''}`,
-        ...topStats,
-        ...recentEvs,
-        homeXI.length > 0 ? `• Referentes ${resolvedHomeTeam}: ${homeXI.join(', ')}` : '',
-        awayXI.length > 0 ? `• Referentes ${resolvedAwayTeam}: ${awayXI.join(', ')}` : '',
-      ].filter(Boolean);
-
-      setMatchAiAnswer(
-        fallbackLines.length > 1
-          ? fallbackLines.join('\n')
-          : pickLang(lang, {
-              es: `${resolvedHomeTeam} vs ${resolvedAwayTeam}: análisis en vivo sincronizado con estadísticas y alineaciones oficiales.`,
-              ca: `${resolvedHomeTeam} vs ${resolvedAwayTeam}: anàlisi en directe sincronitzada amb estadístiques i alineacions oficials.`,
-              en: `${resolvedHomeTeam} vs ${resolvedAwayTeam}: live tactical view synced with official stats and lineups.`,
-            })
-      );
-      setMatchAiSources([]);
-    } finally {
-      setMatchAiBusy(false);
-    }
-  };
+  const rawStatusLabel = String(details?.statusLabel || statusLabel || '').trim();
+  const resolvedStatusLabel =
+    resolvedState === 'live' && /^(?:en vivo|live)$/i.test(rawStatusLabel) ? '' : rawStatusLabel;
 
   const periodStats: FootballMatchStatItem[] = useMemo(() => {
     if (!details) return [];
@@ -410,18 +345,6 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
 
       {!isCollapsed && (
         <div className={variant === 'docked' ? 'p-3.5 sm:p-4 space-y-4' : 'space-y-4'}>
-          <MatchAiBroadcastPanel
-            lang={lang}
-            homeTeam={resolvedHomeTeam}
-            awayTeam={resolvedAwayTeam}
-            homeScore={resolvedHomeScore}
-            awayScore={resolvedAwayScore}
-            statusState={resolvedState}
-            statusLabel={resolvedStatusLabel}
-            competition={details?.tournamentName || competition}
-            details={details}
-          />
-
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2 border-b border-white/[0.08]">
             {(
               [
@@ -467,20 +390,6 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
               </button>
             ))}
 
-            <button
-              type="button"
-              disabled={matchAiBusy}
-              onClick={() => void handleAskMatchAi()}
-              className="min-h-12 px-3.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition-all flex items-center gap-1.5 bg-[var(--semantic-win)]/15 hover:bg-[var(--semantic-win)]/25 border border-[var(--semantic-win)]/35 text-[var(--semantic-win)] shrink-0"
-            >
-              {matchAiBusy ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5" />
-              )}
-              <span>{pickLang(lang, { es: 'Claves IA', ca: 'Claus IA', en: 'AI Brief' })}</span>
-            </button>
-
             <div className="ml-auto pb-2 flex items-center gap-2 text-[11px] text-zinc-400 shrink-0">
               {details?.referee && (
                 <span className="hidden md:inline truncate max-w-[160px]">
@@ -500,47 +409,6 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
               )}
             </div>
           </div>
-
-          {matchAiAnswer && (
-            <div className="rounded-lg bg-[#141724] border border-[var(--semantic-win)]/25 p-3.5 space-y-2 text-xs text-zinc-200 leading-relaxed">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-[var(--semantic-win)] inline-flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>
-                    {pickLang(lang, {
-                      es: 'Claves del partido (Gemini + Search)',
-                      ca: 'Claus del partit (Gemini + Search)',
-                      en: 'Match Brief (Gemini + Search)',
-                    })}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMatchAiAnswer(null)}
-                  className="text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <p className="whitespace-pre-wrap">{matchAiAnswer}</p>
-              {matchAiSources.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {matchAiSources.map((s, idx) => (
-                    <a
-                      key={idx}
-                      href={s.uri}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-2 py-1 rounded-lg bg-white/[0.06] text-[11px] text-[var(--semantic-win)] inline-flex items-center gap-1"
-                    >
-                      <span className="max-w-[160px] truncate">{s.title}</span>
-                      <ExternalLink className="w-2.5 h-2.5" />
-                    </a>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
 
           {loading && !details ? (
             <div className="py-10 flex items-center justify-center gap-2.5 text-xs text-zinc-300">

@@ -5,6 +5,7 @@ import { useCinemaPlatformApis } from './useCinemaPlatformApis';
 import { useHlsPlaybackEngine } from './useHlsPlaybackEngine';
 import { useTvReceiverRemote } from './useTvReceiverRemote';
 import { useYouTubeIframeSync } from './useYouTubeIframeSync';
+import type { HlsSegmentDvrBuffer } from '../../utils/hlsSegmentDvrBuffer';
 import type {
   NativeCinemaPlayerProps,
   StreamRefreshPhase,
@@ -18,6 +19,7 @@ interface UseCinemaEnginesBundleArgs {
   stageWrapperRef: React.MutableRefObject<HTMLDivElement | null>;
   videoRef: React.MutableRefObject<HTMLVideoElement | null>;
   hlsRef: React.MutableRefObject<Hls | null>;
+  hlsDvrBufferRef?: React.MutableRefObject<HlsSegmentDvrBuffer | null>;
   ytPlayerRef: React.MutableRefObject<YouTubePlayerInstance | null>;
   ytContainerId: React.MutableRefObject<string>;
   isApplyingRemoteRef: React.MutableRefObject<boolean>;
@@ -128,6 +130,7 @@ export function useCinemaEnginesBundle(args: UseCinemaEnginesBundleArgs) {
     videoState: args.videoState,
     videoRef: args.videoRef,
     hlsRef: args.hlsRef,
+    hlsDvrBufferRef: args.hlsDvrBufferRef,
     isApplyingRemoteRef: args.isApplyingRemoteRef,
     streamLoadStartRef: args.streamLoadStartRef,
     qoeStartupSentForUrlRef: args.qoeStartupSentForUrlRef,

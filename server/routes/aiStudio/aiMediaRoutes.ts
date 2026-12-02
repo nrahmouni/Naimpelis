@@ -11,7 +11,6 @@ import {
   type AllowedChatModel,
 } from './shared.ts';
 import { buildTelemetryMatchInsights } from './matchAnalyticsFallback.ts';
-import { registerTacticalVisionRoute } from './tacticalVisionRoute.ts';
 import { searchTmdbTitlesRanked } from '../voice/tmdbSearch.ts';
 
 interface GroundingSource {
@@ -498,7 +497,4 @@ export function registerAiMediaRoutes(app: Express): void {
       sendAiEndpointError(res, 'ai_spoiler_free_qa', err);
     }
   });
-
-  // 5. LIVE MATCH VIDEO TACTICAL VISION
-  registerTacticalVisionRoute(app);
 }

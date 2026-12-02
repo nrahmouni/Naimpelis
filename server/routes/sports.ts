@@ -11,6 +11,14 @@ import {
   fetchFotmobDayIndex,
   fetchRealFootballMatchDetails,
 } from '../services/footballLiveService.ts';
+import { subscribeMatchEventsStream } from '../services/liveGoalStreamService.ts';
+import {
+  fetchEspnGlobalDayIndex,
+  fetchLiveScoreLiveIndex,
+  findEspnGlobalMatchInPool,
+  findLiveScoreMatchInPool,
+  normalizeSpanishLiveStatusLabel,
+} from '../services/footballHelpers/liveScoreFallback.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
 import {
   dispatchFootballBoardAlerts,
@@ -245,7 +253,15 @@ async function fetchAndCacheFootballBoard(opts: {
         ? [dateKey]
         : [shiftDateKey(dateKey, -1), dateKey, shiftDateKey(dateKey, 1)];
 
-      const [liveFeeds, fotmobMatches, fotmobYesterdayMatches, _epgReady, ...responses] = await Promise.all([
+      const [
+        liveFeeds,
+        fotmobMatches,
+        fotmobYesterdayMatches,
+        liveScoreItems,
+        espnGlobalItems,
+        _epgReady,
+        ...responses
+      ] = await Promise.all([
         isToday
           ? Promise.race([
               fetchLiveSportsAgendaFeeds(),
@@ -262,6 +278,23 @@ async function fetchAndCacheFootballBoard(opts: {
           ? Promise.race([
               fetchFotmobDayIndex(shiftDateKey(dateKey, -1)).catch(() => []),
               new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2400)),
+            ])
+          : Promise.resolve([] as any[]),
+        isToday
+          ? Promise.race([
+              fetchLiveScoreLiveIndex().catch(() => []),
+              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 2800)),
+            ])
+          : Promise.resolve([] as any[]),
+        isToday
+          ? Promise.race([
+              Promise.all([
+                fetchEspnGlobalDayIndex(dateKey),
+                fetchEspnGlobalDayIndex(shiftDateKey(dateKey, -1)),
+              ])
+                .then(([todayList, prevList]) => [...todayList, ...prevList])
+                .catch(() => []),
+              new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 3000)),
             ])
           : Promise.resolve([] as any[]),
         ensureEpgScheduleReady(2200),
@@ -353,14 +386,13 @@ async function fetchAndCacheFootballBoard(opts: {
           ).trim();
 
           const fm = findFotmobMatch(homeTeam, awayTeam);
+          const ls = findLiveScoreMatchInPool(liveScoreItems, homeTeam, awayTeam);
           if (fm) {
             matchedFotmobIds.add(fm.fotmobId);
             if (fm.statusState === 'live') {
               statusState = 'live';
               if (fm.statusLabel) {
-                statusLabel = /^(ht|half-time|half time)$/i.test(fm.statusLabel)
-                  ? 'Descanso'
-                  : fm.statusLabel;
+                statusLabel = normalizeSpanishLiveStatusLabel(fm.statusLabel, 'live');
               }
             } else if (fm.statusState === 'finished' && statusState !== 'finished') {
               statusState = 'finished';
@@ -369,15 +401,26 @@ async function fetchAndCacheFootballBoard(opts: {
                 : 'Final';
             }
           }
+          if (ls && (ls.statusState === 'live' || ls.statusState === 'finished')) {
+            if (statusState === 'upcoming' || ls.statusState === 'live' || ls.statusState === 'finished') {
+              statusState = ls.statusState;
+              statusLabel = ls.statusLabel || statusLabel;
+            }
+          }
+          statusLabel = normalizeSpanishLiveStatusLabel(statusLabel, statusState);
 
           const resolvedHomeScore =
-            fm && fm.statusState !== 'upcoming'
+            ls && ls.statusState !== 'upcoming'
+              ? ls.homeScore
+              : fm && fm.statusState !== 'upcoming'
               ? fm.homeScore
               : statusState === 'upcoming'
               ? '-'
               : String(home.score ?? '0');
           const resolvedAwayScore =
-            fm && fm.statusState !== 'upcoming'
+            ls && ls.statusState !== 'upcoming'
+              ? ls.awayScore
+              : fm && fm.statusState !== 'upcoming'
               ? fm.awayScore
               : statusState === 'upcoming'
               ? '-'
@@ -475,19 +518,34 @@ async function fetchAndCacheFootballBoard(opts: {
           const fm = fmToday || fmPrev;
           if (fmToday) matchedFotmobIds.add(fmToday.fotmobId);
 
-          if (fm?.statusState === 'finished') continue;
+          const eg = findEspnGlobalMatchInPool(espnGlobalItems, sx.homeTeam, sx.awayTeam);
+          const ls = findLiveScoreMatchInPool(liveScoreItems, sx.homeTeam, sx.awayTeam);
+
+          if (fm?.statusState === 'finished' || eg?.statusState === 'finished' || ls?.statusState === 'finished') {
+            continue;
+          }
 
           const sxKickoffMs = Number(sx.kickoffMs || 0);
-          if (sxKickoffMs > 0 && nowMs - sxKickoffMs > 130 * 60 * 1000 && fm?.statusState !== 'live') {
+          if (
+            sxKickoffMs > 0 &&
+            nowMs - sxKickoffMs > 130 * 60 * 1000 &&
+            fm?.statusState !== 'live' &&
+            eg?.statusState !== 'live' &&
+            ls?.statusState !== 'live'
+          ) {
             // Already finished >2h10m ago (stale scraper row)
             continue;
           }
 
-          const resolvedKickoffMs = fm?.kickoffMs || (sxKickoffMs > 0 ? sxKickoffMs : 0);
-          let sxStatusState: 'live' | 'upcoming' | 'finished' = fm?.statusState || 'live';
-          let sxStatusLabel = fm?.statusLabel || 'EN VIVO';
+          const resolvedKickoffMs = fm?.kickoffMs || eg?.kickoffMs || (sxKickoffMs > 0 ? sxKickoffMs : 0);
+          let sxStatusState: 'live' | 'upcoming' | 'finished' =
+            ls?.statusState || fm?.statusState || eg?.statusState || 'live';
+          let sxStatusLabel = normalizeSpanishLiveStatusLabel(
+            ls?.statusLabel || eg?.statusLabel || fm?.statusLabel || 'EN VIVO',
+            sxStatusState
+          );
 
-          if (!fm) {
+          if (!fm && !eg && !ls) {
             if (resolvedKickoffMs > 0) {
               if (resolvedKickoffMs - nowMs > 15 * 60 * 1000) {
                 sxStatusState = 'upcoming';
@@ -501,7 +559,7 @@ async function fetchAndCacheFootballBoard(opts: {
                 sx.leagueName || ''
               )
             ) {
-              // Major European leagues are 100% covered by ESPN/FotMob; never invent phantom live rows without timestamp
+              // Major European leagues are covered by ESPN; never invent phantom live rows without timestamp
               continue;
             }
           }
@@ -533,9 +591,9 @@ async function fetchAndCacheFootballBoard(opts: {
             label: sanitizeScrapedChannelLabel(ch.label, cIdx + 1),
           }));
 
-          const sxSlug = fm ? `fotmob.${fm.leagueId}` : `live.${normalizeTeamToken(sx.leagueName || 'directo')}`;
+          const sxSlug = eg?.leagueSlug || (fm ? `fotmob.${fm.leagueId}` : `live.${normalizeTeamToken(sx.leagueName || 'directo')}`);
           const sxRegion = fm ? getFotmobRegionLabel(fm.ccode) : codeUpper || 'Internacional';
-          const sxLeagueName = fm?.leagueName || sx.leagueName || 'Fútbol en Vivo';
+          const sxLeagueName = eg?.tournamentName || fm?.leagueName || sx.leagueName || 'Fútbol en Vivo';
           const sxFlag = fm?.regionFlagUrl || `https://flagcdn.com/w40/${flagIso}.png`;
           const sxPriority = codeUpper === 'ES' || fm?.ccode === 'ESP' || fm?.ccode === 'EUR' ? 5 : 22;
           const sxLeagueDef: SoccerLeagueFeedDef = {
@@ -553,9 +611,28 @@ async function fetchAndCacheFootballBoard(opts: {
               : 'europe',
           };
 
+          const resolvedHomeName = eg?.homeTeam || fm?.homeName || sx.homeTeam;
+          const resolvedAwayName = eg?.awayTeam || fm?.awayName || sx.awayTeam;
+          const sxHomeScore =
+            ls && ls.statusState !== 'upcoming'
+              ? ls.homeScore
+              : eg && eg.statusState !== 'upcoming'
+              ? eg.homeScore
+              : fm && fm.statusState !== 'upcoming'
+              ? fm.homeScore
+              : '-';
+          const sxAwayScore =
+            ls && ls.statusState !== 'upcoming'
+              ? ls.awayScore
+              : eg && eg.statusState !== 'upcoming'
+              ? eg.awayScore
+              : fm && fm.statusState !== 'upcoming'
+              ? fm.awayScore
+              : '-';
+
           items.push({
-            id: `fb-${sxId}`,
-            eventId: fm?.fotmobId || sxId,
+            id: eg?.eventId ? `fb-${eg.eventId}` : `fb-${sxId}`,
+            eventId: eg?.eventId || fm?.fotmobId || sxId,
             fotmobMatchId: fm?.fotmobId,
             leagueSlug: sxSlug,
             regionName: sxRegion,
@@ -568,14 +645,14 @@ async function fetchAndCacheFootballBoard(opts: {
             kickoffMs: resolvedKickoffMs || nowMs,
             statusState: sxStatusState,
             statusLabel: sxStatusLabel,
-            homeTeam: fm?.homeName || sx.homeTeam,
-            awayTeam: fm?.awayName || sx.awayTeam,
-            homeShort: (fm?.homeName || sx.homeTeam).slice(0, 3).toUpperCase(),
-            awayShort: (fm?.awayName || sx.awayTeam).slice(0, 3).toUpperCase(),
-            homeLogo: fm?.homeLogo || sx.homeLogo,
-            awayLogo: fm?.awayLogo || sx.awayLogo,
-            homeScore: fm ? fm.homeScore : sxStatusState === 'upcoming' ? '-' : '•',
-            awayScore: fm ? fm.awayScore : sxStatusState === 'upcoming' ? '-' : '•',
+            homeTeam: resolvedHomeName,
+            awayTeam: resolvedAwayName,
+            homeShort: eg?.homeShort || resolvedHomeName.slice(0, 3).toUpperCase(),
+            awayShort: eg?.awayShort || resolvedAwayName.slice(0, 3).toUpperCase(),
+            homeLogo: fm?.homeLogo || sx.homeLogo || eg?.homeLogo,
+            awayLogo: fm?.awayLogo || sx.awayLogo || eg?.awayLogo,
+            homeScore: sxHomeScore,
+            awayScore: sxAwayScore,
             homeRedCards: fm?.homeRedCards || 0,
             awayRedCards: fm?.awayRedCards || 0,
             channels: sanitizedSxChannels,
@@ -1050,6 +1127,26 @@ export function registerSportsRoutes(app: Express): void {
         multiplexChannels: [],
       });
     }
+  });
+
+  app.get('/api/sports/match-events/stream', (req, res) => {
+    const eventId = String(req.query.eventId || '').trim();
+    const fotmobMatchId = String(req.query.fotmobMatchId || '').trim();
+    const leagueSlug = String(req.query.leagueSlug || 'all').replace(/[^a-z0-9._-]/gi, '') || 'all';
+    const homeTeam = String(req.query.homeTeam || '').trim();
+    const awayTeam = String(req.query.awayTeam || '').trim();
+    const dateKey = String(req.query.date || '').replace(/\D/g, '').slice(0, 8);
+    if (!eventId && !fotmobMatchId && !(homeTeam && awayTeam)) {
+      return res.status(400).json({ success: false, error: 'Missing eventId or team info' });
+    }
+    subscribeMatchEventsStream(req, res, {
+      eventId: eventId || undefined,
+      fotmobMatchId: fotmobMatchId || undefined,
+      leagueSlug,
+      homeTeam: homeTeam || undefined,
+      awayTeam: awayTeam || undefined,
+      dateKey: dateKey || undefined,
+    });
   });
 
   app.get('/api/sports/match-details', async (req, res) => {

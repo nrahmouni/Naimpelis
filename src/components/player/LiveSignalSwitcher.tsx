@@ -1,12 +1,11 @@
 /**
  * @module LiveSignalSwitcher
- * @description Scalable live-stream selector for PlayerBottomControlStrip.
- * Displays top quick-switch signals inline and opens a filterable, quality-sorted
- * drawer listing ALL N available live feeds by language and resolution without truncation.
+ * @description Compact, single-pill live-stream selector for PlayerBottomControlStrip.
+ * Opens a filterable, quality-sorted drawer listing all available live feeds by language and resolution.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Radio, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { Check, ChevronDown, Radio, Sparkles, X } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import type { AppLanguage, StreamTrack } from '../../types';
 import { pickLang } from '../../utils/i18n';
@@ -108,86 +107,59 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
     return enriched.filter((item) => item.langCode === langFilter);
   }, [enriched, langFilter]);
 
-  const quickSlots = useMemo(() => {
-    const activeEntry = enriched.find((e) => e.idx === activeTrackIndex) || enriched[0];
-    const altEntry = enriched.find((e) => e.idx !== activeEntry?.idx);
-    return altEntry ? [activeEntry, altEntry] : activeEntry ? [activeEntry] : [];
-  }, [enriched, activeTrackIndex]);
+  const activeEntry = useMemo(
+    () => enriched.find((e) => e.idx === activeTrackIndex) || enriched[0],
+    [enriched, activeTrackIndex]
+  );
 
-  if (tracks.length === 0) return null;
+  if (tracks.length === 0 || !activeEntry) return null;
+
+  const activeLangInfo =
+    LANGUAGE_LABELS[activeEntry.langCode as UnifiedLanguageCode] || LANGUAGE_LABELS.OTHER;
 
   return (
-    <div ref={containerRef} className="relative flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
-      <div className="flex flex-wrap items-center gap-1 bg-white/[0.04] p-1 rounded-2xl border border-white/[0.08] max-w-full">
-        {quickSlots.map(({ tr, idx, resLabel, langCode }, slotIdx) => {
-          const isActive = idx === activeTrackIndex;
-          const langInfo =
-            LANGUAGE_LABELS[langCode as UnifiedLanguageCode] || LANGUAGE_LABELS.OTHER;
-          return (
-            <button
-              key={`${tr.id || 'live'}-${idx}`}
-              type="button"
-              title={formatSignalDisplayTitle(tr, idx, lang)}
-              onClick={() => {
-                triggerHaptic('light');
-                onSelectTrack(idx, 0);
-              }}
-              className={`min-h-[36px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap cursor-pointer active:scale-95 transition-all ${
-                slotIdx > 0 && tracks.length > 2 ? 'hidden sm:inline-flex' : 'inline-flex'
-              } items-center gap-1.5 ${
-                isActive
-                  ? 'bg-[#9146FF] text-white shadow-[0_4px_14px_rgba(145,70,255,0.4)]'
-                  : 'text-zinc-200 hover:bg-white/10'
-              }`}
-            >
-              <FlagBadgeSvg code={langInfo.flag} className="w-3.5 h-2.5 shrink-0" />
-              <span>
-                {pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} {idx + 1}
-              </span>
-              <span
-                className={`font-mono text-[10px] tabular-nums ${
-                  resLabel === '4K'
-                    ? 'text-amber-300'
-                    : isActive
-                    ? 'text-white/90'
-                    : 'text-zinc-400'
-                }`}
-              >
-                {resLabel}
-              </span>
-            </button>
-          );
-        })}
-
-        {tracks.length > 2 && (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setDrawerOpen((prev) => !prev);
-            }}
-            aria-expanded={drawerOpen}
-            aria-haspopup="dialog"
-            className={`min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5 ${
-              drawerOpen
-                ? 'bg-white/[0.14] text-white'
-                : 'text-[#A78BFA] hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-            <span className="tabular-nums">
-              {pickLang(lang, {
-                es: `Alternativas (${tracks.length})`,
-                ca: `Alternatives (${tracks.length})`,
-                en: `Feeds (${tracks.length})`,
-              })}
-            </span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 transition-transform ${drawerOpen ? 'rotate-180' : ''}`}
-            />
-          </button>
+    <div ref={containerRef} className="relative flex items-center min-w-0 max-w-full">
+      <button
+        type="button"
+        title={activeEntry.displayTitle}
+        onClick={() => {
+          triggerHaptic('light');
+          setDrawerOpen((prev) => !prev);
+        }}
+        aria-expanded={drawerOpen}
+        aria-haspopup="dialog"
+        className={`h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 min-w-0 max-w-full cursor-pointer active:scale-95 transition-all ${
+          drawerOpen
+            ? 'bg-[#9146FF] border-[#A78BFA]/70 text-white shadow-[0_4px_14px_rgba(145,70,255,0.4)]'
+            : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.12] text-white'
+        }`}
+      >
+        <FlagBadgeSvg code={activeLangInfo.flag} className="w-3.5 h-2.5 shrink-0" />
+        <span className="truncate">
+          {pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} {activeEntry.idx + 1}
+        </span>
+        <span
+          className={`font-mono text-[10px] tabular-nums shrink-0 ${
+            activeEntry.resLabel === '4K'
+              ? 'text-amber-300'
+              : drawerOpen
+              ? 'text-white/90'
+              : 'text-[#A78BFA]'
+          }`}
+        >
+          {activeEntry.resLabel}
+        </span>
+        {tracks.length > 1 && (
+          <span className="font-mono text-[10px] text-zinc-400 tabular-nums shrink-0">
+            ({tracks.length})
+          </span>
         )}
-      </div>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform ${
+            drawerOpen ? 'rotate-180 text-white' : ''
+          }`}
+        />
+      </button>
 
       {drawerOpen &&
         typeof document !== 'undefined' &&
@@ -208,108 +180,109 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
               })}
               className="fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-md sm:w-[440px] max-h-[78dvh] flex flex-col rounded-2xl bg-[#0D0F17]/98 backdrop-blur-2xl border border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden z-[10050] animate-fade-in"
             >
-          <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <Radio className="w-4 h-4 text-[#EB0400] shrink-0" />
-              <span className="text-xs font-extrabold tracking-wide text-white truncate">
-                {pickLang(lang, {
-                  es: `Señales en directo (${tracks.length})`,
-                  ca: `Senyals en directe (${tracks.length})`,
-                  en: `Live signals (${tracks.length})`,
-                })}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(false)}
-              aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
-              className="min-w-8 min-h-8 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+              <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Radio className="w-4 h-4 text-[#EB0400] shrink-0" />
+                  <span className="text-xs font-extrabold tracking-wide text-white truncate">
+                    {pickLang(lang, {
+                      es: `Señales en directo (${tracks.length})`,
+                      ca: `Senyals en directe (${tracks.length})`,
+                      en: `Live signals (${tracks.length})`,
+                    })}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
+                  className="min-w-8 min-h-8 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-          {availableLangs.length > 1 && (
-            <div className="px-3 py-2 border-b border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-              <button
-                type="button"
-                onClick={() => setLangFilter('ALL')}
-                className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                  langFilter === 'ALL'
-                    ? 'bg-[#9146FF] text-white'
-                    : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
-                }`}
-              >
-                {pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })} · {tracks.length}
-              </button>
-              {availableLangs.map(({ code, count }) => {
-                const info = LANGUAGE_LABELS[code as keyof typeof LANGUAGE_LABELS] || LANGUAGE_LABELS.ES;
-                const active = langFilter === code;
-                return (
+              {availableLangs.length > 1 && (
+                <div className="px-3 py-2 border-b border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
                   <button
-                    key={code}
                     type="button"
-                    onClick={() => setLangFilter(code)}
-                    className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                      active
+                    onClick={() => setLangFilter('ALL')}
+                    className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                      langFilter === 'ALL'
                         ? 'bg-[#9146FF] text-white'
                         : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
                     }`}
                   >
-                    <FlagBadgeSvg code={info.flag} className="w-3.5 h-2.5 shrink-0" />
-                    <span>{info.short}</span>
-                    <span className="opacity-75 font-mono tabular-nums">{count}</span>
+                    {pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All' })} · {tracks.length}
                   </button>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-            {filteredSignals.map(({ tr, idx, langCode, resLabel, displayTitle }) => {
-              const active = idx === activeTrackIndex;
-              const info = LANGUAGE_LABELS[langCode] || LANGUAGE_LABELS.ES;
-              return (
-                <button
-                  key={`${tr.id || 'sig'}-${idx}`}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('medium');
-                    onSelectTrack(idx, 0);
-                    setDrawerOpen(false);
-                  }}
-                  className={`w-full min-h-12 px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2.5 cursor-pointer transition-all border ${
-                    active
-                      ? 'bg-[#9146FF]/25 border-[#A78BFA] text-white'
-                      : 'bg-white/[0.03] hover:bg-white/[0.08] border-white/[0.06] text-zinc-200'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <FlagBadgeSvg code={info.flag} className="w-4 h-3 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold leading-snug text-white break-words">
-                        {displayTitle}
-                      </div>
-                      <div className="text-[11px] text-zinc-400 font-mono tabular-nums flex items-center gap-1.5">
+                  {availableLangs.map(({ code, count }) => {
+                    const info =
+                      LANGUAGE_LABELS[code as keyof typeof LANGUAGE_LABELS] || LANGUAGE_LABELS.ES;
+                    const active = langFilter === code;
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => setLangFilter(code)}
+                        className={`min-h-8 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#9146FF] text-white'
+                            : 'bg-white/[0.06] text-zinc-300 hover:bg-white/10'
+                        }`}
+                      >
+                        <FlagBadgeSvg code={info.flag} className="w-3.5 h-2.5 shrink-0" />
                         <span>{info.short}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className={resLabel === '4K' ? 'text-amber-300 font-bold' : ''}>
-                          {resLabel === '4K' && <Sparkles className="w-3 h-3 inline mr-0.5" />}
-                          {resLabel}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} #{idx + 1}
-                        </span>
+                        <span className="opacity-75 font-mono tabular-nums">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+                {filteredSignals.map(({ tr, idx, langCode, resLabel, displayTitle }) => {
+                  const active = idx === activeTrackIndex;
+                  const info = LANGUAGE_LABELS[langCode] || LANGUAGE_LABELS.ES;
+                  return (
+                    <button
+                      key={`${tr.id || 'sig'}-${idx}`}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('medium');
+                        onSelectTrack(idx, 0);
+                        setDrawerOpen(false);
+                      }}
+                      className={`w-full min-h-12 px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2.5 cursor-pointer transition-all border ${
+                        active
+                          ? 'bg-[#9146FF]/25 border-[#A78BFA] text-white'
+                          : 'bg-white/[0.03] hover:bg-white/[0.08] border-white/[0.06] text-zinc-200'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <FlagBadgeSvg code={info.flag} className="w-4 h-3 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold leading-snug text-white break-words">
+                            {displayTitle}
+                          </div>
+                          <div className="text-[11px] text-zinc-400 font-mono tabular-nums flex items-center gap-1.5">
+                            <span>{info.short}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className={resLabel === '4K' ? 'text-amber-300 font-bold' : ''}>
+                              {resLabel === '4K' && <Sparkles className="w-3 h-3 inline mr-0.5" />}
+                              {resLabel}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} #{idx + 1}
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                  {active && <Check className="w-4 h-4 text-[#A78BFA] shrink-0" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                      {active && <Check className="w-4 h-4 text-[#A78BFA] shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </>,
           document.body
         )}

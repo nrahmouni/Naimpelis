@@ -52,6 +52,7 @@ export function buildCinemaProSettingsProps(args: {
   selectedQuality: number;
   autoActiveHeight: number | null;
   onChangeQuality: (idx: number) => void;
+  onJumpToLive?: () => void;
 }): PlayerProSettingsModalProps {
   return {
     isOpen: args.showProMenu,
@@ -94,6 +95,7 @@ export function buildCinemaProSettingsProps(args: {
     selectedQuality: args.selectedQuality,
     autoActiveHeight: args.autoActiveHeight,
     onChangeQuality: args.onChangeQuality,
+    onJumpToLive: args.onJumpToLive,
   };
 }
 
@@ -110,34 +112,14 @@ export type CinemaViewportSubtitlePick = Pick<
   | 'castBridgeVideoRef'
 >;
 
-export function shouldRenderSportsbookBelowPlayer(args: {
-  isTvMode: boolean;
-  isMinimized: boolean;
-  isCompressed: boolean;
-  isFullscreenLike: boolean;
-  compactVideoForMobileKeyboard: boolean;
-  videoMode: VideoState['mode'];
-}): boolean {
-  return (
-    !args.isTvMode &&
-    !args.isMinimized &&
-    !args.isCompressed &&
-    !args.isFullscreenLike &&
-    !args.compactVideoForMobileKeyboard &&
-    (args.videoMode === 'hls' || args.videoMode === 'direct' || args.videoMode === 'cloud')
-  );
-}
-
 export function shouldRenderBottomControlStrip(args: {
   isTvMode: boolean;
   isMinimized: boolean;
   isCompressed: boolean;
   compactVideoForMobileKeyboard: boolean;
-  tacticalVisionEnabled?: boolean;
   videoMode: VideoState['mode'];
 }): boolean {
   return (
-    !args.tacticalVisionEnabled &&
     !args.isTvMode &&
     !args.isMinimized &&
     !args.isCompressed &&

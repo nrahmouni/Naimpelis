@@ -210,7 +210,6 @@ interface AppShellState {
   liveDvrEnabled: boolean;
   pinnedMatchIds: string[];
   pendingDeepLinkStartSec: number | null;
-  tacticalVisionEnabled: boolean;
   miniPlayerDismissed: boolean;
   scheduledRooms: ScheduledRoomItem[];
   swUpdate: SwUpdateRegistration | null;
@@ -302,8 +301,6 @@ interface AppShellState {
   setLiveDvrEnabled: (enabled: boolean) => void;
   togglePinMatch: (matchId: string) => void;
   setPendingDeepLinkStartSec: (sec: number | null) => void;
-  setTacticalVisionEnabled: (enabled: boolean) => void;
-  toggleTacticalVision: () => void;
   setMiniPlayerDismissed: (dismissed: boolean) => void;
   addScheduledRoom: (item: Omit<ScheduledRoomItem, 'id'>) => void;
   removeScheduledRoom: (id: string) => void;
@@ -415,7 +412,7 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   subtitleStyle: loadSubtitleStyle(),
   syncOffsetMs: 0,
   audioDelaySec: 0,
-  vocalPreset: 'off',
+  vocalPreset: 'vocal',
   videoFilterPreset: 'none',
   xrayEnabled: true,
   ultraLowLatencyEnabled: false,
@@ -423,10 +420,9 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   kidsModeEnabled: false,
   kidsPin: '0000',
   ambientScreensaverEnabled: true,
-  liveDvrEnabled: false,
+  liveDvrEnabled: true,
   pinnedMatchIds: [],
   pendingDeepLinkStartSec: null,
-  tacticalVisionEnabled: false,
   miniPlayerDismissed: false,
   scheduledRooms: loadScheduledRooms(),
   swUpdate: null,
@@ -868,14 +864,6 @@ export const useAppStore = create<AppShellState>((set, get) => ({
         : null;
     if (get().pendingDeepLinkStartSec === val) return;
     set({ pendingDeepLinkStartSec: val });
-  },
-
-  setTacticalVisionEnabled: (tacticalVisionEnabled) => {
-    if (get().tacticalVisionEnabled === tacticalVisionEnabled) return;
-    set({ tacticalVisionEnabled });
-  },
-  toggleTacticalVision: () => {
-    set((s) => ({ tacticalVisionEnabled: !s.tacticalVisionEnabled }));
   },
 
   setMiniPlayerDismissed: (miniPlayerDismissed) => {

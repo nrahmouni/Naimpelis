@@ -451,10 +451,10 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
 
             if (activeExtra.length === 0) {
               return (
-                <div className="px-3 sm:px-4 py-2 bg-[var(--bg-surface)] border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
+                <div className="px-2.5 sm:px-4 py-1.5 bg-[#05060A] border-t border-white/[0.06] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <Tv className="w-4 h-4 text-zinc-300 shrink-0" />
-                    <span className="text-xs font-semibold text-zinc-300 truncate">
+                    <Tv className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                    <span className="text-[11px] sm:text-xs font-medium text-zinc-400 truncate">
                       {pickLang(lang, {
                         es: 'Multi-Partido · 1/4 pantallas',
                         ca: 'Multi-Partit · 1/4 pantalles',
@@ -468,14 +468,14 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                       triggerHaptic('light');
                       setQuickAddMatchOpen(true);
                     }}
-                    className="min-h-9 px-4 rounded-full rtv-cta-primary text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
+                    className="h-8 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-[11px] font-bold text-zinc-100 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all shrink-0"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5 text-[#A78BFA]" />
                     <span>
                       {pickLang(lang, {
-                        es: 'Añadir otro partido',
-                        ca: 'Afegir un altre partit',
-                        en: 'Add another match',
+                        es: 'Añadir partido',
+                        ca: 'Afegir partit',
+                        en: 'Add match',
                       })}
                     </span>
                   </button>

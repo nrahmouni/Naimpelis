@@ -15,6 +15,7 @@ import type {
 import type { ParsedSubtitleCue } from '../../utils/subtitles';
 import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
+import { useAppStore } from '../../store/useAppStore';
 import type { NativeCinemaPlayerProps, StreamRefreshPhase } from './playerTypes';
 import { CloudBrowserOverlay } from './CloudBrowserOverlay';
 import { EmbedStagePanel } from './EmbedStagePanel';
@@ -163,8 +164,10 @@ export interface PlayerViewportContentProps {
   handleRetryInlineEmbed: () => void;
   isTouchLocked?: boolean;
   onToggleTouchLock?: () => void;
-  tacticalVisionEnabled?: boolean;
-  onToggleTacticalVision?: () => void;
+  liveDvrEnabled?: boolean;
+  dvrRange?: { start: number; end: number } | null;
+  onJumpToLive?: () => void;
+  onOpenInstantClip?: () => void;
   proSettingsProps?: PlayerProSettingsModalProps;
   videoCallbacks: {
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLVideoElement>) => void;
@@ -205,6 +208,18 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
       : isMultiGrid
       ? 'grid grid-cols-1 md:grid-cols-2 grid-rows-2 md:grid-rows-1 gap-1 bg-[var(--bg-obsidian)]'
       : 'block';
+
+  const videoFilterPreset = useAppStore((s) => s.videoFilterPreset);
+  const videoFilterClass =
+    videoFilterPreset === 'oled'
+      ? 'contrast-[1.12] brightness-[0.96] saturate-[1.1]'
+      : videoFilterPreset === 'vivid'
+      ? 'saturate-[1.25] contrast-[1.06]'
+      : videoFilterPreset === 'technicolor'
+      ? 'saturate-[1.35] contrast-[1.1] -hue-rotate-3'
+      : videoFilterPreset === 'cyberpunk'
+      ? 'contrast-[1.14] saturate-[1.3] hue-rotate-15'
+      : '';
 
   const rotatedW = p.rotatedBox?.width || p.viewportDims.h;
   const rotatedH = p.rotatedBox?.height || p.viewportDims.w;
@@ -347,7 +362,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
                 : p.tvAspectMode === 'fill'
                 ? 'object-fill'
                 : 'object-contain'
-            } bg-black cursor-pointer [transform:translateZ(0)]`}
+            } ${videoFilterClass} bg-black cursor-pointer [transform:translateZ(0)]`}
           />
 
           {isMultiGrid && (
@@ -610,12 +625,14 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
           onToggleFullscreen={p.handleToggleFullscreen}
           isTouchLocked={p.isTouchLocked}
           onSeekRelative={p.handleSeekRelative}
-          tacticalVisionEnabled={p.tacticalVisionEnabled}
-          onToggleTacticalVision={p.onToggleTacticalVision}
           subtitleTracks={p.subtitleTracks}
           activeSubId={p.activeSubId}
           onSelectSubtitleTrack={p.onSelectSubtitleTrack}
           subtitleFileInputRef={p.subtitleFileInputRef}
+          liveDvrEnabled={p.liveDvrEnabled}
+          dvrRange={p.dvrRange}
+          onJumpToLive={p.onJumpToLive}
+          onOpenInstantClip={p.onOpenInstantClip}
         />
       )}
 

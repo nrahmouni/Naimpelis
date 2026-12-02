@@ -159,6 +159,9 @@ const BILINGUAL_TEAM_ALIASES: Record<string, string[]> = {
   vfb_stuttgart: ['vfb stuttgart', 'stuttgart'],
   sporting: ['sporting cp', 'sporting lisbon', 'sporting'],
   sporting_cp: ['sporting cp', 'sporting lisbon', 'sporting'],
+  america_de_cali: ['america de cali', 'america cali', 'cd america'],
+  america_cali: ['america de cali', 'america cali', 'cd america'],
+  millonarios: ['millonarios', 'millonarios fc'],
 };
 
 const GENERIC_TEAM_STOPWORDS = new Set([

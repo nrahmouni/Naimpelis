@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import type { AppLanguage, VideoState } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { useAppStore } from '../../store/useAppStore';
+import { getOrCreateVideoAudioTap } from '../../utils/videoAudioTap';
 import type { WakeLockSentinelLike, WebKitVideoElement } from './playerTypes';
 
 interface UseCinemaPlatformApisParams {
@@ -55,8 +56,17 @@ export function useCinemaPlatformApis({
   const audioGraphRef = useRef<{
     ctx: AudioContext;
     source: MediaElementAudioSourceNode;
+    captureDest: MediaStreamAudioDestinationNode;
     delayNode: DelayNode;
     speechFilter: BiquadFilterNode;
+    crowdLowShelf: BiquadFilterNode;
+    stadiumAirShelf: BiquadFilterNode;
+    splitter: ChannelSplitterNode;
+    merger: ChannelMergerNode;
+    haasDelayL: DelayNode;
+    haasDelayR: DelayNode;
+    haasWetL: GainNode;
+    haasWetR: GainNode;
     compressor: DynamicsCompressorNode;
     makeupGain: GainNode;
   } | null>(null);
@@ -157,25 +167,51 @@ export function useCinemaPlatformApis({
       const needsGraph = preset !== 'off' || delaySec > 0.05;
       if (!needsGraph && !audioGraphRef.current) return;
       try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
-
         if (!audioGraphRef.current) {
-          const ctx = new AudioCtx();
-          const source = ctx.createMediaElementSource(video);
+          const tap = getOrCreateVideoAudioTap(video);
+          if (!tap) return;
+          const { ctx, source, captureDest } = tap;
           const delayNode = ctx.createDelay(45);
           const speechFilter = ctx.createBiquadFilter();
           speechFilter.type = 'peaking';
           speechFilter.frequency.value = 2400;
           speechFilter.Q.value = 1.0;
 
+          const crowdLowShelf = ctx.createBiquadFilter();
+          crowdLowShelf.type = 'lowshelf';
+          crowdLowShelf.frequency.value = 135;
+
+          const stadiumAirShelf = ctx.createBiquadFilter();
+          stadiumAirShelf.type = 'highshelf';
+          stadiumAirShelf.frequency.value = 6500;
+
+          const splitter = ctx.createChannelSplitter(2);
+          const merger = ctx.createChannelMerger(2);
+          const haasDelayL = ctx.createDelay(0.1);
+          haasDelayL.delayTime.value = 0.013;
+          const haasDelayR = ctx.createDelay(0.1);
+          haasDelayR.delayTime.value = 0.018;
+          const haasWetL = ctx.createGain();
+          haasWetL.gain.value = 0.24;
+          const haasWetR = ctx.createGain();
+          haasWetR.gain.value = 0.24;
+
           const compressor = ctx.createDynamicsCompressor();
           const makeupGain = ctx.createGain();
           audioGraphRef.current = {
             ctx,
             source,
+            captureDest,
             delayNode,
             speechFilter,
+            crowdLowShelf,
+            stadiumAirShelf,
+            splitter,
+            merger,
+            haasDelayL,
+            haasDelayR,
+            haasWetL,
+            haasWetR,
             compressor,
             makeupGain,
           };
@@ -192,21 +228,25 @@ export function useCinemaPlatformApis({
         );
 
         if (preset === 'stadium') {
-          // Notch speech frequency ~1.5kHz to mute commentators, boost ambient
+          // Stereo Haas widening + crowd bass/air ambience + commentator mid-notch
           g.speechFilter.type = 'notch';
-          g.speechFilter.frequency.value = 1500;
-          g.speechFilter.Q.value = 2.0;
-          g.compressor.threshold.value = -22;
+          g.speechFilter.frequency.value = 1550;
+          g.speechFilter.Q.value = 2.2;
+          g.crowdLowShelf.gain.value = 4.2;
+          g.stadiumAirShelf.gain.value = 3.2;
+          g.compressor.threshold.value = -24;
           g.compressor.knee.value = 18;
-          g.compressor.ratio.value = 4;
-          g.compressor.attack.value = 0.005;
-          g.compressor.release.value = 0.2;
-          g.makeupGain.gain.value = 1.35;
+          g.compressor.ratio.value = 3.5;
+          g.compressor.attack.value = 0.006;
+          g.compressor.release.value = 0.22;
+          g.makeupGain.gain.value = 1.28;
         } else {
           g.speechFilter.type = 'peaking';
           g.speechFilter.frequency.value = 2400;
           g.speechFilter.Q.value = 1.0;
           g.speechFilter.gain.value = preset === 'vocal' ? 5.2 : preset === 'night' ? 3.5 : 0;
+          g.crowdLowShelf.gain.value = 0;
+          g.stadiumAirShelf.gain.value = 0;
           g.compressor.threshold.value = preset === 'night' ? -36 : -26;
           g.compressor.knee.value = preset === 'night' ? 28 : 22;
           g.compressor.ratio.value = preset === 'night' ? 10 : 5;
@@ -218,21 +258,51 @@ export function useCinemaPlatformApis({
         g.source.disconnect();
         g.delayNode.disconnect();
         g.speechFilter.disconnect();
+        g.crowdLowShelf.disconnect();
+        g.stadiumAirShelf.disconnect();
+        g.splitter.disconnect();
+        g.haasDelayL.disconnect();
+        g.haasDelayR.disconnect();
+        g.haasWetL.disconnect();
+        g.haasWetR.disconnect();
+        g.merger.disconnect();
         g.compressor.disconnect();
         g.makeupGain.disconnect();
 
         if (needsGraph) {
           g.source.connect(g.delayNode);
-          if (preset !== 'off') {
+          if (preset === 'stadium') {
+            g.delayNode.connect(g.speechFilter);
+            g.speechFilter.connect(g.crowdLowShelf);
+            g.crowdLowShelf.connect(g.stadiumAirShelf);
+            g.stadiumAirShelf.connect(g.splitter);
+            // Dry stereo pass-through
+            g.splitter.connect(g.merger, 0, 0);
+            g.splitter.connect(g.merger, 1, 1);
+            // Haas cross-channel ambience
+            g.splitter.connect(g.haasDelayL, 0);
+            g.haasDelayL.connect(g.haasWetL);
+            g.haasWetL.connect(g.merger, 0, 1);
+            g.splitter.connect(g.haasDelayR, 1);
+            g.haasDelayR.connect(g.haasWetR);
+            g.haasWetR.connect(g.merger, 0, 0);
+            g.merger.connect(g.compressor);
+            g.compressor.connect(g.makeupGain);
+            g.makeupGain.connect(g.ctx.destination);
+            g.makeupGain.connect(g.captureDest);
+          } else if (preset !== 'off') {
             g.delayNode.connect(g.speechFilter);
             g.speechFilter.connect(g.compressor);
             g.compressor.connect(g.makeupGain);
             g.makeupGain.connect(g.ctx.destination);
+            g.makeupGain.connect(g.captureDest);
           } else {
             g.delayNode.connect(g.ctx.destination);
+            g.delayNode.connect(g.captureDest);
           }
         } else {
           g.source.connect(g.ctx.destination);
+          g.source.connect(g.captureDest);
         }
       } catch {
         // ignore audio graph errors on cross-origin restricted elements
@@ -242,10 +312,22 @@ export function useCinemaPlatformApis({
   );
 
   useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (videoState.mode !== 'hls' && videoState.mode !== 'direct') return;
+    const src = video.currentSrc || video.src || '';
+    const isSameOriginOrBlob =
+      !src ||
+      src.startsWith('blob:') ||
+      src.startsWith('/') ||
+      (typeof window !== 'undefined' && src.startsWith(window.location.origin));
+    if (!isSameOriginOrBlob && !audioGraphRef.current) return;
+    if (!localPlaying && !audioGraphRef.current) return;
+
     const activePreset: 'off' | 'vocal' | 'night' | 'stadium' =
       vocalPreset !== 'off' ? vocalPreset : vocalBoostEnabled ? 'vocal' : 'off';
     syncAudioGraph(activePreset, audioDelaySec);
-  }, [audioDelaySec, vocalPreset, vocalBoostEnabled, syncAudioGraph]);
+  }, [audioDelaySec, vocalPreset, vocalBoostEnabled, localPlaying, videoState.mode, videoRef, syncAudioGraph]);
 
   // Web Audio Vocal Boost / Night Compressor
   const toggleVocalBoost = useCallback(() => {

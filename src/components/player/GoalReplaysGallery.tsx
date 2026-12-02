@@ -1,0 +1,628 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Download,
+  Film,
+  Loader2,
+  MessageCircle,
+  Play,
+  Radio,
+  RotateCcw,
+  RotateCw,
+  Scissors,
+  Send,
+  X,
+} from 'lucide-react';
+import type { AppLanguage, FootballMatchTimelineEvent } from '../../types';
+import {
+  shareClipToSocial,
+  type ClipAspectRatio,
+  type GeneratedClipResult,
+} from '../../utils/instantClipRecorder';
+import { pickLang } from '../../utils/i18n';
+import { triggerHaptic } from '../../utils/haptics';
+
+export interface GoalReplayItem {
+  id: string;
+  title: string;
+  minuteLabel: string;
+  scoreLabel: string;
+  createdAt: number;
+  clip: GeneratedClipResult;
+  source: 'auto_goal' | 'manual_goal';
+  isDisallowedVar?: boolean;
+  captureCenterMs?: number;
+}
+
+export interface ActiveGoalSyncStatus {
+  goalKey: string;
+  minuteLabel: string;
+  scorerLabel?: string;
+  homeScore?: string;
+  awayScore?: string;
+  statusLabel?: string;
+  stage: 'audio_sync' | 'rendering' | 'saved' | 'var_cancelled';
+  timestamp: number;
+}
+
+interface GoalReplaysGalleryProps {
+  lang: AppLanguage;
+  matchTitle: string;
+  homeScore?: string;
+  awayScore?: string;
+  statusLabel?: string;
+  replays: GoalReplayItem[];
+  officialGoalEvents?: FootballMatchTimelineEvent[];
+  isCapturingGoal: boolean;
+  shiftingReplayId?: string | null;
+  canFineTrim?: boolean;
+  preferredAspect: ClipAspectRatio;
+  bufferedSeconds: number;
+  activeGoalSync?: ActiveGoalSyncStatus | null;
+  onCaptureGoalReplay: (hint?: { minuteLabel?: string; scorerLabel?: string }) => void;
+  onShiftReplay?: (id: string, deltaSec: number) => void;
+  onDeleteReplay?: (id: string) => void;
+}
+
+export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
+  lang,
+  matchTitle,
+  homeScore,
+  awayScore,
+  statusLabel,
+  replays,
+  officialGoalEvents = [],
+  isCapturingGoal,
+  shiftingReplayId = null,
+  canFineTrim = false,
+  preferredAspect,
+  bufferedSeconds,
+  activeGoalSync = null,
+  onCaptureGoalReplay,
+  onShiftReplay,
+  onDeleteReplay,
+}) => {
+  const [expanded, setExpanded] = useState(true);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [actionHint, setActionHint] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeGoalSync) {
+      setExpanded(true);
+    }
+  }, [activeGoalSync?.goalKey, activeGoalSync?.stage]);
+
+  const activePreview = replays.find((r) => r.id === previewId) || null;
+  const totalItemsCount = replays.length;
+
+  const handleShare = async (
+    replay: GoalReplayItem,
+    platform?: 'whatsapp' | 'telegram' | 'native'
+  ) => {
+    triggerHaptic('medium');
+    const result = await shareClipToSocial({
+      clip: replay.clip,
+      title: `${matchTitle} · ${replay.title}`,
+      targetUrl: typeof window !== 'undefined' ? window.location.href : undefined,
+      platform,
+    });
+    if (result.method === 'download_and_link') {
+      setActionHint(
+        platform === 'whatsapp'
+          ? 'MP4 descargado con logo RiffanTV. Adjúntalo en WhatsApp.'
+          : 'MP4 descargado con logo RiffanTV. Adjúntalo en Telegram.'
+      );
+      setTimeout(() => setActionHint(null), 4000);
+    } else if (result.method === 'download') {
+      setActionHint(`Guardado: ${replay.clip.fileName}`);
+      setTimeout(() => setActionHint(null), 3500);
+    }
+  };
+
+  return (
+    <div className="w-full max-w-6xl mx-auto mt-2 px-2.5 sm:px-3">
+      <div className="rounded-2xl bg-[#000000] border border-white/[0.1] overflow-hidden">
+        {/* Compact Header Strip */}
+        <div className="px-3 py-2 flex items-center justify-between gap-2 border-b border-white/[0.06]">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="min-h-9 flex items-center gap-2 min-w-0 text-left cursor-pointer"
+          >
+            <img
+              src="/logo-mark.png"
+              alt="RiffanTV"
+              className="w-5 h-5 rounded-md border border-white/15 shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white truncate">
+                <span>
+                  {pickLang(lang, {
+                    es: 'Galería de Goles',
+                    ca: 'Galeria de Gols',
+                    en: 'Goal Replays',
+                  })}
+                </span>
+                <span className="font-mono text-[11px] text-[#A78BFA] tabular-nums">
+                  ({totalItemsCount})
+                </span>
+                {activeGoalSync && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black inline-flex items-center gap-1.5 shrink-0 transition-all ${
+                      activeGoalSync.stage === 'var_cancelled'
+                        ? 'bg-amber-500/20 border border-amber-400/50 text-amber-300'
+                        : activeGoalSync.stage === 'saved'
+                        ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
+                        : activeGoalSync.stage === 'rendering'
+                        ? 'bg-[#9146FF]/20 border border-[#9146FF]/50 text-[#C4B5FD]'
+                        : 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.3)]'
+                    }`}
+                  >
+                    {activeGoalSync.stage === 'audio_sync' && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                    )}
+                    {activeGoalSync.stage === 'rendering' && (
+                      <Loader2 className="w-3 h-3 animate-spin text-[#A78BFA]" />
+                    )}
+                    {activeGoalSync.stage === 'saved' && (
+                      <Check className="w-3 h-3 text-emerald-400" />
+                    )}
+                    {activeGoalSync.stage === 'var_cancelled' && (
+                      <AlertTriangle className="w-3 h-3 text-amber-400" />
+                    )}
+                    <span>
+                      {activeGoalSync.stage === 'var_cancelled'
+                        ? 'VAR Anulado'
+                        : activeGoalSync.stage === 'saved'
+                        ? '✓ ¡Gol guardado!'
+                        : activeGoalSync.stage === 'rendering'
+                        ? 'Guardando MP4...'
+                        : '⚽ ¡GOL! Sincronizando...'}
+                    </span>
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-zinc-400 truncate tabular-nums">
+                {matchTitle}
+                {homeScore !== undefined && awayScore !== undefined
+                  ? ` · ${homeScore}-${awayScore}`
+                  : ''}
+                {statusLabel ? ` · ${statusLabel}` : ''}
+                {` · ${preferredAspect}`}
+              </p>
+            </div>
+            <ChevronDown
+              className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform ${
+                expanded ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400 bg-emerald-950/40 border border-emerald-500/30 px-2.5 py-1 rounded-lg">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              Auto-guardado activo
+            </span>
+
+            <button
+              type="button"
+              disabled={isCapturingGoal}
+              onClick={() => {
+                triggerHaptic('medium');
+                onCaptureGoalReplay();
+              }}
+              className="h-9 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-55 border border-emerald-400/45 text-emerald-300 text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+            >
+              {isCapturingGoal ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Scissors className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {isCapturingGoal
+                  ? pickLang(lang, { es: 'Creando MP4...', ca: 'Creant MP4...', en: 'Rendering...' })
+                  : bufferedSeconds >= 5
+                  ? pickLang(lang, {
+                      es: 'Capturar gol (-30s)',
+                      ca: 'Capturar gol (-30s)',
+                      en: 'Capture goal (-30s)',
+                    })
+                  : pickLang(lang, {
+                      es: 'Clip Gol',
+                      ca: 'Clip Gol',
+                      en: 'Goal Clip',
+                    })}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {expanded && (
+          <div className="p-2.5 sm:p-3 space-y-2.5 bg-[#05060A]">
+            {/* Live Goal Notification & Sync Status Box */}
+            {activeGoalSync && (
+              <div
+                className={`p-2.5 sm:p-3 rounded-xl border flex items-center justify-between gap-3 transition-all ${
+                  activeGoalSync.stage === 'var_cancelled'
+                    ? 'bg-amber-950/35 border-amber-500/40 text-amber-200'
+                    : activeGoalSync.stage === 'saved'
+                    ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
+                    : 'bg-[#000000] border-emerald-500/60 shadow-[0_0_24px_rgba(16,185,129,0.18)]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      activeGoalSync.stage === 'var_cancelled'
+                        ? 'bg-amber-500/20 border border-amber-400/40 text-amber-300'
+                        : activeGoalSync.stage === 'saved'
+                        ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
+                        : 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
+                    }`}
+                  >
+                    {activeGoalSync.stage === 'audio_sync' ? (
+                      <span className="relative flex h-4 w-4 items-center justify-center">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                        <Radio className="relative w-4 h-4 text-emerald-400" />
+                      </span>
+                    ) : activeGoalSync.stage === 'rendering' ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                    ) : activeGoalSync.stage === 'var_cancelled' ? (
+                      <AlertTriangle className="w-4 h-4 text-amber-400" />
+                    ) : (
+                      <Check className="w-4 h-4 text-emerald-400" />
+                    )}
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-black tracking-wide text-white uppercase">
+                        {activeGoalSync.stage === 'var_cancelled'
+                          ? '⚠️ VAR: Gol Anulado'
+                          : activeGoalSync.stage === 'saved'
+                          ? '✓ Gol Guardado en la Galería'
+                          : activeGoalSync.scorerLabel
+                          ? `⚽ ¡GOL! ${activeGoalSync.scorerLabel}`
+                          : '⚽ ¡GOL EN DIRECTO!'}
+                      </span>
+                      {activeGoalSync.minuteLabel && (
+                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/30 text-emerald-300">
+                          {activeGoalSync.minuteLabel}
+                        </span>
+                      )}
+                      {activeGoalSync.homeScore && activeGoalSync.awayScore && (
+                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/10 text-white">
+                          {activeGoalSync.homeScore} - {activeGoalSync.awayScore}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-zinc-300 truncate mt-0.5">
+                      {activeGoalSync.stage === 'audio_sync'
+                        ? 'Sincronizando el estruendo del público con tu retransmisión para fijar el segundo exacto. Se guardará solo sin pulsar nada.'
+                        : activeGoalSync.stage === 'rendering'
+                        ? 'Generando repetición oficial MP4 con marcador y logo oficial...'
+                        : activeGoalSync.stage === 'var_cancelled'
+                        ? 'El gol fue invalidado en la revisión oficial del VAR. Repetición descartada.'
+                        : 'Clip MP4 listo para reproducir, descargar o compartir en WhatsApp y Telegram.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {actionHint && (
+              <div className="px-3 py-1.5 rounded-xl bg-emerald-950/50 border border-emerald-500/30 text-[11px] text-emerald-200 font-medium">
+                {actionHint}
+              </div>
+            )}
+
+            {/* Inline Replay Preview with ±10s Fine-Trim Controls */}
+            {activePreview && (
+              <div className="rounded-xl bg-[#000000] border border-white/15 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <span className="text-xs font-bold text-white truncate">
+                      {activePreview.title} · {activePreview.minuteLabel} ({activePreview.scoreLabel})
+                    </span>
+                    {activePreview.isDisallowedVar && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-300 inline-flex items-center gap-1 shrink-0">
+                        <AlertTriangle className="w-3 h-3" />
+                        VAR Anulado
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewId(null)}
+                    aria-label="Cerrar vista previa"
+                    className="min-w-8 min-h-8 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-300 flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="w-full flex justify-center bg-black rounded-lg overflow-hidden">
+                  <video
+                    key={`${activePreview.id}-${activePreview.clip.blobUrl}`}
+                    src={activePreview.clip.blobUrl}
+                    poster={activePreview.clip.posterUrl}
+                    controls
+                    autoPlay
+                    loop
+                    playsInline
+                    className={`bg-black object-contain rounded-lg ${
+                      activePreview.clip.aspectRatio === '9:16'
+                        ? 'aspect-[9/16] max-h-[300px] w-auto'
+                        : 'aspect-video w-full max-h-[260px]'
+                    }`}
+                  />
+                </div>
+
+                {canFineTrim && activePreview.captureCenterMs && onShiftReplay && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+                    <span className="text-[11px] text-zinc-400">
+                      Ajustar ventana exacta (buffer 10 min):
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={shiftingReplayId === activePreview.id}
+                        onClick={() => {
+                          triggerHaptic('light');
+                          onShiftReplay(activePreview.id, -10);
+                        }}
+                        className="h-8 px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] disabled:opacity-50 text-xs font-bold text-zinc-100 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {shiftingReplayId === activePreview.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <RotateCcw className="w-3 h-3 text-[#A78BFA]" />
+                        )}
+                        <span>-10s antes</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={shiftingReplayId === activePreview.id}
+                        onClick={() => {
+                          triggerHaptic('light');
+                          onShiftReplay(activePreview.id, 10);
+                        }}
+                        className="h-8 px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] disabled:opacity-50 text-xs font-bold text-zinc-100 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>+10s después</span>
+                        {shiftingReplayId === activePreview.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <RotateCw className="w-3 h-3 text-emerald-400" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Captured Goal MP4 Cards */}
+            {replays.length > 0 ||
+            (activeGoalSync &&
+              (activeGoalSync.stage === 'audio_sync' || activeGoalSync.stage === 'rendering')) ? (
+              <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
+                {/* Live Syncing Ghost Card */}
+                {activeGoalSync &&
+                  (activeGoalSync.stage === 'audio_sync' || activeGoalSync.stage === 'rendering') && (
+                    <div className="min-w-[238px] max-w-[268px] shrink-0 rounded-xl bg-[#0D0D12] border-2 border-emerald-500/50 p-2.5 flex flex-col justify-between gap-2 shadow-[0_0_24px_rgba(16,185,129,0.22)] animate-pulse">
+                      <div className="relative w-full h-24 rounded-lg overflow-hidden bg-[#05060A] border border-emerald-500/30 flex flex-col items-center justify-center p-2 text-center">
+                        <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center mb-1.5">
+                          {activeGoalSync.stage === 'audio_sync' ? (
+                            <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
+                          ) : (
+                            <Loader2 className="w-4 h-4 text-emerald-400 animate-spin" />
+                          )}
+                        </div>
+                        <span className="text-[11px] font-bold text-emerald-300 truncate max-w-[90%]">
+                          {activeGoalSync.stage === 'audio_sync'
+                            ? 'Sincronizando gol...'
+                            : 'Generando clip MP4...'}
+                        </span>
+                        <span className="text-[10px] text-zinc-400 font-mono mt-0.5">
+                          {activeGoalSync.minuteLabel} · {preferredAspect}
+                        </span>
+                      </div>
+
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                          <p className="text-xs font-bold text-white truncate">
+                            {activeGoalSync.scorerLabel || 'Guardando gol automáticamente'}
+                          </p>
+                        </div>
+                        <p className="text-[11px] text-emerald-400/90 font-mono mt-0.5">
+                          {activeGoalSync.homeScore && activeGoalSync.awayScore
+                            ? `${activeGoalSync.homeScore}-${activeGoalSync.awayScore} · Sin pulsar nada`
+                            : 'Auto-guardado activo'}
+                        </p>
+                      </div>
+
+                      <div className="h-9 px-2.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1.5">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        <span>
+                          {activeGoalSync.stage === 'audio_sync'
+                            ? 'Alineando jugada...'
+                            : 'Guardando MP4...'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                {replays.map((item) => {
+                  const isPreviewOpen = previewId === item.id;
+                  const isShifting = shiftingReplayId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="min-w-[238px] max-w-[268px] shrink-0 rounded-xl bg-[#0D0D12] border border-white/[0.1] p-2.5 flex flex-col justify-between gap-2"
+                    >
+                      {/* Real JPEG Video Frame Thumbnail */}
+                      {item.clip.posterUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setPreviewId((curr) => (curr === item.id ? null : item.id));
+                          }}
+                          className="relative w-full h-24 rounded-lg overflow-hidden bg-black border border-white/[0.08] group cursor-pointer"
+                        >
+                          <img
+                            src={item.clip.posterUrl}
+                            alt={item.title}
+                            className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/30 flex items-center justify-center">
+                            <span className="w-8 h-8 rounded-full bg-black/70 border border-white/25 flex items-center justify-center text-white">
+                              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                            </span>
+                          </div>
+                          <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white tabular-nums">
+                            {item.clip.durationSec}s · {item.clip.aspectRatio}
+                          </span>
+                          {item.isDisallowedVar && (
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-500/90 text-[10px] font-extrabold text-black">
+                              VAR Anulado
+                            </span>
+                          )}
+                        </button>
+                      )}
+
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-xs font-bold text-white truncate">{item.title}</p>
+                            {!item.clip.posterUrl && item.isDisallowedVar && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-300 shrink-0">
+                                VAR
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-zinc-400 font-mono tabular-nums truncate">
+                            {item.minuteLabel} · {item.scoreLabel} · {item.clip.aspectRatio} ·{' '}
+                            {item.clip.durationSec}s
+                          </p>
+                        </div>
+                        {onDeleteReplay && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (previewId === item.id) setPreviewId(null);
+                              onDeleteReplay(item.id);
+                            }}
+                            aria-label="Eliminar clip"
+                            className="w-7 h-7 rounded-lg hover:bg-white/10 text-zinc-500 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setPreviewId((curr) => (curr === item.id ? null : item.id));
+                          }}
+                          className={`h-9 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                            isPreviewOpen
+                              ? 'bg-[#9146FF] text-white'
+                              : 'bg-white/[0.08] hover:bg-white/[0.15] text-white'
+                          }`}
+                        >
+                          {isShifting ? (
+                            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                          ) : (
+                            <Play className="w-3 h-3 shrink-0" />
+                          )}
+                          <span>{isPreviewOpen ? 'Ocultar' : 'Ver'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleShare(item)}
+                          title="Descargar MP4 RiffanTV"
+                          className="h-9 px-2.5 rounded-lg bg-white text-black hover:bg-zinc-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5 shrink-0" />
+                          <span>MP4</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleShare(item, 'whatsapp')}
+                          aria-label="Compartir en WhatsApp"
+                          title="Compartir en WhatsApp"
+                          className="h-9 w-9 rounded-lg bg-[#25D366]/20 hover:bg-[#25D366]/35 border border-[#25D366]/45 text-[#25D366] flex items-center justify-center cursor-pointer shrink-0"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleShare(item, 'telegram')}
+                          aria-label="Compartir en Telegram"
+                          title="Compartir en Telegram"
+                          className="h-9 w-9 rounded-lg bg-[#0088cc]/20 hover:bg-[#0088cc]/35 border border-[#0088cc]/45 text-[#38BDF8] flex items-center justify-center cursor-pointer shrink-0"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1 py-1 text-[11px] text-zinc-400">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Film className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="leading-snug">
+                    ⚡ <strong className="text-zinc-200">Auto-guardado activo:</strong> cuando haya un gol en el partido se sincronizará automáticamente con tu retransmisión y se guardará aquí en MP4 ({preferredAspect}) con marcador y logo oficial, sin que tengas que pulsar ningún botón.
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Official Timeline Goals Quick-Reference */}
+            {officialGoalEvents.length > 0 && (
+              <div className="pt-1.5 border-t border-white/[0.06] flex items-center gap-2 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] font-semibold text-zinc-400 whitespace-nowrap shrink-0">
+                  Goles oficiales:
+                </span>
+                {officialGoalEvents.map((ev, idx) => (
+                  <button
+                    key={ev.id || `${ev.clock}-${idx}`}
+                    type="button"
+                    disabled={isCapturingGoal}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onCaptureGoalReplay({
+                        minuteLabel: ev.clock,
+                        scorerLabel: ev.playerName || (ev.side === 'home' ? 'Local' : 'Visitante'),
+                      });
+                    }}
+                    className="h-8 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-[11px] text-zinc-200 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <span className="font-mono text-emerald-400 font-bold tabular-nums">
+                      {ev.clock}
+                    </span>
+                    <span className="truncate max-w-[140px]">
+                      {ev.playerName || 'Gol'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FootballMatchDetails, SportsMatch, VideoState } from '../types';
+import type {
+  FootballMatchDetails,
+  LiveDisallowedGoalSseSignal,
+  LiveGoalSseSignal,
+  SportsMatch,
+  VideoState,
+} from '../types';
 
 export type ActiveSportsMatchMeta = NonNullable<SportsMatch['matchMeta']> & {
   competition?: string;
@@ -11,6 +17,26 @@ interface UseLiveSportsMatchDetailsOptions {
   videoTitle: string;
   videoSubtitle?: string;
   isExtracting: boolean;
+}
+
+function buildMatchDetailsQueryParams(match: ActiveSportsMatchMeta): URLSearchParams {
+  const todayMadrid = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Madrid',
+  })
+    .format(new Date())
+    .replace(/-/g, '');
+  const params = new URLSearchParams();
+  if (match.eventId) params.set('eventId', match.eventId);
+  if (match.fotmobMatchId) {
+    params.set('fotmobMatchId', match.fotmobMatchId);
+  }
+  if (match.leagueSlug) {
+    params.set('leagueSlug', match.leagueSlug);
+  }
+  if (match.homeTeam) params.set('homeTeam', match.homeTeam);
+  if (match.awayTeam) params.set('awayTeam', match.awayTeam);
+  params.set('date', todayMadrid);
+  return params;
 }
 
 export function useLiveSportsMatchDetails({
@@ -66,23 +92,7 @@ export function useLiveSportsMatchDetails({
       activeMatchAbortRef.current = ctrl;
       if (showSpinner) setLoadingActiveMatchDetails(true);
       try {
-        const todayMadrid = new Intl.DateTimeFormat('en-CA', {
-          timeZone: 'Europe/Madrid',
-        })
-          .format(new Date())
-          .replace(/-/g, '');
-        const params = new URLSearchParams();
-        if (activeSportsMatch.eventId) params.set('eventId', activeSportsMatch.eventId);
-        if (activeSportsMatch.fotmobMatchId) {
-          params.set('fotmobMatchId', activeSportsMatch.fotmobMatchId);
-        }
-        if (activeSportsMatch.leagueSlug) {
-          params.set('leagueSlug', activeSportsMatch.leagueSlug);
-        }
-        if (activeSportsMatch.homeTeam) params.set('homeTeam', activeSportsMatch.homeTeam);
-        if (activeSportsMatch.awayTeam) params.set('awayTeam', activeSportsMatch.awayTeam);
-        params.set('date', todayMadrid);
-
+        const params = buildMatchDetailsQueryParams(activeSportsMatch);
         const res = await fetch(`/api/sports/match-details?${params.toString()}`, {
           signal: ctrl.signal,
         });
@@ -91,7 +101,11 @@ export function useLiveSportsMatchDetails({
           details?: FootballMatchDetails;
         };
         if (!ctrl.signal.aborted && data?.success && data.details) {
-          setActiveMatchDetails(data.details);
+          setActiveMatchDetails((prev) => ({
+            ...data.details!,
+            lastGoalSignal: prev?.lastGoalSignal,
+            lastDisallowedSignal: prev?.lastDisallowedSignal,
+          }));
         }
       } catch {
         // ignore transient errors or aborts
@@ -104,7 +118,7 @@ export function useLiveSportsMatchDetails({
     [activeSportsMatch]
   );
 
-  // Initial fetch + real-time 15s polling while watching a live football match
+  // Initial fetch + Real-time SSE Push (4.5s server loop) + 18s HTTP fallback if SSE drops
   useEffect(() => {
     if (!activeSportsMatch) {
       activeMatchAbortRef.current?.abort();
@@ -118,21 +132,97 @@ export function useLiveSportsMatchDetails({
     if (videoMode === 'idle' && !isExtracting) return;
     if (activeMatchDetails?.statusState === 'finished') return;
 
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') {
+    let es: EventSource | null = null;
+    let sseHealthy = false;
+
+    if (typeof window !== 'undefined' && typeof window.EventSource !== 'undefined') {
+      try {
+        const params = buildMatchDetailsQueryParams(activeSportsMatch);
+        es = new EventSource(`/api/sports/match-events/stream?${params.toString()}`);
+
+        es.addEventListener('snapshot', (ev) => {
+          sseHealthy = true;
+          try {
+            const parsed = JSON.parse((ev as MessageEvent).data) as {
+              details?: FootballMatchDetails;
+            };
+            if (parsed?.details) {
+              setActiveMatchDetails((prev) => ({
+                ...parsed.details!,
+                lastGoalSignal: prev?.lastGoalSignal,
+                lastDisallowedSignal: prev?.lastDisallowedSignal,
+              }));
+              setLoadingActiveMatchDetails(false);
+            }
+          } catch {
+            // ignore malformed JSON
+          }
+        });
+
+        es.addEventListener('goal', (ev) => {
+          sseHealthy = true;
+          try {
+            const goalSignal = JSON.parse((ev as MessageEvent).data) as LiveGoalSseSignal;
+            setActiveMatchDetails((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    homeScore: String(goalSignal.homeScore),
+                    awayScore: String(goalSignal.awayScore),
+                    lastGoalSignal: goalSignal,
+                  }
+                : prev
+            );
+          } catch {
+            // ignore malformed goal event
+          }
+        });
+
+        es.addEventListener('goal_disallowed', (ev) => {
+          sseHealthy = true;
+          try {
+            const varSignal = JSON.parse(
+              (ev as MessageEvent).data
+            ) as LiveDisallowedGoalSseSignal;
+            setActiveMatchDetails((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    homeScore: String(varSignal.homeScore),
+                    awayScore: String(varSignal.awayScore),
+                    lastDisallowedSignal: varSignal,
+                  }
+                : prev
+            );
+          } catch {
+            // ignore malformed VAR event
+          }
+        });
+
+        es.onerror = () => {
+          sseHealthy = false;
+        };
+      } catch {
+        sseHealthy = false;
+      }
+    }
+
+    const fallbackTimer = setInterval(() => {
+      if (!sseHealthy && document.visibilityState === 'visible') {
         refreshActiveMatchDetails(false);
       }
-    }, 15000);
+    }, 18_000);
 
     const onVisChange = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !sseHealthy) {
         refreshActiveMatchDetails(false);
       }
     };
     document.addEventListener('visibilitychange', onVisChange);
 
     return () => {
-      clearInterval(timer);
+      es?.close();
+      clearInterval(fallbackTimer);
       document.removeEventListener('visibilitychange', onVisChange);
     };
   }, [

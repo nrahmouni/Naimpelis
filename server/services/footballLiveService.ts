@@ -15,6 +15,10 @@ import {
   parseFotmobPeriodStats,
 } from './footballHelpers/fotmobDetailsParsers.ts';
 import { fetchLeagueStandings } from './footballHelpers/standingsParser.ts';
+import {
+  findMatchingEspnGlobalFixture,
+  findMatchingLiveScoreFixture,
+} from './footballHelpers/liveScoreFallback.ts';
 
 export * from './footballHelpers/teamMatchingAndFotmobDay.ts';
 
@@ -27,44 +31,84 @@ export async function fetchRealFootballMatchDetails(params: {
   homeTeam?: string;
   awayTeam?: string;
   dateKey?: string;
+  maxCacheAgeMs?: number;
 }): Promise<FootballMatchDetails> {
   const cleanEventId = String(params.eventId || '').trim();
-  const cleanLeagueSlug = String(params.leagueSlug || 'all').replace(/[^a-z0-9._-]/gi, '') || 'all';
+  let cleanLeagueSlug = String(params.leagueSlug || 'all').replace(/[^a-z0-9._-]/gi, '') || 'all';
   const requestedFotmobId = String(params.fotmobMatchId || '').replace(/\D/g, '');
-  const numericEspnId = /^\d+$/.test(cleanEventId) ? cleanEventId : '';
+  let numericEspnId = /^\d+$/.test(cleanEventId) ? cleanEventId : '';
 
-  let fotmobId = requestedFotmobId;
-  if (!fotmobId && params.homeTeam && params.awayTeam) {
-    const matched = await findMatchingFotmobFixture({
-      homeTeam: params.homeTeam,
-      awayTeam: params.awayTeam,
-      dateKey: params.dateKey,
-    });
-    if (matched) fotmobId = matched.fotmobId;
-  }
-
-  const cacheKey = `${fotmobId || cleanEventId || `${params.homeTeam}-${params.awayTeam}`}:${cleanLeagueSlug}`;
+  const cacheKey = `${requestedFotmobId || numericEspnId || `${params.homeTeam || ''}-${params.awayTeam || ''}`}:${cleanLeagueSlug}`;
   const cached = fotmobDetailsCache.get(cacheKey);
   if (cached) {
-    const ttl = cached.details.statusState === 'live' ? 15 * 1000 : 3 * 60 * 1000;
+    const defaultTtl =
+      cached.details.statusState === 'live'
+        ? 12 * 1000
+        : cached.details.source === 'none' || cached.details.statusState === 'upcoming'
+        ? 10 * 1000
+        : 3 * 60 * 1000;
+    const ttl =
+      typeof params.maxCacheAgeMs === 'number'
+        ? Math.min(defaultTtl, Math.max(1_000, params.maxCacheAgeMs))
+        : defaultTtl;
     if (Date.now() - cached.ts < ttl) {
       return cached.details;
     }
   }
 
+  let fotmobId = requestedFotmobId;
+  const [matchedFotmob, matchedEspnGlobal, matchedLiveScore] = await Promise.all([
+    !fotmobId && params.homeTeam && params.awayTeam
+      ? findMatchingFotmobFixture({
+          homeTeam: params.homeTeam,
+          awayTeam: params.awayTeam,
+          dateKey: params.dateKey,
+        }).catch(() => null)
+      : Promise.resolve(null),
+    !numericEspnId && params.homeTeam && params.awayTeam
+      ? findMatchingEspnGlobalFixture({
+          homeTeam: params.homeTeam,
+          awayTeam: params.awayTeam,
+          dateKey: params.dateKey,
+        }).catch(() => null)
+      : Promise.resolve(null),
+    params.homeTeam && params.awayTeam
+      ? findMatchingLiveScoreFixture({
+          homeTeam: params.homeTeam,
+          awayTeam: params.awayTeam,
+          maxAgeMs: params.maxCacheAgeMs,
+        }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  if (!fotmobId && matchedFotmob) {
+    fotmobId = matchedFotmob.fotmobId;
+  }
+  if (!numericEspnId && matchedEspnGlobal?.eventId) {
+    numericEspnId = matchedEspnGlobal.eventId;
+    if (matchedEspnGlobal.leagueSlug && matchedEspnGlobal.leagueSlug !== 'all') {
+      cleanLeagueSlug = matchedEspnGlobal.leagueSlug;
+    }
+  }
+
+  const espnSummaryLeague =
+    cleanLeagueSlug.startsWith('live.') || cleanLeagueSlug.startsWith('fotmob.')
+      ? 'all'
+      : cleanLeagueSlug;
+
   const [fotmobRaw, fotmobCommentary, espnRaw] = await Promise.all([
     fotmobId
       ? fetch(`https://www.fotmob.com/api/data/matchDetails?matchId=${fotmobId}`, {
           headers: FOTMOB_HEADERS,
-          signal: AbortSignal.timeout(6000),
+          signal: AbortSignal.timeout(5000),
         })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null)
       : Promise.resolve(null),
     fotmobId ? fetchFotmobLiveCommentary(fotmobId) : Promise.resolve([]),
-    numericEspnId && !cleanLeagueSlug.startsWith('live.') && !cleanLeagueSlug.startsWith('fotmob.')
+    numericEspnId
       ? fetch(
-          `https://site.api.espn.com/apis/site/v2/sports/soccer/${cleanLeagueSlug}/summary?event=${numericEspnId}&lang=es&region=es`,
+          `https://site.api.espn.com/apis/site/v2/sports/soccer/${espnSummaryLeague}/summary?event=${numericEspnId}&lang=es&region=es`,
           { signal: AbortSignal.timeout(4500) }
         )
           .then((r) => (r.ok ? r.json() : null))
@@ -261,26 +305,66 @@ export async function fetchRealFootballMatchDetails(params: {
     return details;
   }
 
+  const baseState = espnParsed?.statusState || matchedEspnGlobal?.statusState || matchedLiveScore?.statusState;
+  const preferLiveScore =
+    Boolean(matchedLiveScore) &&
+    (baseState !== 'live' ||
+      matchedLiveScore?.statusLabel === 'Descanso' ||
+      matchedLiveScore?.statusState === 'finished');
+
+  const resolvedState = preferLiveScore
+    ? matchedLiveScore!.statusState
+    : baseState;
+  const resolvedStatusLabel = preferLiveScore
+    ? matchedLiveScore!.statusLabel
+    : espnParsed?.statusLabel || matchedEspnGlobal?.statusLabel || matchedLiveScore?.statusLabel;
+  const resolvedHomeScore = preferLiveScore
+    ? matchedLiveScore!.homeScore
+    : espnParsed?.homeScore ?? matchedEspnGlobal?.homeScore ?? matchedLiveScore?.homeScore;
+  const resolvedAwayScore = preferLiveScore
+    ? matchedLiveScore!.awayScore
+    : espnParsed?.awayScore ?? matchedEspnGlobal?.awayScore ?? matchedLiveScore?.awayScore;
+  const resolvedHomeTeam = espnParsed?.homeTeam || matchedEspnGlobal?.homeTeam || params.homeTeam;
+  const resolvedAwayTeam = espnParsed?.awayTeam || matchedEspnGlobal?.awayTeam || params.awayTeam;
+  const resolvedTournament =
+    espnParsed?.tournamentName || matchedEspnGlobal?.tournamentName || matchedLiveScore?.tournamentName;
+
   const fallbackStandings = await fetchLeagueStandings({
-    leagueSlug: cleanLeagueSlug,
-    homeTeam: espnParsed?.homeTeam || params.homeTeam,
-    awayTeam: espnParsed?.awayTeam || params.awayTeam,
-    statusState: espnParsed?.statusState,
-    homeScore: espnParsed?.homeScore,
-    awayScore: espnParsed?.awayScore,
+    leagueSlug: espnSummaryLeague,
+    homeTeam: resolvedHomeTeam,
+    awayTeam: resolvedAwayTeam,
+    statusState: resolvedState,
+    homeScore: resolvedHomeScore,
+    awayScore: resolvedAwayScore,
+    tournamentName: resolvedTournament,
   });
 
+  const resolvedSource = espnParsed
+    ? 'espn'
+    : matchedEspnGlobal || matchedLiveScore
+    ? 'espn'
+    : 'none';
+
   const fallbackDetails: FootballMatchDetails = {
-    eventId: cleanEventId,
+    eventId: numericEspnId || cleanEventId || matchedLiveScore?.liveScoreId || '',
     fotmobMatchId: fotmobId || undefined,
-    source: espnParsed ? 'espn' : 'none',
-    venue: espnParsed?.venue,
-    statusState: espnParsed?.statusState,
-    statusLabel: espnParsed?.statusLabel,
-    homeTeam: espnParsed?.homeTeam || params.homeTeam,
-    awayTeam: espnParsed?.awayTeam || params.awayTeam,
-    homeScore: espnParsed?.homeScore,
-    awayScore: espnParsed?.awayScore,
+    source: resolvedSource,
+    venue: espnParsed?.venue || matchedEspnGlobal?.venue,
+    tournamentName: resolvedTournament,
+    statusState: resolvedState,
+    statusLabel: resolvedStatusLabel,
+    homeTeam: resolvedHomeTeam,
+    awayTeam: resolvedAwayTeam,
+    homeShort:
+      matchedEspnGlobal?.homeShort ||
+      (resolvedHomeTeam ? resolvedHomeTeam.slice(0, 3).toUpperCase() : undefined),
+    awayShort:
+      matchedEspnGlobal?.awayShort ||
+      (resolvedAwayTeam ? resolvedAwayTeam.slice(0, 3).toUpperCase() : undefined),
+    homeLogo: espnParsed?.homeLogo || matchedEspnGlobal?.homeLogo,
+    awayLogo: espnParsed?.awayLogo || matchedEspnGlobal?.awayLogo,
+    homeScore: resolvedHomeScore,
+    awayScore: resolvedAwayScore,
     lineupsConfirmed: Boolean(
       espnParsed?.homeLineup && espnParsed.homeLineup.starters.length >= 11
     ),

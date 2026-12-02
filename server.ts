@@ -58,6 +58,7 @@ import { registerVpnGatewayRoutes } from './server/routes/vpnGatewayRoutes.ts';
 import { registerEleccionesRoutes } from './server/routes/eleccionesRoutes.ts';
 import { registerCastRoutes } from './server/routes/castRoutes.ts';
 import { registerPushRoutes } from './server/routes/pushRoutes.ts';
+import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
 import { getMovistarDaznHome } from './server/services/movistarDaznCatalogService.ts';
 import { initBelixFromEnv } from './server/services/belix/belixXtreamClient.ts';
 import {
@@ -111,6 +112,7 @@ import { registerTizenRoutes } from './server/routes/tizenRoutes.ts';
 import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
 import { getTvBuildSignature } from './server/utils/tvBuildSignature.ts';
 import { getLatestActiveGyroRoom } from './server/ws/handlers/racingGyroHandlers.ts';
+import { shutdownAllMatchEventWatchers } from './server/services/liveGoalStreamService.ts';
 
 // Prefer IPv4 to avoid transient container IPv6 socket resets with upstream CDNs
 dns.setDefaultResultOrder('ipv4first');
@@ -192,7 +194,8 @@ app.use(
         p.startsWith('/api/providers/vod') ||
         p.startsWith('/api/providers/series-stream') ||
         p.startsWith('/api/music/stream-proxy') ||
-        p.startsWith('/api/cast/media')
+        p.startsWith('/api/cast/media') ||
+        p.startsWith('/api/sports/match-events/stream')
       ) {
         return false;
       }
@@ -306,6 +309,7 @@ registerMusicRoutes(app);
 registerVpnGatewayRoutes(app);
 registerEleccionesRoutes(app);
 registerPushRoutes(app);
+registerClipsRoutes(app);
 registerVoiceAssistantRoutes(app, {
   getChannels: getLiveVoiceChannels,
   resolveLogoUrl: resolveOfficialChannelLogoUrl,
@@ -676,6 +680,7 @@ const shutdownHandler = createGracefulShutdownHandler({
   cleanupSessions: [
     () => {
       destroyAllLiveDvbSessions();
+      shutdownAllMatchEventWatchers();
     },
     () => closeTelemetryStore(),
   ],

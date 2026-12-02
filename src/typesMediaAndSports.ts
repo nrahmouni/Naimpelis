@@ -507,6 +507,31 @@ export interface FootballMatchDetails {
   momentum?: FootballMomentumPoint[];
   standings?: FootballStandingsData;
   updatedAt?: number;
+  lastGoalSignal?: LiveGoalSseSignal;
+  lastDisallowedSignal?: LiveDisallowedGoalSseSignal;
+}
+
+export interface LiveGoalSseSignal {
+  id: string;
+  matchKey: string;
+  clock: string;
+  teamSide: 'home' | 'away' | 'neutral';
+  teamName: string;
+  playerName: string;
+  homeScore: number;
+  awayScore: number;
+  detectedAt: number;
+}
+
+export interface LiveDisallowedGoalSseSignal {
+  id: string;
+  matchKey: string;
+  previousHomeScore: number;
+  previousAwayScore: number;
+  homeScore: number;
+  awayScore: number;
+  reason: string;
+  detectedAt: number;
 }
 
 export type TdtCategory =

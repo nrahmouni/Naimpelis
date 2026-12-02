@@ -18,13 +18,33 @@ import { useNativePlayerStageState } from './player/useNativePlayerStageState';
 import { PlayerVoiceBanner } from './player/PlayerYoutubeAndVoiceAlert';
 import { PlayerStripVoiceControls } from './player/PlayerStripVoiceControls';
 import { PlayerViewportContent } from './player/PlayerViewportContent';
-import { SportsbookLiveTrackerPanel } from './player/SportsbookLiveTrackerPanel';
-import { useTacticalVideoAnalysis } from './player/useTacticalVideoAnalysis';
 import { HalftimeChiringuitoBar } from './player/HalftimeChiringuitoBar';
+import { InstantClipModal } from './player/InstantClipModal';
+import {
+  GoalReplaysGallery,
+  type GoalReplayItem,
+  type ActiveGoalSyncStatus,
+} from './player/GoalReplaysGallery';
+import {
+  exportHlsBufferWindowAsMp4,
+  loadPreferredClipAspect,
+  renderClipBlobToMp4,
+  RollingClipBufferController,
+  type ClipAspectRatio,
+  type GeneratedClipResult,
+} from '../utils/instantClipRecorder';
+import type { HlsSegmentDvrBuffer } from '../utils/hlsSegmentDvrBuffer';
+import { GoalAudioSyncController } from '../utils/goalAudioSpikeDetector';
+import { createAudioEnergyMonitor } from '../utils/videoAudioTap';
+import {
+  deleteGoalReplayFromDb,
+  loadGoalReplaysFromDb,
+  saveGoalReplayToDb,
+  updateGoalReplayInDb,
+} from '../utils/goalReplaysStore';
 import {
   buildCinemaProSettingsProps,
   shouldRenderBottomControlStrip,
-  shouldRenderSportsbookBelowPlayer,
 } from './player/buildCinemaPlayerProps';
 import {
   createStagePointerHandlers,
@@ -58,8 +78,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   const setSubtitleStyle = useAppStore((s) => s.setSubtitleStyle);
   const syncOffsetMs = useAppStore((s) => s.syncOffsetMs);
   const setSyncOffsetMs = useAppStore((s) => s.setSyncOffsetMs);
-  const tacticalVisionEnabled = useAppStore((s) => s.tacticalVisionEnabled);
-  const toggleTacticalVision = useAppStore((s) => s.toggleTacticalVision);
+  const liveDvrEnabled = useAppStore((s) => s.liveDvrEnabled);
   const t = UI_COPY[lang];
   const {
     stageWrapperRef,
@@ -122,6 +141,40 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   const [seekRipple, setSeekRipple] = useState<'left' | 'right' | null>(null);
   const [embedRescueDismissedUrl, setEmbedRescueDismissedUrl] = useState<string>('');
   const [showProMenu, setShowProMenu] = useState<boolean>(false);
+  const [instantClipOpen, setInstantClipOpen] = useState<boolean>(false);
+  const [isRecordingClip, setIsRecordingClip] = useState<boolean>(false);
+  const [clipFromGoalTrigger, setClipFromGoalTrigger] = useState<boolean>(false);
+  const [autoGoalClipEnabled, setAutoGoalClipEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('riffan_auto_goal_clip_v1');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [activeGoalSync, setActiveGoalSync] = useState<ActiveGoalSyncStatus | null>(null);
+  const [preferredClipAspect, setPreferredClipAspect] = useState<ClipAspectRatio>(() =>
+    loadPreferredClipAspect()
+  );
+  const [goalReplays, setGoalReplays] = useState<GoalReplayItem[]>([]);
+  const [isCapturingGoalReplay, setIsCapturingGoalReplay] = useState(false);
+  const [shiftingReplayId, setShiftingReplayId] = useState<string | null>(null);
+  const [dvrRange, setDvrRange] = useState<{ start: number; end: number } | null>(null);
+  const hlsDvrBufferRef = useRef<HlsSegmentDvrBuffer | null>(null);
+  const rollingClipBufferRef = useRef<RollingClipBufferController | null>(null);
+  const goalAudioSyncRef = useRef<GoalAudioSyncController | null>(null);
+  const goalReplaysRef = useRef<GoalReplayItem[]>([]);
+  const recordedGoalKeysRef = useRef<Set<string>>(new Set());
+  const goalMatchKeyRef = useRef<string>('');
+  const lastGoalSseIdRef = useRef<string>('');
+  const lastVarSignalIdRef = useRef<string>('');
+  const lastGoalSnapshotRef = useRef<{
+    matchKey: string;
+    homeScore: number;
+    awayScore: number;
+    goalCount: number;
+  } | null>(null);
+  const goalAlertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const proMenuRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(showProMenu, () => setShowProMenu(false), proMenuRef);
   const isFullscreenLike = isFullscreen || isHorizontalFullscreen;
@@ -289,6 +342,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     stageWrapperRef,
     videoRef,
     hlsRef,
+    hlsDvrBufferRef,
     ytPlayerRef,
     ytContainerId,
     isApplyingRemoteRef,
@@ -357,12 +411,17 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     handleSelectHlsAudioTrack,
     handleForceReloadStream,
     handleQuickLanguageSwitch,
+    handleJumpToLive,
   } = usePlayerControls({
     lang,
     videoState,
     stageWrapperRef,
     videoRef,
     hlsRef,
+    hlsDvrBufferRef,
+    onRequestEvictedDvrReplay: (targetSec: number) => {
+      void handleEvictedDvrSeekReplay(targetSec);
+    },
     ytPlayerRef,
     showControlsRef,
     lastMousePosRef,
@@ -420,6 +479,13 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       useAppStore.getState().setPlayerFullscreenStage(false, null);
     };
   }, [isFullscreenLike, isTvMode, isMinimized]);
+
+  useBackInterceptor(
+    instantClipOpen && !isRecordingClip,
+    'player-instant-clip',
+    () => setInstantClipOpen(false),
+    { priority: 31 }
+  );
 
   useBackInterceptor(
     showProMenu,
@@ -534,14 +600,685 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     />
   ) : null;
 
-  const tacticalVision = useTacticalVideoAnalysis({
-    enabled: tacticalVisionEnabled,
-    lang,
-    videoState,
-    videoRef,
-    cloudFrame,
-    matchContext,
-  });
+  const currentMatchStorageKey = matchContext
+    ? `${matchContext.homeTeam}__${matchContext.awayTeam}`
+    : videoState.url || 'riffan_live_stream';
+
+  const buildBroadcastScorebugLabel = useCallback(
+    (overrideHome?: string, overrideAway?: string, overrideClock?: string): string => {
+      if (!matchContext) return '';
+      const hAbbr = (
+        matchContext.homeShort ||
+        matchContext.homeTeam.replace(/[^a-zA-Z0-9]/g, '').slice(0, 3) ||
+        'LOC'
+      ).toUpperCase();
+      const aAbbr = (
+        matchContext.awayShort ||
+        matchContext.awayTeam.replace(/[^a-zA-Z0-9]/g, '').slice(0, 3) ||
+        'VIS'
+      ).toUpperCase();
+      const hScore = overrideHome ?? matchContext.homeScore ?? '-';
+      const aScore = overrideAway ?? matchContext.awayScore ?? '-';
+      const clock = overrideClock || matchContext.statusLabel || '';
+      return clock ? `${hAbbr} ${hScore} - ${aScore} ${aAbbr} · ${clock}` : `${hAbbr} ${hScore} - ${aScore} ${aAbbr}`;
+    },
+    [matchContext]
+  );
+
+  const revokeReplayUrls = (item: GoalReplayItem) => {
+    URL.revokeObjectURL(item.clip.blobUrl);
+    if (item.clip.posterUrl) URL.revokeObjectURL(item.clip.posterUrl);
+  };
+
+  const addGoalReplayFromClip = useCallback(
+    (
+      clip: GeneratedClipResult,
+      meta: {
+        title: string;
+        minuteLabel: string;
+        scoreLabel: string;
+        source: 'auto_goal' | 'manual_goal';
+        captureCenterMs?: number;
+      }
+    ) => {
+      // Clone ObjectURLs independently so closing/cleaning modals cannot revoke gallery URLs
+      const clonedUrl = URL.createObjectURL(clip.blob);
+      const clonedPosterUrl = clip.posterBlob ? URL.createObjectURL(clip.posterBlob) : undefined;
+      const item: GoalReplayItem = {
+        id: `goal_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        title: meta.title,
+        minuteLabel: meta.minuteLabel,
+        scoreLabel: meta.scoreLabel,
+        createdAt: Date.now(),
+        source: meta.source,
+        captureCenterMs: meta.captureCenterMs,
+        clip: {
+          ...clip,
+          blobUrl: clonedUrl,
+          posterUrl: clonedPosterUrl,
+        },
+      };
+      setGoalReplays((prev) => {
+        const next = [item, ...prev].slice(0, 14);
+        const trimmed = prev.slice(13);
+        for (const old of trimmed) {
+          revokeReplayUrls(old);
+        }
+        goalReplaysRef.current = next;
+        return next;
+      });
+      void saveGoalReplayToDb(currentMatchStorageKey, item);
+    },
+    [currentMatchStorageKey]
+  );
+
+  const handleDeleteGoalReplay = useCallback((id: string) => {
+    setGoalReplays((prev) => {
+      const target = prev.find((r) => r.id === id);
+      if (target) {
+        revokeReplayUrls(target);
+      }
+      const next = prev.filter((r) => r.id !== id);
+      goalReplaysRef.current = next;
+      return next;
+    });
+    void deleteGoalReplayFromDb(id);
+  }, []);
+
+  const captureGoalToGallery = useCallback(
+    async (opts?: {
+      minuteLabel?: string;
+      scorerLabel?: string;
+      homeScore?: string;
+      awayScore?: string;
+      goalKey?: string;
+      source?: 'auto_goal' | 'manual_goal';
+      centerTimestampMs?: number;
+      openModalIfBufferEmpty?: boolean;
+    }) => {
+      if (opts?.goalKey) {
+        if (recordedGoalKeysRef.current.has(opts.goalKey)) return;
+        recordedGoalKeysRef.current.add(opts.goalKey);
+      }
+
+      const hlsBuf = hlsDvrBufferRef.current;
+      const hlsBufferedSec = hlsBuf?.getBufferedSeconds() || 0;
+      const rollingCtrl = rollingClipBufferRef.current;
+      const rollingBufferedSec = rollingCtrl?.getBufferedSeconds() || 0;
+
+      if (hlsBufferedSec < 5 && (!rollingCtrl || rollingBufferedSec < 5)) {
+        if (opts?.openModalIfBufferEmpty) {
+          setClipFromGoalTrigger(false);
+          setInstantClipOpen(true);
+        }
+        return;
+      }
+
+      const ratio = loadPreferredClipAspect();
+      setPreferredClipAspect(ratio);
+      const matchName = matchContext
+        ? `${matchContext.homeShort || matchContext.homeTeam} vs ${matchContext.awayShort || matchContext.awayTeam}`
+        : videoState.title || 'RiffanTV';
+      const minuteLabel = opts?.minuteLabel || matchContext?.statusLabel || 'EN VIVO';
+      const hScore = opts?.homeScore ?? matchContext?.homeScore ?? '-';
+      const aScore = opts?.awayScore ?? matchContext?.awayScore ?? '-';
+      const scoreLabel = `${hScore}-${aScore}`;
+      const scorebugLabel = buildBroadcastScorebugLabel(hScore, aScore, minuteLabel);
+      const title = opts?.scorerLabel ? `Gol · ${opts.scorerLabel}` : `Gol · ${matchName}`;
+
+      setIsCapturingGoalReplay(true);
+      setActiveGoalSync((curr) => {
+        if (!curr) {
+          return {
+            goalKey: opts?.goalKey || `goal_${Date.now()}`,
+            minuteLabel,
+            scorerLabel: opts?.scorerLabel,
+            homeScore: String(hScore),
+            awayScore: String(aScore),
+            statusLabel: 'Generando repetición MP4 con marcador...',
+            stage: 'rendering',
+            timestamp: Date.now(),
+          };
+        }
+        return {
+          ...curr,
+          stage: 'rendering',
+          statusLabel: 'Generando repetición MP4 oficial...',
+        };
+      });
+      try {
+        let clip: GeneratedClipResult;
+        let resolvedCenterMs: number | undefined = opts?.centerTimestampMs;
+
+        if (hlsBuf && hlsBufferedSec >= 5) {
+          const hlsRes = await exportHlsBufferWindowAsMp4({
+            hlsBuffer: hlsBuf,
+            aspectRatio: ratio,
+            title: `${matchName} ${scoreLabel}`,
+            scoreLabel: scorebugLabel,
+            centerTimestampMs: opts?.centerTimestampMs,
+            preSec: 18,
+            postSec: 10,
+            fromEndSec: opts?.centerTimestampMs ? undefined : 28,
+          });
+          clip = hlsRes;
+          resolvedCenterMs = hlsRes.centerTimestampMs;
+        } else if (rollingCtrl) {
+          clip = await rollingCtrl.exportLastSecondsAsMp4({
+            seconds: 28,
+            aspectRatio: ratio,
+            title: `${matchName} ${scoreLabel}`,
+          });
+          resolvedCenterMs = Date.now() - 14_000;
+        } else {
+          return;
+        }
+
+        addGoalReplayFromClip(clip, {
+          title,
+          minuteLabel,
+          scoreLabel,
+          source: opts?.source || 'manual_goal',
+          captureCenterMs: resolvedCenterMs,
+        });
+        URL.revokeObjectURL(clip.blobUrl);
+        if (clip.posterUrl) URL.revokeObjectURL(clip.posterUrl);
+
+        setActiveGoalSync((curr) => {
+          if (!curr) return null;
+          return {
+            ...curr,
+            stage: 'saved',
+            statusLabel: '✓ ¡Gol guardado en la galería!',
+          };
+        });
+        setTimeout(() => {
+          setActiveGoalSync((curr) => (curr?.stage === 'saved' ? null : curr));
+        }, 8_000);
+
+        if (opts?.source === 'manual_goal') {
+          showTransientToast(`⚽ Gol guardado en la galería (${ratio})`);
+        }
+      } catch {
+        if (opts?.openModalIfBufferEmpty) {
+          setClipFromGoalTrigger(false);
+          setInstantClipOpen(true);
+        }
+      } finally {
+        setIsCapturingGoalReplay(false);
+      }
+    },
+    [matchContext, videoState.title, buildBroadcastScorebugLabel, addGoalReplayFromClip, showTransientToast]
+  );
+
+  const handleShiftGoalReplay = useCallback(
+    async (id: string, deltaSec: number) => {
+      const target = goalReplaysRef.current.find((r) => r.id === id);
+      const hlsBuf = hlsDvrBufferRef.current;
+      if (!target || !hlsBuf || !target.captureCenterMs) {
+        showTransientToast('Ajuste ±10s disponible con el buffer HLS activo en directo');
+        return;
+      }
+
+      const nextCenterMs = Math.min(Date.now(), target.captureCenterMs + deltaSec * 1000);
+      setShiftingReplayId(id);
+      try {
+        const matchName = matchContext
+          ? `${matchContext.homeShort || matchContext.homeTeam} vs ${matchContext.awayShort || matchContext.awayTeam}`
+          : videoState.title || 'RiffanTV';
+        const scorebugLabel = buildBroadcastScorebugLabel(undefined, undefined, target.minuteLabel);
+        const reclipped = await exportHlsBufferWindowAsMp4({
+          hlsBuffer: hlsBuf,
+          aspectRatio: target.clip.aspectRatio,
+          title: `${matchName} ${target.scoreLabel}`,
+          scoreLabel: scorebugLabel,
+          centerTimestampMs: nextCenterMs,
+          preSec: 18,
+          postSec: 10,
+        });
+
+        const freshUrl = URL.createObjectURL(reclipped.blob);
+        const freshPosterUrl = reclipped.posterBlob
+          ? URL.createObjectURL(reclipped.posterBlob)
+          : undefined;
+        URL.revokeObjectURL(reclipped.blobUrl);
+        if (reclipped.posterUrl) URL.revokeObjectURL(reclipped.posterUrl);
+
+        const nextClip: GeneratedClipResult = {
+          ...reclipped,
+          blobUrl: freshUrl,
+          posterUrl: freshPosterUrl,
+        };
+
+        setGoalReplays((prev) => {
+          const updated = prev.map((r) => {
+            if (r.id !== id) return r;
+            revokeReplayUrls(r);
+            return {
+              ...r,
+              captureCenterMs: reclipped.centerTimestampMs,
+              clip: nextClip,
+            };
+          });
+          goalReplaysRef.current = updated;
+          return updated;
+        });
+
+        void updateGoalReplayInDb(id, {
+          captureCenterMs: reclipped.centerTimestampMs,
+          clip: nextClip,
+        });
+        showTransientToast(`✂️ Clip ajustado ${deltaSec > 0 ? '+10s' : '-10s'}`);
+      } catch {
+        showTransientToast('No hay suficientes segmentos para desplazar más esa ventana');
+      } finally {
+        setShiftingReplayId(null);
+      }
+    },
+    [matchContext, videoState.title, buildBroadcastScorebugLabel, showTransientToast]
+  );
+
+  const handleEvictedDvrSeekReplay = useCallback(
+    async (targetSec: number) => {
+      const hlsBuf = hlsDvrBufferRef.current;
+      if (!hlsBuf || !hlsBuf.hasMediaTime(targetSec)) return;
+      const ratio = loadPreferredClipAspect();
+      const matchName = matchContext
+        ? `${matchContext.homeShort || matchContext.homeTeam} vs ${matchContext.awayShort || matchContext.awayTeam}`
+        : videoState.title || 'RiffanTV';
+      const scorebugLabel = buildBroadcastScorebugLabel();
+
+      setIsCapturingGoalReplay(true);
+      showTransientToast('⏪ Recuperando fragmento DVR desde caché móvil...');
+      try {
+        const extracted = await hlsBuf.extractWindowBlob({
+          targetMediaTimeSec: targetSec,
+          durationSec: 45,
+        });
+        const baseName = `riffantv_dvr_${Date.now()}`;
+        const rendered = await renderClipBlobToMp4({
+          blob: extracted.blob,
+          aspectRatio: ratio,
+          title: `${matchName} DVR`,
+          scoreLabel: scorebugLabel,
+          fileNameBase: baseName,
+          alreadyWatermarked: false,
+          inputFormat: extracted.inputFormat,
+          startOffsetSec: extracted.startOffsetSec,
+          durationSec: 45,
+        });
+        if (!rendered.isMp4) return;
+        const resultClip: GeneratedClipResult = {
+          blob: rendered.blob,
+          blobUrl: URL.createObjectURL(rendered.blob),
+          fileName: `${baseName}.mp4`,
+          durationSec: rendered.durationSec || 45,
+          aspectRatio: ratio,
+          isMp4: true,
+          posterBlob: rendered.posterBlob,
+          posterUrl: rendered.posterUrl,
+        };
+        addGoalReplayFromClip(resultClip, {
+          title: `DVR Retroceso · ${matchName}`,
+          minuteLabel: 'DVR 10m',
+          scoreLabel:
+            matchContext?.homeScore !== undefined && matchContext?.awayScore !== undefined
+              ? `${matchContext.homeScore}-${matchContext.awayScore}`
+              : 'DVR',
+          source: 'manual_goal',
+          captureCenterMs: extracted.centerTimestampMs,
+        });
+        URL.revokeObjectURL(resultClip.blobUrl);
+        if (resultClip.posterUrl) URL.revokeObjectURL(resultClip.posterUrl);
+        showTransientToast('✓ Repetición DVR guardada en la galería inferior');
+      } catch {
+        showTransientToast('Ese instante DVR ya expiró del buffer local');
+      } finally {
+        setIsCapturingGoalReplay(false);
+      }
+    },
+    [matchContext, videoState.title, buildBroadcastScorebugLabel, addGoalReplayFromClip, showTransientToast]
+  );
+
+  const toggleAutoGoalClip = useCallback(() => {
+    setAutoGoalClipEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('riffan_auto_goal_clip_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  }, []);
+
+  const handleOpenInstantClip = useCallback(() => {
+    setClipFromGoalTrigger(false);
+    setInstantClipOpen(true);
+  }, []);
+
+  // Track active 10-minute Live DVR seekable range (combining video MSE + IndexedDB/RAM HLS segments)
+  useEffect(() => {
+    const canDvr =
+      Boolean(videoState.isLive) &&
+      liveDvrEnabled &&
+      (videoState.mode === 'hls' || videoState.mode === 'direct');
+    if (!canDvr) {
+      setDvrRange(null);
+      return;
+    }
+
+    const sampleDvrRange = () => {
+      const video = videoRef.current;
+      if (!video) return;
+      let start = 0;
+      let end = 0;
+      if (video.seekable && video.seekable.length > 0) {
+        const lastIdx = video.seekable.length - 1;
+        start = video.seekable.start(lastIdx);
+        end = video.seekable.end(lastIdx);
+      } else if (video.buffered && video.buffered.length > 0) {
+        const lastIdx = video.buffered.length - 1;
+        start = video.buffered.start(lastIdx);
+        end = video.buffered.end(lastIdx);
+      }
+      const hlsMediaRange = hlsDvrBufferRef.current?.getMediaRange();
+      if (hlsMediaRange && hlsMediaRange.endSec > end) {
+        end = hlsMediaRange.endSec;
+      }
+      if (hlsMediaRange && (start === 0 || hlsMediaRange.startSec < start)) {
+        start = hlsMediaRange.startSec;
+      }
+      if (Number.isFinite(end) && Number.isFinite(start) && end - start > 1) {
+        const clampedStart = Math.max(start, end - 600);
+        setDvrRange({ start: clampedStart, end });
+      }
+    };
+
+    sampleDvrRange();
+    const timer = setInterval(sampleDvrRange, 1000);
+    return () => clearInterval(timer);
+  }, [videoState.isLive, videoState.mode, videoState.url, liveDvrEnabled]);
+
+  // Manage fallback RollingClipBufferController ONLY when NOT backed by hls.js raw segment ring
+  useEffect(() => {
+    const video = videoRef.current;
+    const isNativeLive =
+      (videoState.mode === 'hls' || videoState.mode === 'direct') &&
+      Boolean(videoState.isLive) &&
+      autoGoalClipEnabled &&
+      !isMinimized;
+
+    if (!video || !isNativeLive) {
+      if (rollingClipBufferRef.current) {
+        rollingClipBufferRef.current.dispose();
+        rollingClipBufferRef.current = null;
+      }
+      return;
+    }
+
+    // Give hls.js 2.2s to attach; only spin up MediaRecorder if HLS raw fragment buffer isn't active (e.g., direct streams or Safari Native HLS)
+    const armFallbackTimer = setTimeout(() => {
+      if (hlsDvrBufferRef.current) return;
+      if (rollingClipBufferRef.current) return;
+      const ctrl = new RollingClipBufferController(video, 180);
+      rollingClipBufferRef.current = ctrl;
+      if (localPlaying) {
+        ctrl.start();
+      }
+    }, 2200);
+
+    return () => {
+      clearTimeout(armFallbackTimer);
+      if (rollingClipBufferRef.current) {
+        rollingClipBufferRef.current.dispose();
+        rollingClipBufferRef.current = null;
+      }
+    };
+  }, [videoState.mode, videoState.url, videoState.isLive, autoGoalClipEnabled, isMinimized]);
+
+  useEffect(() => {
+    const ctrl = rollingClipBufferRef.current;
+    if (ctrl && localPlaying && !ctrl.isRunning() && !hlsDvrBufferRef.current) {
+      ctrl.start();
+    }
+  }, [localPlaying]);
+
+  // Crowd & Narrator Audio Roar Spike Detector for exact IPTV stream sync
+  useEffect(() => {
+    const video = videoRef.current;
+    const isLiveAudioTrackable =
+      Boolean(videoState.isLive) &&
+      autoGoalClipEnabled &&
+      (videoState.mode === 'hls' || videoState.mode === 'direct') &&
+      !isMinimized;
+
+    if (!video || !isLiveAudioTrackable) {
+      goalAudioSyncRef.current?.dispose();
+      goalAudioSyncRef.current = null;
+      return;
+    }
+
+    const syncCtrl = new GoalAudioSyncController({
+      onGoalMoment: (match) => {
+        void captureGoalToGallery({
+          minuteLabel: match.task.minuteLabel,
+          scorerLabel: match.task.scorerLabel,
+          homeScore: match.task.homeScore,
+          awayScore: match.task.awayScore,
+          goalKey: match.task.goalKey,
+          source: 'auto_goal',
+          centerTimestampMs: match.momentTimestampMs,
+        });
+      },
+    });
+    goalAudioSyncRef.current = syncCtrl;
+
+    const stopMonitor = createAudioEnergyMonitor(
+      video,
+      (rms, ts) => {
+        syncCtrl.pushAudioSample(rms, ts);
+      },
+      { intervalMs: 250, attachIfMissing: true }
+    );
+
+    return () => {
+      stopMonitor();
+      syncCtrl.dispose();
+      if (goalAudioSyncRef.current === syncCtrl) {
+        goalAudioSyncRef.current = null;
+      }
+    };
+  }, [
+    videoState.isLive,
+    videoState.mode,
+    videoState.url,
+    autoGoalClipEnabled,
+    isMinimized,
+    captureGoalToGallery,
+  ]);
+
+  // Hydrate persisted Goal Replays from IndexedDB when opening/switching a match
+  useEffect(() => {
+    if (!matchContext || !videoState.isLive) {
+      lastGoalSnapshotRef.current = null;
+      return;
+    }
+    const matchKey = `${matchContext.homeTeam}__${matchContext.awayTeam}`;
+    if (goalMatchKeyRef.current !== matchKey) {
+      goalMatchKeyRef.current = matchKey;
+      recordedGoalKeysRef.current.clear();
+      lastGoalSseIdRef.current = '';
+      lastVarSignalIdRef.current = '';
+      for (const old of goalReplaysRef.current) {
+        revokeReplayUrls(old);
+      }
+      goalReplaysRef.current = [];
+      setGoalReplays([]);
+
+      let cancelled = false;
+      void loadGoalReplaysFromDb(matchKey).then((savedItems) => {
+        if (cancelled || goalMatchKeyRef.current !== matchKey) {
+          for (const item of savedItems) revokeReplayUrls(item);
+          return;
+        }
+        if (savedItems.length > 0) {
+          goalReplaysRef.current = savedItems;
+          setGoalReplays(savedItems);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [matchContext?.homeTeam, matchContext?.awayTeam, videoState.isLive]);
+
+  // Automatic Live Goal + VAR Disallowed Detector (SSE + Scoreboard + Audio Roar Sync)
+  useEffect(() => {
+    if (!matchContext || !videoState.isLive) {
+      lastGoalSnapshotRef.current = null;
+      return;
+    }
+    const matchKey = `${matchContext.homeTeam}__${matchContext.awayTeam}`;
+
+    // Handle VAR disallowed goal signal from SSE
+    const varSignal = matchContext.details?.lastDisallowedSignal;
+    if (varSignal && varSignal.id && lastVarSignalIdRef.current !== varSignal.id) {
+      lastVarSignalIdRef.current = varSignal.id;
+      goalAudioSyncRef.current?.cancelPendingGoalByVar();
+      setActiveGoalSync((curr) => {
+        if (!curr) return null;
+        return {
+          ...curr,
+          stage: 'var_cancelled',
+          statusLabel: '⚠️ VAR: Gol anulado',
+        };
+      });
+      setTimeout(() => {
+        setActiveGoalSync((curr) => (curr?.stage === 'var_cancelled' ? null : curr));
+      }, 7_000);
+
+      // Mark latest recent auto-captured goal (within last 2.5 min) as VAR disallowed
+      const nowMs = Date.now();
+      const targetAuto = goalReplaysRef.current.find(
+        (r) => r.source === 'auto_goal' && !r.isDisallowedVar && nowMs - r.createdAt < 150_000
+      );
+      if (targetAuto) {
+        setGoalReplays((prev) => {
+          const updated = prev.map((r) =>
+            r.id === targetAuto.id ? { ...r, isDisallowedVar: true } : r
+          );
+          goalReplaysRef.current = updated;
+          return updated;
+        });
+        void updateGoalReplayInDb(targetAuto.id, { isDisallowedVar: true });
+      }
+    }
+
+    const homeScore =
+      Number.parseInt(
+        String(matchContext.homeScore ?? matchContext.details?.homeScore ?? '0'),
+        10
+      ) || 0;
+    const awayScore =
+      Number.parseInt(
+        String(matchContext.awayScore ?? matchContext.details?.awayScore ?? '0'),
+        10
+      ) || 0;
+    const goalEvents = Array.isArray(matchContext.details?.events)
+      ? matchContext.details.events.filter((ev) => ev.type === 'goal')
+      : [];
+    const goalCount = goalEvents.length;
+
+    const prev = lastGoalSnapshotRef.current;
+    if (!prev || prev.matchKey !== matchKey) {
+      lastGoalSnapshotRef.current = { matchKey, homeScore, awayScore, goalCount };
+      return;
+    }
+
+    const sseGoal = matchContext.details?.lastGoalSignal;
+    const isFreshSseGoal = Boolean(sseGoal && sseGoal.id && lastGoalSseIdRef.current !== sseGoal.id);
+    if (isFreshSseGoal && sseGoal) {
+      lastGoalSseIdRef.current = sseGoal.id;
+    }
+
+    const scoreIncreased = homeScore > prev.homeScore || awayScore > prev.awayScore;
+    const newGoalEvent = goalCount > prev.goalCount;
+    lastGoalSnapshotRef.current = { matchKey, homeScore, awayScore, goalCount };
+
+    if ((isFreshSseGoal || scoreIncreased || newGoalEvent) && autoGoalClipEnabled) {
+      const latestGoal = goalEvents[goalEvents.length - 1];
+      const scoringTeam =
+        (isFreshSseGoal && sseGoal?.teamName) ||
+        (homeScore > prev.homeScore
+          ? matchContext.homeShort || matchContext.homeTeam
+          : awayScore > prev.awayScore
+          ? matchContext.awayShort || matchContext.awayTeam
+          : '');
+      const playerHint =
+        (isFreshSseGoal && sseGoal?.playerName !== scoringTeam ? sseGoal?.playerName : '') ||
+        latestGoal?.playerName ||
+        '';
+      const scorerName = playerHint
+        ? scoringTeam
+          ? `${playerHint} (${scoringTeam})`
+          : playerHint
+        : scoringTeam;
+
+      const goalKey = `${matchKey}_${homeScore}_${awayScore}_${goalCount}`;
+      const minuteLabel =
+        (isFreshSseGoal && sseGoal?.clock) ||
+        latestGoal?.clock ||
+        matchContext.statusLabel ||
+        'EN VIVO';
+      const videoEl = videoRef.current;
+      const isAudible = Boolean(videoEl && !videoEl.muted && !videoEl.paused);
+
+      setActiveGoalSync({
+        goalKey,
+        minuteLabel,
+        scorerLabel: scorerName || undefined,
+        homeScore: String(homeScore),
+        awayScore: String(awayScore),
+        statusLabel: scorerName ? `⚽ ¡GOL! ${scorerName}` : '⚽ ¡GOL EN DIRECTO!',
+        stage: 'audio_sync',
+        timestamp: Date.now(),
+      });
+
+      if (goalAudioSyncRef.current) {
+        goalAudioSyncRef.current.queuePendingGoal(
+          {
+            goalKey,
+            minuteLabel,
+            scorerLabel: scorerName || undefined,
+            homeScore: String(homeScore),
+            awayScore: String(awayScore),
+            notifiedAtMs: Date.now(),
+          },
+          isAudible
+        );
+      } else {
+        void captureGoalToGallery({
+          minuteLabel,
+          scorerLabel: scorerName || undefined,
+          homeScore: String(homeScore),
+          awayScore: String(awayScore),
+          goalKey,
+          source: 'auto_goal',
+        });
+      }
+    }
+  }, [matchContext, videoState.isLive, autoGoalClipEnabled, captureGoalToGallery, showTransientToast]);
+
+  useEffect(() => {
+    return () => {
+      if (goalAlertTimerRef.current) clearTimeout(goalAlertTimerRef.current);
+      for (const item of goalReplaysRef.current) {
+        revokeReplayUrls(item);
+      }
+      goalReplaysRef.current = [];
+    };
+  }, []);
 
   const stagePointerHandlers = createStagePointerHandlers({
     isMinimized, lastManualHideAtRef, lastMousePosRef, showControlsRef, revealControls, scheduleHideControls,
@@ -552,17 +1289,19 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     isMinimized,
     isCompressed,
     compactVideoForMobileKeyboard,
-    tacticalVisionEnabled,
     videoMode: videoState.mode,
   });
-  const showSportsbookBelow = shouldRenderSportsbookBelowPlayer({
-    isTvMode,
-    isMinimized,
-    isCompressed,
-    isFullscreenLike,
-    compactVideoForMobileKeyboard,
-    videoMode: videoState.mode,
-  });
+  const showGoalReplaysBelow =
+    !isTvMode &&
+    !isMinimized &&
+    !isCompressed &&
+    !isFullscreenLike &&
+    !compactVideoForMobileKeyboard &&
+    ((Boolean(matchContext) &&
+      videoState.isLive &&
+      (videoState.mode === 'hls' || videoState.mode === 'direct')) ||
+      goalReplays.length > 0 ||
+      Boolean(activeGoalSync));
 
   const proSettingsProps = buildCinemaProSettingsProps({
     showProMenu,
@@ -605,6 +1344,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     selectedQuality,
     autoActiveHeight,
     onChangeQuality: handleChangeQuality,
+    onJumpToLive: handleJumpToLive,
   });
 
   const effectiveMultiCount =
@@ -705,8 +1445,13 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
             setIsTouchLocked((prev) => !prev);
             revealControls();
           }}
-          tacticalVisionEnabled={tacticalVisionEnabled}
-          onToggleTacticalVision={toggleTacticalVision}
+          liveDvrEnabled={liveDvrEnabled}
+          dvrRange={dvrRange}
+          onJumpToLive={handleJumpToLive}
+          onOpenInstantClip={handleOpenInstantClip}
+          goalClipAlert={goalClipAlert}
+          onTriggerGoalClip={handleTriggerGoalClip}
+          onDismissGoalClip={handleDismissGoalClip}
           proSettingsProps={proSettingsProps}
           videoCallbacks={wrappedVideoCallbacks}
         />
@@ -731,7 +1476,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           onOpenInCloudBrowser={onOpenInCloudBrowser} onToggleFloatingChat={onToggleFloatingChat}
           onToggleBatterySaverTvMode={() => setBatterySaverTvMode((v) => !v)}
           onDirectCastToTv={handleDirectCastToTv} onOpenProMenu={() => setShowProMenu(true)}
-          tacticalVisionEnabled={tacticalVisionEnabled} onToggleTacticalVision={toggleTacticalVision}
+          onOpenInstantClip={handleOpenInstantClip}
         />
       )}
 
@@ -739,24 +1484,39 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         <HalftimeChiringuitoBar state={halftimeBreak} />
       )}
 
-      {showSportsbookBelow && (
-        <SportsbookLiveTrackerPanel
+      {showGoalReplaysBelow && (
+        <GoalReplaysGallery
           lang={lang}
-          enabled={tacticalVisionEnabled}
-          analysis={tacticalVision.analysis}
-          isAnalyzing={tacticalVision.isAnalyzing}
-          captureStatus={tacticalVision.captureStatus}
-          homeTeamLabel={tacticalVision.resolvedTeams.homeShort || tacticalVision.resolvedTeams.homeTeam}
-          awayTeamLabel={tacticalVision.resolvedTeams.awayShort || tacticalVision.resolvedTeams.awayTeam}
-          homeScore={tacticalVision.resolvedTeams.homeScore}
-          awayScore={tacticalVision.resolvedTeams.awayScore}
-          statusLabel={tacticalVision.resolvedTeams.statusLabel}
-          competition={tacticalVision.resolvedTeams.competition}
-          matchContext={matchContext}
-          onDisable={toggleTacticalVision}
-          onRefreshNow={() => {
-            void tacticalVision.refreshNow();
+          matchTitle={
+            matchContext
+              ? `${matchContext.homeShort || matchContext.homeTeam} vs ${matchContext.awayShort || matchContext.awayTeam}`
+              : videoState.title || 'RiffanTV'
+          }
+          homeScore={matchContext?.homeScore}
+          awayScore={matchContext?.awayScore}
+          statusLabel={matchContext?.statusLabel}
+          replays={goalReplays}
+          officialGoalEvents={(matchContext?.details?.events || []).filter((e) => e.type === 'goal')}
+          isCapturingGoal={isCapturingGoalReplay}
+          shiftingReplayId={shiftingReplayId}
+          canFineTrim={(hlsDvrBufferRef.current?.getBufferedSeconds() || 0) >= 8}
+          preferredAspect={preferredClipAspect}
+          bufferedSeconds={Math.max(
+            hlsDvrBufferRef.current?.getBufferedSeconds() || 0,
+            rollingClipBufferRef.current?.getBufferedSeconds() || 0
+          )}
+          onCaptureGoalReplay={(hint) => {
+            void captureGoalToGallery({
+              minuteLabel: hint?.minuteLabel,
+              scorerLabel: hint?.scorerLabel,
+              source: 'manual_goal',
+              openModalIfBufferEmpty: true,
+            });
           }}
+          onShiftReplay={(id, deltaSec) => {
+            void handleShiftGoalReplay(id, deltaSec);
+          }}
+          onDeleteReplay={handleDeleteGoalReplay}
         />
       )}
 
@@ -765,6 +1525,43 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       )}
 
       {!isStageFullscreen && <PlayerProSettingsModal {...proSettingsProps} />}
+
+      <InstantClipModal
+        isOpen={instantClipOpen}
+        onClose={() => {
+          setInstantClipOpen(false);
+          setClipFromGoalTrigger(false);
+          setIsRecordingClip(false);
+        }}
+        videoElement={videoRef.current}
+        streamTitle={videoState.title || 'RiffanTV'}
+        scoreLabel={buildBroadcastScorebugLabel() || undefined}
+        currentTimestampSec={currentTime}
+        rollingBuffer={rollingClipBufferRef.current}
+        hlsDvrBuffer={hlsDvrBufferRef.current}
+        initialGoalTrigger={clipFromGoalTrigger}
+        autoGoalClipEnabled={autoGoalClipEnabled}
+        onToggleAutoGoalClip={toggleAutoGoalClip}
+        onRecordingChange={setIsRecordingClip}
+        onAspectRatioChange={setPreferredClipAspect}
+        onClipGenerated={(clip, source) => {
+          if (matchContext || videoState.isLive) {
+            const matchName = matchContext
+              ? `${matchContext.homeShort || matchContext.homeTeam} vs ${matchContext.awayShort || matchContext.awayTeam}`
+              : videoState.title || 'RiffanTV';
+            addGoalReplayFromClip(clip, {
+              title: source === 'replay_past' ? `Gol · ${matchName}` : `Clip · ${matchName}`,
+              minuteLabel: matchContext?.statusLabel || 'EN VIVO',
+              scoreLabel:
+                matchContext?.homeScore !== undefined && matchContext?.awayScore !== undefined
+                  ? `${matchContext.homeScore}-${matchContext.awayScore}`
+                  : 'MP4',
+              source: 'manual_goal',
+              captureCenterMs: Date.now() - Math.round((clip.durationSec * 1000) / 2),
+            });
+          }
+        }}
+      />
     </section>
   );
 };

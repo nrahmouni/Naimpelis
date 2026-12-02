@@ -4,6 +4,7 @@ import type {
   ChatReplyReference,
   CloudBrowserState,
   FloatingReaction,
+  FootballMatchDetails,
   LanguageNoticePopup,
   OnlineAppUser,
   Participant,
@@ -14,7 +15,20 @@ import type {
 } from '../../types';
 import type { GameVoiceChatState } from '../../hooks/useGameVoiceChat';
 import type { HalftimeChiringuitoState } from '../../hooks/useHalftimeChiringuitoBreak';
-import type { PlayerMatchContext } from './tacticalVisionTypes';
+
+export interface PlayerMatchContext {
+  homeTeam: string;
+  awayTeam: string;
+  homeShort?: string;
+  awayShort?: string;
+  homeLogo?: string;
+  awayLogo?: string;
+  homeScore?: string;
+  awayScore?: string;
+  statusLabel?: string;
+  competition?: string;
+  details?: FootballMatchDetails | null;
+}
 
 export interface YouTubePlayerInstance {
   unMute?: () => void;

@@ -6,6 +6,7 @@ import type {
   FootballMatchTimelineEvent,
 } from '../../../src/types.ts';
 import { normalizeFootballToken } from './teamMatchingAndFotmobDay.ts';
+import { normalizeSpanishLiveStatusLabel } from './liveScoreFallback.ts';
 
 export function parseEspnSummaryFallback(sj: any, eventId: string): {
   venue?: string;
@@ -21,6 +22,9 @@ export function parseEspnSummaryFallback(sj: any, eventId: string): {
   awayScore?: string;
   homeTeam?: string;
   awayTeam?: string;
+  homeLogo?: string;
+  awayLogo?: string;
+  tournamentName?: string;
 } {
   const espnHeightsByName = new Map<string, string>();
   const comp = sj?.header?.competitions?.[0];
@@ -35,13 +39,24 @@ export function parseEspnSummaryFallback(sj: any, eventId: string): {
   const awayName = String(
     awayComp?.team?.shortDisplayName || awayComp?.team?.displayName || ''
   ).trim();
+  const homeLogo =
+    String(homeComp?.team?.logos?.[0]?.href || homeComp?.team?.logo || '').trim() || undefined;
+  const awayLogo =
+    String(awayComp?.team?.logos?.[0]?.href || awayComp?.team?.logo || '').trim() || undefined;
+  const tournamentName =
+    String(sj?.header?.league?.name || comp?.notes?.[0]?.headline || '').trim() || undefined;
 
   const rawState = String(comp?.status?.type?.state || '').toLowerCase();
   const statusState: 'live' | 'upcoming' | 'finished' =
     rawState === 'in' ? 'live' : rawState === 'post' ? 'finished' : 'upcoming';
-  const statusLabel = String(
-    comp?.status?.displayClock || comp?.status?.type?.shortDetail || ''
-  ).trim();
+  const statusTypeName = String(comp?.status?.type?.name || '').toUpperCase();
+  const rawStatus =
+    statusState === 'live'
+      ? statusTypeName.includes('HALFTIME')
+        ? 'HT'
+        : String(comp?.status?.displayClock || comp?.status?.type?.shortDetail || '').trim()
+      : statusTypeName || String(comp?.status?.type?.shortDetail || '');
+  const statusLabel = normalizeSpanishLiveStatusLabel(rawStatus, statusState);
 
   const boxTeams: any[] = Array.isArray(sj?.boxscore?.teams) ? sj.boxscore.teams : [];
   const homeStatsArr: any[] =
@@ -209,5 +224,8 @@ export function parseEspnSummaryFallback(sj: any, eventId: string): {
     awayScore: statusState === 'upcoming' ? '-' : String(awayComp?.score ?? '0'),
     homeTeam: homeName || undefined,
     awayTeam: awayName || undefined,
+    homeLogo,
+    awayLogo,
+    tournamentName,
   };
 }

@@ -42,7 +42,8 @@ import {
   extractErrorDetails,
   generateContentWithResilience,
 } from '../server/routes/aiStudio/shared';
-import { deriveTeamsFromTitle } from '../src/components/player/useTacticalVideoAnalysis';
+import { normalizeSpanishLiveStatusLabel } from '../server/services/footballHelpers/liveScoreFallback';
+import { GoalReplaysGallery } from '../src/components/player/GoalReplaysGallery';
 import { useAppStore } from '../src/store/useAppStore';
 
 describe('H.264 frame & green-screen (#005200) validator', () => {
@@ -543,7 +544,8 @@ describe('Live stream stall watchdog & AI match broadcast insights', () => {
       path.resolve(process.cwd(), 'src/components/LiveMatchCenter.tsx'),
       'utf8'
     );
-    expect(matchCenterSrc).toContain('MatchAiBroadcastPanel');
+    expect(matchCenterSrc).not.toContain('MatchAiBroadcastPanel');
+    expect(matchCenterSrc).not.toContain('Claves IA');
   });
 
   it('recovers from Gemini 503 high-demand spikes via retry + gemini-3.1-flash-lite fallback and exposes user-friendly 503 messages', async () => {
@@ -578,61 +580,56 @@ describe('Live stream stall watchdog & AI match broadcast insights', () => {
     expect(calls).toEqual(['gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
   });
 
-  it('wires toggleable live video tactical vision (below-player sportsbook pitch, 11v11 dots & directional tilt)', () => {
-    expect(deriveTeamsFromTitle('FC Barcelona vs Real Madrid · LaLiga')).toEqual({
-      homeTeam: 'FC Barcelona',
-      awayTeam: 'Real Madrid',
-      competition: undefined,
-    });
+  it('removes Estadísticas IA cleanly, normalizes Spanish live statuses, and wires GoalReplaysGallery + RiffanTV MP4 aspect ratios', () => {
+    expect(normalizeSpanishLiveStatusLabel('HT', 'live')).toBe('Descanso');
+    expect(normalizeSpanishLiveStatusLabel('HALF-TIME', 'live')).toBe('Descanso');
+    expect(normalizeSpanishLiveStatusLabel('FT', 'finished')).toBe('Final');
+    expect(normalizeSpanishLiveStatusLabel('STATUS_SCHEDULED', 'upcoming')).toBe('Por empezar');
 
-    expect(useAppStore.getState().tacticalVisionEnabled).toBe(false);
-    useAppStore.getState().toggleTacticalVision();
-    expect(useAppStore.getState().tacticalVisionEnabled).toBe(true);
-    useAppStore.getState().setTacticalVisionEnabled(false);
-    expect(useAppStore.getState().tacticalVisionEnabled).toBe(false);
-
-    const routeSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'server/routes/aiStudio/tacticalVisionRoute.ts'),
-      'utf8'
-    );
-    expect(routeSrc).toContain("app.post('/api/ai/tactical-vision'");
-    expect(routeSrc).toContain('attackDirection');
-    expect(routeSrc).toContain('homeDangerousAttacks');
-
-    const viewportSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/player/PlayerViewportContent.tsx'),
-      'utf8'
-    );
-    expect(viewportSrc).not.toContain('TacticalVideoOverlay');
-
-    const pitchSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/player/SportsbookPitchDiagram.tsx'),
-      'utf8'
-    );
-    expect(pitchSrc).toContain('attackDirection');
-    expect(pitchSrc).toContain('.jersey');
-
-    const panelSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/player/SportsbookLiveTrackerPanel.tsx'),
-      'utf8'
-    );
-    expect(panelSrc).toContain('SportsbookPitchDiagram');
+    // Default player audio/DVR preferences remain active as requested
+    expect(useAppStore.getState().liveDvrEnabled).toBe(true);
+    expect((useAppStore.getState() as unknown as Record<string, unknown>).tacticalVisionEnabled).toBeUndefined();
 
     const stripSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/player/PlayerBottomControlStrip.tsx'),
       'utf8'
     );
-    expect(stripSrc).toContain('onToggleTacticalVision');
-    expect(stripSrc).not.toContain('Abrir Centro Táctico IA (11v11)');
+    expect(stripSrc).not.toContain('Estadísticas IA');
+    expect(stripSrc).not.toContain('onToggleTacticalVision');
+    expect(stripSrc).toContain('onOpenInstantClip');
+
+    const modalSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/player/InstantClipModal.tsx'),
+      'utf8'
+    );
+    expect(modalSrc).not.toContain('Estadísticas IA');
+    expect(modalSrc).toContain('loadPreferredClipAspect');
+    expect(modalSrc).toContain('savePreferredClipAspect');
 
     const transportSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/player/PlayerTransportBar.tsx'),
       'utf8'
     );
     expect(transportSrc).not.toContain('Táctica IA');
-    expect(transportSrc).not.toContain('PictureInPicture2');
-    expect(transportSrc).not.toContain('Retroceder 10 segundos');
+    expect(transportSrc).not.toContain('Estadísticas IA');
     expect(transportSrc).toContain('isStageFullscreen && (');
+
+    expect(typeof GoalReplaysGallery).toBe('function');
+    const playerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/NativeCinemaPlayer.tsx'),
+      'utf8'
+    );
+    expect(playerSrc).toContain('GoalReplaysGallery');
+    expect(playerSrc).toContain('captureGoalToGallery');
+
+    const clipsRouteSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/routes/clipsRoutes.ts'),
+      'utf8'
+    );
+    expect(clipsRouteSrc).toContain('RIFFAN TV');
+    expect(clipsRouteSrc).toContain('logo-mark.png');
+    expect(clipsRouteSrc).toContain("aspect === '9:16' ? 576 : 1024");
+    expect(clipsRouteSrc).toContain('probeClipDurationSec');
   });
 });
 

@@ -212,6 +212,15 @@ const TEAM_NORMALIZE_ALIASES: Record<string, string[]> = {
   vfb_stuttgart: ['vfb stuttgart', 'stuttgart'],
   sporting: ['sporting cp', 'sporting lisbon', 'sporting'],
   sporting_cp: ['sporting cp', 'sporting lisbon', 'sporting'],
+  america_de_cali: ['america de cali', 'america cali', 'cd america'],
+  america_cali: ['america de cali', 'america cali', 'cd america'],
+  millonarios: ['millonarios', 'millonarios fc'],
+  atletico_nacional: ['atletico nacional', 'atl nacional'],
+  atl_nacional: ['atletico nacional', 'atl nacional'],
+  santa_fe: ['santa fe', 'independiente santa fe', 'ind santa fe'],
+  independiente_medellin: ['independiente medellin', 'ind medellin', 'medellin'],
+  ind_medellin: ['independiente medellin', 'ind medellin', 'medellin'],
+  junior: ['junior', 'atletico junior', 'junior de barranquilla'],
 };
 
 const STOPWORDS = new Set([
