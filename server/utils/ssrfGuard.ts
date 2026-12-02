@@ -186,8 +186,11 @@ export function isAllowedPublicOriginHostname(hostname: string, extraDomain?: st
   if (
     low === 'tvriffan.ai.studio' ||
     low === 'riffantv.ai.studio' ||
+    low === 'tvriffan.aimstudio' ||
+    low === 'riffantv.aimstudio' ||
     low.endsWith('.run.app') ||
     low.endsWith('.ai.studio') ||
+    low.endsWith('.aimstudio') ||
     low.endsWith('.web.app') ||
     low.endsWith('.firebaseapp.com')
   ) {

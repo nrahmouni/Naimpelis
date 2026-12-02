@@ -56,7 +56,7 @@ export interface EnhancerTuningParams {
 }
 
 export const SVG_ENHANCER_FILTER_ID = 'riffan-svg-hdr-enhancer';
-export const IMAGE_ENHANCER_STORAGE_KEY = 'riffan_image_enhancer_v2';
+export const IMAGE_ENHANCER_STORAGE_KEY = 'riffan_image_enhancer_v3';
 
 const INTENSITY_MULTIPLIERS: Record<EnhancerIntensity, number> = {
   soft: 0.62,
@@ -119,7 +119,7 @@ const PROFILE_BASE_CURVES: Record<ResolvedEnhancerProfileId, ProfileBaseCurve> =
 export function createDefaultImageEnhancerByCategory(): ImageEnhancerByCategory {
   return {
     futbol: {
-      enabled: true,
+      enabled: false,
       profile: 'sports_hdr',
       intensity: 'pro',
       sharpnessOffset: 0,

@@ -6,6 +6,7 @@
  */
 
 export const PUBLIC_PRODUCTION_DOMAIN = 'tvriffan.ai.studio';
+export const PUBLIC_PRODUCTION_ALT_DOMAIN = 'tvriffan.aimstudio';
 export const PUBLIC_PRODUCTION_ORIGIN = `https://${PUBLIC_PRODUCTION_DOMAIN}`;
 
 export function slugify(text: string): string {
@@ -1297,7 +1298,14 @@ export function buildCanonicalRoute(
 export function resolveConfiguredPublicOrigin(): string {
   if (typeof window !== 'undefined') {
     const host = (window.location.hostname || '').toLowerCase();
-    if (host === PUBLIC_PRODUCTION_DOMAIN || host.endsWith(`.${PUBLIC_PRODUCTION_DOMAIN}`)) {
+    if (
+      host === PUBLIC_PRODUCTION_DOMAIN ||
+      host.endsWith(`.${PUBLIC_PRODUCTION_DOMAIN}`) ||
+      host === PUBLIC_PRODUCTION_ALT_DOMAIN ||
+      host.endsWith(`.${PUBLIC_PRODUCTION_ALT_DOMAIN}`) ||
+      host.endsWith('.aimstudio') ||
+      host.endsWith('.ai.studio')
+    ) {
       return window.location.origin;
     }
   }

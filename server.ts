@@ -216,6 +216,30 @@ app.use(
   })
 );
 app.use(securityHeadersMiddleware);
+app.use('/api', (req, res, next) => {
+  const rawOrigin = String(req.headers.origin || '').trim();
+  if (rawOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', rawOrigin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Vary', 'Origin');
+  } else {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, Range, X-Riffan-User-Id, X-Requested-With, Accept, Cache-Control'
+  );
+  res.setHeader(
+    'Access-Control-Expose-Headers',
+    'Content-Range, Content-Length, Accept-Ranges, Content-Disposition, X-Clip-Poster-Base64, X-Clip-Duration-Sec, X-Clip-Audio-Peak-Sec, X-Clip-Shared-Id'
+  );
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
 app.use('/api/ai', express.json({ limit: '10mb' }));
 app.use('/api/music/match-tracks', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '2mb' }));

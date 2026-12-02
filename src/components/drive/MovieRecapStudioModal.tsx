@@ -20,8 +20,10 @@ import {
 } from 'lucide-react';
 import type { CatalogMovie } from '../../types';
 import {
+  buildMp4DownloadUrl,
   useDriveStore,
   type MovieRecapJobClient,
+  type MovieRecapLayoutOption,
 } from '../../store/useDriveStore';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { castMediaUrlToPairedTv } from '../../utils/tvCastHelper';
@@ -42,6 +44,22 @@ const AUDIO_OPTIONS = [
   { id: 'VOSE', label: 'VOSE (Subtitulado)' },
   { id: 'EN', label: 'English (EN)' },
 ];
+
+const PART_LAYOUT_OPTIONS: Array<{ id: MovieRecapLayoutOption; label: string; count: number }> = [
+  { id: '2_parts', label: '2 Partes', count: 2 },
+  { id: '3_parts', label: '3 Partes', count: 3 },
+  { id: '4_parts', label: '4 Partes', count: 4 },
+  { id: '5_parts', label: '5 Partes', count: 5 },
+];
+
+function ensureMp4Filename(rawName?: string, fallbackName = 'resumen_riffantv.mp4'): string {
+  const base = (rawName || fallbackName)
+    .replace(/[^\w\s.-]/g, '')
+    .trim()
+    .replace(/\s+/g, '_');
+  const safe = base || 'resumen_riffantv.mp4';
+  return /\.mp4$/i.test(safe) ? safe : `${safe}.mp4`;
+}
 
 export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   roomId,
@@ -69,7 +87,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   const [searching, setSearching] = useState(false);
   const [selectedMovie, setSelectedMovie] = useState<CatalogMovie | null>(null);
   const [audioLang, setAudioLang] = useState('ES');
-  const [partLayout, setPartLayout] = useState<'4_parts' | '5_parts'>('4_parts');
+  const [partLayout, setPartLayout] = useState<MovieRecapLayoutOption>('4_parts');
   const [speedMode, setSpeedMode] = useState<'turbo' | 'hd'>('turbo');
   const [targetDurationMin, setTargetDurationMin] = useState<3 | 5 | 10>(10);
   const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16'>('16:9');
@@ -468,35 +486,24 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
               <label className="block text-xs font-bold text-zinc-300">
                 2. Estructura ({targetDurationMin} min)
               </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPartLayout('4_parts')}
-                  className={`p-2.5 rounded-xl border text-left cursor-pointer transition-colors ${
-                    partLayout === '4_parts'
-                      ? 'bg-[#9146FF]/20 border-[#A78BFA] text-white'
-                      : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
-                  }`}
-                >
-                  <p className="text-xs font-bold">4 Partes</p>
-                  <p className="text-[10px] text-zinc-400 tabular-nums">
-                    {Math.round((targetDurationMin * 60) / 4)}s c/u
-                  </p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPartLayout('5_parts')}
-                  className={`p-2.5 rounded-xl border text-left cursor-pointer transition-colors ${
-                    partLayout === '5_parts'
-                      ? 'bg-[#9146FF]/20 border-[#A78BFA] text-white'
-                      : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
-                  }`}
-                >
-                  <p className="text-xs font-bold">5 Partes</p>
-                  <p className="text-[10px] text-zinc-400 tabular-nums">
-                    {Math.round((targetDurationMin * 60) / 5)}s c/u
-                  </p>
-                </button>
+              <div className="grid grid-cols-2 gap-1.5">
+                {PART_LAYOUT_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPartLayout(opt.id)}
+                    className={`p-2 rounded-xl border text-left cursor-pointer transition-colors ${
+                      partLayout === opt.id
+                        ? 'bg-[#9146FF]/20 border-[#A78BFA] text-white'
+                        : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    <p className="text-xs font-bold">{opt.label}</p>
+                    <p className="text-[10px] text-zinc-400 tabular-nums">
+                      {Math.round((targetDurationMin * 60) / opt.count)}s c/u
+                    </p>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -568,7 +575,12 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                   <button
                     key={minVal}
                     type="button"
-                    onClick={() => setTargetDurationMin(minVal)}
+                    onClick={() => {
+                      setTargetDurationMin(minVal);
+                      setPartLayout(
+                        minVal === 3 ? '2_parts' : minVal === 5 ? '3_parts' : '4_parts'
+                      );
+                    }}
                     className={`h-10 rounded-xl border text-xs font-bold tabular-nums cursor-pointer transition-colors ${
                       targetDurationMin === minVal
                         ? 'bg-[#9146FF]/25 border-[#A78BFA] text-white'
@@ -709,16 +721,18 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                     </button>
                   )}
                   <a
-                    href={previewVideoUrl}
-                    download={
+                    href={buildMp4DownloadUrl(previewVideoUrl)}
+                    download={ensureMp4Filename(
                       previewTitle.includes('Completo')
-                        ? currentJob?.masterFileName || `${currentJob?.title || 'Resumen'}_10min.mp4`
-                        : undefined
-                    }
-                    className="h-7 w-7 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-300 flex items-center justify-center cursor-pointer"
+                        ? currentJob?.masterFileName
+                        : previewTitle,
+                      `${currentJob?.title || 'Resumen'}_RiffanTV.mp4`
+                    )}
+                    className="h-7 px-2 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-100 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
                     title="Descargar vídeo MP4"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-3.5 h-3.5 text-sky-400" />
+                    <span>MP4</span>
                   </a>
                   <button
                     type="button"
@@ -908,12 +922,16 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                             <span>TV / App</span>
                           </button>
                           <a
-                            href={part.videoUrl}
-                            download={part.fileName || `${currentJob.title} - Parte ${part.partNumber}.mp4`}
-                            className="h-8 w-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-zinc-200 flex items-center justify-center"
+                            href={buildMp4DownloadUrl(part.videoUrl)}
+                            download={ensureMp4Filename(
+                              part.fileName,
+                              `${currentJob.title} - Parte ${part.partNumber}.mp4`
+                            )}
+                            className="h-8 px-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-zinc-100 text-[11px] font-bold inline-flex items-center gap-1"
                             title="Descargar MP4"
                           >
-                            <Download className="w-3.5 h-3.5" />
+                            <Download className="w-3.5 h-3.5 text-sky-400" />
+                            <span>MP4</span>
                           </a>
                           <button
                             type="button"
@@ -992,11 +1010,11 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                       <span>TV / App</span>
                     </button>
                     <a
-                      href={currentJob.masterUrl}
-                      download={
-                        currentJob.masterFileName ||
-                        `${currentJob.title.replace(/[^\w\s-]/g, '').trim()} - Resumen Completo ${currentJob.targetDurationMin || 10}min.mp4`
-                      }
+                      href={buildMp4DownloadUrl(currentJob.masterUrl)}
+                      download={ensureMp4Filename(
+                        currentJob.masterFileName,
+                        `${currentJob.title} - Resumen Completo ${currentJob.targetDurationMin || 10}min.mp4`
+                      )}
                       className="h-8 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/15 text-zinc-100 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                       title="Descargar el vídeo completo en MP4"
                     >
@@ -1057,7 +1075,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                     >
                       <p className="text-xs font-bold text-white truncate">{job.title}</p>
                       <p className="text-[11px] text-zinc-400 truncate">
-                        {job.layout === '5_parts' ? '5 partes' : '4 partes'} · {job.preferLang} ·{' '}
+                        {job.layout.replace('_parts', ' partes')} · {job.preferLang} ·{' '}
                         {job.progressPct}% ({job.statusMessage})
                       </p>
                     </button>

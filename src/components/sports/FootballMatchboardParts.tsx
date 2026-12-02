@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Clapperboard, CloudUpload, Columns2, Globe, Loader2, Play, Share2, Shield, X } from 'lucide-react';
-import { useDriveStore, type ServerMatchRecapClient } from '../../store/useDriveStore';
+import { Clapperboard, CloudUpload, Columns2, Download, Globe, Loader2, Play, Share2, Shield, X } from 'lucide-react';
+import { buildMp4DownloadUrl, useDriveStore, type ServerMatchRecapClient } from '../../store/useDriveStore';
 import type {
   AppLanguage,
   FootballMatchDetails,
@@ -240,8 +240,9 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
     }>
   >([]);
   const [recapLoading, setRecapLoading] = useState(false);
-  const [generatingRecap, setGeneratingRecap] = useState(false);
+  const [generatingKind, setGeneratingKind] = useState<'goals_reel' | 'full_match' | null>(null);
   const [recapPreviewUrl, setRecapPreviewUrl] = useState<string | null>(null);
+  const [recapPreviewTitle, setRecapPreviewTitle] = useState<string>('Resumen MP4');
   const [recapStatusMsg, setRecapStatusMsg] = useState<string | null>(null);
   const [uploadingRecapKey, setUploadingRecapKey] = useState<string | null>(null);
 
@@ -271,9 +272,11 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
     };
   }, [selectedMatchObj?.id, sheetTab]);
 
-  const handleGenerateSheetRecap = async () => {
+  const handleGenerateSheetRecap = async (
+    recapKind: 'goals_reel' | 'full_match' = 'goals_reel'
+  ) => {
     if (!selectedMatchObj) return;
-    setGeneratingRecap(true);
+    setGeneratingKind(recapKind);
     setRecapStatusMsg(null);
     try {
       const created = await useDriveStore.getState().generateMatchRecap({
@@ -281,19 +284,26 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
         awayTeam: selectedMatchObj.awayTeam,
         scoreLabel: `${selectedMatchObj.homeScore || '0'}-${selectedMatchObj.awayScore || '0'}`,
         clipIds: matchGoalClips.map((c) => c.id),
+        recapKind,
+        targetDurationSec: recapKind === 'full_match' ? 360 : undefined,
         streamUrl:
           orderedAllChannels.find((e) => e.ch.health?.status !== 'down')?.ch.sourceUrl ||
           selectedMatchObj.channels?.[0]?.sourceUrl,
       });
       setMatchRecapsList((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
       setRecapPreviewUrl(created.videoUrl);
-      setRecapStatusMsg('✓ Resumen del partido generado en MP4.');
+      setRecapPreviewTitle(created.fileName || `${created.homeTeam}_vs_${created.awayTeam}.mp4`);
+      setRecapStatusMsg(
+        recapKind === 'full_match'
+          ? '✓ Resumen completo del partido (~6 min) generado en MP4.'
+          : '✓ Compilado de goles juntos generado en MP4.'
+      );
     } catch {
       setRecapStatusMsg(
         'No hay goles guardados o señal DVR activa todavía para compilar el resumen de este partido.'
       );
     } finally {
-      setGeneratingRecap(false);
+      setGeneratingKind(null);
     }
   };
 
@@ -725,28 +735,49 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
             </AppErrorBoundary>
           ) : (
             <div className="space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/[0.04] border border-white/[0.08] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl bg-[#000000] border border-white/10 p-3">
                 <div>
                   <h4 className="text-xs sm:text-sm font-bold text-white">
-                    Resumen del Partido & Goles · Google Drive
+                    Goles y Resúmenes MP4 · Local & Google Drive
                   </h4>
                   <p className="text-[11px] text-zinc-400">
-                    Compila los goles y mejores jugadas en MP4 y guárdalos en tu Drive
+                    Descarga cada gol suelto, todos los goles juntos o el resumen completo (~6 min) en MP4
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={generatingRecap}
-                  onClick={() => void handleGenerateSheetRecap()}
-                  className="h-9 px-3.5 rounded-xl bg-[#9146FF] hover:bg-[#7C3AED] disabled:opacity-55 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  {generatingRecap ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Clapperboard className="w-3.5 h-3.5" />
-                  )}
-                  <span>{generatingRecap ? 'Compilando...' : 'Crear Resumen MP4'}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={generatingKind !== null}
+                    onClick={() => void handleGenerateSheetRecap('goals_reel')}
+                    className="h-9 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 disabled:opacity-55 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {generatingKind === 'goals_reel' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Clapperboard className="w-3.5 h-3.5 text-amber-300" />
+                    )}
+                    <span>
+                      {generatingKind === 'goals_reel' ? 'Compilando...' : 'Goles Juntos (MP4)'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={generatingKind !== null}
+                    onClick={() => void handleGenerateSheetRecap('full_match')}
+                    className="h-9 px-3.5 rounded-xl bg-[#9146FF] hover:bg-[#7C3AED] disabled:opacity-55 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {generatingKind === 'full_match' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Clapperboard className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {generatingKind === 'full_match'
+                        ? 'Compilando ~6 min...'
+                        : 'Resumen Partido (~6 min MP4)'}
+                    </span>
+                  </button>
+                </div>
               </div>
 
               {recapStatusMsg && (
@@ -757,15 +788,32 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
 
               {recapPreviewUrl && (
                 <div className="rounded-xl bg-black border border-white/15 p-2.5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-white">Vista previa MP4</span>
-                    <button
-                      type="button"
-                      onClick={() => setRecapPreviewUrl(null)}
-                      className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-300 flex items-center justify-center cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white truncate">
+                      {recapPreviewTitle}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <a
+                        href={buildMp4DownloadUrl(recapPreviewUrl)}
+                        download={
+                          /\.mp4$/i.test(recapPreviewTitle)
+                            ? recapPreviewTitle
+                            : `${recapPreviewTitle}.mp4`
+                        }
+                        className="h-7 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 text-sky-400" />
+                        <span>Descargar MP4</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setRecapPreviewUrl(null)}
+                        aria-label="Cerrar vista previa"
+                        className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-300 flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                   <video
                     src={recapPreviewUrl}
@@ -789,108 +837,153 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                       <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
                         Resúmenes compilados ({matchRecapsList.length})
                       </p>
-                      {matchRecapsList.map((recap) => (
-                        <div
-                          key={recap.id}
-                          className="rounded-xl bg-white/[0.04] border border-white/[0.08] p-2.5 flex items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-white truncate">
-                              {recap.homeTeam} vs {recap.awayTeam} ({recap.scoreLabel})
-                            </p>
-                            <p className="text-[11px] text-zinc-400">
-                              {recap.durationSec}s · {recap.clipsCount} goles
-                            </p>
+                      {matchRecapsList.map((recap) => {
+                        const dlName =
+                          recap.fileName && /\.mp4$/i.test(recap.fileName)
+                            ? recap.fileName
+                            : `Resumen ${recap.homeTeam} vs ${recap.awayTeam} ${recap.scoreLabel}.mp4`;
+                        return (
+                          <div
+                            key={recap.id}
+                            className="rounded-xl bg-[#000000] border border-white/[0.1] p-2.5 flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                    recap.recapKind === 'full_match'
+                                      ? 'bg-[#9146FF]/25 text-[#E9D5FF]'
+                                      : 'bg-amber-500/20 text-amber-200'
+                                  }`}
+                                >
+                                  {recap.recapKind === 'full_match' ? 'Partido Completo' : 'Goles Juntos'}
+                                </span>
+                                <p className="text-xs font-bold text-white truncate">
+                                  {recap.homeTeam} vs {recap.awayTeam} ({recap.scoreLabel})
+                                </p>
+                              </div>
+                              <p className="text-[11px] text-zinc-400 tabular-nums mt-0.5">
+                                {recap.durationSec}s · {recap.clipsCount} clips · MP4
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRecapPreviewUrl(recap.videoUrl);
+                                  setRecapPreviewTitle(dlName);
+                                }}
+                                className="h-8 px-2.5 rounded-lg bg-white text-black text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Play className="w-3 h-3 fill-current" />
+                                <span>Ver</span>
+                              </button>
+                              <a
+                                href={buildMp4DownloadUrl(recap.videoUrl)}
+                                download={dlName}
+                                className="h-8 px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-zinc-100 text-[11px] font-bold inline-flex items-center gap-1"
+                              >
+                                <Download className="w-3 h-3 text-sky-400" />
+                                <span>MP4</span>
+                              </a>
+                              <button
+                                type="button"
+                                disabled={uploadingRecapKey === recap.id}
+                                onClick={() =>
+                                  void handleUploadRecapItemToDrive(
+                                    recap.id,
+                                    recap.videoUrl,
+                                    dlName,
+                                    'match_recaps'
+                                  )
+                                }
+                                className="h-8 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                {uploadingRecapKey === recap.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <CloudUpload className="w-3 h-3" />
+                                )}
+                                <span>Drive</span>
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => setRecapPreviewUrl(recap.videoUrl)}
-                              className="h-8 px-2.5 rounded-lg bg-white text-black text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Play className="w-3 h-3 fill-current" />
-                              <span>Ver</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={uploadingRecapKey === recap.id}
-                              onClick={() =>
-                                void handleUploadRecapItemToDrive(
-                                  recap.id,
-                                  recap.videoUrl,
-                                  `Resumen ${recap.homeTeam} vs ${recap.awayTeam} ${recap.scoreLabel}.mp4`,
-                                  'match_recaps'
-                                )
-                              }
-                              className="h-8 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              {uploadingRecapKey === recap.id ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <CloudUpload className="w-3 h-3" />
-                              )}
-                              <span>Drive</span>
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
 
                   {matchGoalClips.length > 0 && (
                     <div className="space-y-2">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                        Goles capturados ({matchGoalClips.length})
+                        Goles capturados · por separado ({matchGoalClips.length})
                       </p>
-                      {matchGoalClips.map((g) => (
-                        <div
-                          key={g.id}
-                          className="rounded-xl bg-white/[0.04] border border-white/[0.08] p-2.5 flex items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-white truncate">{g.title}</p>
-                            <p className="text-[11px] text-zinc-400">
-                              {g.minuteLabel} · {g.scoreLabel}
-                            </p>
+                      {matchGoalClips.map((g) => {
+                        const goalDlName =
+                          g.fileName && /\.mp4$/i.test(g.fileName)
+                            ? g.fileName
+                            : `${g.title || 'gol'}.mp4`;
+                        return (
+                          <div
+                            key={g.id}
+                            className="rounded-xl bg-[#000000] border border-white/[0.1] p-2.5 flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-white truncate">{g.title}</p>
+                              <p className="text-[11px] text-zinc-400">
+                                {g.minuteLabel} · {g.scoreLabel} · MP4
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRecapPreviewUrl(g.videoUrl);
+                                  setRecapPreviewTitle(goalDlName);
+                                }}
+                                className="h-8 px-2.5 rounded-lg bg-white text-black text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Play className="w-3 h-3 fill-current" />
+                                <span>Ver</span>
+                              </button>
+                              <a
+                                href={buildMp4DownloadUrl(g.videoUrl)}
+                                download={goalDlName}
+                                className="h-8 px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-zinc-100 text-[11px] font-bold inline-flex items-center gap-1"
+                              >
+                                <Download className="w-3 h-3 text-sky-400" />
+                                <span>MP4</span>
+                              </a>
+                              <button
+                                type="button"
+                                disabled={uploadingRecapKey === g.id}
+                                onClick={() =>
+                                  void handleUploadRecapItemToDrive(
+                                    g.id,
+                                    g.videoUrl,
+                                    goalDlName,
+                                    'goals'
+                                  )
+                                }
+                                className="h-8 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                {uploadingRecapKey === g.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <CloudUpload className="w-3 h-3" />
+                                )}
+                                <span>Drive</span>
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => setRecapPreviewUrl(g.videoUrl)}
-                              className="h-8 px-2.5 rounded-lg bg-white text-black text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Play className="w-3 h-3 fill-current" />
-                              <span>Ver</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={uploadingRecapKey === g.id}
-                              onClick={() =>
-                                void handleUploadRecapItemToDrive(
-                                  g.id,
-                                  g.videoUrl,
-                                  g.fileName || `${g.title}.mp4`,
-                                  'goals'
-                                )
-                              }
-                              className="h-8 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              {uploadingRecapKey === g.id ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <CloudUpload className="w-3 h-3" />
-                              )}
-                              <span>Drive</span>
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
 
                   {matchRecapsList.length === 0 && matchGoalClips.length === 0 && (
                     <p className="text-xs text-zinc-400 py-4 text-center">
-                      No hay goles o resúmenes guardados aún para este partido. Pulsa &quot;Crear Resumen MP4&quot; o marca goles durante la retransmisión.
+                      No hay goles o resúmenes guardados aún para este partido. Elige &quot;Goles Juntos (MP4)&quot; o &quot;Resumen Partido (~6 min MP4)&quot;.
                     </p>
                   )}
                 </div>

@@ -99,7 +99,7 @@ test('resolveEffectiveEnhancerParams scales intensity, protects bounds, and emit
   assert.equal(defaults.cine.enabled, true);
   assert.equal(defaults.cine.profile, 'auto');
   assert.equal(defaults.tv.enabled, true);
-  assert.equal(defaults.futbol.enabled, true);
+  assert.equal(defaults.futbol.enabled, false);
 
   const offParams = resolveEffectiveEnhancerParams({
     config: { ...defaults.cine, enabled: false },

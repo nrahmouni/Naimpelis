@@ -16,7 +16,7 @@ export function securityHeadersMiddleware(
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self' https: data: blob: ws: wss: 'unsafe-inline' 'unsafe-eval'; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app;"
+    "default-src 'self' https: data: blob: ws: wss: 'unsafe-inline' 'unsafe-eval'; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app https://tvriffan.aimstudio https://*.aimstudio https://tvriffan.ai.studio https://*.ai.studio;"
   );
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -100,7 +100,12 @@ export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOption
     }
     if (!clientIp) clientIp = 'unknown';
 
-    const key = `${keyPrefix}:${clientIp}`;
+    const rawGuestId = req.headers['x-riffan-user-id'];
+    const guestId =
+      typeof rawGuestId === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(rawGuestId.trim())
+        ? rawGuestId.trim()
+        : '';
+    const key = guestId ? `${keyPrefix}:${clientIp}:${guestId}` : `${keyPrefix}:${clientIp}`;
     let bucket = buckets.get(key);
 
     if (!bucket || now >= bucket.resetAt) {

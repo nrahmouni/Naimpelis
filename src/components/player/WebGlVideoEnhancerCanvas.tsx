@@ -277,9 +277,18 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
     let cssHeight = Math.max(1, canvas.clientHeight || 1);
 
     const syncCanvasBackingSize = () => {
-      const rect = canvas.getBoundingClientRect();
-      cssWidth = Math.max(1, Math.round(rect.width || canvas.clientWidth || 1));
-      cssHeight = Math.max(1, Math.round(rect.height || canvas.clientHeight || 1));
+      // Use clientWidth/clientHeight (pre-CSS-transform layout box) so rotated fullscreen
+      // containers (transform: rotate(90deg)) keep landscape dimensions instead of swapped
+      // post-transform getBoundingClientRect() bounds.
+      let nextCssWidth = Math.round(canvas.clientWidth || canvas.offsetWidth || 0);
+      let nextCssHeight = Math.round(canvas.clientHeight || canvas.offsetHeight || 0);
+      if (nextCssWidth <= 0 || nextCssHeight <= 0) {
+        const rect = canvas.getBoundingClientRect();
+        nextCssWidth = Math.max(1, Math.round(rect.width || 1));
+        nextCssHeight = Math.max(1, Math.round(rect.height || 1));
+      }
+      cssWidth = Math.max(1, nextCssWidth);
+      cssHeight = Math.max(1, nextCssHeight);
       const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 1.75);
       const targetW = Math.max(2, Math.round(cssWidth * dpr));
       const targetH = Math.max(2, Math.round(cssHeight * dpr));
