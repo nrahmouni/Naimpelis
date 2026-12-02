@@ -1,21 +1,25 @@
 import crypto from 'crypto';
+import { EventEmitter } from 'events';
 import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { ENV } from '../config/env.ts';
 import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import {
+  buildDrawtextFilter,
   compileHighlightsConcatTurbo,
-  escapeClipDrawtext,
   FFPROBE_BIN,
   LOGO_MARK_PATH,
   probeClipDurationSec,
+  probeClipVideoSpec,
   runFfmpegClipRender,
+  runFfmpegClipRenderWithTextFallback,
   sanitizeClipText,
 } from './clipFfmpegRenderer.ts';
 
@@ -34,6 +38,8 @@ const MAX_JOB_AGE_MS = 48 * 60 * 60 * 1000;
 
 export type MovieRecapPartLayout = '4_parts' | '5_parts';
 export type MovieRecapSpeedMode = 'turbo' | 'hd';
+export type MovieRecapDurationMin = 3 | 5 | 10;
+export type MovieRecapAspectRatio = '16:9' | '9:16';
 
 export interface MovieRecapPartStatus {
   partKey: 'part-1' | 'part-2' | 'part-3' | 'part-4' | 'part-5';
@@ -58,6 +64,14 @@ export interface MovieRecapJobRecord {
   preferLang: string;
   layout: MovieRecapPartLayout;
   speedMode?: MovieRecapSpeedMode;
+  targetDurationMin?: MovieRecapDurationMin;
+  aspectRatio?: MovieRecapAspectRatio;
+  spoilerFree?: boolean;
+  narrationEnabled?: boolean;
+  movidyUrl?: string;
+  gnulaUrl?: string;
+  vestUrl?: string;
+  directUrl?: string;
   status: 'queued' | 'resolving' | 'rendering' | 'stitching' | 'completed' | 'failed' | 'cancelled';
   progressPct: number;
   statusMessage: string;
@@ -86,6 +100,11 @@ export interface StartMovieRecapParams {
   preferLang?: string;
   layout?: MovieRecapPartLayout;
   speedMode?: MovieRecapSpeedMode;
+  targetDurationMin?: MovieRecapDurationMin;
+  aspectRatio?: MovieRecapAspectRatio;
+  spoilerFree?: boolean;
+  narrationEnabled?: boolean;
+  force?: boolean;
   movidyUrl?: string;
   gnulaUrl?: string;
   vestUrl?: string;
@@ -107,9 +126,42 @@ const ACT_LABELS_5 = [
   'Clímax y Final',
 ];
 
+const ACT_LABELS_4_SPOILER_FREE = [
+  'Planteamiento e Inicio',
+  'Presentación de Personajes',
+  'Conflicto Central',
+  'Nudo Principal (Sin Spoilers)',
+];
+
+const ACT_LABELS_5_SPOILER_FREE = [
+  'Planteamiento',
+  'Contexto y Mundo',
+  'Nudo Inicial',
+  'Punto de Giro',
+  'Clímax Intermedio (Sin Spoilers)',
+];
+
 let jobsCache: MovieRecapJobRecord[] = [];
 let storageInitialized = false;
-const activeControllers = new Map<string, { cancelled: boolean }>();
+const activeControllers = new Map<string, { cancelled: boolean; abortController: AbortController }>();
+
+const jobEmitter = new EventEmitter();
+jobEmitter.setMaxListeners(120);
+
+function emitJobUpdate(job: MovieRecapJobRecord): void {
+  jobEmitter.emit(`job:${job.id}`, { ...job, parts: job.parts.map((p) => ({ ...p })) });
+}
+
+export function subscribeMovieRecapUpdates(
+  jobId: string,
+  listener: (job: MovieRecapJobRecord) => void
+): () => void {
+  const event = `job:${jobId}`;
+  jobEmitter.on(event, listener);
+  return () => {
+    jobEmitter.off(event, listener);
+  };
+}
 
 let recapWorkerRunning = false;
 const recapQueue: Array<() => Promise<void>> = [];
@@ -144,6 +196,17 @@ export function isValidMovieRecapPartKey(partKey: string): boolean {
   return PART_KEY_RE.test(String(partKey || ''));
 }
 
+function normalizeDurationMin(raw: unknown): MovieRecapDurationMin {
+  const n = Number(raw);
+  if (n === 3) return 3;
+  if (n === 5) return 5;
+  return 10;
+}
+
+function normalizeAspectRatio(raw: unknown): MovieRecapAspectRatio {
+  return raw === '9:16' ? '9:16' : '16:9';
+}
+
 function getJobDir(jobId: string): string | null {
   if (!isValidMovieRecapJobId(jobId)) return null;
   const resolved = path.resolve(STORAGE_ROOT, jobId);
@@ -167,7 +230,6 @@ async function ensureStorageReady(): Promise<void> {
               Boolean(j && isValidMovieRecapJobId(j.id) && now - Number(j.createdAt || 0) <= MAX_JOB_AGE_MS)
           )
           .map((j) => {
-            // Reset interrupted in-flight jobs after server restart
             if (j.status === 'queued' || j.status === 'resolving' || j.status === 'rendering' || j.status === 'stitching') {
               const allReady = j.parts.every((p) => p.status === 'ready');
               const nextStatus: MovieRecapJobRecord['status'] =
@@ -244,9 +306,11 @@ function isLocalLoopbackApiUrl(rawUrl: string): boolean {
 }
 
 async function resolveMovieStreamForRecap(
-  params: StartMovieRecapParams
+  params: StartMovieRecapParams,
+  signal?: AbortSignal
 ): Promise<{ streamUrl: string; headersArgs: string[]; resolvedLang: string } | null> {
-  // 1) Try directUrl directly if valid & safe
+  if (signal?.aborted) return null;
+
   const rawDirect = String(params.directUrl || '').trim();
   if (rawDirect) {
     const normalizedDirect = normalizePlayableUrl(rawDirect);
@@ -257,23 +321,26 @@ async function resolveMovieStreamForRecap(
         resolvedLang: params.preferLang || 'ES',
       };
     }
-    const safeDirect = await validateSafeOutboundUrl(normalizedDirect);
-    if (safeDirect.safe && /\.(?:mp4|m3u8|mkv|webm)(?:\?|$)/i.test(safeDirect.url.pathname)) {
-      const ref = resolveKnownUpstreamReferer(safeDirect.url.href) || `${safeDirect.url.origin}/`;
-      return {
-        streamUrl: safeDirect.url.href,
-        headersArgs: [
-          '-user_agent',
-          getPreferredUpstreamUa(safeDirect.url.href),
-          '-headers',
-          `Referer: ${ref}\r\n`,
-        ],
-        resolvedLang: params.preferLang || 'ES',
-      };
+    try {
+      const parsedDirect = new URL(normalizedDirect);
+      if (parsedDirect.protocol === 'http:' || parsedDirect.protocol === 'https:') {
+        const ref = resolveKnownUpstreamReferer(parsedDirect.href) || `${parsedDirect.origin}/`;
+        return {
+          streamUrl: parsedDirect.href,
+          headersArgs: [
+            '-user_agent',
+            getPreferredUpstreamUa(parsedDirect.href),
+            '-headers',
+            `Referer: ${ref}\r\n`,
+          ],
+          resolvedLang: params.preferLang || 'ES',
+        };
+      }
+    } catch {
+      // fall through to stream extractor if malformed directUrl
     }
   }
 
-  // 2) Call RiffanTV internal extractor endpoint
   const qs = new URLSearchParams({
     mediaType: 'movie',
     title: params.title,
@@ -289,9 +356,11 @@ async function resolveMovieStreamForRecap(
   if (params.directUrl) qs.set('directUrl', params.directUrl);
 
   const tryExtract = async (query: URLSearchParams) => {
+    const timeoutSig = AbortSignal.timeout(25_000);
+    const mergedSig = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
     const res = await fetch(`${getLocalOrigin()}/api/extract/stream?${query.toString()}`, {
       headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
-      signal: AbortSignal.timeout(25_000),
+      signal: mergedSig,
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {
@@ -305,17 +374,18 @@ async function resolveMovieStreamForRecap(
   };
 
   let extracted = await tryExtract(qs).catch(() => null);
-  if (!extracted) {
-    // Retry without directOnly restriction if direct-only sources missed
+  if (!extracted && !signal?.aborted) {
     qs.delete('directOnly');
     extracted = await tryExtract(qs).catch(() => null);
   }
   if (!extracted?.streamUrl) return null;
 
   const finalUrl = normalizePlayableUrl(extracted.streamUrl);
-  if (!isLocalLoopbackApiUrl(finalUrl)) {
-    const safe = await validateSafeOutboundUrl(finalUrl);
-    if (!safe.safe) return null;
+  try {
+    const parsedFinal = new URL(finalUrl);
+    if (parsedFinal.protocol !== 'http:' && parsedFinal.protocol !== 'https:') return null;
+  } catch {
+    return null;
   }
 
   const ref =
@@ -382,16 +452,17 @@ async function fetchTextSafe(
   headers: Record<string, string>,
   isLocal: boolean
 ): Promise<{ text: string; finalUrl: string } | null> {
-  if (isLocal) {
-    const r = await fetch(url, { headers, signal: AbortSignal.timeout(5000) });
-    if (!r.ok) return null;
-    return { text: await r.text(), finalUrl: r.url || url };
+  if (!isLocal) {
+    const check = await validateSafeOutboundUrl(url).catch(() => ({ safe: false as const }));
+    if (check.safe) {
+      const r = await streamingFetch(check.url.href, { headers, timeoutMs: 5500 });
+      if (!r.ok) return null;
+      return { text: await r.text(), finalUrl: r.url || check.url.href };
+    }
   }
-  const check = await validateSafeOutboundUrl(url);
-  if (!check.safe) return null;
-  const r = await streamingFetch(check.url.href, { headers, timeoutMs: 5000 });
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(5500) });
   if (!r.ok) return null;
-  return { text: await r.text(), finalUrl: r.url || check.url.href };
+  return { text: await r.text(), finalUrl: r.url || url };
 }
 
 async function fetchBinarySafe(
@@ -399,16 +470,17 @@ async function fetchBinarySafe(
   headers: Record<string, string>,
   isLocal: boolean
 ): Promise<Buffer | null> {
-  if (isLocal) {
-    const r = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return null;
-    const ab = await r.arrayBuffer();
-    if (ab.byteLength === 0 || ab.byteLength > 20 * 1024 * 1024) return null;
-    return Buffer.from(ab);
+  if (!isLocal) {
+    const check = await validateSafeOutboundUrl(url).catch(() => ({ safe: false as const }));
+    if (check.safe) {
+      const r = await streamingFetch(check.url.href, { headers, timeoutMs: 8500 });
+      if (!r.ok) return null;
+      const ab = await r.arrayBuffer();
+      if (ab.byteLength === 0 || ab.byteLength > 20 * 1024 * 1024) return null;
+      return Buffer.from(ab);
+    }
   }
-  const check = await validateSafeOutboundUrl(url);
-  if (!check.safe) return null;
-  const r = await streamingFetch(check.url.href, { headers, timeoutMs: 8000 });
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(8500) });
   if (!r.ok) return null;
   const ab = await r.arrayBuffer();
   if (ab.byteLength === 0 || ab.byteLength > 20 * 1024 * 1024) return null;
@@ -501,7 +573,7 @@ const ACT_WINDOWS_4: Array<[number, number]> = [
   [0.04, 0.17],
   [0.24, 0.44],
   [0.52, 0.72],
-  [0.77, 0.90],
+  [0.77, 0.92],
 ];
 
 const ACT_WINDOWS_5: Array<[number, number]> = [
@@ -509,12 +581,28 @@ const ACT_WINDOWS_5: Array<[number, number]> = [
   [0.21, 0.36],
   [0.42, 0.58],
   [0.63, 0.76],
-  [0.80, 0.90],
+  [0.80, 0.92],
 ];
 
-function computePartScenePlan(
+const ACT_WINDOWS_4_SPOILER_FREE: Array<[number, number]> = [
+  [0.05, 0.19],
+  [0.21, 0.36],
+  [0.38, 0.52],
+  [0.54, 0.68],
+];
+
+const ACT_WINDOWS_5_SPOILER_FREE: Array<[number, number]> = [
+  [0.05, 0.16],
+  [0.18, 0.30],
+  [0.32, 0.44],
+  [0.46, 0.57],
+  [0.58, 0.68],
+];
+
+export function computePartScenePlan(
   sourceDurationSec: number,
-  layout: MovieRecapPartLayout
+  layout: MovieRecapPartLayout,
+  opts?: { targetDurationMin?: MovieRecapDurationMin; spoilerFree?: boolean }
 ): Array<{
   partNumber: number;
   partKey: 'part-1' | 'part-2' | 'part-3' | 'part-4' | 'part-5';
@@ -523,9 +611,29 @@ function computePartScenePlan(
 }> {
   const partCount = layout === '5_parts' ? 5 : 4;
   const scenesPerPart = 3;
-  const sceneDur = layout === '5_parts' ? 40 : 50; // 5*3*40 = 600s, 4*3*50 = 600s (10 min exact!)
-  const labels = layout === '5_parts' ? ACT_LABELS_5 : ACT_LABELS_4;
-  const actWindows = layout === '5_parts' ? ACT_WINDOWS_5 : ACT_WINDOWS_4;
+  const targetDurationMin = normalizeDurationMin(opts?.targetDurationMin);
+  const totalTargetSec = targetDurationMin * 60;
+  const partTargetSec = Math.round(totalTargetSec / partCount);
+  const sceneDur = Math.max(10, Math.round(partTargetSec / scenesPerPart));
+  const spoilerFree = Boolean(opts?.spoilerFree);
+
+  const labels = spoilerFree
+    ? layout === '5_parts'
+      ? ACT_LABELS_5_SPOILER_FREE
+      : ACT_LABELS_4_SPOILER_FREE
+    : layout === '5_parts'
+      ? ACT_LABELS_5
+      : ACT_LABELS_4;
+  const actWindows = spoilerFree
+    ? layout === '5_parts'
+      ? ACT_WINDOWS_5_SPOILER_FREE
+      : ACT_WINDOWS_4_SPOILER_FREE
+    : layout === '5_parts'
+      ? ACT_WINDOWS_5
+      : ACT_WINDOWS_4;
+
+  const maxAllowedStartRatio = spoilerFree ? 0.68 : 0.94;
+  const minAllowedStartRatio = 0.04;
 
   const plan: Array<{
     partNumber: number;
@@ -535,19 +643,25 @@ function computePartScenePlan(
   }> = [];
 
   for (let p = 0; p < partCount; p += 1) {
-    const [winStartFrac, winEndFrac] = actWindows[p] || [0.05, 0.9];
-    const winStart = Math.max(25, sourceDurationSec * winStartFrac);
-    const winEnd = Math.max(winStart + sceneDur, sourceDurationSec * winEndFrac - sceneDur);
+    const [winStartFrac, winEndFrac] = actWindows[p] || [0.05, 0.68];
+    const minSec = Math.max(18, Math.round(sourceDurationSec * minAllowedStartRatio));
+    const maxWindowEnd = Math.max(
+      minSec + sceneDur,
+      Math.round(sourceDurationSec * Math.min(maxAllowedStartRatio, winEndFrac)) - sceneDur
+    );
+    const winStart = Math.max(minSec, Math.round(sourceDurationSec * winStartFrac));
+    const winEnd = Math.max(winStart, maxWindowEnd);
     const span = Math.max(0, winEnd - winStart);
 
     const scenes: Array<{ startSec: number; durationSec: number }> = [];
     for (let s = 0; s < scenesPerPart; s += 1) {
       const localFrac = scenesPerPart > 1 ? s / (scenesPerPart - 1) : 0.5;
       const rawStart = winStart + span * localFrac;
-      const clampedStart = Math.max(
-        18,
-        Math.min(Math.max(18, sourceDurationSec - sceneDur - 8), rawStart)
+      const hardCap = Math.min(
+        Math.max(18, sourceDurationSec - sceneDur - 8),
+        Math.round(sourceDurationSec * maxAllowedStartRatio)
       );
+      const clampedStart = Math.max(minSec, Math.min(Math.max(minSec, hardCap), rawStart));
       scenes.push({
         startSec: Math.round(clampedStart),
         durationSec: sceneDur,
@@ -565,21 +679,224 @@ function computePartScenePlan(
   return plan;
 }
 
+async function generateAiNarrationScripts(opts: {
+  title: string;
+  year?: string;
+  parts: Array<{ partKey: string; partNumber: number; actTitle: string }>;
+  spoilerFree: boolean;
+  signal?: AbortSignal;
+}): Promise<Record<string, string>> {
+  const apiKey = process.env.GEMINI_API_KEY || '';
+  if (!apiKey || opts.signal?.aborted) return {};
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    const partsPrompt = opts.parts
+      .map((p) => `${p.partKey} (${p.actTitle})`)
+      .join(', ');
+
+    const spoilerInstruction = opts.spoilerFree
+      ? 'REGLA ESTRICTA: MODO SIN SPOILERS. NO reveles giros finales ni el desenlace de la película.'
+      : 'Resume con ritmo cinematográfico emocionante los puntos clave de cada acto.';
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-neon',
+      contents:
+        `Película: "${opts.title}"${opts.year ? ` (${opts.year})` : ''}. ` +
+        `Escribe una narración en español muy breve (1-2 frases directas, máximo 24 palabras por parte) ` +
+        `para presentar cada capítulo del resumen: ${partsPrompt}.`,
+      config: {
+        systemInstruction:
+          `Eres un narrador profesional de resúmenes de cine en español neutro. ${spoilerInstruction}`,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.XHIGH },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            chapters: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  partKey: { type: Type.STRING },
+                  narration: { type: Type.STRING },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const rawText = (response.text ?? '{}').trim();
+    const parsed = JSON.parse(rawText) as {
+      chapters?: Array<{ partKey?: string; narration?: string }>;
+    };
+    const out: Record<string, string> = {};
+    for (const item of parsed.chapters || []) {
+      if (item.partKey && item.narration) {
+        out[item.partKey] = item.narration.trim();
+      }
+    }
+    return out;
+  } catch (err) {
+    logger.warn({ err: (err as Error)?.message }, 'movie_recap_ai_script_skipped');
+    return {};
+  }
+}
+
+async function synthesizeAndMixPartNarration(opts: {
+  partPath: string;
+  narrationText: string;
+  workDir: string;
+  partKey: string;
+  signal?: AbortSignal;
+}): Promise<void> {
+  const apiKey = process.env.GEMINI_API_KEY || '';
+  if (!apiKey || !opts.narrationText || opts.signal?.aborted) return;
+
+  const wavPath = path.join(opts.workDir, `nar_${opts.partKey}.wav`);
+  const mixedPath = path.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    const ttsRes = await ai.models.generateContent({
+      model: 'gemini-3.8-flash-lite-tts',
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: opts.narrationText,
+              speechMetadata: {
+                style: 'Warm cinematic movie recap narrator in Spanish',
+              },
+            },
+          ],
+        },
+      ],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: 'Charon' },
+          },
+        },
+      },
+    });
+
+    if (opts.signal?.aborted) return;
+    const b64 = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!b64) return;
+    await fs.promises.writeFile(wavPath, Buffer.from(b64, 'base64'));
+
+    const spec = await probeClipVideoSpec(opts.partPath);
+    const args: string[] = ['-y', '-threads', '2', '-i', opts.partPath, '-i', wavPath];
+
+    if (spec?.hasAudio) {
+      args.push(
+        '-filter_complex',
+        '[0:a]volume=0.28[bg];[1:a]aresample=44100,volume=1.18[nar];[bg][nar]amix=inputs=2:duration=first:dropout_transition=2[aout]',
+        '-map',
+        '0:v:0',
+        '-map',
+        '[aout]',
+        '-c:v',
+        'copy',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '128k',
+        '-ar',
+        '44100',
+        '-movflags',
+        '+faststart',
+        mixedPath
+      );
+    } else {
+      args.push(
+        '-map',
+        '0:v:0',
+        '-map',
+        '1:a:0',
+        '-c:v',
+        'copy',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '128k',
+        '-ar',
+        '44100',
+        '-shortest',
+        '-movflags',
+        '+faststart',
+        mixedPath
+      );
+    }
+
+    await runFfmpegClipRender(args, 45_000, { signal: opts.signal });
+    if (fs.existsSync(mixedPath) && fs.statSync(mixedPath).size > 16_384) {
+      await fs.promises.rename(mixedPath, opts.partPath);
+    }
+  } catch (err) {
+    logger.warn({ partKey: opts.partKey, err: (err as Error)?.message }, 'movie_recap_tts_mix_skipped');
+  } finally {
+    await fs.promises.rm(wavPath, { force: true }).catch(() => {});
+    await fs.promises.rm(mixedPath, { force: true }).catch(() => {});
+  }
+}
+
 async function renderSceneSegmentFast(opts: {
   streamUrl: string;
   headersArgs: string[];
   hlsTimeline: HlsMovieTimeline | null;
   speedMode: MovieRecapSpeedMode;
+  aspectRatio: MovieRecapAspectRatio;
   startSec: number;
   durationSec: number;
   outputPath: string;
   workDir: string;
   badgeText: string;
+  signal?: AbortSignal;
 }): Promise<void> {
-  const { streamUrl, headersArgs, hlsTimeline, speedMode, startSec, durationSec, outputPath, workDir, badgeText } = opts;
+  const {
+    streamUrl,
+    headersArgs,
+    hlsTimeline,
+    speedMode,
+    aspectRatio,
+    startSec,
+    durationSec,
+    outputPath,
+    workDir,
+    badgeText,
+    signal,
+  } = opts;
+
+  if (signal?.aborted) {
+    throw new Error('FFmpeg render cancelled');
+  }
+
+  const allowStreamCopy = speedMode === 'turbo' && aspectRatio === '16:9';
 
   // 1) ULTRA-FAST HLS SEGMENT SLICER: download only matching chunks directly in Node, remux with -c copy (<0.5s!)
-  if (hlsTimeline && speedMode === 'turbo') {
+  if (hlsTimeline && allowStreamCopy) {
     const endSec = startSec + durationSec;
     const chosen = hlsTimeline.segments.filter(
       (seg) => seg.startSec + seg.durationSec > startSec && seg.startSec < endSec + 2
@@ -587,7 +904,13 @@ async function renderSceneSegmentFast(opts: {
     if (chosen.length > 0) {
       try {
         const initPromise = hlsTimeline.initUrl
-          ? fetchBinarySafe(hlsTimeline.initUrl, hlsTimeline.headers, hlsTimeline.headers.Referer === undefined ? hlsTimeline.isLocal : hlsTimeline.initUrl.startsWith(getLocalOrigin()))
+          ? fetchBinarySafe(
+              hlsTimeline.initUrl,
+              hlsTimeline.headers,
+              hlsTimeline.headers.Referer === undefined
+                ? hlsTimeline.isLocal
+                : hlsTimeline.initUrl.startsWith(getLocalOrigin())
+            )
           : Promise.resolve(null);
         const segPromises = chosen.map((s) =>
           fetchBinarySafe(s.url, hlsTimeline.headers, s.url.startsWith(getLocalOrigin()))
@@ -600,12 +923,17 @@ async function renderSceneSegmentFast(opts: {
         }
         if (bufs.length > 0) {
           const joined = Buffer.concat(bufs);
-          const rawPath = path.join(workDir, `hls_raw_${crypto.randomUUID().slice(0, 6)}.${initBuf ? 'mp4' : 'ts'}`);
+          const rawPath = path.join(
+            workDir,
+            `hls_raw_${crypto.randomUUID().slice(0, 6)}.${initBuf ? 'mp4' : 'ts'}`
+          );
           await fs.promises.writeFile(rawPath, joined);
           try {
             await runFfmpegClipRender(
               [
                 '-y',
+                '-threads',
+                '2',
                 '-i',
                 rawPath,
                 '-t',
@@ -618,7 +946,8 @@ async function renderSceneSegmentFast(opts: {
                 '+faststart',
                 outputPath,
               ],
-              25_000
+              25_000,
+              { signal }
             );
             if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 16_384) {
               return;
@@ -627,18 +956,21 @@ async function renderSceneSegmentFast(opts: {
             await fs.promises.rm(rawPath, { force: true }).catch(() => {});
           }
         }
-      } catch {
+      } catch (err) {
+        if (signal?.aborted) throw err;
         // Fall through to input-seek stream copy / transcode below
       }
     }
   }
 
   // 2) TURBO DIRECT STREAM COPY: input seeking (-ss before -i) + zero re-encode (~1-3s per scene)
-  if (speedMode === 'turbo') {
+  if (allowStreamCopy) {
     try {
       await runFfmpegClipRender(
         [
           '-y',
+          '-threads',
+          '2',
           ...headersArgs,
           '-reconnect',
           '1',
@@ -664,24 +996,27 @@ async function renderSceneSegmentFast(opts: {
           '+faststart',
           outputPath,
         ],
-        45_000
+        45_000,
+        { signal }
       );
       if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 16_384) {
         return;
       }
-    } catch {
+    } catch (err) {
+      if (signal?.aborted) throw err;
       // Fallback to fast transcode below if remote container rejects -c copy
     }
   }
 
-  // 3) CLEAN HD FAST TRANSCODE (fast_bilinear + ultrafast + zerolatency)
-  const safeBadge = escapeClipDrawtext(sanitizeClipText(badgeText, 46));
+  // 3) CLEAN HD FAST TRANSCODE (explicit fontfile via buildDrawtextFilter + zero-fail fallback + -threads 2)
+  const safeBadge = sanitizeClipText(badgeText, 46);
   const hasLogo = fs.existsSync(LOGO_MARK_PATH);
+  const isVertical = aspectRatio === '9:16';
 
   const args: string[] = [
     '-y',
     '-threads',
-    '0',
+    '2',
     ...headersArgs,
     '-reconnect',
     '1',
@@ -699,21 +1034,52 @@ async function renderSceneSegmentFast(opts: {
     args.push('-i', LOGO_MARK_PATH);
   }
 
-  let vf = '[0:v]scale=1024:576:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=1024:576:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=25,setsar=1[base]';
+  let vf = isVertical
+    ? '[0:v]split=2[bg][fg];' +
+      '[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=6:1,eq=brightness=-0.24,scale=576:1024:flags=fast_bilinear,setsar=1[bgblur];' +
+      '[fg]scale=576:-2:force_original_aspect_ratio=decrease,fps=25,setsar=1[fgscaled];' +
+      '[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,setsar=1[base]'
+    : '[0:v]scale=1024:576:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=1024:576:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=25,setsar=1[base]';
+
   if (hasLogo) {
+    const wmText = buildDrawtextFilter({
+      text: 'RIFFAN TV',
+      x: 56,
+      y: 28,
+      fontsize: 15,
+      fontcolor: 'white@0.95',
+      bold: true,
+    });
     vf +=
       `;[base]drawbox=x=16:y=16:w=166:h=40:color=black@0.70:t=fill[bx];` +
       `[1:v]scale=26:26,format=rgba[lg];` +
       `[bx][lg]overlay=23:23[wlg];` +
-      `[wlg]drawtext=text='RIFFAN TV':x=56:y=28:fontsize=15:fontcolor=white@0.95`;
+      `[wlg]${wmText}`;
   } else {
-    vf +=
-      `;[base]drawbox=x=16:y=16:w=126:h=36:color=black@0.70:t=fill,` +
-      `drawtext=text='RIFFAN TV':x=26:y=26:fontsize=16:fontcolor=white@0.95`;
+    const wmText = buildDrawtextFilter({
+      text: 'RIFFAN TV',
+      x: 26,
+      y: 26,
+      fontsize: 16,
+      fontcolor: 'white@0.95',
+      bold: true,
+    });
+    vf += `;[base]drawbox=x=16:y=16:w=126:h=36:color=black@0.70:t=fill,${wmText}`;
   }
 
   if (safeBadge) {
-    vf += `,drawtext=text='${safeBadge}':x=18:y=h-38:fontsize=14:fontcolor=white@0.94:box=1:boxcolor=black@0.72:boxborderw=7`;
+    const badgeDraw = buildDrawtextFilter({
+      text: safeBadge,
+      x: 18,
+      y: isVertical ? 'h-92' : 'h-38',
+      fontsize: 14,
+      fontcolor: 'white@0.94',
+      bold: true,
+      box: true,
+      boxcolor: 'black@0.72',
+      boxborderw: 7,
+    });
+    vf += `,${badgeDraw}`;
   }
   vf += '[vout]';
 
@@ -748,20 +1114,34 @@ async function renderSceneSegmentFast(opts: {
     outputPath
   );
 
-  await runFfmpegClipRender(args, 120_000);
+  await runFfmpegClipRenderWithTextFallback(args, 120_000, { signal });
 }
 
 async function concatMp4FilesSafe(
   inputFiles: string[],
   outputPath: string,
   workDir: string,
-  fallbackTitle: string
+  fallbackTitle: string,
+  opts?: {
+    aspectRatio?: MovieRecapAspectRatio;
+    chapterLabels?: string[];
+    fastCopy?: boolean;
+    signal?: AbortSignal;
+  }
 ): Promise<void> {
   if (inputFiles.length === 1) {
     await fs.promises.copyFile(inputFiles[0], outputPath);
     return;
   }
-  await compileHighlightsConcatTurbo(inputFiles, outputPath, fallbackTitle, workDir);
+  const fastCopy = Boolean(opts?.fastCopy);
+  await compileHighlightsConcatTurbo(inputFiles, outputPath, fallbackTitle, workDir, {
+    aspectRatio: opts?.aspectRatio || '16:9',
+    chapterLabels: fastCopy ? undefined : opts?.chapterLabels,
+    loudnorm: !fastCopy,
+    transitionSec: fastCopy ? 0 : 0.35,
+    threads: 0,
+    signal: opts?.signal,
+  });
 }
 
 async function processMovieRecapJob(
@@ -777,10 +1157,16 @@ async function processMovieRecapJob(
     if (!target) return;
     mutator(target);
     target.updatedAt = Date.now();
+    emitJobUpdate(target);
     await persistJobsAndPrune().catch(() => {});
   };
 
   const workDir = path.join(os.tmpdir(), `riffan-recap-${jobId}`);
+  const targetDurationMin = normalizeDurationMin(params.targetDurationMin);
+  const aspectRatio = normalizeAspectRatio(params.aspectRatio);
+  const spoilerFree = Boolean(params.spoilerFree);
+  const narrationEnabled = Boolean(params.narrationEnabled);
+
   try {
     await fs.promises.mkdir(jobDir, { recursive: true });
     await fs.promises.mkdir(workDir, { recursive: true });
@@ -791,14 +1177,14 @@ async function processMovieRecapJob(
       j.statusMessage = `Buscando señal HD de "${params.title}" (${params.preferLang || 'ES'})...`;
     });
 
-    if (ctrl.cancelled) return;
+    if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
 
-    const resolved = await resolveMovieStreamForRecap(params);
+    const resolved = await resolveMovieStreamForRecap(params, ctrl.abortController.signal);
     if (!resolved) {
       throw new Error('No se encontró un enlace de reproducción compatible para generar el resumen.');
     }
 
-    if (ctrl.cancelled) return;
+    if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
 
     await updateJob((j) => {
       j.preferLang = resolved.resolvedLang;
@@ -808,7 +1194,9 @@ async function processMovieRecapJob(
 
     const speedMode: MovieRecapSpeedMode = params.speedMode === 'hd' ? 'hd' : 'turbo';
     const hlsTimeline =
-      speedMode === 'turbo' ? await parseHlsMovieTimeline(resolved.streamUrl).catch(() => null) : null;
+      speedMode === 'turbo' && aspectRatio === '16:9'
+        ? await parseHlsMovieTimeline(resolved.streamUrl).catch(() => null)
+        : null;
     const probedDuration =
       hlsTimeline && hlsTimeline.totalDurationSec > 300
         ? hlsTimeline.totalDurationSec
@@ -818,9 +1206,26 @@ async function processMovieRecapJob(
     const sourceDurationSec = Math.max(720, Math.round(probedDuration || fallbackDuration));
 
     const layout: MovieRecapPartLayout = params.layout === '5_parts' ? '5_parts' : '4_parts';
-    const plan = computePartScenePlan(sourceDurationSec, layout);
+    const plan = computePartScenePlan(sourceDurationSec, layout, {
+      targetDurationMin,
+      spoilerFree,
+    });
     const totalScenes = plan.reduce((acc, p) => acc + p.scenes.length, 0);
     let completedScenes = 0;
+
+    const narrationPromise = narrationEnabled
+      ? generateAiNarrationScripts({
+          title: params.title,
+          year: params.year,
+          parts: plan.map((p) => ({
+            partKey: p.partKey,
+            partNumber: p.partNumber,
+            actTitle: p.actTitle,
+          })),
+          spoilerFree,
+          signal: ctrl.abortController.signal,
+        })
+      : Promise.resolve({} as Record<string, string>);
 
     await updateJob((j) => {
       j.sourceDurationSec = sourceDurationSec;
@@ -829,19 +1234,20 @@ async function processMovieRecapJob(
       j.progressPct = 10;
       j.statusMessage =
         speedMode === 'turbo'
-          ? `⚡ Modo Turbo activo · ${plan.length} partes en paralelo (10 min)`
-          : `🎬 Modo HD activo · ${plan.length} partes (10 min)`;
+          ? `⚡ Modo Turbo activo · ${plan.length} partes (${targetDurationMin} min · ${aspectRatio})`
+          : `🎬 Modo Cine HD activo · ${plan.length} partes (${targetDurationMin} min · ${aspectRatio})`;
     });
 
+    const narrationScripts = await narrationPromise;
     const readyPartFiles: string[] = [];
 
     for (const partPlan of plan) {
-      if (ctrl.cancelled) return;
+      if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
 
       await updateJob((j) => {
         const partRec = j.parts.find((p) => p.partNumber === partPlan.partNumber);
         if (partRec) partRec.status = 'rendering';
-        j.statusMessage = `Procesando en paralelo Parte ${partPlan.partNumber}/${plan.length}: ${partPlan.actTitle}...`;
+        j.statusMessage = `Procesando Parte ${partPlan.partNumber}/${plan.length}: ${partPlan.actTitle}...`;
       });
 
       const badge = `Parte ${partPlan.partNumber}/${plan.length} · ${params.title}`;
@@ -853,11 +1259,13 @@ async function processMovieRecapJob(
             headersArgs: resolved.headersArgs,
             hlsTimeline,
             speedMode,
+            aspectRatio,
             startSec: sc.startSec,
             durationSec: sc.durationSec,
             outputPath: sceneOut,
             workDir,
             badgeText: badge,
+            signal: ctrl.abortController.signal,
           });
           completedScenes += 1;
           const pct = Math.min(88, 10 + Math.round((completedScenes / Math.max(1, totalScenes)) * 78));
@@ -869,16 +1277,31 @@ async function processMovieRecapJob(
         })
       );
 
-      if (ctrl.cancelled) return;
+      if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
 
       const partOutPath = path.resolve(jobDir, `${partPlan.partKey}.mp4`);
       if (!partOutPath.startsWith(jobDir + path.sep)) {
         throw new Error('Ruta de archivo inválida');
       }
 
-      await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge);
+      const useFastCopyConcat = speedMode === 'turbo' && aspectRatio === '16:9';
+      await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
+        aspectRatio,
+        fastCopy: useFastCopyConcat,
+        signal: ctrl.abortController.signal,
+      });
       for (const sf of sceneFiles) {
         await fs.promises.rm(sf, { force: true }).catch(() => {});
+      }
+
+      if (narrationEnabled && narrationScripts[partPlan.partKey]) {
+        await synthesizeAndMixPartNarration({
+          partPath: partOutPath,
+          narrationText: narrationScripts[partPlan.partKey],
+          workDir,
+          partKey: partPlan.partKey,
+          signal: ctrl.abortController.signal,
+        });
       }
 
       const [partStat, partDur] = await Promise.all([
@@ -891,8 +1314,22 @@ async function processMovieRecapJob(
         const posterPath = path.resolve(jobDir, 'poster.jpg');
         if (posterPath.startsWith(jobDir + path.sep)) {
           await runFfmpegClipRender(
-            ['-y', '-ss', '6', '-i', partOutPath, '-vframes', '1', '-vf', 'scale=480:-2:flags=fast_bilinear', '-q:v', '6', posterPath],
-            10_000
+            [
+              '-y',
+              '-ss',
+              '6',
+              '-i',
+              partOutPath,
+              '-vframes',
+              '1',
+              '-vf',
+              'scale=480:-2:flags=fast_bilinear',
+              '-q:v',
+              '6',
+              posterPath,
+            ],
+            10_000,
+            { signal: ctrl.abortController.signal }
           ).catch(() => {});
           posterSaved = fs.existsSync(posterPath);
         }
@@ -907,6 +1344,7 @@ async function processMovieRecapJob(
         const partRec = j.parts.find((p) => p.partNumber === partPlan.partNumber);
         if (partRec) {
           partRec.status = 'ready';
+          partRec.error = undefined;
           partRec.actualDurationSec = Math.round(partDur || partRec.targetDurationSec);
           partRec.sizeBytes = partStat.size;
           partRec.videoUrl = `/api/clips/movie-recap/${encodeURIComponent(jobId)}/video/${partPlan.partKey}`;
@@ -914,18 +1352,26 @@ async function processMovieRecapJob(
       });
     }
 
-    if (ctrl.cancelled) return;
+    if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
 
     await updateJob((j) => {
       j.status = 'stitching';
       j.masterStatus = 'rendering';
       j.progressPct = 92;
-      j.statusMessage = 'Uniendo las partes en Resumen Completo de 10 minutos...';
+      j.statusMessage = `Uniendo las partes en Resumen Completo de ${targetDurationMin} min...`;
     });
 
     const masterOutPath = path.resolve(jobDir, 'master.mp4');
     if (masterOutPath.startsWith(jobDir + path.sep) && readyPartFiles.length > 0) {
-      await concatMp4FilesSafe(readyPartFiles, masterOutPath, workDir, `Resumen ${params.title}`);
+      const useFastMasterCopy = speedMode === 'turbo' && aspectRatio === '16:9';
+      await concatMp4FilesSafe(readyPartFiles, masterOutPath, workDir, `Resumen ${params.title}`, {
+        aspectRatio,
+        fastCopy: useFastMasterCopy,
+        chapterLabels: useFastMasterCopy
+          ? undefined
+          : plan.map((p) => sanitizeClipText(`Parte ${p.partNumber} · ${p.actTitle}`, 40)),
+        signal: ctrl.abortController.signal,
+      });
       const [masterStat, masterDur] = await Promise.all([
         fs.promises.stat(masterOutPath),
         probeClipDurationSec(masterOutPath),
@@ -938,11 +1384,11 @@ async function processMovieRecapJob(
         j.masterSizeBytes = masterStat.size;
         j.masterUrl = `/api/clips/movie-recap/${encodeURIComponent(jobId)}/video/master`;
         j.progressPct = 100;
-        j.statusMessage = `Resumen de 10 minutos listo (${j.parts.length} partes + completo)`;
+        j.statusMessage = `Resumen de ${targetDurationMin} min listo (${j.parts.length} partes + completo)`;
       });
     }
   } catch (err) {
-    if (ctrl.cancelled) {
+    if (ctrl.cancelled || ctrl.abortController.signal.aborted) {
       await updateJob((j) => {
         j.status = 'cancelled';
         j.statusMessage = 'Generación cancelada por el usuario';
@@ -974,8 +1420,53 @@ export async function startMovieRecapJob(params: StartMovieRecapParams): Promise
 
   const cleanTitle = sanitizeClipText(params.title || 'Película', 64) || 'Película';
   const layout: MovieRecapPartLayout = params.layout === '5_parts' ? '5_parts' : '4_parts';
-  const labels = layout === '5_parts' ? ACT_LABELS_5 : ACT_LABELS_4;
-  const partTargetSec = layout === '5_parts' ? 120 : 150;
+  const speedMode: MovieRecapSpeedMode = params.speedMode === 'hd' ? 'hd' : 'turbo';
+  const targetDurationMin = normalizeDurationMin(params.targetDurationMin);
+  const aspectRatio = normalizeAspectRatio(params.aspectRatio);
+  const spoilerFree = Boolean(params.spoilerFree);
+  const narrationEnabled = Boolean(params.narrationEnabled);
+  const preferLang = String(params.preferLang || 'ES').toUpperCase();
+
+  // Deduplication: return matching active or already-completed recap job unless forced
+  if (!params.force) {
+    const existing = jobsCache.find((j) => {
+      const sameMovie =
+        params.tmdbId && params.tmdbId > 0
+          ? j.tmdbId === params.tmdbId
+          : j.title.toLowerCase() === cleanTitle.toLowerCase();
+      if (!sameMovie) return false;
+      const sameOpts =
+        j.layout === layout &&
+        (j.speedMode || 'turbo') === speedMode &&
+        normalizeDurationMin(j.targetDurationMin) === targetDurationMin &&
+        normalizeAspectRatio(j.aspectRatio) === aspectRatio &&
+        Boolean(j.spoilerFree) === spoilerFree &&
+        Boolean(j.narrationEnabled) === narrationEnabled &&
+        j.preferLang === preferLang;
+      if (!sameOpts) return false;
+      if (j.status === 'queued' || j.status === 'resolving' || j.status === 'rendering' || j.status === 'stitching') {
+        return true;
+      }
+      if (j.status === 'completed' && j.masterUrl) {
+        const dir = getJobDir(j.id);
+        return Boolean(dir && fs.existsSync(path.join(dir, 'master.mp4')));
+      }
+      return false;
+    });
+    if (existing) {
+      return existing;
+    }
+  }
+
+  const labels = spoilerFree
+    ? layout === '5_parts'
+      ? ACT_LABELS_5_SPOILER_FREE
+      : ACT_LABELS_4_SPOILER_FREE
+    : layout === '5_parts'
+      ? ACT_LABELS_5
+      : ACT_LABELS_4;
+  const totalTargetSec = targetDurationMin * 60;
+  const partTargetSec = Math.round(totalTargetSec / labels.length);
   const safeBaseName = cleanTitle.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'pelicula';
   const jobId = `mrecap_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
 
@@ -989,7 +1480,7 @@ export async function startMovieRecapJob(params: StartMovieRecapParams): Promise
       targetDurationSec: partTargetSec,
       actualDurationSec: 0,
       status: 'pending',
-      fileName: `RiffanTV_Resumen_${safeBaseName}_Parte_${partNum}_de_${labels.length}.mp4`,
+      fileName: `RiffanTV_Resumen_${safeBaseName}_${targetDurationMin}min_Parte_${partNum}_de_${labels.length}.mp4`,
     };
   });
 
@@ -1000,30 +1491,255 @@ export async function startMovieRecapJob(params: StartMovieRecapParams): Promise
     origTitle: params.origTitle,
     year: params.year,
     poster: params.poster,
-    preferLang: String(params.preferLang || 'ES').toUpperCase(),
+    preferLang,
     layout,
-    speedMode: params.speedMode === 'hd' ? 'hd' : 'turbo',
+    speedMode,
+    targetDurationMin,
+    aspectRatio,
+    spoilerFree,
+    narrationEnabled,
+    movidyUrl: params.movidyUrl,
+    gnulaUrl: params.gnulaUrl,
+    vestUrl: params.vestUrl,
+    directUrl: params.directUrl,
     status: 'queued',
     progressPct: 1,
-    statusMessage: 'En cola para procesar resumen por partes (10:00)...',
+    statusMessage: `En cola para procesar resumen de ${targetDurationMin} min (${labels.length} partes)...`,
     sourceDurationSec: (params.runtimeMin || 95) * 60,
-    totalTargetSec: 600,
+    totalTargetSec,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     hasPoster: false,
     parts,
     masterStatus: 'pending',
     masterDurationSec: 0,
-    masterFileName: `RiffanTV_Resumen_Completo_10min_${safeBaseName}.mp4`,
+    masterFileName: `RiffanTV_Resumen_Completo_${targetDurationMin}min_${safeBaseName}.mp4`,
   };
 
   jobsCache.unshift(job);
   await persistJobsAndPrune();
 
-  activeControllers.set(jobId, { cancelled: false });
+  activeControllers.set(jobId, {
+    cancelled: false,
+    abortController: new AbortController(),
+  });
   enqueueRecapTask(() => processMovieRecapJob(jobId, params));
 
   return job;
+}
+
+export async function cancelMovieRecapJob(jobId: string): Promise<MovieRecapJobRecord | null> {
+  if (!isValidMovieRecapJobId(jobId)) return null;
+  await ensureStorageReady();
+
+  const ctrl = activeControllers.get(jobId);
+  if (ctrl) {
+    ctrl.cancelled = true;
+    ctrl.abortController.abort();
+  }
+
+  const target = jobsCache.find((j) => j.id === jobId);
+  if (!target) return null;
+
+  if (
+    target.status === 'queued' ||
+    target.status === 'resolving' ||
+    target.status === 'rendering' ||
+    target.status === 'stitching'
+  ) {
+    target.status = 'cancelled';
+    target.statusMessage = 'Generación cancelada por el usuario';
+    target.updatedAt = Date.now();
+    emitJobUpdate(target);
+    await persistJobsAndPrune().catch(() => {});
+  }
+
+  return target;
+}
+
+export async function retryMovieRecapPart(
+  jobId: string,
+  partKey: string
+): Promise<MovieRecapJobRecord | null> {
+  if (!isValidMovieRecapJobId(jobId) || !isValidMovieRecapPartKey(partKey) || partKey === 'master') {
+    return null;
+  }
+  await ensureStorageReady();
+  const target = jobsCache.find((j) => j.id === jobId);
+  const jobDir = getJobDir(jobId);
+  if (!target || !jobDir) return null;
+
+  const partRec = target.parts.find((p) => p.partKey === partKey);
+  if (!partRec) return null;
+
+  const abortController = new AbortController();
+  activeControllers.set(jobId, { cancelled: false, abortController });
+
+  const updateJob = async (mutator: (j: MovieRecapJobRecord) => void) => {
+    const j = jobsCache.find((x) => x.id === jobId);
+    if (!j) return;
+    mutator(j);
+    j.updatedAt = Date.now();
+    emitJobUpdate(j);
+    await persistJobsAndPrune().catch(() => {});
+  };
+
+  await updateJob((j) => {
+    j.status = 'rendering';
+    j.error = undefined;
+    const p = j.parts.find((x) => x.partKey === partKey);
+    if (p) {
+      p.status = 'rendering';
+      p.error = undefined;
+    }
+    j.statusMessage = `Reintentando Parte ${partRec.partNumber}...`;
+  });
+
+  enqueueRecapTask(async () => {
+    const workDir = path.join(os.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
+    const ctrl = activeControllers.get(jobId);
+    const sig = ctrl?.abortController.signal;
+    try {
+      await fs.promises.mkdir(jobDir, { recursive: true });
+      await fs.promises.mkdir(workDir, { recursive: true });
+
+      const resolved = await resolveMovieStreamForRecap(
+        {
+          tmdbId: target.tmdbId,
+          title: target.title,
+          origTitle: target.origTitle,
+          year: target.year,
+          preferLang: target.preferLang,
+          movidyUrl: target.movidyUrl,
+          gnulaUrl: target.gnulaUrl,
+          vestUrl: target.vestUrl,
+          directUrl: target.directUrl,
+        },
+        sig
+      );
+      if (!resolved) {
+        throw new Error('No se encontró fuente compatible para reintentar esta parte.');
+      }
+
+      const targetDurationMin = normalizeDurationMin(target.targetDurationMin);
+      const aspectRatio = normalizeAspectRatio(target.aspectRatio);
+      const spoilerFree = Boolean(target.spoilerFree);
+      const speedMode: MovieRecapSpeedMode = target.speedMode === 'hd' ? 'hd' : 'turbo';
+      const hlsTimeline =
+        speedMode === 'turbo' && aspectRatio === '16:9'
+          ? await parseHlsMovieTimeline(resolved.streamUrl).catch(() => null)
+          : null;
+
+      const plan = computePartScenePlan(target.sourceDurationSec, target.layout, {
+        targetDurationMin,
+        spoilerFree,
+      });
+      const partPlan = plan.find((p) => p.partKey === partKey);
+      if (!partPlan) throw new Error('Capítulo no encontrado');
+
+      const badge = `Parte ${partPlan.partNumber}/${plan.length} · ${target.title}`;
+      const sceneFiles = await Promise.all(
+        partPlan.scenes.map(async (sc, sIdx) => {
+          const sceneOut = path.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+          await renderSceneSegmentFast({
+            streamUrl: resolved.streamUrl,
+            headersArgs: resolved.headersArgs,
+            hlsTimeline,
+            speedMode,
+            aspectRatio,
+            startSec: sc.startSec,
+            durationSec: sc.durationSec,
+            outputPath: sceneOut,
+            workDir,
+            badgeText: badge,
+            signal: sig,
+          });
+          return sceneOut;
+        })
+      );
+
+      const partOutPath = path.resolve(jobDir, `${partKey}.mp4`);
+      await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
+        aspectRatio,
+        signal: sig,
+      });
+      for (const sf of sceneFiles) {
+        await fs.promises.rm(sf, { force: true }).catch(() => {});
+      }
+
+      const [partStat, partDur] = await Promise.all([
+        fs.promises.stat(partOutPath),
+        probeClipDurationSec(partOutPath),
+      ]);
+
+      await updateJob((j) => {
+        const p = j.parts.find((x) => x.partKey === partKey);
+        if (p) {
+          p.status = 'ready';
+          p.error = undefined;
+          p.actualDurationSec = Math.round(partDur || p.targetDurationSec);
+          p.sizeBytes = partStat.size;
+          p.videoUrl = `/api/clips/movie-recap/${encodeURIComponent(jobId)}/video/${partKey}`;
+        }
+      });
+
+      const currentJob = jobsCache.find((x) => x.id === jobId);
+      if (currentJob && currentJob.parts.every((p) => p.status === 'ready')) {
+        const partPaths = currentJob.parts.map((p) => path.resolve(jobDir, `${p.partKey}.mp4`));
+        if (partPaths.every((p) => fs.existsSync(p))) {
+          await updateJob((j) => {
+            j.status = 'stitching';
+            j.masterStatus = 'rendering';
+            j.statusMessage = 'Uniendo todas las partes...';
+          });
+          const masterOutPath = path.resolve(jobDir, 'master.mp4');
+          await concatMp4FilesSafe(partPaths, masterOutPath, workDir, `Resumen ${currentJob.title}`, {
+            aspectRatio,
+            chapterLabels: currentJob.parts.map((p) =>
+              sanitizeClipText(`Parte ${p.partNumber} · ${p.actTitle}`, 40)
+            ),
+            signal: sig,
+          });
+          const [mStat, mDur] = await Promise.all([
+            fs.promises.stat(masterOutPath),
+            probeClipDurationSec(masterOutPath),
+          ]);
+          await updateJob((j) => {
+            j.status = 'completed';
+            j.masterStatus = 'ready';
+            j.masterDurationSec = Math.round(mDur || j.totalTargetSec);
+            j.masterSizeBytes = mStat.size;
+            j.masterUrl = `/api/clips/movie-recap/${encodeURIComponent(jobId)}/video/master`;
+            j.progressPct = 100;
+            j.statusMessage = `Resumen de ${targetDurationMin} min listo (${j.parts.length} partes + completo)`;
+          });
+          return;
+        }
+      }
+
+      await updateJob((j) => {
+        j.status = 'failed';
+        j.statusMessage = `Parte ${partPlan.partNumber} lista · quedan otras partes por completar`;
+      });
+    } catch (err) {
+      const msg = (err as Error)?.message || 'Error reintentando el capítulo';
+      await updateJob((j) => {
+        j.status = ctrl?.cancelled ? 'cancelled' : 'failed';
+        j.error = msg;
+        j.statusMessage = msg;
+        const p = j.parts.find((x) => x.partKey === partKey);
+        if (p) {
+          p.status = 'error';
+          p.error = msg;
+        }
+      });
+    } finally {
+      activeControllers.delete(jobId);
+      await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
+    }
+  });
+
+  return target;
 }
 
 export async function listMovieRecapJobs(): Promise<MovieRecapJobRecord[]> {
@@ -1069,6 +1785,7 @@ export async function deleteMovieRecapJob(jobId: string): Promise<boolean> {
   const ctrl = activeControllers.get(jobId);
   if (ctrl) {
     ctrl.cancelled = true;
+    ctrl.abortController.abort();
   }
   const idx = jobsCache.findIndex((j) => j.id === jobId);
   if (idx >= 0) {

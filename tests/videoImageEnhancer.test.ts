@@ -42,6 +42,38 @@ test('resolveEnhancerCategory separates futbol, tv, and cine accurately', () => 
     }),
     'cine'
   );
+  for (const sportTitle of [
+    'DAZN 1 HD',
+    'Movistar LaLiga',
+    'Teledeporte',
+    'Eurosport 1',
+    'GOL PLAY',
+    'Esport3',
+    'Real Madrid TV',
+  ]) {
+    assert.equal(
+      resolveEnhancerCategory({
+        isLive: true,
+        hasMatchContext: false,
+        activeWorld: 'tv',
+        title: sportTitle,
+      }),
+      'futbol',
+      `Expected ${sportTitle} to resolve to futbol`
+    );
+  }
+  for (const generalTitle of ['Antena 3 · TV en Directo', 'laSexta · TV en Directo']) {
+    assert.equal(
+      resolveEnhancerCategory({
+        isLive: true,
+        hasMatchContext: false,
+        activeWorld: 'tv',
+        title: generalTitle,
+      }),
+      'tv',
+      `Expected ${generalTitle} to remain tv`
+    );
+  }
 });
 
 test('resolveEffectiveProfile upgrades auto profile to sd_rescue on low resolution streams', () => {
@@ -124,7 +156,7 @@ test('useAppStore keeps per-category HDR+ settings isolated and clamps split per
   store.resetCategoryImageEnhancer('futbol');
   const afterReset = useAppStore.getState().imageEnhancerByCategory.futbol;
   assert.equal(afterReset.enabled, true);
-  assert.equal(afterReset.profile, 'auto');
+  assert.equal(afterReset.profile, 'sports_hdr');
   assert.equal(afterReset.intensity, 'pro');
   assert.equal(afterReset.sharpnessOffset, 0);
 });

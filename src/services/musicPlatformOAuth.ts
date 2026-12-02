@@ -32,11 +32,14 @@ export interface SpotifyOAuthStatus {
   scopes: string[];
 }
 
+export const YOUTUBE_PROVIDER_CUSTOM_PARAMS = {
+  prompt: 'consent select_account',
+  include_granted_scopes: 'false',
+} as const;
+
 const youtubeGoogleProvider = new GoogleAuthProvider();
 youtubeGoogleProvider.addScope(YOUTUBE_READONLY_SCOPE);
-youtubeGoogleProvider.setCustomParameters({
-  prompt: 'consent select_account',
-});
+youtubeGoogleProvider.setCustomParameters({ ...YOUTUBE_PROVIDER_CUSTOM_PARAMS });
 
 // Tokens held strictly in JS memory (never persisted in localStorage/sessionStorage)
 let cachedYoutubeAccessToken: string | null = null;

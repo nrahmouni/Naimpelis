@@ -172,14 +172,21 @@ export function useTvRoomPolling({
     if (tvClaimTimerRef.current) clearTimeout(tvClaimTimerRef.current);
 
     try {
-      const tvEnh = useAppStore.getState().imageEnhancerByCategory?.tv;
-      const hdrPreset = !tvEnh?.enabled
+      const st = useAppStore.getState();
+      const isSportsWorld =
+        st.activeWorld === 'futbol' ||
+        st.activeWorld === 'champions' ||
+        st.activeWorld === 'movistardazn';
+      const activeEnh = isSportsWorld
+        ? st.imageEnhancerByCategory?.futbol
+        : st.imageEnhancerByCategory?.tv;
+      const hdrPreset = !activeEnh?.enabled
         ? 'off'
-        : tvEnh.profile === 'sports_hdr'
+        : isSportsWorld || activeEnh.profile === 'sports_hdr'
         ? 'futbol'
-        : tvEnh.profile === 'cinema_hdr'
+        : activeEnh.profile === 'cinema_hdr'
         ? 'cine'
-        : tvEnh.profile === 'sd_rescue'
+        : activeEnh.profile === 'sd_rescue'
         ? 'sd'
         : 'auto';
 

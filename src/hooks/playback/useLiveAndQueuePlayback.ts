@@ -608,6 +608,8 @@ export function useLiveAndQueuePlayback(
             (/\.(mp4|mkv|webm)(\?|$)/i.test(optimisticUrl) ? 'direct' : 'hls'),
           url: optimisticUrl,
           rawSourceUrl: resolvedSignal.sourceUrl,
+          channelId: effectiveTdtCh.id,
+          logoUrl: effectiveTdtCh.logoUrl,
           title: effectiveTdtCh.name,
           subtitle: liveProgramHint
             ? `En emisión: ${liveProgramHint} · ${effectiveTdtCh.network}`
@@ -774,9 +776,9 @@ export function useLiveAndQueuePlayback(
           );
           const retryPool =
             remainingCandidates.length > 0 && remainingCandidates.length < orderedCandidates.length
-              ? remainingCandidates
+              ? remainingCandidates.slice(0, 4)
               : /espera|agotado|timeout/i.test(preflight.error || '')
-              ? orderedCandidates.slice(0, 6)
+              ? orderedCandidates.slice(0, 4)
               : [];
 
           if (retryPool.length > 0) {
@@ -947,6 +949,8 @@ export function useLiveAndQueuePlayback(
         url: data.streamUrl,
         backupStreamUrl: data.backupStreamUrl || undefined,
         rawSourceUrl: resolvedSignal.sourceUrl,
+        channelId: effectiveTdtCh.id,
+        logoUrl: effectiveTdtCh.logoUrl,
         title: effectiveTdtCh.name,
         subtitle: verifiedProgramLabel
           ? `En emisión: ${verifiedProgramLabel} · ${effectiveTdtCh.network}${verifiedLangTag}`

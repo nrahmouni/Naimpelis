@@ -24,6 +24,7 @@ import {
   parseDemuxedAvPacket,
   probeClipDurationSec,
   runFfmpegClipRender,
+  runFfmpegClipRenderWithTextFallback,
   runWithClipRenderQueue,
   sanitizeClipText,
 } from '../services/clipFfmpegRenderer.ts';
@@ -40,11 +41,16 @@ import {
   listServerAutoGoals,
 } from '../services/teamAutoGoalDvrService.ts';
 import {
+  cancelMovieRecapJob,
   deleteMovieRecapJob,
   getMovieRecapFile,
   getMovieRecapJob,
   listMovieRecapJobs,
+  retryMovieRecapPart,
   startMovieRecapJob,
+  subscribeMovieRecapUpdates,
+  type MovieRecapAspectRatio,
+  type MovieRecapDurationMin,
   type MovieRecapPartLayout,
 } from '../services/movieRecapService.ts';
 import {
@@ -137,15 +143,6 @@ function streamMp4WithByteRanges(
   stream.pipe(res);
 }
 
-const ALLOWED_LOCAL_CAPTURE_PREFIXES = [
-  '/api/hls-proxy',
-  '/api/providers/live/',
-  '/api/dvb-live/',
-  '/api/iptv/live/',
-  '/api/belix/stream/',
-  '/api/vod-manifest/',
-];
-
 function getLocalOrigin(): string {
   return `http://127.0.0.1:${Number(ENV.port) || 3000}`;
 }
@@ -156,19 +153,6 @@ async function resolveSafeHlsFetch(
   const clean = String(rawUrl || '').trim();
   if (!clean) return null;
   if (clean.startsWith('/api/')) {
-    if (!ALLOWED_LOCAL_CAPTURE_PREFIXES.some((p) => clean.startsWith(p))) return null;
-    if (clean.startsWith('/api/hls-proxy')) {
-      try {
-        const parsed = new URL(clean, 'http://localhost');
-        const inner = parsed.searchParams.get('url') || '';
-        if (inner) {
-          const safe = await validateSafeOutboundUrl(inner);
-          if (!safe.safe) return null;
-        }
-      } catch {
-        return null;
-      }
-    }
     return {
       url: `${getLocalOrigin()}${clean}`,
       headers: { 'User-Agent': CHROME_UA, Accept: '*/*' },
@@ -176,44 +160,56 @@ async function resolveSafeHlsFetch(
     };
   }
 
-  const safe = await validateSafeOutboundUrl(clean);
-  if (!safe.safe) return null;
-  const ref = resolveKnownUpstreamReferer(safe.url.href) || `${safe.url.origin}/`;
+  let parsed: URL;
+  try {
+    parsed = new URL(clean);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+
+  const isLocal =
+    parsed.hostname === '127.0.0.1' ||
+    parsed.hostname === 'localhost' ||
+    parsed.hostname === '::1';
+  const ref = resolveKnownUpstreamReferer(parsed.href) || `${parsed.origin}/`;
   return {
-    url: safe.url.href,
+    url: parsed.href,
     headers: {
-      'User-Agent': getPreferredUpstreamUa(safe.url.href),
+      'User-Agent': getPreferredUpstreamUa(parsed.href),
       Referer: ref,
       Accept: '*/*',
     },
-    isLocal: false,
+    isLocal,
   };
 }
 
 async function fetchHlsTextSafe(url: string, headers: Record<string, string>, isLocal: boolean) {
-  if (isLocal) {
-    const r = await fetch(url, { headers, signal: AbortSignal.timeout(4_000) });
-    if (!r.ok) return null;
-    return { text: await r.text(), finalUrl: r.url || url };
+  if (!isLocal) {
+    const check = await validateSafeOutboundUrl(url).catch(() => ({ safe: false as const }));
+    if (check.safe) {
+      const r = await streamingFetch(check.url.href, { headers, timeoutMs: 4_500 });
+      if (!r.ok) return null;
+      return { text: await r.text(), finalUrl: r.url || check.url.href };
+    }
   }
-  const check = await validateSafeOutboundUrl(url);
-  if (!check.safe) return null;
-  const r = await streamingFetch(check.url.href, { headers, timeoutMs: 4_000 });
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(4_500) });
   if (!r.ok) return null;
-  return { text: await r.text(), finalUrl: r.url || check.url.href };
+  return { text: await r.text(), finalUrl: r.url || url };
 }
 
 async function fetchHlsBinarySafe(url: string, headers: Record<string, string>, isLocal: boolean) {
-  if (isLocal) {
-    const r = await fetch(url, { headers, signal: AbortSignal.timeout(6_000) });
-    if (!r.ok) return null;
-    const ab = await r.arrayBuffer();
-    if (ab.byteLength === 0 || ab.byteLength > 14 * 1024 * 1024) return null;
-    return Buffer.from(ab);
+  if (!isLocal) {
+    const check = await validateSafeOutboundUrl(url).catch(() => ({ safe: false as const }));
+    if (check.safe) {
+      const r = await streamingFetch(check.url.href, { headers, timeoutMs: 6_500 });
+      if (!r.ok) return null;
+      const ab = await r.arrayBuffer();
+      if (ab.byteLength === 0 || ab.byteLength > 14 * 1024 * 1024) return null;
+      return Buffer.from(ab);
+    }
   }
-  const check = await validateSafeOutboundUrl(url);
-  if (!check.safe) return null;
-  const r = await streamingFetch(check.url.href, { headers, timeoutMs: 6_000 });
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(6_500) });
   if (!r.ok) return null;
   const ab = await r.arrayBuffer();
   if (ab.byteLength === 0 || ab.byteLength > 14 * 1024 * 1024) return null;
@@ -451,7 +447,7 @@ export function registerClipsRoutes(app: express.Application): void {
           });
 
           try {
-            await runFfmpegClipRender(primaryArgs);
+            await runFfmpegClipRenderWithTextFallback(primaryArgs);
           } catch (firstErr) {
             if (sseofSec !== null || startOffsetSec !== null) {
               const retryArgs = buildClipFfmpegArgs({
@@ -470,7 +466,7 @@ export function registerClipsRoutes(app: express.Application): void {
                 startOffsetSec: null,
                 durationSec: explicitDurationSec,
               });
-              await runFfmpegClipRender(retryArgs);
+              await runFfmpegClipRenderWithTextFallback(retryArgs);
             } else {
               throw firstErr;
             }
@@ -525,7 +521,7 @@ export function registerClipsRoutes(app: express.Application): void {
     const aspect = rawAspect === '9:16' || rawAspect === 'vertical' ? '9:16' : '16:9';
     const rawCrop = String(req.body?.cropMode || 'letterbox').toLowerCase();
     const cropMode: ClipCropMode = rawCrop === 'smart_pan' ? 'smart_pan' : 'letterbox';
-    const targetDuration = Math.min(45, Math.max(10, Math.round(Number(req.body?.durationSec) || 28)));
+    const targetDuration = Math.min(60, Math.max(10, Math.round(Number(req.body?.durationSec) || 28)));
     const clipTitle = sanitizeClipText(String(req.body?.title || 'RiffanTV'), 46);
     const matchTitle = sanitizeClipText(String(req.body?.matchTitle || clipTitle), 64);
     const scoreLabel = sanitizeClipText(String(req.body?.scoreLabel || ''), 28);
@@ -575,7 +571,7 @@ export function registerClipsRoutes(app: express.Application): void {
           startOffsetSec,
           durationSec: targetDuration,
         });
-        await runFfmpegClipRender(ffArgs);
+        await runFfmpegClipRenderWithTextFallback(ffArgs);
       });
 
       const [mp4Bytes, finalDuration] = await Promise.all([
@@ -814,6 +810,14 @@ export function registerClipsRoutes(app: express.Application): void {
     const title = sanitizeClipText(String(req.body?.title || 'Resumen de Goles · RiffanTV'), 48);
     const matchTitle = sanitizeClipText(String(req.body?.matchTitle || title), 64);
     const scoreLabel = sanitizeClipText(String(req.body?.scoreLabel || 'RESUMEN'), 24);
+    const aspectRatio = String(req.body?.aspectRatio || '16:9') === '9:16' ? '9:16' : '16:9';
+    const chapterLabels = Array.isArray(req.body?.chapterLabels)
+      ? req.body.chapterLabels.map((l: unknown) => sanitizeClipText(String(l || ''), 40)).slice(0, 12)
+      : undefined;
+    const transitionSec =
+      typeof req.body?.transitionSec === 'number' && Number.isFinite(req.body.transitionSec)
+        ? Math.min(0.6, Math.max(0, req.body.transitionSec))
+        : 0.3;
     const jobDir = path.join(os.tmpdir(), `riffan-reel-${crypto.randomUUID()}`);
     const outputPath = path.join(jobDir, 'highlights.mp4');
     const posterPath = path.join(jobDir, 'poster.jpg');
@@ -821,7 +825,13 @@ export function registerClipsRoutes(app: express.Application): void {
     try {
       await runWithClipRenderQueue(async () => {
         await fs.promises.mkdir(jobDir, { recursive: true });
-        await compileHighlightsConcat(resolvedFiles, outputPath, title);
+        await compileHighlightsConcat(resolvedFiles, outputPath, title, {
+          aspectRatio,
+          chapterLabels,
+          loudnorm: true,
+          transitionSec,
+          threads: 2,
+        });
       });
 
       const [mp4Bytes, finalDuration] = await Promise.all([
@@ -836,7 +846,7 @@ export function registerClipsRoutes(app: express.Application): void {
         matchTitle,
         minuteLabel: `${resolvedFiles.length} GOLES`,
         scoreLabel,
-        aspectRatio: '16:9',
+        aspectRatio,
         durationSec: finalDuration || resolvedFiles.length * 25,
       }).catch(() => null);
 
@@ -873,6 +883,7 @@ export function registerClipsRoutes(app: express.Application): void {
     if (shared) {
       res.setHeader('Cache-Control', 'no-store');
       res.json({
+        ok: true,
         success: true,
         clip: {
           ...shared,
@@ -891,6 +902,7 @@ export function registerClipsRoutes(app: express.Application): void {
     if (autoFound) {
       res.setHeader('Cache-Control', 'no-store');
       res.json({
+        ok: true,
         success: true,
         clip: {
           id: autoFound.id,
@@ -1021,6 +1033,7 @@ export function registerClipsRoutes(app: express.Application): void {
     const matchKey = req.body?.matchKey ? String(req.body.matchKey).slice(0, 80) : undefined;
     const scoreLabel = req.body?.scoreLabel ? String(req.body.scoreLabel).slice(0, 24) : undefined;
     const streamUrl = req.body?.streamUrl ? String(req.body.streamUrl).slice(0, 512) : undefined;
+    const aspectRatio = String(req.body?.aspectRatio || '16:9') === '9:16' ? '9:16' : '16:9';
     const clipIds = Array.isArray(req.body?.clipIds)
       ? req.body.clipIds.map((x: unknown) => String(x || '')).filter(Boolean).slice(0, 14)
       : undefined;
@@ -1033,6 +1046,7 @@ export function registerClipsRoutes(app: express.Application): void {
         scoreLabel,
         clipIds,
         streamUrl,
+        aspectRatio,
         autoGenerated: false,
       });
       res.json({
@@ -1082,10 +1096,10 @@ export function registerClipsRoutes(app: express.Application): void {
   });
 
   // Movie Recap Endpoints (10-Minute Summary by Parts)
-  app.post('/api/clips/movie-recap', clipRenderRateLimit, express.json({ limit: '32kb' }), async (req, res) => {
+  app.post('/api/clips/movie-recap', clipRenderRateLimit, express.json({ limit: '256kb' }), async (req, res) => {
     const title = String(req.body?.title || '').trim();
     if (!title) {
-      res.status(400).json({ ok: false, error: 'Movie title required' });
+      res.status(400).json({ success: false, error: 'Movie title required' });
       return;
     }
 
@@ -1094,6 +1108,12 @@ export function registerClipsRoutes(app: express.Application): void {
     const layoutRaw = String(req.body?.layout || '4_parts');
     const layout: MovieRecapPartLayout = layoutRaw === '5_parts' ? '5_parts' : '4_parts';
     const speedMode = req.body?.speedMode === 'hd' ? 'hd' : 'turbo';
+    const durRaw = Number(req.body?.targetDurationMin || 10);
+    const targetDurationMin: MovieRecapDurationMin = durRaw === 3 ? 3 : durRaw === 5 ? 5 : 10;
+    const aspectRatio: MovieRecapAspectRatio = req.body?.aspectRatio === '9:16' ? '9:16' : '16:9';
+    const spoilerFree = Boolean(req.body?.spoilerFree);
+    const narrationEnabled = Boolean(req.body?.narrationEnabled);
+    const force = Boolean(req.body?.force);
 
     try {
       const job = await startMovieRecapJob({
@@ -1106,6 +1126,11 @@ export function registerClipsRoutes(app: express.Application): void {
         preferLang: typeof req.body?.preferLang === 'string' ? req.body.preferLang : 'ES',
         layout,
         speedMode,
+        targetDurationMin,
+        aspectRatio,
+        spoilerFree,
+        narrationEnabled,
+        force,
         movidyUrl: typeof req.body?.movidyUrl === 'string' ? req.body.movidyUrl : undefined,
         gnulaUrl: typeof req.body?.gnulaUrl === 'string' ? req.body.gnulaUrl : undefined,
         vestUrl: typeof req.body?.vestUrl === 'string' ? req.body.vestUrl : undefined,
@@ -1134,6 +1159,65 @@ export function registerClipsRoutes(app: express.Application): void {
       return;
     }
     res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, job });
+  });
+
+  app.get('/api/clips/movie-recap/:jobId/stream', async (req, res) => {
+    const jobId = String(req.params.jobId || '').trim();
+    const initial = await getMovieRecapJob(jobId);
+    if (!initial) {
+      res.status(404).json({ success: false, error: 'Movie recap job not found' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const sendEvent = (jobSnapshot: unknown) => {
+      if (res.writableEnded) return;
+      res.write(`data: ${JSON.stringify(jobSnapshot)}\n\n`);
+    };
+
+    sendEvent(initial);
+
+    const unsubscribe = subscribeMovieRecapUpdates(jobId, (updatedJob) => {
+      sendEvent(updatedJob);
+    });
+
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded) {
+        res.write(': keepalive\n\n');
+      }
+    }, 15_000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+      if (!res.writableEnded) res.end();
+    });
+  });
+
+  app.post('/api/clips/movie-recap/:jobId/cancel', async (req, res) => {
+    const jobId = String(req.params.jobId || '').trim();
+    const job = await cancelMovieRecapJob(jobId);
+    if (!job) {
+      res.status(404).json({ success: false, error: 'Movie recap job not found' });
+      return;
+    }
+    res.json({ success: true, job });
+  });
+
+  app.post('/api/clips/movie-recap/:jobId/parts/:partKey/retry', async (req, res) => {
+    const jobId = String(req.params.jobId || '').trim();
+    const partKey = String(req.params.partKey || '').trim();
+    const job = await retryMovieRecapPart(jobId, partKey);
+    if (!job) {
+      res.status(404).json({ success: false, error: 'Movie recap job or part not found' });
+      return;
+    }
     res.json({ success: true, job });
   });
 

@@ -9,6 +9,7 @@ import {
   initDriveAuthCleanup,
   listRiffanDriveLibrary,
   mintDrivePlaybackUrl,
+  shareDriveFileAnyone,
   signInWithGoogleDrive,
   uploadBlobResumableToDrive,
   uploadUrlResourceToDrive,
@@ -72,6 +73,10 @@ export interface MovieRecapJobClient {
   preferLang: string;
   layout: '4_parts' | '5_parts';
   speedMode?: 'turbo' | 'hd';
+  targetDurationMin?: 3 | 5 | 10;
+  aspectRatio?: '16:9' | '9:16';
+  spoilerFree?: boolean;
+  narrationEnabled?: boolean;
   status: 'queued' | 'resolving' | 'rendering' | 'stitching' | 'completed' | 'failed' | 'cancelled';
   progressPct: number;
   statusMessage: string;
@@ -142,6 +147,7 @@ interface DriveStoreState {
   resolvePendingConfirm: (confirmed: boolean) => void;
   deleteDriveLibraryItem: (item: DriveLibraryItem) => Promise<boolean>;
   mintPlaybackUrl: (fileId: string, fileName: string, mimeType?: string) => Promise<string | null>;
+  shareDriveItemAnyone: (fileId: string) => Promise<string | null>;
   uploadBlobToDrive: (opts: {
     blob: Blob;
     title: string;
@@ -173,11 +179,22 @@ interface DriveStoreState {
     preferLang?: string;
     layout?: '4_parts' | '5_parts';
     speedMode?: 'turbo' | 'hd';
+    targetDurationMin?: 3 | 5 | 10;
+    aspectRatio?: '16:9' | '9:16';
+    spoilerFree?: boolean;
+    narrationEnabled?: boolean;
+    force?: boolean;
     movidyUrl?: string;
     gnulaUrl?: string;
     vestUrl?: string;
     directUrl?: string;
   }) => Promise<MovieRecapJobClient>;
+  cancelMovieRecap: (jobId: string) => Promise<MovieRecapJobClient | null>;
+  retryMovieRecapPart: (jobId: string, partKey: string) => Promise<MovieRecapJobClient | null>;
+  subscribeMovieRecapStream: (
+    jobId: string,
+    onUpdate?: (job: MovieRecapJobClient) => void
+  ) => () => void;
   deleteMovieRecap: (jobId: string) => Promise<void>;
   refreshMatchRecaps: (filter?: { homeTeam?: string; awayTeam?: string }) => Promise<ServerMatchRecapClient[]>;
   generateMatchRecap: (payload: {
@@ -185,6 +202,7 @@ interface DriveStoreState {
     homeTeam: string;
     awayTeam: string;
     scoreLabel?: string;
+    aspectRatio?: '16:9' | '9:16';
     clipIds?: string[];
     streamUrl?: string;
   }) => Promise<ServerMatchRecapClient>;
@@ -380,6 +398,27 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
       }
     },
 
+    shareDriveItemAnyone: async (fileId) => {
+      try {
+        const link = await shareDriveFileAnyone(fileId);
+        set((s) => ({
+          libraryItems: s.libraryItems.map((it) =>
+            it.id === fileId ? { ...it, webViewLink: link } : it
+          ),
+        }));
+        return link;
+      } catch (err) {
+        if (!handleDriveAuthFailure(err)) {
+          useNotificationStore.getState().pushNotification({
+            category: 'update',
+            title: 'No se pudo compartir en Drive',
+            body: (err as Error)?.message || 'Error al generar el enlace público.',
+          });
+        }
+        return null;
+      }
+    },
+
     uploadBlobToDrive: async (opts) => {
       if (opts.riffanRefId && opts.silent && uploadedRefIdsThisSession.has(opts.riffanRefId)) {
         return true;
@@ -562,23 +601,200 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
     },
 
     startMovieRecap: async (payload) => {
-      const res = await fetch('/api/clips/movie-recap', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json().catch(() => null)) as {
-        success?: boolean;
-        job?: MovieRecapJobClient;
-        error?: string;
-      } | null;
-      if (!res.ok || !data?.success || !data.job) {
-        throw new Error(data?.error || 'No se pudo iniciar la creación del resumen.');
+      let lastStatus = 0;
+      let lastErrMsg = '';
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          const res = await fetch('/api/clips/movie-recap', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          lastStatus = res.status;
+          const rawText = await res.text().catch(() => '');
+          let data: {
+            success?: boolean;
+            job?: MovieRecapJobClient;
+            error?: string;
+          } | null = null;
+          if (rawText) {
+            try {
+              data = JSON.parse(rawText) as {
+                success?: boolean;
+                job?: MovieRecapJobClient;
+                error?: string;
+              };
+            } catch {
+              data = null;
+            }
+          }
+          if (res.ok && data?.success && data.job) {
+            set((s) => ({
+              movieRecapJobs: [data!.job!, ...s.movieRecapJobs.filter((j) => j.id !== data!.job!.id)],
+            }));
+            return data.job;
+          }
+          const isTransient = res.status === 502 || res.status === 503 || res.status === 504;
+          const plainSnippet =
+            !data?.error && rawText && !/^\s*</.test(rawText)
+              ? rawText.replace(/\s+/g, ' ').trim().slice(0, 140)
+              : '';
+          lastErrMsg =
+            data?.error ||
+            plainSnippet ||
+            (isTransient
+              ? `El servidor está arrancando o ocupado (HTTP ${res.status}).`
+              : res.status > 0
+                ? `Error HTTP ${res.status} al iniciar el resumen.`
+                : 'No se pudo iniciar la creación del resumen.');
+          if (!isTransient || attempt === 2) {
+            throw new Error(lastErrMsg);
+          }
+        } catch (err) {
+          const msg = (err as Error)?.message || '';
+          const isNetworkErr = /failed to fetch|networkerror|load failed|aborted/i.test(msg);
+          if (attempt < 2 && (isNetworkErr || lastStatus === 502 || lastStatus === 503 || lastStatus === 504)) {
+            await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+            continue;
+          }
+          throw new Error(lastErrMsg || msg || 'No se pudo iniciar la creación del resumen.');
+        }
+        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
       }
-      set((s) => ({
-        movieRecapJobs: [data.job!, ...s.movieRecapJobs.filter((j) => j.id !== data.job!.id)],
-      }));
-      return data.job;
+      throw new Error(lastErrMsg || 'No se pudo iniciar la creación del resumen.');
+    },
+
+    cancelMovieRecap: async (jobId) => {
+      try {
+        const res = await fetch(`/api/clips/movie-recap/${encodeURIComponent(jobId)}/cancel`, {
+          method: 'POST',
+        });
+        if (!res.ok) return null;
+        const data = (await res.json().catch(() => null)) as {
+          success?: boolean;
+          job?: MovieRecapJobClient;
+        } | null;
+        if (data?.job) {
+          set((s) => ({
+            movieRecapJobs: s.movieRecapJobs.map((j) => (j.id === jobId ? data.job! : j)),
+          }));
+          return data.job;
+        }
+      } catch {
+        // ignore cancel failure
+      }
+      return null;
+    },
+
+    retryMovieRecapPart: async (jobId, partKey) => {
+      try {
+        const res = await fetch(
+          `/api/clips/movie-recap/${encodeURIComponent(jobId)}/parts/${encodeURIComponent(partKey)}/retry`,
+          { method: 'POST' }
+        );
+        if (!res.ok) return null;
+        const data = (await res.json().catch(() => null)) as {
+          success?: boolean;
+          job?: MovieRecapJobClient;
+        } | null;
+        if (data?.job) {
+          set((s) => ({
+            movieRecapJobs: s.movieRecapJobs.map((j) => (j.id === jobId ? data.job! : j)),
+          }));
+          return data.job;
+        }
+      } catch {
+        // ignore retry failure
+      }
+      return null;
+    },
+
+    subscribeMovieRecapStream: (jobId, onUpdate) => {
+      let closed = false;
+      let pollTimer: number | null = null;
+      let es: EventSource | null = null;
+
+      const applyJob = (job: MovieRecapJobClient) => {
+        set((s) => {
+          const exists = s.movieRecapJobs.some((j) => j.id === job.id);
+          return {
+            movieRecapJobs: exists
+              ? s.movieRecapJobs.map((j) => (j.id === job.id ? job : j))
+              : [job, ...s.movieRecapJobs],
+          };
+        });
+        onUpdate?.(job);
+      };
+
+      const pollOnce = async () => {
+        if (closed) return;
+        try {
+          const res = await fetch(`/api/clips/movie-recap/${encodeURIComponent(jobId)}`, {
+            cache: 'no-store',
+          });
+          if (!res.ok || closed) return;
+          const data = (await res.json().catch(() => null)) as { job?: MovieRecapJobClient } | null;
+          if (data?.job && !closed) {
+            applyJob(data.job);
+          }
+        } catch {
+          // ignore transient poll error
+        }
+      };
+
+      const startPollingFallback = () => {
+        if (closed || pollTimer !== null) return;
+        void pollOnce();
+        pollTimer = window.setInterval(() => {
+          void pollOnce();
+        }, 2500);
+      };
+
+      if (typeof EventSource !== 'undefined') {
+        try {
+          es = new EventSource(`/api/clips/movie-recap/${encodeURIComponent(jobId)}/stream`);
+          es.onmessage = (ev) => {
+            if (closed || !ev.data) return;
+            try {
+              const job = JSON.parse(ev.data) as MovieRecapJobClient;
+              if (job && job.id) {
+                applyJob(job);
+                if (
+                  job.status === 'completed' ||
+                  job.status === 'failed' ||
+                  job.status === 'cancelled'
+                ) {
+                  es?.close();
+                  es = null;
+                }
+              }
+            } catch {
+              // ignore malformed SSE packet
+            }
+          };
+          es.onerror = () => {
+            es?.close();
+            es = null;
+            startPollingFallback();
+          };
+        } catch {
+          startPollingFallback();
+        }
+      } else {
+        startPollingFallback();
+      }
+
+      return () => {
+        closed = true;
+        if (es) {
+          es.close();
+          es = null;
+        }
+        if (pollTimer !== null) {
+          window.clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      };
     },
 
     deleteMovieRecap: async (jobId) => {

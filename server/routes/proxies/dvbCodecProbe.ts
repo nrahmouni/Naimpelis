@@ -136,7 +136,7 @@ export async function probeDvbStreamFromBuffer(
       '-f',
       'mpegts',
       '-analyzeduration',
-      '2200000',
+      '1200000',
       '-probesize',
       String(preamble.length),
       '-show_streams',
@@ -159,7 +159,7 @@ export async function probeDvbStreamFromBuffer(
         // ignore
       }
       finish(null);
-    }, 2200);
+    }, 1600);
 
     proc.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
     proc.on('error', () => finish(null));

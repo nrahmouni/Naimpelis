@@ -462,7 +462,7 @@ if (btnStandbyRetry) {
     if (activeLiveChannel && activeLiveChannel.id && typeof clearTvChannelBadTracks === 'function') {
       clearTvChannelBadTracks(activeLiveChannel.id);
     }
-    if (activeLiveChannel && currentUrl.indexOf('/api/iptv/live/') !== -1) {
+    if (activeLiveChannel && isLocalPlayback && currentUrl.indexOf('/api/iptv/live/') !== -1) {
       activeLiveFailedTrackIdxs = {};
       activeLiveFailedHostKeys = {};
       playTdtChannelOnTv(activeLiveChannel, 0, false);

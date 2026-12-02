@@ -11,6 +11,7 @@ import {
   LogOut,
   Play,
   RefreshCw,
+  Share2,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -88,6 +89,7 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
   const refreshDriveLibrary = useDriveStore((s) => s.refreshDriveLibrary);
   const deleteDriveLibraryItem = useDriveStore((s) => s.deleteDriveLibraryItem);
   const mintPlaybackUrl = useDriveStore((s) => s.mintPlaybackUrl);
+  const shareDriveItemAnyone = useDriveStore((s) => s.shareDriveItemAnyone);
   const openMovieRecapModal = useDriveStore((s) => s.openMovieRecapModal);
   const refreshMatchRecaps = useDriveStore((s) => s.refreshMatchRecaps);
   const refreshMovieRecapJobs = useDriveStore((s) => s.refreshMovieRecapJobs);
@@ -196,9 +198,22 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
     return 'Resumen Película';
   };
 
+  const handleShareDriveLink = async (item: DriveLibraryItem) => {
+    triggerHaptic('medium');
+    setActionBusyId(item.id);
+    const link = await shareDriveItemAnyone(item.id);
+    setActionBusyId(null);
+    if (link) {
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(link);
+      }
+      showToast(`Enlace público de Drive copiado: ${link}`);
+    }
+  };
+
   return (
     <div className="w-full max-w-6xl mx-auto px-3 sm:px-5 py-4 space-y-5">
-      <section className="rounded-3xl bg-[#0B0D14] border border-white/12 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <section className="rounded-3xl bg-[#000000] border border-white/12 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start sm:items-center gap-3.5 min-w-0">
           {isConnected && userPhoto ? (
             <img
@@ -458,7 +473,7 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
                 return (
                   <article
                     key={item.id}
-                    className="rounded-2xl bg-[#0D0F16] border border-white/[0.1] p-3.5 flex flex-col justify-between gap-3"
+                    className="rounded-2xl bg-[#000000] border border-white/[0.12] p-3.5 flex flex-col justify-between gap-3"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
@@ -511,6 +526,17 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
                       >
                         <Tv className="w-3 h-3 text-sky-400" />
                         <span>Enviar a TV</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleShareDriveLink(item)}
+                        aria-label={`Compartir enlace Drive de ${item.name}`}
+                        title="Compartir enlace Drive"
+                        className="h-8 w-8 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 flex items-center justify-center cursor-pointer"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
                       </button>
 
                       {item.webViewLink && (

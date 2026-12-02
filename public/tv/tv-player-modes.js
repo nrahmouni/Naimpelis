@@ -149,7 +149,7 @@ function prewarmTdtChannelOnTv(ch, trackIndex) {
   if (!ch || !ch.channels || !ch.channels.length) return;
   var idx = typeof trackIndex === 'number' ? trackIndex : 0;
   if (getCachedTvPreplay(ch.id, idx)) return;
-  var candidates = buildOrderedTvPreplayTracks(ch, idx, false).slice(0, 3);
+  var candidates = buildOrderedTvPreplayTracks(ch, idx, false).slice(0, 6);
   if (!candidates.length) return;
 
   var k = getTvPreplayCacheKey(ch.id, idx);
@@ -178,6 +178,7 @@ function prewarmTdtChannelOnTv(ch, trackIndex) {
       setCachedTvPreplay(ch.id, idx, {
         streamUrl: data.resolvedStreamUrl,
         backupStreamUrl: data.backupStreamUrl || '',
+        healthyBackupUrls: Array.isArray(data.healthyBackupUrls) ? data.healthyBackupUrls : [],
         resolvedLabel: (pickedCand && pickedCand.label) || data.resolvedLabel || '',
         selectedTrackIndex: pickedCand ? pickedCand._origIdx : idx,
         selectedTrackId: (pickedCand && pickedCand.id) || data.selectedTrackId || ''
@@ -357,6 +358,8 @@ function enterRoomReceiver(roomId, roomName, token, claimedBy) {
   isPaired = true;
   isLocalPlayback = false;
   activeLiveChannel = null;
+  if (typeof tvLastPairedSourceUrl !== 'undefined') tvLastPairedSourceUrl = '';
+  if (typeof tvPairedChannelFailoverKey !== 'undefined') tvPairedChannelFailoverKey = '';
   localTracks = [];
   closeMiniGuideDrawer();
   if (btnDockAudio) btnDockAudio.style.display = 'none';
@@ -474,6 +477,8 @@ function exitPlayerToHubOrPairing() {
   activeLiveChannel = null;
   activeLiveFailedTrackIdxs = {};
   activeLiveFailedHostKeys = {};
+  if (typeof tvLastPairedSourceUrl !== 'undefined') tvLastPairedSourceUrl = '';
+  if (typeof tvPairedChannelFailoverKey !== 'undefined') tvPairedChannelFailoverKey = '';
   currentRoomId = '';
   currentMode = 'idle';
   currentUrl = '';
@@ -774,6 +779,7 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
           }
         }
       }
+      ch._healthyBackupQueue = Array.isArray(cachedPreplay.healthyBackupUrls) ? cachedPreplay.healthyBackupUrls.slice() : [];
       startMatchedLiveUrl(
         cachedPreplay.streamUrl,
         cachedOrigIdx,
@@ -798,9 +804,17 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
     return;
   }
 
-  // 3. Optimistic zero-blocking zapping: start playable stream immediately while running /api/verify/preplay in background
   var preplayCandidates = buildOrderedTvPreplayTracks(ch, idx, Boolean(isFailoverAttempt));
-  if (isInstantDirectUrl) {
+  var requiresMultiServerCheck = Boolean(
+    !isFailoverAttempt &&
+    preplayCandidates.length >= 2 &&
+    (ch.id === 'tdt-antena3' ||
+      ch.id === 'tdt-lasexta' ||
+      /\b(?:antena\s*3|la\s*sexta|lasexta)\b/i.test(ch.name || ''))
+  );
+
+  // 3. Optimistic zapping for fast non-Atresmedia channels while refining in background
+  if (isInstantDirectUrl && !requiresMultiServerCheck) {
     startMatchedLiveUrl(streamUrl, idx, '', track.label);
     if (preplayCandidates.length > 0) {
       var bgPreplayReq = {
@@ -810,20 +824,22 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
         expectedProgram: epgLabel,
         device: 'tv',
         platform: getTvChannelPlatformParam(),
-        tracks: preplayCandidates
+        tracks: preplayCandidates.slice(0, 6)
       };
       xhrJson('POST', '/api/verify/preplay', bgPreplayReq, function (preErr, preData) {
         if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
         if (preErr || !preData || !(preData.success || preData.ok) || !preData.resolvedStreamUrl) return;
         var bgCand =
-          typeof preData.selectedTrackIndex === 'number' && preplayCandidates[preData.selectedTrackIndex]
-            ? preplayCandidates[preData.selectedTrackIndex]
+          typeof preData.selectedTrackIndex === 'number' && bgPreplayReq.tracks[preData.selectedTrackIndex]
+            ? bgPreplayReq.tracks[preData.selectedTrackIndex]
             : null;
         var bgMatchedIdx = bgCand ? bgCand._origIdx : idx;
         var bgLabel = (bgCand && bgCand.label) || preData.resolvedLabel || '';
+        ch._healthyBackupQueue = Array.isArray(preData.healthyBackupUrls) ? preData.healthyBackupUrls.slice() : [];
         setCachedTvPreplay(ch.id, idx, {
           streamUrl: preData.resolvedStreamUrl,
           backupStreamUrl: preData.backupStreamUrl || '',
+          healthyBackupUrls: ch._healthyBackupQueue,
           resolvedLabel: bgLabel,
           selectedTrackIndex: bgMatchedIdx,
           selectedTrackId: (bgCand && bgCand.id) || preData.selectedTrackId || ''
@@ -849,8 +865,13 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
     return;
   }
 
-  // 4. Blocking pre-playback verifier fallback when track requires page extraction
+  // 4. Multi-server pre-playback verification BEFORE opening (mandatory for Antena 3 / laSexta on Smart TV)
   if (preplayCandidates.length > 0) {
+    var probeList = preplayCandidates.slice(0, 8);
+    if (requiresMultiServerCheck && standbySubText) {
+      standbySubText.textContent =
+        'Eligiendo el mejor servidor entre ' + Math.min(8, probeList.length) + ' fuentes...';
+    }
     var preplayReq = {
       channelId: ch.id,
       channelName: ch.name || 'Live TV',
@@ -858,29 +879,31 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
       expectedProgram: epgLabel,
       device: 'tv',
       platform: getTvChannelPlatformParam(),
-      tracks: preplayCandidates
+      tracks: probeList
     };
     xhrJson('POST', '/api/verify/preplay', preplayReq, function (preErr, preData) {
       if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
       if (!preErr && preData && (preData.success || preData.ok) && preData.resolvedStreamUrl) {
         var pickedPreCand =
-          typeof preData.selectedTrackIndex === 'number' && preplayCandidates[preData.selectedTrackIndex]
-            ? preplayCandidates[preData.selectedTrackIndex]
+          typeof preData.selectedTrackIndex === 'number' && probeList[preData.selectedTrackIndex]
+            ? probeList[preData.selectedTrackIndex]
             : null;
         var matchedIdx = pickedPreCand ? pickedPreCand._origIdx : idx;
         if (!pickedPreCand && preData.selectedTrackId) {
-          for (var pi = 0; pi < preplayCandidates.length; pi++) {
-            if (preplayCandidates[pi].id === preData.selectedTrackId) {
-              pickedPreCand = preplayCandidates[pi];
+          for (var pi = 0; pi < probeList.length; pi++) {
+            if (probeList[pi].id === preData.selectedTrackId) {
+              pickedPreCand = probeList[pi];
               matchedIdx = pickedPreCand._origIdx;
               break;
             }
           }
         }
         var pickedLabel = (pickedPreCand && pickedPreCand.label) || preData.resolvedLabel || '';
+        ch._healthyBackupQueue = Array.isArray(preData.healthyBackupUrls) ? preData.healthyBackupUrls.slice() : [];
         setCachedTvPreplay(ch.id, idx, {
           streamUrl: preData.resolvedStreamUrl,
           backupStreamUrl: preData.backupStreamUrl || '',
+          healthyBackupUrls: ch._healthyBackupQueue,
           resolvedLabel: pickedLabel,
           selectedTrackIndex: matchedIdx,
           selectedTrackId: (pickedPreCand && pickedPreCand.id) || preData.selectedTrackId || ''

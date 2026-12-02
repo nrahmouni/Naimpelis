@@ -1086,6 +1086,11 @@ export function registerPrePlaybackRoutes(app: Express): void {
         }
       };
 
+      const isFlagshipAtresmedia =
+        channelId === 'tdt-antena3' ||
+        channelId === 'tdt-lasexta' ||
+        /\b(?:antena\s*3|la\s*sexta|lasexta)\b/i.test(channelName);
+
       const hasCleanHighDef = (list: EvaluatedEntry[]): boolean =>
         list.some(
           (r) =>
@@ -1127,12 +1132,14 @@ export function registerPrePlaybackRoutes(app: Express): void {
                     return;
                   }
                 }
+                const enoughAlive = isFlagshipAtresmedia ? aliveMatches.length >= 3 : true;
                 if (
                   pendingExplicitCount === 0 &&
                   !graceTimer &&
+                  enoughAlive &&
                   ((evaluated.alive && hasCleanHighDef([evaluated])) || hasCleanHighDef(aliveMatches))
                 ) {
-                  graceTimer = setTimeout(finishWave, 350);
+                  graceTimer = setTimeout(finishWave, isFlagshipAtresmedia ? 550 : 350);
                 }
               })
               .finally(() => {
@@ -1147,18 +1154,13 @@ export function registerPrePlaybackRoutes(app: Express): void {
         await runWave(workingList.slice(0, 6));
         if (
           workingList.length > 6 &&
-          (!hasCleanHighDef(aliveMatches) || aliveMatches.length === 0) &&
+          (!hasCleanHighDef(aliveMatches) ||
+            aliveMatches.length === 0 ||
+            (isFlagshipAtresmedia && aliveMatches.length < 2)) &&
           !aliveMatches.some((m) => isExplicitPreferredTrack(m.tr)) &&
-          Date.now() - routeStartedAt < 8_000
+          Date.now() - routeStartedAt < 6_800
         ) {
           await runWave(workingList.slice(6, 12));
-        }
-        if (
-          workingList.length > 12 &&
-          aliveMatches.length === 0 &&
-          Date.now() - routeStartedAt < 9_000
-        ) {
-          await runWave(workingList.slice(12, 16));
         }
       };
 
@@ -1166,7 +1168,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const timer = setTimeout(() => {
           timedOutWithoutWinner = aliveMatches.length === 0;
           resolve();
-        }, 10_200);
+        }, 8_600);
         void runBatchedPreplay()
           .then(() => {
             clearTimeout(timer);
@@ -1178,6 +1180,44 @@ export function registerPrePlaybackRoutes(app: Express): void {
             resolve();
           });
       });
+
+      // On Antena 3 / laSexta (especially on Smart TV), verify real frame motion so a frozen slate server never wins
+      if (
+        !process.env.VITEST &&
+        isFlagshipAtresmedia &&
+        aliveMatches.length > 0 &&
+        Date.now() - routeStartedAt < 7_200
+      ) {
+        const preVisTargets = rankVerifiedSignals(
+          aliveMatches.map((m) => ({
+            ...m,
+            langVerified: m.verification.langVerified,
+            signalLatencyMs: m.verification.signalLatencyMs,
+            qualityScore: m.verification.qualityScore,
+            height: m.verification.height,
+            macroblockErrors: m.verification.macroblockErrors,
+            mseIncompatible: m.verification.mseIncompatible,
+            videoCodec: m.verification.videoCodec,
+            audioCodec: m.verification.audioCodec,
+            epgVerified: m.verification.epgVerified,
+            epgMatched: m.verification.epgMatched,
+          })),
+          { tvMode: isTvClient }
+        ).slice(0, isTvClient ? 3 : 2);
+
+        await Promise.race([
+          Promise.all(
+            preVisTargets.map((cand) =>
+              probeVisualStreamHealth({
+                sourceUrl: cand.tr.sourceUrl,
+                resolvedStreamUrl: cand.resolvedStreamUrl || cand.tr.sourceUrl,
+                resolverType: cand.tr.resolverType,
+              }).catch(() => null)
+            )
+          ),
+          new Promise<null>((r) => setTimeout(() => r(null), 2_400)),
+        ]);
+      }
 
       await Promise.race([epgPromise, new Promise<void>((r) => setTimeout(r, 150))]);
       const finalEpgRes = verifyEpgProgramMatch({
@@ -1244,6 +1284,10 @@ export function registerPrePlaybackRoutes(app: Express): void {
           rankedAlive[1]?.tr.sourceUrl ||
           workingList.find((w) => w.origIdx !== primaryMatch.origIdx && !discardedTrackUrls.includes(w.tr.sourceUrl))?.tr.sourceUrl ||
           null;
+        const healthyBackupUrls = rankedAlive
+          .slice(1, 6)
+          .map((m) => m.resolvedStreamUrl || m.tr.sourceUrl)
+          .filter(Boolean);
 
         let resolvedStreamUrl = primaryMatch.resolvedStreamUrl || primaryMatch.tr.sourceUrl;
         if (!process.env.VITEST) {
@@ -1289,6 +1333,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           selectedTrackIndex: primaryMatch.origIdx,
           resolvedStreamUrl,
           backupStreamUrl: backupMatch,
+          healthyBackupUrls,
           discardedTrackUrls,
           verification: primaryMatch.verification,
         });

@@ -663,8 +663,8 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                 {/* Live Syncing Ghost Card */}
                 {activeGoalSync &&
                   (activeGoalSync.stage === 'audio_sync' || activeGoalSync.stage === 'rendering') && (
-                    <div className="min-w-[238px] max-w-[268px] shrink-0 rounded-xl bg-[#0D0D12] border-2 border-emerald-500/50 p-2.5 flex flex-col justify-between gap-2 shadow-[0_0_24px_rgba(16,185,129,0.22)] animate-pulse">
-                      <div className="relative w-full h-24 rounded-lg overflow-hidden bg-[#05060A] border border-emerald-500/30 flex flex-col items-center justify-center p-2 text-center">
+                    <div className="min-w-[238px] max-w-[268px] shrink-0 rounded-xl bg-[#000000] border-2 border-emerald-500/50 p-2.5 flex flex-col justify-between gap-2 shadow-[0_0_24px_rgba(16,185,129,0.22)] animate-pulse">
+                      <div className="relative w-full h-24 rounded-lg overflow-hidden bg-[#000000] border border-emerald-500/30 flex flex-col items-center justify-center p-2 text-center">
                         <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center mb-1.5">
                           {activeGoalSync.stage === 'audio_sync' ? (
                             <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
@@ -717,10 +717,10 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                   return (
                     <div
                       key={item.id}
-                      className={`min-w-[238px] max-w-[268px] shrink-0 rounded-xl bg-[#0D0D12] p-2.5 flex flex-col justify-between gap-2 transition-all ${
+                      className={`min-w-[238px] max-w-[268px] shrink-0 rounded-xl bg-[#000000] p-2.5 flex flex-col justify-between gap-2 transition-all ${
                         isFreshAuto
                           ? 'border-2 border-emerald-400/75 shadow-[0_0_20px_rgba(16,185,129,0.22)]'
-                          : 'border border-white/[0.1]'
+                          : 'border border-white/[0.12]'
                       }`}
                     >
                       {/* Real JPEG Video Frame Thumbnail */}

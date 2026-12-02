@@ -1,23 +1,11 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { auth } from '../firebase';
-import { YOUTUBE_READONLY_SCOPE } from './musicPlatformOAuth';
 
-export const DRIVE_SCOPES = [
-  YOUTUBE_READONLY_SCOPE,
-  'https://www.googleapis.com/auth/drive',
-  'https://www.googleapis.com/auth/drive.activity',
-  'https://www.googleapis.com/auth/drive.activity.readonly',
-  'https://www.googleapis.com/auth/drive.appdata',
-  'https://www.googleapis.com/auth/drive.apps.readonly',
-  'https://www.googleapis.com/auth/drive.file',
-  'https://www.googleapis.com/auth/drive.install',
-  'https://www.googleapis.com/auth/drive.meet.readonly',
-  'https://www.googleapis.com/auth/drive.metadata',
-  'https://www.googleapis.com/auth/drive.metadata.readonly',
-  'https://www.googleapis.com/auth/drive.photos.readonly',
-  'https://www.googleapis.com/auth/drive.readonly',
-  'https://www.googleapis.com/auth/drive.scripts',
-] as const;
+/**
+ * Strictly request ONLY the non-restricted `drive.file` scope so Google OAuth
+ * never mixes incompatible scopes (e.g. youtube.readonly) or triggers restricted-scope blocks.
+ */
+export const DRIVE_SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
 
 export type RiffanDriveFolderKind = 'goals' | 'match_recaps' | 'movie_recaps';
 
@@ -42,13 +30,16 @@ export interface DriveLibraryItem {
   appProperties?: Record<string, string>;
 }
 
+export const DRIVE_PROVIDER_CUSTOM_PARAMS = {
+  prompt: 'consent select_account',
+  include_granted_scopes: 'false',
+} as const;
+
 const driveGoogleProvider = new GoogleAuthProvider();
 for (const scope of DRIVE_SCOPES) {
   driveGoogleProvider.addScope(scope);
 }
-driveGoogleProvider.setCustomParameters({
-  prompt: 'consent select_account',
-});
+driveGoogleProvider.setCustomParameters({ ...DRIVE_PROVIDER_CUSTOM_PARAMS });
 
 // Strict in-memory token cache (never persisted in localStorage/sessionStorage)
 let cachedDriveAccessToken: string | null = null;
@@ -97,6 +88,8 @@ export async function signInWithGoogleDrive(): Promise<{
       typeof err === 'object' && err && 'code' in err
         ? String((err as { code?: unknown }).code || '')
         : '';
+    const rawMsg = err instanceof Error ? err.message : String(err || '');
+
     if (code === 'auth/popup-blocked') {
       throw new Error(
         'El navegador bloqueó la ventana de Google. Permite los popups e inténtalo de nuevo.'
@@ -110,6 +103,16 @@ export async function signInWithGoogleDrive(): Promise<{
     if (code === 'auth/unauthorized-domain') {
       throw new Error(
         'Este dominio no está autorizado en Firebase Authentication (Authorized domains).'
+      );
+    }
+    if (/invalid_request|cannot be requested together/i.test(rawMsg)) {
+      throw new Error(
+        'Google rechazó la combinación de permisos OAuth. Recarga la página e inicia sesión solo con Drive.'
+      );
+    }
+    if (/access_denied|403/i.test(rawMsg)) {
+      throw new Error(
+        'Google bloqueó el acceso (modo prueba). Asegúrate de estar en Test users de Google Cloud Console.'
       );
     }
     throw new Error('No se pudo autorizar Google Drive. Inténtalo de nuevo.');
@@ -475,6 +478,28 @@ export async function deleteFileFromGoogleDrive(fileId: string): Promise<void> {
   if (!res.ok && res.status !== 204 && res.status !== 404) {
     throw new Error(`No se pudo eliminar el archivo de Google Drive (${res.status}).`);
   }
+}
+
+export async function shareDriveFileAnyone(fileId: string): Promise<string> {
+  const permRes = await driveFetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/permissions`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'reader', type: 'anyone' }),
+    }
+  );
+  if (!permRes.ok && permRes.status !== 409) {
+    throw new Error(`No se pudo crear enlace público en Drive (${permRes.status}).`);
+  }
+  const metaRes = await driveFetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=webViewLink`
+  );
+  if (metaRes.ok) {
+    const data = (await metaRes.json()) as { webViewLink?: string };
+    if (data.webViewLink) return data.webViewLink;
+  }
+  return `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`;
 }
 
 export async function mintDrivePlaybackUrl(opts: {

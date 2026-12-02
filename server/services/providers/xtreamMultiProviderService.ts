@@ -2297,13 +2297,16 @@ async function fetchProviderPlaylistText(
     if (
       res.status === 401 ||
       res.status === 403 ||
-      res.status === 404 ||
       res.status === 407 ||
       res.status === 429 ||
       res.status === 509
     ) {
       void res.body?.cancel().catch(() => {});
       return { text: '', baseUrl: targetUrl, rejectedAuth: true, status: res.status };
+    }
+    if (res.status === 404) {
+      void res.body?.cancel().catch(() => {});
+      return { text: '', baseUrl: targetUrl, rejectedAuth: false, status: res.status };
     }
     if (res.ok) {
       const text = await res.text();
@@ -2486,9 +2489,6 @@ export async function resolveProviderLiveManifest(
           continue;
         }
       }
-
-      // Cool down unresponsive account briefly so subsequent polls immediately rotate to a healthy one
-      markAccountCooldown(provider.id, account, 20_000);
     }
 
     if (!isTestEnv) {
@@ -2526,7 +2526,8 @@ export async function resolveProviderSubPlaylist(
 
 export async function fetchProviderOpaqueSegment(
   tokenWithExt: string,
-  rangeHeader?: string
+  rangeHeader?: string,
+  opts?: { maxBytes?: number; timeoutMs?: number; skipCurl?: boolean }
 ): Promise<{ status: number; contentType: string; buffer: Buffer } | null> {
   const token = String(tokenWithExt || '').replace(/\.[a-z0-9]+$/i, '').trim();
   if (!rangeHeader) {
@@ -2547,10 +2548,55 @@ export async function fetchProviderOpaqueSegment(
   };
   if (rangeHeader) headers['Range'] = rangeHeader;
 
+  let maxBytes = opts?.maxBytes || 0;
+  if (!maxBytes && rangeHeader) {
+    const rm = rangeHeader.match(/bytes=0-(\d+)/i);
+    if (rm?.[1]) {
+      const endByte = Number(rm[1]);
+      if (Number.isFinite(endByte) && endByte > 0) {
+        maxBytes = endByte + 1;
+      }
+    }
+  }
+
+  const reqTimeoutMs = opts?.timeoutMs || 12_000;
+  const controller = new AbortController();
+  const hardTimer = setTimeout(() => controller.abort(), reqTimeoutMs);
+
   try {
-    const res = await streamingFetch(entry.rawUrl, { headers, timeoutMs: 12_000 });
+    const res = await streamingFetch(entry.rawUrl, {
+      headers,
+      timeoutMs: reqTimeoutMs,
+      signal: controller.signal,
+    });
     if (res.ok || res.status === 206) {
-      const buf = Buffer.from(await res.arrayBuffer());
+      let buf: Buffer;
+      if (maxBytes > 0 && res.body) {
+        const reader = res.body.getReader();
+        const chunks: Buffer[] = [];
+        let total = 0;
+        try {
+          while (total < maxBytes) {
+            const { done, value } = await reader.read();
+            if (done || !value) break;
+            const piece = Buffer.from(value);
+            const remaining = maxBytes - total;
+            if (piece.length > remaining) {
+              chunks.push(piece.subarray(0, remaining));
+              total += remaining;
+              break;
+            }
+            chunks.push(piece);
+            total += piece.length;
+          }
+        } finally {
+          void reader.cancel().catch(() => {});
+          controller.abort();
+        }
+        buf = Buffer.concat(chunks, total);
+      } else {
+        buf = Buffer.from(await res.arrayBuffer());
+      }
       if (buf.length > 0) {
         return {
           status: res.status,
@@ -2558,12 +2604,20 @@ export async function fetchProviderOpaqueSegment(
           buffer: buf,
         };
       }
+    } else {
+      void res.body?.cancel().catch(() => {});
     }
   } catch {
-    // curl fallback
+    // curl fallback below unless skipped
+  } finally {
+    clearTimeout(hardTimer);
   }
 
-  const curlRes = await curlGetBufferWithStatus(entry.rawUrl, headers, 12).catch(() => ({
+  if (opts?.skipCurl) {
+    return null;
+  }
+
+  const curlRes = await curlGetBufferWithStatus(entry.rawUrl, headers, 10).catch(() => ({
     buf: Buffer.alloc(0),
     status: 502,
   }));
@@ -2925,10 +2979,14 @@ export async function streamProviderVodOrSeries(
         timeoutMs: 12_000,
       });
 
+      if (upstream.status === 404) {
+        void upstream.body?.cancel().catch(() => {});
+        continue;
+      }
+
       if (
         upstream.status === 401 ||
         upstream.status === 403 ||
-        upstream.status === 404 ||
         upstream.status === 407 ||
         upstream.status === 429
       ) {
@@ -3092,13 +3150,17 @@ export async function probeProviderLiveHealth(
 
     if (segTokenMatch?.[1]) {
       let segTimedOut = false;
-      let seg = await Promise.race([
-        fetchProviderOpaqueSegment(segTokenMatch[1], 'bytes=0-655359').catch(() => null),
+      const seg = await Promise.race([
+        fetchProviderOpaqueSegment(segTokenMatch[1], 'bytes=0-393215', {
+          maxBytes: 393_216,
+          timeoutMs: 2_600,
+          skipCurl: true,
+        }).catch(() => null),
         new Promise<null>((r) =>
           setTimeout(() => {
             segTimedOut = true;
             r(null);
-          }, 3_400)
+          }, 2_700)
         ),
       ]);
       if (!seg || !seg.buffer || seg.buffer.length < 564) {
@@ -3139,38 +3201,20 @@ export async function probeProviderLiveHealth(
       }
 
       const probeKey = `${providerId}:${cleanId}`;
-      let codecInfo =
+      const codecInfo =
         probedStreamCache.get(probeKey) ||
         (await probeDvbStreamFromBuffer(
-          seg.buffer.subarray(0, Math.min(655_360, seg.buffer.length)),
+          seg.buffer.subarray(0, Math.min(393_216, seg.buffer.length)),
           probeKey
         ).catch(() => null));
 
-      if (
-        codecInfo?.hasAudio &&
-        ((codecInfo.audioSampleRate !== undefined && codecInfo.audioSampleRate <= 0) ||
-          (codecInfo.audioChannels !== undefined && codecInfo.audioChannels <= 0)) &&
-        seg.buffer.length <= 700_000
-      ) {
-        const widerSeg = await Promise.race([
-          fetchProviderOpaqueSegment(segTokenMatch[1], 'bytes=0-1572863').catch(() => null),
-          new Promise<null>((r) => setTimeout(() => r(null), 2_200)),
-        ]);
-        if (widerSeg?.buffer && widerSeg.buffer.length > seg.buffer.length) {
-          seg = widerSeg;
-          codecInfo =
-            (await probeDvbStreamFromBuffer(
-              seg.buffer.subarray(0, Math.min(1_572_864, seg.buffer.length)),
-              probeKey
-            ).catch(() => null)) || codecInfo;
-        }
-      }
-
       if (codecInfo) {
+        const hasDeclaredAudioCodec = Boolean(codecInfo.hasAudio && codecInfo.audioCodec);
         if (
           !codecInfo.hasAudio ||
-          (codecInfo.audioSampleRate !== undefined && codecInfo.audioSampleRate <= 0) ||
-          (codecInfo.audioChannels !== undefined && codecInfo.audioChannels <= 0)
+          (!hasDeclaredAudioCodec &&
+            ((codecInfo.audioSampleRate !== undefined && codecInfo.audioSampleRate <= 0) ||
+              (codecInfo.audioChannels !== undefined && codecInfo.audioChannels <= 0)))
         ) {
           const noAudioRes: LiveHealthProbeResult = {
             ok: false,
@@ -3180,9 +3224,7 @@ export async function probeProviderLiveHealth(
             fps: codecInfo.fps ? Math.round(codecInfo.fps) : fps,
             reason: 'Señal descartada por llegar sin pista de audio válida.',
           };
-          if (!codecInfo.hasAudio) {
-            liveHealthProbeCache.set(streamKey, noAudioRes);
-          }
+          liveHealthProbeCache.set(streamKey, noAudioRes);
           return noAudioRes;
         }
 

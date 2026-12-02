@@ -106,6 +106,17 @@ function clearVideoWatchdog() {
 }
 
 var videoAudioOnlyStartedAt = 0;
+var videoStableAnchorTime = -1;
+var videoStableAnchorSince = 0;
+var videoStableTrackSaved = false;
+var tvLastPairedSourceUrl = '';
+var tvPairedChannelFailoverKey = '';
+
+function resetStablePlaybackTracker() {
+  videoStableAnchorTime = -1;
+  videoStableAnchorSince = 0;
+  videoStableTrackSaved = false;
+}
 
 function stopLiveStallMonitor() {
   if (videoStallWatchInterval) {
@@ -151,6 +162,15 @@ function startLiveStallMonitor() {
     if (videoLastProgressTime < 0 || Math.abs(curT - videoLastProgressTime) >= 0.05) {
       videoLastProgressTime = curT;
       videoStallStartedAt = 0;
+      if (!videoStableTrackSaved && activeLiveChannel && activeLiveChannel.id && typeof saveTvGoodTrackIndex === 'function') {
+        if (videoStableAnchorTime < 0) {
+          videoStableAnchorTime = curT;
+          videoStableAnchorSince = nowMs;
+        } else if (curT - videoStableAnchorTime >= 1.5 && nowMs - videoStableAnchorSince >= 3500) {
+          videoStableTrackSaved = true;
+          saveTvGoodTrackIndex(activeLiveChannel.id, activeLiveTrackIdx);
+        }
+      }
       return;
     }
     if (!videoStallStartedAt) {
@@ -173,9 +193,6 @@ function markVideoFrameActive() {
   videoAudioOnlyStartedAt = 0;
   videoLastProgressTime = Number(videoEl.currentTime || 0);
   videoStallStartedAt = 0;
-  if (activeLiveChannel && activeLiveChannel.id && typeof saveTvGoodTrackIndex === 'function') {
-    saveTvGoodTrackIndex(activeLiveChannel.id, activeLiveTrackIdx);
-  }
   if (standbyOverlay && standbyOverlay.style.display !== 'none') {
     standbyOverlay.style.display = 'none';
   }
@@ -209,21 +226,25 @@ if (videoEl) {
   videoEl.addEventListener('error', function () {
     if (tvNativeHlsAttemptActive) return;
     if (currentMode === 'idle' || currentMode === 'embed' || currentMode === 'youtube') return;
-    if (!isLocalPlayback) {
-      if (currentMode === 'hls' && currentUrl && currentUrl.indexOf('/api/hls-proxy') !== -1 && currentUrl.indexOf('abs=1') === -1) {
-        var absUrl = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'abs=1';
-        applyVideoState({
-          mode: 'hls',
-          url: absUrl,
-          title: hudTitle.textContent,
-          subtitle: hudSub.textContent,
-          currentTime: videoEl.currentTime || 0,
-          isPlaying: true,
-          isLive: currentIsLive
-        }, true);
-        return;
-      }
-      showStandbyError(hudTitle.textContent || 'RIFFAN TV', tvT('signalTempUnavail') + ' (Smart TV Decode Error).');
+    if (
+      !isLocalPlayback &&
+      currentMode === 'hls' &&
+      currentUrl &&
+      currentUrl.indexOf('/api/hls-proxy') !== -1 &&
+      currentUrl.indexOf('abs=1') === -1 &&
+      !activeLiveChannel
+    ) {
+      var absUrl = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'abs=1';
+      applyVideoState({
+        mode: 'hls',
+        url: absUrl,
+        title: hudTitle.textContent,
+        subtitle: hudSub.textContent,
+        currentTime: videoEl.currentTime || 0,
+        isPlaying: true,
+        isLive: currentIsLive,
+        _internalFailover: true
+      }, true);
       return;
     }
     triggerPlaybackFailover('Video decode error');
@@ -275,32 +296,200 @@ function playVideoSafely(targetResumeSec, shouldPlay) {
   }
 }
 
-function triggerPlaybackFailover(reasonText) {
-  if (autoFailoverLock) return;
-  if (!isLocalPlayback) {
-    autoFailoverLock = true;
-    clearVideoWatchdog();
-    if (currentUrl && currentUrl.indexOf('/api/hls-proxy') !== -1 && currentUrl.indexOf('abs=1') === -1) {
-      var upgraded = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'abs=1';
-      autoFailoverLock = false;
-      applyVideoState({
-        mode: currentMode,
-        url: upgraded,
-        title: hudTitle.textContent,
-        subtitle: hudSub.textContent,
-        currentTime: videoEl.currentTime || 0,
-        isPlaying: true,
-        isLive: currentIsLive
-      }, true);
-      return;
+function normTvTitleKey(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/\s*\(?\s*(?:1080p|720p|4k|uhd|hd|fhd|sd|es|directo)\s*\)?/gi, ' ')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function hydratePairedLiveContext(vs) {
+  if (!vs || !vs.isLive) {
+    if (!vs || !vs.isLive) {
+      activeLiveChannel = null;
+      localTracks = Array.isArray(vs && vs.tracks) ? vs.tracks.slice() : [];
+      localTrackIdx = typeof (vs && vs.activeTrackIndex) === 'number' ? vs.activeTrackIndex : 0;
     }
-    showStandbyError(hudTitle.textContent || 'RIFFAN TV', tvT('signalTempUnavail') + (reasonText ? ' (' + reasonText + ')' : '') + '.');
     return;
   }
+
+  var tdtPool = (typeof catalogData !== 'undefined' && catalogData && Array.isArray(catalogData.tdt)) ? catalogData.tdt : [];
+  var vsKey = normTvTitleKey(vs.title || '');
+  var matchedCh = null;
+  var i;
+  if (vs.channelId) {
+    for (i = 0; i < tdtPool.length; i++) {
+      if (tdtPool[i] && tdtPool[i].id === vs.channelId) {
+        matchedCh = tdtPool[i];
+        break;
+      }
+    }
+  }
+  if (!matchedCh && vsKey) {
+    for (i = 0; i < tdtPool.length; i++) {
+      if (!tdtPool[i]) continue;
+      var cKey = normTvTitleKey(tdtPool[i].name);
+      if (cKey && (cKey === vsKey || vsKey.indexOf(cKey) === 0 || cKey.indexOf(vsKey) === 0)) {
+        matchedCh = tdtPool[i];
+        break;
+      }
+    }
+  }
+
+  var mergedTracks = [];
+  var seenUrls = {};
+  var incomingTracks = Array.isArray(vs.tracks) ? vs.tracks : [];
+  for (i = 0; i < incomingTracks.length; i++) {
+    var it = incomingTracks[i];
+    if (!it) continue;
+    var iUrl = it.sourceUrl || it.resolvedStreamUrl || '';
+    if (!iUrl || seenUrls[iUrl]) continue;
+    seenUrls[iUrl] = true;
+    mergedTracks.push({
+      id: it.id || ('paired-tr-' + mergedTracks.length),
+      label: it.label || ('Señal ' + (mergedTracks.length + 1)),
+      lang: it.lang || 'ES',
+      quality: it.quality || '1080p',
+      sourceUrl: it.sourceUrl || iUrl,
+      resolvedStreamUrl: it.resolvedStreamUrl || '',
+      resolverType: it.resolverType || 'tdt_hls'
+    });
+  }
+  if (matchedCh && Array.isArray(matchedCh.channels)) {
+    for (i = 0; i < matchedCh.channels.length; i++) {
+      var mt = matchedCh.channels[i];
+      if (!mt) continue;
+      var mUrl = mt.sourceUrl || mt.resolvedStreamUrl || '';
+      if (!mUrl || seenUrls[mUrl]) continue;
+      seenUrls[mUrl] = true;
+      mergedTracks.push({
+        id: mt.id || (matchedCh.id + '-tr-' + i),
+        label: mt.label || ('Señal ' + (mergedTracks.length + 1)),
+        lang: mt.lang || 'ES',
+        quality: mt.quality || '1080p',
+        sourceUrl: mt.sourceUrl || mUrl,
+        resolvedStreamUrl: mt.resolvedStreamUrl || '',
+        resolverType: mt.resolverType || 'tdt_hls'
+      });
+    }
+  }
+
+  var synthId = (matchedCh && matchedCh.id) || vs.channelId || ('paired-' + (vsKey || 'live'));
+  activeLiveChannel = {
+    id: synthId,
+    name: (matchedCh && matchedCh.name) || vs.title || 'Live TV',
+    network: (matchedCh && matchedCh.network) || '',
+    category: (matchedCh && matchedCh.category) || '',
+    logoUrl: vs.logoUrl || (matchedCh && matchedCh.logoUrl) || '',
+    channels: mergedTracks,
+    _activeBackupUrl: vs.backupStreamUrl || ''
+  };
+  tvPairedChannelFailoverKey = synthId;
+  localTracks = mergedTracks;
+
+  var foundIdx = typeof vs.activeTrackIndex === 'number' ? vs.activeTrackIndex : 0;
+  var curRaw = vs.rawSourceUrl || vs.url || '';
+  if (curRaw) {
+    for (i = 0; i < mergedTracks.length; i++) {
+      if (mergedTracks[i].sourceUrl === curRaw || mergedTracks[i].resolvedStreamUrl === vs.url) {
+        foundIdx = i;
+        break;
+      }
+    }
+  }
+  if (foundIdx < 0 || foundIdx >= mergedTracks.length) foundIdx = 0;
+  activeLiveTrackIdx = foundIdx;
+  localTrackIdx = foundIdx;
+
+  if (btnDockAudio) {
+    if (mergedTracks.length > 1) {
+      btnDockAudio.style.display = 'inline-flex';
+      btnDockAudio.textContent = mergedTracks[foundIdx].label || ('Señal ' + (foundIdx + 1));
+    } else {
+      btnDockAudio.style.display = 'none';
+    }
+  }
+}
+
+function playPairedBackupTrack(ch, nextTrackIdx, reasonText) {
+  var nextTr = ch.channels[nextTrackIdx];
+  if (!nextTr) {
+    showStandbyError(ch.name || hudTitle.textContent, tvT('signalTempUnavail') + (reasonText ? ' (' + reasonText + ')' : '') + '.');
+    return;
+  }
+  activeLiveTrackIdx = nextTrackIdx;
+  localTrackIdx = nextTrackIdx;
+  if (btnDockAudio && ch.channels.length > 1) {
+    btnDockAudio.textContent = nextTr.label || ('Señal ' + (nextTrackIdx + 1));
+  }
+  var candUrl = nextTr.resolvedStreamUrl || nextTr.sourceUrl || nextTr.url || '';
+  var rType = nextTr.resolverType || 'tdt_hls';
+  var isDirectReady =
+    candUrl.indexOf('/api/') === 0 ||
+    (typeof isDirectCorsPublicStream === 'function' && isDirectCorsPublicStream(candUrl)) ||
+    /\.m3u8(\?|$)/i.test(candUrl);
+
+  var launchUrl = function (finalUrl) {
+    autoFailoverLock = false;
+    applyVideoState(
+      {
+        mode: /\.(mp4|mkv|webm)(\?|$)/i.test(finalUrl) ? 'direct' : 'hls',
+        url: finalUrl,
+        title: ch.name || hudTitle.textContent,
+        subtitle: (ch.network || 'TV en Directo') + ' · ' + (nextTr.label || ('Señal ' + (nextTrackIdx + 1))),
+        logoUrl: ch.logoUrl || '',
+        isPlaying: true,
+        isLive: true,
+        currentTime: 0,
+        _internalFailover: true
+      },
+      true
+    );
+  };
+
+  if (isDirectReady) {
+    launchUrl(candUrl);
+    return;
+  }
+
+  var q =
+    'resolverType=' + encodeURIComponent(rType) +
+    '&url=' + encodeURIComponent(candUrl) +
+    '&title=' + encodeURIComponent(ch.name || 'Live TV');
+  xhrJson('GET', '/api/extract/stream?' + q, null, function (err, data) {
+    if (activeLiveChannel !== ch) return;
+    if (!err && data && data.success && data.streamUrl) {
+      nextTr.resolvedStreamUrl = data.streamUrl;
+      launchUrl(data.streamUrl);
+      return;
+    }
+    autoFailoverLock = false;
+    triggerPlaybackFailover('Servidor alternativo no disponible');
+  });
+}
+
+function triggerPlaybackFailover(reasonText) {
+  if (autoFailoverLock) return;
   autoFailoverLock = true;
   clearVideoWatchdog();
 
-  // Live TV channel multi-track & IPTV failover (strictly stays on the same channel)
+  if (!isLocalPlayback && !activeLiveChannel && currentUrl && currentUrl.indexOf('/api/hls-proxy') !== -1 && currentUrl.indexOf('abs=1') === -1) {
+    var upgraded = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'abs=1';
+    autoFailoverLock = false;
+    applyVideoState({
+      mode: currentMode,
+      url: upgraded,
+      title: hudTitle.textContent,
+      subtitle: hudSub.textContent,
+      currentTime: videoEl.currentTime || 0,
+      isPlaying: true,
+      isLive: currentIsLive,
+      _internalFailover: true
+    }, true);
+    return;
+  }
+
+  // Live TV channel multi-track & IPTV failover (works both locally on TV and when cast from mobile!)
   if (activeLiveChannel) {
     var ch = activeLiveChannel;
     var totalChTracks = ch.channels ? ch.channels.length : 0;
@@ -311,8 +500,40 @@ function triggerPlaybackFailover(reasonText) {
     if (deadHostKey) {
       activeLiveFailedHostKeys[deadHostKey] = true;
     }
-    if (ch.id && curTrackUrl && typeof recordTvTrackFailure === 'function') {
-      recordTvTrackFailure(ch.id, curTrackUrl, reasonText || 'tv_failover');
+    var curUrlHostKey = extractTvTrackHostKey(currentUrl || '');
+    if (curUrlHostKey) {
+      activeLiveFailedHostKeys[curUrlHostKey] = true;
+    }
+    if (ch.id && (curTrackUrl || currentUrl) && typeof recordTvTrackFailure === 'function') {
+      recordTvTrackFailure(ch.id, curTrackUrl || currentUrl, reasonText || 'tv_failover');
+    }
+
+    if (Array.isArray(ch._healthyBackupQueue) && ch._healthyBackupQueue.length > 0) {
+      while (ch._healthyBackupQueue.length > 0) {
+        var queuedUrl = ch._healthyBackupQueue.shift();
+        var qHost = extractTvTrackHostKey(queuedUrl);
+        if (queuedUrl && queuedUrl !== currentUrl && (!qHost || !activeLiveFailedHostKeys[qHost])) {
+          showToast(tvT('switchingBackup'));
+          setTimeout(function () {
+            autoFailoverLock = false;
+            applyVideoState(
+              {
+                mode: /\.(mp4|mkv|webm)(\?|$)/i.test(queuedUrl) ? 'direct' : 'hls',
+                url: queuedUrl,
+                title: hudTitle.textContent,
+                subtitle: hudSub.textContent,
+                logoUrl: ch.logoUrl || '',
+                isPlaying: true,
+                isLive: true,
+                currentTime: 0,
+                _internalFailover: true
+              },
+              true
+            );
+          }, 100);
+          return;
+        }
+      }
     }
 
     if (
@@ -334,7 +555,8 @@ function triggerPlaybackFailover(reasonText) {
             logoUrl: ch.logoUrl || '',
             isPlaying: true,
             isLive: true,
-            currentTime: 0
+            currentTime: 0,
+            _internalFailover: true
           },
           true
         );
@@ -371,11 +593,15 @@ function triggerPlaybackFailover(reasonText) {
       showToast(tvT('switchingBackup') + ' (' + (nextTrackIdx + 1) + '/' + totalChTracks + ')');
       setTimeout(function () {
         autoFailoverLock = false;
-        playTdtChannelOnTv(ch, nextTrackIdx, true);
+        if (isLocalPlayback) {
+          playTdtChannelOnTv(ch, nextTrackIdx, true);
+        } else {
+          playPairedBackupTrack(ch, nextTrackIdx, reasonText);
+        }
       }, 150);
       return;
     }
-    if (ch.id && currentUrl.indexOf('/api/iptv/live/') === -1) {
+    if (ch.id && ch.id.indexOf('paired-') !== 0 && currentUrl.indexOf('/api/iptv/live/') === -1) {
       showToast(tvT('connectingIptv'));
       setTimeout(function () {
         autoFailoverLock = false;
@@ -388,14 +614,15 @@ function triggerPlaybackFailover(reasonText) {
             logoUrl: ch.logoUrl || '',
             isPlaying: true,
             isLive: true,
-            currentTime: 0
+            currentTime: 0,
+            _internalFailover: true
           },
           true
         );
       }, 150);
       return;
     }
-    showStandbyError(ch.name, tvT('signalTempUnavail') + (reasonText ? ' (' + reasonText + ')' : '') + '.');
+    showStandbyError(ch.name || hudTitle.textContent, tvT('signalTempUnavail') + (reasonText ? ' (' + reasonText + ')' : '') + '.');
     return;
   }
 
@@ -425,7 +652,11 @@ function showStandbyError(titleStr, msgStr) {
   videoEl.style.display = 'none';
   if (standbySpinner) standbySpinner.style.display = 'none';
   if (btnStandbyRetry) {
-    btnStandbyRetry.style.display = (localTracks && localTracks.length > 1) ? 'inline-flex' : 'none';
+    var canRetry = Boolean(
+      (localTracks && localTracks.length > 1) ||
+      (activeLiveChannel && ((activeLiveChannel.channels && activeLiveChannel.channels.length > 1) || activeLiveChannel.id))
+    );
+    btnStandbyRetry.style.display = canRetry ? 'inline-flex' : 'none';
   }
   standbyOverlay.style.display = 'flex';
   standbyRoomPill.textContent = tvT('signalUnavailable');
@@ -447,6 +678,31 @@ function applyVideoState(vs, forceReload) {
   var shouldPlay = Boolean(vs.isPlaying);
   var isLive = Boolean(vs.isLive);
   var targetSec = !isLive && vs.currentTime > 0 ? Number(vs.currentTime) : 0;
+
+  if (isPaired && !vs._internalFailover && !forceReload && nextMode !== 'idle' && nextUrl) {
+    if (
+      nextUrl === tvLastPairedSourceUrl &&
+      currentMode !== 'idle' &&
+      activeLiveChannel &&
+      tvPairedChannelFailoverKey === (activeLiveChannel.id || vs.channelId || '')
+    ) {
+      if (nextMode === 'hls' || nextMode === 'direct') {
+        if (!isLive && Math.abs((videoEl.currentTime || 0) - targetSec) > 3.5) {
+          try { videoEl.currentTime = targetSec; } catch (e) {}
+        }
+        if (shouldPlay && videoEl.paused) playVideoSafely(0, true);
+        else if (!shouldPlay && !videoEl.paused) videoEl.pause();
+      }
+      return;
+    }
+    tvLastPairedSourceUrl = nextUrl;
+    activeLiveFailedTrackIdxs = {};
+    activeLiveFailedHostKeys = {};
+    hydratePairedLiveContext(vs);
+  } else if (isPaired && !vs._internalFailover && nextMode === 'idle') {
+    tvLastPairedSourceUrl = '';
+    tvPairedChannelFailoverKey = '';
+  }
 
   hudTitle.textContent = vs.title || 'RIFFAN TV';
   hudSub.textContent = vs.subtitle || (isPaired ? tvT('roomPrefix') + currentRoomId.toUpperCase() + ' · 1080p' : 'Smart TV 1080p');
@@ -516,6 +772,7 @@ function applyVideoState(vs, forceReload) {
   currentUrl = nextUrl;
   currentIsLive = isLive;
   autoFailoverLock = false;
+  resetStablePlaybackTracker();
   clearVideoWatchdog();
   if (!isLive) {
     revealHud();
@@ -597,7 +854,10 @@ function applyVideoState(vs, forceReload) {
     currentUrl = nextUrl;
   }
   if (typeof applyTvHdrEnhancerPreset === 'function') {
-    applyTvHdrEnhancerPreset(typeof activeTvHdrPreset === 'string' ? activeTvHdrPreset : 'auto', false);
+    var effHdr = typeof resolveTvEffectiveHdrPreset === 'function'
+      ? resolveTvEffectiveHdrPreset(vs.title, vs.subtitle, activeLiveChannel)
+      : (typeof activeTvHdrPreset === 'string' ? activeTvHdrPreset : 'auto');
+    applyTvHdrEnhancerPreset(effHdr, false);
   }
   var scheduleVideoWatchdog = function (timeoutMs) {
     clearVideoWatchdog();

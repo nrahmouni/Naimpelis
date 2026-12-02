@@ -120,7 +120,7 @@ export function createDefaultImageEnhancerByCategory(): ImageEnhancerByCategory 
   return {
     futbol: {
       enabled: true,
-      profile: 'auto',
+      profile: 'sports_hdr',
       intensity: 'pro',
       sharpnessOffset: 0,
       hdrOffset: 0,
@@ -182,8 +182,13 @@ export function loadImageEnhancerByCategory(): ImageEnhancerByCategory {
     const raw = localStorage.getItem(IMAGE_ENHANCER_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<ImageEnhancerByCategory>;
+    const futbolCfg = sanitizeCategoryConfig(parsed.futbol, defaults.futbol);
+    // Upgrade legacy saved 'auto' on sports category to explicit Fútbol HDR
+    if (futbolCfg.profile === 'auto') {
+      futbolCfg.profile = 'sports_hdr';
+    }
     return {
-      futbol: sanitizeCategoryConfig(parsed.futbol, defaults.futbol),
+      futbol: futbolCfg,
       tv: sanitizeCategoryConfig(parsed.tv, defaults.tv),
       cine: sanitizeCategoryConfig(parsed.cine, defaults.cine),
     };
@@ -202,7 +207,7 @@ export function saveImageEnhancerByCategory(state: ImageEnhancerByCategory): voi
 }
 
 const SPORTS_TITLE_PATTERN =
-  /\b(vs\.?|liga|laliga|champions|uefa|premier|bundesliga|serie a|copa del rey|f[uú]tbol|futbol|dazn|movistar|espn|gol\b|beinsports|match|partido|directo)\b/i;
+  /\b(vs\.?|liga|laliga|hypermotion|champions|uefa|premier|bundesliga|serie a|copa del rey|f[uú]tbol|futbol|dazn|movistar\s*(?:laliga|champions|deportes|vamos|hypermotion|golf|f1|nba|motogp)|m\+\s*(?:laliga|champions|deportes|vamos)|eurosport|teledeporte|\btdp\b|esport\s*3|real\s*madrid\s*tv|\brmtv\b|barca\s*tv|vamos|tnt\s*sports|sky\s*sports|dsports|espn|gol\b|gol\s*play|beinsports|bein|\bf1\b|formula\s*1|motogp|\bnba\b|\bufc\b|tenis|cricket|deportes|golf|match|partido)\b/i;
 
 export function resolveEnhancerCategory(input: {
   isLive: boolean;
@@ -214,10 +219,10 @@ export function resolveEnhancerCategory(input: {
   if (input.hasMatchContext) return 'futbol';
 
   const world = String(input.activeWorld || '').toLowerCase();
-  if (world === 'futbol' || world === 'champions') return 'futbol';
+  if (world === 'futbol' || world === 'champions' || world === 'movistardazn') return 'futbol';
 
   const combinedText = `${input.title || ''} ${input.subtitle || ''}`;
-  if (input.isLive && (world === 'movistardazn' || SPORTS_TITLE_PATTERN.test(combinedText))) {
+  if (input.isLive && SPORTS_TITLE_PATTERN.test(combinedText)) {
     return 'futbol';
   }
 

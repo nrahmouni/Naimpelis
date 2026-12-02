@@ -6,9 +6,13 @@ import {
   Download,
   Film,
   Loader2,
+  Mic,
   Play,
+  RotateCcw,
   Search,
+  ShieldCheck,
   Sparkles,
+  Square,
   Trash2,
   Tv,
   X,
@@ -52,6 +56,9 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   const autoSaveToDrive = useDriveStore((s) => s.autoSaveToDrive);
   const connectDrive = useDriveStore((s) => s.connectDrive);
   const startMovieRecap = useDriveStore((s) => s.startMovieRecap);
+  const cancelMovieRecap = useDriveStore((s) => s.cancelMovieRecap);
+  const retryMovieRecapPart = useDriveStore((s) => s.retryMovieRecapPart);
+  const subscribeMovieRecapStream = useDriveStore((s) => s.subscribeMovieRecapStream);
   const refreshMovieRecapJobs = useDriveStore((s) => s.refreshMovieRecapJobs);
   const movieRecapJobs = useDriveStore((s) => s.movieRecapJobs);
   const deleteMovieRecap = useDriveStore((s) => s.deleteMovieRecap);
@@ -64,7 +71,13 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   const [audioLang, setAudioLang] = useState('ES');
   const [partLayout, setPartLayout] = useState<'4_parts' | '5_parts'>('4_parts');
   const [speedMode, setSpeedMode] = useState<'turbo' | 'hd'>('turbo');
+  const [targetDurationMin, setTargetDurationMin] = useState<3 | 5 | 10>(10);
+  const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16'>('16:9');
+  const [spoilerFree, setSpoilerFree] = useState(false);
+  const [narrationEnabled, setNarrationEnabled] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [retryingPartKey, setRetryingPartKey] = useState<string | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [activeJobSnapshot, setActiveJobSnapshot] = useState<MovieRecapJobClient | null>(null);
   const [previewVideoUrl, setPreviewVideoUrl] = useState<string | null>(null);
@@ -145,31 +158,10 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
 
   useEffect(() => {
     if (!isOpen || !activeJobId) return;
-    let cancelled = false;
-
-    const pollOnce = async () => {
-      try {
-        const res = await fetch(`/api/clips/movie-recap/${encodeURIComponent(activeJobId)}`);
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as { job?: MovieRecapJobClient };
-        if (data?.job && !cancelled) {
-          setActiveJobSnapshot(data.job);
-          void refreshMovieRecapJobs();
-        }
-      } catch {
-        // ignore polling error
-      }
-    };
-
-    void pollOnce();
-    const timer = window.setInterval(() => {
-      void pollOnce();
-    }, 2500);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [isOpen, activeJobId, refreshMovieRecapJobs]);
+    return subscribeMovieRecapStream(activeJobId, (job) => {
+      setActiveJobSnapshot(job);
+    });
+  }, [isOpen, activeJobId, subscribeMovieRecapStream]);
 
   // Progressive parallel upload: as soon as each part finishes rendering, upload immediately to Drive when autoSaveToDrive is on
   useEffect(() => {
@@ -216,6 +208,10 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
         preferLang: audioLang,
         layout: partLayout,
         speedMode,
+        targetDurationMin,
+        aspectRatio,
+        spoilerFree,
+        narrationEnabled,
         movidyUrl: selectedMovie.movidyUrl,
         gnulaUrl: selectedMovie.gnulaUrl,
         vestUrl: selectedMovie.vestUrl,
@@ -225,8 +221,8 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       setActiveJobSnapshot(job);
       setStatusMessage(
         speedMode === 'turbo'
-          ? `⚡ Generando en Modo Turbo por partes para "${job.title}". La Parte 1 aparecerá en segundos.`
-          : `🎬 Generando en Cine HD para "${job.title}". Cada parte aparecerá lista en cuanto termine.`
+          ? `⚡ Generando en Modo Turbo (${targetDurationMin} min · ${aspectRatio}) para "${job.title}". La Parte 1 aparecerá en segundos.`
+          : `🎬 Generando en Cine HD (${targetDurationMin} min · ${aspectRatio}) para "${job.title}". Cada parte aparecerá lista en cuanto termine.`
       );
     } catch (err) {
       setStatusMessage(
@@ -234,6 +230,33 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleCancelJob = async (jobId: string) => {
+    triggerHaptic('medium');
+    setCancelling(true);
+    try {
+      const updated = await cancelMovieRecap(jobId);
+      if (updated) {
+        setActiveJobSnapshot(updated);
+        setStatusMessage('Resumen cancelado.');
+      }
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const handleRetryPart = async (jobId: string, partKey: string) => {
+    triggerHaptic('medium');
+    setRetryingPartKey(partKey);
+    try {
+      const updated = await retryMovieRecapPart(jobId, partKey);
+      if (updated) {
+        setActiveJobSnapshot(updated);
+      }
+    } finally {
+      setRetryingPartKey(null);
     }
   };
 
@@ -315,7 +338,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       aria-modal="true"
       aria-label="Estudio de Resumen de Películas 10 min"
     >
-      <div className="w-full sm:max-w-3xl max-h-[92dvh] rounded-t-3xl sm:rounded-3xl bg-[#0B0D14] border border-white/15 shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full sm:max-w-3xl max-h-[92dvh] rounded-t-3xl sm:rounded-3xl bg-[#000000] border border-white/15 shadow-2xl flex flex-col overflow-hidden">
         <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#9146FF] to-[#38BDF8] flex items-center justify-center text-white shrink-0 shadow-lg">
@@ -323,10 +346,10 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
             </span>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
-                Resumen de Película · 10 Minutos por Partes
+                Resumen de Película · {targetDurationMin} Minutos por Partes
               </h2>
               <p className="text-[11px] text-zinc-400 truncate">
-                Elige cualquier película, divídela en capítulos y guárdala en tu Google Drive
+                Elige duración, formato ({aspectRatio}), modo sin spoilers y guárdalo en Google Drive
               </p>
             </div>
           </div>
@@ -421,8 +444,8 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                     <h3 className="text-sm font-extrabold text-white truncate">
                       {selectedMovie.title}
                     </h3>
-                    <p className="text-[11px] text-zinc-300">
-                      {selectedMovie.year || 'HD'} · Resumen de 10:00 min en capítulos MP4
+                    <p className="text-[11px] text-zinc-300 tabular-nums">
+                      {selectedMovie.year || 'HD'} · Resumen de {targetDurationMin}:00 min ({aspectRatio})
                     </p>
                   </div>
                 </div>
@@ -443,7 +466,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
           <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-zinc-300">
-                2. Estructura (10 min exactos)
+                2. Estructura ({targetDurationMin} min)
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -456,7 +479,9 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                   }`}
                 >
                   <p className="text-xs font-bold">4 Partes</p>
-                  <p className="text-[10px] text-zinc-400">2m 30s c/u</p>
+                  <p className="text-[10px] text-zinc-400 tabular-nums">
+                    {Math.round((targetDurationMin * 60) / 4)}s c/u
+                  </p>
                 </button>
                 <button
                   type="button"
@@ -468,7 +493,9 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                   }`}
                 >
                   <p className="text-xs font-bold">5 Partes</p>
-                  <p className="text-[10px] text-zinc-400">2m 00s c/u</p>
+                  <p className="text-[10px] text-zinc-400 tabular-nums">
+                    {Math.round((targetDurationMin * 60) / 5)}s c/u
+                  </p>
                 </button>
               </div>
             </div>
@@ -531,6 +558,94 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
             </div>
           </section>
 
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-zinc-300">
+                5. Duración total
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([3, 5, 10] as const).map((minVal) => (
+                  <button
+                    key={minVal}
+                    type="button"
+                    onClick={() => setTargetDurationMin(minVal)}
+                    className={`h-10 rounded-xl border text-xs font-bold tabular-nums cursor-pointer transition-colors ${
+                      targetDurationMin === minVal
+                        ? 'bg-[#9146FF]/25 border-[#A78BFA] text-white'
+                        : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    {minVal} min
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-zinc-300">
+                6. Formato vídeo
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAspectRatio('16:9')}
+                  className={`h-10 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                    aspectRatio === '16:9'
+                      ? 'bg-white text-black border-white'
+                      : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
+                  }`}
+                >
+                  16:9 Cine
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAspectRatio('9:16')}
+                  className={`h-10 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                    aspectRatio === '9:16'
+                      ? 'bg-white text-black border-white'
+                      : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
+                  }`}
+                >
+                  9:16 Reels
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-zinc-300">
+                7. Opciones extra
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={spoilerFree}
+                  onClick={() => setSpoilerFree((v) => !v)}
+                  className={`h-10 px-2 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                    spoilerFree
+                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                      : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Sin Spoilers</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={narrationEnabled}
+                  onClick={() => setNarrationEnabled((v) => !v)}
+                  className={`h-10 px-2 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                    narrationEnabled
+                      ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                      : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
+                  }`}
+                >
+                  <Mic className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Narración IA</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <button
               type="button"
@@ -544,7 +659,9 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                 <Sparkles className="w-4 h-4" />
               )}
               <span>
-                {submitting ? 'Iniciando motor FFmpeg...' : 'Crear Resumen 10 Min (Por Partes)'}
+                {submitting
+                  ? 'Iniciando motor FFmpeg...'
+                  : `Crear Resumen ${targetDurationMin} Min (Por Partes)`}
               </span>
             </button>
 
@@ -629,31 +746,55 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
             <section className="rounded-2xl bg-black/50 border border-white/12 p-4 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded-md bg-[#9146FF]/25 border border-[#A78BFA]/40 text-[10px] font-bold text-[#E9D5FF] uppercase">
+                  <div className="flex items-center gap-2 text-xs text-zinc-300">
+                    <span className="font-bold uppercase text-[#E9D5FF]">
                       {currentJob.status === 'completed'
                         ? 'Resumen Listo'
                         : currentJob.status === 'failed'
                           ? 'Error'
-                          : 'Procesando'}
+                          : currentJob.status === 'cancelled'
+                            ? 'Cancelado'
+                            : 'Procesando'}
                     </span>
+                    <span aria-hidden="true">·</span>
                     <h4 className="text-sm font-bold text-white truncate">{currentJob.title}</h4>
                   </div>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                  <p className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
                     {currentJob.statusMessage} · {currentJob.progressPct}%
                   </p>
                 </div>
 
-                {currentJob.parts.some((p) => p.status === 'ready') && (
-                  <button
-                    type="button"
-                    onClick={() => void handleUploadAllPartsToDrive(currentJob)}
-                    className="h-9 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/45 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <CloudUpload className="w-3.5 h-3.5" />
-                    <span>Guardar todo en Mi Drive</span>
-                  </button>
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  {(currentJob.status === 'queued' ||
+                    currentJob.status === 'resolving' ||
+                    currentJob.status === 'rendering' ||
+                    currentJob.status === 'stitching') && (
+                    <button
+                      type="button"
+                      disabled={cancelling}
+                      onClick={() => void handleCancelJob(currentJob.id)}
+                      className="h-9 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 disabled:opacity-50 border border-rose-400/45 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {cancelling ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Square className="w-3 h-3 fill-current" />
+                      )}
+                      <span>Cancelar</span>
+                    </button>
+                  )}
+
+                  {currentJob.parts.some((p) => p.status === 'ready') && (
+                    <button
+                      type="button"
+                      onClick={() => void handleUploadAllPartsToDrive(currentJob)}
+                      className="h-9 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/45 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CloudUpload className="w-3.5 h-3.5" />
+                      <span>Guardar todo en Mi Drive</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden">
@@ -715,6 +856,27 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                                 : 'En cola'}
                         </span>
                       </div>
+
+                      {part.status === 'error' && (
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <span className="text-[11px] text-rose-300 truncate">
+                            {part.error || 'Fallo al renderizar esta parte'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={retryingPartKey === part.partKey}
+                            onClick={() => void handleRetryPart(currentJob.id, part.partKey)}
+                            className="h-8 px-2.5 rounded-lg bg-white/[0.1] hover:bg-white/[0.18] disabled:opacity-50 text-[11px] font-bold text-white inline-flex items-center gap-1 cursor-pointer shrink-0"
+                          >
+                            {retryingPartKey === part.partKey ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <RotateCcw className="w-3 h-3 text-amber-300" />
+                            )}
+                            <span>Reintentar</span>
+                          </button>
+                        </div>
+                      )}
 
                       {part.status === 'ready' && part.videoUrl && (
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -787,10 +949,12 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                 <div className="rounded-xl bg-gradient-to-r from-[#9146FF]/15 to-emerald-500/15 border border-white/15 p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-extrabold text-white flex items-center gap-2">
-                      <span>Resumen Completo Unido (10:00 min)</span>
+                      <span className="tabular-nums">
+                        Resumen Completo Unido ({currentJob.targetDurationMin || 10}:00 min)
+                      </span>
                       {currentJob.masterSizeBytes && (
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-zinc-300">
-                          {Math.round(currentJob.masterSizeBytes / (1024 * 1024))} MB
+                        <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
+                          · {Math.round(currentJob.masterSizeBytes / (1024 * 1024))} MB
                         </span>
                       )}
                     </p>
@@ -802,23 +966,26 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        const mins = currentJob.targetDurationMin || 10;
                         setPreviewVideoUrl(currentJob.masterUrl || null);
-                        setPreviewTitle(`${currentJob.title} · Resumen Completo 10:00`);
+                        setPreviewTitle(`${currentJob.title} · Resumen Completo ${mins}:00`);
                       }}
                       className="h-8 px-3 rounded-lg bg-white text-black hover:bg-zinc-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Play className="w-3 h-3 fill-current" />
-                      <span>Ver 10:00</span>
+                      <span className="tabular-nums">Ver {currentJob.targetDurationMin || 10}:00</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        currentJob.masterUrl &&
-                        void handleCastPartToTv(
-                          currentJob.masterUrl,
-                          `${currentJob.title} · Resumen Completo 10:00`
-                        )
-                      }
+                      onClick={() => {
+                        const mins = currentJob.targetDurationMin || 10;
+                        if (currentJob.masterUrl) {
+                          void handleCastPartToTv(
+                            currentJob.masterUrl,
+                            `${currentJob.title} · Resumen Completo ${mins}:00`
+                          );
+                        }
+                      }}
                       className="h-8 px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Tv className="w-3 h-3 text-sky-400" />
@@ -828,10 +995,10 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                       href={currentJob.masterUrl}
                       download={
                         currentJob.masterFileName ||
-                        `${currentJob.title.replace(/[^\w\s-]/g, '').trim()} - Resumen Completo 10min.mp4`
+                        `${currentJob.title.replace(/[^\w\s-]/g, '').trim()} - Resumen Completo ${currentJob.targetDurationMin || 10}min.mp4`
                       }
                       className="h-8 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/15 text-zinc-100 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                      title="Descargar el vídeo completo de 10 minutos en MP4"
+                      title="Descargar el vídeo completo en MP4"
                     >
                       <Download className="w-3.5 h-3.5 text-sky-400" />
                       <span>Descargar MP4</span>
@@ -844,7 +1011,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                         void handleUploadPartToDrive(
                           currentJob,
                           'master',
-                          'Resumen Completo 10min',
+                          `Resumen Completo ${currentJob.targetDurationMin || 10}min`,
                           currentJob.masterUrl
                         )
                       }

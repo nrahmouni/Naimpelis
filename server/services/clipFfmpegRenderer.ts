@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
@@ -12,6 +13,26 @@ export const LOGO_MARK_PATH = path.resolve(ROOT_DIR, 'public', 'logo-mark.png');
 export const FFPROBE_BIN = FFMPEG_BIN.endsWith('ffmpeg')
   ? `${FFMPEG_BIN.slice(0, -'ffmpeg'.length)}ffprobe`
   : 'ffprobe';
+
+const BUNDLED_FONT_DIR = path.resolve(ROOT_DIR, 'server', 'assets', 'fonts');
+const BUNDLED_FONTCONFIG_PATH = path.resolve(BUNDLED_FONT_DIR, 'fonts.conf');
+
+const FONT_CANDIDATES_REGULAR = [
+  path.resolve(BUNDLED_FONT_DIR, 'DejaVuSans.ttf'),
+  '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+  '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+  '/usr/share/fonts/TTF/DejaVuSans.ttf',
+];
+
+const FONT_CANDIDATES_BOLD = [
+  path.resolve(BUNDLED_FONT_DIR, 'DejaVuSans-Bold.ttf'),
+  '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+  '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+  '/usr/share/fonts/TTF/DejaVuSans-Bold.ttf',
+  ...FONT_CANDIDATES_REGULAR,
+];
+
+let cachedRuntimeFontconfigPath: string | null = null;
 
 export type ClipInputFormat = 'ts' | 'fmp4' | 'mp4' | 'webm';
 export type ClipCropMode = 'letterbox' | 'smart_pan';
@@ -44,21 +65,185 @@ export function getClipRenderQueueStats() {
   };
 }
 
+export function resolveClipFontFile(bold = false): string | null {
+  const candidates = bold ? FONT_CANDIDATES_BOLD : FONT_CANDIDATES_REGULAR;
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    } catch {
+      // continue scanning candidates
+    }
+  }
+  return null;
+}
+
+export function resolveFontconfigEnv(): Record<string, string> {
+  if (cachedRuntimeFontconfigPath && fs.existsSync(cachedRuntimeFontconfigPath)) {
+    return {
+      FONTCONFIG_FILE: cachedRuntimeFontconfigPath,
+      FONTCONFIG_PATH: path.dirname(cachedRuntimeFontconfigPath),
+    };
+  }
+
+  try {
+    const tmpConf = path.join(os.tmpdir(), 'riffan-runtime-fonts.conf');
+    const dirs = [BUNDLED_FONT_DIR, '/usr/share/fonts']
+      .filter((d) => fs.existsSync(d))
+      .map((d) => `  <dir>${d}</dir>`)
+      .join('\n');
+    const cacheDir = path.join(os.tmpdir(), 'riffan-fontconfig-cache');
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const xml = [
+      '<?xml version="1.0"?>',
+      '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">',
+      '<fontconfig>',
+      dirs,
+      `  <cachedir>${cacheDir}</cachedir>`,
+      '  <alias><family>sans-serif</family><prefer><family>DejaVu Sans</family></prefer></alias>',
+      '  <alias><family>Sans</family><prefer><family>DejaVu Sans</family></prefer></alias>',
+      '</fontconfig>',
+      '',
+    ].join('\n');
+    fs.writeFileSync(tmpConf, xml, 'utf8');
+    cachedRuntimeFontconfigPath = tmpConf;
+    return {
+      FONTCONFIG_FILE: tmpConf,
+      FONTCONFIG_PATH: BUNDLED_FONT_DIR,
+    };
+  } catch {
+    if (fs.existsSync(BUNDLED_FONTCONFIG_PATH)) {
+      cachedRuntimeFontconfigPath = BUNDLED_FONTCONFIG_PATH;
+      return {
+        FONTCONFIG_FILE: BUNDLED_FONTCONFIG_PATH,
+        FONTCONFIG_PATH: BUNDLED_FONT_DIR,
+      };
+    }
+  }
+  return {};
+}
+
+export function escapeFfmpegFilterPath(filePath: string): string {
+  return String(filePath || '')
+    .replace(/\\/g, '/')
+    .replace(/:/g, '\\:')
+    .replace(/'/g, "\\'");
+}
+
 export function sanitizeClipText(raw: string, maxLen = 46): string {
   return String(raw || '')
     .replace(/['"`]/g, '’')
-    .replace(/[^\p{L}\p{N}\s._:’\-]/gu, ' ')
+    .replace(/[^\p{L}\p{N}\s._:’\-/·()+]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLen);
 }
 
 export function escapeClipDrawtext(text: string): string {
-  return text
+  return String(text || '')
     .replace(/\\/g, '\\\\')
     .replace(/:/g, '\\:')
     .replace(/['"`]/g, '’')
-    .replace(/%/g, '\\%');
+    .replace(/%/g, '\\%')
+    .replace(/;/g, '\\;');
+}
+
+export function buildDrawtextFilter(opts: {
+  text: string;
+  x: string | number;
+  y: string | number;
+  fontsize: number;
+  fontcolor?: string;
+  bold?: boolean;
+  box?: boolean;
+  boxcolor?: string;
+  boxborderw?: number;
+  shadowcolor?: string;
+  shadowx?: number;
+  shadowy?: number;
+  enableExpr?: string;
+}): string {
+  const fontFile = resolveClipFontFile(Boolean(opts.bold));
+  const parts: string[] = [];
+  if (fontFile) {
+    parts.push(`fontfile='${escapeFfmpegFilterPath(fontFile)}'`);
+  }
+  parts.push(`text='${escapeClipDrawtext(opts.text)}'`);
+  parts.push(`x=${opts.x}`);
+  parts.push(`y=${opts.y}`);
+  parts.push(`fontsize=${Math.max(10, Math.round(opts.fontsize))}`);
+  parts.push(`fontcolor=${opts.fontcolor || 'white@0.95'}`);
+  if (opts.box) {
+    parts.push('box=1');
+    parts.push(`boxcolor=${opts.boxcolor || 'black@0.72'}`);
+    parts.push(`boxborderw=${opts.boxborderw ?? 7}`);
+  }
+  if (opts.shadowcolor) {
+    parts.push(`shadowcolor=${opts.shadowcolor}`);
+    parts.push(`shadowx=${opts.shadowx ?? 1}`);
+    parts.push(`shadowy=${opts.shadowy ?? 1}`);
+  }
+  if (opts.enableExpr) {
+    parts.push(`enable='${opts.enableExpr}'`);
+  }
+  return `drawtext=${parts.join(':')}`;
+}
+
+export function isDrawtextOrFontError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /fontconfig|cannot find a valid font|parsed_drawtext|error initializing filter ['"]?drawtext/i.test(
+    msg
+  );
+}
+
+/**
+ * Strips all drawtext filters from a filter_complex / -vf string while keeping graph pads valid.
+ */
+export function stripDrawtextFromFilterGraph(graph: string): string {
+  let out = '';
+  let i = 0;
+  while (i < graph.length) {
+    if (graph.startsWith('drawtext=', i)) {
+      let j = i + 'drawtext='.length;
+      let inSingle = false;
+      while (j < graph.length) {
+        const ch = graph[j];
+        if (ch === '\\' && j + 1 < graph.length) {
+          j += 2;
+          continue;
+        }
+        if (ch === "'") {
+          inSingle = !inSingle;
+          j += 1;
+          continue;
+        }
+        if (!inSingle && (ch === ',' || ch === ';' || ch === '[')) {
+          break;
+        }
+        j += 1;
+      }
+      out += 'null';
+      i = j;
+      continue;
+    }
+    out += graph[i];
+    i += 1;
+  }
+  return out
+    .replace(/,null,null/g, ',null')
+    .replace(/,null(\[[^\]]+\])/g, '$1')
+    .replace(/(\[[^\]]+\])null(\[[^\]]+\])/g, '$1null$2');
+}
+
+export function stripDrawtextFromArgs(args: string[]): string[] {
+  const next = [...args];
+  for (let i = 0; i < next.length - 1; i += 1) {
+    if (next[i] === '-filter_complex' || next[i] === '-vf') {
+      next[i + 1] = stripDrawtextFromFilterGraph(next[i + 1]);
+    }
+  }
+  return next;
 }
 
 export function parseDemuxedAvPacket(rawBuffer: Buffer): {
@@ -101,6 +286,7 @@ export interface ClipVideoSpec {
   width: number;
   height: number;
   audioCodec: string;
+  hasAudio: boolean;
 }
 
 export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | null> {
@@ -142,6 +328,7 @@ export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | nu
             width: Number(v.width),
             height: Number(v.height),
             audioCodec: String(a?.codec_name || '').toLowerCase(),
+            hasAudio: Boolean(a?.codec_name),
           });
         } catch {
           resolve(null);
@@ -151,16 +338,49 @@ export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | nu
   });
 }
 
-export function runFfmpegClipRender(args: string[], timeoutMs = 75_000): Promise<void> {
+export function runFfmpegClipRender(
+  args: string[],
+  timeoutMs = 75_000,
+  opts?: { signal?: AbortSignal }
+): Promise<void> {
+  if (opts?.signal?.aborted) {
+    return Promise.reject(new Error('FFmpeg render cancelled'));
+  }
+
   return new Promise((resolve, reject) => {
-    const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(FFMPEG_BIN, args, {
+      stdio: ['ignore', 'ignore', 'pipe'],
+      env: {
+        ...process.env,
+        ...resolveFontconfigEnv(),
+      },
+    });
     let stderr = '';
-    const timer = setTimeout(() => {
+    let settled = false;
+
+    const killChild = () => {
       try {
         child.kill('SIGKILL');
       } catch {
         // ignore
       }
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      killChild();
+      reject(new Error('FFmpeg render cancelled'));
+    };
+
+    opts?.signal?.addEventListener('abort', onAbort, { once: true });
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      opts?.signal?.removeEventListener('abort', onAbort);
+      killChild();
       reject(new Error('FFmpeg render timeout'));
     }, timeoutMs);
 
@@ -170,12 +390,18 @@ export function runFfmpegClipRender(args: string[], timeoutMs = 75_000): Promise
     });
 
     child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
+      opts?.signal?.removeEventListener('abort', onAbort);
       reject(err);
     });
 
     child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
+      opts?.signal?.removeEventListener('abort', onAbort);
       if (code === 0) {
         resolve();
       } else {
@@ -185,9 +411,35 @@ export function runFfmpegClipRender(args: string[], timeoutMs = 75_000): Promise
   });
 }
 
+export async function runFfmpegClipRenderWithTextFallback(
+  args: string[],
+  timeoutMs = 75_000,
+  opts?: {
+    signal?: AbortSignal;
+    fallbackArgs?: string[];
+    runFn?: typeof runFfmpegClipRender;
+  }
+): Promise<{ usedFallback: boolean }> {
+  const runner = opts?.runFn || runFfmpegClipRender;
+  try {
+    await runner(args, timeoutMs, { signal: opts?.signal });
+    return { usedFallback: false };
+  } catch (err) {
+    if (opts?.signal?.aborted || !isDrawtextOrFontError(err)) {
+      throw err;
+    }
+    const cleanArgs = opts?.fallbackArgs || stripDrawtextFromArgs(args);
+    await runner(cleanArgs, timeoutMs, { signal: opts?.signal });
+    return { usedFallback: true };
+  }
+}
+
 function runFfmpegPipeOutput(args: string[], timeoutMs = 8_000): Promise<Buffer> {
   return new Promise((resolve) => {
-    const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn(FFMPEG_BIN, args, {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: { ...process.env, ...resolveFontconfigEnv() },
+    });
     const chunks: Buffer[] = [];
     let settled = false;
     const finish = (buf: Buffer) => {
@@ -214,7 +466,7 @@ function runFfmpegPipeOutput(args: string[], timeoutMs = 8_000): Promise<Buffer>
 }
 
 /**
- * Computes per-second normalized audio excitement envelope (0..1) and peak goal climax second.
+ * Computes per-second normalized audio excitement envelope (0..1) and contrast-weighted goal climax second.
  */
 export async function detectAudioPeakEnvelope(
   audioSourcePath: string,
@@ -239,7 +491,6 @@ export async function detectAudioPeakEnvelope(
     const endSample = Math.min(sampleCount, startSample + samplesPerSec);
     let sqSum = 0;
     let count = 0;
-    // Stride by 4 for 4x speed (2000 samples/sec is plenty accurate for energy envelope)
     for (let i = startSample; i < endSample; i += 4) {
       const sample = pcm.readInt16LE(i * 2) / 32768;
       sqSum += sample * sample;
@@ -251,29 +502,62 @@ export async function detectAudioPeakEnvelope(
   const maxRms = Math.max(0.001, ...rawRms);
   const peaks = rawRms.map((v) => Number((v / maxRms).toFixed(3)));
 
-  // Find strongest sustained 2-second roar climax (preferring after t=3s so buildup exists)
+  // Score each sustained 2-second roar by energy * local 12s baseline contrast
   let bestSec: number | null = null;
   let bestScore = 0;
   const minSearchSec = totalSec > 10 ? 3 : 0;
   for (let s = minSearchSec; s < rawRms.length; s += 1) {
     const nextRms = rawRms[s + 1] ?? rawRms[s];
     const sustained = rawRms[s] * 0.6 + nextRms * 0.4;
-    if (sustained > bestScore) {
-      bestScore = sustained;
+
+    const baseStart = Math.max(0, s - 12);
+    const baseSlice = rawRms.slice(baseStart, Math.max(baseStart + 1, s - 1));
+    const localBase =
+      baseSlice.length > 0
+        ? baseSlice.reduce((a, b) => a + b, 0) / baseSlice.length
+        : sustained;
+    const contrast = sustained / Math.max(0.005, localBase);
+    const weightedScore = sustained * Math.min(2.4, Math.max(0.85, contrast));
+
+    if (weightedScore > bestScore && sustained > 0.01) {
+      bestScore = weightedScore;
       bestSec = s;
     }
   }
 
   return {
-    peakSec: bestScore > 0.01 ? bestSec : null,
+    peakSec: bestSec,
     peaks,
     durationSec: totalSec,
   };
 }
 
+export function smoothSmartPanPositions(
+  rawRatios: number[],
+  maxDeltaPerStep = 0.12
+): number[] {
+  if (rawRatios.length === 0) return [];
+  const smoothed: number[] = [];
+  for (let i = 0; i < rawRatios.length; i += 1) {
+    const clamped = Math.max(0.14, Math.min(0.86, rawRatios[i]));
+    if (i === 0) {
+      smoothed.push(Number(clamped.toFixed(3)));
+      continue;
+    }
+    const prev = smoothed[i - 1];
+    const diff = clamped - prev;
+    const step =
+      Math.abs(diff) > maxDeltaPerStep
+        ? prev + Math.sign(diff) * maxDeltaPerStep
+        : prev + diff * 0.65;
+    smoothed.push(Number(Math.max(0.14, Math.min(0.86, step)).toFixed(3)));
+  }
+  return smoothed;
+}
+
 /**
- * Computes normalized horizontal action center (0.15 left .. 0.85 right) from 1fps frame motion
- * so 9:16 smart_pan vertical mode tracks the active side of the pitch/penalty box.
+ * Computes temporally smoothed horizontal action center (0.14 left .. 0.86 right) from 1fps motion
+ * so 9:16 smart_pan vertical mode tracks the active side of the pitch smoothly without jarring jumps.
  */
 export async function detectHorizontalActionPanRatio(
   inputPath: string,
@@ -302,12 +586,15 @@ export async function detectHorizontalActionPanRatio(
   const numFrames = Math.floor(raw.length / frameBytes);
   if (numFrames < 2) return 0.5;
 
-  let weightedX = 0;
-  let totalWeight = 0;
+  const perFrameCentroids: number[] = [];
+  const perFrameWeights: number[] = [];
 
   for (let f = 1; f < numFrames; f += 1) {
     const prevOff = (f - 1) * frameBytes;
     const currOff = f * frameBytes;
+    let frameWeightedX = 0;
+    let frameWeight = 0;
+
     for (let y = Math.floor(H * 0.16); y < Math.floor(H * 0.88); y += 2) {
       for (let x = 0; x < W; x += 2) {
         const idx = (y * W + x) * 3;
@@ -316,16 +603,27 @@ export async function detectHorizontalActionPanRatio(
           Math.abs(raw[currOff + idx + 1] - raw[prevOff + idx + 1]) +
           Math.abs(raw[currOff + idx + 2] - raw[prevOff + idx + 2]);
         if (delta > 36) {
-          weightedX += (x / W) * delta;
-          totalWeight += delta;
+          frameWeightedX += (x / W) * delta;
+          frameWeight += delta;
         }
       }
     }
+    if (frameWeight > 0) {
+      perFrameCentroids.push(frameWeightedX / frameWeight);
+      perFrameWeights.push(frameWeight);
+    }
   }
 
-  if (totalWeight <= 0) return 0.5;
-  const centroid = weightedX / totalWeight;
-  return Number(Math.max(0.14, Math.min(0.86, centroid)).toFixed(3));
+  if (perFrameCentroids.length === 0) return 0.5;
+  const smoothed = smoothSmartPanPositions(perFrameCentroids, 0.12);
+  let weightedSum = 0;
+  let totalW = 0;
+  for (let i = 0; i < smoothed.length; i += 1) {
+    weightedSum += smoothed[i] * perFrameWeights[i];
+    totalW += perFrameWeights[i];
+  }
+  const finalCentroid = totalW > 0 ? weightedSum / totalW : 0.5;
+  return Number(Math.max(0.14, Math.min(0.86, finalCentroid)).toFixed(3));
 }
 
 export async function extractClipFilmstripAndPeaks(
@@ -384,114 +682,215 @@ export async function extractClipFilmstripAndPeaks(
   };
 }
 
+export interface CompileHighlightsOptions {
+  aspectRatio?: '16:9' | '9:16';
+  chapterLabels?: string[];
+  loudnorm?: boolean;
+  transitionSec?: number;
+  threads?: number;
+  signal?: AbortSignal;
+}
+
 export async function compileHighlightsConcat(
   inputPaths: string[],
   outputPath: string,
-  clipTitle: string
+  clipTitle: string,
+  options?: CompileHighlightsOptions
 ): Promise<void> {
   if (inputPaths.length < 2) {
     throw new Error('Se necesitan al menos 2 clips para compilar resumen');
   }
   const safeList = inputPaths.slice(0, 12);
-  const ffArgs: string[] = ['-y', '-threads', '0'];
-  for (const p of safeList) {
-    ffArgs.push('-i', p);
-  }
+  const aspect = options?.aspectRatio === '9:16' ? '9:16' : '16:9';
+  const outW = aspect === '9:16' ? 576 : 1024;
+  const outH = aspect === '9:16' ? 1024 : 576;
+  const threads = options?.threads ?? 0;
+  const specs = await Promise.all(safeList.map((p) => probeClipVideoSpec(p)));
+  const durations = await Promise.all(safeList.map((p) => probeClipDurationSec(p)));
+  const allHaveAudio = specs.every((s) => s !== null && s.hasAudio);
+  const useLoudnorm = (options?.loudnorm ?? true) && allHaveAudio;
+  const transitionSec =
+    options?.transitionSec && options.transitionSec > 0 && durations.every((d) => (d ?? 0) >= 4)
+      ? Math.min(0.6, options.transitionSec)
+      : 0;
 
-  const segFilters: string[] = [];
-  const concatInputs: string[] = [];
-  for (let i = 0; i < safeList.length; i += 1) {
-    segFilters.push(
-      `[${i}:v]scale=1024:576:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=1024:576:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=30,setsar=1[v${i}];` +
-        `[${i}:a]aformat=sample_rates=44100:channel_layouts=stereo[a${i}]`
+  const buildArgsForGraph = (withLoudnorm: boolean, withXfade: boolean): string[] => {
+    const ffArgs: string[] = ['-y', '-threads', String(threads)];
+    for (const p of safeList) {
+      ffArgs.push('-i', p);
+    }
+
+    const segFilters: string[] = [];
+    const concatInputs: string[] = [];
+
+    for (let i = 0; i < safeList.length; i += 1) {
+      const chapRaw = options?.chapterLabels?.[i]
+        ? sanitizeClipText(options.chapterLabels[i], 42)
+        : '';
+      const chapDraw = chapRaw
+        ? `,${buildDrawtextFilter({
+            text: chapRaw,
+            x: 18,
+            y: 20,
+            fontsize: 15,
+            fontcolor: 'white@0.96',
+            bold: true,
+            box: true,
+            boxcolor: 'black@0.72',
+            boxborderw: 6,
+            enableExpr: 'lt(t\\,5)',
+          })}`
+        : '';
+
+      segFilters.push(
+        `[${i}:v]scale=${outW}:${outH}:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=30,setsar=1${chapDraw}[v${i}]`
+      );
+
+      if (allHaveAudio) {
+        const loudChain = withLoudnorm ? ',loudnorm=I=-16:TP=-1.5:LRA=11' : '';
+        segFilters.push(
+          `[${i}:a]aformat=sample_rates=44100:channel_layouts=stereo${loudChain}[a${i}]`
+        );
+        concatInputs.push(`[v${i}][a${i}]`);
+      } else {
+        concatInputs.push(`[v${i}]`);
+      }
+    }
+
+    let filterComplex = `${segFilters.join(';')};`;
+
+    if (withXfade && allHaveAudio && safeList.length >= 2) {
+      let curV = 'v0';
+      let curA = 'a0';
+      let accDur = durations[0] || 10;
+      for (let i = 1; i < safeList.length; i += 1) {
+        const offset = Math.max(0.5, Number((accDur - transitionSec).toFixed(3)));
+        const nextV = i === safeList.length - 1 ? 'vc' : `xv${i}`;
+        const nextA = i === safeList.length - 1 ? 'ac' : `xa${i}`;
+        filterComplex += `[${curV}][v${i}]xfade=transition=fade:duration=${transitionSec.toFixed(2)}:offset=${offset}[${nextV}];`;
+        filterComplex += `[${curA}][a${i}]acrossfade=d=${transitionSec.toFixed(2)}[${nextA}];`;
+        curV = nextV;
+        curA = nextA;
+        accDur = offset + (durations[i] || 10);
+      }
+    } else if (allHaveAudio) {
+      filterComplex += `${concatInputs.join('')}concat=n=${safeList.length}:v=1:a=1[vc][ac];`;
+    } else {
+      filterComplex += `${concatInputs.join('')}concat=n=${safeList.length}:v=1:a=0[vc];`;
+    }
+
+    const safeBanner = sanitizeClipText(clipTitle || 'Resumen de Goles · RiffanTV', 48);
+    const bannerDraw = buildDrawtextFilter({
+      text: safeBanner,
+      x: 18,
+      y: aspect === '9:16' ? 'h-92' : 'h-40',
+      fontsize: 15,
+      fontcolor: 'white@0.92',
+      bold: true,
+      box: true,
+      boxcolor: 'black@0.65',
+      boxborderw: 7,
+    });
+    filterComplex += `[vc]${bannerDraw}[vout]`;
+
+    ffArgs.push('-filter_complex', filterComplex, '-map', '[vout]');
+    if (allHaveAudio) {
+      ffArgs.push('-map', '[ac]');
+    }
+    ffArgs.push(
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-tune',
+      'zerolatency',
+      '-crf',
+      '23',
+      '-pix_fmt',
+      'yuv420p'
     );
-    concatInputs.push(`[v${i}][a${i}]`);
+    if (allHaveAudio) {
+      ffArgs.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100');
+    } else {
+      ffArgs.push('-an');
+    }
+    ffArgs.push('-movflags', '+faststart', outputPath);
+    return ffArgs;
+  };
+
+  const totalDurSec = durations.reduce<number>((sum, d) => sum + (d || 20), 0);
+  const renderTimeoutMs = Math.max(120_000, Math.min(360_000, Math.round(totalDurSec * 550)));
+
+  try {
+    await runFfmpegClipRenderWithTextFallback(buildArgsForGraph(useLoudnorm, transitionSec > 0), renderTimeoutMs, {
+      signal: options?.signal,
+    });
+  } catch (firstErr) {
+    if (options?.signal?.aborted) throw firstErr;
+    // Retry clean concat without xfade / loudnorm if stream timestamps/audio filters conflict
+    await runFfmpegClipRenderWithTextFallback(buildArgsForGraph(false, false), renderTimeoutMs, {
+      signal: options?.signal,
+    });
   }
-
-  const safeBanner = escapeClipDrawtext(sanitizeClipText(clipTitle || 'Resumen de Goles · RiffanTV', 48));
-  const filterComplex =
-    `${segFilters.join(';')};` +
-    `${concatInputs.join('')}concat=n=${safeList.length}:v=1:a=1[vc][ac];` +
-    `[vc]drawtext=text='${safeBanner}':x=18:y=h-40:fontsize=15:fontcolor=white@0.92:box=1:boxcolor=black@0.65:boxborderw=7[vout]`;
-
-  ffArgs.push(
-    '-filter_complex',
-    filterComplex,
-    '-map',
-    '[vout]',
-    '-map',
-    '[ac]',
-    '-c:v',
-    'libx264',
-    '-preset',
-    'ultrafast',
-    '-tune',
-    'zerolatency',
-    '-crf',
-    '23',
-    '-pix_fmt',
-    'yuv420p',
-    '-c:a',
-    'aac',
-    '-b:a',
-    '128k',
-    '-ar',
-    '44100',
-    '-movflags',
-    '+faststart',
-    outputPath
-  );
-
-  await runFfmpegClipRender(ffArgs, 90_000);
 }
 
 /**
  * Ultra-fast sub-second highlight compiler using FFmpeg `-c copy` concat when all clips share H.264/AAC geometry,
- * transparently falling back to unified re-encode when aspect ratios or codecs differ.
+ * transparently falling back to unified re-encode when aspect ratios, codecs, transitions, or chapter labels require it.
  */
 export async function compileHighlightsConcatTurbo(
   inputPaths: string[],
   outputPath: string,
   clipTitle: string,
-  workDir: string
+  workDir: string,
+  options?: CompileHighlightsOptions
 ): Promise<void> {
   if (inputPaths.length < 2) {
     throw new Error('Se necesitan al menos 2 clips para compilar resumen');
   }
   const safeList = inputPaths.slice(0, 12);
-  const specs = await Promise.all(safeList.map((p) => probeClipVideoSpec(p)));
-  const first = specs[0];
-  const canStreamCopy =
-    Boolean(first && first.codec === 'h264') &&
-    specs.every(
-      (s) =>
-        s !== null &&
-        s.codec === first!.codec &&
-        s.width === first!.width &&
-        s.height === first!.height &&
-        s.audioCodec === first!.audioCodec
-    );
+  const needsFilterPass =
+    Boolean(options?.chapterLabels?.some(Boolean)) ||
+    Boolean(options?.transitionSec && options.transitionSec > 0) ||
+    Boolean(options?.aspectRatio === '9:16');
 
-  if (canStreamCopy) {
-    const listFile = path.join(workDir, `turbo_concat_${Date.now()}.txt`);
-    const content = safeList.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n');
-    await fs.promises.writeFile(listFile, content, 'utf8');
-    try {
-      await runFfmpegClipRender(
-        ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', '-movflags', '+faststart', outputPath],
-        20_000
+  if (!needsFilterPass) {
+    const specs = await Promise.all(safeList.map((p) => probeClipVideoSpec(p)));
+    const first = specs[0];
+    const canStreamCopy =
+      Boolean(first && first.codec === 'h264') &&
+      specs.every(
+        (s) =>
+          s !== null &&
+          s.codec === first!.codec &&
+          s.width === first!.width &&
+          s.height === first!.height &&
+          s.audioCodec === first!.audioCodec
       );
-      if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 16_384) {
-        return;
+
+    if (canStreamCopy) {
+      const listFile = path.join(workDir, `turbo_concat_${Date.now()}.txt`);
+      const content = safeList.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n');
+      await fs.promises.writeFile(listFile, content, 'utf8');
+      try {
+        await runFfmpegClipRender(
+          ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', '-movflags', '+faststart', outputPath],
+          45_000,
+          { signal: options?.signal }
+        );
+        if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 16_384) {
+          return;
+        }
+      } catch (copyErr) {
+        if (options?.signal?.aborted) throw copyErr;
+        // Fall back to unified transcode below if container timestamps are incompatible
+      } finally {
+        await fs.promises.rm(listFile, { force: true }).catch(() => {});
       }
-    } catch {
-      // Fall back to unified transcode below if container timestamps are incompatible
-    } finally {
-      await fs.promises.rm(listFile, { force: true }).catch(() => {});
     }
   }
 
-  await compileHighlightsConcat(safeList, outputPath, clipTitle);
+  await compileHighlightsConcat(safeList, outputPath, clipTitle, options);
 }
 
 export async function extractClipPosterBuffer(
@@ -555,6 +954,7 @@ export function buildClipFfmpegArgs(opts: {
   sseofSec: number | null;
   startOffsetSec?: number | null;
   durationSec?: number | null;
+  loudnorm?: boolean;
 }): string[] {
   const {
     inputPath,
@@ -571,6 +971,7 @@ export function buildClipFfmpegArgs(opts: {
     sseofSec,
     startOffsetSec,
     durationSec,
+    loudnorm = false,
   } = opts;
 
   const outW = aspect === '9:16' ? 576 : 1024;
@@ -647,16 +1048,13 @@ export function buildClipFfmpegArgs(opts: {
     ffArgs.push('-i', LOGO_MARK_PATH);
   }
 
-  const wmText = escapeClipDrawtext('RIFFAN TV');
-  const subText = clipTitle ? escapeClipDrawtext(clipTitle) : '';
-  const safeScore = scoreLabel ? escapeClipDrawtext(scoreLabel) : '';
+  const subText = clipTitle ? sanitizeClipText(clipTitle, 46) : '';
+  const safeScore = scoreLabel ? sanitizeClipText(scoreLabel, 32) : '';
   const clampedPan = Math.max(0.12, Math.min(0.88, Number.isFinite(panRatio) ? panRatio : 0.5));
   let filterComplex = '';
 
   if (aspect === '9:16' && cropMode === 'smart_pan') {
-    // Full vertical broadcast crop centered smoothly around active pitch motion centroid
-    filterComplex =
-      `[0:v]scale=-2:1024:flags=bilinear,crop=576:1024:max(0\\,min(iw-576\\,(iw-576)*${clampedPan.toFixed(3)})):0,setsar=1[base]`;
+    filterComplex = `[0:v]scale=-2:1024:flags=bilinear,crop=576:1024:max(0\\,min(iw-576\\,(iw-576)*${clampedPan.toFixed(3)})):0,setsar=1[base]`;
   } else if (aspect === '9:16') {
     filterComplex =
       '[0:v]split=2[bg][fg];' +
@@ -668,37 +1066,77 @@ export function buildClipFfmpegArgs(opts: {
   }
 
   if (hasLogoMark) {
+    const wmDraw = buildDrawtextFilter({
+      text: 'RIFFAN TV',
+      x: 64,
+      y: 30,
+      fontsize: 18,
+      fontcolor: 'white@0.97',
+      bold: true,
+      shadowcolor: 'black@0.85',
+      shadowx: 1,
+      shadowy: 1,
+    });
     filterComplex +=
       `;[base]drawbox=x=16:y=16:w=186:h=46:color=black@0.72:t=fill[boxed];` +
       `[${logoInputIdx}:v]scale=32:32,format=rgba,colorchannelmixer=aa=0.96[wm];` +
       `[boxed][wm]overlay=24:23[withlogo];` +
-      `[withlogo]drawtext=text='${wmText}':x=64:y=30:fontsize=18:fontcolor=white@0.97:shadowcolor=black@0.85:shadowx=1:shadowy=1`;
+      `[withlogo]${wmDraw}`;
   } else {
-    filterComplex +=
-      `;[base]drawbox=x=16:y=16:w=148:h=42:color=black@0.72:t=fill,` +
-      `drawtext=text='${wmText}':x=28:y=28:fontsize=20:fontcolor=white@0.95:shadowcolor=black@0.8:shadowx=1:shadowy=1`;
+    const wmDraw = buildDrawtextFilter({
+      text: 'RIFFAN TV',
+      x: 28,
+      y: 28,
+      fontsize: 20,
+      fontcolor: 'white@0.95',
+      bold: true,
+      shadowcolor: 'black@0.8',
+      shadowx: 1,
+      shadowy: 1,
+    });
+    filterComplex += `;[base]drawbox=x=16:y=16:w=148:h=42:color=black@0.72:t=fill,${wmDraw}`;
   }
 
   if (safeScore) {
-    const estBoxW = Math.min(320, Math.max(134, scoreLabel.length * 10 + 32));
+    const estBoxW = Math.min(320, Math.max(134, safeScore.length * 10 + 32));
+    const scoreDraw = buildDrawtextFilter({
+      text: safeScore,
+      x: `w-${estBoxW}`,
+      y: 29,
+      fontsize: 16,
+      fontcolor: 'white@0.98',
+      bold: true,
+      shadowcolor: 'black@0.75',
+      shadowx: 1,
+      shadowy: 1,
+    });
     filterComplex +=
       `,drawbox=x=w-${estBoxW}-16:y=16:w=${estBoxW}:h=42:color=0x05060C@0.88:t=fill` +
       `,drawbox=x=w-${estBoxW}-16:y=16:w=4:h=42:color=0x10B981@0.95:t=fill` +
-      `,drawtext=text='${safeScore}':x=w-${estBoxW}:y=29:fontsize=16:fontcolor=white@0.98:shadowcolor=black@0.75:shadowx=1:shadowy=1`;
+      `,${scoreDraw}`;
   }
 
   if (subText) {
-    filterComplex += `,drawtext=text='${subText}':x=18:y=h-42:fontsize=15:fontcolor=white@0.94:box=1:boxcolor=black@0.72:boxborderw=8`;
+    const subDraw = buildDrawtextFilter({
+      text: subText,
+      x: 18,
+      y: aspect === '9:16' ? 'h-92' : 'h-42',
+      fontsize: 15,
+      fontcolor: 'white@0.94',
+      bold: true,
+      box: true,
+      boxcolor: 'black@0.72',
+      boxborderw: 8,
+    });
+    filterComplex += `,${subDraw}`;
   }
   filterComplex += ',null[vout]';
 
+  ffArgs.push('-filter_complex', filterComplex, '-map', '[vout]', '-map', audioMap);
+  if (loudnorm) {
+    ffArgs.push('-af', 'loudnorm=I=-16:TP=-1.5:LRA=11');
+  }
   ffArgs.push(
-    '-filter_complex',
-    filterComplex,
-    '-map',
-    '[vout]',
-    '-map',
-    audioMap,
     '-c:v',
     'libx264',
     '-preset',

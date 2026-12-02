@@ -1099,11 +1099,17 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
 
       const hScore = matchContext?.homeScore ?? '-';
       const aScore = matchContext?.awayScore ?? '-';
+      const chapterLabels = ordered.map(
+        (g) => `${g.minuteLabel ? `${g.minuteLabel} ` : ''}${g.title}`.trim()
+      );
       const compiled = await compileGoalHighlightsMp4({
         clipIds,
         title: `Resumen · ${matchName}`,
         matchTitle: matchName,
         scoreLabel: `${hScore}-${aScore}`,
+        aspectRatio: preferredClipAspect,
+        chapterLabels,
+        transitionSec: 0.3,
       });
 
       addGoalReplayFromClip(compiled, {
@@ -1114,13 +1120,13 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       });
       URL.revokeObjectURL(compiled.blobUrl);
       if (compiled.posterUrl) URL.revokeObjectURL(compiled.posterUrl);
-      showTransientToast(`🎬 Resumen compilado (${clipIds.length} goles)`);
+      showTransientToast(`🎬 Resumen compilado (${clipIds.length} goles · ${preferredClipAspect})`);
     } catch {
       showTransientToast('No se pudo compilar el resumen del partido');
     } finally {
       setIsCompilingHighlights(false);
     }
-  }, [matchContext, videoState.title, addGoalReplayFromClip, showTransientToast]);
+  }, [matchContext, videoState.title, preferredClipAspect, addGoalReplayFromClip, showTransientToast]);
 
   const handleShiftGoalReplay = useCallback(
     async (id: string, deltaSec: number) => {

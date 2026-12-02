@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Link, Loader2, MessageCircle, Send, X } from 'lucide-react';
+import { Check, CloudUpload, Download, Link, Loader2, MessageCircle, Send, X } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
+import { useDriveStore } from '../../store/useDriveStore';
 import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -34,6 +35,8 @@ export const SharedGoalModal: React.FC<SharedGoalModalProps> = ({ clipId, lang, 
   const [error, setError] = useState<string | null>(null);
   const [clip, setClip] = useState<SharedGoalMetadata | null>(null);
   const [copied, setCopied] = useState(false);
+  const [savingDrive, setSavingDrive] = useState(false);
+  const [savedDrive, setSavedDrive] = useState(false);
 
   useBackInterceptor(Boolean(clipId), 'shared-goal-modal', onClose, { priority: 40 });
 
@@ -62,8 +65,8 @@ export const SharedGoalModal: React.FC<SharedGoalModalProps> = ({ clipId, lang, 
     fetch(`/api/clips/shared/${encodeURIComponent(clipId)}`, { signal: ctrl.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error('not_found');
-        const data = (await res.json()) as { ok?: boolean; clip?: SharedGoalMetadata };
-        if (!data?.ok || !data?.clip) throw new Error('not_found');
+        const data = (await res.json()) as { ok?: boolean; success?: boolean; clip?: SharedGoalMetadata };
+        if ((!data?.ok && !data?.success) || !data?.clip) throw new Error('not_found');
         setClip(data.clip);
       })
       .catch((err) => {
@@ -136,6 +139,25 @@ export const SharedGoalModal: React.FC<SharedGoalModalProps> = ({ clipId, lang, 
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+  };
+
+  const handleSaveToDrive = async () => {
+    if (!clip || savingDrive) return;
+    triggerHaptic('medium');
+    setSavingDrive(true);
+    try {
+      const ok = await useDriveStore.getState().uploadUrlToDrive({
+        videoUrl: clip.videoUrl,
+        title: `${clip.matchTitle} · ${clip.title}`,
+        fileName: clip.fileName || `riffantv_${clip.id}.mp4`,
+        folderKind: 'goals',
+        subfolderName: clip.matchTitle,
+        riffanRefId: `shared-goal:${clip.id}`,
+      });
+      if (ok) setSavedDrive(true);
+    } finally {
+      setSavingDrive(false);
+    }
   };
 
   return createPortal(
@@ -255,6 +277,21 @@ export const SharedGoalModal: React.FC<SharedGoalModalProps> = ({ clipId, lang, 
                   >
                     <Send className="w-4 h-4" />
                     <span>Telegram</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingDrive}
+                    onClick={() => void handleSaveToDrive()}
+                    className="min-h-11 px-3.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 disabled:opacity-60 border border-emerald-400/45 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {savingDrive ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : savedDrive ? (
+                      <Check className="w-4 h-4" />
+                    ) : (
+                      <CloudUpload className="w-4 h-4" />
+                    )}
+                    <span>{savedDrive ? 'En Mi Drive' : 'Guardar en Mi Drive'}</span>
                   </button>
                 </div>
 

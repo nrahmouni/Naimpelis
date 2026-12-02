@@ -60,3 +60,36 @@ test('safeFetchJson retries transient HTML 502 responses on GET and recovers wit
     globalThis.fetch = origFetch;
   }
 });
+
+test('Smart TV verifies 6+ servers before opening Antena 3/laSexta, preserves paired cast failover, and enables Fútbol HDR', () => {
+  const tvModesSrc = fs.readFileSync(path.join(process.cwd(), 'public/tv/tv-player-modes.js'), 'utf8');
+  const tvCoreSrc = fs.readFileSync(path.join(process.cwd(), 'public/tv/tv-player-core.js'), 'utf8');
+  const tvStateSrc = fs.readFileSync(path.join(process.cwd(), 'public/tv/tv-state.js'), 'utf8');
+  const preplaySrc = fs.readFileSync(
+    path.join(process.cwd(), 'server/services/prePlaybackVerifier.ts'),
+    'utf8'
+  );
+
+  assert.ok(tvModesSrc.includes('requiresMultiServerCheck'));
+  assert.ok(tvModesSrc.includes('preplayCandidates.slice(0, 8)'));
+  assert.ok(tvCoreSrc.includes('hydratePairedLiveContext'));
+  assert.ok(tvCoreSrc.includes('playPairedBackupTrack'));
+  assert.ok(tvCoreSrc.includes('_healthyBackupQueue'));
+  assert.ok(tvStateSrc.includes('resolveTvEffectiveHdrPreset'));
+  assert.ok(tvStateSrc.includes("return 'futbol'"));
+  assert.equal(tvStateSrc.includes('if (!isTvHardwareOverlay)'), false);
+  assert.ok(preplaySrc.includes('healthyBackupUrls'));
+  assert.ok(preplaySrc.includes('probeVisualStreamHealth'));
+});
+
+test('Movie Recap turbo 16:9 passes fastCopy to avoid slow xfade/loudnorm re-encode during 92% stitching', () => {
+  const recapSrc = fs.readFileSync(
+    path.join(process.cwd(), 'server/services/movieRecapService.ts'),
+    'utf8'
+  );
+  assert.ok(recapSrc.includes('const fastCopy = Boolean(opts?.fastCopy)'));
+  assert.ok(recapSrc.includes('loudnorm: !fastCopy'));
+  assert.ok(recapSrc.includes('transitionSec: fastCopy ? 0 : 0.35'));
+  assert.ok(recapSrc.includes('fastCopy: useFastMasterCopy'));
+});
+

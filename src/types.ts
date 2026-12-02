@@ -171,6 +171,8 @@ export interface VideoState {
   url: string;
   backupStreamUrl?: string;
   rawSourceUrl: string;
+  channelId?: string;
+  logoUrl?: string;
   title: string;
   subtitle?: string;
   poster?: string;

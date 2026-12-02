@@ -31,7 +31,7 @@ export async function safeFetchJson<T = unknown>(
 ): Promise<SafeJsonResult<T>> {
   const method = String(init?.method || 'GET').toUpperCase();
   const canRetry = method === 'GET' || method === 'HEAD';
-  const maxAttempts = canRetry ? 3 : 1;
+  const maxAttempts = canRetry ? 2 : 1;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
@@ -42,7 +42,7 @@ export async function safeFetchJson<T = unknown>(
 
       if (!trimmed) {
         if (!res.ok && (res.status === 502 || res.status === 503 || res.status === 504) && attempt + 1 < maxAttempts) {
-          await delayWithSignal(350 * (attempt + 1), init?.signal);
+          await delayWithSignal(250, init?.signal);
           continue;
         }
         return {
@@ -59,7 +59,7 @@ export async function safeFetchJson<T = unknown>(
 
       if (looksLikeHtmlOrNonJson) {
         if (attempt + 1 < maxAttempts) {
-          await delayWithSignal(350 * (attempt + 1), init?.signal);
+          await delayWithSignal(250, init?.signal);
           continue;
         }
         const status = res.status || 502;

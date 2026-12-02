@@ -43,11 +43,15 @@ var TV_GOOD_TRACK_KEY = 'riffan_tv_good_track_v1';
 var TV_BAD_TRACK_TTL_MS = 20 * 60 * 1000;
 var TV_HDR_PRESET_ORDER = ['auto', 'futbol', 'cine', 'sd', 'off'];
 var activeTvHdrPreset = 'auto';
+var savedTvHdrPreset = 'auto';
+var tvHdrManualOverride = false;
 var tvBelixSessionKey = '';
 try {
   var savedHdr = localStorage.getItem(TV_HDR_PRESET_KEY);
   if (savedHdr === 'auto' || savedHdr === 'futbol' || savedHdr === 'cine' || savedHdr === 'sd' || savedHdr === 'off') {
     activeTvHdrPreset = savedHdr;
+    savedTvHdrPreset = savedHdr;
+    if (savedHdr !== 'auto') tvHdrManualOverride = true;
   }
   var savedSid = localStorage.getItem(TV_BELIX_SID_KEY);
   if (savedSid) tvBelixSessionKey = String(savedSid);
@@ -584,34 +588,52 @@ function syncTvHdrButton() {
   hdrBtn.className = p === 'off' ? 'tv-btn' : 'tv-btn hdr-active';
 }
 
+function isSportsChannelOrTitle(titleStr, subStr, chObj) {
+  var cat = chObj && chObj.category ? String(chObj.category).toLowerCase() : '';
+  var txt = String(titleStr || '') + ' ' + String(subStr || '') + ' ' + String((chObj && chObj.name) || '') + ' ' + String((chObj && chObj.network) || '');
+  if (/\b(?:dazn|movistar\s*(?:laliga|champions|deportes|vamos|hypermotion|golf|f1|nba|motogp)|m\+\s*(?:laliga|champions|deportes|vamos|hypermotion)|laliga|hypermotion|teledeporte|\btdp\b|gol\s*play|\bgol\b|esport\s*3|eurosport|real\s*madrid\s*tv|\brmtv\b|barca\s*tv|sevilla\s*tv|betis\s*tv|tnt\s*sports|sky\s*sports|beinsports|bein|espn|dsports|\bf1\b|formula\s*1|motogp|\bnba\b|\bufc\b|f[uú]tbol|futbol|champions|premier\s*league|bundesliga|serie\s*a|copa\s*del\s*rey|tenis|deportes|vs\.?|partido)\b/i.test(txt)) {
+    return true;
+  }
+  if (cat === 'deportes') return true;
+  if (cat === 'noticias_deportes' && !/\b(?:24\s*h|euronews|cnn|bbc|rtve\s*24|324)\b/i.test(txt)) {
+    return true;
+  }
+  return false;
+}
+
+function resolveTvEffectiveHdrPreset(titleStr, subStr, chObj) {
+  if (savedTvHdrPreset === 'off') return 'off';
+  if (isSportsChannelOrTitle(titleStr, subStr, chObj)) {
+    return 'futbol';
+  }
+  return normalizeTvHdrPreset(savedTvHdrPreset || activeTvHdrPreset || 'auto');
+}
+
 function applyTvHdrEnhancerPreset(preset, persist) {
   var p = normalizeTvHdrPreset(preset);
   activeTvHdrPreset = p;
   if (persist !== false) {
+    savedTvHdrPreset = p;
+    tvHdrManualOverride = (p !== 'auto');
     try { localStorage.setItem(TV_HDR_PRESET_KEY, p); } catch (e) {}
   }
-  var isTvHardwareOverlay = Boolean(
-    (typeof isTizenDevice !== 'undefined' && isTizenDevice) ||
-    (typeof isWebOsDevice !== 'undefined' && isWebOsDevice) ||
-    (typeof isSmartTvUa !== 'undefined' && isSmartTvUa)
-  );
+  var isTizenTv = typeof isTizenDevice !== 'undefined' && Boolean(isTizenDevice);
   var convolveEl = document.getElementById('tv-hdr-convolve-matrix');
   var kernel = '0 0 0 0 1 0 0 0 0';
   var cssFilter = '';
-  if (!isTvHardwareOverlay) {
-    if (p === 'auto') {
-      kernel = '0 -0.10 0 -0.10 1.40 -0.10 0 -0.10 0';
-      cssFilter = 'url(#tv-hdr-convolve) contrast(1.06) saturate(1.08) brightness(1.02)';
-    } else if (p === 'futbol') {
-      kernel = '0 -0.14 0 -0.14 1.56 -0.14 0 -0.14 0';
-      cssFilter = 'url(#tv-hdr-convolve) contrast(1.09) saturate(1.14) brightness(1.03)';
-    } else if (p === 'cine') {
-      kernel = '0 -0.06 0 -0.06 1.24 -0.06 0 -0.06 0';
-      cssFilter = 'url(#tv-hdr-convolve) contrast(1.11) saturate(1.05) brightness(1.01)';
-    } else if (p === 'sd') {
-      kernel = '0 -0.22 0 -0.22 1.88 -0.22 0 -0.22 0';
-      cssFilter = 'url(#tv-hdr-convolve) contrast(1.10) saturate(1.12) brightness(1.02)';
-    }
+  var svgPrefix = isTizenTv ? '' : 'url(#tv-hdr-convolve) ';
+  if (p === 'auto') {
+    kernel = '0 -0.10 0 -0.10 1.40 -0.10 0 -0.10 0';
+    cssFilter = svgPrefix + 'contrast(1.07) saturate(1.09) brightness(1.02)';
+  } else if (p === 'futbol') {
+    kernel = '0 -0.16 0 -0.16 1.64 -0.16 0 -0.16 0';
+    cssFilter = svgPrefix + 'contrast(1.12) saturate(1.16) brightness(1.03)';
+  } else if (p === 'cine') {
+    kernel = '0 -0.07 0 -0.07 1.28 -0.07 0 -0.07 0';
+    cssFilter = svgPrefix + 'contrast(1.12) saturate(1.06) brightness(1.01)';
+  } else if (p === 'sd') {
+    kernel = '0 -0.22 0 -0.22 1.88 -0.22 0 -0.22 0';
+    cssFilter = svgPrefix + 'contrast(1.11) saturate(1.13) brightness(1.02)';
   }
   if (convolveEl) {
     try { convolveEl.setAttribute('kernelMatrix', kernel); } catch (e) {}

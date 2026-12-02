@@ -307,9 +307,9 @@ export async function renderClipBlobToMp4({
     });
 
     if (res.ok) {
-      const posterHeader = res.headers.get('X-Clip-Poster-Base64');
-      const durHeader = Number(res.headers.get('X-Clip-Duration-Sec') || 0);
-      const peakHeader = Number(res.headers.get('X-Clip-Audio-Peak-Sec') || -1);
+      const posterHeader = res.headers?.get?.('X-Clip-Poster-Base64') ?? null;
+      const durHeader = Number(res.headers?.get?.('X-Clip-Duration-Sec') || 0);
+      const peakHeader = Number(res.headers?.get?.('X-Clip-Audio-Peak-Sec') || -1);
       const mp4Blob = await res.blob();
       if (mp4Blob && mp4Blob.size > 1024) {
         const poster = base64JpegToBlobAndUrl(posterHeader);
@@ -424,6 +424,7 @@ export async function captureServerLiveWindowAsMp4(opts: {
   durationSec?: number;
   signal?: AbortSignal;
 }): Promise<GeneratedClipResult> {
+  const durationSec = Math.min(60, Math.max(10, Math.round(opts.durationSec || 28)));
   const res = await fetch('/api/clips/capture-live', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -435,16 +436,16 @@ export async function captureServerLiveWindowAsMp4(opts: {
       matchTitle: opts.matchTitle || opts.title,
       scoreLabel: opts.scoreLabel || '',
       minuteLabel: opts.minuteLabel || 'EN VIVO',
-      durationSec: opts.durationSec || 28,
+      durationSec,
     }),
     signal: opts.signal,
   });
   if (!res.ok) {
     throw new Error('Server live capture unavailable');
   }
-  const posterHeader = res.headers.get('X-Clip-Poster-Base64');
-  const durHeader = Number(res.headers.get('X-Clip-Duration-Sec') || 28);
-  const sharedId = res.headers.get('X-Clip-Shared-Id') || undefined;
+  const posterHeader = res.headers?.get?.('X-Clip-Poster-Base64') ?? null;
+  const durHeader = Number(res.headers?.get?.('X-Clip-Duration-Sec') || 28);
+  const sharedId = res.headers?.get?.('X-Clip-Shared-Id') || undefined;
   const mp4Blob = await res.blob();
   if (!mp4Blob || mp4Blob.size < 1024) {
     throw new Error('Empty captured MP4');
@@ -560,8 +561,8 @@ export async function trimRenderedClipMp4(opts: {
   if (!res.ok) {
     throw new Error('No se pudo recortar el clip');
   }
-  const posterHeader = res.headers.get('X-Clip-Poster-Base64');
-  const durHeader = Number(res.headers.get('X-Clip-Duration-Sec') || Math.round(opts.endSec - opts.startSec));
+  const posterHeader = res.headers?.get?.('X-Clip-Poster-Base64') ?? null;
+  const durHeader = Number(res.headers?.get?.('X-Clip-Duration-Sec') || Math.round(opts.endSec - opts.startSec));
   const trimmedBlob = await res.blob();
   const poster = base64JpegToBlobAndUrl(posterHeader);
   return {
@@ -579,8 +580,12 @@ export async function compileGoalHighlightsMp4(opts: {
   title: string;
   matchTitle: string;
   scoreLabel?: string;
+  aspectRatio?: ClipAspectRatio;
+  chapterLabels?: string[];
+  transitionSec?: number;
   signal?: AbortSignal;
 }): Promise<GeneratedClipResult> {
+  const aspectRatio: ClipAspectRatio = opts.aspectRatio === '9:16' ? '9:16' : '16:9';
   const res = await fetch('/api/clips/compile-highlights', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -589,15 +594,18 @@ export async function compileGoalHighlightsMp4(opts: {
       title: opts.title,
       matchTitle: opts.matchTitle,
       scoreLabel: opts.scoreLabel || 'RESUMEN',
+      aspectRatio,
+      chapterLabels: opts.chapterLabels,
+      transitionSec: opts.transitionSec ?? 0.3,
     }),
     signal: opts.signal,
   });
   if (!res.ok) {
     throw new Error('No se pudo compilar el resumen del partido');
   }
-  const posterHeader = res.headers.get('X-Clip-Poster-Base64');
-  const durHeader = Number(res.headers.get('X-Clip-Duration-Sec') || 45);
-  const sharedId = res.headers.get('X-Clip-Shared-Id') || undefined;
+  const posterHeader = res.headers?.get?.('X-Clip-Poster-Base64') ?? null;
+  const durHeader = Number(res.headers?.get?.('X-Clip-Duration-Sec') || 45);
+  const sharedId = res.headers?.get?.('X-Clip-Shared-Id') || undefined;
   const mp4Blob = await res.blob();
   const poster = base64JpegToBlobAndUrl(posterHeader);
   const safeTitle = opts.matchTitle.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
@@ -606,7 +614,7 @@ export async function compileGoalHighlightsMp4(opts: {
     blobUrl: URL.createObjectURL(mp4Blob),
     fileName: `riffantv_resumen_${safeTitle || 'partido'}_${Date.now()}.mp4`,
     durationSec: Number.isFinite(durHeader) && durHeader > 0 ? durHeader : 45,
-    aspectRatio: '16:9',
+    aspectRatio,
     cropMode: 'letterbox',
     isMp4: true,
     sharedId,
