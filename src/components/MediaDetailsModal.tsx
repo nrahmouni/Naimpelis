@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Play, Heart, Plus, Share2 } from 'lucide-react';
+import { Play, Heart, Plus, Share2, Clapperboard } from 'lucide-react';
 import { RiffanRetryIcon, RiffanSpinner } from './ui/RiffanIcons';
+import { useDriveStore } from '../store/useDriveStore';
 import {
   AppLanguage,
   CatalogMovie,
@@ -609,6 +610,36 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                           ca: `Afegir a la Cua (${selectedAudioLang})`,
                           en: `Add to Queue (${selectedAudioLang})`,
                         })}
+                    </span>
+                  </button>
+                )}
+
+              {!isSeries && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    onClose();
+                    useDriveStore.getState().openMovieRecapModal({
+                      ...item,
+                      tmdbId: item.tmdbId || details?.tmdbId,
+                      originalTitle: item.originalTitle || details?.originalTitle,
+                      year:
+                        item.year && item.year !== 'HD'
+                          ? item.year
+                          : details?.year || item.year,
+                      poster: item.poster || details?.poster || '',
+                    });
+                  }}
+                  className="min-h-[48px] px-4 rounded-2xl bg-[#9146FF]/18 hover:bg-[#9146FF]/30 border border-[#A78BFA]/45 text-xs font-bold text-[#E9D5FF] flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Clapperboard className="w-4 h-4 text-[#C4B5FD]" />
+                  <span>
+                    {pickLang(lang, {
+                      es: 'Resumen 10 min · Drive',
+                      ca: 'Resum 10 min · Drive',
+                      en: '10-Min Recap · Drive',
+                    })}
                   </span>
                 </button>
               )}

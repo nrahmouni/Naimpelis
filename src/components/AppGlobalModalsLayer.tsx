@@ -14,6 +14,8 @@ import { GlobalVodModals } from './catalog/GlobalVodModals';
 import { RoomPinPromptModal } from './RoomPinPromptModal';
 import { GlobalA11yHost, SkipToContentLink } from './ui/A11yUtilities';
 import { SharedGoalModal } from './player/SharedGoalModal';
+import { DriveConfirmModal } from './drive/DriveConfirmModal';
+import { MovieRecapStudioModal } from './drive/MovieRecapStudioModal';
 import { useAppStore } from '../store/useAppStore';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { pickLang } from '../utils/i18n';
@@ -421,6 +423,7 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           onOpenFriends={() => setFriendsModalOpen(true)}
           onOpenSmartTv={() => setSmartTvModalOpen(true)}
           onOpenYouTube={() => enterWorld('youtube')}
+          onOpenDrive={() => enterWorld('drive')}
           onOpenSettings={() => setSettingsSheetOpen(true)}
           onOpenInstallApp={() => setInstallSheetOpen(true)}
           onOpenAdminConsole={p.onOpenAdminConsole}
@@ -562,6 +565,14 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
         lang={lang}
         onClose={() => setRequestedSharedGoalId(null)}
       />
+
+      <MovieRecapStudioModal
+        roomId={roomId}
+        hasConnectedSmartTv={hasConnectedSmartTv}
+        onPlayVideo={p.onPlayCustomUrl}
+      />
+
+      <DriveConfirmModal />
     </>
   );
 };

@@ -25,6 +25,7 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { shareDedicatedLink } from '../../utils/shareDedicatedLink';
 import type {
+  MovieReelClip,
   MovieReelItem,
   ReelsContentMode,
   ReelsMoodFilter,
@@ -217,7 +218,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
     const prev = prevReelRef.current;
     if (prev && (!currentReel || prev.id !== currentReel.id)) {
       const dwell = Date.now() - activeReelStartRef.current;
-      setTaste((t) => markReelSeen(t, prev, dwell));
+      setTaste((t: ReelsTasteProfile) => markReelSeen(t, prev, dwell));
     }
     prevReelRef.current = currentReel;
     activeReelStartRef.current = Date.now();
@@ -471,9 +472,9 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
         for (const r of reels) {
           const targetIdx =
             nextMode === 'scenes'
-              ? r.clips.findIndex((c) => c.kind === 'pro_scene')
+              ? r.clips.findIndex((c: MovieReelClip) => c.kind === 'pro_scene')
               : nextMode === 'trailers'
-              ? r.clips.findIndex((c) => c.kind === 'trailer')
+              ? r.clips.findIndex((c: MovieReelClip) => c.kind === 'trailer')
               : r.defaultClipIndex;
           if (targetIdx !== -1) updated[r.id] = targetIdx;
         }
@@ -706,7 +707,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
 
                         {/* Interactive Clip Switcher (Tráiler Oficial / Escena Pro) + Watch Now */}
                         <div className="flex flex-wrap items-center gap-2 pt-1">
-                          {reel.clips.map((clip, cIdx) => {
+                          {reel.clips.map((clip: MovieReelClip, cIdx: number) => {
                             const isClipActive = cIdx === selClipIdx;
                             return (
                               <button
@@ -914,7 +915,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
               <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
                 Tu Radar de Gustos
               </span>
-              {Object.keys(taste.genreScores).length > 0 && (
+              {Object.keys(taste.genreScores || {}).length > 0 && (
                 <button
                   type="button"
                   onClick={handleResetTaste}

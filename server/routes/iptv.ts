@@ -150,6 +150,7 @@ export function isExplicitPriorityChannelTrack(
   const src = String(tr.sourceUrl || '');
   const lbl = `${tr.label || ''} ${tr.quality || ''}`;
   if (channelId === 'tdt-antena3') {
+    if (options?.isTvClient) return false;
     const isShark = /shark\s*pro/i.test(lbl) || /\/api\/providers\/live\/shark-pro\//i.test(src);
     return (
       isShark &&

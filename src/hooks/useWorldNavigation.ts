@@ -163,6 +163,8 @@ export function useWorldNavigation({
       void import('../components/providers/ServerPortalAppView').catch(noop);
     } else if (world === 'mas') {
       void import('../components/mas/MasHubWorldView').catch(noop);
+    } else if (world === 'drive') {
+      void import('../components/drive/DriveLibraryWorldView').catch(noop);
     } else if (world === 'elecciones29n') {
       void import('../components/elecciones/Elecciones29NWorldView').catch(noop);
     }
@@ -240,6 +242,7 @@ export function useWorldNavigation({
           nextWorld === 'music' ||
           nextWorld === 'server' ||
           nextWorld === 'mas' ||
+          nextWorld === 'drive' ||
           nextWorld === 'elecciones29n')
       ) {
         if (nextWorld !== 'sala') preloadWorld(nextWorld);

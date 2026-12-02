@@ -603,6 +603,26 @@ export const handleDvbLive = async (
   if (filename.endsWith('.m3u8')) {
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    if (req.query.abs === '1') {
+      const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+        .split(',')[0]
+        .trim();
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+        .split(',')[0]
+        .trim();
+      const origin = host ? `${proto}://${host}` : '';
+      const absPlaylist = rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, origin);
+      if (absPlaylist) {
+        if (req.method === 'HEAD') {
+          res.setHeader('Content-Length', String(Buffer.byteLength(absPlaylist, 'utf8')));
+          res.status(200).end();
+          return;
+        }
+        res.setHeader('Content-Length', String(Buffer.byteLength(absPlaylist, 'utf8')));
+        res.send(absPlaylist);
+        return;
+      }
+    }
   } else {
     res.setHeader('Content-Type', 'video/mp2t');
     res.setHeader('Accept-Ranges', 'bytes');

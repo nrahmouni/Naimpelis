@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   Clapperboard,
+  CloudUpload,
   Download,
   Film,
   Link,
@@ -76,6 +77,7 @@ interface GoalReplaysGalleryProps {
   onTrimReplay?: (id: string, startSec: number, endSec: number) => Promise<void>;
   onCompileHighlights?: () => Promise<void>;
   onDeleteReplay?: (id: string) => void;
+  onSaveToDrive?: (item: GoalReplayItem) => Promise<void>;
 }
 
 export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
@@ -103,6 +105,7 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
   onTrimReplay,
   onCompileHighlights,
   onDeleteReplay,
+  onSaveToDrive,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -856,6 +859,25 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                         >
                           <Link className="w-3.5 h-3.5" />
                         </button>
+
+                        {onSaveToDrive && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('medium');
+                              setActionHint('Subiendo a tu Google Drive...');
+                              void onSaveToDrive(item).then(() => {
+                                setActionHint(`✓ Guardado en Google Drive: ${item.clip.fileName}`);
+                                setTimeout(() => setActionHint(null), 3500);
+                              });
+                            }}
+                            aria-label="Guardar en Google Drive"
+                            title="Guardar en Google Drive"
+                            className="h-9 w-9 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/45 text-sky-300 flex items-center justify-center cursor-pointer shrink-0"
+                          >
+                            <CloudUpload className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

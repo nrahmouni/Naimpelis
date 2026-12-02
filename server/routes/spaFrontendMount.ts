@@ -36,7 +36,7 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
         server: {
           middlewareMode: true,
           allowedHosts: true,
-          ws: { server: httpServer },
+          ws: hmrEnabled ? { server: httpServer } : false,
           hmr: hmrEnabled,
           watch: hmrEnabled ? {} : null,
         },

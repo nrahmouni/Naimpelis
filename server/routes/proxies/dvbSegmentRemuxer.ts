@@ -113,6 +113,8 @@ export function remuxDvbTsToAacWithHealth(options: {
             '0:a:0?',
             '-c:v',
             'copy',
+            '-bsf:v',
+            'dump_extra',
             '-c:a',
             'aac',
             '-ac',

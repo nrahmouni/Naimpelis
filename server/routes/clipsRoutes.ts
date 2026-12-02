@@ -28,12 +28,25 @@ import {
   sanitizeClipText,
 } from '../services/clipFfmpegRenderer.ts';
 import {
+  compileMatchRecapFromClipsOrWorker,
+  deleteMatchRecap,
   deleteServerAutoGoalClip,
+  getMatchRecapPosterFile,
+  getMatchRecapVideoFile,
   getServerAutoGoalClipFile,
   getServerAutoGoalPosterFile,
   getTeamAutoGoalDvrStatus,
+  listMatchRecaps,
   listServerAutoGoals,
 } from '../services/teamAutoGoalDvrService.ts';
+import {
+  deleteMovieRecapJob,
+  getMovieRecapFile,
+  getMovieRecapJob,
+  listMovieRecapJobs,
+  startMovieRecapJob,
+  type MovieRecapPartLayout,
+} from '../services/movieRecapService.ts';
 import {
   getSharedGoalPosterFile,
   getSharedGoalRecord,
@@ -63,6 +76,65 @@ function sanitizeDownloadFilename(raw: string): string {
     .replace(/^_|_$/g, '')
     .slice(0, 48);
   return `${cleaned || 'riffantv_clip'}.mp4`;
+}
+
+function streamMp4WithByteRanges(
+  filePath: string,
+  fileName: string,
+  req: express.Request,
+  res: express.Response
+): void {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    res.status(404).json({ ok: false, error: 'Video file not accessible' });
+    return;
+  }
+
+  const totalSize = stat.size;
+  const safeName = fileName.replace(/["\r\n]/g, '_');
+
+  res.setHeader('Content-Type', 'video/mp4');
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
+  res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+
+  const range = req.headers.range;
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(String(range).trim());
+    if (!match) {
+      res.setHeader('Content-Range', `bytes */${totalSize}`);
+      res.status(416).end();
+      return;
+    }
+    const start = match[1] ? Number(match[1]) : 0;
+    const end = match[2] ? Math.min(totalSize - 1, Number(match[2])) : totalSize - 1;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= totalSize) {
+      res.setHeader('Content-Range', `bytes */${totalSize}`);
+      res.status(416).end();
+      return;
+    }
+    const chunkSize = end - start + 1;
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+    res.setHeader('Content-Length', String(chunkSize));
+    const stream = fs.createReadStream(filePath, { start, end });
+    stream.on('error', () => {
+      if (!res.headersSent) res.status(500).end();
+    });
+    stream.pipe(res);
+    return;
+  }
+
+  res.setHeader('Content-Length', String(totalSize));
+  const stream = fs.createReadStream(filePath);
+  stream.on('error', () => {
+    if (!res.headersSent) res.status(500).end();
+  });
+  stream.pipe(res);
 }
 
 const ALLOWED_LOCAL_CAPTURE_PREFIXES = [
@@ -849,9 +921,7 @@ export function registerClipsRoutes(app: express.Application): void {
       res.status(404).json({ ok: false, error: 'Shared clip not found' });
       return;
     }
-    res.setHeader('Content-Type', 'video/mp4');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.sendFile(filePath);
+    streamMp4WithByteRanges(filePath, `${clipId}.mp4`, req, res);
   });
 
   app.get('/api/clips/shared/:clipId/poster.jpg', async (req, res) => {
@@ -898,9 +968,7 @@ export function registerClipsRoutes(app: express.Application): void {
       res.status(404).json({ ok: false, error: 'Goal clip not found' });
       return;
     }
-    res.setHeader('Content-Type', 'video/mp4');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.sendFile(filePath);
+    streamMp4WithByteRanges(filePath, `${clipId}.mp4`, req, res);
   });
 
   app.get('/api/clips/auto-goals/:clipId/poster.jpg', async (req, res) => {
@@ -918,6 +986,182 @@ export function registerClipsRoutes(app: express.Application): void {
   app.delete('/api/clips/auto-goals/:clipId', async (req, res) => {
     const clipId = String(req.params.clipId || '').trim();
     const deleted = await deleteServerAutoGoalClip(clipId);
+    res.json({ success: deleted });
+  });
+
+  // Match Recap Endpoints (Resumen de Partido)
+  app.get('/api/clips/match-recaps', async (req, res) => {
+    const homeTeam = String(req.query.homeTeam || '').trim().slice(0, 80);
+    const awayTeam = String(req.query.awayTeam || '').trim().slice(0, 80);
+    const recaps = await listMatchRecaps({ homeTeam, awayTeam });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      recaps: recaps.map((r) => ({
+        ...r,
+        videoUrl: `/api/clips/match-recaps/${encodeURIComponent(r.id)}/video.mp4`,
+        posterUrl: r.hasPoster
+          ? `/api/clips/match-recaps/${encodeURIComponent(r.id)}/poster.jpg`
+          : undefined,
+      })),
+    });
+  });
+
+  app.post('/api/clips/match-recap', clipRenderRateLimit, express.json({ limit: '32kb' }), async (req, res) => {
+    req.setTimeout(105_000);
+    res.setTimeout(105_000);
+
+    const homeTeam = sanitizeClipText(String(req.body?.homeTeam || ''), 48);
+    const awayTeam = sanitizeClipText(String(req.body?.awayTeam || ''), 48);
+    if (!homeTeam || !awayTeam) {
+      res.status(400).json({ ok: false, error: 'homeTeam and awayTeam required' });
+      return;
+    }
+
+    const matchKey = req.body?.matchKey ? String(req.body.matchKey).slice(0, 80) : undefined;
+    const scoreLabel = req.body?.scoreLabel ? String(req.body.scoreLabel).slice(0, 24) : undefined;
+    const streamUrl = req.body?.streamUrl ? String(req.body.streamUrl).slice(0, 512) : undefined;
+    const clipIds = Array.isArray(req.body?.clipIds)
+      ? req.body.clipIds.map((x: unknown) => String(x || '')).filter(Boolean).slice(0, 14)
+      : undefined;
+
+    try {
+      const recap = await compileMatchRecapFromClipsOrWorker({
+        matchKey,
+        homeTeam,
+        awayTeam,
+        scoreLabel,
+        clipIds,
+        streamUrl,
+        autoGenerated: false,
+      });
+      res.json({
+        success: true,
+        recap: {
+          ...recap,
+          videoUrl: `/api/clips/match-recaps/${encodeURIComponent(recap.id)}/video.mp4`,
+          posterUrl: recap.hasPoster
+            ? `/api/clips/match-recaps/${encodeURIComponent(recap.id)}/poster.jpg`
+            : undefined,
+        },
+      });
+    } catch (err) {
+      res.status(422).json({
+        success: false,
+        error: (err as Error)?.message || 'No se pudo generar el resumen del partido',
+      });
+    }
+  });
+
+  app.get('/api/clips/match-recaps/:recapId/video.mp4', async (req, res) => {
+    const recapId = String(req.params.recapId || '').trim();
+    const filePath = await getMatchRecapVideoFile(recapId);
+    if (!filePath) {
+      res.status(404).json({ ok: false, error: 'Match recap not found' });
+      return;
+    }
+    streamMp4WithByteRanges(filePath, `resumen_${recapId}.mp4`, req, res);
+  });
+
+  app.get('/api/clips/match-recaps/:recapId/poster.jpg', async (req, res) => {
+    const recapId = String(req.params.recapId || '').trim();
+    const filePath = await getMatchRecapPosterFile(recapId);
+    if (!filePath) {
+      res.status(404).json({ ok: false, error: 'Match recap poster not found' });
+      return;
+    }
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.sendFile(filePath);
+  });
+
+  app.delete('/api/clips/match-recaps/:recapId', async (req, res) => {
+    const recapId = String(req.params.recapId || '').trim();
+    const deleted = await deleteMatchRecap(recapId);
+    res.json({ success: deleted });
+  });
+
+  // Movie Recap Endpoints (10-Minute Summary by Parts)
+  app.post('/api/clips/movie-recap', clipRenderRateLimit, express.json({ limit: '32kb' }), async (req, res) => {
+    const title = String(req.body?.title || '').trim();
+    if (!title) {
+      res.status(400).json({ ok: false, error: 'Movie title required' });
+      return;
+    }
+
+    const tmdbRaw = Number(req.body?.tmdbId || 0);
+    const runtimeRaw = Number(req.body?.runtimeMin || 0);
+    const layoutRaw = String(req.body?.layout || '4_parts');
+    const layout: MovieRecapPartLayout = layoutRaw === '5_parts' ? '5_parts' : '4_parts';
+    const speedMode = req.body?.speedMode === 'hd' ? 'hd' : 'turbo';
+
+    try {
+      const job = await startMovieRecapJob({
+        tmdbId: Number.isFinite(tmdbRaw) && tmdbRaw > 0 ? tmdbRaw : undefined,
+        title,
+        origTitle: typeof req.body?.origTitle === 'string' ? req.body.origTitle : undefined,
+        year: typeof req.body?.year === 'string' ? req.body.year : undefined,
+        poster: typeof req.body?.poster === 'string' ? req.body.poster : undefined,
+        runtimeMin: Number.isFinite(runtimeRaw) && runtimeRaw > 20 ? runtimeRaw : undefined,
+        preferLang: typeof req.body?.preferLang === 'string' ? req.body.preferLang : 'ES',
+        layout,
+        speedMode,
+        movidyUrl: typeof req.body?.movidyUrl === 'string' ? req.body.movidyUrl : undefined,
+        gnulaUrl: typeof req.body?.gnulaUrl === 'string' ? req.body.gnulaUrl : undefined,
+        vestUrl: typeof req.body?.vestUrl === 'string' ? req.body.vestUrl : undefined,
+        directUrl: typeof req.body?.directUrl === 'string' ? req.body.directUrl : undefined,
+      });
+
+      res.status(202).json({ success: true, job });
+    } catch (err) {
+      res.status(500).json({
+        success: false,
+        error: (err as Error)?.message || 'No se pudo iniciar el resumen de película',
+      });
+    }
+  });
+
+  app.get('/api/clips/movie-recap', async (_req, res) => {
+    const jobs = await listMovieRecapJobs();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, jobs });
+  });
+
+  app.get('/api/clips/movie-recap/:jobId', async (req, res) => {
+    const job = await getMovieRecapJob(String(req.params.jobId || '').trim());
+    if (!job) {
+      res.status(404).json({ success: false, error: 'Movie recap job not found' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, job });
+  });
+
+  app.get('/api/clips/movie-recap/:jobId/video/:partKey', async (req, res) => {
+    const found = await getMovieRecapFile(
+      String(req.params.jobId || '').trim(),
+      String(req.params.partKey || '').trim()
+    );
+    if (!found) {
+      res.status(404).json({ ok: false, error: 'Movie recap video part not found' });
+      return;
+    }
+    streamMp4WithByteRanges(found.filePath, found.fileName, req, res);
+  });
+
+  app.get('/api/clips/movie-recap/:jobId/poster.jpg', async (req, res) => {
+    const found = await getMovieRecapFile(String(req.params.jobId || '').trim(), 'poster.jpg');
+    if (!found) {
+      res.status(404).json({ ok: false, error: 'Poster not found' });
+      return;
+    }
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.sendFile(found.filePath);
+  });
+
+  app.delete('/api/clips/movie-recap/:jobId', async (req, res) => {
+    const deleted = await deleteMovieRecapJob(String(req.params.jobId || '').trim());
     res.json({ success: deleted });
   });
 }

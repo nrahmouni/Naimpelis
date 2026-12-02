@@ -66,6 +66,11 @@ const MasHubWorldView = lazyWithRetry(() =>
     default: m.MasHubWorldView,
   }))
 );
+const DriveLibraryWorldView = lazyWithRetry(() =>
+  import('./drive/DriveLibraryWorldView').then((m) => ({
+    default: m.DriveLibraryWorldView,
+  }))
+);
 
 interface AppWorldsContentProps {
   controller: ReturnType<typeof useAppController>;
@@ -283,6 +288,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'mas') {
       target = { kind: 'world', world: 'mas' };
       title = 'RiffanTV · Más y Servidores';
+    } else if (activeWorld === 'drive') {
+      target = { kind: 'world', world: 'drive' };
+      title = 'RiffanTV · Mi Drive y Resúmenes';
     }
 
     void shareDedicatedLink({ target, roomId: shareRoomId, title });
@@ -901,6 +909,40 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           onOpenSettingsModal={() => c.setSettingsSheetOpen(true)}
           onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
           onOpenControllerPage={() => c.setIsControllerPage(true)}
+        />
+      </WorldShell>
+    );
+  }
+
+  if (activeWorld === 'drive') {
+    return (
+      <WorldShell
+        world="drive"
+        title="Mi Drive · Resúmenes"
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        searchValue={worldSearchQuery}
+        onSearchChange={setWorldSearchQuery}
+        searchPlaceholder={pickLang(lang, {
+          es: 'Buscar goles o resúmenes en Mi Drive...',
+          ca: 'Cercar gols o resums al meu Drive...',
+          en: 'Search goals or recaps in My Drive...',
+        })}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <DriveLibraryWorldView
+          lang={lang}
+          externalSearchQuery={worldSearchQuery}
+          roomId={roomId}
+          hasConnectedSmartTv={hasConnectedSmartTv}
+          onPlayVideo={(url, meta) => playback.handlePlayCustomUrl(url, meta)}
         />
       </WorldShell>
     );

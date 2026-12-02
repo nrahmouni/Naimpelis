@@ -143,7 +143,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       const profile: 'hd' | 'fast' = /profile=fast/i.test(targetUrl) || req.query.profile === 'fast' ? 'fast' : 'hd';
       const dvbPath = await Promise.race([
         ensureLiveDvbCleanHlsSession(targetUrl, profile, referer).catch(() => null),
-        new Promise<null>((r) => setTimeout(() => r(null), 3_800)),
+        new Promise<null>((r) => setTimeout(() => r(null), 7_500)),
       ]);
       if (dvbPath) {
         const cleanPlaylist = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  Clapperboard,
   Globe,
   Moon,
   PictureInPicture2,
@@ -11,11 +12,13 @@ import {
   Sparkles,
   Subtitles,
   Sun,
+  Trophy,
   Upload,
   Volume2,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { useDriveStore } from '../../store/useDriveStore';
 import { shareDedicatedLink } from '../../utils/shareDedicatedLink';
 import type {
   AppLanguage,
@@ -347,13 +350,29 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
             const canClipMp4 =
               (videoState.mode === 'hls' || videoState.mode === 'direct') &&
               Boolean(onOpenInstantClip);
+            const canSummarizeMovie =
+              !videoState.isLive &&
+              !videoState.seriesMeta &&
+              !hasMatchContext &&
+              videoState.mode !== 'youtube' &&
+              Boolean(videoState.title);
+            const canMatchDrive = Boolean(hasMatchContext);
             const actionCount =
               (onToggleCinemaMode ? 1 : 0) +
               (canUseNativePiPOrCast ? 1 : 0) +
-              (canClipMp4 ? 1 : 0);
+              (canClipMp4 ? 1 : 0) +
+              (canSummarizeMovie || canMatchDrive ? 1 : 0);
             if (actionCount === 0) return null;
             return (
-              <div className={`grid gap-1.5 ${actionCount >= 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              <div
+                className={`grid gap-1.5 ${
+                  actionCount >= 4
+                    ? 'grid-cols-2'
+                    : actionCount === 3
+                      ? 'grid-cols-3'
+                      : 'grid-cols-2'
+                }`}
+              >
                 {onToggleCinemaMode && (
                   <button
                     type="button"
@@ -407,6 +426,55 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                   >
                     <Scissors className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
                     <span>{pickLang(lang, { es: 'Clip MP4', ca: 'Clip MP4', en: 'Clip MP4' })}</span>
+                  </button>
+                )}
+
+                {canSummarizeMovie && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      const activeTrack = videoState.tracks?.[videoState.activeTrackIndex];
+                      const directPlay =
+                        videoState.mode === 'hls' || videoState.mode === 'direct'
+                          ? videoState.url || videoState.rawSourceUrl || activeTrack?.sourceUrl
+                          : activeTrack?.sourceUrl;
+                      onClose();
+                      useDriveStore.getState().openMovieRecapModal({
+                        id: videoState.tmdbId ? `tmdb-${videoState.tmdbId}` : `playing-${Date.now()}`,
+                        tmdbId: videoState.tmdbId,
+                        mediaType: 'movie',
+                        title: videoState.title || 'Película',
+                        year: 'HD',
+                        rating: '',
+                        overview: videoState.subtitle || '',
+                        poster: videoState.poster || '',
+                        backdrop: videoState.backdrop || '',
+                        languages: activeTrackLangCode ? [activeTrackLangCode] : ['ES'],
+                        directPlaybackUrl: directPlay,
+                      });
+                    }}
+                    className="min-h-[34px] px-2 py-1 rounded-xl border bg-gradient-to-r from-[#9146FF]/25 to-[#38BDF8]/20 hover:from-[#9146FF]/40 hover:to-[#38BDF8]/35 border-[#A78BFA]/50 text-[#E9D5FF] flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    title="Crear resumen de película de 10 min por partes y guardar en Google Drive"
+                  >
+                    <Clapperboard className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
+                    <span>{pickLang(lang, { es: 'Resumir 10m', ca: 'Resum 10m', en: '10m Recap' })}</span>
+                  </button>
+                )}
+
+                {canMatchDrive && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      onClose();
+                      useAppStore.getState().setActiveWorld('drive');
+                    }}
+                    className="min-h-[34px] px-2 py-1 rounded-xl border bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/45 text-emerald-200 flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    title="Abrir Mi Google Drive · Goles y Resúmenes de Partidos"
+                  >
+                    <Trophy className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                    <span>{pickLang(lang, { es: 'Mi Drive', ca: 'El meu Drive', en: 'My Drive' })}</span>
                   </button>
                 )}
               </div>

@@ -590,30 +590,45 @@ function applyTvHdrEnhancerPreset(preset, persist) {
   if (persist !== false) {
     try { localStorage.setItem(TV_HDR_PRESET_KEY, p); } catch (e) {}
   }
+  var isTvHardwareOverlay = Boolean(
+    (typeof isTizenDevice !== 'undefined' && isTizenDevice) ||
+    (typeof isWebOsDevice !== 'undefined' && isWebOsDevice) ||
+    (typeof isSmartTvUa !== 'undefined' && isSmartTvUa)
+  );
   var convolveEl = document.getElementById('tv-hdr-convolve-matrix');
   var kernel = '0 0 0 0 1 0 0 0 0';
   var cssFilter = '';
-  if (p === 'auto') {
-    kernel = '0 -0.10 0 -0.10 1.40 -0.10 0 -0.10 0';
-    cssFilter = 'url(#tv-hdr-convolve) contrast(1.06) saturate(1.08) brightness(1.02)';
-  } else if (p === 'futbol') {
-    kernel = '0 -0.14 0 -0.14 1.56 -0.14 0 -0.14 0';
-    cssFilter = 'url(#tv-hdr-convolve) contrast(1.09) saturate(1.14) brightness(1.03)';
-  } else if (p === 'cine') {
-    kernel = '0 -0.06 0 -0.06 1.24 -0.06 0 -0.06 0';
-    cssFilter = 'url(#tv-hdr-convolve) contrast(1.11) saturate(1.05) brightness(1.01)';
-  } else if (p === 'sd') {
-    kernel = '0 -0.22 0 -0.22 1.88 -0.22 0 -0.22 0';
-    cssFilter = 'url(#tv-hdr-convolve) contrast(1.10) saturate(1.12) brightness(1.02)';
+  if (!isTvHardwareOverlay) {
+    if (p === 'auto') {
+      kernel = '0 -0.10 0 -0.10 1.40 -0.10 0 -0.10 0';
+      cssFilter = 'url(#tv-hdr-convolve) contrast(1.06) saturate(1.08) brightness(1.02)';
+    } else if (p === 'futbol') {
+      kernel = '0 -0.14 0 -0.14 1.56 -0.14 0 -0.14 0';
+      cssFilter = 'url(#tv-hdr-convolve) contrast(1.09) saturate(1.14) brightness(1.03)';
+    } else if (p === 'cine') {
+      kernel = '0 -0.06 0 -0.06 1.24 -0.06 0 -0.06 0';
+      cssFilter = 'url(#tv-hdr-convolve) contrast(1.11) saturate(1.05) brightness(1.01)';
+    } else if (p === 'sd') {
+      kernel = '0 -0.22 0 -0.22 1.88 -0.22 0 -0.22 0';
+      cssFilter = 'url(#tv-hdr-convolve) contrast(1.10) saturate(1.12) brightness(1.02)';
+    }
   }
   if (convolveEl) {
     try { convolveEl.setAttribute('kernelMatrix', kernel); } catch (e) {}
   }
-  var targets = [videoEl, ytWrap, embedWrap];
-  for (var i = 0; i < targets.length; i++) {
-    if (targets[i] && targets[i].style) {
-      targets[i].style.filter = cssFilter;
-      targets[i].style.webkitFilter = cssFilter;
+  if (videoEl && videoEl.style) {
+    videoEl.style.filter = '';
+    videoEl.style.webkitFilter = '';
+    if (cssFilter) {
+      videoEl.style.filter = cssFilter;
+      videoEl.style.webkitFilter = cssFilter;
+    }
+  }
+  var wrapTargets = [ytWrap, embedWrap];
+  for (var i = 0; i < wrapTargets.length; i++) {
+    if (wrapTargets[i] && wrapTargets[i].style) {
+      wrapTargets[i].style.filter = cssFilter;
+      wrapTargets[i].style.webkitFilter = cssFilter;
     }
   }
   syncTvHdrButton();

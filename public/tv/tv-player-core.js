@@ -105,6 +105,8 @@ function clearVideoWatchdog() {
   }
 }
 
+var videoAudioOnlyStartedAt = 0;
+
 function stopLiveStallMonitor() {
   if (videoStallWatchInterval) {
     clearInterval(videoStallWatchInterval);
@@ -112,6 +114,7 @@ function stopLiveStallMonitor() {
   }
   videoLastProgressTime = -1;
   videoStallStartedAt = 0;
+  videoAudioOnlyStartedAt = 0;
 }
 
 function startLiveStallMonitor() {
@@ -126,8 +129,21 @@ function startLiveStallMonitor() {
       (currentMode !== 'hls' && currentMode !== 'direct')
     ) {
       videoStallStartedAt = 0;
+      videoAudioOnlyStartedAt = 0;
       return;
     }
+    var nowMs = Date.now();
+    // Detect audio-playing with black screen (videoWidth === 0) on Tizen / Smart TV
+    if (videoEl.readyState >= 2 && (!videoEl.videoWidth || videoEl.videoWidth === 0)) {
+      if (!videoAudioOnlyStartedAt) {
+        videoAudioOnlyStartedAt = nowMs;
+      } else if (nowMs - videoAudioOnlyStartedAt >= 5500) {
+        videoAudioOnlyStartedAt = 0;
+        triggerPlaybackFailover('Sin vídeo (solo audio)');
+      }
+      return;
+    }
+    videoAudioOnlyStartedAt = 0;
     if (videoEl.readyState < 2 || !videoEl.videoWidth || videoEl.videoWidth === 0) {
       return;
     }
@@ -137,7 +153,6 @@ function startLiveStallMonitor() {
       videoStallStartedAt = 0;
       return;
     }
-    var nowMs = Date.now();
     if (!videoStallStartedAt) {
       videoStallStartedAt = nowMs;
       return;
@@ -150,12 +165,14 @@ function startLiveStallMonitor() {
 }
 
 function markVideoFrameActive() {
+  if (!videoEl || !videoEl.videoWidth || videoEl.videoWidth === 0) {
+    return;
+  }
   clearVideoWatchdog();
   autoFailoverLock = false;
-  if (videoEl) {
-    videoLastProgressTime = Number(videoEl.currentTime || 0);
-    videoStallStartedAt = 0;
-  }
+  videoAudioOnlyStartedAt = 0;
+  videoLastProgressTime = Number(videoEl.currentTime || 0);
+  videoStallStartedAt = 0;
   if (activeLiveChannel && activeLiveChannel.id && typeof saveTvGoodTrackIndex === 'function') {
     saveTvGoodTrackIndex(activeLiveChannel.id, activeLiveTrackIdx);
   }
@@ -166,7 +183,15 @@ function markVideoFrameActive() {
 }
 
 if (videoEl) {
-  videoEl.addEventListener('playing', markVideoFrameActive);
+  videoEl.addEventListener('playing', function () {
+    if (videoEl.videoWidth > 0) markVideoFrameActive();
+  });
+  videoEl.addEventListener('resize', function () {
+    if (videoEl.videoWidth > 0 && !videoEl.paused) markVideoFrameActive();
+  });
+  videoEl.addEventListener('canplay', function () {
+    if (videoEl.videoWidth > 0 && !videoEl.paused) markVideoFrameActive();
+  });
   videoEl.addEventListener('pause', syncPlayPauseButton);
   videoEl.addEventListener('loadeddata', function () {
     if (videoEl.videoWidth > 0) markVideoFrameActive();
@@ -556,6 +581,21 @@ function applyVideoState(vs, forceReload) {
   destroyHls();
 
   var smartTv = typeof isSmartTvUa !== 'undefined' && Boolean(isSmartTvUa);
+  var isFileOrigin = Boolean(window.location && window.location.protocol === 'file:');
+  if (nextMode === 'hls' && nextUrl && (smartTv || isFileOrigin)) {
+    if (/^\/api\/(?:hls-proxy|dvb-live\/|iptv\/live\/)/i.test(nextUrl) && nextUrl.indexOf('abs=1') === -1) {
+      nextUrl += (nextUrl.indexOf('?') === -1 ? '?' : '&') + 'abs=1';
+    }
+    if (
+      isFileOrigin &&
+      nextUrl.indexOf('/api/') === 0 &&
+      typeof window.__RIFFAN_API_ORIGIN__ === 'string' &&
+      window.__RIFFAN_API_ORIGIN__.indexOf('http') === 0
+    ) {
+      nextUrl = window.__RIFFAN_API_ORIGIN__.replace(/\/+$/, '') + nextUrl;
+    }
+    currentUrl = nextUrl;
+  }
   if (typeof applyTvHdrEnhancerPreset === 'function') {
     applyTvHdrEnhancerPreset(typeof activeTvHdrPreset === 'string' ? activeTvHdrPreset : 'auto', false);
   }
@@ -568,7 +608,7 @@ function applyVideoState(vs, forceReload) {
       }
     }, timeoutMs);
   };
-  scheduleVideoWatchdog(isLive ? 12000 : 16000);
+  scheduleVideoWatchdog(isLive ? 10500 : 16000);
   if (isLive) startLiveStallMonitor();
   else stopLiveStallMonitor();
 
@@ -616,23 +656,23 @@ function applyVideoState(vs, forceReload) {
       lowLatencyMode: false,
       startFragPrefetch: true,
       startPosition: isLive ? -1 : targetSec,
-      liveSyncDurationCount: isLive ? (isDvbLive ? 1 : 2) : 3,
-      liveMaxLatencyDurationCount: isLive ? 7 : 12,
-      maxLiveSyncPlaybackRate: 1,
-      backBufferLength: smartTv ? 6 : (isLive ? 18 : 30),
-      maxBufferLength: smartTv ? 10 : (isLive ? 28 : 40),
-      maxMaxBufferLength: smartTv ? 20 : (isLive ? 60 : 80),
+      liveSyncDurationCount: isLive ? (smartTv ? 3 : (isDvbLive ? 2 : 3)) : 3,
+      liveMaxLatencyDurationCount: isLive ? (smartTv ? 9 : 8) : 12,
+      maxLiveSyncPlaybackRate: isLive ? 1.03 : 1,
+      backBufferLength: smartTv ? 15 : (isLive ? 24 : 30),
+      maxBufferLength: smartTv ? 30 : (isLive ? 36 : 45),
+      maxMaxBufferLength: smartTv ? 60 : (isLive ? 72 : 90),
       maxBufferHole: 0.5,
       highBufferWatchdogPeriod: 2,
       nudgeOffset: 0.1,
       nudgeMaxRetry: 10,
       capLevelToPlayerSize: true,
       maxAudioFramesDrift: isLive ? 3 : 4,
-      abrEwmaDefaultEstimate: smartTv ? 1800000 : (isLive ? 4500000 : 5500000),
-      manifestLoadingTimeOut: isDvbLive ? 11000 : 12000,
+      abrEwmaDefaultEstimate: smartTv ? 2400000 : (isLive ? 4500000 : 5500000),
+      manifestLoadingTimeOut: isDvbLive ? 12000 : 12000,
       manifestLoadingMaxRetry: 4,
       manifestLoadingRetryDelay: 250,
-      levelLoadingTimeOut: 11000,
+      levelLoadingTimeOut: 12000,
       levelLoadingMaxRetry: 4,
       levelLoadingRetryDelay: 250,
       fragLoadingTimeOut: 14000,
@@ -649,7 +689,7 @@ function applyVideoState(vs, forceReload) {
     hls.attachMedia(videoEl);
     hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
       if (isLive && smartTv && (!videoEl.videoWidth || videoEl.readyState < 2)) {
-        scheduleVideoWatchdog(12000);
+        scheduleVideoWatchdog(10500);
       }
       playVideoSafely(targetSec, shouldPlay);
     });
@@ -743,14 +783,19 @@ function applyVideoState(vs, forceReload) {
     });
   }
 
+  // Prefer Hls.js (MSE) whenever supported on Tizen/Smart TV so xhrSetup headers (Belix),
+  // media error recovery, and videoWidth frame verification work reliably.
+  // Only fall back to native <video src> first if Hls.js/MSE is unavailable.
+  var hlsJsSupported = Boolean(window.Hls && window.Hls.isSupported());
   var canPlayNativeHlsTv = Boolean(
     smartTv &&
+    !hlsJsSupported &&
     videoEl.canPlayType &&
     videoEl.canPlayType('application/vnd.apple.mpegurl')
   );
   var isNativeFirstTvStream =
     canPlayNativeHlsTv &&
-    (/\/api\/(?:iptv\/live|dvb-live|belix\/stream)\//i.test(nextUrl) ||
+    (/\/api\/(?:iptv\/live|dvb-live|hls-proxy)\b/i.test(nextUrl) ||
       /[?&]abs=1\b/i.test(nextUrl) ||
       /^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus)\//i.test(nextUrl));
 
@@ -758,6 +803,15 @@ function applyVideoState(vs, forceReload) {
     tvNativeHlsAttemptActive = true;
     var nativeFallbackDone = false;
     var nativeConfirmed = false;
+    var confirmNativeIfVideoVisible = function () {
+      if (nativeFallbackDone || currentMode !== nextMode || currentUrl !== nextUrl) return;
+      if (videoEl.videoWidth > 0) {
+        nativeConfirmed = true;
+        tvNativeHlsAttemptActive = false;
+        clearTimeout(nativeTimer);
+      }
+      playVideoSafely(targetSec, shouldPlay);
+    };
     var nativeTimer = setTimeout(function () {
       if (nativeFallbackDone || nativeConfirmed || currentMode !== nextMode || currentUrl !== nextUrl) return;
       if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
@@ -768,6 +822,7 @@ function applyVideoState(vs, forceReload) {
       nativeFallbackDone = true;
       tvNativeHlsAttemptActive = false;
       videoEl.onloadedmetadata = null;
+      videoEl.onloadeddata = null;
       videoEl.onerror = null;
       try {
         videoEl.pause();
@@ -775,21 +830,17 @@ function applyVideoState(vs, forceReload) {
         videoEl.load();
       } catch (e) {}
       startHlsJsEngine();
-    }, 8500);
+    }, 6500);
 
-    videoEl.onloadedmetadata = function () {
-      if (nativeFallbackDone || currentMode !== nextMode || currentUrl !== nextUrl) return;
-      nativeConfirmed = true;
-      tvNativeHlsAttemptActive = false;
-      clearTimeout(nativeTimer);
-      playVideoSafely(targetSec, shouldPlay);
-    };
+    videoEl.onloadedmetadata = confirmNativeIfVideoVisible;
+    videoEl.onloadeddata = confirmNativeIfVideoVisible;
     videoEl.onerror = function () {
       if (nativeFallbackDone || currentMode !== nextMode || currentUrl !== nextUrl) return;
       nativeFallbackDone = true;
       tvNativeHlsAttemptActive = false;
       clearTimeout(nativeTimer);
       videoEl.onloadedmetadata = null;
+      videoEl.onloadeddata = null;
       videoEl.onerror = null;
       try {
         videoEl.removeAttribute('src');

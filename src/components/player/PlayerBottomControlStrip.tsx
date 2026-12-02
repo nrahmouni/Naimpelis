@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Globe, MoreHorizontal, Share2, Tv, Users } from 'lucide-react';
+import { Clapperboard, Globe, MoreHorizontal, Share2, Trophy, Tv, Users } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useAppStore } from '../../store/useAppStore';
+import { useDriveStore } from '../../store/useDriveStore';
 import {
   RiffanCastIcon,
   RiffanChatIcon,
@@ -56,6 +57,7 @@ interface PlayerBottomControlStripProps {
 export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> = ({
   lang,
   videoState,
+  activeTrackLangCode,
   currentTime,
   externalWinState,
   isMobileExternal,
@@ -124,6 +126,35 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   const activeEmbedUrl =
     videoState.tracks[videoState.activeTrackIndex]?.sourceUrl || videoState.url;
 
+  const canSummarizeMovie =
+    !videoState.isLive &&
+    !videoState.seriesMeta &&
+    !hasMatchContext &&
+    videoState.mode !== 'youtube' &&
+    Boolean(videoState.title);
+
+  const handleOpenMovieRecap = () => {
+    triggerHaptic('medium');
+    const activeTrack = videoState.tracks?.[videoState.activeTrackIndex];
+    const directPlay =
+      videoState.mode === 'hls' || videoState.mode === 'direct'
+        ? videoState.url || videoState.rawSourceUrl || activeTrack?.sourceUrl
+        : activeTrack?.sourceUrl;
+    useDriveStore.getState().openMovieRecapModal({
+      id: videoState.tmdbId ? `tmdb-${videoState.tmdbId}` : `playing-${Date.now()}`,
+      tmdbId: videoState.tmdbId,
+      mediaType: 'movie',
+      title: videoState.title || 'Película',
+      year: 'HD',
+      rating: '',
+      overview: videoState.subtitle || '',
+      poster: videoState.poster || '',
+      backdrop: videoState.backdrop || '',
+      languages: activeTrackLangCode ? [activeTrackLangCode] : ['ES'],
+      directPlaybackUrl: directPlay,
+    });
+  };
+
   return (
     <div className="bg-[#000000]/96 backdrop-blur-2xl border-t border-white/[0.08] px-2.5 sm:px-4 py-1.5">
       <div className="flex items-center justify-between gap-1.5 min-w-0">
@@ -173,13 +204,31 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
           )}
         </div>
 
-        {/* Right: Single-line Compact Action Group — [HDR+] [Sala] [···] [Ajustes] */}
+        {/* Right: Single-line Compact Action Group — [HDR+] [Resumir 10m] [Sala] [···] [Ajustes] */}
         <div className="flex items-center justify-end gap-1 sm:gap-1.5 shrink-0">
           <ImageEnhancerQuickControl
             lang={lang}
             category={enhancerCategory}
             isNativeStream={videoState.mode === 'hls' || videoState.mode === 'direct'}
           />
+
+          {canSummarizeMovie && (
+            <button
+              type="button"
+              onClick={handleOpenMovieRecap}
+              title={pickLang(lang, {
+                es: 'Crear resumen de 10 min por partes y guardar en Drive',
+                ca: 'Crear resum de 10 min per parts i desar a Drive',
+                en: 'Create 10-min recap by parts & save to Drive',
+              })}
+              className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl bg-[#9146FF]/18 hover:bg-[#9146FF]/30 border border-[#A78BFA]/45 text-[11px] sm:text-xs font-bold text-[#E9D5FF] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+            >
+              <Clapperboard className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
+              <span className="hidden min-[420px]:inline">
+                {pickLang(lang, { es: 'Resumir 10m', ca: 'Resum 10m', en: '10m Recap' })}
+              </span>
+            </button>
+          )}
 
           {sessionMode !== 'solo' && onToggleFloatingChat && (
             <button
@@ -335,6 +384,48 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                             es: 'Ver con amigos',
                             ca: 'Veure amb amics',
                             en: 'Watch party',
+                          })}
+                        </span>
+                      </button>
+                    )}
+
+                    {canSummarizeMovie && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          handleOpenMovieRecap();
+                        }}
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-[#E9D5FF] flex items-center gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <Clapperboard className="w-4 h-4 text-[#C4B5FD] shrink-0" />
+                        <span>
+                          {pickLang(lang, {
+                            es: 'Resumir película (10 min · Drive)',
+                            ca: 'Resumir pel·lícula (10 min · Drive)',
+                            en: 'Movie recap (10 min · Drive)',
+                          })}
+                        </span>
+                      </button>
+                    )}
+
+                    {hasMatchContext && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          useAppStore.getState().setActiveWorld('drive');
+                        }}
+                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-xs font-semibold text-emerald-300 flex items-center gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <Trophy className="w-4 h-4 shrink-0" />
+                        <span>
+                          {pickLang(lang, {
+                            es: 'Mi Drive · Goles y Resúmenes',
+                            ca: 'El meu Drive · Gols i Resums',
+                            en: 'My Drive · Goals & Recaps',
                           })}
                         </span>
                       </button>

@@ -660,6 +660,8 @@ export const DEDICATED_WORLD_ROUTES = new Set([
   'servidor',
   'servidores',
   'mas',
+  'drive',
+  'mi-drive',
   'elecciones-29n',
   'elecciones',
   'especial-29n',
@@ -728,7 +730,7 @@ export type AppRouteTarget =
   | { kind: 'room'; roomId: string; gameType?: string; isTvMode?: boolean }
   | {
       kind: 'world';
-      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'elecciones29n';
+      world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'elecciones29n';
       cineTab?: 'movies' | 'series';
       cineCastellano?: boolean;
       cineCategory?: string;
@@ -1080,6 +1082,10 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     return { kind: 'world', world: 'mas', roomId: queryRoomId };
   }
 
+  if (seg0 === 'drive' || seg0 === 'mi-drive') {
+    return { kind: 'world', world: 'drive', roomId: queryRoomId };
+  }
+
   if (seg0 === 'elecciones-29n' || seg0 === 'elecciones' || seg0 === 'especial-29n' || seg0 === 'pactometro') {
     return {
       kind: 'world',
@@ -1127,7 +1133,7 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
 
 export type CanonicalLinkInput =
   | { kind: 'home' }
-  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'elecciones29n'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels'; eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales'; serverId?: string }
+  | { kind: 'world'; world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'elecciones29n'; cineTab?: 'movies' | 'series'; cineCategory?: string; futbolTab?: 'matches' | 'channels'; eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales'; serverId?: string }
   | { kind: 'movie'; tmdbId?: number; id?: string; title?: string }
   | { kind: 'series'; tmdbId?: number; id?: string; title?: string; season?: number; episode?: number }
   | { kind: 'channel'; id: string; name?: string }
@@ -1183,6 +1189,8 @@ export function buildCanonicalRoute(
         basePath = cleanId === 'all' ? '/servidor/todos' : cleanId ? `/servidor/${cleanId}` : '/servidor';
       } else if (input.world === 'mas') {
         basePath = '/mas';
+      } else if (input.world === 'drive') {
+        basePath = '/drive';
       } else if (input.world === 'elecciones29n') {
         basePath = input.eleccionesTab === 'pactometro' ? '/pactometro' : '/elecciones-29n';
       }

@@ -96,6 +96,61 @@ export function probeClipDurationSec(filePath: string): Promise<number | null> {
   });
 }
 
+export interface ClipVideoSpec {
+  codec: string;
+  width: number;
+  height: number;
+  audioCodec: string;
+}
+
+export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | null> {
+  return new Promise((resolve) => {
+    execFile(
+      FFPROBE_BIN,
+      [
+        '-v',
+        'error',
+        '-show_entries',
+        'stream=codec_type,codec_name,width,height',
+        '-of',
+        'json',
+        filePath,
+      ],
+      { timeout: 3500 },
+      (err, stdout) => {
+        if (err) {
+          resolve(null);
+          return;
+        }
+        try {
+          const parsed = JSON.parse(String(stdout || '{}')) as {
+            streams?: Array<{
+              codec_type?: string;
+              codec_name?: string;
+              width?: number;
+              height?: number;
+            }>;
+          };
+          const v = parsed.streams?.find((s) => s.codec_type === 'video');
+          const a = parsed.streams?.find((s) => s.codec_type === 'audio');
+          if (!v || !v.codec_name || !v.width || !v.height) {
+            resolve(null);
+            return;
+          }
+          resolve({
+            codec: String(v.codec_name).toLowerCase(),
+            width: Number(v.width),
+            height: Number(v.height),
+            audioCodec: String(a?.codec_name || '').toLowerCase(),
+          });
+        } catch {
+          resolve(null);
+        }
+      }
+    );
+  });
+}
+
 export function runFfmpegClipRender(args: string[], timeoutMs = 75_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -347,7 +402,7 @@ export async function compileHighlightsConcat(
   const concatInputs: string[] = [];
   for (let i = 0; i < safeList.length; i += 1) {
     segFilters.push(
-      `[${i}:v]scale=1024:576:force_original_aspect_ratio=decrease,pad=1024:576:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=30,setsar=1[v${i}];` +
+      `[${i}:v]scale=1024:576:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=1024:576:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=30,setsar=1[v${i}];` +
         `[${i}:a]aformat=sample_rates=44100:channel_layouts=stereo[a${i}]`
     );
     concatInputs.push(`[v${i}][a${i}]`);
@@ -388,6 +443,55 @@ export async function compileHighlightsConcat(
   );
 
   await runFfmpegClipRender(ffArgs, 90_000);
+}
+
+/**
+ * Ultra-fast sub-second highlight compiler using FFmpeg `-c copy` concat when all clips share H.264/AAC geometry,
+ * transparently falling back to unified re-encode when aspect ratios or codecs differ.
+ */
+export async function compileHighlightsConcatTurbo(
+  inputPaths: string[],
+  outputPath: string,
+  clipTitle: string,
+  workDir: string
+): Promise<void> {
+  if (inputPaths.length < 2) {
+    throw new Error('Se necesitan al menos 2 clips para compilar resumen');
+  }
+  const safeList = inputPaths.slice(0, 12);
+  const specs = await Promise.all(safeList.map((p) => probeClipVideoSpec(p)));
+  const first = specs[0];
+  const canStreamCopy =
+    Boolean(first && first.codec === 'h264') &&
+    specs.every(
+      (s) =>
+        s !== null &&
+        s.codec === first!.codec &&
+        s.width === first!.width &&
+        s.height === first!.height &&
+        s.audioCodec === first!.audioCodec
+    );
+
+  if (canStreamCopy) {
+    const listFile = path.join(workDir, `turbo_concat_${Date.now()}.txt`);
+    const content = safeList.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n');
+    await fs.promises.writeFile(listFile, content, 'utf8');
+    try {
+      await runFfmpegClipRender(
+        ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', '-movflags', '+faststart', outputPath],
+        20_000
+      );
+      if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 16_384) {
+        return;
+      }
+    } catch {
+      // Fall back to unified transcode below if container timestamps are incompatible
+    } finally {
+      await fs.promises.rm(listFile, { force: true }).catch(() => {});
+    }
+  }
+
+  await compileHighlightsConcat(safeList, outputPath, clipTitle);
 }
 
 export async function extractClipPosterBuffer(

@@ -13,7 +13,9 @@ import {
   History,
   Video,
   Sparkles,
+  CloudUpload,
 } from 'lucide-react';
+import { useDriveStore } from '../../store/useDriveStore';
 import {
   exportHlsBufferWindowAsMp4,
   loadPreferredClipAspect,
@@ -683,6 +685,35 @@ export const InstantClipModal: React.FC<InstantClipModalProps> = ({
                 )}
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={async () => {
+                if (!clipResult) return;
+                triggerHaptic('medium');
+                const drive = useDriveStore.getState();
+                if (!drive.isConnected) {
+                  await drive.connectDrive();
+                  if (!useDriveStore.getState().isConnected) return;
+                }
+                setShareHint('Subiendo clip MP4 a tu Google Drive (RiffanTV/Goles)...');
+                const uploaded = await useDriveStore.getState().uploadBlobToDrive({
+                  blob: clipResult.blob,
+                  title: streamTitle || clipResult.fileName,
+                  fileName: clipResult.fileName,
+                  folderKind: 'goals',
+                });
+                if (uploaded) {
+                  setShareHint(`✓ Guardado en Google Drive: ${clipResult.fileName}`);
+                } else {
+                  setShareHint('No se pudo subir el clip a Google Drive.');
+                }
+              }}
+              className="w-full min-h-[44px] rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/45 text-emerald-200 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-all"
+            >
+              <CloudUpload className="w-4 h-4 shrink-0" />
+              <span>Guardar en Mi Google Drive</span>
+            </button>
 
             <button
               type="button"

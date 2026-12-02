@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import type { AppLanguage } from '../../types';
 
-export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'elecciones29n';
+export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'elecciones29n';
 
 export interface WorldSpec {
   accent: string;
@@ -137,6 +137,27 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       en: 'Rooms, Music, Games, Smart TV & Portals',
       rif: 'Tizqa, Aẓawan, Uraren d Smart TV',
       zh: '观影房、音乐、游戏与智能电视',
+    },
+  },
+  drive: {
+    accent: '#4285F4',
+    secondary: '#34A853',
+    glowRgb: '66,133,244',
+    ambient:
+      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(66,133,244,0.24) 0%, rgba(52,168,83,0.12) 44%, rgba(6,7,12,0) 76%)',
+    title: {
+      es: 'Mi Drive · Resúmenes',
+      ca: 'El meu Drive · Resums',
+      en: 'My Drive · Recaps',
+      rif: 'Drive inu · RiffanTV',
+      zh: '我的云盘 · 精彩集锦',
+    },
+    subtitle: {
+      es: 'Goles, Resúmenes de Partido y Películas 10 min',
+      ca: 'Gols, Resums de Partit i Pel·lícules 10 min',
+      en: 'Goals, Match Recaps & 10-Min Movie Summaries',
+      rif: 'Iswiyen d isura n 10 min deg Drive',
+      zh: '进球剪辑、赛事集锦与 10 分钟电影速览',
     },
   },
   elecciones29n: {
@@ -1138,6 +1159,21 @@ export const WorldEmblemTile: React.FC<{
           <rect x="64" y="64" width="26" height="26" rx="7" fill={`url(#${ids.accentSoft})`} stroke={spec.secondary} strokeWidth="2" />
           <circle cx="43" cy="43" r="4" fill={spec.accent} />
           <circle cx="77" cy="77" r="4" fill={spec.secondary} />
+        </g>
+      )}
+
+      {kind === 'drive' && (
+        <g filter={`url(#${ids.drop})`}>
+          <polygon
+            points="60,29 88,76 74,89 46,89 32,76"
+            fill={`url(#${ids.accentSoft})`}
+            stroke={`url(#${ids.accent})`}
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <polygon points="52,33 68,33 88,68 74,68" fill="#FBBC05" fillOpacity="0.88" />
+          <polygon points="32,68 48,37 58,54 44,82" fill="#34A853" fillOpacity="0.9" />
+          <polygon points="44,82 54,67 86,67 76,82" fill="#4285F4" fillOpacity="0.92" />
         </g>
       )}
 

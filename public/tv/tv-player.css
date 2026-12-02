@@ -313,8 +313,13 @@
   height: 100%;
   background: #000000;
   object-fit: contain;
-  -webkit-transform: translateZ(0);
-  transform: translateZ(0);
+}
+.is-smart-tv #tv-video,
+.is-tizen-tv #tv-video {
+  filter: none !important;
+  -webkit-filter: none !important;
+  -webkit-transform: none !important;
+  transform: none !important;
 }
 #tv-video.aspect-cover { object-fit: cover; }
 #tv-video.aspect-fill { object-fit: fill; }

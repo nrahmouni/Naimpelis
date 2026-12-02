@@ -1,3 +1,5 @@
+export type ReelsContentMode = 'all' | 'scenes' | 'trailers';
+
 export type ReelsMoodFilter =
   | 'para_ti'
   | 'estrenos'
@@ -5,63 +7,57 @@ export type ReelsMoodFilter =
   | 'thriller'
   | 'scifi'
   | 'comedia'
-  | 'series';
+  | 'series'
+  | string;
 
-export type ReelsContentMode = 'all' | 'trailers' | 'scenes';
-
-export interface ReelClipSource {
+export interface MovieReelClip {
   id: string;
-  kind: 'trailer' | 'pro_scene';
+  kind: 'pro_scene' | 'trailer' | string;
   label: string;
-  videoId: string;
-  title: string;
-  startSec: number;
+  videoUrl: string;
+  posterUrl?: string;
+  durationSec?: number;
+  videoId?: string;
+  startSec?: number;
   durationLabel?: string;
 }
 
-export interface ReelHostComment {
+export interface MovieReelHostComment {
   hook: string;
   whyForYou: string;
-  proMoment: string;
-  moodLabel: string;
-  aiGenerated: boolean;
+  moodMatchScore?: number;
+  proMoment?: string;
 }
 
 export interface MovieReelItem {
   id: string;
-  tmdbId: number;
-  mediaType: 'movie' | 'tv';
   title: string;
   originalTitle?: string;
-  year: string;
-  rating: string;
+  year?: string;
+  rating?: string;
+  overview?: string;
+  poster?: string;
+  backdrop?: string;
   genres: string[];
-  genreIds: number[];
-  overview: string;
-  poster: string;
-  backdrop: string;
-  logoUrl?: string;
-  clips: ReelClipSource[];
-  defaultClipIndex: number;
-  hostComment: ReelHostComment;
-  recommendationReason: string;
-  seedMatchTitle?: string;
-}
-
-export interface ReelsTasteSeed {
-  tmdbId: number;
   mediaType: 'movie' | 'tv';
-  title?: string;
+  clips: MovieReelClip[];
+  defaultClipIndex: number;
+  hostComment: MovieReelHostComment;
+  tmdbId?: number;
+  durationMinutes?: number;
 }
 
 export interface ReelsTasteProfile {
   likedIds: string[];
   dislikedIds: string[];
   seenIds: string[];
-  genreScores: Record<number, number>;
-  likedSeeds: ReelsTasteSeed[];
   likedTitles: string[];
+  likedSeeds: string[];
+  likedGenres: Record<string, number>;
+  dislikedGenres: Record<string, number>;
+  genreScores?: Record<string, number>;
+  seenDwellMs: Record<string, number>;
+  muted: boolean;
   voiceEnabled: boolean;
   autoAdvance: boolean;
-  muted: boolean;
 }

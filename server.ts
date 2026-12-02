@@ -64,6 +64,7 @@ import { registerEleccionesRoutes } from './server/routes/eleccionesRoutes.ts';
 import { registerCastRoutes } from './server/routes/castRoutes.ts';
 import { registerPushRoutes } from './server/routes/pushRoutes.ts';
 import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
+import { registerDriveStreamRoutes } from './server/routes/driveStreamRoutes.ts';
 import { getMovistarDaznHome } from './server/services/movistarDaznCatalogService.ts';
 import { initBelixFromEnv } from './server/services/belix/belixXtreamClient.ts';
 import {
@@ -204,6 +205,8 @@ app.use(
         p.startsWith('/api/providers/series-stream') ||
         p.startsWith('/api/music/stream-proxy') ||
         p.startsWith('/api/cast/media') ||
+        p.startsWith('/api/drive/media/') ||
+        p.startsWith('/api/clips/') ||
         p.startsWith('/api/sports/match-events/stream')
       ) {
         return false;
@@ -319,6 +322,7 @@ registerVpnGatewayRoutes(app);
 registerEleccionesRoutes(app);
 registerPushRoutes(app);
 registerClipsRoutes(app);
+registerDriveStreamRoutes(app);
 registerVoiceAssistantRoutes(app, {
   getChannels: getLiveVoiceChannels,
   resolveLogoUrl: resolveOfficialChannelLogoUrl,
@@ -599,93 +603,112 @@ async function startServer() {
     sendSmartTvReceiverHtml,
   });
 
-  httpServer.on('error', (err) => {
-    logger.error({ err, port: PORT }, 'http_server_listen_error');
-  });
+  let listenAttempts = 0;
+  const maxListenAttempts = 10;
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    logger.info({ port: PORT, env: ENV.nodeEnv }, 'naim_cine_engine_started');
-    if (ENV.nodeEnv !== 'test') {
+  function bindHttpServer() {
+    httpServer.listen(PORT, '0.0.0.0', () => {
+      logger.info({ port: PORT, env: ENV.nodeEnv }, 'naim_cine_engine_started');
+      if (ENV.nodeEnv !== 'test') {
+        setTimeout(() => {
+          try {
+            void initializeTelemetryStore().then(() => pruneOldTelemetryRecords(14)).catch(() => {});
+            livePushHub.start();
+            workerBridge.start();
+            roomPubSubBridge.startSyncLoop();
+            void hydrateWarmProviderCachesFromDiskAsync()
+              .then((hydratedProviders) => {
+                if (hydratedProviders > 0) {
+                  logger.info({ hydratedProviders }, 'xtream_disk_cache_hydrated');
+                }
+              })
+              .catch((err) => logger.warn({ err }, 'xtream_disk_cache_hydrate_failed'))
+              .finally(() => {
+                setTimeout(() => {
+                  void prewarmAllDefaultProviders().catch((err) =>
+                    logger.warn({ err }, 'prewarm_xtream_providers_failed')
+                  );
+                }, 800).unref?.();
+              });
+
+            // Stagger cold-start prewarm jobs after HTTP + Vite readiness to avoid blocking boot probes
+            setTimeout(() => {
+              void resolveActiveGnulaMirrors().catch((err) => logger.warn({ err }, 'prewarm_gnula_failed'));
+            }, 400).unref?.();
+            setTimeout(() => {
+              void refreshLiveIptvRegistry(false)
+                .then(() =>
+                  channelHealthMonitor.prewarmFlagshipSignals(
+                    [
+                      ...TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS,
+                      ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
+                    ],
+                    36
+                  )
+                )
+                .catch((err) => logger.warn({ err }, 'prewarm_iptv_failed'));
+            }, 1000).unref?.();
+            setTimeout(() => {
+              void refreshFamelackAndWorldCatalog(false).catch((err) => logger.warn({ err }, 'prewarm_world_failed'));
+            }, 1400).unref?.();
+            setTimeout(() => {
+              void prewarmTodayFootballBoard().catch((err) => logger.warn({ err }, 'prewarm_football_failed'));
+              startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
+            }, 1800).unref?.();
+            setTimeout(() => {
+              void getMovistarDaznHome().catch((err) => logger.warn({ err }, 'prewarm_dazn_failed'));
+              void initBelixFromEnv().catch((err) => logger.warn({ err }, 'prewarm_belix_failed'));
+            }, 2200).unref?.();
+            setTimeout(() => {
+              channelHealthMonitor.startScheduler(
+                () => [
+                  ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
+                  ...CATALA_LIVE_CHANNELS,
+                  ...getPermanent247SportsMatches(),
+                  ...getCachedSportsMatches(),
+                ],
+                2 * 60 * 1000,
+                1_500
+              );
+            }, 3000).unref?.();
+            topTdtWarmupTimer = setTimeout(() => {
+              void prewarmTopTdtLiveChannels().catch((err) =>
+                logger.warn({ err }, 'prewarm_top_tdt_failed')
+              );
+            }, 3500);
+            topTdtWarmupTimer.unref?.();
+            topTdtWarmupInterval = setInterval(() => {
+              void prewarmTopTdtLiveChannels().catch((err) =>
+                logger.warn({ err }, 'prewarm_top_tdt_interval_failed')
+              );
+            }, 3 * 60 * 1000);
+            topTdtWarmupInterval.unref?.();
+            startCatalogRefreshScheduler(15 * 60 * 1000);
+          } catch (err) {
+            logger.error({ err }, 'background_scheduler_init_error');
+          }
+        }, 200).unref?.();
+      }
+    });
+  }
+
+  httpServer.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE' && listenAttempts < maxListenAttempts) {
+      listenAttempts += 1;
+      logger.warn({ port: PORT, attempt: listenAttempts }, 'port_in_use_retrying_listen');
       setTimeout(() => {
         try {
-          void initializeTelemetryStore().then(() => pruneOldTelemetryRecords(14)).catch(() => {});
-          livePushHub.start();
-          workerBridge.start();
-          roomPubSubBridge.startSyncLoop();
-          void hydrateWarmProviderCachesFromDiskAsync()
-            .then((hydratedProviders) => {
-              if (hydratedProviders > 0) {
-                logger.info({ hydratedProviders }, 'xtream_disk_cache_hydrated');
-              }
-            })
-            .catch((err) => logger.warn({ err }, 'xtream_disk_cache_hydrate_failed'))
-            .finally(() => {
-              setTimeout(() => {
-                void prewarmAllDefaultProviders().catch((err) =>
-                  logger.warn({ err }, 'prewarm_xtream_providers_failed')
-                );
-              }, 800).unref?.();
-            });
-
-          // Stagger cold-start prewarm jobs after HTTP + Vite readiness to avoid blocking boot probes
-          setTimeout(() => {
-            void resolveActiveGnulaMirrors().catch((err) => logger.warn({ err }, 'prewarm_gnula_failed'));
-          }, 400).unref?.();
-          setTimeout(() => {
-            void refreshLiveIptvRegistry(false)
-              .then(() =>
-                channelHealthMonitor.prewarmFlagshipSignals(
-                  [
-                    ...TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS,
-                    ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
-                  ],
-                  36
-                )
-              )
-              .catch((err) => logger.warn({ err }, 'prewarm_iptv_failed'));
-          }, 1000).unref?.();
-          setTimeout(() => {
-            void refreshFamelackAndWorldCatalog(false).catch((err) => logger.warn({ err }, 'prewarm_world_failed'));
-          }, 1400).unref?.();
-          setTimeout(() => {
-            void prewarmTodayFootballBoard().catch((err) => logger.warn({ err }, 'prewarm_football_failed'));
-            startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
-          }, 1800).unref?.();
-          setTimeout(() => {
-            void getMovistarDaznHome().catch((err) => logger.warn({ err }, 'prewarm_dazn_failed'));
-            void initBelixFromEnv().catch((err) => logger.warn({ err }, 'prewarm_belix_failed'));
-          }, 2200).unref?.();
-          setTimeout(() => {
-            channelHealthMonitor.startScheduler(
-              () => [
-                ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
-                ...CATALA_LIVE_CHANNELS,
-                ...getPermanent247SportsMatches(),
-                ...getCachedSportsMatches(),
-              ],
-              2 * 60 * 1000,
-              1_500
-            );
-          }, 3000).unref?.();
-          topTdtWarmupTimer = setTimeout(() => {
-            void prewarmTopTdtLiveChannels().catch((err) =>
-              logger.warn({ err }, 'prewarm_top_tdt_failed')
-            );
-          }, 3500);
-          topTdtWarmupTimer.unref?.();
-          topTdtWarmupInterval = setInterval(() => {
-            void prewarmTopTdtLiveChannels().catch((err) =>
-              logger.warn({ err }, 'prewarm_top_tdt_interval_failed')
-            );
-          }, 3 * 60 * 1000);
-          topTdtWarmupInterval.unref?.();
-          startCatalogRefreshScheduler(15 * 60 * 1000);
-        } catch (err) {
-          logger.error({ err }, 'background_scheduler_init_error');
-        }
-      }, 200).unref?.();
+          httpServer.close();
+        } catch {}
+        bindHttpServer();
+      }, 350);
+      return;
     }
+    logger.error({ err, port: PORT }, 'http_server_listen_error');
+    process.exit(1);
   });
+
+  bindHttpServer();
 }
 
 startServer().catch((err) => {

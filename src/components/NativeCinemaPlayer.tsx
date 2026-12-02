@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useAppStore } from '../store/useAppStore';
+import { useDriveStore } from '../store/useDriveStore';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import { type NativeCinemaPlayerProps, type StreamRefreshPhase } from './player/playerTypes';
@@ -733,8 +734,55 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           }
         });
       }
+
+      const driveState = useDriveStore.getState();
+      if (
+        driveState.autoSaveToDrive &&
+        driveState.isConnected &&
+        item.clip.blob &&
+        item.clip.blob.size > 4096
+      ) {
+        void driveState.uploadBlobToDrive({
+          blob: item.clip.blob,
+          title: item.title,
+          fileName: item.clip.fileName,
+          folderKind: meta.minuteLabel === 'HIGHLIGHTS' ? 'match_recaps' : 'goals',
+          riffanRefId: item.id,
+          silent: true,
+        });
+      }
     },
     [currentMatchStorageKey, matchContext, videoState.title]
+  );
+
+  const handleSaveReplayToDrive = useCallback(
+    async (item: GoalReplayItem) => {
+      const drive = useDriveStore.getState();
+      if (!drive.isConnected) {
+        await drive.connectDrive();
+        if (!useDriveStore.getState().isConnected) return;
+      }
+      const folderKind =
+        item.minuteLabel === 'HIGHLIGHTS' ? 'match_recaps' : 'goals';
+      if (item.clip.blob && item.clip.blob.size > 4096) {
+        await useDriveStore.getState().uploadBlobToDrive({
+          blob: item.clip.blob,
+          title: item.title,
+          fileName: item.clip.fileName,
+          folderKind,
+          riffanRefId: item.id,
+        });
+      } else if (item.clip.blobUrl) {
+        await useDriveStore.getState().uploadUrlToDrive({
+          videoUrl: item.clip.blobUrl,
+          title: item.title,
+          fileName: item.clip.fileName,
+          folderKind,
+          riffanRefId: item.id,
+        });
+      }
+    },
+    []
   );
 
   const handleDeleteGoalReplay = useCallback((id: string) => {
@@ -1530,6 +1578,17 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
                 },
               };
               await saveGoalReplayToDb(matchKey, hydratedItem);
+              const drive = useDriveStore.getState();
+              if (!item.isDisallowedVar && drive.autoSaveToDrive && drive.isConnected) {
+                void drive.uploadBlobToDrive({
+                  blob: mp4Blob,
+                  title: item.title,
+                  fileName: item.clip.fileName,
+                  folderKind: 'goals',
+                  riffanRefId: item.id,
+                  silent: true,
+                });
+              }
               if (cancelled) return;
               setGoalReplays((curr) =>
                 curr.map((r) =>
@@ -2016,6 +2075,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           onTrimReplay={handleTrimGoalReplay}
           onCompileHighlights={handleCompileHighlights}
           onDeleteReplay={handleDeleteGoalReplay}
+          onSaveToDrive={handleSaveReplayToDrive}
         />
       )}
 

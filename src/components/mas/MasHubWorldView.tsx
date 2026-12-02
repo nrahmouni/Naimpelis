@@ -1,8 +1,10 @@
 import React from 'react';
 import {
   ChevronRight,
+  Clapperboard,
   Download,
   Gamepad2,
+  HardDrive,
   Mic,
   Monitor,
   Settings,
@@ -14,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
+import { useDriveStore } from '../../store/useDriveStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
@@ -146,9 +149,43 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
       ),
       accentBorder: 'hover:border-red-400/60',
     },
+    {
+      id: 'drive',
+      title: pickLang(lang, {
+        es: 'Mi Drive · Goles y Resúmenes',
+        ca: 'El meu Drive · Gols i Resums',
+        en: 'My Drive · Goals & Recaps',
+      }),
+      subtitle: pickLang(lang, {
+        es: 'Guarda goles, resúmenes de partidos y películas en Drive',
+        ca: 'Desa gols, resums de partits i pel·lícules a Drive',
+        en: 'Save goals, match recaps & 10-min movie recaps to Drive',
+      }),
+      icon: (
+        <span className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400 shrink-0">
+          <HardDrive className="w-5 h-5" />
+        </span>
+      ),
+      accentBorder: 'hover:border-sky-400/60',
+    },
   ];
 
   const deviceAndSystemActions = [
+    {
+      id: 'movie-recap-studio',
+      title: pickLang(lang, {
+        es: 'Resumen de Película (10 min)',
+        ca: 'Resum de Pel·lícula (10 min)',
+        en: '10-Min Movie Recap Studio',
+      }),
+      subtitle: pickLang(lang, {
+        es: 'Elige cualquier peli y créala por partes para Drive o TV',
+        ca: 'Tria qualsevol pel·lícula i crea-la per parts per a Drive o TV',
+        en: 'Pick any movie & split into parts for Drive or TV',
+      }),
+      icon: <Clapperboard className="w-5 h-5 text-[#C4B5FD]" />,
+      onClick: () => useDriveStore.getState().openMovieRecapModal(null),
+    },
     {
       id: 'smarttv',
       title: pickLang(lang, {

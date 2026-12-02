@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   Film,
   Gamepad2,
+  HardDrive,
   Home,
   Landmark,
   Menu,
@@ -332,6 +333,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     Icon: React.FC<{ className?: string }>;
   }> = [
     { world: 'server', label: pickLang(lang, { es: 'Servidores VIP', ca: 'Servidors VIP', en: 'VIP Servers' }), Icon: Server },
+    { world: 'drive', label: pickLang(lang, { es: 'Mi Drive · Resúmenes', ca: 'El meu Drive · Resums', en: 'My Drive · Recaps' }), Icon: HardDrive },
     { world: 'sala', label: pickLang(lang, { es: 'Sala con Amigos', ca: 'Sala amb Amics', en: 'Watch Party' }), Icon: Users },
     { world: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: Gamepad2 },
     { world: 'elecciones29n', label: 'Especial 29N', Icon: Landmark },

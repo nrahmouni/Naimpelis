@@ -555,6 +555,7 @@ export function useDeepLinkRouter({
       china: 'RiffanTV · China TV & Deportes',
       server: 'RiffanTV · Catálogo de Servidores',
       mas: 'RiffanTV · Más Mundos',
+      drive: 'RiffanTV · Mi Drive y Resúmenes',
       elecciones29n: 'RiffanTV · Especial 29N',
       youtube: 'RiffanTV · YouTube',
     };

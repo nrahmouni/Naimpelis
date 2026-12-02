@@ -4,7 +4,7 @@ import type { AppLanguage } from '../types';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { BottomSheet } from './ui/DesignSystem';
-import { ShieldCheck } from 'lucide-react';
+import { HardDrive, ShieldCheck } from 'lucide-react';
 import { isDefaultAdminEmail } from '../shared/adminAccess';
 import {
   RiffanBellIcon,
@@ -37,6 +37,7 @@ interface AvatarMenuSheetProps {
   onOpenFriends: () => void;
   onOpenSmartTv: () => void;
   onOpenYouTube: () => void;
+  onOpenDrive?: () => void;
   onOpenSettings: () => void;
   onOpenInstallApp?: () => void;
   onOpenAdminConsole?: () => void;
@@ -65,6 +66,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
   onOpenFriends,
   onOpenSmartTv,
   onOpenYouTube,
+  onOpenDrive,
   onOpenSettings,
   onOpenInstallApp,
   onOpenAdminConsole,
@@ -160,6 +162,44 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
       onClick: onOpenYouTube,
       badge: null as React.ReactNode,
     },
+    ...(onOpenDrive
+      ? [
+          {
+            id: 'google-drive',
+            iconEl: <HardDrive className="w-5 h-5 text-sky-400 shrink-0" />,
+            label: pickLang(lang, {
+              es: 'Mi Drive · Goles y Resúmenes',
+              ca: 'El meu Drive · Gols i Resums',
+              en: 'My Drive · Goals & Recaps',
+            }),
+            onClick: onOpenDrive,
+            badge: (
+              <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-bold">
+                Drive
+              </span>
+            ) as React.ReactNode,
+          },
+        ]
+      : []),
+    ...(onOpenDrive
+      ? [
+          {
+            id: 'google-drive',
+            iconEl: <HardDrive className="w-5 h-5 text-sky-400 shrink-0" />,
+            label: pickLang(lang, {
+              es: 'Mi Drive · Goles y Resúmenes',
+              ca: 'El meu Drive · Gols i Resums',
+              en: 'My Drive · Goals & Recaps',
+            }),
+            onClick: onOpenDrive,
+            badge: (
+              <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-bold">
+                Drive
+              </span>
+            ) as React.ReactNode,
+          },
+        ]
+      : []),
     ...(onOpenInstallApp
       ? [
           {

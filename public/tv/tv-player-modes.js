@@ -829,9 +829,13 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
           selectedTrackId: (bgCand && bgCand.id) || preData.selectedTrackId || ''
         });
         ch._activeBackupUrl = preData.backupStreamUrl || ch._activeBackupUrl || '';
+        var resolvedForCompare = preData.resolvedStreamUrl;
+        var curBaseUrl = String(currentUrl || '').replace(/([?&])abs=1(&|$)/, '$1').replace(/[?&]$/, '');
+        var resBaseUrl = String(resolvedForCompare || '').replace(/([?&])abs=1(&|$)/, '$1').replace(/[?&]$/, '');
         if (
-          preData.resolvedStreamUrl !== currentUrl &&
-          (!videoEl || videoEl.readyState < 2 || !videoEl.videoWidth)
+          resBaseUrl &&
+          resBaseUrl !== curBaseUrl &&
+          (!videoEl || videoEl.readyState < 2 || !videoEl.videoWidth || videoEl.videoWidth === 0)
         ) {
           startMatchedLiveUrl(
             preData.resolvedStreamUrl,

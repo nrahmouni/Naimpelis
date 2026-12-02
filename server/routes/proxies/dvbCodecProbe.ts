@@ -10,6 +10,10 @@ import {
 
 export interface ProbedStreamCodecInfo {
   videoCodec: string;
+  videoProfile?: string;
+  videoLevel?: number;
+  hasBFrames?: number;
+  hasZeroAvgFrameRate?: boolean;
   pixFmt: string;
   fieldOrder: string;
   width: number;
@@ -64,7 +68,12 @@ export function parseFfprobeStreamJson(rawJson: string): ProbedStreamCodecInfo |
       }>;
     };
     const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
-    const vStream = streams.find((s) => s.codec_type === 'video');
+    const vStream = streams.find((s) => s.codec_type === 'video') as
+      | (NonNullable<(typeof parsed.streams)>[number] & {
+          level?: number;
+          has_b_frames?: number;
+        })
+      | undefined;
     if (!vStream || !vStream.codec_name) {
       return null;
     }
@@ -79,16 +88,19 @@ export function parseFfprobeStreamJson(rawJson: string): ProbedStreamCodecInfo |
       selectedIdx = 0;
     }
     const aStream = selectedIdx >= 0 ? aStreams[selectedIdx] : undefined;
+    const avgFpsVal = parseFrameRateFraction(vStream.avg_frame_rate);
+    const rFpsVal = parseFrameRateFraction(vStream.r_frame_rate);
     return {
       videoCodec: String(vStream.codec_name || '').toLowerCase(),
+      videoProfile: String(vStream.profile || '').trim(),
+      videoLevel: Number(vStream.level || 0),
+      hasBFrames: Number(vStream.has_b_frames || 0),
+      hasZeroAvgFrameRate: avgFpsVal <= 0,
       pixFmt: String(vStream.pix_fmt || '').toLowerCase(),
       fieldOrder: String(vStream.field_order || 'progressive').toLowerCase(),
       width: Number(vStream.width || 0),
       height: Number(vStream.height || 0),
-      fps:
-        parseFrameRateFraction(vStream.avg_frame_rate) ||
-        parseFrameRateFraction(vStream.r_frame_rate) ||
-        25,
+      fps: avgFpsVal || rFpsVal || 25,
       audioCodec: String(aStream?.codec_name || '').toLowerCase(),
       audioProfile: String(aStream?.profile || '').trim(),
       hasAudio: Boolean(aStream),
@@ -289,14 +301,23 @@ export function buildDvbLiveFfmpegArgs(options: {
     disableAudio || (probe && !probe.hasAudio) || probeMissingAudioParams
   );
 
-  // Progressive H.264 8-bit 4:2:0 streams (e.g. Antena 3 720p50, laSexta 1080p50, La 1 1080p25)
-  // are already Smart TV / MSE compatible. Remuxing via -c:v copy prevents yadif double-ticker
-  // ghosting on 50fps progressive broadcasts and avoids CPU-starved H.264 macroblocking.
+  // Samsung Tizen hardware H.264 decoder often outputs black video + audio on DVB-T
+  // Atresmedia streams (Antena 3 / laSexta: High@L4.1, has_b_frames>=2, 50fps/avg_fps=0/0).
+  // Keep fast -c:v copy for clean Main@L4.0 25fps streams (e.g. Telecinco), while normalizing
+  // High@L4.1+ / 50fps / zero-avg-fps DVB feeds to Tizen-universal Main@L4.0 25fps (-bf 0).
+  const isTizenSensitiveDvbVideo = Boolean(
+    probe &&
+      ((probe.videoLevel ?? 0) > 40 ||
+        Boolean(probe.hasZeroAvgFrameRate) ||
+        (/high/i.test(probe.videoProfile || '') && (probe.hasBFrames ?? 0) > 0))
+  );
   const canCopyVideo = Boolean(
     probe &&
       probe.videoCodec === 'h264' &&
       (!probe.pixFmt || /^yuvj?420p$/i.test(probe.pixFmt)) &&
       !isInterlaced &&
+      !isHighFps &&
+      !isTizenSensitiveDvbVideo &&
       !isUhd4kStream &&
       !isFastProfile
   );
@@ -329,13 +350,13 @@ export function buildDvbLiveFfmpegArgs(options: {
 
   let codecArgs: string[];
   if (canCopyVideo) {
-    codecArgs = ['-c:v', 'copy', ...audioCodecArgs];
+    codecArgs = ['-c:v', 'copy', '-bsf:v', 'dump_extra', ...audioCodecArgs];
   } else {
     const vfParts: string[] = [];
     if (isInterlaced) {
       vfParts.push('yadif=0:-1:1');
     }
-    if (isUhd4kStream || isHighFps) {
+    if (isUhd4kStream || isHighFps || isTizenSensitiveDvbVideo) {
       vfParts.push('fps=25');
     }
     if (isUhd4kStream) {
@@ -347,7 +368,7 @@ export function buildDvbLiveFfmpegArgs(options: {
     }
     vfParts.push('format=yuv420p');
 
-    const lock25Fps = isUhd4kStream || isHighFps;
+    const lock25Fps = isUhd4kStream || isHighFps || isTizenSensitiveDvbVideo;
     codecArgs = [
       '-vf',
       vfParts.join(','),
@@ -357,19 +378,21 @@ export function buildDvbLiveFfmpegArgs(options: {
       isFastProfile ? 'ultrafast' : 'veryfast',
       ...(isFastProfile ? ['-tune', 'zerolatency'] : []),
       '-profile:v',
-      'high',
+      'main',
       '-level:v',
-      isFastProfile ? '4.0' : '4.1',
+      '4.0',
       '-pix_fmt',
       'yuv420p',
+      '-bf',
+      '0',
       '-crf',
       isFastProfile ? '19' : '18',
       '-maxrate',
-      isFastProfile ? '3800k' : '6500k',
+      isFastProfile ? '3800k' : '5500k',
       '-bufsize',
-      isFastProfile ? '7600k' : '13000k',
+      isFastProfile ? '7600k' : '11000k',
       ...(lock25Fps
-        ? ['-r', '25', '-g', '50', '-keyint_min', '50']
+        ? ['-r', '25', '-g', '50', '-keyint_min', '25']
         : ['-g', '50', '-keyint_min', '25']),
       '-sc_threshold',
       '0',

@@ -69,7 +69,7 @@ export interface ResolvedDeepLinkResult {
   game?: { gameId: string; gameSlug: string; title: string };
   goalClip?: any;
   world?: {
-    world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'elecciones29n';
+    world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'elecciones29n';
     cineTab?: 'movies' | 'series';
     cineCategory?: string;
     futbolTab?: 'matches' | 'channels';
@@ -627,6 +627,7 @@ export async function resolveDeepLinkTarget(
         music: 'Riffan Music — Canciones, Letras Sincronizadas, Videoclips HD y Radios 24/7',
         server: 'Servidores y Catálogo Total — Xtream Multi-Proveedor HD/4K',
         mas: 'Más Mundos, Salas, Música y Servidores',
+        drive: 'Mi Google Drive — Goles, Resúmenes de Partidos y Películas 10 min',
         elecciones29n: 'Especial 29N — Escrutinio, Pactómetro 176 y TV en Directo',
       };
       const title = `${worldLabels[target.world] || 'RiffanTV'} — RiffanTV`;

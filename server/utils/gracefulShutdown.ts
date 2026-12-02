@@ -13,7 +13,7 @@ export interface GracefulShutdownDeps {
 
 export function createGracefulShutdownHandler(deps: GracefulShutdownDeps) {
   let shuttingDown = false;
-  const timeoutMs = deps.timeoutMs ?? 6000;
+  const timeoutMs = deps.timeoutMs ?? 2500;
   const exitFn = deps.exitFn ?? ((code: number) => process.exit(code));
 
   return async function handleShutdown(signal: string): Promise<void> {
@@ -61,6 +61,17 @@ export function createGracefulShutdownHandler(deps: GracefulShutdownDeps) {
       } catch (err) {
         logger.warn({ err }, 'graceful_shutdown_wss_close_error');
       }
+    }
+
+    if (typeof (deps.httpServer as unknown as { closeIdleConnections?: () => void }).closeIdleConnections === 'function') {
+      try {
+        (deps.httpServer as unknown as { closeIdleConnections: () => void }).closeIdleConnections();
+      } catch {}
+    }
+    if (typeof (deps.httpServer as unknown as { closeAllConnections?: () => void }).closeAllConnections === 'function') {
+      try {
+        (deps.httpServer as unknown as { closeAllConnections: () => void }).closeAllConnections();
+      } catch {}
     }
 
     await new Promise<void>((resolve) => {
