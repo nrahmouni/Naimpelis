@@ -36,6 +36,28 @@ var liveExtractCache = {};
 var tvPrewarmInFlight = {};
 var tvPrewarmTimer = null;
 
+var TV_HDR_PRESET_KEY = 'riffan_tv_hdr_preset_v1';
+var TV_BELIX_SID_KEY = 'riffan_tv_belix_sid_v1';
+var TV_BAD_TRACKS_KEY = 'riffan_tv_bad_tracks_v1';
+var TV_GOOD_TRACK_KEY = 'riffan_tv_good_track_v1';
+var TV_BAD_TRACK_TTL_MS = 20 * 60 * 1000;
+var TV_HDR_PRESET_ORDER = ['auto', 'futbol', 'cine', 'sd', 'off'];
+var activeTvHdrPreset = 'auto';
+var tvBelixSessionKey = '';
+try {
+  var savedHdr = localStorage.getItem(TV_HDR_PRESET_KEY);
+  if (savedHdr === 'auto' || savedHdr === 'futbol' || savedHdr === 'cine' || savedHdr === 'sd' || savedHdr === 'off') {
+    activeTvHdrPreset = savedHdr;
+  }
+  var savedSid = localStorage.getItem(TV_BELIX_SID_KEY);
+  if (savedSid) tvBelixSessionKey = String(savedSid);
+} catch (e) {}
+if (tvBelixSessionKey) {
+  setTimeout(function () {
+    if (typeof xhrJson === 'function') xhrJson('GET', '/api/belix/status', null, function () {});
+  }, 600);
+}
+
 var pairingWs = null;
 var roomWs = null;
 var hlsInstance = null;
@@ -402,6 +424,9 @@ function xhrJson(method, url, bodyObj, cb) {
     var xhr = new XMLHttpRequest();
     xhr.open(method, url, true);
     xhr.setRequestHeader('Accept', 'application/json');
+    if (tvBelixSessionKey && String(url || '').indexOf('/api/') === 0) {
+      try { xhr.setRequestHeader('X-Belix-Session', tvBelixSessionKey); } catch (eHdr) {}
+    }
     if (bodyObj) {
       xhr.setRequestHeader('Content-Type', 'application/json;charset=UTF-8');
     }
@@ -535,6 +560,188 @@ function cycleVideoAspect() {
     if (aspectBtn) aspectBtn.textContent = tvT('aspectFill');
     showToast(tvT('aspectToastFill'));
   }
+}
+
+function normalizeTvHdrPreset(preset) {
+  if (preset === 'futbol' || preset === 'cine' || preset === 'sd' || preset === 'off' || preset === 'auto') {
+    return preset;
+  }
+  return 'auto';
+}
+
+function syncTvHdrButton() {
+  var hdrBtn = document.getElementById('btn-dock-hdr');
+  if (!hdrBtn) return;
+  var p = normalizeTvHdrPreset(activeTvHdrPreset);
+  var keyMap = {
+    off: 'hdrBtnOff',
+    auto: 'hdrBtnAuto',
+    futbol: 'hdrBtnFutbol',
+    cine: 'hdrBtnCine',
+    sd: 'hdrBtnSd'
+  };
+  hdrBtn.textContent = tvT(keyMap[p] || 'hdrBtnAuto');
+  hdrBtn.className = p === 'off' ? 'tv-btn' : 'tv-btn hdr-active';
+}
+
+function applyTvHdrEnhancerPreset(preset, persist) {
+  var p = normalizeTvHdrPreset(preset);
+  activeTvHdrPreset = p;
+  if (persist !== false) {
+    try { localStorage.setItem(TV_HDR_PRESET_KEY, p); } catch (e) {}
+  }
+  var convolveEl = document.getElementById('tv-hdr-convolve-matrix');
+  var kernel = '0 0 0 0 1 0 0 0 0';
+  var cssFilter = '';
+  if (p === 'auto') {
+    kernel = '0 -0.10 0 -0.10 1.40 -0.10 0 -0.10 0';
+    cssFilter = 'url(#tv-hdr-convolve) contrast(1.06) saturate(1.08) brightness(1.02)';
+  } else if (p === 'futbol') {
+    kernel = '0 -0.14 0 -0.14 1.56 -0.14 0 -0.14 0';
+    cssFilter = 'url(#tv-hdr-convolve) contrast(1.09) saturate(1.14) brightness(1.03)';
+  } else if (p === 'cine') {
+    kernel = '0 -0.06 0 -0.06 1.24 -0.06 0 -0.06 0';
+    cssFilter = 'url(#tv-hdr-convolve) contrast(1.11) saturate(1.05) brightness(1.01)';
+  } else if (p === 'sd') {
+    kernel = '0 -0.22 0 -0.22 1.88 -0.22 0 -0.22 0';
+    cssFilter = 'url(#tv-hdr-convolve) contrast(1.10) saturate(1.12) brightness(1.02)';
+  }
+  if (convolveEl) {
+    try { convolveEl.setAttribute('kernelMatrix', kernel); } catch (e) {}
+  }
+  var targets = [videoEl, ytWrap, embedWrap];
+  for (var i = 0; i < targets.length; i++) {
+    if (targets[i] && targets[i].style) {
+      targets[i].style.filter = cssFilter;
+      targets[i].style.webkitFilter = cssFilter;
+    }
+  }
+  syncTvHdrButton();
+}
+
+function cycleTvHdrPreset() {
+  var idx = 0;
+  for (var i = 0; i < TV_HDR_PRESET_ORDER.length; i++) {
+    if (TV_HDR_PRESET_ORDER[i] === activeTvHdrPreset) {
+      idx = i;
+      break;
+    }
+  }
+  var nextPreset = TV_HDR_PRESET_ORDER[(idx + 1) % TV_HDR_PRESET_ORDER.length];
+  applyTvHdrEnhancerPreset(nextPreset, true);
+  var toastMap = {
+    off: 'hdrToastOff',
+    auto: 'hdrToastAuto',
+    futbol: 'hdrToastFutbol',
+    cine: 'hdrToastCine',
+    sd: 'hdrToastSd'
+  };
+  showToast(tvT(toastMap[nextPreset] || 'hdrToastAuto'));
+}
+
+function syncTvBelixSessionKey(nextSid) {
+  var clean = nextSid ? String(nextSid).replace(/^\s+|\s+$/g, '') : '';
+  if (!clean) return;
+  tvBelixSessionKey = clean;
+  try { localStorage.setItem(TV_BELIX_SID_KEY, clean); } catch (e) {}
+  xhrJson('GET', '/api/belix/status', null, function () {});
+}
+
+function getTvTrackHostKeySafe(rawUrl) {
+  if (typeof extractTvTrackHostKey === 'function') return extractTvTrackHostKey(rawUrl);
+  return String(rawUrl || '').split('#')[0].split('?')[0].toLowerCase();
+}
+
+function readTvBadTrackMap(nowMs) {
+  var t = typeof nowMs === 'number' ? nowMs : Date.now();
+  try {
+    var raw = localStorage.getItem(TV_BAD_TRACKS_KEY);
+    if (!raw) return {};
+    var parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    var active = {};
+    var changed = false;
+    var k;
+    for (k in parsed) {
+      if (Object.prototype.hasOwnProperty.call(parsed, k)) {
+        var entry = parsed[k];
+        if (entry && typeof entry.expiresAt === 'number' && entry.expiresAt > t) {
+          active[k] = entry;
+        } else {
+          changed = true;
+        }
+      }
+    }
+    if (changed) localStorage.setItem(TV_BAD_TRACKS_KEY, JSON.stringify(active));
+    return active;
+  } catch (e) {
+    return {};
+  }
+}
+
+function isTvTrackBlacklisted(channelId, sourceUrl) {
+  var ch = String(channelId || '').toLowerCase();
+  var hk = getTvTrackHostKeySafe(sourceUrl);
+  if (!ch || !hk) return false;
+  var map = readTvBadTrackMap(Date.now());
+  var entry = map[ch + '|' + hk];
+  return Boolean(entry && entry.expiresAt > Date.now());
+}
+
+function recordTvTrackFailure(channelId, sourceUrl, reason) {
+  var ch = String(channelId || '').toLowerCase();
+  var hk = getTvTrackHostKeySafe(sourceUrl);
+  if (!ch || !hk) return;
+  try {
+    var nowMs = Date.now();
+    var map = readTvBadTrackMap(nowMs);
+    map[ch + '|' + hk] = {
+      expiresAt: nowMs + TV_BAD_TRACK_TTL_MS,
+      reason: String(reason || 'tv_failover').slice(0, 60)
+    };
+    localStorage.setItem(TV_BAD_TRACKS_KEY, JSON.stringify(map));
+  } catch (e) {}
+}
+
+function clearTvChannelBadTracks(channelId) {
+  var prefix = String(channelId || '').toLowerCase() + '|';
+  if (!channelId) return;
+  try {
+    var map = readTvBadTrackMap(Date.now());
+    var changed = false;
+    var k;
+    for (k in map) {
+      if (Object.prototype.hasOwnProperty.call(map, k) && k.indexOf(prefix) === 0) {
+        delete map[k];
+        changed = true;
+      }
+    }
+    if (changed) localStorage.setItem(TV_BAD_TRACKS_KEY, JSON.stringify(map));
+  } catch (e) {}
+}
+
+function getTvSavedGoodTrackIndex(channelId) {
+  if (!channelId) return -1;
+  try {
+    var raw = localStorage.getItem(TV_GOOD_TRACK_KEY);
+    if (!raw) return -1;
+    var parsed = JSON.parse(raw);
+    var idx = parsed && typeof parsed[channelId] === 'number' ? parsed[channelId] : -1;
+    return idx >= 0 ? idx : -1;
+  } catch (e) {
+    return -1;
+  }
+}
+
+function saveTvGoodTrackIndex(channelId, index) {
+  if (!channelId || typeof index !== 'number' || index < 0) return;
+  try {
+    var raw = localStorage.getItem(TV_GOOD_TRACK_KEY);
+    var parsed = raw ? JSON.parse(raw) : {};
+    if (!parsed || typeof parsed !== 'object') parsed = {};
+    parsed[channelId] = index;
+    localStorage.setItem(TV_GOOD_TRACK_KEY, JSON.stringify(parsed));
+  } catch (e) {}
 }
 
 function isHudVisible() {
@@ -976,6 +1183,8 @@ function connectPairingWs() {
           renderDigits(pairingCode);
           setServerReady(true);
         } else if (msg.type === 'TV_PAIRED_REDIRECT' && msg.payload && msg.payload.roomId) {
+          if (msg.payload.belixSessionKey) syncTvBelixSessionKey(msg.payload.belixSessionKey);
+          if (msg.payload.hdrPreset) applyTvHdrEnhancerPreset(msg.payload.hdrPreset, true);
           enterRoomReceiver(
             String(msg.payload.roomId),
             String(msg.payload.roomName || ''),
@@ -1000,6 +1209,8 @@ setInterval(function () {
   xhrJson('GET', '/api/tv/poll/' + encodeURIComponent(pairingCode), null, function (err, data) {
     if (err || !data || isPaired) return;
     if (data.paired && data.roomId) {
+      if (data.belixSessionKey) syncTvBelixSessionKey(data.belixSessionKey);
+      if (data.hdrPreset) applyTvHdrEnhancerPreset(data.hdrPreset, true);
       enterRoomReceiver(
         String(data.roomId),
         String(data.roomName || ''),

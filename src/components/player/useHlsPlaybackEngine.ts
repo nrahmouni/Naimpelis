@@ -12,6 +12,7 @@ import {
   isAndroidChromeBrowser,
 } from './hlsHealthWatchdog';
 import { HlsSegmentDvrBuffer } from '../../utils/hlsSegmentDvrBuffer';
+import { saveTvGoodTrackIndex } from '../../utils/tvTrackPreferences';
 
 interface UseHlsPlaybackEngineOptions {
   lang: AppLanguage;
@@ -374,9 +375,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       const isDvbLiveUrl = /\/api\/(?:dvb-live|belix\/stream)\//i.test(videoState.url);
       const isSmartTvUa =
         typeof navigator !== 'undefined' &&
-        /Tizen|SMART-TV|Web0S|webOS|BRAVIA|VIDAA|NetCast|AFT[A-Z]/i.test(
+        /Tizen|SMART-TV|Web0S|webOS|BRAVIA|VIDAA|NetCast|AFT[A-Z]|GoogleTV|Android TV/i.test(
           navigator.userAgent || ''
         );
+      const isTvClient = isTvMode || isSmartTvUa;
       const netProfile = computeNetworkAdaptationProfile();
       const savedAbr = readSavedAbrBw();
       const adaptiveAbrEstimate =
@@ -384,13 +386,24 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           ? Math.min(savedAbr, netProfile.defaultAbrEstimate)
           : savedAbr;
       const useLowLatency = Boolean(videoState.isLive && !liveDvrNow && ultraLowNow);
+      const tvMaxBuf =
+        videoState.isLive && liveDvrNow
+          ? Math.max(30, netProfile.maxBufferLength)
+          : isTvClient
+          ? Math.min(netProfile.maxBufferLength, 12)
+          : videoState.isLive && liveDvrNow
+          ? Math.max(45, netProfile.maxBufferLength)
+          : netProfile.maxBufferLength;
+      const tvMaxMaxBuf = isTvClient
+        ? Math.min(netProfile.maxMaxBufferLength, 24)
+        : netProfile.maxMaxBufferLength;
       const hls = new Hls({
-        enableWorker: !isSmartTvUa,
+        enableWorker: !isTvClient,
         lowLatencyMode: useLowLatency && !isDvbLiveUrl,
-        startFragPrefetch: netProfile.allowPrefetch,
+        startFragPrefetch: isTvClient ? true : netProfile.allowPrefetch,
         capLevelToPlayerSize: netProfile.capLevelToPlayerSize,
         startPosition: targetResumeSec > 3 ? targetResumeSec : -1,
-        liveSyncDurationCount: videoState.isLive ? (useLowLatency ? 2 : 3) : 3,
+        liveSyncDurationCount: videoState.isLive ? (isTvClient || useLowLatency ? 2 : 3) : 3,
         liveMaxLatencyDurationCount:
           videoState.isLive && liveDvrNow
             ? Infinity
@@ -398,16 +411,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             ? isDvbLiveUrl
               ? 5
               : 4
-            : isDvbLiveUrl
-            ? 8
+            : isTvClient
+            ? 7
             : 8,
         maxLiveSyncPlaybackRate: liveDvrNow ? 1.0 : useLowLatency ? 1.12 : 1.05,
         backBufferLength: videoState.isLive && liveDvrNow ? 600 : netProfile.tier === 'saver' ? 15 : 30,
-        maxBufferLength:
-          videoState.isLive && liveDvrNow
-            ? Math.max(45, netProfile.maxBufferLength)
-            : netProfile.maxBufferLength,
-        maxMaxBufferLength: netProfile.maxMaxBufferLength,
+        maxBufferLength: tvMaxBuf,
+        maxMaxBufferLength: tvMaxMaxBuf,
         ...(videoState.isLive && liveDvrNow ? { maxBufferSize: 165 * 1000 * 1000 } : {}),
         maxBufferHole: 0.5,
         maxFragLookUpTolerance: 0.3,
@@ -671,6 +681,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (hls.bandwidthEstimate > 0) {
           saveAbrBw(hls.bandwidthEstimate);
         }
+        if (isTvClient && videoState.isLive && videoState.title && videoState.activeTrackIndex >= 0) {
+          saveTvGoodTrackIndex(videoState.title, videoState.activeTrackIndex);
+        }
       });
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {
@@ -837,14 +850,33 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       const canPlayNativeHls = Boolean(video.canPlayType('application/vnd.apple.mpegurl'));
       const isAppleSafariOrIos =
         canPlayNativeHls && (isAppleSafariEngine(ua, touchPoints) || !Hls.isSupported());
+      const isSmartTvBrowser =
+        isTvMode ||
+        /Tizen|SamsungBrowser.*TV|SMART-TV|Web0S|webOS|NetCast|VIDAA|GoogleTV|Android TV|BRAVIA/i.test(
+          ua
+        );
+      const isNativeFirstTvHls =
+        canPlayNativeHls &&
+        isSmartTvBrowser &&
+        (/\/api\/(?:iptv\/live|dvb-live|belix\/stream)\//i.test(videoState.url) ||
+          /[?&]abs=1\b/i.test(videoState.url) ||
+          /^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus)\//i.test(
+            videoState.url
+          ));
 
       const attachNativeAppleHls = () => {
         let nativeRetryCount = 0;
         let nativeMonitorInterval: ReturnType<typeof setInterval> | null = null;
+        let nativeStartupFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+        let nativeLoaded = false;
         let nativeLastTime = -1;
         let nativeFrozenSince = 0;
 
         const stopNativeMonitor = () => {
+          if (nativeStartupFallbackTimer) {
+            clearTimeout(nativeStartupFallbackTimer);
+            nativeStartupFallbackTimer = null;
+          }
           if (nativeMonitorInterval) {
             clearInterval(nativeMonitorInterval);
             nativeMonitorInterval = null;
@@ -901,6 +933,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
         const onNativeLoaded = () => {
           if (cancelled) return;
+          nativeLoaded = true;
+          if (nativeStartupFallbackTimer) {
+            clearTimeout(nativeStartupFallbackTimer);
+            nativeStartupFallbackTimer = null;
+          }
           clearBufferingIndicator();
           startPlaybackSafely();
           armNativeLiveMonitor();
@@ -908,12 +945,21 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
         const onNativePlaying = () => {
           if (cancelled) return;
+          nativeLoaded = true;
+          if (nativeStartupFallbackTimer) {
+            clearTimeout(nativeStartupFallbackTimer);
+            nativeStartupFallbackTimer = null;
+          }
           nativeFrozenSince = 0;
           clearBufferingIndicator();
+          if (isSmartTvBrowser && videoState.isLive && videoState.title && videoState.activeTrackIndex >= 0) {
+            saveTvGoodTrackIndex(videoState.title, videoState.activeTrackIndex);
+          }
         };
 
         const onNativeError = () => {
           if (cancelled) return;
+          stopNativeMonitor();
           if (!attachHlsJs()) {
             if (videoState.isLive && nativeRetryCount < 1) {
               nativeRetryCount += 1;
@@ -927,21 +973,30 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               }, 1200);
               return;
             }
-            stopNativeMonitor();
             if (!triggerBackupSwitch('native_hls_error')) {
               clearBufferingIndicator();
               setStreamError(
                 pickLang(lang, {
-                  es: 'Esta señal no responde ahora mismo en Safari. Pulsa Reintentar o elige otro servidor.',
-                  ca: 'Aquest senyal no respon ara mateix a Safari. Prem Reintentar o tria un altre servidor.',
-                  en: 'This stream is not responding in Safari right now. Press Retry or select another signal.',
+                  es: 'Esta señal no responde ahora mismo en tu pantalla. Pulsa Reintentar o elige otro servidor.',
+                  ca: 'Aquest senyal no respon ara mateix a la teva pantalla. Prem Reintentar o tria un altre servidor.',
+                  en: 'This stream is not responding right now. Press Retry or select another signal.',
                 })
               );
             }
-          } else {
-            stopNativeMonitor();
           }
         };
+
+        if (isNativeFirstTvHls && Hls.isSupported()) {
+          nativeStartupFallbackTimer = setTimeout(() => {
+            if (cancelled || nativeLoaded || video.readyState >= 2) return;
+            cleanupDirectListeners?.();
+            video.removeAttribute('src');
+            video.load();
+            if (!attachHlsJs()) {
+              triggerBackupSwitch('native_tv_hls_timeout');
+            }
+          }, 6500);
+        }
 
         video.src = videoState.url;
         video.addEventListener('loadedmetadata', onNativeLoaded);
@@ -956,7 +1011,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         };
       };
 
-      if (isAppleSafariOrIos || (isCastingToTv && canPlayNativeHls)) {
+      if (isAppleSafariOrIos || isNativeFirstTvHls || (isCastingToTv && canPlayNativeHls)) {
         attachNativeAppleHls();
       } else if (!attachHlsJs()) {
         if (canPlayNativeHls) {

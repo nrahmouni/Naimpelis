@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Check,
   ChevronDown,
+  Clapperboard,
   Download,
   Film,
   Link,
@@ -18,8 +19,10 @@ import {
 } from 'lucide-react';
 import type { AppLanguage, FootballMatchTimelineEvent } from '../../types';
 import {
+  fetchClipTimelinePreview,
   shareClipToSocial,
   type ClipAspectRatio,
+  type ClipCropMode,
   type GeneratedClipResult,
 } from '../../utils/instantClipRecorder';
 import { pickLang } from '../../utils/i18n';
@@ -61,10 +64,17 @@ interface GoalReplaysGalleryProps {
   canFineTrim?: boolean;
   isBackgroundMonitoredMatch?: boolean;
   preferredAspect: ClipAspectRatio;
+  cropMode?: ClipCropMode;
+  trimmingReplayId?: string | null;
+  isCompilingHighlights?: boolean;
   bufferedSeconds: number;
   activeGoalSync?: ActiveGoalSyncStatus | null;
   onCaptureGoalReplay: (hint?: { minuteLabel?: string; scorerLabel?: string }) => void;
+  onChangeAspectRatio?: (aspect: ClipAspectRatio) => void;
+  onChangeCropMode?: (mode: ClipCropMode) => void;
   onShiftReplay?: (id: string, deltaSec: number) => void;
+  onTrimReplay?: (id: string, startSec: number, endSec: number) => Promise<void>;
+  onCompileHighlights?: () => Promise<void>;
   onDeleteReplay?: (id: string) => void;
 }
 
@@ -81,18 +91,70 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
   canFineTrim = false,
   isBackgroundMonitoredMatch = false,
   preferredAspect,
+  cropMode = 'letterbox',
+  trimmingReplayId = null,
+  isCompilingHighlights = false,
   bufferedSeconds,
   activeGoalSync = null,
   onCaptureGoalReplay,
+  onChangeAspectRatio,
+  onChangeCropMode,
   onShiftReplay,
+  onTrimReplay,
+  onCompileHighlights,
   onDeleteReplay,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [actionHint, setActionHint] = useState<string | null>(null);
+  const [timelineData, setTimelineData] = useState<{
+    thumbnails: string[];
+    audioPeaks: number[];
+    peakSec: number | null;
+    durationSec: number;
+  } | null>(null);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [trimStartSec, setTrimStartSec] = useState(0);
+  const [trimEndSec, setTrimEndSec] = useState(28);
 
   const activePreview = replays.find((r) => r.id === previewId) || null;
   const totalItemsCount = replays.length;
+  const validGoalsCount = replays.filter((r) => !r.isDisallowedVar).length;
+
+  useEffect(() => {
+    if (!activePreview) {
+      setTimelineData(null);
+      return;
+    }
+    const baseDuration = Math.max(4, activePreview.clip.durationSec || 28);
+    setTrimStartSec(0);
+    setTrimEndSec(baseDuration);
+
+    const hasSource = Boolean(activePreview.clip.sharedId || (activePreview.clip.blob && activePreview.clip.blob.size > 1024));
+    if (!hasSource || !onTrimReplay) {
+      setTimelineData(null);
+      return;
+    }
+
+    const ctrl = new AbortController();
+    setTimelineLoading(true);
+    void fetchClipTimelinePreview({
+      clipId: activePreview.clip.sharedId,
+      blob: activePreview.clip.sharedId ? undefined : activePreview.clip.blob,
+      signal: ctrl.signal,
+    })
+      .then((res) => {
+        if (ctrl.signal.aborted || !res) return;
+        setTimelineData(res);
+        setTrimStartSec(0);
+        setTrimEndSec(Math.max(4, Number(res.durationSec.toFixed(1))));
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setTimelineLoading(false);
+      });
+
+    return () => ctrl.abort();
+  }, [activePreview?.id, activePreview?.clip.durationSec, activePreview?.clip.sharedId]);
 
   const handleShare = async (
     replay: GoalReplayItem,
@@ -122,7 +184,8 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
     triggerHaptic('light');
     const origin =
       typeof window !== 'undefined' ? window.location.origin : 'https://tvriffan.ai.studio';
-    const link = `${origin}/gol/${encodeURIComponent(item.id)}`;
+    const targetId = item.clip.sharedId || item.id;
+    const link = `${origin}/gol/${encodeURIComponent(targetId)}`;
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(link);
     }
@@ -216,7 +279,7 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
 
           <div className="flex items-center gap-2 shrink-0">
             <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400 bg-emerald-950/40 border border-emerald-500/30 px-2.5 py-1 rounded-lg">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
               {isBackgroundMonitoredMatch ? '24/7 FCB · RMA' : 'Auto-guardado activo'}
             </span>
 
@@ -244,9 +307,9 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                       en: 'Capture goal (-30s)',
                     })
                   : pickLang(lang, {
-                      es: 'Clip Gol',
-                      ca: 'Clip Gol',
-                      en: 'Goal Clip',
+                      es: 'Capturar gol',
+                      ca: 'Capturar gol',
+                      en: 'Capture goal',
                     })}
               </span>
             </button>
@@ -254,7 +317,85 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
         </div>
 
         {expanded && (
-          <div className="p-2.5 sm:p-3 space-y-2.5 bg-[#05060A]">
+          <div className="p-2.5 sm:p-3 space-y-2.5 bg-[#000000]">
+            {/* Format + Smart Crop Selector & Highlights Compiler */}
+            {(onChangeAspectRatio || onChangeCropMode || (onCompileHighlights && validGoalsCount >= 2)) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-white/[0.06]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onChangeAspectRatio && onChangeCropMode && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          onChangeAspectRatio('16:9');
+                        }}
+                        className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                          preferredAspect === '16:9'
+                            ? 'bg-white text-black border-white'
+                            : 'bg-white/[0.05] text-zinc-300 border-white/[0.08] hover:bg-white/[0.1]'
+                        }`}
+                      >
+                        16:9 TV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          onChangeAspectRatio('9:16');
+                          onChangeCropMode('letterbox');
+                        }}
+                        className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                          preferredAspect === '9:16' && cropMode === 'letterbox'
+                            ? 'bg-white text-black border-white'
+                            : 'bg-white/[0.05] text-zinc-300 border-white/[0.08] hover:bg-white/[0.1]'
+                        }`}
+                      >
+                        9:16 Completo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          onChangeAspectRatio('9:16');
+                          onChangeCropMode('smart_pan');
+                        }}
+                        className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                          preferredAspect === '9:16' && cropMode === 'smart_pan'
+                            ? 'bg-[#9146FF] text-white border-[#A78BFA]'
+                            : 'bg-white/[0.05] text-zinc-300 border-white/[0.08] hover:bg-white/[0.1]'
+                        }`}
+                      >
+                        9:16 Acción
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {onCompileHighlights && validGoalsCount >= 2 && (
+                  <button
+                    type="button"
+                    disabled={isCompilingHighlights}
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      void onCompileHighlights();
+                    }}
+                    className="h-8 px-3 rounded-lg bg-[#9146FF]/25 hover:bg-[#9146FF]/40 disabled:opacity-55 border border-[#A78BFA]/50 text-[#E9D5FF] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {isCompilingHighlights ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Clapperboard className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {isCompilingHighlights
+                        ? 'Compilando resumen...'
+                        : `Resumen (${validGoalsCount})`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
             {/* Live Goal Notification & Sync Status Box */}
             {activeGoalSync && (
               <div
@@ -373,6 +514,99 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                     }`}
                   />
                 </div>
+
+                {/* Visual Filmstrip + Audio Roar Trim Timeline */}
+                {onTrimReplay && (
+                  <div className="pt-2 border-t border-white/[0.08] space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-zinc-300 font-semibold">
+                        Recorte visual · {trimStartSec.toFixed(1)}s a {trimEndSec.toFixed(1)}s (
+                        {Math.max(0, trimEndSec - trimStartSec).toFixed(1)}s)
+                      </span>
+                      {timelineLoading ? (
+                        <span className="text-zinc-400 inline-flex items-center gap-1">
+                          <Loader2 className="w-3 h-3 animate-spin" /> Analizando pista...
+                        </span>
+                      ) : timelineData?.peakSec !== null && timelineData?.peakSec !== undefined ? (
+                        <span className="text-emerald-400 font-mono tabular-nums">
+                          Clímax audio: {timelineData.peakSec.toFixed(1)}s
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {timelineData && timelineData.thumbnails.length > 0 && (
+                      <div className="rounded-lg overflow-hidden border border-white/10 bg-black">
+                        <div className="grid grid-cols-7 gap-px bg-black">
+                          {timelineData.thumbnails.map((thumb, idx) => (
+                            <img
+                              key={idx}
+                              src={thumb}
+                              alt=""
+                              className="w-full h-11 object-cover opacity-85"
+                            />
+                          ))}
+                        </div>
+                        {timelineData.audioPeaks.length > 0 && (
+                          <div className="h-5 px-1 bg-[#080A10] flex items-end gap-[2px]">
+                            {timelineData.audioPeaks.map((p, idx) => (
+                              <div
+                                key={idx}
+                                className="flex-1 rounded-t-sm bg-emerald-400/75"
+                                style={{ height: `${Math.max(12, Math.round(p * 100))}%` }}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="flex-1 min-w-[110px] flex items-center gap-2 text-[11px] text-zinc-400 font-mono">
+                        <span>Ini</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={Math.max(1, trimEndSec - 3)}
+                          step={0.5}
+                          value={trimStartSec}
+                          onChange={(e) => setTrimStartSec(Number(e.target.value))}
+                          className="w-full accent-emerald-400 cursor-pointer"
+                        />
+                      </label>
+                      <label className="flex-1 min-w-[110px] flex items-center gap-2 text-[11px] text-zinc-400 font-mono">
+                        <span>Fin</span>
+                        <input
+                          type="range"
+                          min={Math.min(timelineData?.durationSec || activePreview.clip.durationSec || 28, trimStartSec + 3)}
+                          max={Math.max(4, timelineData?.durationSec || activePreview.clip.durationSec || 28)}
+                          step={0.5}
+                          value={trimEndSec}
+                          onChange={(e) => setTrimEndSec(Number(e.target.value))}
+                          className="w-full accent-[#9146FF] cursor-pointer"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={
+                          trimmingReplayId === activePreview.id ||
+                          trimEndSec - trimStartSec < 3
+                        }
+                        onClick={() => {
+                          triggerHaptic('medium');
+                          void onTrimReplay(activePreview.id, trimStartSec, trimEndSec);
+                        }}
+                        className="h-8 px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 disabled:opacity-50 border border-emerald-400/45 text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {trimmingReplayId === activePreview.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Scissors className="w-3.5 h-3.5" />
+                        )}
+                        <span>Aplicar recorte</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {canFineTrim && activePreview.captureCenterMs && onShiftReplay && (
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">

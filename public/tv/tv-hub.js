@@ -971,7 +971,10 @@ function loadTvCatalog() {
     }
   }
 
-  xhrJson('GET', '/api/catalog/tdt', null, function (err, d) {
+  var tdtPlatform = (typeof isTizenDevice !== 'undefined' && isTizenDevice)
+    ? 'tizen'
+    : ((typeof isWebOsDevice !== 'undefined' && isWebOsDevice) ? 'webos' : 'tv');
+  xhrJson('GET', '/api/catalog/tdt?device=tv&platform=' + encodeURIComponent(tdtPlatform), null, function (err, d) {
     if (!err && d && Array.isArray(d.channels)) {
       anySuccess = true;
       catalogData.tdtBase = d.channels;

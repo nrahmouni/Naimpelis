@@ -10,11 +10,13 @@ import { getCaptureAudioStreamForVideo } from './videoAudioTap';
 import type { HlsSegmentDvrBuffer } from './hlsSegmentDvrBuffer';
 
 export type ClipAspectRatio = '16:9' | '9:16';
+export type ClipCropMode = 'letterbox' | 'smart_pan';
 
 export interface ClipCaptureOptions {
   videoElement: HTMLVideoElement;
   durationSec: number;
   aspectRatio: ClipAspectRatio;
+  cropMode?: ClipCropMode;
   title?: string;
   watermarkText?: string;
   signal?: AbortSignal;
@@ -29,12 +31,16 @@ export interface GeneratedClipResult {
   fileName: string;
   durationSec: number;
   aspectRatio: ClipAspectRatio;
+  cropMode?: ClipCropMode;
   isMp4: boolean;
   posterBlob?: Blob;
   posterUrl?: string;
+  sharedId?: string;
+  audioPeakSec?: number;
 }
 
 const CLIP_ASPECT_STORAGE_KEY = 'riffan_clip_aspect_v1';
+const CLIP_CROP_STORAGE_KEY = 'riffan_clip_crop_mode_v1';
 
 export function loadPreferredClipAspect(): ClipAspectRatio {
   if (typeof localStorage === 'undefined') return '9:16';
@@ -51,6 +57,24 @@ export function savePreferredClipAspect(ratio: ClipAspectRatio): void {
     localStorage.setItem(CLIP_ASPECT_STORAGE_KEY, ratio);
   } catch {
     // ignore storage errors
+  }
+}
+
+export function loadPreferredCropMode(): ClipCropMode {
+  if (typeof localStorage === 'undefined') return 'letterbox';
+  try {
+    return localStorage.getItem(CLIP_CROP_STORAGE_KEY) === 'smart_pan' ? 'smart_pan' : 'letterbox';
+  } catch {
+    return 'letterbox';
+  }
+}
+
+export function savePreferredCropMode(mode: ClipCropMode): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(CLIP_CROP_STORAGE_KEY, mode);
+  } catch {
+    // ignore
   }
 }
 
@@ -219,6 +243,8 @@ function base64JpegToBlobAndUrl(b64: string | null): {
 export async function renderClipBlobToMp4({
   blob,
   aspectRatio,
+  cropMode = 'letterbox',
+  autoCenterAudio = false,
   title,
   scoreLabel,
   fileNameBase,
@@ -231,6 +257,8 @@ export async function renderClipBlobToMp4({
 }: {
   blob: Blob;
   aspectRatio: ClipAspectRatio;
+  cropMode?: ClipCropMode;
+  autoCenterAudio?: boolean;
   title?: string;
   scoreLabel?: string;
   fileNameBase: string;
@@ -246,13 +274,16 @@ export async function renderClipBlobToMp4({
   durationSec?: number;
   posterBlob?: Blob;
   posterUrl?: string;
+  audioPeakSec?: number;
 }> {
   try {
     const params = new URLSearchParams({
       aspect: aspectRatio,
+      cropMode,
       alreadyWatermarked: alreadyWatermarked ? '1' : '0',
       filename: fileNameBase,
     });
+    if (autoCenterAudio) params.set('autoCenterAudio', '1');
     if (title) params.set('title', title.slice(0, 46));
     if (scoreLabel) params.set('scoreLabel', scoreLabel.slice(0, 28));
     if (inputFormat) params.set('inputFormat', inputFormat);
@@ -278,6 +309,7 @@ export async function renderClipBlobToMp4({
     if (res.ok) {
       const posterHeader = res.headers.get('X-Clip-Poster-Base64');
       const durHeader = Number(res.headers.get('X-Clip-Duration-Sec') || 0);
+      const peakHeader = Number(res.headers.get('X-Clip-Audio-Peak-Sec') || -1);
       const mp4Blob = await res.blob();
       if (mp4Blob && mp4Blob.size > 1024) {
         const poster = base64JpegToBlobAndUrl(posterHeader);
@@ -285,6 +317,7 @@ export async function renderClipBlobToMp4({
           blob: mp4Blob,
           isMp4: true,
           durationSec: Number.isFinite(durHeader) && durHeader > 0 ? durHeader : undefined,
+          audioPeakSec: Number.isFinite(peakHeader) && peakHeader >= 0 ? peakHeader : undefined,
           ...poster,
         };
       }
@@ -301,6 +334,8 @@ export async function renderClipBlobToMp4({
 export async function exportHlsBufferWindowAsMp4({
   hlsBuffer,
   aspectRatio,
+  cropMode = 'letterbox',
+  autoCenterAudio = false,
   title,
   scoreLabel,
   centerTimestampMs,
@@ -312,6 +347,8 @@ export async function exportHlsBufferWindowAsMp4({
 }: {
   hlsBuffer: HlsSegmentDvrBuffer;
   aspectRatio: ClipAspectRatio;
+  cropMode?: ClipCropMode;
+  autoCenterAudio?: boolean;
   title: string;
   scoreLabel?: string;
   centerTimestampMs?: number;
@@ -321,30 +358,38 @@ export async function exportHlsBufferWindowAsMp4({
   fromEndSec?: number;
   signal?: AbortSignal;
 }): Promise<GeneratedClipResult & { centerTimestampMs: number }> {
+  // When autoCenterAudio is active and no explicit center was locked, extract a wider ~42s buffer so server FFmpeg aligns the exact goal roar
+  const extractFromEnd =
+    autoCenterAudio && centerTimestampMs === undefined && centerMediaTimeSec === undefined
+      ? Math.max(fromEndSec ?? 28, 40)
+      : fromEndSec;
+
   const extracted = await hlsBuffer.extractWindowBlob({
     centerTimestampMs,
     centerMediaTimeSec,
     preSec,
     postSec,
-    fromEndSec,
+    fromEndSec: extractFromEnd,
   });
 
   const safeTitle = title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
   const baseName = `riffantv_hls_${safeTitle || 'clip'}_${Date.now()}`;
   const targetDur =
     typeof fromEndSec === 'number'
-      ? fromEndSec
+      ? Math.min(45, fromEndSec)
       : Math.max(8, Math.round(preSec + postSec));
 
   const rendered = await renderClipBlobToMp4({
     blob: extracted.blob,
     aspectRatio,
+    cropMode,
+    autoCenterAudio,
     title,
     scoreLabel,
     fileNameBase: baseName,
     alreadyWatermarked: false,
     inputFormat: extracted.inputFormat,
-    startOffsetSec: extracted.startOffsetSec,
+    startOffsetSec: autoCenterAudio ? undefined : extracted.startOffsetSec,
     durationSec: targetDur,
     signal,
   });
@@ -359,10 +404,213 @@ export async function exportHlsBufferWindowAsMp4({
     fileName: `${baseName}.mp4`,
     durationSec: rendered.durationSec || extracted.actualDurationSec,
     aspectRatio,
+    cropMode,
     isMp4: true,
     posterBlob: rendered.posterBlob,
     posterUrl: rendered.posterUrl,
+    audioPeakSec: rendered.audioPeakSec,
     centerTimestampMs: extracted.centerTimestampMs,
+  };
+}
+
+export async function captureServerLiveWindowAsMp4(opts: {
+  streamUrl: string;
+  aspectRatio: ClipAspectRatio;
+  cropMode?: ClipCropMode;
+  title: string;
+  matchTitle?: string;
+  scoreLabel?: string;
+  minuteLabel?: string;
+  durationSec?: number;
+  signal?: AbortSignal;
+}): Promise<GeneratedClipResult> {
+  const res = await fetch('/api/clips/capture-live', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      streamUrl: opts.streamUrl,
+      aspectRatio: opts.aspectRatio,
+      cropMode: opts.cropMode || 'letterbox',
+      title: opts.title,
+      matchTitle: opts.matchTitle || opts.title,
+      scoreLabel: opts.scoreLabel || '',
+      minuteLabel: opts.minuteLabel || 'EN VIVO',
+      durationSec: opts.durationSec || 28,
+    }),
+    signal: opts.signal,
+  });
+  if (!res.ok) {
+    throw new Error('Server live capture unavailable');
+  }
+  const posterHeader = res.headers.get('X-Clip-Poster-Base64');
+  const durHeader = Number(res.headers.get('X-Clip-Duration-Sec') || 28);
+  const sharedId = res.headers.get('X-Clip-Shared-Id') || undefined;
+  const mp4Blob = await res.blob();
+  if (!mp4Blob || mp4Blob.size < 1024) {
+    throw new Error('Empty captured MP4');
+  }
+  const poster = base64JpegToBlobAndUrl(posterHeader);
+  const safeTitle = opts.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
+  return {
+    blob: mp4Blob,
+    blobUrl: URL.createObjectURL(mp4Blob),
+    fileName: `riffantv_live_${safeTitle || 'gol'}_${Date.now()}.mp4`,
+    durationSec: Number.isFinite(durHeader) && durHeader > 0 ? durHeader : 28,
+    aspectRatio: opts.aspectRatio,
+    cropMode: opts.cropMode || 'letterbox',
+    isMp4: true,
+    sharedId,
+    ...poster,
+  };
+}
+
+export async function publishGoalClipToServer(opts: {
+  clip: GeneratedClipResult;
+  requestedId?: string;
+  title: string;
+  matchTitle: string;
+  minuteLabel: string;
+  scoreLabel: string;
+}): Promise<{ clipId: string; sharePath: string; videoUrl: string; posterUrl?: string } | null> {
+  if (!opts.clip.blob || opts.clip.blob.size < 1024 || opts.clip.blob.size > 34 * 1024 * 1024) {
+    return null;
+  }
+  try {
+    const params = new URLSearchParams({
+      title: opts.title.slice(0, 64),
+      matchTitle: opts.matchTitle.slice(0, 64),
+      minuteLabel: opts.minuteLabel.slice(0, 24),
+      scoreLabel: opts.scoreLabel.slice(0, 24),
+      aspect: opts.clip.aspectRatio,
+      cropMode: opts.clip.cropMode || 'letterbox',
+      durationSec: String(Math.round(opts.clip.durationSec || 28)),
+      filename: opts.clip.fileName,
+    });
+    if (opts.requestedId) params.set('clipId', opts.requestedId);
+    const res = await fetch(`/api/clips/publish?${params.toString()}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'video/mp4' },
+      body: opts.clip.blob,
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (!data?.ok || !data?.clipId) return null;
+    return {
+      clipId: data.clipId,
+      sharePath: data.sharePath,
+      videoUrl: data.videoUrl,
+      posterUrl: data.posterUrl,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchClipTimelinePreview(opts: {
+  clipId?: string;
+  blob?: Blob;
+  signal?: AbortSignal;
+}): Promise<{
+  thumbnails: string[];
+  audioPeaks: number[];
+  peakSec: number | null;
+  durationSec: number;
+} | null> {
+  try {
+    const params = new URLSearchParams();
+    if (opts.clipId) params.set('clipId', opts.clipId);
+    const res = await fetch(`/api/clips/thumbnails?${params.toString()}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'video/mp4' },
+      body: opts.clipId ? undefined : opts.blob,
+      signal: opts.signal,
+    });
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => null);
+    if (!json?.ok) return null;
+    return {
+      thumbnails: Array.isArray(json.thumbnails) ? json.thumbnails : [],
+      audioPeaks: Array.isArray(json.audioPeaks) ? json.audioPeaks : [],
+      peakSec: typeof json.peakSec === 'number' ? json.peakSec : null,
+      durationSec: typeof json.durationSec === 'number' ? json.durationSec : 28,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function trimRenderedClipMp4(opts: {
+  clipId?: string;
+  clip: GeneratedClipResult;
+  startSec: number;
+  endSec: number;
+  signal?: AbortSignal;
+}): Promise<GeneratedClipResult> {
+  const params = new URLSearchParams({
+    startSec: opts.startSec.toFixed(2),
+    endSec: opts.endSec.toFixed(2),
+  });
+  if (opts.clipId) params.set('clipId', opts.clipId);
+  const res = await fetch(`/api/clips/trim-mp4?${params.toString()}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'video/mp4' },
+    body: opts.clipId ? undefined : opts.clip.blob,
+    signal: opts.signal,
+  });
+  if (!res.ok) {
+    throw new Error('No se pudo recortar el clip');
+  }
+  const posterHeader = res.headers.get('X-Clip-Poster-Base64');
+  const durHeader = Number(res.headers.get('X-Clip-Duration-Sec') || Math.round(opts.endSec - opts.startSec));
+  const trimmedBlob = await res.blob();
+  const poster = base64JpegToBlobAndUrl(posterHeader);
+  return {
+    ...opts.clip,
+    blob: trimmedBlob,
+    blobUrl: URL.createObjectURL(trimmedBlob),
+    durationSec: Number.isFinite(durHeader) && durHeader > 0 ? durHeader : opts.clip.durationSec,
+    posterBlob: poster.posterBlob || opts.clip.posterBlob,
+    posterUrl: poster.posterUrl || opts.clip.posterUrl,
+  };
+}
+
+export async function compileGoalHighlightsMp4(opts: {
+  clipIds: string[];
+  title: string;
+  matchTitle: string;
+  scoreLabel?: string;
+  signal?: AbortSignal;
+}): Promise<GeneratedClipResult> {
+  const res = await fetch('/api/clips/compile-highlights', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      clipIds: opts.clipIds,
+      title: opts.title,
+      matchTitle: opts.matchTitle,
+      scoreLabel: opts.scoreLabel || 'RESUMEN',
+    }),
+    signal: opts.signal,
+  });
+  if (!res.ok) {
+    throw new Error('No se pudo compilar el resumen del partido');
+  }
+  const posterHeader = res.headers.get('X-Clip-Poster-Base64');
+  const durHeader = Number(res.headers.get('X-Clip-Duration-Sec') || 45);
+  const sharedId = res.headers.get('X-Clip-Shared-Id') || undefined;
+  const mp4Blob = await res.blob();
+  const poster = base64JpegToBlobAndUrl(posterHeader);
+  const safeTitle = opts.matchTitle.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
+  return {
+    blob: mp4Blob,
+    blobUrl: URL.createObjectURL(mp4Blob),
+    fileName: `riffantv_resumen_${safeTitle || 'partido'}_${Date.now()}.mp4`,
+    durationSec: Number.isFinite(durHeader) && durHeader > 0 ? durHeader : 45,
+    aspectRatio: '16:9',
+    cropMode: 'letterbox',
+    isMp4: true,
+    sharedId,
+    ...poster,
   };
 }
 
@@ -852,8 +1100,16 @@ export async function shareClipToSocial({
   targetUrl?: string;
   platform?: 'whatsapp' | 'telegram' | 'native';
 }): Promise<{ shared: boolean; method: 'web_share' | 'download_and_link' | 'download' }> {
-  const cleanPageUrl =
-    targetUrl && !targetUrl.startsWith('blob:') ? targetUrl : 'https://riffantv.com';
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://tvriffan.ai.studio';
+  const resolvedClipUrl = clip.sharedId
+    ? `${origin}/gol/${encodeURIComponent(clip.sharedId)}`
+    : targetUrl && !targetUrl.startsWith('blob:')
+    ? targetUrl
+    : origin;
+  const cleanPageUrl = resolvedClipUrl;
   const shareText = `¡Mira este clip de ${title} en RiffanTV! ⚽🔥 ${cleanPageUrl}`;
 
   let resolvedBlob = clip.blob;

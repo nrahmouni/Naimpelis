@@ -1,0 +1,225 @@
+import { useEffect, useRef, useState } from 'react';
+import type { VideoState } from '../../types';
+import type { PlayerMatchContext } from '../../components/player/playerTypes';
+
+export type VisualFeedStatus =
+  | 'live_match'
+  | 'slate_waiting'
+  | 'live_broadcast_other'
+  | 'unknown';
+
+export interface VisualStatusEntry {
+  status: VisualFeedStatus;
+  confidence?: number;
+  reason?: string;
+  checkedAt: number;
+}
+
+interface UseLiveVisualWatchdogOptions {
+  videoState: VideoState;
+  matchContext: PlayerMatchContext | null;
+  isMinimized: boolean;
+  onSelectTrack: (trackIndex: number, currentTimeSec: number) => void;
+  showTransientToast: (msg: string) => void;
+}
+
+const AUTO_SWITCH_COOLDOWN_MS = 90_000;
+
+export function lookupVisualStatus(
+  trackSourceUrl: string,
+  map: Record<string, VisualStatusEntry> | undefined
+): VisualStatusEntry | null {
+  if (!trackSourceUrl || !map) return null;
+  if (map[trackSourceUrl]) return map[trackSourceUrl];
+  const clean = trackSourceUrl.trim();
+  if (map[clean]) return map[clean];
+  return null;
+}
+
+export function useLiveVisualWatchdog({
+  videoState,
+  matchContext,
+  isMinimized,
+  onSelectTrack,
+  showTransientToast,
+}: UseLiveVisualWatchdogOptions) {
+  const [visualStatusByUrl, setVisualStatusByUrl] = useState<Record<string, VisualStatusEntry>>({});
+  const autoSwitchedUrlsRef = useRef<Map<string, number>>(new Map());
+  const onSelectTrackRef = useRef(onSelectTrack);
+  onSelectTrackRef.current = onSelectTrack;
+  const showToastRef = useRef(showTransientToast);
+  showToastRef.current = showTransientToast;
+  const videoStateRef = useRef(videoState);
+  videoStateRef.current = videoState;
+
+  useEffect(() => {
+    const canInspect =
+      Boolean(videoState.isLive) &&
+      Boolean(matchContext) &&
+      !isMinimized &&
+      (videoState.mode === 'hls' || videoState.mode === 'direct') &&
+      Boolean(videoState.url);
+
+    if (!canInspect) return;
+
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let abortCtrl: AbortController | null = null;
+
+    const scheduleNext = (delayMs: number) => {
+      if (cancelled) return;
+      if (timerId) clearTimeout(timerId);
+      timerId = setTimeout(() => {
+        void runProbeCycle();
+      }, delayMs);
+    };
+
+    const runProbeCycle = async () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        scheduleNext(18_000);
+        return;
+      }
+
+      const vs = videoStateRef.current;
+      const tracks = Array.isArray(vs.tracks) ? vs.tracks : [];
+      const activeTrack = tracks[vs.activeTrackIndex];
+      const activeUrl = activeTrack?.sourceUrl || vs.rawSourceUrl || vs.url;
+      if (!activeUrl) {
+        scheduleNext(26_000);
+        return;
+      }
+
+      const payloadTracks =
+        tracks.length > 0
+          ? tracks.map((t, idx) => ({
+              sourceUrl: t.sourceUrl,
+              resolvedStreamUrl: idx === vs.activeTrackIndex ? vs.url : undefined,
+              resolverType: t.resolverType || 'tdt_hls',
+            }))
+          : [
+              {
+                sourceUrl: vs.rawSourceUrl || vs.url,
+                resolvedStreamUrl: vs.url,
+                resolverType: 'tdt_hls',
+              },
+            ];
+
+      abortCtrl?.abort();
+      abortCtrl = new AbortController();
+
+      let nextIntervalMs = 35_000;
+      try {
+        const res = await fetch('/api/verify/visual-health', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            activeUrl,
+            tracks: payloadTracks,
+          }),
+          signal: abortCtrl.signal,
+        });
+
+        if (!res.ok || cancelled) {
+          scheduleNext(30_000);
+          return;
+        }
+
+        const data = (await res.json()) as {
+          success?: boolean;
+          activeStatus?: VisualFeedStatus;
+          results?: Record<
+            string,
+            {
+              status: VisualFeedStatus;
+              confidence?: number;
+              reason?: string;
+              checkedAt?: number;
+            }
+          >;
+          recommendedSwitchUrl?: string | null;
+          recommendedSwitchIndex?: number | null;
+        };
+
+        if (cancelled || !data?.success) {
+          scheduleNext(30_000);
+          return;
+        }
+
+        if (data.results && typeof data.results === 'object') {
+          setVisualStatusByUrl((prev) => {
+            const merged = { ...prev };
+            for (const [key, val] of Object.entries(data.results!)) {
+              if (!val || !val.status) continue;
+              merged[key] = {
+                status: val.status,
+                confidence: val.confidence,
+                reason: val.reason,
+                checkedAt: val.checkedAt || Date.now(),
+              };
+            }
+            return merged;
+          });
+        }
+
+        const activeStatus = data.activeStatus || 'unknown';
+        if (activeStatus === 'slate_waiting') {
+          nextIntervalMs = 26_000;
+          const targetIdx = data.recommendedSwitchIndex;
+          const targetUrl = data.recommendedSwitchUrl;
+          const now = Date.now();
+          if (
+            typeof targetIdx === 'number' &&
+            targetIdx >= 0 &&
+            targetIdx < tracks.length &&
+            targetIdx !== vs.activeTrackIndex &&
+            targetUrl
+          ) {
+            const lastLeftAt = autoSwitchedUrlsRef.current.get(activeUrl) || 0;
+            const lastEnteredAt = autoSwitchedUrlsRef.current.get(targetUrl) || 0;
+            if (
+              now - lastLeftAt > AUTO_SWITCH_COOLDOWN_MS &&
+              now - lastEnteredAt > AUTO_SWITCH_COOLDOWN_MS
+            ) {
+              autoSwitchedUrlsRef.current.set(activeUrl, now);
+              autoSwitchedUrlsRef.current.set(targetUrl, now);
+              showToastRef.current('Señal en espera · Cambiando a señal con partido en vivo');
+              onSelectTrackRef.current(targetIdx, 0);
+              return;
+            }
+          }
+        } else if (activeStatus === 'live_match') {
+          nextIntervalMs = 60_000;
+        } else {
+          nextIntervalMs = 28_000;
+        }
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+        nextIntervalMs = 30_000;
+      }
+
+      scheduleNext(nextIntervalMs);
+    };
+
+    // Wait 4.2s so player initialization and initial buffering finish completely untouched
+    scheduleNext(4_200);
+
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+      abortCtrl?.abort();
+    };
+  }, [
+    videoState.isLive,
+    videoState.mode,
+    videoState.url,
+    videoState.activeTrackIndex,
+    matchContext?.homeTeam,
+    matchContext?.awayTeam,
+    isMinimized,
+  ]);
+
+  return {
+    visualStatusByUrl,
+  };
+}

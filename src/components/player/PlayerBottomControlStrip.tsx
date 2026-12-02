@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Globe, MoreHorizontal, Share2, Tv, Users } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
+import { useAppStore } from '../../store/useAppStore';
 import {
   RiffanCastIcon,
   RiffanChatIcon,
@@ -9,10 +10,13 @@ import {
   RiffanPlayIcon,
   RiffanSlidersIcon,
 } from '../ui/RiffanIcons';
+import { ImageEnhancerQuickControl } from './ImageEnhancerQuickControl';
 import { LiveSignalSwitcher } from './LiveSignalSwitcher';
 import { VodSignalSwitcher } from './VodSignalSwitcher';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
+import { resolveEnhancerCategory } from '../../utils/videoImageEnhancer';
+import type { VisualStatusEntry } from '../../hooks/playback/useLiveVisualWatchdog';
 import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 
 interface PlayerBottomControlStripProps {
@@ -45,6 +49,8 @@ interface PlayerBottomControlStripProps {
   onToggleBatterySaverTvMode: () => void;
   onDirectCastToTv: () => void;
   onOpenProMenu: () => void;
+  visualStatusByUrl?: Record<string, VisualStatusEntry>;
+  hasMatchContext?: boolean;
 }
 
 export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> = ({
@@ -75,7 +81,17 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   onToggleBatterySaverTvMode,
   onDirectCastToTv,
   onOpenProMenu,
+  visualStatusByUrl,
+  hasMatchContext = false,
 }) => {
+  const activeWorld = useAppStore((s) => s.activeWorld);
+  const enhancerCategory = resolveEnhancerCategory({
+    isLive: videoState.isLive,
+    hasMatchContext,
+    activeWorld,
+    title: videoState.title,
+    subtitle: videoState.subtitle,
+  });
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
@@ -137,6 +153,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               activeTrackIndex={videoState.activeTrackIndex}
               mediaTitle={videoState.title}
               mediaSubtitle={videoState.subtitle}
+              visualStatusByUrl={visualStatusByUrl}
               onSelectTrack={onSelectTrack}
             />
           ) : (
@@ -156,8 +173,13 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
           )}
         </div>
 
-        {/* Right: Single-line Compact Action Group — [Sala] [···] [Ajustes] */}
-        <div className="flex items-center justify-end gap-1.5 shrink-0">
+        {/* Right: Single-line Compact Action Group — [HDR+] [Sala] [···] [Ajustes] */}
+        <div className="flex items-center justify-end gap-1 sm:gap-1.5 shrink-0">
+          <ImageEnhancerQuickControl
+            lang={lang}
+            category={enhancerCategory}
+            isNativeStream={videoState.mode === 'hls' || videoState.mode === 'direct'}
+          />
 
           {sessionMode !== 'solo' && onToggleFloatingChat && (
             <button

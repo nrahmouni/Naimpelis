@@ -1,0 +1,573 @@
+import { spawn } from 'child_process';
+import { ENV } from '../config/env.ts';
+import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
+import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
+import { LruTtlCache } from '../utils/lruCache.ts';
+import { logger } from '../utils/logger.ts';
+import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
+import { streamingFetch } from '../utils/tlsFetch.ts';
+
+export type VisualFeedStatus =
+  | 'live_match'
+  | 'slate_waiting'
+  | 'live_broadcast_other'
+  | 'unknown';
+
+export interface VisualFrameMetrics {
+  frameCount: number;
+  frameDiffRatio: number;
+  darkRatio: number;
+  pitchGreenRatio: number;
+  scoreboardHudScore: number;
+  colorBarScore: number;
+}
+
+export interface VisualVerifyResult {
+  status: VisualFeedStatus;
+  confidence: number;
+  reason: string;
+  checkedAt: number;
+  latencyMs: number;
+  metrics?: VisualFrameMetrics;
+}
+
+const FRAME_W = 160;
+const FRAME_H = 90;
+const SINGLE_FRAME_BYTES = FRAME_W * FRAME_H * 3;
+const MAX_CONCURRENT_VISUAL_PROBES = 2;
+const VISUAL_PROBE_TIMEOUT_MS = 3_900;
+
+const visualHealthCache = new LruTtlCache<string, VisualVerifyResult>(400, 45_000);
+let activeVisualProbes = 0;
+
+function normalizeVisualCacheKey(rawUrl: string): string {
+  return String(rawUrl || '').trim();
+}
+
+export function getCachedVisualStatus(rawUrl: string): VisualVerifyResult | null {
+  const key = normalizeVisualCacheKey(rawUrl);
+  if (!key) return null;
+  return visualHealthCache.get(key) || null;
+}
+
+export function setCachedVisualStatus(rawUrl: string, result: VisualVerifyResult): void {
+  const key = normalizeVisualCacheKey(rawUrl);
+  if (!key) return;
+  visualHealthCache.set(key, result);
+}
+
+/**
+ * Pure computer-vision analyzer over 160x90 RGB24 frames (1 or 2 frames ~2s apart).
+ * Zero external APIs or LLM calls. Detects static "Comenzara pronto" slates,
+ * color bars, blackouts, and active football pitch + broadcast scorebug HUDs.
+ */
+export function analyzeVisualFramePair(
+  rawBuffer: Buffer,
+  width = FRAME_W,
+  height = FRAME_H
+): {
+  status: VisualFeedStatus;
+  confidence: number;
+  reason: string;
+  metrics: VisualFrameMetrics;
+} {
+  const singleFrameBytes = width * height * 3;
+  if (!rawBuffer || rawBuffer.length < singleFrameBytes) {
+    return {
+      status: 'unknown',
+      confidence: 0,
+      reason: 'Sin fotogramas decodificados para análisis visual',
+      metrics: {
+        frameCount: 0,
+        frameDiffRatio: 0,
+        darkRatio: 0,
+        pitchGreenRatio: 0,
+        scoreboardHudScore: 0,
+        colorBarScore: 0,
+      },
+    };
+  }
+
+  const hasSecondFrame = rawBuffer.length >= singleFrameBytes * 2;
+  const frameCount = hasSecondFrame ? 2 : 1;
+  const f1 = rawBuffer.subarray(0, singleFrameBytes);
+  const f2 = hasSecondFrame ? rawBuffer.subarray(singleFrameBytes, singleFrameBytes * 2) : f1;
+
+  const totalPixels = width * height;
+  const pitchYStart = Math.floor(height * 0.2);
+  const pitchYEnd = Math.floor(height * 0.92);
+  const pitchTotalPixels = Math.max(1, (pitchYEnd - pitchYStart) * width);
+
+  let darkPixels = 0;
+  let pitchGreenPixels = 0;
+  let diffSum = 0;
+  let hudEdgeHits = 0;
+  let hudSamples = 0;
+
+  // Track column vertical uniformity for SMPTE/EBU color bars detection
+  const colUniformHits = new Array<number>(width).fill(0);
+
+  for (let y = 0; y < height; y++) {
+    const inPitchZone = y >= pitchYStart && y < pitchYEnd;
+    const inHudBand = (y >= 3 && y <= Math.floor(height * 0.18)) || (y >= Math.floor(height * 0.82) && y <= height - 3);
+
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 3;
+      const r = f2[idx];
+      const g = f2[idx + 1];
+      const b = f2[idx + 2];
+
+      // Perceived luminance (BT.601)
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (lum < 26) {
+        darkPixels += 1;
+      }
+
+      // Natural turf green heuristic (excludes pure dark #005200 artifacts and neon text slates)
+      if (inPitchZone) {
+        const isNaturalTurfGreen =
+          g > r + 9 &&
+          g > b + 12 &&
+          g >= 54 &&
+          g <= 215 &&
+          r >= 20 &&
+          r <= 165 &&
+          b >= 14 &&
+          b <= 145 &&
+          !(r <= 24 && b <= 24 && g >= 62 && g <= 104); // exclude flat decoder 005200 blocks
+        if (isNaturalTurfGreen) {
+          pitchGreenPixels += 1;
+        }
+      }
+
+      if (hasSecondFrame) {
+        const dr = Math.abs(r - f1[idx]);
+        const dg = Math.abs(g - f1[idx + 1]);
+        const db = Math.abs(b - f1[idx + 2]);
+        diffSum += (dr + dg + db) / (3 * 255);
+      }
+
+      // Scoreboard HUD edge density in typical broadcast corners / lower-third
+      if (inHudBand && x > 3 && x < width - 3) {
+        const inCornerOrTopBar = x <= Math.floor(width * 0.48) || x >= Math.floor(width * 0.62);
+        if (inCornerOrTopBar) {
+          hudSamples += 1;
+          const prevIdx = idx - 3;
+          const prevLum =
+            0.299 * f2[prevIdx] + 0.587 * f2[prevIdx + 1] + 0.114 * f2[prevIdx + 2];
+          if (Math.abs(lum - prevLum) >= 48) {
+            hudEdgeHits += 1;
+          }
+        }
+      }
+
+      // Vertical uniformity for color-bar detection
+      if (y > 4 && y < height - 4) {
+        const aboveIdx = ((y - 1) * width + x) * 3;
+        const deltaV =
+          Math.abs(r - f2[aboveIdx]) +
+          Math.abs(g - f2[aboveIdx + 1]) +
+          Math.abs(b - f2[aboveIdx + 2]);
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        if (deltaV <= 6 && (sat >= 65 || lum >= 220)) {
+          colUniformHits[x] += 1;
+        }
+      }
+    }
+  }
+
+  const frameDiffRatio = hasSecondFrame ? diffSum / totalPixels : 0.05;
+  const darkRatio = darkPixels / totalPixels;
+  const pitchGreenRatio = pitchGreenPixels / pitchTotalPixels;
+  const scoreboardHudScore = hudSamples > 0 ? Math.min(1, (hudEdgeHits / hudSamples) * 4.5) : 0;
+
+  let uniformCols = 0;
+  for (let x = 0; x < width; x++) {
+    if (colUniformHits[x] / Math.max(1, height - 10) >= 0.78) {
+      uniformCols += 1;
+    }
+  }
+  const colorBarScore = uniformCols / width;
+
+  const metrics: VisualFrameMetrics = {
+    frameCount,
+    frameDiffRatio: Number(frameDiffRatio.toFixed(4)),
+    darkRatio: Number(darkRatio.toFixed(4)),
+    pitchGreenRatio: Number(pitchGreenRatio.toFixed(4)),
+    scoreboardHudScore: Number(scoreboardHudScore.toFixed(4)),
+    colorBarScore: Number(colorBarScore.toFixed(4)),
+  };
+
+  // 1. Static slate ("La transmision comenzara pronto", black screen, test color bars, frozen feed)
+  const isStatic = hasSecondFrame && frameDiffRatio < 0.015;
+  if (colorBarScore >= 0.45) {
+    return {
+      status: 'slate_waiting',
+      confidence: 0.94,
+      reason: 'Cartel de ajuste / barras de color detectadas',
+      metrics,
+    };
+  }
+  if (darkRatio >= 0.88 && pitchGreenRatio < 0.04) {
+    return {
+      status: 'slate_waiting',
+      confidence: 0.9,
+      reason: 'Pantalla en negro o sin emisión de vídeo activa',
+      metrics,
+    };
+  }
+  if (isStatic && (darkRatio >= 0.48 || pitchGreenRatio < 0.08)) {
+    return {
+      status: 'slate_waiting',
+      confidence: 0.92,
+      reason: 'Cartel estático de espera (La transmisión comenzará pronto)',
+      metrics,
+    };
+  }
+  if (isStatic && frameDiffRatio < 0.005) {
+    return {
+      status: 'slate_waiting',
+      confidence: 0.86,
+      reason: 'Señal congelada o imagen fija sin movimiento',
+      metrics,
+    };
+  }
+
+  // 2. Active football match detection (pitch grass + motion + broadcast HUD)
+  const isMoving = !hasSecondFrame || frameDiffRatio >= 0.015;
+  if (
+    isMoving &&
+    (pitchGreenRatio >= 0.16 || (pitchGreenRatio >= 0.085 && scoreboardHudScore >= 0.18))
+  ) {
+    const conf = Math.min(
+      0.98,
+      0.62 + Math.min(0.24, pitchGreenRatio * 0.65) + Math.min(0.14, scoreboardHudScore * 0.25)
+    );
+    return {
+      status: 'live_match',
+      confidence: Number(conf.toFixed(2)),
+      reason:
+        scoreboardHudScore >= 0.18
+          ? 'Partido en directo verificado (césped, movimiento y marcador TV)'
+          : 'Partido en directo verificado (terreno de juego en movimiento)',
+      metrics,
+    };
+  }
+
+  // 3. Moving broadcast without turf (previa en estudio, calentamiento, repetición cerrada, anuncios)
+  return {
+    status: 'live_broadcast_other',
+    confidence: 0.68,
+    reason: 'Emisión en movimiento (previa, estudio o pausa comercial)',
+    metrics,
+  };
+}
+
+function getTrustedLocalOrigin(): string {
+  const port = Number(ENV.port) || 3000;
+  return `http://127.0.0.1:${port}`;
+}
+
+const ALLOWED_LOCAL_PROXY_PREFIXES = [
+  '/api/hls-proxy',
+  '/api/providers/live/',
+  '/api/dvb-live/',
+  '/api/iptv/live/',
+  '/api/belix/stream/',
+  '/api/vod-manifest/',
+];
+
+async function resolveSafeVisualProbeTarget(
+  rawUrl: string
+): Promise<{ probeUrl: string; headers: Record<string, string>; encrypted?: boolean } | null> {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return null;
+
+  if (clean.startsWith('/api/')) {
+    const allowedPrefix = ALLOWED_LOCAL_PROXY_PREFIXES.some((p) => clean.startsWith(p));
+    if (!allowedPrefix) return null;
+
+    if (clean.startsWith('/api/hls-proxy')) {
+      try {
+        const parsed = new URL(clean, 'http://localhost');
+        const innerUrl = parsed.searchParams.get('url') || '';
+        const innerRef = parsed.searchParams.get('referer') || '';
+        if (innerUrl) {
+          const check = await validateSafeOutboundUrl(innerUrl);
+          if (!check.safe) return null;
+          if (innerRef) {
+            const refCheck = await validateSafeOutboundUrl(innerRef).catch(() => null);
+            if (!refCheck || !refCheck.safe) {
+              // Drop invalid referer but keep validated stream URL
+            }
+          }
+        }
+      } catch {
+        return null;
+      }
+    }
+
+    return {
+      probeUrl: `${getTrustedLocalOrigin()}${clean}`,
+      headers: {
+        'User-Agent': CHROME_UA,
+        Accept: '*/*',
+      },
+    };
+  }
+
+  const check = await validateSafeOutboundUrl(clean);
+  if (!check.safe) return null;
+
+  const ref = resolveKnownUpstreamReferer(check.url.href) || `${check.url.origin}/`;
+  return {
+    probeUrl: check.url.href,
+    headers: {
+      'User-Agent': getPreferredUpstreamUa(check.url.href),
+      Referer: ref,
+      Accept: '*/*',
+    },
+  };
+}
+
+async function resolveLatestHlsSegmentForVisualProbe(
+  playlistUrl: string,
+  headers: Record<string, string>,
+  isLocal: boolean,
+  depth = 0
+): Promise<{ inputUrl: string; encrypted: boolean } | null> {
+  if (depth > 2) return null;
+  try {
+    const res = isLocal
+      ? await fetch(playlistUrl, { headers, signal: AbortSignal.timeout(1_800) })
+      : await streamingFetch(playlistUrl, { headers, timeoutMs: 1_800 });
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (!text.includes('#EXTM3U')) return null;
+    if (/#EXT-X-KEY:/i.test(text)) {
+      return { inputUrl: playlistUrl, encrypted: true };
+    }
+
+    const lines = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith('#'));
+    if (lines.length === 0) return null;
+
+    if (text.includes('#EXT-X-STREAM-INF')) {
+      const subUrl = new URL(lines[0], res.url || playlistUrl).href;
+      if (!isLocal) {
+        const subSafe = await validateSafeOutboundUrl(subUrl);
+        if (!subSafe.safe) return null;
+      }
+      return resolveLatestHlsSegmentForVisualProbe(subUrl, headers, isLocal, depth + 1);
+    }
+
+    // Return the playlist URL directly when accessible so ffmpeg grabs 2 frames across the live tail
+    return { inputUrl: res.url || playlistUrl, encrypted: false };
+  } catch {
+    return null;
+  }
+}
+
+function decodeTwoSmallRgbFrames(
+  inputUrl: string,
+  headers: Record<string, string>
+): Promise<Buffer | null> {
+  return new Promise((resolve) => {
+    const headerLines = Object.entries(headers)
+      .filter(([k, v]) => k && v && !/[\r\n]/.test(k) && !/[\r\n]/.test(v))
+      .map(([k, v]) => `${k}: ${v}`)
+      .join('\r\n');
+
+    const args: string[] = ['-y', '-loglevel', 'error'];
+    if (headerLines) {
+      args.push('-headers', `${headerLines}\r\n`);
+    }
+    args.push(
+      '-rw_timeout',
+      '2500000',
+      '-i',
+      inputUrl,
+      '-t',
+      '3.2',
+      '-vf',
+      `fps=0.65,scale=${FRAME_W}:${FRAME_H}:flags=fast_bilinear`,
+      '-vframes',
+      '2',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgb24',
+      'pipe:1'
+    );
+
+    const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let settled = false;
+
+    const finish = (buf: Buffer | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(buf);
+    };
+
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      const partial = Buffer.concat(chunks);
+      finish(partial.length >= SINGLE_FRAME_BYTES ? partial : null);
+    }, VISUAL_PROBE_TIMEOUT_MS);
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      totalBytes += chunk.byteLength;
+      chunks.push(chunk);
+      if (totalBytes >= SINGLE_FRAME_BYTES * 2) {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+        finish(Buffer.concat(chunks).subarray(0, SINGLE_FRAME_BYTES * 2));
+      }
+    });
+
+    child.on('error', () => finish(null));
+    child.on('close', () => {
+      const full = Buffer.concat(chunks);
+      finish(full.length >= SINGLE_FRAME_BYTES ? full : null);
+    });
+  });
+}
+
+export async function probeVisualStreamHealth(opts: {
+  sourceUrl: string;
+  resolvedStreamUrl?: string;
+  resolverType?: string;
+  force?: boolean;
+}): Promise<VisualVerifyResult> {
+  const startedAt = Date.now();
+  const rawUrl = String(opts.resolvedStreamUrl || opts.sourceUrl || '').trim();
+  const cacheKey = normalizeVisualCacheKey(opts.sourceUrl || rawUrl);
+
+  if (!rawUrl || opts.resolverType === 'youtube' || opts.resolverType === 'web_embed') {
+    return {
+      status: 'unknown',
+      confidence: 0,
+      reason: 'Señal no compatible con análisis de vídeo directo',
+      checkedAt: Date.now(),
+      latencyMs: 0,
+    };
+  }
+
+  if (!opts.force) {
+    const cached = getCachedVisualStatus(cacheKey) || getCachedVisualStatus(rawUrl);
+    if (cached) {
+      return cached;
+    }
+  }
+
+  if (process.env.VITEST) {
+    return {
+      status: 'unknown',
+      confidence: 0,
+      reason: 'Test mode skip',
+      checkedAt: Date.now(),
+      latencyMs: 0,
+    };
+  }
+
+  if (activeVisualProbes >= MAX_CONCURRENT_VISUAL_PROBES) {
+    return {
+      status: 'unknown',
+      confidence: 0,
+      reason: 'Sonda visual ocupada en segundo plano',
+      checkedAt: Date.now(),
+      latencyMs: Date.now() - startedAt,
+    };
+  }
+
+  activeVisualProbes += 1;
+  try {
+    const target = await resolveSafeVisualProbeTarget(rawUrl);
+    if (!target) {
+      return {
+        status: 'unknown',
+        confidence: 0,
+        reason: 'Origen no verificable por sonda visual',
+        checkedAt: Date.now(),
+        latencyMs: Date.now() - startedAt,
+      };
+    }
+
+    const isLocal = target.probeUrl.startsWith(getTrustedLocalOrigin());
+    let ffmpegInputUrl = target.probeUrl;
+
+    if (/\.m3u8(\?|$)/i.test(target.probeUrl) || isLocal) {
+      const playlistCheck = await resolveLatestHlsSegmentForVisualProbe(
+        target.probeUrl,
+        target.headers,
+        isLocal
+      );
+      if (playlistCheck?.encrypted) {
+        const res: VisualVerifyResult = {
+          status: 'unknown',
+          confidence: 0,
+          reason: 'Stream cifrado (#EXT-X-KEY); análisis omitido sin corte',
+          checkedAt: Date.now(),
+          latencyMs: Date.now() - startedAt,
+        };
+        setCachedVisualStatus(cacheKey, res);
+        return res;
+      }
+      if (playlistCheck?.inputUrl) {
+        ffmpegInputUrl = playlistCheck.inputUrl;
+      }
+    }
+
+    const frameBuf = await decodeTwoSmallRgbFrames(
+      ffmpegInputUrl,
+      isLocal ? {} : target.headers
+    );
+    if (!frameBuf) {
+      return {
+        status: 'unknown',
+        confidence: 0,
+        reason: 'No se pudieron extraer fotogramas dentro del presupuesto de tiempo',
+        checkedAt: Date.now(),
+        latencyMs: Date.now() - startedAt,
+      };
+    }
+
+    const analyzed = analyzeVisualFramePair(frameBuf);
+    const result: VisualVerifyResult = {
+      status: analyzed.status,
+      confidence: analyzed.confidence,
+      reason: analyzed.reason,
+      checkedAt: Date.now(),
+      latencyMs: Date.now() - startedAt,
+      metrics: analyzed.metrics,
+    };
+    setCachedVisualStatus(cacheKey, result);
+    if (rawUrl !== cacheKey) {
+      setCachedVisualStatus(rawUrl, result);
+    }
+    return result;
+  } catch (err) {
+    logger.debug({ err: (err as Error)?.message }, 'visual_stream_probe_skipped');
+    return {
+      status: 'unknown',
+      confidence: 0,
+      reason: 'Sonda visual omitida',
+      checkedAt: Date.now(),
+      latencyMs: Date.now() - startedAt,
+    };
+  } finally {
+    activeVisualProbes = Math.max(0, activeVisualProbes - 1);
+  }
+}

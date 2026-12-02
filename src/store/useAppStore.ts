@@ -9,6 +9,15 @@ import type {
   TvSeriesDetails,
 } from '../types';
 import type { ProviderSeriesItem } from '../types/providers';
+import {
+  createDefaultImageEnhancerByCategory,
+  loadImageEnhancerByCategory,
+  saveImageEnhancerByCategory,
+  type CategoryImageEnhancerConfig,
+  type EnhancerCategory,
+  type EnhancerEngineMode,
+  type ImageEnhancerByCategory,
+} from '../utils/videoImageEnhancer';
 
 const SUBTITLE_STYLE_KEY = 'naimcine_subtitle_style_v2';
 const SCHEDULED_ROOMS_KEY = 'naimcine_scheduled_rooms_v1';
@@ -154,6 +163,7 @@ interface AppShellState {
   requestedProviderSeriesModal: ProviderSeriesItem | null;
   requestedEpgChannel: SpanishTdtChannel | null;
   requestedMatchSlug: string | null;
+  requestedSharedGoalId: string | null;
   playbackReturnContext: PlaybackReturnContext | null;
   pendingScrollRestore: { mainTop: number; catalogTop: number } | null;
   homeSearchQuery: string;
@@ -201,6 +211,10 @@ interface AppShellState {
   audioDelaySec: number;
   vocalPreset: 'off' | 'vocal' | 'night' | 'stadium';
   videoFilterPreset: 'none' | 'oled' | 'technicolor' | 'cyberpunk' | 'vivid';
+  imageEnhancerByCategory: ImageEnhancerByCategory;
+  enhancerSplitView: boolean;
+  enhancerSplitPercent: number;
+  enhancerActiveEngine: EnhancerEngineMode;
   xrayEnabled: boolean;
   ultraLowLatencyEnabled: boolean;
   airMouseActive: boolean;
@@ -236,6 +250,7 @@ interface AppShellState {
   setRequestedProviderSeriesModal: (series: ProviderSeriesItem | null) => void;
   setRequestedEpgChannel: (channel: SpanishTdtChannel | null) => void;
   setRequestedMatchSlug: (slug: string | null) => void;
+  setRequestedSharedGoalId: (clipId: string | null) => void;
   setPlaybackReturnContext: (ctx: PlaybackReturnContext | null) => void;
   setPendingScrollRestore: (pos: { mainTop: number; catalogTop: number } | null) => void;
   setHomeSearchQuery: (q: string) => void;
@@ -291,6 +306,15 @@ interface AppShellState {
   setAudioDelaySec: (delaySec: number) => void;
   setVocalPreset: (preset: 'off' | 'vocal' | 'night' | 'stadium') => void;
   setVideoFilterPreset: (preset: 'none' | 'oled' | 'technicolor' | 'cyberpunk' | 'vivid') => void;
+  setCategoryImageEnhancer: (
+    category: EnhancerCategory,
+    patch: Partial<CategoryImageEnhancerConfig>
+  ) => void;
+  toggleCategoryImageEnhancer: (category: EnhancerCategory) => void;
+  resetCategoryImageEnhancer: (category: EnhancerCategory) => void;
+  setEnhancerSplitView: (enabled: boolean) => void;
+  setEnhancerSplitPercent: (percent: number) => void;
+  setEnhancerActiveEngine: (engine: EnhancerEngineMode) => void;
   setXrayEnabled: (enabled: boolean) => void;
   toggleXray: () => void;
   setUltraLowLatencyEnabled: (enabled: boolean) => void;
@@ -365,6 +389,7 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   requestedProviderSeriesModal: null,
   requestedEpgChannel: null,
   requestedMatchSlug: null,
+  requestedSharedGoalId: null,
   playbackReturnContext: null,
   pendingScrollRestore: null,
   homeSearchQuery: '',
@@ -414,6 +439,10 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   audioDelaySec: 0,
   vocalPreset: 'vocal',
   videoFilterPreset: 'none',
+  imageEnhancerByCategory: loadImageEnhancerByCategory(),
+  enhancerSplitView: false,
+  enhancerSplitPercent: 50,
+  enhancerActiveEngine: 'off',
   xrayEnabled: true,
   ultraLowLatencyEnabled: false,
   airMouseActive: false,
@@ -523,6 +552,10 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   setRequestedMatchSlug: (requestedMatchSlug) => {
     if (get().requestedMatchSlug === requestedMatchSlug) return;
     set({ requestedMatchSlug });
+  },
+  setRequestedSharedGoalId: (requestedSharedGoalId) => {
+    if (get().requestedSharedGoalId === requestedSharedGoalId) return;
+    set({ requestedSharedGoalId });
   },
   setPlaybackReturnContext: (playbackReturnContext) => {
     if (get().playbackReturnContext === playbackReturnContext) return;
@@ -814,6 +847,54 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   setVideoFilterPreset: (videoFilterPreset) => {
     if (get().videoFilterPreset === videoFilterPreset) return;
     set({ videoFilterPreset });
+  },
+  setCategoryImageEnhancer: (category, patch) => {
+    const curMap = get().imageEnhancerByCategory;
+    const prev = curMap[category];
+    const nextSharpness =
+      typeof patch.sharpnessOffset === 'number'
+        ? Math.max(-0.35, Math.min(0.35, Number(patch.sharpnessOffset.toFixed(2))))
+        : prev.sharpnessOffset;
+    const nextHdr =
+      typeof patch.hdrOffset === 'number'
+        ? Math.max(-0.35, Math.min(0.35, Number(patch.hdrOffset.toFixed(2))))
+        : prev.hdrOffset;
+    const updated: CategoryImageEnhancerConfig = {
+      ...prev,
+      ...patch,
+      sharpnessOffset: nextSharpness,
+      hdrOffset: nextHdr,
+    };
+    const nextMap: ImageEnhancerByCategory = {
+      ...curMap,
+      [category]: updated,
+    };
+    set({ imageEnhancerByCategory: nextMap });
+    saveImageEnhancerByCategory(nextMap);
+  },
+  toggleCategoryImageEnhancer: (category) => {
+    const cur = get().imageEnhancerByCategory[category];
+    get().setCategoryImageEnhancer(category, { enabled: !cur.enabled });
+  },
+  resetCategoryImageEnhancer: (category) => {
+    const defaults = createDefaultImageEnhancerByCategory()[category];
+    get().setCategoryImageEnhancer(category, {
+      ...defaults,
+      enabled: get().imageEnhancerByCategory[category].enabled,
+    });
+  },
+  setEnhancerSplitView: (enhancerSplitView) => {
+    if (get().enhancerSplitView === enhancerSplitView) return;
+    set({ enhancerSplitView });
+  },
+  setEnhancerSplitPercent: (percent) => {
+    const clamped = Math.max(8, Math.min(92, Math.round(percent)));
+    if (get().enhancerSplitPercent === clamped) return;
+    set({ enhancerSplitPercent: clamped });
+  },
+  setEnhancerActiveEngine: (enhancerActiveEngine) => {
+    if (get().enhancerActiveEngine === enhancerActiveEngine) return;
+    set({ enhancerActiveEngine });
   },
   setXrayEnabled: (xrayEnabled) => {
     if (get().xrayEnabled === xrayEnabled) return;

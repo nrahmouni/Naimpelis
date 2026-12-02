@@ -51,35 +51,95 @@ function setCachedTvPreplay(chId, idx, data) {
   };
 }
 
+function isTvHevcOr4kTrackObj(tr) {
+  if (!tr) return false;
+  var txt = String(tr.label || '') + ' ' + String(tr.quality || '');
+  var src = String(tr.sourceUrl || tr.url || '');
+  return /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(txt) || /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
+}
+
+function getTvChannelPlatformParam() {
+  if (typeof isTizenDevice !== 'undefined' && isTizenDevice) return 'tizen';
+  if (typeof isWebOsDevice !== 'undefined' && isWebOsDevice) return 'webos';
+  return 'tv';
+}
+
+function pickBestInitialTvTrackIdx(ch, requestedIdx) {
+  if (!ch || !ch.channels || !ch.channels.length) return 0;
+  if (typeof requestedIdx === 'number' && requestedIdx > 0 && requestedIdx < ch.channels.length) {
+    return requestedIdx;
+  }
+  var savedGood = typeof getTvSavedGoodTrackIndex === 'function' ? getTvSavedGoodTrackIndex(ch.id) : -1;
+  var bestIdx = 0;
+  var bestScore = -999999;
+  for (var i = 0; i < ch.channels.length; i++) {
+    var tr = ch.channels[i];
+    if (!tr) continue;
+    var u = tr.resolvedStreamUrl || tr.sourceUrl || tr.url || '';
+    if (!u) continue;
+    var s = 1000 + (ch.channels.length - i);
+    if (typeof isTvTrackBlacklisted === 'function' && isTvTrackBlacklisted(ch.id, u)) {
+      s -= 20000;
+    }
+    if (isTvHevcOr4kTrackObj(tr)) {
+      s -= 3000;
+    }
+    if (u.indexOf('/api/belix/') === 0 && (typeof tvBelixSessionKey === 'undefined' || !tvBelixSessionKey)) {
+      s -= 5000;
+    }
+    if (savedGood === i) {
+      s += 4000;
+    }
+    if (s > bestScore) {
+      bestScore = s;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
 function buildOrderedTvPreplayTracks(ch, startIdx, skipFailedMaps) {
   if (!ch || !ch.channels || !ch.channels.length) return [];
   var out = [];
   var len = ch.channels.length;
   var idx = typeof startIdx === 'number' ? startIdx : 0;
-  var order = [idx];
+  var savedGood = typeof getTvSavedGoodTrackIndex === 'function' ? getTvSavedGoodTrackIndex(ch.id) : -1;
+  var scored = [];
   for (var i = 0; i < len; i++) {
-    if (i !== idx) order.push(i);
-  }
-  for (var k = 0; k < order.length; k++) {
-    var pos = order[k];
-    if (skipFailedMaps && activeLiveFailedTrackIdxs[pos]) continue;
-    var tr = ch.channels[pos];
+    var tr = ch.channels[i];
     if (!tr) continue;
+    if (skipFailedMaps && activeLiveFailedTrackIdxs[i]) continue;
     var u = tr.resolvedStreamUrl || tr.sourceUrl || tr.url || '';
     if (!u) continue;
     if (skipFailedMaps && typeof extractTvTrackHostKey === 'function') {
       var hk = extractTvTrackHostKey(u);
       if (hk && activeLiveFailedHostKeys[hk]) continue;
     }
+    if (typeof isTvTrackBlacklisted === 'function' && isTvTrackBlacklisted(ch.id, u)) {
+      continue;
+    }
+    var s = 1000 + (len - i);
+    if (i === idx && idx > 0) s += 50000;
+    else if (i === idx) s += 500;
+    if (savedGood === i) s += 4000;
+    if (isTvHevcOr4kTrackObj(tr)) s -= 3000;
+    if (u.indexOf('/api/belix/') === 0 && (typeof tvBelixSessionKey === 'undefined' || !tvBelixSessionKey)) {
+      s -= 5000;
+    }
+    scored.push({ pos: i, tr: tr, u: u, score: s });
+  }
+  scored.sort(function (a, b) { return b.score - a.score; });
+  for (var k = 0; k < scored.length; k++) {
+    var item = scored[k];
     out.push({
-      _origIdx: pos,
-      id: tr.id || (ch.id + '-tr-' + pos),
-      label: tr.label || ('Señal ' + (pos + 1)),
-      lang: tr.lang || 'ES',
-      quality: tr.quality || '1080p',
-      sourceUrl: tr.sourceUrl || tr.url || u,
-      resolvedStreamUrl: tr.resolvedStreamUrl || '',
-      resolverType: tr.resolverType || 'tdt_hls'
+      _origIdx: item.pos,
+      id: item.tr.id || (ch.id + '-tr-' + item.pos),
+      label: item.tr.label || ('Señal ' + (item.pos + 1)),
+      lang: item.tr.lang || 'ES',
+      quality: item.tr.quality || '1080p',
+      sourceUrl: item.tr.sourceUrl || item.tr.url || item.u,
+      resolvedStreamUrl: item.tr.resolvedStreamUrl || '',
+      resolverType: item.tr.resolverType || 'tdt_hls'
     });
   }
   return out;
@@ -103,6 +163,8 @@ function prewarmTdtChannelOnTv(ch, trackIndex) {
     channelName: ch.name || 'Live TV',
     preferLang: typeof activeTvLang !== 'undefined' && activeTvLang === 'en' ? 'EN' : 'ES',
     expectedProgram: epgLabel,
+    device: 'tv',
+    platform: getTvChannelPlatformParam(),
     tracks: candidates
   };
 
@@ -599,6 +661,9 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
     activeLiveFailedHostKeys = {};
   }
   var idx = typeof trackIndex === 'number' ? trackIndex : 0;
+  if (!isFailoverAttempt && idx === 0) {
+    idx = pickBestInitialTvTrackIdx(ch, idx);
+  }
   if (idx >= ch.channels.length) idx = 0;
   var track = ch.channels[idx];
   var streamUrl = track.resolvedStreamUrl || track.sourceUrl || track.url || '';
@@ -648,7 +713,6 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   var epgLabel = chEpg && chEpg.now ? chEpg.now.title : (ch.description || ch.network || tvT('liveBadge'));
   var rType = track.resolverType || 'tdt_hls';
   var titleFull = ch.name + (ch.dial ? ' · ' + tvT('dialPrefix') + ch.dial : '');
-  var subFull = (chEpg && chEpg.now ? tvT('nowPrefix') + chEpg.now.title : (ch.network || tvT('broadcast247'))) + ' · ' + (track.quality || 'HD');
 
   if (standbyChannelBadge && standbyLogoImg) {
     if (ch.logoUrl) {
@@ -720,23 +784,76 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
     }
   }
 
-  // 2. Fast-path single direct public CORS stream with zero alternate tracks
-  if (
-    ch.channels.length === 1 &&
-    (streamUrl.indexOf('/api/') === 0 || (rType === 'tdt_hls' && isDirectCorsPublicStream(streamUrl)))
-  ) {
+  var isInstantDirectUrl =
+    streamUrl.indexOf('/api/hls-proxy') === 0 ||
+    streamUrl.indexOf('/api/iptv/live/') === 0 ||
+    streamUrl.indexOf('/api/dvb-live/') === 0 ||
+    streamUrl.indexOf('/api/belix/stream/') === 0 ||
+    streamUrl.indexOf('/api/providers/live/') === 0 ||
+    (rType === 'tdt_hls' && isDirectCorsPublicStream(streamUrl));
+
+  // 2. Fast-path single direct stream
+  if (ch.channels.length === 1 && (streamUrl.indexOf('/api/') === 0 || isInstantDirectUrl)) {
     startMatchedLiveUrl(streamUrl, idx, '', track.label);
     return;
   }
 
-  // 3. Full pre-playback verifier parity with Mobile/Desktop (/api/verify/preplay)
+  // 3. Optimistic zero-blocking zapping: start playable stream immediately while running /api/verify/preplay in background
   var preplayCandidates = buildOrderedTvPreplayTracks(ch, idx, Boolean(isFailoverAttempt));
+  if (isInstantDirectUrl) {
+    startMatchedLiveUrl(streamUrl, idx, '', track.label);
+    if (preplayCandidates.length > 0) {
+      var bgPreplayReq = {
+        channelId: ch.id,
+        channelName: ch.name || 'Live TV',
+        preferLang: typeof activeTvLang !== 'undefined' && activeTvLang === 'en' ? 'EN' : 'ES',
+        expectedProgram: epgLabel,
+        device: 'tv',
+        platform: getTvChannelPlatformParam(),
+        tracks: preplayCandidates
+      };
+      xhrJson('POST', '/api/verify/preplay', bgPreplayReq, function (preErr, preData) {
+        if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
+        if (preErr || !preData || !(preData.success || preData.ok) || !preData.resolvedStreamUrl) return;
+        var bgCand =
+          typeof preData.selectedTrackIndex === 'number' && preplayCandidates[preData.selectedTrackIndex]
+            ? preplayCandidates[preData.selectedTrackIndex]
+            : null;
+        var bgMatchedIdx = bgCand ? bgCand._origIdx : idx;
+        var bgLabel = (bgCand && bgCand.label) || preData.resolvedLabel || '';
+        setCachedTvPreplay(ch.id, idx, {
+          streamUrl: preData.resolvedStreamUrl,
+          backupStreamUrl: preData.backupStreamUrl || '',
+          resolvedLabel: bgLabel,
+          selectedTrackIndex: bgMatchedIdx,
+          selectedTrackId: (bgCand && bgCand.id) || preData.selectedTrackId || ''
+        });
+        ch._activeBackupUrl = preData.backupStreamUrl || ch._activeBackupUrl || '';
+        if (
+          preData.resolvedStreamUrl !== currentUrl &&
+          (!videoEl || videoEl.readyState < 2 || !videoEl.videoWidth)
+        ) {
+          startMatchedLiveUrl(
+            preData.resolvedStreamUrl,
+            bgMatchedIdx,
+            preData.backupStreamUrl,
+            bgLabel
+          );
+        }
+      });
+    }
+    return;
+  }
+
+  // 4. Blocking pre-playback verifier fallback when track requires page extraction
   if (preplayCandidates.length > 0) {
     var preplayReq = {
       channelId: ch.id,
       channelName: ch.name || 'Live TV',
       preferLang: typeof activeTvLang !== 'undefined' && activeTvLang === 'en' ? 'EN' : 'ES',
       expectedProgram: epgLabel,
+      device: 'tv',
+      platform: getTvChannelPlatformParam(),
       tracks: preplayCandidates
     };
     xhrJson('POST', '/api/verify/preplay', preplayReq, function (preErr, preData) {

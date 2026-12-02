@@ -3,12 +3,22 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import express from 'express';
+import { ENV } from '../config/env.ts';
+import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
 import { createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
+import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
+import { streamingFetch } from '../utils/tlsFetch.ts';
 import {
   buildClipFfmpegArgs,
+  type ClipCropMode,
   type ClipInputFormat,
+  compileHighlightsConcat,
+  detectAudioPeakEnvelope,
+  detectHorizontalActionPanRatio,
+  extractClipFilmstripAndPeaks,
   extractClipPosterBase64,
+  extractClipPosterBuffer,
   getClipRenderQueueStats,
   LOGO_MARK_PATH,
   parseDemuxedAvPacket,
@@ -24,13 +34,26 @@ import {
   getTeamAutoGoalDvrStatus,
   listServerAutoGoals,
 } from '../services/teamAutoGoalDvrService.ts';
+import {
+  getSharedGoalPosterFile,
+  getSharedGoalRecord,
+  getSharedGoalVideoFile,
+  normalizeSafeClipId,
+  publishSharedGoalClip,
+} from '../services/sharedGoalsStore.ts';
 
 export { buildClipFfmpegArgs, getClipRenderQueueStats, parseDemuxedAvPacket, type ClipInputFormat };
 
 const clipRenderRateLimit = createSlidingWindowRateLimiter({
-  maxRequests: 25,
+  maxRequests: 30,
   windowMs: 60_000,
   keyPrefix: 'clip-render',
+});
+
+const clipPublishRateLimit = createSlidingWindowRateLimiter({
+  maxRequests: 40,
+  windowMs: 60_000,
+  keyPrefix: 'clip-publish',
 });
 
 function sanitizeDownloadFilename(raw: string): string {
@@ -40,6 +63,199 @@ function sanitizeDownloadFilename(raw: string): string {
     .replace(/^_|_$/g, '')
     .slice(0, 48);
   return `${cleaned || 'riffantv_clip'}.mp4`;
+}
+
+const ALLOWED_LOCAL_CAPTURE_PREFIXES = [
+  '/api/hls-proxy',
+  '/api/providers/live/',
+  '/api/dvb-live/',
+  '/api/iptv/live/',
+  '/api/belix/stream/',
+  '/api/vod-manifest/',
+];
+
+function getLocalOrigin(): string {
+  return `http://127.0.0.1:${Number(ENV.port) || 3000}`;
+}
+
+async function resolveSafeHlsFetch(
+  rawUrl: string
+): Promise<{ url: string; headers: Record<string, string>; isLocal: boolean } | null> {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return null;
+  if (clean.startsWith('/api/')) {
+    if (!ALLOWED_LOCAL_CAPTURE_PREFIXES.some((p) => clean.startsWith(p))) return null;
+    if (clean.startsWith('/api/hls-proxy')) {
+      try {
+        const parsed = new URL(clean, 'http://localhost');
+        const inner = parsed.searchParams.get('url') || '';
+        if (inner) {
+          const safe = await validateSafeOutboundUrl(inner);
+          if (!safe.safe) return null;
+        }
+      } catch {
+        return null;
+      }
+    }
+    return {
+      url: `${getLocalOrigin()}${clean}`,
+      headers: { 'User-Agent': CHROME_UA, Accept: '*/*' },
+      isLocal: true,
+    };
+  }
+
+  const safe = await validateSafeOutboundUrl(clean);
+  if (!safe.safe) return null;
+  const ref = resolveKnownUpstreamReferer(safe.url.href) || `${safe.url.origin}/`;
+  return {
+    url: safe.url.href,
+    headers: {
+      'User-Agent': getPreferredUpstreamUa(safe.url.href),
+      Referer: ref,
+      Accept: '*/*',
+    },
+    isLocal: false,
+  };
+}
+
+async function fetchHlsTextSafe(url: string, headers: Record<string, string>, isLocal: boolean) {
+  if (isLocal) {
+    const r = await fetch(url, { headers, signal: AbortSignal.timeout(4_000) });
+    if (!r.ok) return null;
+    return { text: await r.text(), finalUrl: r.url || url };
+  }
+  const check = await validateSafeOutboundUrl(url);
+  if (!check.safe) return null;
+  const r = await streamingFetch(check.url.href, { headers, timeoutMs: 4_000 });
+  if (!r.ok) return null;
+  return { text: await r.text(), finalUrl: r.url || check.url.href };
+}
+
+async function fetchHlsBinarySafe(url: string, headers: Record<string, string>, isLocal: boolean) {
+  if (isLocal) {
+    const r = await fetch(url, { headers, signal: AbortSignal.timeout(6_000) });
+    if (!r.ok) return null;
+    const ab = await r.arrayBuffer();
+    if (ab.byteLength === 0 || ab.byteLength > 14 * 1024 * 1024) return null;
+    return Buffer.from(ab);
+  }
+  const check = await validateSafeOutboundUrl(url);
+  if (!check.safe) return null;
+  const r = await streamingFetch(check.url.href, { headers, timeoutMs: 6_000 });
+  if (!r.ok) return null;
+  const ab = await r.arrayBuffer();
+  if (ab.byteLength === 0 || ab.byteLength > 14 * 1024 * 1024) return null;
+  return Buffer.from(ab);
+}
+
+async function downloadHlsTailBuffer(
+  streamUrl: string,
+  targetDurationSec: number
+): Promise<{ buffer: Buffer; inputFormat: ClipInputFormat } | null> {
+  const resolved = await resolveSafeHlsFetch(streamUrl);
+  if (!resolved) return null;
+
+  let curUrl = resolved.url;
+  let playlistRes = await fetchHlsTextSafe(curUrl, resolved.headers, resolved.isLocal);
+  if (!playlistRes || !playlistRes.text.includes('#EXTM3U')) return null;
+
+  // Follow master playlist highest-bandwidth non-4K variant (fast mobile encode)
+  if (playlistRes.text.includes('#EXT-X-STREAM-INF')) {
+    const lines = playlistRes.text.split(/\r?\n/).map((l) => l.trim());
+    let bestUrl: string | null = null;
+    let bestBw = -1;
+    for (let i = 0; i < lines.length; i += 1) {
+      if (lines[i].startsWith('#EXT-X-STREAM-INF:')) {
+        const bwMatch = lines[i].match(/BANDWIDTH=(\d+)/i);
+        const bw = bwMatch ? Number(bwMatch[1]) : 1_000_000;
+        const nextLine = lines[i + 1];
+        if (nextLine && !nextLine.startsWith('#')) {
+          const cand = new URL(nextLine, playlistRes.finalUrl).href;
+          if (bw > bestBw && bw <= 6_500_000) {
+            bestBw = bw;
+            bestUrl = cand;
+          } else if (!bestUrl) {
+            bestUrl = cand;
+          }
+        }
+      }
+    }
+    if (!bestUrl) return null;
+    curUrl = bestUrl;
+    playlistRes = await fetchHlsTextSafe(
+      curUrl,
+      resolved.headers,
+      curUrl.startsWith(getLocalOrigin())
+    );
+    if (!playlistRes || !playlistRes.text.includes('#EXTM3U')) return null;
+  }
+
+  if (/#EXT-X-KEY:/i.test(playlistRes.text)) {
+    return null;
+  }
+
+  const lines = playlistRes.text.split(/\r?\n/).map((l) => l.trim());
+  let initUrl: string | null = null;
+  const segs: Array<{ url: string; dur: number }> = [];
+  let pendingDur = 4;
+
+  for (const line of lines) {
+    if (!line) continue;
+    if (line.startsWith('#EXT-X-MAP:')) {
+      const m = line.match(/URI="([^"]+)"/i);
+      if (m?.[1]) initUrl = new URL(m[1], playlistRes.finalUrl).href;
+    } else if (line.startsWith('#EXTINF:')) {
+      const m = line.match(/#EXTINF:([0-9.]+)/i);
+      pendingDur = m ? Math.max(0.5, Number(m[1])) : 4;
+    } else if (!line.startsWith('#')) {
+      segs.push({ url: new URL(line, playlistRes.finalUrl).href, dur: pendingDur });
+      pendingDur = 4;
+    }
+  }
+
+  if (segs.length === 0) return null;
+
+  const chosenSegs: Array<{ url: string; dur: number }> = [];
+  let accDur = 0;
+  for (let i = segs.length - 1; i >= 0; i -= 1) {
+    chosenSegs.unshift(segs[i]);
+    accDur += segs[i].dur;
+    if (accDur >= targetDurationSec) break;
+  }
+
+  const initIsLocal = initUrl ? initUrl.startsWith(getLocalOrigin()) : false;
+  const initBuf = initUrl
+    ? await fetchHlsBinarySafe(initUrl, resolved.headers, initIsLocal)
+    : null;
+
+  const segBuffers = await Promise.all(
+    chosenSegs.map((s) =>
+      fetchHlsBinarySafe(s.url, resolved.headers, s.url.startsWith(getLocalOrigin()))
+    )
+  );
+  const parts: Buffer[] = [];
+  if (initBuf && initBuf.length > 0) parts.push(initBuf);
+  let validSegCount = 0;
+  for (const b of segBuffers) {
+    if (b && b.length > 512) {
+      parts.push(b);
+      validSegCount += 1;
+    }
+  }
+  if (validSegCount === 0) return null;
+
+  const combined = Buffer.concat(parts);
+  const isTs = !initBuf && combined.length > 4 && combined[0] === 0x47;
+  return {
+    buffer: combined,
+    inputFormat: isTs ? 'ts' : 'fmp4',
+  };
+}
+
+async function resolveExistingClipPath(clipId: string): Promise<string | null> {
+  const safeId = normalizeSafeClipId(clipId);
+  if (!safeId) return null;
+  return (await getSharedGoalVideoFile(safeId)) || (await getServerAutoGoalClipFile(safeId));
 }
 
 export function registerClipsRoutes(app: express.Application): void {
@@ -62,7 +278,10 @@ export function registerClipsRoutes(app: express.Application): void {
 
       const rawAspect = String(req.query.aspect || req.query.format || '16:9').toLowerCase();
       const aspect = rawAspect === '9:16' || rawAspect === 'vertical' ? '9:16' : '16:9';
+      const rawCrop = String(req.query.cropMode || 'letterbox').toLowerCase();
+      const cropMode: ClipCropMode = rawCrop === 'smart_pan' ? 'smart_pan' : 'letterbox';
       const alreadyWatermarked = String(req.query.alreadyWatermarked || '0') === '1';
+      const autoCenterAudio = String(req.query.autoCenterAudio || '0') === '1';
 
       const trimLastRaw = Number(req.query.trimLastSec || 0);
       const trimLastSec =
@@ -71,7 +290,7 @@ export function registerClipsRoutes(app: express.Application): void {
           : 0;
 
       const startOffsetRaw = Number(req.query.startOffsetSec ?? -1);
-      const startOffsetSec =
+      let startOffsetSec =
         Number.isFinite(startOffsetRaw) && startOffsetRaw >= 0 ? startOffsetRaw : null;
 
       const durationRaw = Number(req.query.durationSec ?? 0);
@@ -99,11 +318,13 @@ export function registerClipsRoutes(app: express.Application): void {
       const { videoBuffer, audioBuffer } = parseDemuxedAvPacket(rawBuffer);
 
       const jobDir = path.join(os.tmpdir(), `riffan-clip-${crypto.randomUUID()}`);
-      const ext = inputFormat === 'ts' ? 'ts' : inputFormat === 'fmp4' || inputFormat === 'mp4' ? 'mp4' : 'webm';
+      const ext =
+        inputFormat === 'ts' ? 'ts' : inputFormat === 'fmp4' || inputFormat === 'mp4' ? 'mp4' : 'webm';
       const inputPath = path.join(jobDir, `input.${ext}`);
       const audioInputPath = audioBuffer ? path.join(jobDir, `audio.${ext}`) : null;
       const outputPath = path.join(jobDir, 'output.mp4');
       const posterPath = path.join(jobDir, 'poster.jpg');
+      let detectedAudioPeakSec: number | null = null;
 
       try {
         await runWithClipRenderQueue(async () => {
@@ -111,6 +332,20 @@ export function registerClipsRoutes(app: express.Application): void {
           await fs.promises.writeFile(inputPath, videoBuffer);
           if (audioBuffer && audioInputPath) {
             await fs.promises.writeFile(audioInputPath, audioBuffer);
+          }
+
+          if (autoCenterAudio && startOffsetSec === null && trimLastSec === 0) {
+            const audioEnvelope = await detectAudioPeakEnvelope(
+              audioInputPath || inputPath,
+              inputFormat
+            ).catch(() => null);
+            if (audioEnvelope?.peakSec !== null && audioEnvelope?.peakSec !== undefined) {
+              detectedAudioPeakSec = audioEnvelope.peakSec;
+              const targetWindow = explicitDurationSec || 28;
+              const prePad = Math.min(18, Math.round(targetWindow * 0.64));
+              const maxStart = Math.max(0, audioEnvelope.durationSec - targetWindow);
+              startOffsetSec = Math.min(maxStart, Math.max(0, audioEnvelope.peakSec - prePad));
+            }
           }
 
           let sseofSec: number | null = null;
@@ -121,12 +356,19 @@ export function registerClipsRoutes(app: express.Application): void {
             }
           }
 
+          const panRatio =
+            aspect === '9:16' && cropMode === 'smart_pan' && !alreadyWatermarked
+              ? await detectHorizontalActionPanRatio(inputPath, inputFormat).catch(() => 0.5)
+              : 0.5;
+
           const primaryArgs = buildClipFfmpegArgs({
             inputPath,
             audioInputPath,
             inputFormat,
             outputPath,
             aspect,
+            cropMode,
+            panRatio,
             alreadyWatermarked,
             hasLogoMark,
             clipTitle,
@@ -140,13 +382,14 @@ export function registerClipsRoutes(app: express.Application): void {
             await runFfmpegClipRender(primaryArgs);
           } catch (firstErr) {
             if (sseofSec !== null || startOffsetSec !== null) {
-              // Retry without seek offsets if TS/WebM cue timestamps failed to seek
               const retryArgs = buildClipFfmpegArgs({
                 inputPath,
                 audioInputPath,
                 inputFormat,
                 outputPath,
                 aspect,
+                cropMode,
+                panRatio,
                 alreadyWatermarked,
                 hasLogoMark,
                 clipTitle,
@@ -172,12 +415,18 @@ export function registerClipsRoutes(app: express.Application): void {
         res.setHeader('Content-Length', String(mp4Bytes.length));
         res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
         res.setHeader('Cache-Control', 'no-store');
-        res.setHeader('Access-Control-Expose-Headers', 'X-Clip-Poster-Base64, X-Clip-Duration-Sec');
+        res.setHeader(
+          'Access-Control-Expose-Headers',
+          'X-Clip-Poster-Base64, X-Clip-Duration-Sec, X-Clip-Audio-Peak-Sec'
+        );
         if (posterBase64) {
           res.setHeader('X-Clip-Poster-Base64', posterBase64);
         }
         if (finalDuration && finalDuration > 0) {
           res.setHeader('X-Clip-Duration-Sec', String(Math.round(finalDuration)));
+        }
+        if (detectedAudioPeakSec !== null) {
+          res.setHeader('X-Clip-Audio-Peak-Sec', String(detectedAudioPeakSec));
         }
         res.status(200).send(mp4Bytes);
       } catch (err) {
@@ -188,6 +437,434 @@ export function registerClipsRoutes(app: express.Application): void {
       }
     }
   );
+
+  // Zero-upload Server Live HLS Capture (for Safari / empty client DVR / instant low-data mobile capture)
+  app.post('/api/clips/capture-live', clipRenderRateLimit, express.json({ limit: '16kb' }), async (req, res) => {
+    req.setTimeout(70_000);
+    res.setTimeout(70_000);
+
+    const streamUrl = String(req.body?.streamUrl || '').trim();
+    if (!streamUrl) {
+      res.status(400).json({ ok: false, error: 'streamUrl required' });
+      return;
+    }
+
+    const rawAspect = String(req.body?.aspectRatio || '16:9').toLowerCase();
+    const aspect = rawAspect === '9:16' || rawAspect === 'vertical' ? '9:16' : '16:9';
+    const rawCrop = String(req.body?.cropMode || 'letterbox').toLowerCase();
+    const cropMode: ClipCropMode = rawCrop === 'smart_pan' ? 'smart_pan' : 'letterbox';
+    const targetDuration = Math.min(45, Math.max(10, Math.round(Number(req.body?.durationSec) || 28)));
+    const clipTitle = sanitizeClipText(String(req.body?.title || 'RiffanTV'), 46);
+    const matchTitle = sanitizeClipText(String(req.body?.matchTitle || clipTitle), 64);
+    const scoreLabel = sanitizeClipText(String(req.body?.scoreLabel || ''), 28);
+    const minuteLabel = sanitizeClipText(String(req.body?.minuteLabel || 'EN VIVO'), 24);
+    const hasLogoMark = fs.existsSync(LOGO_MARK_PATH);
+
+    const tail = await downloadHlsTailBuffer(streamUrl, targetDuration + 10).catch(() => null);
+    if (!tail || tail.buffer.length < 4096) {
+      res.status(422).json({ ok: false, error: 'No hay segmentos HLS descargables en el servidor para esta señal' });
+      return;
+    }
+
+    const jobDir = path.join(os.tmpdir(), `riffan-livecap-${crypto.randomUUID()}`);
+    const inputPath = path.join(jobDir, `input.${tail.inputFormat === 'ts' ? 'ts' : 'mp4'}`);
+    const outputPath = path.join(jobDir, 'output.mp4');
+    const posterPath = path.join(jobDir, 'poster.jpg');
+
+    try {
+      await runWithClipRenderQueue(async () => {
+        await fs.promises.mkdir(jobDir, { recursive: true });
+        await fs.promises.writeFile(inputPath, tail.buffer);
+
+        const audioEnv = await detectAudioPeakEnvelope(inputPath, tail.inputFormat).catch(() => null);
+        let startOffsetSec: number | null = null;
+        if (audioEnv?.peakSec !== null && audioEnv?.peakSec !== undefined && audioEnv.durationSec > targetDuration + 2) {
+          const maxStart = Math.max(0, audioEnv.durationSec - targetDuration);
+          startOffsetSec = Math.min(maxStart, Math.max(0, audioEnv.peakSec - Math.round(targetDuration * 0.64)));
+        }
+
+        const panRatio =
+          aspect === '9:16' && cropMode === 'smart_pan'
+            ? await detectHorizontalActionPanRatio(inputPath, tail.inputFormat).catch(() => 0.5)
+            : 0.5;
+
+        const ffArgs = buildClipFfmpegArgs({
+          inputPath,
+          inputFormat: tail.inputFormat,
+          outputPath,
+          aspect,
+          cropMode,
+          panRatio,
+          alreadyWatermarked: false,
+          hasLogoMark,
+          clipTitle,
+          scoreLabel,
+          sseofSec: startOffsetSec === null ? targetDuration : null,
+          startOffsetSec,
+          durationSec: targetDuration,
+        });
+        await runFfmpegClipRender(ffArgs);
+      });
+
+      const [mp4Bytes, finalDuration] = await Promise.all([
+        fs.promises.readFile(outputPath),
+        probeClipDurationSec(outputPath),
+      ]);
+      const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration);
+      const published = await publishSharedGoalClip({
+        mp4Buffer: mp4Bytes,
+        posterBuffer: posterBuf,
+        title: clipTitle,
+        matchTitle,
+        minuteLabel,
+        scoreLabel,
+        aspectRatio: aspect,
+        cropMode,
+        durationSec: finalDuration || targetDuration,
+      }).catch(() => null);
+
+      const posterBase64 =
+        posterBuf && posterBuf.toString('base64').length <= 12_000 ? posterBuf.toString('base64') : null;
+
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Length', String(mp4Bytes.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader(
+        'Access-Control-Expose-Headers',
+        'X-Clip-Poster-Base64, X-Clip-Duration-Sec, X-Clip-Shared-Id'
+      );
+      if (posterBase64) res.setHeader('X-Clip-Poster-Base64', posterBase64);
+      if (finalDuration && finalDuration > 0) {
+        res.setHeader('X-Clip-Duration-Sec', String(Math.round(finalDuration)));
+      }
+      if (published?.id) {
+        res.setHeader('X-Clip-Shared-Id', published.id);
+      }
+      res.status(200).send(mp4Bytes);
+    } catch (err) {
+      logger.warn({ err: (err as Error)?.message }, 'clip_capture_live_failed');
+      res.status(500).json({ ok: false, error: 'Error capturando señal en vivo desde servidor' });
+    } finally {
+      await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+    }
+  });
+
+  // Publish rendered goal MP4 for persistent /gol/:id URLs + cross-device OpenGraph sharing
+  app.post(
+    '/api/clips/publish',
+    clipPublishRateLimit,
+    express.raw({ type: ['video/mp4', 'application/octet-stream'], limit: '35mb' }),
+    async (req, res) => {
+      const mp4Buffer = Buffer.isBuffer(req.body) ? req.body : null;
+      if (!mp4Buffer || mp4Buffer.length < 1024) {
+        res.status(400).json({ ok: false, error: 'MP4 body required' });
+        return;
+      }
+
+      const jobDir = path.join(os.tmpdir(), `riffan-pub-${crypto.randomUUID()}`);
+      const mp4Temp = path.join(jobDir, 'clip.mp4');
+      const posterTemp = path.join(jobDir, 'poster.jpg');
+      try {
+        await fs.promises.mkdir(jobDir, { recursive: true });
+        await fs.promises.writeFile(mp4Temp, mp4Buffer);
+        const dur = await probeClipDurationSec(mp4Temp);
+        const posterBuf = await extractClipPosterBuffer(mp4Temp, posterTemp, dur);
+
+        const rec = await publishSharedGoalClip({
+          requestedId: typeof req.query.clipId === 'string' ? req.query.clipId : undefined,
+          mp4Buffer,
+          posterBuffer: posterBuf,
+          title: sanitizeClipText(String(req.query.title || 'Gol en RiffanTV'), 64),
+          matchTitle: sanitizeClipText(String(req.query.matchTitle || 'RiffanTV'), 64),
+          minuteLabel: sanitizeClipText(String(req.query.minuteLabel || 'EN VIVO'), 24),
+          scoreLabel: sanitizeClipText(String(req.query.scoreLabel || ''), 24),
+          aspectRatio: String(req.query.aspect || '16:9') === '9:16' ? '9:16' : '16:9',
+          cropMode: String(req.query.cropMode || 'letterbox') === 'smart_pan' ? 'smart_pan' : 'letterbox',
+          durationSec: dur || Number(req.query.durationSec) || 28,
+          fileName: typeof req.query.filename === 'string' ? req.query.filename : undefined,
+        });
+
+        res.json({
+          ok: true,
+          clipId: rec.id,
+          sharePath: `/gol/${encodeURIComponent(rec.id)}`,
+          videoUrl: `/api/clips/shared/${encodeURIComponent(rec.id)}/video.mp4`,
+          posterUrl: rec.hasPoster
+            ? `/api/clips/shared/${encodeURIComponent(rec.id)}/poster.jpg`
+            : undefined,
+        });
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message }, 'clip_publish_failed');
+        res.status(500).json({ ok: false, error: 'Failed to publish shared goal clip' });
+      } finally {
+        await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  );
+
+  // Visual filmstrip thumbnails + audio peak waveform bars for interactive Timeline Trimmer
+  app.post(
+    '/api/clips/thumbnails',
+    clipRenderRateLimit,
+    express.raw({ type: ['video/*', 'application/octet-stream'], limit: '35mb' }),
+    async (req, res) => {
+      const clipId = typeof req.query.clipId === 'string' ? req.query.clipId : '';
+      const jobDir = path.join(os.tmpdir(), `riffan-thumbs-${crypto.randomUUID()}`);
+      try {
+        await fs.promises.mkdir(jobDir, { recursive: true });
+        let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
+        if (!inputPath) {
+          const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
+          if (!rawBuf || rawBuf.length < 1024) {
+            res.status(400).json({ ok: false, error: 'Clip source missing' });
+            return;
+          }
+          inputPath = path.join(jobDir, 'clip.mp4');
+          await fs.promises.writeFile(inputPath, rawBuf);
+        }
+
+        const analysis = await extractClipFilmstripAndPeaks(inputPath, jobDir, 7);
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true, ...analysis });
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message }, 'clip_thumbnails_failed');
+        res.status(500).json({ ok: false, error: 'Unable to extract timeline thumbnails' });
+      } finally {
+        await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  );
+
+  // Fine Frame Trim MP4 (without re-uploading if clipId exists on server)
+  app.post(
+    '/api/clips/trim-mp4',
+    clipRenderRateLimit,
+    express.raw({ type: ['video/*', 'application/octet-stream'], limit: '35mb' }),
+    async (req, res) => {
+      const startSec = Math.max(0, Number(req.query.startSec ?? 0));
+      const endSec = Math.max(startSec + 3, Number(req.query.endSec ?? 28));
+      const durSec = Math.min(180, Math.max(3, Number((endSec - startSec).toFixed(2))));
+      const clipId = typeof req.query.clipId === 'string' ? req.query.clipId : '';
+
+      const jobDir = path.join(os.tmpdir(), `riffan-trim-${crypto.randomUUID()}`);
+      const outputPath = path.join(jobDir, 'trimmed.mp4');
+      const posterPath = path.join(jobDir, 'poster.jpg');
+
+      try {
+        await fs.promises.mkdir(jobDir, { recursive: true });
+        let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
+        if (!inputPath) {
+          const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
+          if (!rawBuf || rawBuf.length < 1024) {
+            res.status(400).json({ ok: false, error: 'Clip buffer missing' });
+            return;
+          }
+          inputPath = path.join(jobDir, 'input.mp4');
+          await fs.promises.writeFile(inputPath, rawBuf);
+        }
+
+        await runWithClipRenderQueue(async () => {
+          await runFfmpegClipRender(
+            [
+              '-y',
+              '-ss',
+              startSec.toFixed(2),
+              '-i',
+              inputPath!,
+              '-t',
+              durSec.toFixed(2),
+              '-c:v',
+              'libx264',
+              '-preset',
+              'ultrafast',
+              '-crf',
+              '22',
+              '-pix_fmt',
+              'yuv420p',
+              '-c:a',
+              'aac',
+              '-b:a',
+              '128k',
+              '-movflags',
+              '+faststart',
+              outputPath,
+            ],
+            45_000
+          );
+        });
+
+        const [mp4Bytes, finalDuration] = await Promise.all([
+          fs.promises.readFile(outputPath),
+          probeClipDurationSec(outputPath),
+        ]);
+        const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration);
+
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Content-Length', String(mp4Bytes.length));
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Access-Control-Expose-Headers', 'X-Clip-Poster-Base64, X-Clip-Duration-Sec');
+        if (posterBase64) res.setHeader('X-Clip-Poster-Base64', posterBase64);
+        if (finalDuration && finalDuration > 0) {
+          res.setHeader('X-Clip-Duration-Sec', String(Math.round(finalDuration)));
+        }
+        res.status(200).send(mp4Bytes);
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message }, 'clip_trim_mp4_failed');
+        res.status(500).json({ ok: false, error: 'Unable to trim MP4 clip' });
+      } finally {
+        await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  );
+
+  // Compile all match goal clips into a single Highlights MP4 summary
+  app.post('/api/clips/compile-highlights', clipRenderRateLimit, express.json({ limit: '32kb' }), async (req, res) => {
+    req.setTimeout(105_000);
+    res.setTimeout(105_000);
+
+    const rawIds = Array.isArray(req.body?.clipIds) ? req.body.clipIds : [];
+    const safeIds: string[] = rawIds
+      .map((id: unknown) => normalizeSafeClipId(String(id || '')))
+      .filter((id: string | null): id is string => Boolean(id))
+      .slice(0, 12);
+
+    const resolvedFiles: string[] = [];
+    for (const id of safeIds) {
+      const f = await resolveExistingClipPath(id);
+      if (f) resolvedFiles.push(f);
+    }
+
+    if (resolvedFiles.length < 2) {
+      res.status(400).json({ ok: false, error: 'Se necesitan al menos 2 clips sincronizados para compilar el resumen' });
+      return;
+    }
+
+    const title = sanitizeClipText(String(req.body?.title || 'Resumen de Goles · RiffanTV'), 48);
+    const matchTitle = sanitizeClipText(String(req.body?.matchTitle || title), 64);
+    const scoreLabel = sanitizeClipText(String(req.body?.scoreLabel || 'RESUMEN'), 24);
+    const jobDir = path.join(os.tmpdir(), `riffan-reel-${crypto.randomUUID()}`);
+    const outputPath = path.join(jobDir, 'highlights.mp4');
+    const posterPath = path.join(jobDir, 'poster.jpg');
+
+    try {
+      await runWithClipRenderQueue(async () => {
+        await fs.promises.mkdir(jobDir, { recursive: true });
+        await compileHighlightsConcat(resolvedFiles, outputPath, title);
+      });
+
+      const [mp4Bytes, finalDuration] = await Promise.all([
+        fs.promises.readFile(outputPath),
+        probeClipDurationSec(outputPath),
+      ]);
+      const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration);
+      const published = await publishSharedGoalClip({
+        mp4Buffer: mp4Bytes,
+        posterBuffer: posterBuf,
+        title,
+        matchTitle,
+        minuteLabel: `${resolvedFiles.length} GOLES`,
+        scoreLabel,
+        aspectRatio: '16:9',
+        durationSec: finalDuration || resolvedFiles.length * 25,
+      }).catch(() => null);
+
+      const posterBase64 =
+        posterBuf && posterBuf.toString('base64').length <= 12_000 ? posterBuf.toString('base64') : null;
+
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Length', String(mp4Bytes.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader(
+        'Access-Control-Expose-Headers',
+        'X-Clip-Poster-Base64, X-Clip-Duration-Sec, X-Clip-Shared-Id'
+      );
+      if (posterBase64) res.setHeader('X-Clip-Poster-Base64', posterBase64);
+      if (finalDuration && finalDuration > 0) {
+        res.setHeader('X-Clip-Duration-Sec', String(Math.round(finalDuration)));
+      }
+      if (published?.id) {
+        res.setHeader('X-Clip-Shared-Id', published.id);
+      }
+      res.status(200).send(mp4Bytes);
+    } catch (err) {
+      logger.warn({ err: (err as Error)?.message }, 'clip_compile_highlights_failed');
+      res.status(500).json({ ok: false, error: 'Unable to compile highlights MP4' });
+    } finally {
+      await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+    }
+  });
+
+  // Public Shared Goal Endpoints (/gol/:clipId backing storage)
+  app.get('/api/clips/shared/:clipId', async (req, res) => {
+    const clipId = String(req.params.clipId || '').trim();
+    const shared = await getSharedGoalRecord(clipId);
+    if (shared) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        success: true,
+        clip: {
+          ...shared,
+          videoUrl: `/api/clips/shared/${encodeURIComponent(shared.id)}/video.mp4`,
+          posterUrl: shared.hasPoster
+            ? `/api/clips/shared/${encodeURIComponent(shared.id)}/poster.jpg`
+            : undefined,
+        },
+      });
+      return;
+    }
+
+    // Fallback: check 24/7 server auto-goals store
+    const autoList = await listServerAutoGoals({});
+    const autoFound = autoList.find((r) => r.id === clipId);
+    if (autoFound) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        success: true,
+        clip: {
+          id: autoFound.id,
+          title: autoFound.title,
+          matchTitle: `${autoFound.homeTeam} vs ${autoFound.awayTeam}`,
+          minuteLabel: autoFound.minuteLabel,
+          scoreLabel: autoFound.scoreLabel,
+          aspectRatio: autoFound.aspectRatio,
+          durationSec: autoFound.durationSec,
+          createdAt: autoFound.createdAt,
+          fileName: autoFound.fileName,
+          videoUrl: `/api/clips/auto-goals/${encodeURIComponent(autoFound.id)}/video.mp4`,
+          posterUrl: autoFound.hasPoster
+            ? `/api/clips/auto-goals/${encodeURIComponent(autoFound.id)}/poster.jpg`
+            : undefined,
+        },
+      });
+      return;
+    }
+
+    res.status(404).json({ success: false, error: 'Goal clip not found' });
+  });
+
+  app.get('/api/clips/shared/:clipId/video.mp4', async (req, res) => {
+    const clipId = String(req.params.clipId || '').trim();
+    const filePath = await getSharedGoalVideoFile(clipId);
+    if (!filePath) {
+      res.status(404).json({ ok: false, error: 'Shared clip not found' });
+      return;
+    }
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.sendFile(filePath);
+  });
+
+  app.get('/api/clips/shared/:clipId/poster.jpg', async (req, res) => {
+    const clipId = String(req.params.clipId || '').trim();
+    const filePath = await getSharedGoalPosterFile(clipId);
+    if (!filePath) {
+      res.status(404).json({ ok: false, error: 'Shared poster not found' });
+      return;
+    }
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.sendFile(filePath);
+  });
 
   // 24/7 Background Auto-Goal DVR Endpoints (FC Barcelona Spain & Real Madrid)
   app.get('/api/clips/auto-goals/status', (_req, res) => {

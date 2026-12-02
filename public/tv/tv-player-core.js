@@ -61,7 +61,10 @@ function loadYouTubeVideo(videoId, startSec, shouldPlay) {
   });
 }
 
+var tvNativeHlsAttemptActive = false;
+
 function destroyHls() {
+  tvNativeHlsAttemptActive = false;
   if (hlsInstance) {
     try { hlsInstance.destroy(); } catch (e) {}
     hlsInstance = null;
@@ -153,6 +156,9 @@ function markVideoFrameActive() {
     videoLastProgressTime = Number(videoEl.currentTime || 0);
     videoStallStartedAt = 0;
   }
+  if (activeLiveChannel && activeLiveChannel.id && typeof saveTvGoodTrackIndex === 'function') {
+    saveTvGoodTrackIndex(activeLiveChannel.id, activeLiveTrackIdx);
+  }
   if (standbyOverlay && standbyOverlay.style.display !== 'none') {
     standbyOverlay.style.display = 'none';
   }
@@ -176,6 +182,7 @@ if (videoEl) {
     }
   });
   videoEl.addEventListener('error', function () {
+    if (tvNativeHlsAttemptActive) return;
     if (currentMode === 'idle' || currentMode === 'embed' || currentMode === 'youtube') return;
     if (!isLocalPlayback) {
       if (currentMode === 'hls' && currentUrl && currentUrl.indexOf('/api/hls-proxy') !== -1 && currentUrl.indexOf('abs=1') === -1) {
@@ -278,6 +285,9 @@ function triggerPlaybackFailover(reasonText) {
     var deadHostKey = extractTvTrackHostKey(curTrackUrl);
     if (deadHostKey) {
       activeLiveFailedHostKeys[deadHostKey] = true;
+    }
+    if (ch.id && curTrackUrl && typeof recordTvTrackFailure === 'function') {
+      recordTvTrackFailure(ch.id, curTrackUrl, reasonText || 'tv_failover');
     }
 
     if (
@@ -546,6 +556,9 @@ function applyVideoState(vs, forceReload) {
   destroyHls();
 
   var smartTv = typeof isSmartTvUa !== 'undefined' && Boolean(isSmartTvUa);
+  if (typeof applyTvHdrEnhancerPreset === 'function') {
+    applyTvHdrEnhancerPreset(typeof activeTvHdrPreset === 'string' ? activeTvHdrPreset : 'auto', false);
+  }
   var scheduleVideoWatchdog = function (timeoutMs) {
     clearVideoWatchdog();
     videoWatchdogTimer = setTimeout(function () {
@@ -555,7 +568,7 @@ function applyVideoState(vs, forceReload) {
       }
     }, timeoutMs);
   };
-  scheduleVideoWatchdog(isLive ? 6500 : 16000);
+  scheduleVideoWatchdog(isLive ? 12000 : 16000);
   if (isLive) startLiveStallMonitor();
   else stopLiveStallMonitor();
 
@@ -567,7 +580,14 @@ function applyVideoState(vs, forceReload) {
     return;
   }
 
-  if (window.Hls && window.Hls.isSupported()) {
+  function startHlsJsEngine() {
+    if (!(window.Hls && window.Hls.isSupported())) {
+      videoEl.src = nextUrl;
+      videoEl.onloadedmetadata = function () {
+        playVideoSafely(targetSec, shouldPlay);
+      };
+      return;
+    }
     var directCorsRetried = false;
     var fallbackNativeTried = false;
     var netErrorCount = 0;
@@ -597,11 +617,11 @@ function applyVideoState(vs, forceReload) {
       startFragPrefetch: true,
       startPosition: isLive ? -1 : targetSec,
       liveSyncDurationCount: isLive ? (isDvbLive ? 1 : 2) : 3,
-      liveMaxLatencyDurationCount: isLive ? (isDvbLive ? 7 : 9) : 12,
+      liveMaxLatencyDurationCount: isLive ? 7 : 12,
       maxLiveSyncPlaybackRate: 1,
-      backBufferLength: smartTv ? 8 : (isLive ? 18 : 30),
-      maxBufferLength: smartTv ? 12 : (isLive ? 28 : 40),
-      maxMaxBufferLength: smartTv ? 24 : (isLive ? 60 : 80),
+      backBufferLength: smartTv ? 6 : (isLive ? 18 : 30),
+      maxBufferLength: smartTv ? 10 : (isLive ? 28 : 40),
+      maxMaxBufferLength: smartTv ? 20 : (isLive ? 60 : 80),
       maxBufferHole: 0.5,
       highBufferWatchdogPeriod: 2,
       nudgeOffset: 0.1,
@@ -609,7 +629,7 @@ function applyVideoState(vs, forceReload) {
       capLevelToPlayerSize: true,
       maxAudioFramesDrift: isLive ? 3 : 4,
       abrEwmaDefaultEstimate: smartTv ? 1800000 : (isLive ? 4500000 : 5500000),
-      manifestLoadingTimeOut: isDvbLive ? 9000 : 12000,
+      manifestLoadingTimeOut: isDvbLive ? 11000 : 12000,
       manifestLoadingMaxRetry: 4,
       manifestLoadingRetryDelay: 250,
       levelLoadingTimeOut: 11000,
@@ -617,16 +637,26 @@ function applyVideoState(vs, forceReload) {
       levelLoadingRetryDelay: 250,
       fragLoadingTimeOut: 14000,
       fragLoadingMaxRetry: 6,
-      fragLoadingRetryDelay: 300
+      fragLoadingRetryDelay: 300,
+      xhrSetup: function (xhr, url) {
+        if (typeof tvBelixSessionKey === 'string' && tvBelixSessionKey && url && url.indexOf('/api/belix/') !== -1) {
+          try { xhr.setRequestHeader('X-Belix-Session', tvBelixSessionKey); } catch (eHdr) {}
+        }
+      }
     });
     hlsInstance = hls;
     hls.loadSource(nextUrl);
     hls.attachMedia(videoEl);
     hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
       if (isLive && smartTv && (!videoEl.videoWidth || videoEl.readyState < 2)) {
-        scheduleVideoWatchdog(9500);
+        scheduleVideoWatchdog(12000);
       }
       playVideoSafely(targetSec, shouldPlay);
+    });
+    hls.on(window.Hls.Events.FRAG_LOADING, function () {
+      if (isLive && smartTv && (!videoEl.videoWidth || videoEl.readyState < 2)) {
+        scheduleVideoWatchdog(12000);
+      }
     });
     var nonFatalMediaErrors = 0;
     var nonFatalNetErrors = 0;
@@ -711,12 +741,67 @@ function applyVideoState(vs, forceReload) {
         }
       }
     });
-  } else {
-    videoEl.src = nextUrl;
+  }
+
+  var canPlayNativeHlsTv = Boolean(
+    smartTv &&
+    videoEl.canPlayType &&
+    videoEl.canPlayType('application/vnd.apple.mpegurl')
+  );
+  var isNativeFirstTvStream =
+    canPlayNativeHlsTv &&
+    (/\/api\/(?:iptv\/live|dvb-live|belix\/stream)\//i.test(nextUrl) ||
+      /[?&]abs=1\b/i.test(nextUrl) ||
+      /^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus)\//i.test(nextUrl));
+
+  if (isNativeFirstTvStream) {
+    tvNativeHlsAttemptActive = true;
+    var nativeFallbackDone = false;
+    var nativeConfirmed = false;
+    var nativeTimer = setTimeout(function () {
+      if (nativeFallbackDone || nativeConfirmed || currentMode !== nextMode || currentUrl !== nextUrl) return;
+      if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+        nativeConfirmed = true;
+        tvNativeHlsAttemptActive = false;
+        return;
+      }
+      nativeFallbackDone = true;
+      tvNativeHlsAttemptActive = false;
+      videoEl.onloadedmetadata = null;
+      videoEl.onerror = null;
+      try {
+        videoEl.pause();
+        videoEl.removeAttribute('src');
+        videoEl.load();
+      } catch (e) {}
+      startHlsJsEngine();
+    }, 8500);
+
     videoEl.onloadedmetadata = function () {
+      if (nativeFallbackDone || currentMode !== nextMode || currentUrl !== nextUrl) return;
+      nativeConfirmed = true;
+      tvNativeHlsAttemptActive = false;
+      clearTimeout(nativeTimer);
       playVideoSafely(targetSec, shouldPlay);
     };
+    videoEl.onerror = function () {
+      if (nativeFallbackDone || currentMode !== nextMode || currentUrl !== nextUrl) return;
+      nativeFallbackDone = true;
+      tvNativeHlsAttemptActive = false;
+      clearTimeout(nativeTimer);
+      videoEl.onloadedmetadata = null;
+      videoEl.onerror = null;
+      try {
+        videoEl.removeAttribute('src');
+        videoEl.load();
+      } catch (e) {}
+      startHlsJsEngine();
+    };
+    videoEl.src = nextUrl;
+    return;
   }
+
+  startHlsJsEngine();
 }
 
 function handleRemoteCommand(cmd) {
@@ -749,11 +834,16 @@ function handleRemoteCommand(cmd) {
     requestTvFullscreen(true);
   } else if (cmd === 'toggle_aspect') {
     cycleVideoAspect();
+  } else if (cmd === 'cycle_hdr') {
+    if (typeof cycleTvHdrPreset === 'function') cycleTvHdrPreset();
   } else if (cmd === 'toggle_hud') {
     if (!isHudVisible()) revealHud();
     else hideHudImmediately();
   } else if (cmd === 'reload_tv') {
     if (activeLiveChannel) {
+      if (activeLiveChannel.id && typeof clearTvChannelBadTracks === 'function') {
+        clearTvChannelBadTracks(activeLiveChannel.id);
+      }
       playTdtChannelOnTv(activeLiveChannel, activeLiveTrackIdx);
       showToast(tvT('resyncCh'));
     } else if (currentMode !== 'idle' && currentUrl) {

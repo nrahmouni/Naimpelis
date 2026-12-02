@@ -13,6 +13,8 @@ import { AppDiscoveryModalsGroup } from './app/AppDiscoveryModalsGroup';
 import { GlobalVodModals } from './catalog/GlobalVodModals';
 import { RoomPinPromptModal } from './RoomPinPromptModal';
 import { GlobalA11yHost, SkipToContentLink } from './ui/A11yUtilities';
+import { SharedGoalModal } from './player/SharedGoalModal';
+import { useAppStore } from '../store/useAppStore';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { pickLang } from '../utils/i18n';
 import type { SpanishTdtChannel } from '../types';
@@ -37,6 +39,8 @@ const SpainVpnGatewayModal = lazyWithRetry(() =>
 export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => {
   const [installSheetOpen, setInstallSheetOpen] = React.useState(false);
   const [vpnGatewayOpen, setVpnGatewayOpen] = React.useState(false);
+  const requestedSharedGoalId = useAppStore((s) => s.requestedSharedGoalId);
+  const setRequestedSharedGoalId = useAppStore((s) => s.setRequestedSharedGoalId);
 
   const playTdtChannelById = React.useCallback(
     async (channelId: 'tdt-antena3' | 'tdt-lasexta') => {
@@ -551,6 +555,12 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           void onReplayHistoryItem(item, forceRestart);
         }}
         onAddToQueue={onAddToQueue}
+      />
+
+      <SharedGoalModal
+        clipId={requestedSharedGoalId}
+        lang={lang}
+        onClose={() => setRequestedSharedGoalId(null)}
       />
     </>
   );

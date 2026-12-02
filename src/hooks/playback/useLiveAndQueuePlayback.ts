@@ -14,6 +14,9 @@ import type {
 import type { PlaybackCoreContext } from './playbackTypes';
 import { createTrackAndQueuePlaybackHandlers } from './useTrackAndQueuePlayback';
 import { extractTrackHostKey, mergeCustomTdtTracks } from '../../utils/customTdtSources';
+import { isGoogleTvEnvironment, isTizenTvRuntime } from '../../utils/tvSpatialNav';
+import { isWebOsTvRuntime } from '../../utils/webosRuntime';
+import { rankTdtTracksForTv } from '../../utils/tvTrackPreferences';
 
 interface LiveQueueExtras {
   handlePlayMovie: (
@@ -101,6 +104,7 @@ async function verifyChannelPreplay(opts: {
   error?: string;
 }> {
   try {
+    const isTvEnv = isGoogleTvEnvironment();
     const res = await fetch('/api/verify/preplay', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -109,6 +113,8 @@ async function verifyChannelPreplay(opts: {
         channelName: opts.channelName,
         preferLang: opts.preferLang || 'ES',
         expectedProgram: opts.expectedProgram || '',
+        device: isTvEnv ? 'tv' : 'web',
+        platform: isTizenTvRuntime() ? 'tizen' : isWebOsTvRuntime() ? 'webos' : undefined,
         tracks: opts.tracks,
       }),
       signal: opts.signal,
@@ -551,13 +557,193 @@ export function useLiveAndQueuePlayback(
         `${effectiveTdtCh.name} · Comprobando señal, audio y Guía TV...`
       );
 
-      const candidateSlice = effectiveTdtCh.channels
+      const candidateSliceBase = effectiveTdtCh.channels
         .map((sig, idx) => ({ sig, idx }))
         .filter(({ idx }) => !failedSignals.has(idx));
-      const orderedCandidates = [
-        ...candidateSlice.filter(({ idx }) => idx === signalIndex),
-        ...candidateSlice.filter(({ idx }) => idx !== signalIndex),
-      ];
+      const isTvEnv = isGoogleTvEnvironment();
+      const candidateSlice =
+        isTvEnv && failedSignals.size === 0 && signalIndex === 0
+          ? rankTdtTracksForTv(effectiveTdtCh.name || effectiveTdtCh.id, effectiveTdtCh.channels).map(({ tr, origIdx }) => ({
+              sig: tr,
+              idx: origIdx,
+            }))
+          : candidateSliceBase;
+      const primaryCandidate = candidateSlice[0];
+      if (isTvEnv && failedSignals.size === 0 && signalIndex === 0 && primaryCandidate) {
+        resolvedSignalIndex = primaryCandidate.idx;
+        resolvedSignal = primaryCandidate.sig;
+      }
+      const orderedCandidates =
+        isTvEnv && failedSignals.size === 0 && signalIndex === 0
+          ? candidateSlice
+          : [
+              ...candidateSlice.filter(({ idx }) => idx === signalIndex),
+              ...candidateSlice.filter(({ idx }) => idx !== signalIndex),
+            ];
+
+      const resolvedSigResolver = resolvedSignal.resolverType || 'tdt_hls';
+      const canZapOptimistically =
+        allowSameChannelBackup &&
+        isInstantDirectTdtStream(resolvedSignal.sourceUrl, resolvedSigResolver);
+
+      if (canZapOptimistically) {
+        const cachedClient = getCachedClientExtract(resolvedSigResolver, resolvedSignal.sourceUrl);
+        const optimisticUrl = cachedClient?.streamUrl || resolvedSignal.sourceUrl;
+        const optimisticTracks: StreamTrack[] = effectiveTdtCh.channels.map((sig, idx) => ({
+          id: sig.id,
+          label: `${effectiveTdtCh.name} · ${sig.label}`,
+          lang: sig.lang || 'ES',
+          quality: sig.quality,
+          sourceUrl: sig.sourceUrl,
+          resolverType: sig.resolverType || 'tdt_hls',
+          resolvedStreamUrl: idx === resolvedSignalIndex ? optimisticUrl : undefined,
+        }));
+        const optimisticIdx = Math.max(
+          0,
+          optimisticTracks.findIndex((tr) => tr.sourceUrl === resolvedSignal.sourceUrl)
+        );
+        const optimisticState: VideoState = {
+          mode:
+            cachedClient?.mode ||
+            (/\.(mp4|mkv|webm)(\?|$)/i.test(optimisticUrl) ? 'direct' : 'hls'),
+          url: optimisticUrl,
+          rawSourceUrl: resolvedSignal.sourceUrl,
+          title: effectiveTdtCh.name,
+          subtitle: liveProgramHint
+            ? `En emisión: ${liveProgramHint} · ${effectiveTdtCh.network}`
+            : `TV en Directo · ${effectiveTdtCh.network} · ${resolvedSignal.label}`,
+          currentTime: 0,
+          isPlaying: true,
+          isLive: true,
+          tracks: optimisticTracks,
+          activeTrackIndex: optimisticIdx,
+          seriesMeta: undefined,
+          lastUpdated: Date.now(),
+          updatedBy: profileName,
+        };
+
+        clearExtractionSnapshot();
+        isExtractingRef.current = false;
+        setIsExtracting(false);
+        setLoadingItemId(null);
+        videoStateUrlRef.current = optimisticState.url;
+        setVideoState(optimisticState);
+        commitVideoStateSync('change_url', optimisticState);
+        playCinemaSound('play');
+
+        // Run non-blocking background verification to hydrate EPG + backup mirror
+        void verifyChannelPreplay({
+          channelId: effectiveTdtCh.id,
+          channelName: effectiveTdtCh.name,
+          preferLang: resolvedSignal.lang || 'ES',
+          expectedProgram: liveProgramHint || '',
+          tracks: orderedCandidates.map(({ sig }) => ({
+            id: sig.id,
+            label: sig.label,
+            lang: sig.lang || 'ES',
+            sourceUrl: sig.sourceUrl,
+            resolverType: sig.resolverType || 'tdt_hls',
+          })),
+          signal,
+        })
+          .then((preflight) => {
+            if (signal.aborted || reqSeq !== extractionReqSeqRef.current || !preflight.ok) {
+              return;
+            }
+            const picked = orderedCandidates[preflight.selectedTrackIndex] || orderedCandidates[0];
+            const bestSignal = picked?.sig || resolvedSignal;
+            const bestUrl = preflight.resolvedStreamUrl || bestSignal.sourceUrl;
+            const vInfo = preflight.verification;
+            const discardedBg = new Set(preflight.discardedTrackUrls || []);
+            const activeVideoEl =
+              typeof document !== 'undefined'
+                ? (document.querySelector('video') as HTMLVideoElement | null)
+                : null;
+            const alreadyRendering = Boolean(
+              activeVideoEl &&
+                activeVideoEl.readyState >= 2 &&
+                activeVideoEl.videoWidth > 0 &&
+                videoStateUrlRef.current === optimisticUrl
+            );
+
+            if (!alreadyRendering && bestUrl && bestUrl !== optimisticUrl) {
+              const swappedTracks: StreamTrack[] = effectiveTdtCh.channels
+                .map((sig, idx) => ({
+                  id: sig.id,
+                  label: `${effectiveTdtCh.name} · ${sig.label}`,
+                  lang: sig.lang || 'ES',
+                  quality: sig.quality,
+                  sourceUrl: sig.sourceUrl,
+                  resolverType: sig.resolverType || 'tdt_hls',
+                  resolvedStreamUrl: idx === (picked?.idx ?? resolvedSignalIndex) ? bestUrl : undefined,
+                }))
+                .filter((tr) => tr.sourceUrl === bestSignal.sourceUrl || !discardedBg.has(tr.sourceUrl));
+              const swappedIdx = Math.max(
+                0,
+                swappedTracks.findIndex((tr) => tr.sourceUrl === bestSignal.sourceUrl)
+              );
+              const verifiedProg = vInfo?.epgCurrentProgram || liveProgramHint;
+              const langTag = vInfo?.resolvedLang ? ` · ${vInfo.resolvedLang}` : '';
+              const nextSwapped: VideoState = {
+                ...optimisticState,
+                mode: /\.(mp4|mkv|webm)(\?|$)/i.test(bestUrl) ? 'direct' : 'hls',
+                url: bestUrl,
+                backupStreamUrl: preflight.backupStreamUrl || undefined,
+                rawSourceUrl: bestSignal.sourceUrl,
+                subtitle: verifiedProg
+                  ? `En emisión: ${verifiedProg} · ${effectiveTdtCh.network}${langTag}`
+                  : `TV en Directo · ${effectiveTdtCh.network} · ${bestSignal.label}${langTag}`,
+                tracks: swappedTracks,
+                activeTrackIndex: swappedIdx,
+                verification: vInfo
+                  ? {
+                      signalVerified: vInfo.signalVerified,
+                      langVerified: vInfo.langVerified,
+                      resolvedLang: vInfo.resolvedLang,
+                      epgVerified: vInfo.epgVerified,
+                      epgMatched: vInfo.epgMatched,
+                      epgCurrentProgram: vInfo.epgCurrentProgram,
+                      epgChannelName: vInfo.epgChannelName,
+                    }
+                  : undefined,
+                lastUpdated: Date.now(),
+              };
+              videoStateUrlRef.current = nextSwapped.url;
+              setVideoState(nextSwapped);
+              commitVideoStateSync('change_url', nextSwapped);
+              return;
+            }
+
+            setVideoState((prev) => {
+              if (prev.title !== effectiveTdtCh.name || !prev.isLive) return prev;
+              const verifiedProg = vInfo?.epgCurrentProgram || liveProgramHint;
+              const langTag = vInfo?.resolvedLang ? ` · ${vInfo.resolvedLang}` : '';
+              return {
+                ...prev,
+                backupStreamUrl: preflight.backupStreamUrl || prev.backupStreamUrl,
+                subtitle: verifiedProg
+                  ? `En emisión: ${verifiedProg} · ${effectiveTdtCh.network}${langTag}`
+                  : prev.subtitle,
+                tracks: prev.tracks.filter(
+                  (tr, idx) => idx === prev.activeTrackIndex || !discardedBg.has(tr.sourceUrl)
+                ),
+                verification: vInfo
+                  ? {
+                      signalVerified: vInfo.signalVerified,
+                      langVerified: vInfo.langVerified,
+                      resolvedLang: vInfo.resolvedLang,
+                      epgVerified: vInfo.epgVerified,
+                      epgMatched: vInfo.epgMatched,
+                      epgCurrentProgram: vInfo.epgCurrentProgram,
+                      epgChannelName: vInfo.epgChannelName,
+                    }
+                  : prev.verification,
+              };
+            });
+          })
+          .catch(() => {});
+        return;
+      }
 
       if (
         isInstantDirectTdtStream(chosenSignal.sourceUrl, signalResolver) ||

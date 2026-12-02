@@ -20,6 +20,7 @@ import {
   getPermanent247SportsMatches,
 } from './sports.ts';
 import { getAutoGoalClipsIndex } from '../services/teamAutoGoalDvrService.ts';
+import { getSharedGoalRecord } from '../services/sharedGoalsStore.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
 import {
   buildCanonicalRoute,
@@ -36,6 +37,7 @@ export interface OpenGraphMeta {
   title: string;
   description: string;
   image?: string;
+  video?: string;
   url: string;
   type?: 'website' | 'video.movie' | 'video.episode' | 'video.other';
 }
@@ -671,6 +673,7 @@ export async function resolveDeepLinkTarget(
     case 'goalClip': {
       const route = `/gol/${encodeURIComponent(target.clipId)}`;
       let clipItem: any = null;
+      let sharedItem: Awaited<ReturnType<typeof getSharedGoalRecord>> = null;
       try {
         const index = getAutoGoalClipsIndex();
         clipItem = index.find(
@@ -680,16 +683,44 @@ export async function resolveDeepLinkTarget(
         // Fallback if index is empty
       }
 
+      if (!clipItem) {
+        sharedItem = await getSharedGoalRecord(target.clipId).catch(() => null);
+      }
+
       if (clipItem) {
+        const videoUrl = `${cleanOrigin}/api/clips/auto-goals/${encodeURIComponent(clipItem.id)}/video.mp4`;
+        const posterUrl = clipItem.hasPoster
+          ? `${cleanOrigin}/api/clips/auto-goals/${encodeURIComponent(clipItem.id)}/poster.jpg`
+          : `${cleanOrigin}/assets/games/penalty/stadium_backdrop.webp`;
         result = {
           found: true,
           kind: 'goalClip',
           route,
-          goalClip: clipItem,
+          goalClip: { ...clipItem, videoUrl, posterUrl },
           og: {
             title: `⚽ ¡GOL! ${clipItem.goalScorer || clipItem.team} (${clipItem.matchMinute}') — ${clipItem.matchTeams || 'RiffanTV'}`,
             description: `Revive el gol de ${clipItem.team} en el minuto ${clipItem.matchMinute}' (${clipItem.scoreLine}). Clip DVR sincronizado automáticamente en RiffanTV.`,
-            image: `${cleanOrigin}/assets/games/penalty/stadium_backdrop.webp`,
+            image: posterUrl,
+            video: videoUrl,
+            url: `${cleanOrigin}${route}`,
+            type: 'video.other',
+          },
+        };
+      } else if (sharedItem) {
+        const videoUrl = `${cleanOrigin}/api/clips/shared/${encodeURIComponent(sharedItem.id)}/video.mp4`;
+        const posterUrl = sharedItem.hasPoster
+          ? `${cleanOrigin}/api/clips/shared/${encodeURIComponent(sharedItem.id)}/poster.jpg`
+          : `${cleanOrigin}/assets/games/penalty/stadium_backdrop.webp`;
+        result = {
+          found: true,
+          kind: 'goalClip',
+          route,
+          goalClip: { ...sharedItem, videoUrl, posterUrl },
+          og: {
+            title: `⚽ ${sharedItem.title} (${sharedItem.minuteLabel}) — ${sharedItem.matchTitle}`,
+            description: `Revive este gol de ${sharedItem.matchTitle} (${sharedItem.scoreLabel || sharedItem.minuteLabel}) en RiffanTV.`,
+            image: posterUrl,
+            video: videoUrl,
             url: `${cleanOrigin}${route}`,
             type: 'video.other',
           },
@@ -701,7 +732,7 @@ export async function resolveDeepLinkTarget(
           route,
           og: {
             title: '⚽ Gol en Directo — RiffanTV Auto-DVR',
-            description: 'Revive los goles del FC Barcelona y Real Madrid sincronizados al instante en RiffanTV.',
+            description: 'Revive los goles sincronizados al instante en RiffanTV.',
             image: `${cleanOrigin}/assets/games/penalty/stadium_backdrop.webp`,
             url: `${cleanOrigin}${route}`,
             type: 'video.other',
@@ -840,6 +871,7 @@ export function injectDynamicOgMeta(html: string, meta: OpenGraphMeta): string {
   const safeDesc = escapeHtmlAttr(meta.description || DEFAULT_OG_META.description);
   const safeUrl = escapeHtmlAttr(meta.url || DEFAULT_OG_META.url);
   const safeImage = meta.image ? escapeHtmlAttr(meta.image) : '';
+  const safeVideo = meta.video ? escapeHtmlAttr(meta.video) : '';
   const safeType = escapeHtmlAttr(meta.type || 'website');
 
   let out = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
@@ -884,6 +916,10 @@ export function injectDynamicOgMeta(html: string, meta: OpenGraphMeta): string {
   if (safeImage) {
     extraTags.push(`<meta property="og:image" content="${safeImage}" />`);
     extraTags.push(`<meta name="twitter:image" content="${safeImage}" />`);
+  }
+  if (safeVideo) {
+    extraTags.push(`<meta property="og:video" content="${safeVideo}" />`);
+    extraTags.push(`<meta property="og:video:type" content="video/mp4" />`);
   }
 
   out = out.replace(/<\/head>/i, `    ${extraTags.join('\n    ')}\n  </head>`);

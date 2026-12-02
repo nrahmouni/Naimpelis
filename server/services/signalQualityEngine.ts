@@ -9,19 +9,51 @@ export interface RankableVerifiedSignal {
   audioCodec?: string;
   epgVerified?: boolean;
   epgMatched?: boolean;
+  visualStatus?: 'live_match' | 'slate_waiting' | 'live_broadcast_other' | 'unknown';
 }
 
-export function rankVerifiedSignals<T extends RankableVerifiedSignal>(list: T[]): T[] {
+function visualStatusRank(status?: RankableVerifiedSignal['visualStatus']): number {
+  if (status === 'live_match') return 0;
+  if (status === 'live_broadcast_other') return 1;
+  if (status === 'slate_waiting') return 3;
+  return 2; // unknown / unprobed neutral
+}
+
+function isTvHeavyCodecOr4k(signal: RankableVerifiedSignal): boolean {
+  const vc = String(signal.videoCodec || '').toLowerCase();
+  const h = typeof signal.height === 'number' ? signal.height : 0;
+  return /hevc|h\.?265|x265|hvc1|hev1/i.test(vc) || h >= 2000;
+}
+
+export function rankVerifiedSignals<T extends RankableVerifiedSignal>(
+  list: T[],
+  options?: { tvMode?: boolean }
+): T[] {
   if (!Array.isArray(list) || list.length <= 1) return Array.isArray(list) ? [...list] : [];
+  const tvMode = Boolean(options?.tvMode);
   return [...list].sort((a, b) => {
+    const aVis = visualStatusRank(a.visualStatus);
+    const bVis = visualStatusRank(b.visualStatus);
+    if ((aVis === 3) !== (bVis === 3)) {
+      return aVis === 3 ? 1 : -1;
+    }
+
     // EPG Tier: 0 = verified & matched, 1 = unverified (neutral), 2 = verified mismatch
     const aEpgTier = a.epgVerified ? (a.epgMatched ? 0 : 2) : 1;
     const bEpgTier = b.epgVerified ? (b.epgMatched ? 0 : 2) : 1;
     if (aEpgTier !== bEpgTier) return aEpgTier - bEpgTier;
 
+    if (aVis !== bVis) return aVis - bVis;
+
     const aIncompatible = Boolean(a.mseIncompatible);
     const bIncompatible = Boolean(b.mseIncompatible);
     if (aIncompatible !== bIncompatible) return aIncompatible ? 1 : -1;
+
+    if (tvMode) {
+      const aHeavy = isTvHeavyCodecOr4k(a);
+      const bHeavy = isTvHeavyCodecOr4k(b);
+      if (aHeavy !== bHeavy) return aHeavy ? 1 : -1;
+    }
 
     const aErrors = typeof a.macroblockErrors === 'number' ? a.macroblockErrors : 0;
     const bErrors = typeof b.macroblockErrors === 'number' ? b.macroblockErrors : 0;

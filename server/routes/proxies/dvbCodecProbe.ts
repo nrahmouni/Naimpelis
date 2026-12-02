@@ -274,7 +274,9 @@ export function buildDvbLiveFfmpegArgs(options: {
   const isUhd4kStream =
     /\/stream\/6[4568]\//i.test(cleanUpstream) ||
     (probe ? probe.width >= 3000 || probe.height >= 1800 : false);
-  const isInterlaced = Boolean(probe && /^(tt|bb|tb|bt)$/i.test(probe.fieldOrder));
+  const isInterlaced = Boolean(
+    probe && /^(?:tt|bb|tb|bt|top|bottom|tff|bff)$/i.test(probe.fieldOrder)
+  );
   const isHighFps = Boolean(probe && probe.fps > 31);
 
   const probeMissingAudioParams = Boolean(
@@ -306,7 +308,8 @@ export function buildDvbLiveFfmpegArgs(options: {
       probe.audioCodec === 'aac' &&
       (!probe.audioProfile || /^(lc|main)$/i.test(probe.audioProfile)) &&
       (probe.audioSampleRate === undefined || probe.audioSampleRate > 0) &&
-      (probe.audioChannels === undefined || probe.audioChannels > 0)
+      (probe.audioChannels === undefined ||
+        (probe.audioChannels > 0 && probe.audioChannels <= 2))
   );
 
   const ffArgs: string[] = ['-hide_banner', '-loglevel', 'error'];

@@ -633,6 +633,34 @@ export function useTvSpatialRemote(callbacks: TvSpatialRemoteCallbacks) {
         action === 'LEFT' ||
         action === 'RIGHT'
       ) {
+        if (
+          (action === 'LEFT' || action === 'RIGHT') &&
+          active instanceof HTMLInputElement &&
+          active.type === 'range'
+        ) {
+          const step = Number(active.step) > 0 ? Number(active.step) : 1;
+          const minVal = active.min !== '' ? Number(active.min) : 0;
+          const maxVal = active.max !== '' ? Number(active.max) : 100;
+          const curVal = Number(active.value) || 0;
+          const nextVal = Math.max(
+            minVal,
+            Math.min(maxVal, curVal + (action === 'RIGHT' ? step : -step))
+          );
+          if (nextVal !== curVal) {
+            const setter = Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              'value'
+            )?.set;
+            if (setter) {
+              setter.call(active, String(nextVal));
+            } else {
+              active.value = String(nextVal);
+            }
+            active.dispatchEvent(new Event('input', { bubbles: true }));
+            active.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          return 'HANDLED';
+        }
         const candidates = getVisibleFocusables();
         const next = findNextSpatialTarget(active, action, candidates);
         if (next) {

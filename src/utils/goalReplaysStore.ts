@@ -1,4 +1,4 @@
-import type { ClipAspectRatio, GeneratedClipResult } from './instantClipRecorder';
+import type { ClipAspectRatio, ClipCropMode, GeneratedClipResult } from './instantClipRecorder';
 import type { GoalReplayItem } from '../components/player/GoalReplaysGallery';
 
 const DB_NAME = 'riffan_goal_replays_v1';
@@ -18,6 +18,8 @@ interface StoredGoalReplayRecord {
   captureCenterMs?: number;
   durationSec: number;
   aspectRatio: ClipAspectRatio;
+  cropMode?: ClipCropMode;
+  sharedId?: string;
   fileName: string;
   isMp4: boolean;
   mp4Blob: Blob;
@@ -54,6 +56,8 @@ function recordToGoalReplayItem(rec: StoredGoalReplayRecord): GoalReplayItem {
     fileName: rec.fileName,
     durationSec: rec.durationSec,
     aspectRatio: rec.aspectRatio,
+    cropMode: rec.cropMode,
+    sharedId: rec.sharedId,
     isMp4: rec.isMp4,
     posterBlob: rec.posterBlob,
     posterUrl,
@@ -118,6 +122,8 @@ export async function saveGoalReplayToDb(matchKey: string, item: GoalReplayItem)
     captureCenterMs: item.captureCenterMs,
     durationSec: item.clip.durationSec,
     aspectRatio: item.clip.aspectRatio,
+    cropMode: item.clip.cropMode,
+    sharedId: item.clip.sharedId,
     fileName: item.clip.fileName,
     isMp4: item.clip.isMp4,
     mp4Blob: item.clip.blob,
@@ -204,6 +210,8 @@ export async function updateGoalReplayInDb(
             ? {
                 durationSec: patch.clip.durationSec,
                 aspectRatio: patch.clip.aspectRatio,
+                cropMode: patch.clip.cropMode ?? existing.cropMode,
+                sharedId: patch.clip.sharedId ?? existing.sharedId,
                 fileName: patch.clip.fileName,
                 isMp4: patch.clip.isMp4,
                 mp4Blob: patch.clip.blob,

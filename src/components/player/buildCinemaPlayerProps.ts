@@ -54,6 +54,7 @@ export function buildCinemaProSettingsProps(args: {
   onChangeQuality: (idx: number) => void;
   onJumpToLive?: () => void;
   onOpenInstantClip?: () => void;
+  hasMatchContext?: boolean;
 }): PlayerProSettingsModalProps {
   return {
     isOpen: args.showProMenu,
@@ -98,6 +99,7 @@ export function buildCinemaProSettingsProps(args: {
     onChangeQuality: args.onChangeQuality,
     onJumpToLive: args.onJumpToLive,
     onOpenInstantClip: args.onOpenInstantClip,
+    hasMatchContext: args.hasMatchContext,
   };
 }
 

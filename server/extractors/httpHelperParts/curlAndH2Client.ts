@@ -29,6 +29,7 @@ export interface TrackRecord {
     | 'sports_channel'
     | 'tdt_hls'
     | 'elahmad_live'
+    | 'mediaset_live'
     | 'direct_hls'
     | 'direct_mp4'
     | 'youtube'

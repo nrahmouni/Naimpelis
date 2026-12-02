@@ -36,8 +36,16 @@ function readCookieValue(req: Request, name: string): string {
 
 function getBelixSessionKey(req: Request, res?: Response): string {
   const headerKey = String(req.headers['x-belix-session'] || '').trim();
-  if (/^[a-zA-Z0-9_-]{8,64}$/.test(headerKey)) return headerKey;
   const cookieKey = readCookieValue(req, 'belix_sid');
+  if (/^[a-zA-Z0-9_-]{8,64}$/.test(headerKey)) {
+    if (res && cookieKey !== headerKey) {
+      res.setHeader(
+        'Set-Cookie',
+        `belix_sid=${encodeURIComponent(headerKey)}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=21600`
+      );
+    }
+    return headerKey;
+  }
   if (/^[a-zA-Z0-9_-]{8,64}$/.test(cookieKey)) return cookieKey;
   if (res) {
     const newKey = crypto.randomBytes(16).toString('hex');
@@ -68,7 +76,10 @@ export function registerBelixRoutes(
   // Belix Xtream live session status (never exposes credentials)
   app.get('/api/belix/status', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const sessionKey = getBelixSessionKey(req);
+    const hasHeaderSid = /^[a-zA-Z0-9_-]{8,64}$/.test(
+      String(req.headers['x-belix-session'] || '').trim()
+    );
+    const sessionKey = getBelixSessionKey(req, hasHeaderSid ? res : undefined);
     res.json({ success: true, status: getBelixStatus(sessionKey) });
   });
 

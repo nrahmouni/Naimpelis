@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { SecondaryHlsStage } from '../SecondaryHlsStage';
 import type {
@@ -16,11 +16,20 @@ import type { ParsedSubtitleCue } from '../../utils/subtitles';
 import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
 import { useAppStore } from '../../store/useAppStore';
+import {
+  SVG_ENHANCER_FILTER_ID,
+  resolveEffectiveEnhancerParams,
+  resolveEnhancerCategory,
+  shouldBypassWebGlEnhancer,
+} from '../../utils/videoImageEnhancer';
 import type { NativeCinemaPlayerProps, StreamRefreshPhase } from './playerTypes';
 import { CloudBrowserOverlay } from './CloudBrowserOverlay';
 import { EmbedStagePanel } from './EmbedStagePanel';
+import { EnhancerSplitOverlay } from './EnhancerSplitOverlay';
 import { IdleStandbyStage } from './IdleStandbyStage';
+import { ImageEnhancerQuickControl } from './ImageEnhancerQuickControl';
 import { MiniPlayerHud } from './MiniPlayerHud';
+import { WebGlVideoEnhancerCanvas } from './WebGlVideoEnhancerCanvas';
 import { PlayerStageOverlays } from './PlayerStageOverlays';
 import { PlayerTopHudBar } from './PlayerTopHudBar';
 import { PlayerTransportBar, type GoalTimelinePin } from './PlayerTransportBar';
@@ -170,6 +179,7 @@ export interface PlayerViewportContentProps {
   onOpenInstantClip?: () => void;
   goalTimelinePins?: GoalTimelinePin[];
   proSettingsProps?: PlayerProSettingsModalProps;
+  hasMatchContext?: boolean;
   videoCallbacks: {
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLVideoElement>) => void;
     onEnded: (e: React.SyntheticEvent<HTMLVideoElement>) => void;
@@ -210,16 +220,78 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
       ? 'grid grid-cols-1 md:grid-cols-2 grid-rows-2 md:grid-rows-1 gap-1 bg-[var(--bg-obsidian)]'
       : 'block';
 
+  const activeWorld = useAppStore((s) => s.activeWorld);
   const videoFilterPreset = useAppStore((s) => s.videoFilterPreset);
-  const videoFilterClass =
-    videoFilterPreset === 'oled'
-      ? 'contrast-[1.12] brightness-[0.96] saturate-[1.1]'
-      : videoFilterPreset === 'vivid'
-      ? 'saturate-[1.25] contrast-[1.06]'
-      : videoFilterPreset === 'technicolor'
-      ? 'saturate-[1.35] contrast-[1.1] -hue-rotate-3'
-      : videoFilterPreset === 'cyberpunk'
-      ? 'contrast-[1.14] saturate-[1.3] hue-rotate-15'
+  const enhancerCategory = resolveEnhancerCategory({
+    isLive: p.videoState.isLive,
+    hasMatchContext: p.hasMatchContext,
+    activeWorld,
+    title: p.videoState.title,
+    subtitle: p.videoState.subtitle,
+  });
+  const enhancerConfig = useAppStore((s) => s.imageEnhancerByCategory[enhancerCategory]);
+  const enhancerSplitView = useAppStore((s) => s.enhancerSplitView);
+  const enhancerSplitPercent = useAppStore((s) => s.enhancerSplitPercent);
+  const setEnhancerSplitView = useAppStore((s) => s.setEnhancerSplitView);
+  const setEnhancerSplitPercent = useAppStore((s) => s.setEnhancerSplitPercent);
+  const setEnhancerActiveEngine = useAppStore((s) => s.setEnhancerActiveEngine);
+
+  const activeQualityHeight = useMemo(() => {
+    if (p.selectedQuality >= 0) {
+      const level = p.qualityLevels.find((q) => q.index === p.selectedQuality);
+      if (level?.height) return level.height;
+    }
+    return p.autoActiveHeight;
+  }, [p.qualityLevels, p.selectedQuality, p.autoActiveHeight]);
+
+  const enhancerParams = useMemo(
+    () =>
+      resolveEffectiveEnhancerParams({
+        config: enhancerConfig,
+        category: enhancerCategory,
+        streamHeightPx: activeQualityHeight,
+        legacyFilterPreset: videoFilterPreset,
+      }),
+    [enhancerConfig, enhancerCategory, activeQualityHeight, videoFilterPreset]
+  );
+
+  const [webglRejectedUrl, setWebglRejectedUrl] = useState<string | null>(null);
+  const [webglActiveReady, setWebglActiveReady] = useState(false);
+
+  useEffect(() => {
+    setWebglActiveReady(false);
+    setWebglRejectedUrl(null);
+  }, [p.videoState.url]);
+
+  const bypassWebGlForTv = shouldBypassWebGlEnhancer(p.isTvMode);
+
+  const canMountWebGl =
+    enhancerConfig.enabled &&
+    isNativePlayable &&
+    !p.isMinimized &&
+    !isMultiGrid &&
+    !p.batterySaverTvMode &&
+    !bypassWebGlForTv &&
+    webglRejectedUrl !== p.videoState.url;
+
+  useEffect(() => {
+    if (!enhancerParams.enabled) {
+      setEnhancerActiveEngine('off');
+      return;
+    }
+    if (canMountWebGl && webglActiveReady) {
+      setEnhancerActiveEngine('webgl2');
+      return;
+    }
+    setEnhancerActiveEngine('svg_css');
+  }, [enhancerParams.enabled, canMountWebGl, webglActiveReady, setEnhancerActiveEngine]);
+
+  const useCssFallbackFilter = enhancerParams.enabled && !(canMountWebGl && webglActiveReady);
+  const legacyHueClass =
+    !enhancerConfig.enabled && videoFilterPreset === 'technicolor'
+      ? '-hue-rotate-3'
+      : !enhancerConfig.enabled && videoFilterPreset === 'cyberpunk'
+      ? 'hue-rotate-15'
       : '';
 
   const rotatedW = p.rotatedBox?.width || p.viewportDims.h;
@@ -255,6 +327,20 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
           : 'relative w-full h-full overflow-hidden select-none'
       }
     >
+      {enhancerConfig.enabled && (
+        <svg aria-hidden="true" className="absolute w-0 h-0 overflow-hidden pointer-events-none">
+          <defs>
+            <filter id={SVG_ENHANCER_FILTER_ID} colorInterpolationFilters="sRGB">
+              <feConvolveMatrix
+                order="3"
+                kernelMatrix={enhancerParams.svgConvolveKernel}
+                preserveAlpha="true"
+              />
+            </filter>
+          </defs>
+        </svg>
+      )}
+
       <PlayerTopHudBar
         videoState={p.videoState}
         isTvMode={p.isTvMode}
@@ -277,6 +363,16 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         activeSubId={p.activeSubId}
         canUseNativePiPOrCast={p.canUseNativePiPOrCast}
         voiceSlot={p.voiceSlot}
+        enhancerSlot={
+          p.isTvMode ? (
+            <ImageEnhancerQuickControl
+              lang={p.lang}
+              category={enhancerCategory}
+              isNativeStream={isNativePlayable}
+              tvHudStyle
+            />
+          ) : undefined
+        }
         onDirectCastToTv={() => {
           void p.handleDirectCastToTv();
         }}
@@ -326,7 +422,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
                     ? 'ring-2 ring-inset ring-emerald-400/80'
                     : 'border border-white/[0.08]'
                 }`
-              : 'w-full h-full'
+              : 'relative w-full h-full'
           }
         >
           <video
@@ -357,14 +453,65 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
             onPlaying={p.videoCallbacks.onPlaying}
             onPause={p.videoCallbacks.onPause}
             onVolumeChange={p.videoCallbacks.onVolumeChange}
+            style={
+              useCssFallbackFilter && !enhancerSplitView
+                ? { filter: enhancerParams.svgFilterCss }
+                : undefined
+            }
             className={`w-full h-full ${
               p.tvAspectMode === 'cover'
                 ? 'object-cover'
                 : p.tvAspectMode === 'fill'
                 ? 'object-fill'
                 : 'object-contain'
-            } ${videoFilterClass} bg-black cursor-pointer [transform:translateZ(0)]`}
+            } ${legacyHueClass} bg-black cursor-pointer [transform:translateZ(0)]`}
           />
+
+          {canMountWebGl && (
+            <WebGlVideoEnhancerCanvas
+              videoRef={p.videoRef}
+              params={enhancerParams}
+              aspectMode={p.tvAspectMode}
+              splitView={enhancerSplitView}
+              splitPercent={enhancerSplitPercent}
+              pausedByThermal={p.batterySaverTvMode || p.isMinimized}
+              onEngineReady={() => setWebglActiveReady(true)}
+              onEngineFallback={() => {
+                setWebglActiveReady(false);
+                setWebglRejectedUrl(p.videoState.url);
+              }}
+            />
+          )}
+
+          {!canMountWebGl &&
+            enhancerParams.enabled &&
+            enhancerSplitView &&
+            isNativePlayable &&
+            !p.isMinimized && (
+              <div
+                aria-hidden="true"
+                style={{
+                  left: `${enhancerSplitPercent}%`,
+                  backdropFilter: enhancerParams.cssOnlyFilter,
+                  WebkitBackdropFilter: enhancerParams.cssOnlyFilter,
+                }}
+                className="absolute inset-y-0 right-0 pointer-events-none z-[15]"
+              />
+            )}
+
+          {enhancerParams.enabled &&
+            enhancerSplitView &&
+            isNativePlayable &&
+            !p.isMinimized &&
+            !isMultiGrid && (
+              <EnhancerSplitOverlay
+                lang={p.lang}
+                splitPercent={enhancerSplitPercent}
+                shouldRotate90={p.shouldRotate90}
+                onChangePercent={setEnhancerSplitPercent}
+                onClose={() => setEnhancerSplitView(false)}
+              />
+            )}
 
           {isMultiGrid && (
             <div
@@ -439,6 +586,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
                 p.onRetrySecondarySlot ? () => p.onRetrySecondarySlot?.(slotIdx) : undefined
               }
               onCloseSecondary={() => p.onCloseSecondaryStream?.(slotIdx)}
+              enhancerFilter={enhancerParams.enabled ? enhancerParams.svgFilterCss : undefined}
             />
           ))}
       </div>
@@ -463,6 +611,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
               p.onRetrySecondarySlot ? () => p.onRetrySecondarySlot?.(0) : undefined
             }
             onCloseSecondary={() => p.onCloseSecondaryStream?.(0)}
+            enhancerFilter={enhancerParams.enabled ? enhancerParams.svgFilterCss : undefined}
           />
         )}
 
@@ -535,40 +684,58 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
       />
 
       {p.videoState.mode === 'youtube' && (
-        <PlayerYoutubeStage
-          containerId={p.ytContainerId}
-          isMinimized={p.isMinimized}
-          isMuted={p.isMuted}
-          lang={p.lang}
-          onToggleMute={p.handleToggleMute}
-        />
+        <div
+          className="w-full h-full"
+          style={
+            enhancerParams.enabled && !p.isMinimized
+              ? { filter: enhancerParams.cssOnlyFilter }
+              : undefined
+          }
+        >
+          <PlayerYoutubeStage
+            containerId={p.ytContainerId}
+            isMinimized={p.isMinimized}
+            isMuted={p.isMuted}
+            lang={p.lang}
+            onToggleMute={p.handleToggleMute}
+          />
+        </div>
       )}
 
       {p.videoState.mode === 'embed' && p.videoState.url && (
-        <EmbedStagePanel
-          lang={p.lang}
-          videoState={p.videoState}
-          isExtracting={p.isExtracting}
-          isMinimized={p.isMinimized}
-          isMobileExternal={p.isMobileExternal}
-          externalWinState={p.externalWinState}
-          externalTargetUrl={p.externalTargetUrl}
-          embedWatchdogPhase={p.embedWatchdogPhase}
-          activeEmbedInlineUrl={p.activeEmbedInlineUrl}
-          activeEmbedDirectUrl={p.activeEmbedDirectUrl}
-          lastAttemptedEmbedUrl={p.lastAttemptedEmbedUrl}
-          embedRescueDismissedUrl={p.embedRescueDismissedUrl}
-          setEmbedRescueDismissedUrl={p.setEmbedRescueDismissedUrl}
-          onPrevEpisode={p.onPrevEpisode}
-          onNextEpisode={p.onNextEpisode}
-          onOpenControlledExternalWindow={p.openControlledExternalWindow}
-          onFocusExternalWindow={p.handleFocusExternalWindow}
-          onCloseExternalWindow={p.handleCloseExternalWindow}
-          onSelectExternalServer={p.handleSelectExternalServer}
-          onMarkInlineServerWorking={p.handleMarkInlineServerWorking}
-          onRetryInlineEmbed={p.handleRetryInlineEmbed}
-          onOpenInCloudBrowser={p.onOpenInCloudBrowser}
-        />
+        <div
+          className="w-full h-full"
+          style={
+            enhancerParams.enabled && !p.isMinimized
+              ? { filter: enhancerParams.cssOnlyFilter }
+              : undefined
+          }
+        >
+          <EmbedStagePanel
+            lang={p.lang}
+            videoState={p.videoState}
+            isExtracting={p.isExtracting}
+            isMinimized={p.isMinimized}
+            isMobileExternal={p.isMobileExternal}
+            externalWinState={p.externalWinState}
+            externalTargetUrl={p.externalTargetUrl}
+            embedWatchdogPhase={p.embedWatchdogPhase}
+            activeEmbedInlineUrl={p.activeEmbedInlineUrl}
+            activeEmbedDirectUrl={p.activeEmbedDirectUrl}
+            lastAttemptedEmbedUrl={p.lastAttemptedEmbedUrl}
+            embedRescueDismissedUrl={p.embedRescueDismissedUrl}
+            setEmbedRescueDismissedUrl={p.setEmbedRescueDismissedUrl}
+            onPrevEpisode={p.onPrevEpisode}
+            onNextEpisode={p.onNextEpisode}
+            onOpenControlledExternalWindow={p.openControlledExternalWindow}
+            onFocusExternalWindow={p.handleFocusExternalWindow}
+            onCloseExternalWindow={p.handleCloseExternalWindow}
+            onSelectExternalServer={p.handleSelectExternalServer}
+            onMarkInlineServerWorking={p.handleMarkInlineServerWorking}
+            onRetryInlineEmbed={p.handleRetryInlineEmbed}
+            onOpenInCloudBrowser={p.onOpenInCloudBrowser}
+          />
+        </div>
       )}
 
       {p.videoState.mode === 'cloud' && (

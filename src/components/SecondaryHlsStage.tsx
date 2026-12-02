@@ -28,6 +28,7 @@ interface SecondaryHlsStageProps {
   onToggleLayout?: () => void;
   onRetryStream?: () => void;
   onCloseSecondary: () => void;
+  enhancerFilter?: string;
 }
 
 const MAX_HLS_RECOVERIES = 2;
@@ -44,6 +45,7 @@ export const SecondaryHlsStage: React.FC<SecondaryHlsStageProps> = ({
   onToggleLayout,
   onRetryStream,
   onCloseSecondary,
+  enhancerFilter,
 }) => {
   const secVideoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -234,6 +236,7 @@ export const SecondaryHlsStage: React.FC<SecondaryHlsStageProps> = ({
           ca: 'Toca per escoltar aquesta pantalla',
           en: 'Tap to focus audio on this screen',
         })}
+        style={enhancerFilter ? { filter: enhancerFilter } : undefined}
         className="w-full h-full object-contain bg-black cursor-pointer"
       />
 

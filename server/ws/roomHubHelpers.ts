@@ -136,6 +136,8 @@ export interface TvPairingSession {
     roomName: string;
     tvAuthToken: string;
     claimedBy: string;
+    belixSessionKey?: string;
+    hdrPreset?: string;
   };
 }
 

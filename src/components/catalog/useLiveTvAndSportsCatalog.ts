@@ -9,6 +9,8 @@ import type {
 } from '../../types';
 import { useAppStore } from '../../store/useAppStore';
 import { buildChannelFavId, sanitizeItemKey } from '../../utils/storage';
+import { isGoogleTvEnvironment, isTizenTvRuntime } from '../../utils/tvSpatialNav';
+import { isWebOsTvRuntime } from '../../utils/webosRuntime';
 import { getChannelRegionMeta, type TvRegionId } from '../ui/ChannelLogoBadge';
 import type { CatalogSection } from './catalogConstants';
 
@@ -194,8 +196,14 @@ export function useLiveTvAndSportsCatalog({
             }
           });
 
+        const tdtCatalogUrl = isGoogleTvEnvironment()
+          ? `/api/catalog/tdt?device=tv&platform=${
+              isTizenTvRuntime() ? 'tizen' : isWebOsTvRuntime() ? 'webos' : 'tv'
+            }`
+          : '/api/catalog/tdt';
+
         await Promise.allSettled([
-          fetchBucket('/api/catalog/tdt', 'base'),
+          fetchBucket(tdtCatalogUrl, 'base'),
           fetchBucket('/api/rbtv/channels', 'rbtv'),
           fetchBucket('/api/belix/channels?includeAll=1', 'belix'),
           fetchBucket('/api/catalog/world-tv', 'world'),

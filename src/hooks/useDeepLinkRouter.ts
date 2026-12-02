@@ -104,6 +104,7 @@ export function useDeepLinkRouter({
   const requestedMovieModal = useAppStore((s) => s.requestedMovieModal);
   const requestedSeriesModal = useAppStore((s) => s.requestedSeriesModal);
   const requestedMatchSlug = useAppStore((s) => s.requestedMatchSlug);
+  const requestedSharedGoalId = useAppStore((s) => s.requestedSharedGoalId);
   const activeServerId = useAppStore((s) => s.activeServerId);
 
   const resolveAndApplyRoute = useCallback(
@@ -250,7 +251,7 @@ export function useDeepLinkRouter({
       if (target.kind === 'goalClip') {
         store.setFutbolTab('matches');
         enterWorldRef.current('futbol');
-        showAppShareToast(`⚽ Gol sincronizado: /gol/${target.clipId}`);
+        store.setRequestedSharedGoalId(target.clipId);
         return;
       }
 
@@ -381,7 +382,7 @@ export function useDeepLinkRouter({
     if (typeof window === 'undefined') return;
     if (sessionMode !== 'solo' || !hasEnteredApp) return;
     if (isTvMode || isTvPairLobby || isAdsPageOpen || isAdminPage || isSamsungPage || isWebOsPage || deepLinkResolving) return;
-    if (requestedMovieModal || requestedSeriesModal || requestedMatchSlug) return;
+    if (requestedMovieModal || requestedSeriesModal || requestedMatchSlug || requestedSharedGoalId) return;
 
     let nextRoute = '/';
     if (activeWorld === 'cine') {
@@ -485,6 +486,7 @@ export function useDeepLinkRouter({
     requestedMovieModal,
     requestedSeriesModal,
     requestedMatchSlug,
+    requestedSharedGoalId,
     activeWorld,
     cineTab,
     cineCastellano,

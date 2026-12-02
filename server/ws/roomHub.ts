@@ -381,6 +381,8 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
     targetRoomId: string;
     roomNameHint?: string;
     claimedByRaw?: string;
+    belixSessionKey?: string;
+    hdrPreset?: string;
   }):
     | { ok: true; code: string; roomId: string; roomName: string; tvAuthToken: string }
     | { ok: false; error: string } {
@@ -420,12 +422,18 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
     const claimedBy = String(params.claimedByRaw || 'Móvil')
       .trim()
       .slice(0, 32);
+    const rawBelixSid = String(params.belixSessionKey || '').trim();
+    const belixSessionKey = /^[a-zA-Z0-9_-]{8,64}$/.test(rawBelixSid) ? rawBelixSid : undefined;
+    const rawHdrPreset = String(params.hdrPreset || '').trim().toLowerCase();
+    const hdrPreset = /^(auto|futbol|cine|sd|off)$/.test(rawHdrPreset) ? rawHdrPreset : undefined;
 
     session.pairedPayload = {
       roomId: targetRoomId,
       roomName: room.name,
       tvAuthToken,
       claimedBy,
+      ...(belixSessionKey ? { belixSessionKey } : {}),
+      ...(hdrPreset ? { hdrPreset } : {}),
     };
     session.expiresAt = Date.now() + 90 * 1000;
     tvPairingSessions.set(code, session, 90_000);
@@ -451,6 +459,8 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
               tvAuthToken,
               claimedBy,
               pairedBy: claimedBy,
+              ...(belixSessionKey ? { belixSessionKey } : {}),
+              ...(hdrPreset ? { hdrPreset } : {}),
             },
           })
         );

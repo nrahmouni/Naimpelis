@@ -27,13 +27,22 @@ import {
   type ActiveGoalSyncStatus,
 } from './player/GoalReplaysGallery';
 import {
+  captureServerLiveWindowAsMp4,
+  compileGoalHighlightsMp4,
   exportHlsBufferWindowAsMp4,
   loadPreferredClipAspect,
+  loadPreferredCropMode,
+  publishGoalClipToServer,
   renderClipBlobToMp4,
   RollingClipBufferController,
+  savePreferredClipAspect,
+  savePreferredCropMode,
+  trimRenderedClipMp4,
   type ClipAspectRatio,
+  type ClipCropMode,
   type GeneratedClipResult,
 } from '../utils/instantClipRecorder';
+import { useLiveVisualWatchdog } from '../hooks/playback/useLiveVisualWatchdog';
 import type { HlsSegmentDvrBuffer } from '../utils/hlsSegmentDvrBuffer';
 import { GoalAudioSyncController } from '../utils/goalAudioSpikeDetector';
 import { createAudioEnergyMonitor } from '../utils/videoAudioTap';
@@ -157,9 +166,14 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   const [preferredClipAspect, setPreferredClipAspect] = useState<ClipAspectRatio>(() =>
     loadPreferredClipAspect()
   );
+  const [preferredCropMode, setPreferredCropMode] = useState<ClipCropMode>(() =>
+    loadPreferredCropMode()
+  );
   const [goalReplays, setGoalReplays] = useState<GoalReplayItem[]>([]);
   const [isCapturingGoalReplay, setIsCapturingGoalReplay] = useState(false);
   const [shiftingReplayId, setShiftingReplayId] = useState<string | null>(null);
+  const [trimmingReplayId, setTrimmingReplayId] = useState<string | null>(null);
+  const [isCompilingHighlights, setIsCompilingHighlights] = useState(false);
   const [dvrRange, setDvrRange] = useState<{ start: number; end: number } | null>(null);
   const hlsDvrBufferRef = useRef<HlsSegmentDvrBuffer | null>(null);
   const rollingClipBufferRef = useRef<RollingClipBufferController | null>(null);
@@ -610,6 +624,14 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     />
   ) : null;
 
+  const { visualStatusByUrl } = useLiveVisualWatchdog({
+    videoState,
+    matchContext,
+    isMinimized,
+    onSelectTrack,
+    showTransientToast,
+  });
+
   const currentMatchStorageKey = matchContext
     ? `${matchContext.homeTeam}__${matchContext.awayTeam}`
     : videoState.url || 'riffan_live_stream';
@@ -658,8 +680,9 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       // Clone ObjectURLs independently so closing/cleaning modals cannot revoke gallery URLs
       const clonedUrl = URL.createObjectURL(clip.blob);
       const clonedPosterUrl = clip.posterBlob ? URL.createObjectURL(clip.posterBlob) : undefined;
+      const itemId = `goal_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const item: GoalReplayItem = {
-        id: `goal_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        id: itemId,
         title: meta.title,
         minuteLabel: meta.minuteLabel,
         scoreLabel: meta.scoreLabel,
@@ -682,8 +705,36 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         return next;
       });
       void saveGoalReplayToDb(currentMatchStorageKey, item);
+
+      // Publish clip in background so /gol/:clipId share links work seamlessly across devices
+      if (!item.clip.sharedId && item.clip.blob.size > 1024) {
+        const matchLabel = matchContext
+          ? `${matchContext.homeShort || matchContext.homeTeam} vs ${matchContext.awayShort || matchContext.awayTeam}`
+          : videoState.title || 'RiffanTV';
+        void publishGoalClipToServer({
+          clip: item.clip,
+          requestedId: itemId,
+          title: item.title,
+          matchTitle: matchLabel,
+          minuteLabel: item.minuteLabel,
+          scoreLabel: item.scoreLabel,
+        }).then((pub) => {
+          if (!pub?.clipId) return;
+          setGoalReplays((prev) => {
+            const next = prev.map((r) =>
+              r.id === itemId ? { ...r, clip: { ...r.clip, sharedId: pub.clipId } } : r
+            );
+            goalReplaysRef.current = next;
+            return next;
+          });
+          const latest = goalReplaysRef.current.find((r) => r.id === itemId);
+          if (latest) {
+            void updateGoalReplayInDb(itemId, { clip: latest.clip });
+          }
+        });
+      }
     },
-    [currentMatchStorageKey]
+    [currentMatchStorageKey, matchContext, videoState.title]
   );
 
   const handleDeleteGoalReplay = useCallback((id: string) => {
@@ -723,8 +774,15 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       const hlsBufferedSec = hlsBuf?.getBufferedSeconds() || 0;
       const rollingCtrl = rollingClipBufferRef.current;
       const rollingBufferedSec = rollingCtrl?.getBufferedSeconds() || 0;
+      const canServerLiveFallback =
+        Boolean(videoState.isLive && videoState.url) &&
+        (videoState.mode === 'hls' || videoState.mode === 'direct');
 
-      if (hlsBufferedSec < 5 && (!rollingCtrl || rollingBufferedSec < 5)) {
+      if (
+        hlsBufferedSec < 5 &&
+        (!rollingCtrl || rollingBufferedSec < 5) &&
+        !canServerLiveFallback
+      ) {
         if (opts?.goalKey) {
           recordedGoalKeysRef.current.delete(opts.goalKey);
         }
@@ -738,7 +796,9 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       }
 
       const ratio = loadPreferredClipAspect();
+      const activeCrop = loadPreferredCropMode();
       setPreferredClipAspect(ratio);
+      setPreferredCropMode(activeCrop);
       const matchName = matchContext
         ? `${matchContext.homeShort || matchContext.homeTeam} vs ${matchContext.awayShort || matchContext.awayTeam}`
         : videoState.title || 'RiffanTV';
@@ -748,6 +808,16 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       const scoreLabel = `${hScore}-${aScore}`;
       const scorebugLabel = buildBroadcastScorebugLabel(hScore, aScore, minuteLabel);
       const title = opts?.scorerLabel ? `Gol · ${opts.scorerLabel}` : `Gol · ${matchName}`;
+
+      // Check passive acoustic crowd-roar memory if user manually tapped Capture Goal
+      const recentAudioRoar =
+        opts?.centerTimestampMs === undefined && opts?.centerMediaTimeSec === undefined
+          ? goalAudioSyncRef.current?.getLatestSignificantRoarPeak(50_000)
+          : null;
+      const effectiveCenterMs = opts?.centerTimestampMs ?? recentAudioRoar?.timestampMs;
+      const effectiveMediaSec = opts?.centerMediaTimeSec ?? recentAudioRoar?.mediaTimeSec;
+      const useServerAudioAutoCenter =
+        effectiveCenterMs === undefined && effectiveMediaSec === undefined;
 
       setIsCapturingGoalReplay(true);
       setActiveGoalSync((curr) => {
@@ -773,27 +843,42 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       });
       try {
         let clip: GeneratedClipResult;
-        let resolvedCenterMs: number | undefined = opts?.centerTimestampMs;
+        let resolvedCenterMs: number | undefined = effectiveCenterMs;
 
         if (hlsBuf && hlsBufferedSec >= 5) {
           const hlsRes = await exportHlsBufferWindowAsMp4({
             hlsBuffer: hlsBuf,
             aspectRatio: ratio,
+            cropMode: activeCrop,
+            autoCenterAudio: useServerAudioAutoCenter,
             title: `${matchName} ${scoreLabel}`,
             scoreLabel: scorebugLabel,
-            centerTimestampMs: opts?.centerTimestampMs,
-            centerMediaTimeSec: opts?.centerMediaTimeSec,
+            centerTimestampMs: effectiveCenterMs,
+            centerMediaTimeSec: effectiveMediaSec,
             preSec: 18,
             postSec: 10,
-            fromEndSec: opts?.centerTimestampMs || opts?.centerMediaTimeSec !== undefined ? undefined : 28,
+            fromEndSec:
+              effectiveCenterMs !== undefined || effectiveMediaSec !== undefined ? undefined : 28,
           });
           clip = hlsRes;
           resolvedCenterMs = hlsRes.centerTimestampMs;
-        } else if (rollingCtrl) {
+        } else if (rollingCtrl && rollingBufferedSec >= 5) {
           clip = await rollingCtrl.exportLastSecondsAsMp4({
             seconds: 28,
             aspectRatio: ratio,
             title: `${matchName} ${scoreLabel}`,
+          });
+          resolvedCenterMs = Date.now() - 14_000;
+        } else if (canServerLiveFallback) {
+          clip = await captureServerLiveWindowAsMp4({
+            streamUrl: videoState.url,
+            aspectRatio: ratio,
+            cropMode: activeCrop,
+            title,
+            matchTitle: matchName,
+            scoreLabel: scorebugLabel || scoreLabel,
+            minuteLabel,
+            durationSec: 28,
           });
           resolvedCenterMs = Date.now() - 14_000;
         } else {
@@ -839,12 +924,155 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     [
       matchContext,
       videoState.title,
+      videoState.isLive,
+      videoState.url,
+      videoState.mode,
       buildBroadcastScorebugLabel,
       addGoalReplayFromClip,
       showTransientToast,
       scheduleClearGoalSync,
     ]
   );
+
+  const handleChangeAspectRatioPref = useCallback((aspect: ClipAspectRatio) => {
+    savePreferredClipAspect(aspect);
+    setPreferredClipAspect(aspect);
+  }, []);
+
+  const handleChangeCropModePref = useCallback((mode: ClipCropMode) => {
+    savePreferredCropMode(mode);
+    setPreferredCropMode(mode);
+  }, []);
+
+  const handleTrimGoalReplay = useCallback(
+    async (id: string, startSec: number, endSec: number) => {
+      const target = goalReplaysRef.current.find((r) => r.id === id);
+      if (!target) return;
+      setTrimmingReplayId(id);
+      try {
+        const trimmed = await trimRenderedClipMp4({
+          clipId: target.clip.sharedId,
+          clip: target.clip,
+          startSec,
+          endSec,
+        });
+        const freshUrl = URL.createObjectURL(trimmed.blob);
+        const freshPosterUrl = trimmed.posterBlob ? URL.createObjectURL(trimmed.posterBlob) : undefined;
+        URL.revokeObjectURL(trimmed.blobUrl);
+        if (trimmed.posterUrl) URL.revokeObjectURL(trimmed.posterUrl);
+
+        const nextClip: GeneratedClipResult = {
+          ...trimmed,
+          blobUrl: freshUrl,
+          posterUrl: freshPosterUrl,
+          sharedId: undefined,
+        };
+
+        setGoalReplays((prev) => {
+          const updated = prev.map((r) => {
+            if (r.id !== id) return r;
+            revokeReplayUrls(r);
+            return { ...r, clip: nextClip };
+          });
+          goalReplaysRef.current = updated;
+          return updated;
+        });
+        void updateGoalReplayInDb(id, { clip: nextClip });
+
+        // Re-publish updated trimmed clip silently for fresh /gol link
+        const matchLabel = matchContext
+          ? `${matchContext.homeShort || matchContext.homeTeam} vs ${matchContext.awayShort || matchContext.awayTeam}`
+          : videoState.title || 'RiffanTV';
+        void publishGoalClipToServer({
+          clip: nextClip,
+          requestedId: target.id,
+          title: target.title,
+          matchTitle: matchLabel,
+          minuteLabel: target.minuteLabel,
+          scoreLabel: target.scoreLabel,
+        }).then((pub) => {
+          if (!pub?.clipId) return;
+          setGoalReplays((prev) => {
+            const updated = prev.map((r) =>
+              r.id === id ? { ...r, clip: { ...r.clip, sharedId: pub.clipId } } : r
+            );
+            goalReplaysRef.current = updated;
+            return updated;
+          });
+        });
+
+        showTransientToast(`✂️ Clip recortado (${Math.round(endSec - startSec)}s)`);
+      } catch {
+        showTransientToast('No se pudo recortar el clip seleccionado');
+      } finally {
+        setTrimmingReplayId(null);
+      }
+    },
+    [matchContext, videoState.title, showTransientToast]
+  );
+
+  const handleCompileHighlights = useCallback(async () => {
+    const valid = goalReplaysRef.current.filter((r) => !r.isDisallowedVar);
+    if (valid.length < 2) {
+      showTransientToast('Necesitas al menos 2 goles válidos para compilar el resumen');
+      return;
+    }
+
+    setIsCompilingHighlights(true);
+    try {
+      const matchName = matchContext
+        ? `${matchContext.homeShort || matchContext.homeTeam} vs ${matchContext.awayShort || matchContext.awayTeam}`
+        : videoState.title || 'RiffanTV';
+
+      const ordered = [...valid].reverse();
+      const clipIds: string[] = [];
+      for (const item of ordered) {
+        if (item.clip.sharedId) {
+          clipIds.push(item.clip.sharedId);
+        } else if (item.clip.blob && item.clip.blob.size > 1024) {
+          const pub = await publishGoalClipToServer({
+            clip: item.clip,
+            requestedId: item.id,
+            title: item.title,
+            matchTitle: matchName,
+            minuteLabel: item.minuteLabel,
+            scoreLabel: item.scoreLabel,
+          });
+          if (pub?.clipId) {
+            clipIds.push(pub.clipId);
+          }
+        }
+      }
+
+      if (clipIds.length < 2) {
+        showTransientToast('Sincroniza o espera unos segundos para compilar los goles');
+        return;
+      }
+
+      const hScore = matchContext?.homeScore ?? '-';
+      const aScore = matchContext?.awayScore ?? '-';
+      const compiled = await compileGoalHighlightsMp4({
+        clipIds,
+        title: `Resumen · ${matchName}`,
+        matchTitle: matchName,
+        scoreLabel: `${hScore}-${aScore}`,
+      });
+
+      addGoalReplayFromClip(compiled, {
+        title: `Resumen (${clipIds.length} goles)`,
+        minuteLabel: 'HIGHLIGHTS',
+        scoreLabel: `${hScore}-${aScore}`,
+        source: 'manual_goal',
+      });
+      URL.revokeObjectURL(compiled.blobUrl);
+      if (compiled.posterUrl) URL.revokeObjectURL(compiled.posterUrl);
+      showTransientToast(`🎬 Resumen compilado (${clipIds.length} goles)`);
+    } catch {
+      showTransientToast('No se pudo compilar el resumen del partido');
+    } finally {
+      setIsCompilingHighlights(false);
+    }
+  }, [matchContext, videoState.title, addGoalReplayFromClip, showTransientToast]);
 
   const handleShiftGoalReplay = useCallback(
     async (id: string, deltaSec: number) => {
@@ -865,6 +1093,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         const reclipped = await exportHlsBufferWindowAsMp4({
           hlsBuffer: hlsBuf,
           aspectRatio: target.clip.aspectRatio,
+          cropMode: target.clip.cropMode || loadPreferredCropMode(),
           title: `${matchName} ${target.scoreLabel}`,
           scoreLabel: scorebugLabel,
           centerTimestampMs: nextCenterMs,
@@ -1079,12 +1308,12 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     }
   }, [localPlaying]);
 
-  // Crowd & Narrator Audio Roar Spike Detector for exact IPTV stream sync
+  // Crowd & Narrator Audio Roar Spike Detector for exact IPTV stream sync (passive peaks always sampled for live sports)
   useEffect(() => {
     const video = videoRef.current;
     const isLiveAudioTrackable =
       Boolean(videoState.isLive) &&
-      autoGoalClipEnabled &&
+      (autoGoalClipEnabled || Boolean(matchContext)) &&
       (videoState.mode === 'hls' || videoState.mode === 'direct') &&
       !isMinimized;
 
@@ -1115,7 +1344,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       (rms, ts, mediaTimeSec) => {
         syncCtrl.pushAudioSample(rms, ts, mediaTimeSec);
       },
-      { intervalMs: 250, attachIfMissing: true }
+      { intervalMs: 280, attachIfMissing: true }
     );
 
     return () => {
@@ -1130,6 +1359,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     videoState.mode,
     videoState.url,
     autoGoalClipEnabled,
+    Boolean(matchContext),
     isMinimized,
     captureGoalToGallery,
   ]);
@@ -1604,6 +1834,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     onChangeQuality: handleChangeQuality,
     onJumpToLive: handleJumpToLive,
     onOpenInstantClip: handleOpenInstantClip,
+    hasMatchContext: Boolean(matchContext),
   });
 
   const effectiveMultiCount =
@@ -1710,6 +1941,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           onOpenInstantClip={handleOpenInstantClip}
           goalTimelinePins={goalTimelinePins}
           proSettingsProps={proSettingsProps}
+          hasMatchContext={Boolean(matchContext)}
           videoCallbacks={wrappedVideoCallbacks}
         />
       </div>
@@ -1733,6 +1965,8 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           onOpenInCloudBrowser={onOpenInCloudBrowser} onToggleFloatingChat={onToggleFloatingChat}
           onToggleBatterySaverTvMode={() => setBatterySaverTvMode((v) => !v)}
           onDirectCastToTv={handleDirectCastToTv} onOpenProMenu={() => setShowProMenu(true)}
+          visualStatusByUrl={visualStatusByUrl}
+          hasMatchContext={Boolean(matchContext)}
         />
       )}
 
@@ -1758,6 +1992,9 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           canFineTrim={(hlsDvrBufferRef.current?.getBufferedSeconds() || 0) >= 8}
           isBackgroundMonitoredMatch={isBackgroundMonitoredMatch}
           preferredAspect={preferredClipAspect}
+          cropMode={preferredCropMode}
+          trimmingReplayId={trimmingReplayId}
+          isCompilingHighlights={isCompilingHighlights}
           bufferedSeconds={Math.max(
             hlsDvrBufferRef.current?.getBufferedSeconds() || 0,
             rollingClipBufferRef.current?.getBufferedSeconds() || 0
@@ -1771,9 +2008,13 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
               openModalIfBufferEmpty: true,
             });
           }}
+          onChangeAspectRatio={handleChangeAspectRatioPref}
+          onChangeCropMode={handleChangeCropModePref}
           onShiftReplay={(id, deltaSec) => {
             void handleShiftGoalReplay(id, deltaSec);
           }}
+          onTrimReplay={handleTrimGoalReplay}
+          onCompileHighlights={handleCompileHighlights}
           onDeleteReplay={handleDeleteGoalReplay}
         />
       )}

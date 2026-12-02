@@ -180,6 +180,16 @@ var TV_I18N = {
     aspectToastOrig: 'Formato · Original',
     aspectToastCover: 'Formato · Sin bordes negros',
     aspectToastFill: 'Formato · 16:9 completo',
+    hdrBtnOff: 'HDR+ Off',
+    hdrBtnAuto: 'HDR+ Auto',
+    hdrBtnFutbol: 'HDR+ Fútbol',
+    hdrBtnCine: 'HDR+ Cine',
+    hdrBtnSd: 'HDR+ SD Crisp',
+    hdrToastOff: 'Mejora HDR+ · Desactivada',
+    hdrToastAuto: 'Mejora HDR+ · Auto',
+    hdrToastFutbol: 'Mejora HDR+ · Fútbol Pro',
+    hdrToastCine: 'Mejora HDR+ · Cine HDR',
+    hdrToastSd: 'Mejora HDR+ · Nitidez SD',
     unmuteNow: 'Pulsa OK para activar Sonido',
     confirmFs: 'Pulsa OK para Pantalla Completa',
     otaAvail: 'Nueva versión disponible',
@@ -423,6 +433,16 @@ var TV_I18N = {
     aspectToastOrig: 'Format · Original',
     aspectToastCover: 'Format · Sense vores negres',
     aspectToastFill: 'Format · 16:9 complet',
+    hdrBtnOff: 'HDR+ Off',
+    hdrBtnAuto: 'HDR+ Auto',
+    hdrBtnFutbol: 'HDR+ Futbol',
+    hdrBtnCine: 'HDR+ Cinema',
+    hdrBtnSd: 'HDR+ SD Nitidesa',
+    hdrToastOff: 'Millora HDR+ · Desactivada',
+    hdrToastAuto: 'Millora HDR+ · Auto',
+    hdrToastFutbol: 'Millora HDR+ · Futbol Pro',
+    hdrToastCine: 'Millora HDR+ · Cinema HDR',
+    hdrToastSd: 'Millora HDR+ · Nitidesa SD',
     unmuteNow: 'Prem OK per activar So',
     confirmFs: 'Prem OK per Pantalla Completa',
     otaAvail: 'Nova versió disponible',
@@ -666,6 +686,16 @@ var TV_I18N = {
     aspectToastOrig: 'Aspect · Original',
     aspectToastCover: 'Aspect · Borderless Crop',
     aspectToastFill: 'Aspect · 16:9 Fill',
+    hdrBtnOff: 'HDR+ Off',
+    hdrBtnAuto: 'HDR+ Auto',
+    hdrBtnFutbol: 'HDR+ Sports',
+    hdrBtnCine: 'HDR+ Cinema',
+    hdrBtnSd: 'HDR+ SD Crisp',
+    hdrToastOff: 'HDR+ Enhancer · Off',
+    hdrToastAuto: 'HDR+ Enhancer · Auto',
+    hdrToastFutbol: 'HDR+ Enhancer · Sports Pro',
+    hdrToastCine: 'HDR+ Enhancer · Cinema HDR',
+    hdrToastSd: 'HDR+ Enhancer · SD Upscale',
     unmuteNow: 'Press OK to Unmute',
     confirmFs: 'Press OK for Fullscreen',
     otaAvail: 'New version available',
@@ -931,6 +961,7 @@ function applyTvLanguage(nextLang) {
   }
   if (typeof syncFullscreenButtons === 'function') syncFullscreenButtons();
   if (typeof syncPlayPauseButton === 'function') syncPlayPauseButton();
+  if (typeof syncTvHdrButton === 'function') syncTvHdrButton();
   if (typeof setServerReady === 'function') setServerReady(Boolean(pairingCode));
   if (typeof catalogData !== 'undefined' && catalogData.loaded && typeof renderHubContent === 'function') {
     renderHubContent();

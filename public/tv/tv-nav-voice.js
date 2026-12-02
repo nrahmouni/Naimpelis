@@ -450,9 +450,18 @@ if (btnConfirmRemoteFs) {
   };
 }
 document.getElementById('btn-dock-aspect').onclick = cycleVideoAspect;
+var btnDockHdr = document.getElementById('btn-dock-hdr');
+if (btnDockHdr) {
+  btnDockHdr.onclick = function () {
+    if (typeof cycleTvHdrPreset === 'function') cycleTvHdrPreset();
+  };
+}
 if (btnStandbyRetry) {
   btnStandbyRetry.onclick = function () {
     autoFailoverLock = false;
+    if (activeLiveChannel && activeLiveChannel.id && typeof clearTvChannelBadTracks === 'function') {
+      clearTvChannelBadTracks(activeLiveChannel.id);
+    }
     if (activeLiveChannel && currentUrl.indexOf('/api/iptv/live/') !== -1) {
       activeLiveFailedTrackIdxs = {};
       activeLiveFailedHostKeys = {};
@@ -828,6 +837,9 @@ try {
 
 applyTvLanguage(activeTvLang);
 syncFullscreenButtons();
+if (typeof applyTvHdrEnhancerPreset === 'function') {
+  applyTvHdrEnhancerPreset(typeof activeTvHdrPreset === 'string' ? activeTvHdrPreset : 'auto', false);
+}
 
 // Boot sequence — opens directly into Smart TV Hub without auto-playing any channel
 var roomMatch = searchStr.match(/[?&]room=([a-zA-Z0-9-_]+)/);

@@ -40,6 +40,11 @@ import {
   rankVerifiedSignals,
   sanitizeSignalErrorReason,
 } from './signalQualityEngine.ts';
+import {
+  getCachedVisualStatus,
+  probeVisualStreamHealth,
+  type VisualVerifyResult,
+} from './visualStreamVerifier.ts';
 
 export interface PrePlaybackVerificationResult {
   signalVerified: boolean;
@@ -935,16 +940,45 @@ export function registerPrePlaybackRoutes(app: Express): void {
         return res.status(400).json({ success: false, error: 'Faltan pistas de emisión para verificar.' });
       }
 
+      const isTvClient =
+        body.device === 'tv' ||
+        body.tv === 1 ||
+        body.tv === true ||
+        body.platform === 'tizen' ||
+        body.platform === 'webos' ||
+        /\b(?:tizen|smart-tv|smarttv|web0s|webos|netcast|vidaa|google\s*tv|android\s*tv)\b/i.test(
+          String(req.headers['user-agent'] || '')
+        );
+      const belixConnectedNow = isAnyBelixConnected(belixSessionKey);
+
       const candidateIndices = rawTracks
         .map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }))
         .filter(({ tr }) => {
           const h = channelHealthMonitor.getTrackHealth(tr.sourceUrl);
           return !h || (h.status !== 'down' && h.statusCode !== 422 && (h.qoeFailures || 0) < 2);
         });
-      const workingList =
+      const workingBase =
         candidateIndices.length > 0
           ? candidateIndices
           : rawTracks.map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }));
+      const workingList = isTvClient
+        ? [...workingBase].sort((a, b) => {
+            const penalty = (tr: PreplayTrackInput) => {
+              const src = String(tr.sourceUrl || '');
+              const lbl = String(tr.label || '');
+              let p = 0;
+              if (!belixConnectedNow && src.startsWith('/api/belix/')) p += 100;
+              if (
+                /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(lbl) ||
+                /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src)
+              ) {
+                p += 50;
+              }
+              return p;
+            };
+            return penalty(a.tr) - penalty(b.tr);
+          })
+        : workingBase;
 
       const routeStartedAt = Date.now();
       const epgPromise = ensureEpgScheduleReady(1_100).catch(() => false);
@@ -1169,19 +1203,26 @@ export function registerPrePlaybackRoutes(app: Express): void {
         .map((r) => r.tr.sourceUrl);
 
       const rankedAlive = rankVerifiedSignals(
-        aliveMatches.map((m) => ({
-          ...m,
-          langVerified: m.verification.langVerified,
-          signalLatencyMs: m.verification.signalLatencyMs,
-          qualityScore: m.verification.qualityScore,
-          height: m.verification.height,
-          macroblockErrors: m.verification.macroblockErrors,
-          mseIncompatible: m.verification.mseIncompatible,
-          videoCodec: m.verification.videoCodec,
-          audioCodec: m.verification.audioCodec,
-          epgVerified: m.verification.epgVerified,
-          epgMatched: m.verification.epgMatched,
-        }))
+        aliveMatches.map((m) => {
+          const cachedVis =
+            getCachedVisualStatus(m.resolvedStreamUrl || m.tr.sourceUrl) ||
+            getCachedVisualStatus(m.tr.sourceUrl);
+          return {
+            ...m,
+            langVerified: m.verification.langVerified,
+            signalLatencyMs: m.verification.signalLatencyMs,
+            qualityScore: m.verification.qualityScore,
+            height: m.verification.height,
+            macroblockErrors: m.verification.macroblockErrors,
+            mseIncompatible: m.verification.mseIncompatible,
+            videoCodec: m.verification.videoCodec,
+            audioCodec: m.verification.audioCodec,
+            epgVerified: m.verification.epgVerified,
+            epgMatched: m.verification.epgMatched,
+            visualStatus: cachedVis?.status,
+          };
+        }),
+        { tvMode: isTvClient }
       );
 
       const explicitIdx = rankedAlive.findIndex(
@@ -1264,6 +1305,112 @@ export function registerPrePlaybackRoutes(app: Express): void {
       });
     } catch {
       return res.status(500).json({ success: false, error: 'Error al verificar la señal y la guía TV.' });
+    }
+  });
+
+  app.post('/api/verify/visual-health', async (req: Request, res: Response) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const activeUrl = typeof body.activeUrl === 'string' ? body.activeUrl.trim() : '';
+      const force = Boolean(body.force);
+      const rawTracks = Array.isArray(body.tracks) ? body.tracks : [];
+
+      interface VisualTrackReq {
+        sourceUrl: string;
+        resolvedStreamUrl?: string;
+        resolverType?: string;
+        index: number;
+      }
+
+      const parsedTracks: VisualTrackReq[] = rawTracks
+        .map((t: unknown, index: number) => {
+          if (!t || typeof t !== 'object') return null;
+          const obj = t as Record<string, unknown>;
+          const sourceUrl = typeof obj.sourceUrl === 'string' ? obj.sourceUrl.trim() : '';
+          const resolvedStreamUrl =
+            typeof obj.resolvedStreamUrl === 'string' ? obj.resolvedStreamUrl.trim() : undefined;
+          const resolverType =
+            typeof obj.resolverType === 'string' ? obj.resolverType.trim() : undefined;
+          if (!sourceUrl && !resolvedStreamUrl) return null;
+          return { sourceUrl: sourceUrl || resolvedStreamUrl!, resolvedStreamUrl, resolverType, index };
+        })
+        .filter((x: VisualTrackReq | null): x is VisualTrackReq => Boolean(x));
+
+      if (parsedTracks.length === 0 && activeUrl) {
+        parsedTracks.push({ sourceUrl: activeUrl, resolvedStreamUrl: activeUrl, index: 0 });
+      }
+
+      if (parsedTracks.length === 0) {
+        return res.status(400).json({ success: false, error: 'Missing tracks to inspect' });
+      }
+
+      // Always probe active track first + up to 2 backup mirrors in background (bounded latency)
+      const activeTrack =
+        parsedTracks.find((t) => t.sourceUrl === activeUrl || t.resolvedStreamUrl === activeUrl) ||
+        parsedTracks[0];
+      const results: Record<string, VisualVerifyResult> = {};
+
+      const activeRes = await probeVisualStreamHealth({
+        sourceUrl: activeTrack.sourceUrl,
+        resolvedStreamUrl: activeTrack.resolvedStreamUrl,
+        resolverType: activeTrack.resolverType,
+        force,
+      });
+      results[activeTrack.sourceUrl] = activeRes;
+      if (activeTrack.resolvedStreamUrl && activeTrack.resolvedStreamUrl !== activeTrack.sourceUrl) {
+        results[activeTrack.resolvedStreamUrl] = activeRes;
+      }
+
+      let recommendedSwitchUrl: string | null = null;
+      let recommendedSwitchIndex: number | null = null;
+
+      // Only probe alternatives if active feed is waiting slate / unknown or cached
+      const altCandidates = parsedTracks
+        .filter((t) => t.index !== activeTrack.index)
+        .slice(0, activeRes.status === 'slate_waiting' ? 4 : 2);
+
+      for (const alt of altCandidates) {
+        const cached = !force
+          ? getCachedVisualStatus(alt.resolvedStreamUrl || alt.sourceUrl) ||
+            getCachedVisualStatus(alt.sourceUrl)
+          : null;
+        const altRes =
+          cached ||
+          (activeRes.status === 'slate_waiting'
+            ? await probeVisualStreamHealth({
+                sourceUrl: alt.sourceUrl,
+                resolvedStreamUrl: alt.resolvedStreamUrl,
+                resolverType: alt.resolverType,
+                force,
+              })
+            : null);
+
+        if (altRes) {
+          results[alt.sourceUrl] = altRes;
+          if (alt.resolvedStreamUrl && alt.resolvedStreamUrl !== alt.sourceUrl) {
+            results[alt.resolvedStreamUrl] = altRes;
+          }
+          if (
+            activeRes.status === 'slate_waiting' &&
+            altRes.status === 'live_match' &&
+            recommendedSwitchIndex === null
+          ) {
+            recommendedSwitchUrl = alt.resolvedStreamUrl || alt.sourceUrl;
+            recommendedSwitchIndex = alt.index;
+          }
+        }
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({
+        success: true,
+        activeStatus: activeRes.status,
+        results,
+        recommendedSwitchUrl,
+        recommendedSwitchIndex,
+      });
+    } catch {
+      return res.status(500).json({ success: false, error: 'Visual health verification failed' });
     }
   });
 }

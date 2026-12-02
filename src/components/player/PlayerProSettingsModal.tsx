@@ -25,6 +25,14 @@ import type {
 } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
+import {
+  getEnhancerCategoryLabel,
+  getEnhancerIntensityLabel,
+  getEnhancerProfileLabel,
+  resolveEnhancerCategory,
+  type EnhancerIntensity,
+  type EnhancerProfileId,
+} from '../../utils/videoImageEnhancer';
 import { FlagBadgeSvg, type FlagCode } from '../ui/LanguageBadge';
 
 export interface PlayerProSettingsModalProps {
@@ -71,6 +79,7 @@ export interface PlayerProSettingsModalProps {
   inStageFullscreen?: boolean;
   onJumpToLive?: () => void;
   onOpenInstantClip?: () => void;
+  hasMatchContext?: boolean;
 }
 
 export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
@@ -117,9 +126,24 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   inStageFullscreen = false,
   onJumpToLive,
   onOpenInstantClip,
+  hasMatchContext = false,
 }) => {
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
+
+  const activeWorld = useAppStore((s) => s.activeWorld);
+  const enhancerCategory = resolveEnhancerCategory({
+    isLive: videoState.isLive,
+    hasMatchContext,
+    activeWorld,
+    title: videoState.title,
+    subtitle: videoState.subtitle,
+  });
+  const enhancerConfig = useAppStore((s) => s.imageEnhancerByCategory[enhancerCategory]);
+  const setCategoryImageEnhancer = useAppStore((s) => s.setCategoryImageEnhancer);
+  const enhancerSplitView = useAppStore((s) => s.enhancerSplitView);
+  const setEnhancerSplitView = useAppStore((s) => s.setEnhancerSplitView);
+  const enhancerActiveEngine = useAppStore((s) => s.enhancerActiveEngine);
 
   const audioDelaySec = useAppStore((s) => s.audioDelaySec);
   const setAudioDelaySec = useAppStore((s) => s.setAudioDelaySec);
@@ -129,7 +153,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   const setLiveDvrEnabled = useAppStore((s) => s.setLiveDvrEnabled);
   const ultraLowLatencyEnabled = useAppStore((s) => s.ultraLowLatencyEnabled);
   const setUltraLowLatencyEnabled = useAppStore((s) => s.setUltraLowLatencyEnabled);
-  const videoFilterPreset = useAppStore((s) => s.videoFilterPreset);
   const setVideoFilterPreset = useAppStore((s) => s.setVideoFilterPreset);
 
   const [diagLoading, setDiagLoading] = useState(false);
@@ -923,31 +946,113 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                 </span>
               </button>
 
-              <div className="grid grid-cols-4 gap-1">
-                {(
-                  [
-                    { id: 'none', label: 'Original' },
-                    { id: 'oled', label: 'OLED' },
-                    { id: 'vivid', label: 'Vivo' },
-                    { id: 'technicolor', label: 'Cine' },
-                  ] as const
-                ).map((flt) => (
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="font-bold text-zinc-200">
+                    {pickLang(lang, {
+                      es: 'Mejorador de imagen HDR+',
+                      ca: 'Millorador d’imatge HDR+',
+                      en: 'HDR+ Image Enhancer',
+                    })}
+                  </span>
+                  <span className="text-[9px] text-zinc-400">
+                    {getEnhancerCategoryLabel(enhancerCategory, lang)} ·{' '}
+                    {!enhancerConfig.enabled
+                      ? 'OFF'
+                      : enhancerActiveEngine === 'webgl2'
+                      ? 'GPU'
+                      : 'HD'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-5 gap-1">
                   <button
-                    key={flt.id}
                     type="button"
                     onClick={() => {
-                      setVideoFilterPreset(flt.id);
+                      setCategoryImageEnhancer(enhancerCategory, { enabled: false });
+                      setVideoFilterPreset('none');
+                      if (enhancerSplitView) setEnhancerSplitView(false);
                       triggerHaptic('light');
                     }}
-                    className={`min-h-[28px] px-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
-                      videoFilterPreset === flt.id
+                    className={`min-h-[30px] px-1 rounded-lg text-[10px] font-bold border cursor-pointer truncate ${
+                      !enhancerConfig.enabled
                         ? 'bg-[#9146FF] border-[#A78BFA] text-white'
                         : 'bg-white/[0.04] border-white/[0.06] text-zinc-300'
                     }`}
                   >
-                    {flt.label}
+                    Original
                   </button>
-                ))}
+                  {(
+                    [
+                      { id: 'auto', short: 'Auto' },
+                      { id: 'cinema_hdr', short: 'Cine' },
+                      { id: 'sports_hdr', short: 'Fútbol' },
+                      { id: 'sd_rescue', short: 'SD+' },
+                    ] as readonly { id: EnhancerProfileId; short: string }[]
+                  ).map((prof) => {
+                    const active = enhancerConfig.enabled && enhancerConfig.profile === prof.id;
+                    return (
+                      <button
+                        key={prof.id}
+                        type="button"
+                        title={getEnhancerProfileLabel(prof.id, lang)}
+                        onClick={() => {
+                          setVideoFilterPreset('none');
+                          setCategoryImageEnhancer(enhancerCategory, {
+                            enabled: true,
+                            profile: prof.id,
+                          });
+                          triggerHaptic('light');
+                        }}
+                        className={`min-h-[30px] px-1 rounded-lg text-[10px] font-bold border cursor-pointer truncate ${
+                          active
+                            ? 'bg-[#9146FF] border-[#A78BFA] text-white'
+                            : 'bg-white/[0.04] border-white/[0.06] text-zinc-300'
+                        }`}
+                      >
+                        {prof.short}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {enhancerConfig.enabled && (
+                  <div className="flex items-center gap-1 pt-0.5">
+                    {(['soft', 'pro', 'max'] as readonly EnhancerIntensity[]).map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() => {
+                          setCategoryImageEnhancer(enhancerCategory, { intensity: lvl });
+                          triggerHaptic('light');
+                        }}
+                        className={`flex-1 min-h-[28px] px-1.5 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                          enhancerConfig.intensity === lvl
+                            ? 'bg-[#9146FF]/30 border-[#A78BFA]/70 text-white'
+                            : 'bg-white/[0.04] border-white/[0.06] text-zinc-300'
+                        }`}
+                      >
+                        {getEnhancerIntensityLabel(lvl, lang)}
+                      </button>
+                    ))}
+                    {(videoState.mode === 'hls' || videoState.mode === 'direct') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEnhancerSplitView(!enhancerSplitView);
+                          triggerHaptic('light');
+                        }}
+                        className={`min-h-[28px] px-2 rounded-lg text-[10px] font-bold border cursor-pointer whitespace-nowrap ${
+                          enhancerSplitView
+                            ? 'bg-[#9146FF] border-[#A78BFA] text-white'
+                            : 'bg-white/[0.04] border-white/[0.06] text-zinc-200'
+                        }`}
+                      >
+                        {pickLang(lang, { es: 'Comparar', ca: 'Comparar', en: 'Split' })}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 

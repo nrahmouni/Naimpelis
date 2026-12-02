@@ -66,6 +66,8 @@ export interface RoomHubContext {
     targetRoomId: string;
     roomNameHint?: string;
     claimedByRaw?: string;
+    belixSessionKey?: string;
+    hdrPreset?: string;
   }) =>
     | { ok: true; code: string; roomId: string; roomName: string; tvAuthToken: string }
     | { ok: false; error: string };

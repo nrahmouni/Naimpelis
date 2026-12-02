@@ -395,6 +395,13 @@
     <!-- SCREEN 2: FULL-SCREEN 1080P PLAYER + LIVE MINI-GUIDE & ZAP OSD      -->
     <!-- =================================================================== -->
     <div id="player-screen">
+      <svg width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;" aria-hidden="true">
+        <defs>
+          <filter id="tv-hdr-convolve" color-interpolation-filters="sRGB">
+            <feConvolveMatrix id="tv-hdr-convolve-matrix" order="3" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="true" />
+          </filter>
+        </defs>
+      </svg>
       <video
         id="tv-video"
         playsinline
@@ -530,6 +537,7 @@
             <button type="button" id="btn-dock-voldown" class="tv-btn dock-vod-vol" tabindex="0">Vol -</button>
             <button type="button" id="btn-dock-mute" class="tv-btn" tabindex="0">Silenciar</button>
             <button type="button" id="btn-dock-volup" class="tv-btn dock-vod-vol" tabindex="0">Vol +</button>
+            <button type="button" id="btn-dock-hdr" class="tv-btn hdr-active" tabindex="0">HDR+ Auto</button>
             <button type="button" id="btn-dock-aspect" class="tv-btn" tabindex="0">Original</button>
             <button type="button" id="btn-dock-fs" class="tv-btn-fullscreen" tabindex="0">Pantalla</button>
           </div>

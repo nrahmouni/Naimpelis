@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { socketService } from '../services/socket';
+import { useAppStore } from '../store/useAppStore';
 import { playCinemaSound } from '../utils/haptics';
 import { pickLang } from '../utils/i18n';
 import type {
@@ -171,6 +172,17 @@ export function useTvRoomPolling({
     if (tvClaimTimerRef.current) clearTimeout(tvClaimTimerRef.current);
 
     try {
+      const tvEnh = useAppStore.getState().imageEnhancerByCategory?.tv;
+      const hdrPreset = !tvEnh?.enabled
+        ? 'off'
+        : tvEnh.profile === 'sports_hdr'
+        ? 'futbol'
+        : tvEnh.profile === 'cinema_hdr'
+        ? 'cine'
+        : tvEnh.profile === 'sd_rescue'
+        ? 'sd'
+        : 'auto';
+
       const res = await fetch('/api/tv/claim', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -179,6 +191,7 @@ export function useTvRoomPolling({
           roomId,
           roomName: roomName || `Sala ${roomId.toUpperCase()}`,
           claimedBy: profileName,
+          hdrPreset,
         }),
       });
       const data = await res.json().catch(() => ({}));

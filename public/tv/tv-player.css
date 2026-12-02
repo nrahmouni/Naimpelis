@@ -906,6 +906,17 @@
   align-items: center;
 }
 .dock-btn-group > * { margin-right: 12px; }
+.tv-btn.hdr-active {
+  background: rgba(145, 70, 255, 0.22);
+  border-color: rgba(167, 139, 250, 0.85);
+  color: #F5F3FF;
+}
+.tv-btn.hdr-active:focus,
+.tv-btn.hdr-active:hover {
+  background: #FFFFFF;
+  color: #000000;
+  border-color: #FFFFFF;
+}
 
 /* Banners, Toast & Reactions */
 #tv-toast {

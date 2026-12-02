@@ -14,6 +14,7 @@ export const FFPROBE_BIN = FFMPEG_BIN.endsWith('ffmpeg')
   : 'ffprobe';
 
 export type ClipInputFormat = 'ts' | 'fmp4' | 'mp4' | 'webm';
+export type ClipCropMode = 'letterbox' | 'smart_pan';
 
 const MAX_CONCURRENT_RENDERS = 2;
 let activeRenderJobs = 0;
@@ -129,6 +130,266 @@ export function runFfmpegClipRender(args: string[], timeoutMs = 75_000): Promise
   });
 }
 
+function runFfmpegPipeOutput(args: string[], timeoutMs = 8_000): Promise<Buffer> {
+  return new Promise((resolve) => {
+    const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    const chunks: Buffer[] = [];
+    let settled = false;
+    const finish = (buf: Buffer) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(buf);
+    };
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      finish(Buffer.concat(chunks));
+    }, timeoutMs);
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    child.on('error', () => finish(Buffer.alloc(0)));
+    child.on('close', () => finish(Buffer.concat(chunks)));
+  });
+}
+
+/**
+ * Computes per-second normalized audio excitement envelope (0..1) and peak goal climax second.
+ */
+export async function detectAudioPeakEnvelope(
+  audioSourcePath: string,
+  inputFormat: ClipInputFormat = 'mp4'
+): Promise<{ peakSec: number | null; peaks: number[]; durationSec: number }> {
+  const args: string[] = ['-y', '-loglevel', 'error'];
+  if (inputFormat === 'ts') args.push('-f', 'mpegts');
+  args.push('-i', audioSourcePath, '-vn', '-ar', '8000', '-ac', '1', '-f', 's16le', 'pipe:1');
+
+  const pcm = await runFfmpegPipeOutput(args, 6_500);
+  const sampleCount = Math.floor(pcm.length / 2);
+  const samplesPerSec = 8000;
+  if (sampleCount < samplesPerSec * 2) {
+    return { peakSec: null, peaks: [], durationSec: 0 };
+  }
+
+  const totalSec = Math.max(1, Math.floor(sampleCount / samplesPerSec));
+  const rawRms: number[] = [];
+
+  for (let sec = 0; sec < totalSec; sec += 1) {
+    const startSample = sec * samplesPerSec;
+    const endSample = Math.min(sampleCount, startSample + samplesPerSec);
+    let sqSum = 0;
+    let count = 0;
+    // Stride by 4 for 4x speed (2000 samples/sec is plenty accurate for energy envelope)
+    for (let i = startSample; i < endSample; i += 4) {
+      const sample = pcm.readInt16LE(i * 2) / 32768;
+      sqSum += sample * sample;
+      count += 1;
+    }
+    rawRms.push(count > 0 ? Math.sqrt(sqSum / count) : 0);
+  }
+
+  const maxRms = Math.max(0.001, ...rawRms);
+  const peaks = rawRms.map((v) => Number((v / maxRms).toFixed(3)));
+
+  // Find strongest sustained 2-second roar climax (preferring after t=3s so buildup exists)
+  let bestSec: number | null = null;
+  let bestScore = 0;
+  const minSearchSec = totalSec > 10 ? 3 : 0;
+  for (let s = minSearchSec; s < rawRms.length; s += 1) {
+    const nextRms = rawRms[s + 1] ?? rawRms[s];
+    const sustained = rawRms[s] * 0.6 + nextRms * 0.4;
+    if (sustained > bestScore) {
+      bestScore = sustained;
+      bestSec = s;
+    }
+  }
+
+  return {
+    peakSec: bestScore > 0.01 ? bestSec : null,
+    peaks,
+    durationSec: totalSec,
+  };
+}
+
+/**
+ * Computes normalized horizontal action center (0.15 left .. 0.85 right) from 1fps frame motion
+ * so 9:16 smart_pan vertical mode tracks the active side of the pitch/penalty box.
+ */
+export async function detectHorizontalActionPanRatio(
+  inputPath: string,
+  inputFormat: ClipInputFormat = 'mp4'
+): Promise<number> {
+  const W = 96;
+  const H = 54;
+  const frameBytes = W * H * 3;
+  const args: string[] = ['-y', '-loglevel', 'error'];
+  if (inputFormat === 'ts') args.push('-f', 'mpegts');
+  args.push(
+    '-i',
+    inputPath,
+    '-vf',
+    `fps=1,scale=${W}:${H}:flags=fast_bilinear`,
+    '-vframes',
+    '12',
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'rgb24',
+    'pipe:1'
+  );
+
+  const raw = await runFfmpegPipeOutput(args, 5_500);
+  const numFrames = Math.floor(raw.length / frameBytes);
+  if (numFrames < 2) return 0.5;
+
+  let weightedX = 0;
+  let totalWeight = 0;
+
+  for (let f = 1; f < numFrames; f += 1) {
+    const prevOff = (f - 1) * frameBytes;
+    const currOff = f * frameBytes;
+    for (let y = Math.floor(H * 0.16); y < Math.floor(H * 0.88); y += 2) {
+      for (let x = 0; x < W; x += 2) {
+        const idx = (y * W + x) * 3;
+        const delta =
+          Math.abs(raw[currOff + idx] - raw[prevOff + idx]) +
+          Math.abs(raw[currOff + idx + 1] - raw[prevOff + idx + 1]) +
+          Math.abs(raw[currOff + idx + 2] - raw[prevOff + idx + 2]);
+        if (delta > 36) {
+          weightedX += (x / W) * delta;
+          totalWeight += delta;
+        }
+      }
+    }
+  }
+
+  if (totalWeight <= 0) return 0.5;
+  const centroid = weightedX / totalWeight;
+  return Number(Math.max(0.14, Math.min(0.86, centroid)).toFixed(3));
+}
+
+export async function extractClipFilmstripAndPeaks(
+  inputPath: string,
+  workDir: string,
+  thumbCount = 7
+): Promise<{ thumbnails: string[]; audioPeaks: number[]; peakSec: number | null; durationSec: number }> {
+  const probedDur = (await probeClipDurationSec(inputPath)) || 28;
+  const safeDur = Math.max(2, probedDur);
+  const count = Math.max(3, Math.min(10, thumbCount));
+  const fpsVal = Math.max(0.08, count / safeDur).toFixed(4);
+  const thumbPattern = path.join(workDir, 'thumb_%02d.jpg');
+
+  const [, audioAnalysis] = await Promise.all([
+    runFfmpegClipRender(
+      [
+        '-y',
+        '-loglevel',
+        'error',
+        '-i',
+        inputPath,
+        '-vf',
+        `fps=${fpsVal},scale=144:-2:flags=fast_bilinear`,
+        '-vframes',
+        String(count),
+        '-q:v',
+        '7',
+        thumbPattern,
+      ],
+      12_000
+    ).catch(() => undefined),
+    detectAudioPeakEnvelope(inputPath, 'mp4').catch(() => ({
+      peakSec: null,
+      peaks: [] as number[],
+      durationSec: Math.round(safeDur),
+    })),
+  ]);
+
+  const files = await fs.promises.readdir(workDir).catch(() => []);
+  const thumbFiles = files
+    .filter((f) => /^thumb_\d+\.jpg$/i.test(f))
+    .sort();
+  const thumbnails: string[] = [];
+  for (const fname of thumbFiles) {
+    const bytes = await fs.promises.readFile(path.join(workDir, fname)).catch(() => null);
+    if (bytes && bytes.length > 64) {
+      thumbnails.push(`data:image/jpeg;base64,${bytes.toString('base64')}`);
+    }
+  }
+
+  return {
+    thumbnails,
+    audioPeaks: audioAnalysis.peaks,
+    peakSec: audioAnalysis.peakSec,
+    durationSec: Math.round(safeDur),
+  };
+}
+
+export async function compileHighlightsConcat(
+  inputPaths: string[],
+  outputPath: string,
+  clipTitle: string
+): Promise<void> {
+  if (inputPaths.length < 2) {
+    throw new Error('Se necesitan al menos 2 clips para compilar resumen');
+  }
+  const safeList = inputPaths.slice(0, 12);
+  const ffArgs: string[] = ['-y', '-threads', '0'];
+  for (const p of safeList) {
+    ffArgs.push('-i', p);
+  }
+
+  const segFilters: string[] = [];
+  const concatInputs: string[] = [];
+  for (let i = 0; i < safeList.length; i += 1) {
+    segFilters.push(
+      `[${i}:v]scale=1024:576:force_original_aspect_ratio=decrease,pad=1024:576:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=30,setsar=1[v${i}];` +
+        `[${i}:a]aformat=sample_rates=44100:channel_layouts=stereo[a${i}]`
+    );
+    concatInputs.push(`[v${i}][a${i}]`);
+  }
+
+  const safeBanner = escapeClipDrawtext(sanitizeClipText(clipTitle || 'Resumen de Goles · RiffanTV', 48));
+  const filterComplex =
+    `${segFilters.join(';')};` +
+    `${concatInputs.join('')}concat=n=${safeList.length}:v=1:a=1[vc][ac];` +
+    `[vc]drawtext=text='${safeBanner}':x=18:y=h-40:fontsize=15:fontcolor=white@0.92:box=1:boxcolor=black@0.65:boxborderw=7[vout]`;
+
+  ffArgs.push(
+    '-filter_complex',
+    filterComplex,
+    '-map',
+    '[vout]',
+    '-map',
+    '[ac]',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-tune',
+    'zerolatency',
+    '-crf',
+    '23',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    '-ar',
+    '44100',
+    '-movflags',
+    '+faststart',
+    outputPath
+  );
+
+  await runFfmpegClipRender(ffArgs, 90_000);
+}
+
 export async function extractClipPosterBuffer(
   outputPath: string,
   posterPath: string,
@@ -181,6 +442,8 @@ export function buildClipFfmpegArgs(opts: {
   inputFormat: ClipInputFormat;
   outputPath: string;
   aspect: '16:9' | '9:16';
+  cropMode?: ClipCropMode;
+  panRatio?: number;
   alreadyWatermarked: boolean;
   hasLogoMark: boolean;
   clipTitle: string;
@@ -195,6 +458,8 @@ export function buildClipFfmpegArgs(opts: {
     inputFormat,
     outputPath,
     aspect,
+    cropMode = 'letterbox',
+    panRatio = 0.5,
     alreadyWatermarked,
     hasLogoMark,
     clipTitle,
@@ -281,12 +546,17 @@ export function buildClipFfmpegArgs(opts: {
   const wmText = escapeClipDrawtext('RIFFAN TV');
   const subText = clipTitle ? escapeClipDrawtext(clipTitle) : '';
   const safeScore = scoreLabel ? escapeClipDrawtext(scoreLabel) : '';
+  const clampedPan = Math.max(0.12, Math.min(0.88, Number.isFinite(panRatio) ? panRatio : 0.5));
   let filterComplex = '';
 
-  if (aspect === '9:16') {
+  if (aspect === '9:16' && cropMode === 'smart_pan') {
+    // Full vertical broadcast crop centered smoothly around active pitch motion centroid
+    filterComplex =
+      `[0:v]scale=-2:1024:flags=bilinear,crop=576:1024:max(0\\,min(iw-576\\,(iw-576)*${clampedPan.toFixed(3)})):0,setsar=1[base]`;
+  } else if (aspect === '9:16') {
     filterComplex =
       '[0:v]split=2[bg][fg];' +
-      '[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=6:1,eq=brightness=-0.22,scale=576:1024:flags=bilinear,setsar=1[bgblur];' +
+      '[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=6:1,eq=brightness=-0.24,scale=576:1024:flags=bilinear,setsar=1[bgblur];' +
       '[fg]scale=576:-2:force_original_aspect_ratio=decrease,setsar=1[fgscaled];' +
       '[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,setsar=1[base]';
   } else {
@@ -295,26 +565,26 @@ export function buildClipFfmpegArgs(opts: {
 
   if (hasLogoMark) {
     filterComplex +=
-      `;[base]drawbox=x=16:y=16:w=186:h=50:color=black@0.62:t=fill[boxed];` +
-      `[${logoInputIdx}:v]scale=36:36,format=rgba,colorchannelmixer=aa=0.95[wm];` +
+      `;[base]drawbox=x=16:y=16:w=186:h=46:color=black@0.72:t=fill[boxed];` +
+      `[${logoInputIdx}:v]scale=32:32,format=rgba,colorchannelmixer=aa=0.96[wm];` +
       `[boxed][wm]overlay=24:23[withlogo];` +
-      `[withlogo]drawtext=text='${wmText}':x=68:y=32:fontsize=19:fontcolor=white@0.96:shadowcolor=black@0.8:shadowx=1:shadowy=1`;
+      `[withlogo]drawtext=text='${wmText}':x=64:y=30:fontsize=18:fontcolor=white@0.97:shadowcolor=black@0.85:shadowx=1:shadowy=1`;
   } else {
     filterComplex +=
-      `;[base]drawbox=x=16:y=16:w=148:h=42:color=black@0.62:t=fill,` +
+      `;[base]drawbox=x=16:y=16:w=148:h=42:color=black@0.72:t=fill,` +
       `drawtext=text='${wmText}':x=28:y=28:fontsize=20:fontcolor=white@0.95:shadowcolor=black@0.8:shadowx=1:shadowy=1`;
   }
 
   if (safeScore) {
-    const estBoxW = Math.min(310, Math.max(128, scoreLabel.length * 10 + 28));
+    const estBoxW = Math.min(320, Math.max(134, scoreLabel.length * 10 + 32));
     filterComplex +=
-      `,drawbox=x=w-${estBoxW}-16:y=16:w=${estBoxW}:h=40:color=0x05060C@0.82:t=fill` +
-      `,drawbox=x=w-${estBoxW}-16:y=16:w=4:h=40:color=0x9146FF@0.95:t=fill` +
-      `,drawtext=text='${safeScore}':x=w-${estBoxW}-2:y=28:fontsize=16:fontcolor=white@0.98:shadowcolor=black@0.75:shadowx=1:shadowy=1`;
+      `,drawbox=x=w-${estBoxW}-16:y=16:w=${estBoxW}:h=42:color=0x05060C@0.88:t=fill` +
+      `,drawbox=x=w-${estBoxW}-16:y=16:w=4:h=42:color=0x10B981@0.95:t=fill` +
+      `,drawtext=text='${safeScore}':x=w-${estBoxW}:y=29:fontsize=16:fontcolor=white@0.98:shadowcolor=black@0.75:shadowx=1:shadowy=1`;
   }
 
   if (subText) {
-    filterComplex += `,drawtext=text='${subText}':x=18:y=h-42:fontsize=15:fontcolor=white@0.92:box=1:boxcolor=black@0.62:boxborderw=8`;
+    filterComplex += `,drawtext=text='${subText}':x=18:y=h-42:fontsize=15:fontcolor=white@0.94:box=1:boxcolor=black@0.72:boxborderw=8`;
   }
   filterComplex += ',null[vout]';
 

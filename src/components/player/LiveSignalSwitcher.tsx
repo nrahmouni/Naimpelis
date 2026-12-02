@@ -13,12 +13,16 @@ import { triggerHaptic } from '../../utils/haptics';
 import { FlagBadgeSvg, LANGUAGE_LABELS, type UnifiedLanguageCode } from '../ui/LanguageBadge';
 import { parseTrackQualityScore, resolveTrackLang } from './trackLabelUtils';
 
+import type { VisualStatusEntry } from '../../hooks/playback/useLiveVisualWatchdog';
+import { lookupVisualStatus } from '../../hooks/playback/useLiveVisualWatchdog';
+
 interface LiveSignalSwitcherProps {
   lang: AppLanguage;
   tracks: StreamTrack[];
   activeTrackIndex: number;
   mediaTitle?: string;
   mediaSubtitle?: string;
+  visualStatusByUrl?: Record<string, VisualStatusEntry>;
   onSelectTrack: (trackIndex: number, currentTimeSec: number) => void;
 }
 
@@ -45,6 +49,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
   activeTrackIndex,
   mediaTitle,
   mediaSubtitle,
+  visualStatusByUrl,
   onSelectTrack,
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -82,17 +87,22 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         const qualityScore = parseTrackQualityScore(tr.quality, tr.label);
         const resLabel = getResolutionBadge(tr);
         const displayTitle = formatSignalDisplayTitle(tr, idx, lang);
-        return { tr, idx, langCode, qualityScore, resLabel, displayTitle };
+        const visualEntry = lookupVisualStatus(tr.sourceUrl, visualStatusByUrl);
+        return { tr, idx, langCode, qualityScore, resLabel, displayTitle, visualEntry };
       })
       .sort((a, b) => {
         if (a.idx === activeTrackIndex) return -1;
         if (b.idx === activeTrackIndex) return 1;
+        const visRank = (s?: string) =>
+          s === 'live_match' ? 3 : s === 'live_broadcast_other' ? 2 : s === 'slate_waiting' ? 0 : 1;
+        const vrDiff = visRank(b.visualEntry?.status) - visRank(a.visualEntry?.status);
+        if (vrDiff !== 0) return vrDiff;
         const aEs = a.langCode === 'ES' ? 1 : 0;
         const bEs = b.langCode === 'ES' ? 1 : 0;
         if (b.qualityScore !== a.qualityScore) return b.qualityScore - a.qualityScore;
         return bEs - aEs || a.idx - b.idx;
       });
-  }, [tracks, activeTrackIndex, mediaTitle, mediaSubtitle, lang]);
+  }, [tracks, activeTrackIndex, mediaTitle, mediaSubtitle, lang, visualStatusByUrl]);
 
   const availableLangs = useMemo(() => {
     const counts = new Map<string, number>();
@@ -149,6 +159,16 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         >
           {activeEntry.resLabel}
         </span>
+        {activeEntry.visualEntry?.status === 'live_match' && (
+          <span className="hidden sm:inline text-[10px] font-bold text-emerald-400 shrink-0">
+            · {pickLang(lang, { es: 'En partido', ca: 'En partit', en: 'In match' })}
+          </span>
+        )}
+        {activeEntry.visualEntry?.status === 'slate_waiting' && (
+          <span className="text-[10px] font-bold text-amber-300 shrink-0">
+            · {pickLang(lang, { es: 'En espera', ca: 'En espera', en: 'Waiting' })}
+          </span>
+        )}
         {tracks.length > 1 && (
           <span className="font-mono text-[10px] text-zinc-400 tabular-nums shrink-0">
             ({tracks.length})
@@ -239,7 +259,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
               )}
 
               <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-                {filteredSignals.map(({ tr, idx, langCode, resLabel, displayTitle }) => {
+                {filteredSignals.map(({ tr, idx, langCode, resLabel, displayTitle, visualEntry }) => {
                   const active = idx === activeTrackIndex;
                   const info = LANGUAGE_LABELS[langCode] || LANGUAGE_LABELS.ES;
                   return (
@@ -263,7 +283,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                           <div className="text-xs font-bold leading-snug text-white break-words">
                             {displayTitle}
                           </div>
-                          <div className="text-[11px] text-zinc-400 font-mono tabular-nums flex items-center gap-1.5">
+                          <div className="text-[11px] text-zinc-400 font-mono tabular-nums flex flex-wrap items-center gap-1.5">
                             <span>{info.short}</span>
                             <span aria-hidden="true">·</span>
                             <span className={resLabel === '4K' ? 'text-amber-300 font-bold' : ''}>
@@ -274,6 +294,30 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                             <span>
                               {pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} #{idx + 1}
                             </span>
+                            {visualEntry?.status === 'live_match' && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-emerald-400 font-sans font-semibold">
+                                  {pickLang(lang, { es: 'En partido', ca: 'En partit', en: 'Live match' })}
+                                </span>
+                              </>
+                            )}
+                            {visualEntry?.status === 'slate_waiting' && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-amber-300 font-sans font-semibold">
+                                  {pickLang(lang, { es: 'Cartel en espera', ca: 'En espera', en: 'Waiting slate' })}
+                                </span>
+                              </>
+                            )}
+                            {visualEntry?.status === 'live_broadcast_other' && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-sky-300 font-sans font-semibold">
+                                  {pickLang(lang, { es: 'Previa / estudio', ca: 'Prèvia', en: 'Pre-show' })}
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>

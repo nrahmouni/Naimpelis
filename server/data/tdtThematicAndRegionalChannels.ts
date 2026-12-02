@@ -649,8 +649,9 @@ export const TDT_THEMATIC_AND_REGIONAL_CHANNELS: SpanishTdtChannelDef[] = [
         label: 'Señal Directa TDT FHD 1080p',
         lang: 'ES',
         quality: '1080p',
-        sourceUrl: 'http://90.163.85.113:8093/stream/19/index.m3u8',
-        resolverType: 'tdt_hls',
+        sourceUrl:
+          '/api/hls-proxy?url=http%3A%2F%2F90.163.85.113%3A8093%2Fstream%2F19%2Findex.m3u8&aac=1',
+        resolverType: 'direct_hls',
       },
     ],
   },

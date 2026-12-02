@@ -3,24 +3,24 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-test('iptv route promotes Shark Pro 720p for Antena 3 and Ultra VIP 4K UHD for laSexta', () => {
+test('iptv route promotes Shark Pro 720p for Antena 3 and Ultra VIP 4K UHD for laSexta on standard clients', () => {
   const iptvSrc = fs.readFileSync(path.join(process.cwd(), 'server/routes/iptv.ts'), 'utf8');
   assert.ok(iptvSrc.includes("if (channelId === 'tdt-antena3')"));
   assert.ok(iptvSrc.includes('shark-pro'));
   assert.ok(iptvSrc.includes("if (channelId === 'tdt-lasexta')"));
   assert.ok(iptvSrc.includes('ultra-vip'));
-  assert.ok(iptvSrc.includes("ch.id === 'tdt-antena3' || ch.id === 'tdt-lasexta'"));
+  assert.ok(iptvSrc.includes("ch.id === 'tdt-antena3' || (!isTvClient && ch.id === 'tdt-lasexta')"));
 });
 
-test('prePlaybackVerifier preserves wrapper-timeout signals and expands wave batching', () => {
+test('prePlaybackVerifier preserves wrapper-timeout signals, expands wave batching, and ranks TV mode safely', () => {
   const preplaySrc = fs.readFileSync(
     path.join(process.cwd(), 'server/services/prePlaybackVerifier.ts'),
     'utf8'
   );
   assert.ok(preplaySrc.includes('!sig.alive && !wrapperTimedOut'));
   assert.ok(preplaySrc.includes('workingList.slice(0, 6)'));
-  assert.ok(preplaySrc.includes("normPreplayChanId === 'tdt-antena3'"));
-  assert.ok(preplaySrc.includes("normPreplayChanId === 'tdt-lasexta'"));
+  assert.ok(preplaySrc.includes('const isTvClient ='));
+  assert.ok(preplaySrc.includes('tvMode: isTvClient'));
 });
 
 test('useLiveAndQueuePlayback retries remaining untried candidates before reporting failure', () => {

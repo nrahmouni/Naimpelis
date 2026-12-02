@@ -34,7 +34,11 @@ import {
   prewarmTodayFootballBoard,
 } from './server/routes/sports.ts';
 import { registerDeepLinkRoutes } from './server/routes/deepLinkResolver.ts';
-import { registerIptvAndTdtRoutes, getLiveVoiceChannels } from './server/routes/iptv.ts';
+import {
+  registerIptvAndTdtRoutes,
+  getLiveVoiceChannels,
+  prewarmTopTdtLiveChannels,
+} from './server/routes/iptv.ts';
 import { registerWorldTvRoutes } from './server/routes/worldTvRoutes.ts';
 import { registerEpgRoutes } from './server/services/epgService.ts';
 import { registerCastellanoCatalogRoutes } from './server/routes/castellanoCatalog.ts';
@@ -569,6 +573,9 @@ app.get(['/sw.js', '/service-worker.js'], (_req, res) => {
 // ============================================================================
 // VITE + PRODUCTION STATIC MOUNTING (INSTANT PORT 3000 BINDING)
 // ============================================================================
+let topTdtWarmupTimer: ReturnType<typeof setTimeout> | null = null;
+let topTdtWarmupInterval: ReturnType<typeof setInterval> | null = null;
+
 async function startServer() {
   const PORT = ENV.port;
   const isProd = ENV.isProd;
@@ -660,6 +667,18 @@ async function startServer() {
               1_500
             );
           }, 3000).unref?.();
+          topTdtWarmupTimer = setTimeout(() => {
+            void prewarmTopTdtLiveChannels().catch((err) =>
+              logger.warn({ err }, 'prewarm_top_tdt_failed')
+            );
+          }, 3500);
+          topTdtWarmupTimer.unref?.();
+          topTdtWarmupInterval = setInterval(() => {
+            void prewarmTopTdtLiveChannels().catch((err) =>
+              logger.warn({ err }, 'prewarm_top_tdt_interval_failed')
+            );
+          }, 3 * 60 * 1000);
+          topTdtWarmupInterval.unref?.();
           startCatalogRefreshScheduler(15 * 60 * 1000);
         } catch (err) {
           logger.error({ err }, 'background_scheduler_init_error');
@@ -677,6 +696,16 @@ const shutdownHandler = createGracefulShutdownHandler({
   httpServer,
   wss,
   stopTimers: [
+    () => {
+      if (topTdtWarmupTimer) {
+        clearTimeout(topTdtWarmupTimer);
+        topTdtWarmupTimer = null;
+      }
+      if (topTdtWarmupInterval) {
+        clearInterval(topTdtWarmupInterval);
+        topTdtWarmupInterval = null;
+      }
+    },
     () => channelHealthMonitor.stopScheduler(),
     () => stopCatalogRefreshScheduler(),
     () => livePushHub.stop(),

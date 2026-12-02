@@ -13,6 +13,7 @@ import {
   requestElementFullscreen,
 } from '../../utils/appleSafari';
 import { resolveTrackLang } from './trackLabelUtils';
+import { clearTvChannelBadTracks } from '../../utils/tvTrackPreferences';
 import type { HlsSegmentDvrBuffer } from '../../utils/hlsSegmentDvrBuffer';
 import type { AppLanguage, LanguageNoticePopup, VideoState } from '../../types';
 import type {
@@ -729,6 +730,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     e?.stopPropagation();
     triggerHaptic('medium');
     setStreamError(null);
+    clearTvChannelBadTracks(videoState.title);
     if (videoState.tracks.length > 0) {
       onSelectTrack(videoState.activeTrackIndex, currentTime);
     } else if (hlsRef.current) {

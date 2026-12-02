@@ -6,6 +6,7 @@ import {
 } from '../services/distributedStore.ts';
 import { canUserControlRoom } from '../services/roomSync.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
+import { isAnyBelixConnected } from '../services/belix/belixXtreamClient.ts';
 import type { TvPairingSession } from './roomHubHelpers.ts';
 import type { RoomHubContext } from './handlers/types.ts';
 
@@ -79,6 +80,15 @@ export function registerRoomHttpRoutes(app: express.Express, ctx: RoomHubContext
       return res.json({ success: false, expired: true, paired: false });
     }
     if (session.pairedPayload) {
+      if (
+        session.pairedPayload.belixSessionKey &&
+        /^[a-zA-Z0-9_-]{8,64}$/.test(session.pairedPayload.belixSessionKey)
+      ) {
+        res.setHeader(
+          'Set-Cookie',
+          `belix_sid=${encodeURIComponent(session.pairedPayload.belixSessionKey)}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=21600`
+        );
+      }
       return res.json({
         success: true,
         paired: true,
@@ -121,11 +131,23 @@ export function registerRoomHttpRoutes(app: express.Express, ctx: RoomHubContext
       });
     }
 
+    const belixSidCookieMatch = String(req.headers.cookie || '').match(/(?:^|;\s*)belix_sid=([^;]+)/);
+    const candidateBelixKey =
+      String(req.headers['x-belix-session'] || '').trim() ||
+      (belixSidCookieMatch ? decodeURIComponent(belixSidCookieMatch[1].trim()) : '');
+    const belixSessionKey =
+      /^[a-zA-Z0-9_-]{8,64}$/.test(candidateBelixKey) && isAnyBelixConnected(candidateBelixKey)
+        ? candidateBelixKey
+        : undefined;
+    const hdrPreset = typeof req.body?.hdrPreset === 'string' ? req.body.hdrPreset.trim() : undefined;
+
     const result = claimTvPairingCodeCore({
       rawCode: req.body?.code,
       targetRoomId,
       roomNameHint: req.body?.roomName,
       claimedByRaw: req.body?.claimedBy,
+      belixSessionKey,
+      hdrPreset,
     });
 
     if (!result.ok) {

@@ -38,6 +38,7 @@ interface PlayerTopHudBarProps {
   activeSubId: string;
   canUseNativePiPOrCast: boolean;
   voiceSlot?: React.ReactNode;
+  enhancerSlot?: React.ReactNode;
   onDirectCastToTv: () => void;
   onOpenProMenu: () => void;
   onTogglePiP: (e: React.MouseEvent) => void;
@@ -72,6 +73,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
   activeSubId,
   canUseNativePiPOrCast,
   voiceSlot,
+  enhancerSlot,
   onDirectCastToTv,
   onOpenProMenu,
   onTogglePiP,
@@ -174,7 +176,9 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
 
               {voiceSlot}
 
-              {!isTouchLocked && !isTvMode && (isFullscreen || isHorizontalFullscreen) && (
+              {!isTouchLocked && isTvMode && enhancerSlot}
+
+              {!isTouchLocked && (isTvMode || isFullscreen || isHorizontalFullscreen) && (
                 <button
                   type="button"
                   data-pro-settings-trigger="true"
@@ -244,8 +248,9 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
               {isTvMode && (
                 <button
                   type="button"
+                  data-tv-focusable="true"
                   onClick={onToggleFullscreen}
-                  className="min-h-[44px] px-4 rounded-2xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                  className="min-h-[44px] px-4 rounded-2xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all tv-focus-ring"
                 >
                   {isFullscreen ? (
                     <>
@@ -264,11 +269,12 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
               {isTvMode && onExitTvMode && (
                 <button
                   type="button"
+                  data-tv-focusable="true"
                   onClick={(e) => {
                     e.stopPropagation();
                     onExitTvMode();
                   }}
-                  className="min-h-[44px] px-3.5 rounded-2xl bg-black/75 hover:bg-rose-600/90 border border-white/15 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] px-3.5 rounded-2xl bg-black/75 hover:bg-rose-600/90 border border-white/15 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer tv-focus-ring"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>Salir TV</span>

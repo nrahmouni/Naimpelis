@@ -18,6 +18,8 @@ import type {
 import type { PlaybackCoreContext } from './playbackTypes';
 import { pickBestCleanSatelliteTrackIndex } from '../../components/player/hlsHealthWatchdog';
 import { extractTrackHostKey } from '../../utils/customTdtSources';
+import { isGoogleTvEnvironment } from '../../utils/tvSpatialNav';
+import { recordTvTrackFailure } from '../../utils/tvTrackPreferences';
 import {
   getFailureStreamKey,
   normalizeFailureTrackUrl,
@@ -336,6 +338,9 @@ export function createTrackAndQueuePlaybackHandlers(
       if (currentResolvedUrl) {
         failedMap.set(currentResolvedUrl, nowMs);
       }
+      if (isGoogleTvEnvironment()) {
+        recordTvTrackFailure(videoState.title, currentRawUrl, reason);
+      }
       const deadHostKey = extractTrackHostKey(currentRawUrl);
       if (deadHostKey) {
         for (const tr of videoState.tracks) {
@@ -349,7 +354,7 @@ export function createTrackAndQueuePlaybackHandlers(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          platform: 'web',
+          platform: isGoogleTvEnvironment() ? 'tv' : 'web',
           startupMs: 0,
           sourceUrl: currentRawUrl,
           failed: true,

@@ -11,7 +11,6 @@ import {
   isDvbHeadendStream,
   maybeSignEasyBroadcastUrl,
   resolveKnownUpstreamReferer,
-  type TrackRecord,
 } from '../extractors/httpHelpers.ts';
 import { extractLiveSportsHlsDirect, sniffStreamWithHeadless, verifyM3u8HasCleanVideoFrame } from '../extractors/sportsExtractor.ts';
 import { isElahmadUrl, resolveElahmadChannelToHls } from '../extractors/elahmadExtractor.ts';
@@ -112,6 +111,159 @@ function sendIptvM3u8Response(res: Response, body: string): Response {
 
 
 
+const TOP_FLAGSHIP_TDT_IDS = [
+  'tdt-la1',
+  'tdt-la2',
+  'tdt-antena3',
+  'tdt-cuatro',
+  'tdt-telecinco',
+  'tdt-lasexta',
+  'tdt-boing',
+] as const;
+
+export function isSmartTvRequest(req: Pick<Request, 'query' | 'headers'>): boolean {
+  const q = (req.query || {}) as Record<string, unknown>;
+  const device = String(q.device || '').trim().toLowerCase();
+  const platform = String(q.platform || '').trim().toLowerCase();
+  const tvParam = String(q.tv || '').trim();
+  if (
+    device === 'tv' ||
+    tvParam === '1' ||
+    platform === 'tizen' ||
+    platform === 'webos' ||
+    platform === 'androidtv' ||
+    platform === 'googletv'
+  ) {
+    return true;
+  }
+  const ua = String(req.headers?.['user-agent'] || '');
+  return /\b(?:tizen|smart-tv|smarttv|web0s|webos|netcast|vidaa|hisense|google\s*tv|android\s*tv|bravia|philipstv)\b/i.test(
+    ua
+  );
+}
+
+export function isExplicitPriorityChannelTrack(
+  channelId: string,
+  tr: SpanishTdtChannel['channels'][number],
+  options?: { isTvClient?: boolean }
+): boolean {
+  const src = String(tr.sourceUrl || '');
+  const lbl = `${tr.label || ''} ${tr.quality || ''}`;
+  if (channelId === 'tdt-antena3') {
+    const isShark = /shark\s*pro/i.test(lbl) || /\/api\/providers\/live\/shark-pro\//i.test(src);
+    return (
+      isShark &&
+      (/720p/i.test(lbl) || (/\bhd\b/i.test(lbl) && !/\b(?:1080|fhd|4k|uhd|2160|sd)\b/i.test(lbl)))
+    );
+  }
+  if (channelId === 'tdt-lasexta') {
+    if (options?.isTvClient) return false;
+    const isUltra = /ultra\s*vip/i.test(lbl) || /\/api\/providers\/live\/ultra-vip\//i.test(src);
+    return isUltra && /\b(?:4k|uhd|2160)\b/i.test(lbl);
+  }
+  return false;
+}
+
+export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][number]>(
+  tracks: T[],
+  channelId: string,
+  options?: { isTvClient?: boolean; belixActive?: boolean }
+): T[] {
+  const isTvClient = Boolean(options?.isTvClient);
+  const belixActive = Boolean(options?.belixActive);
+  return [...tracks].sort((a, b) => {
+    const score = (tr: T) => {
+      const src = String(tr.sourceUrl || '');
+      const cleanQ = String(tr.quality || '').trim();
+      const strippedLbl = String(tr.label || '')
+        .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|ultra\s*vip|24tv|sult[\s-]*vo)\b/gi, ' ');
+      const metaScore = inferProviderQualityMeta(cleanQ || strippedLbl).score;
+      const isBelix = src.startsWith('/api/belix/');
+      if (isTvClient && isBelix && !belixActive) return -5_000;
+      const isHevcTrack =
+        /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) ||
+        /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
+      if (isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })) return 100_000;
+      const isEs = String(tr.lang || '').toUpperCase() === 'ES' ? 10_000 : 0;
+      if (isHevcTrack) return isTvClient ? isEs - 2_000 : isEs + 150;
+      const isNativeTdt =
+        isBelix ||
+        src.includes('90.163.85.113:8093') ||
+        (tr.resolverType === 'tdt_hls' && !src.startsWith('/api/providers/'));
+      return isEs + metaScore + (isNativeTdt ? 80 : 0);
+    };
+    return score(b) - score(a);
+  });
+}
+
+let topTdtPrewarmPromise: Promise<void> | null = null;
+
+export async function prewarmTopTdtLiveChannels(): Promise<void> {
+  if (topTdtPrewarmPromise) return topTdtPrewarmPromise;
+  const run = async () => {
+    try {
+      const merged = applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS);
+      const flagshipSet = new Set<string>(TOP_FLAGSHIP_TDT_IDS);
+      const targets = merged.filter((ch) => flagshipSet.has(ch.id));
+      if (targets.length === 0) return;
+
+      await channelHealthMonitor.prewarmFlagshipSignals(targets, targets.length, { force: true }).catch(() => {});
+
+      await Promise.all(
+        targets.map(async (ch) => {
+          const cached = iptvChannelResolveCache.get(ch.id);
+          if (cached && Date.now() - cached.ts < 90_000) return;
+          const directCandidate = (ch.channels || []).find((tr) => {
+            const src = String(tr.sourceUrl || '').trim();
+            return (
+              src &&
+              !src.startsWith('/api/belix/') &&
+              !src.startsWith('/api/providers/') &&
+              !isDvbHeadendStream(src) &&
+              (tr.resolverType === 'tdt_hls' || tr.resolverType === 'direct_hls' || /\.m3u8(\?|$)/i.test(src))
+            );
+          });
+          if (!directCandidate) return;
+          try {
+            let cleanUrl = directCandidate.sourceUrl;
+            if (cleanUrl.startsWith('/api/hls-proxy')) {
+              const u = new URL(cleanUrl, 'http://localhost');
+              const inner = u.searchParams.get('url');
+              if (inner) cleanUrl = inner;
+            }
+            if (!/^https?:\/\//i.test(cleanUrl) || isDvbHeadendStream(cleanUrl)) return;
+            const signedUrl = await maybeSignEasyBroadcastUrl(cleanUrl);
+            const referer =
+              resolveKnownUpstreamReferer(signedUrl, directCandidate.referer) ||
+              new URL(signedUrl).origin + '/';
+            const manifestObj = await fetchUpstreamManifestText(signedUrl, referer, false);
+            if (!manifestObj) return;
+            const unwrapped = await unwrapMasterPlaylistForIptv(manifestObj, referer, false);
+            if (!unwrapped) return;
+            iptvChannelResolveCache.set(ch.id, {
+              rawM3u8Url: unwrapped.finalUrl,
+              referer,
+              forceAac: false,
+              isPublicCorsCdn: false,
+              isDvb: false,
+              ts: Date.now(),
+            });
+          } catch {
+            // non-fatal background warmup
+          }
+        })
+      );
+      tdtCatalogResponseCache.clear();
+    } catch (err) {
+      logger.warn({ err }, 'top_tdt_prewarm_failed');
+    }
+  };
+  topTdtPrewarmPromise = run().finally(() => {
+    topTdtPrewarmPromise = null;
+  });
+  return topTdtPrewarmPromise;
+}
+
 export function registerIptvAndTdtRoutes(
   app: Express,
   deps: { getPublicOrigin: (req: Request) => string }
@@ -139,8 +291,9 @@ export function registerIptvAndTdtRoutes(
       (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : '') ||
       'default';
     const belixActive = isAnyBelixConnected(belixSessionKey);
+    const isTvClient = isSmartTvRequest(req);
     const searchQuery = String(req.query.q || '').trim();
-    const cacheKey = `${belixActive ? belixSessionKey : 'anon'}::${searchQuery.toLowerCase()}`;
+    const cacheKey = `${isTvClient ? 'tv' : 'std'}::${belixActive ? belixSessionKey : 'anon'}::${searchQuery.toLowerCase()}`;
     if (!forceRefresh) {
       const cachedPayload = tdtCatalogResponseCache.get(cacheKey);
       if (cachedPayload) {
@@ -201,26 +354,11 @@ export function registerIptvAndTdtRoutes(
         if (extraTracks.length > 0) {
           target.channels.push(...extraTracks);
         }
-        const getTrackTierScore = (tr: (typeof target.channels)[number]): number => {
-          const isEs = String(tr.lang || '').toUpperCase() === 'ES' ? 10_000 : 0;
-          const src = String(tr.sourceUrl || '');
-          const cleanQ = String(tr.quality || '').trim();
-          const strippedLbl = String(tr.label || '')
-            .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|ultra\s*vip|24tv|sult[\s-]*vo)\b/gi, ' ');
-          const metaScore = inferProviderQualityMeta(cleanQ || strippedLbl).score;
-          const isHevcTrack =
-            /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(cleanQ || strippedLbl) ||
-            /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
-          if (isHevcTrack) return isEs + 150;
-          const isNativeTdt =
-            src.startsWith('/api/belix/') ||
-            src.includes('90.163.85.113:8093') ||
-            (tr.resolverType === 'tdt_hls' && !src.startsWith('/api/providers/'));
-          const nativeBonus = isNativeTdt ? 80 : 0;
-          return isEs + metaScore + nativeBonus;
-        };
-        target.channels.sort((a, b) => getTrackTierScore(b) - getTrackTierScore(a));
-        if (/4k/i.test(pCh.quality || '') && !/4k/i.test(target.quality || '')) {
+        target.channels = sortTdtTracksForProfile(target.channels, target.id, {
+          isTvClient,
+          belixActive,
+        });
+        if (!isTvClient && /4k/i.test(pCh.quality || '') && !/4k/i.test(target.quality || '')) {
           target.quality = pCh.quality;
         }
         continue;
@@ -229,64 +367,30 @@ export function registerIptvAndTdtRoutes(
       merged.push(pCh);
     }
 
-    const isExplicitPriorityChannelTrack = (
-      channelId: string,
-      tr: SpanishTdtChannel['channels'][number]
-    ): boolean => {
-      const src = String(tr.sourceUrl || '');
-      const lbl = `${tr.label || ''} ${tr.quality || ''}`;
-      if (channelId === 'tdt-antena3') {
-        const isShark = /shark\s*pro/i.test(lbl) || /\/api\/providers\/live\/shark-pro\//i.test(src);
-        return (
-          isShark &&
-          (/720p/i.test(lbl) || (/\bhd\b/i.test(lbl) && !/\b(?:1080|fhd|4k|uhd|2160|sd)\b/i.test(lbl)))
-        );
-      }
-      if (channelId === 'tdt-lasexta') {
-        const isUltra = /ultra\s*vip/i.test(lbl) || /\/api\/providers\/live\/ultra-vip\//i.test(src);
-        return isUltra && /\b(?:4k|uhd|2160)\b/i.test(lbl);
-      }
-      return false;
-    };
-
-    const sortPostInjectedTracks = (tracks: SpanishTdtChannel['channels'], channelId: string) =>
-      [...tracks].sort((a, b) => {
-        const score = (tr: (typeof tracks)[number]) => {
-          if (isExplicitPriorityChannelTrack(channelId, tr)) return 100_000;
-          const isEs = String(tr.lang || '').toUpperCase() === 'ES' ? 10_000 : 0;
-          const src = String(tr.sourceUrl || '');
-          const cleanQ = String(tr.quality || '').trim();
-          const strippedLbl = String(tr.label || '')
-            .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?|shark\s*pro|octopus\s*tv|ultra\s*vip|24tv|sult[\s-]*vo)\b/gi, ' ');
-          const metaScore = inferProviderQualityMeta(cleanQ || strippedLbl).score;
-          const isHevcTrack =
-            /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(cleanQ || strippedLbl) ||
-            /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
-          if (isHevcTrack) return isEs + 150;
-          const isNativeTdt =
-            src.startsWith('/api/belix/') ||
-            src.includes('90.163.85.113:8093') ||
-            (tr.resolverType === 'tdt_hls' && !src.startsWith('/api/providers/'));
-          return isEs + metaScore + (isNativeTdt ? 80 : 0);
-        };
-        return score(b) - score(a);
-      });
-
     const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(merged)
       .filter((ch) => !EXCLUDED_NON_ASIAN_NOW_RE.test(String(ch.name || '')))
       .map((ch) => ({
         ...ch,
-        channels: sortPostInjectedTracks(ch.channels || [], ch.id),
+        channels: sortTdtTracksForProfile(ch.channels || [], ch.id, {
+          isTvClient,
+          belixActive,
+        }),
       }));
 
     const payload = {
       success: true,
       iptvMeta: getIptvSyncMeta(),
       channels: channelHealthMonitor.prioritizeChannels(withPriorityXtream).map((ch) => {
-        let nextChannels = ch.channels || [];
-        if (ch.id === 'tdt-antena3' || ch.id === 'tdt-lasexta') {
+        let nextChannels = sortTdtTracksForProfile(ch.channels || [], ch.id, {
+          isTvClient,
+          belixActive,
+        });
+        if (ch.id === 'tdt-antena3' || (!isTvClient && ch.id === 'tdt-lasexta')) {
           const prefIdx = nextChannels.findIndex(
-            (tr) => tr.health?.status !== 'down' && isExplicitPriorityChannelTrack(ch.id, tr)
+            (tr) =>
+              tr.health?.status !== 'down' &&
+              (belixActive || !String(tr.sourceUrl || '').startsWith('/api/belix/')) &&
+              isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient })
           );
           if (prefIdx > 0) {
             const copy = [...nextChannels];
@@ -576,17 +680,27 @@ export function registerIptvAndTdtRoutes(
       });
     };
 
-    const rawTracks: TrackRecord[] = Array.isArray(channel.channels) ? channel.channels : [];
-    const tracks = channelHealthMonitor.prioritizeTracks(rawTracks);
+    const rawTracks: SpanishTdtChannel['channels'] = Array.isArray(channel.channels)
+      ? (channel.channels as SpanishTdtChannel['channels'])
+      : [];
     const triedDvbUrls = new Set<string>();
     const belixSidMatch = String(req.headers.cookie || '').match(/(?:^|;\s*)belix_sid=([^;]+)/);
     const belixSessionKey =
       String(req.headers['x-belix-session'] || '').trim() ||
       (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : '') ||
       'default';
+    const isTvLiveReq = isSmartTvRequest(req);
+    const belixLiveConnected = isAnyBelixConnected(belixSessionKey);
+    const tracks: SpanishTdtChannel['channels'] = isTvLiveReq
+      ? sortTdtTracksForProfile(
+          channelHealthMonitor.prioritizeTracks(rawTracks) as SpanishTdtChannel['channels'],
+          channel.id,
+          { isTvClient: true, belixActive: belixLiveConnected }
+        )
+      : (channelHealthMonitor.prioritizeTracks(rawTracks) as SpanishTdtChannel['channels']);
 
     const resolveSingleIptvTrack = async (
-      track: TrackRecord
+      track: SpanishTdtChannel['channels'][number]
     ): Promise<{
       rewritten: string;
       cacheEntry?: {
@@ -668,7 +782,8 @@ export function registerIptvAndTdtRoutes(
             sourceUrl.replace(/[?&]profile=(hd|fast)\b/gi, '')
           );
           const referer =
-            resolveKnownUpstreamReferer(cleanUrl, track.referer) || new URL(cleanUrl).origin + '/';
+            resolveKnownUpstreamReferer(cleanUrl, (track as { referer?: string }).referer) ||
+            new URL(cleanUrl).origin + '/';
           const forceAac = forceAacOverride;
 
           if (isDvbHeadendStream(cleanUrl)) {

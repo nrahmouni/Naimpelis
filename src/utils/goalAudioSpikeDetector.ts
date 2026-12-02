@@ -353,6 +353,20 @@ export class GoalAudioSyncController {
     return this.pendingTask;
   }
 
+  public getLatestSignificantRoarPeak(lookbackMs = 55_000): {
+    timestampMs: number;
+    mediaTimeSec?: number;
+    peakRms: number;
+  } | null {
+    const cutoff = Date.now() - lookbackMs;
+    for (let i = this.recentRoarPeaks.length - 1; i >= 0; i -= 1) {
+      if (this.recentRoarPeaks[i].timestampMs >= cutoff) {
+        return { ...this.recentRoarPeaks[i] };
+      }
+    }
+    return null;
+  }
+
   public dispose(): void {
     this.clearTimers();
     this.pendingTask = null;
