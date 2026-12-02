@@ -39,7 +39,7 @@ test('sanitizeErrorDiagnostics strips internal origins and source file paths for
   assert.equal(res.safeDetail, 'Módulo pendiente de actualización: LiveMatchCenter');
 
   const prodChunk = sanitizeErrorDiagnostics(
-    'Failed to fetch dynamically imported module: https://riffan.ai.studio/assets/FootballWorldView-ab12cd34.js'
+    'Failed to fetch dynamically imported module: https://tvriffan.ai.studio/assets/FootballWorldView-ab12cd34.js'
   );
   assert.equal(prodChunk.moduleHint, 'FootballWorldView');
   assert.ok(!prodChunk.safeDetail.includes('https://'));

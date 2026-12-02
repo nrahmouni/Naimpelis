@@ -12,6 +12,7 @@
    - On `update`: `uid`, `createdAt`, `itemId`/`favId`/`roomCode`/`friendId`, and `mediaType`/`kind` are strictly immutable (`incoming().field == existing().field`), and `updatedAt == request.time`.
 6. **Secure List Queries (No Client Delegation)**: `/watchHistory`, `/favorites`, `/savedRooms`, and `/friends` enforce `resource.data.uid == request.auth.uid` inside `allow list` with zero `get()`/`exists()` calls, preventing cross-user scraping and O(n) read-cost amplification.
 7. **Volumetric, Array & PIN Invariants**: Every path ID on single-document operations passes `isValidId()` (`<= 160` chars, `^[a-zA-Z0-9_\-]+$`), `SavedRoom.queueItems` is bounded to `<= 12` map entries, `SavedRoom.pinCode` must match `^[0-9]{4}$` iff `hasPin == true`, and `/musicLibraries/{userId}` string payloads are strictly bounded under Firestore's 1MB limit (`likedTracksJson <= 220KB`, `playlistsJson <= 220KB`, `collectionsJson <= 120KB`, `tasteJson <= 80KB`, `studioJson <= 40KB`, `statsJson <= 80KB`).
+8. **Granular Music Subcollection Isolation**: `/musicLibraries/{userId}/likedTracks/{trackId}` and `/musicLibraries/{userId}/playlists/{playlistId}` are isolated strictly to `userId == request.auth.uid`. Each document must have `uid == request.auth.uid`, verified email, `createdAt == request.time`, immutable `uid`, `trackId`/`playlistId`, and strictly bounded string and numeric properties.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 1. **Payload 1 (Identity Spoofing on Create)**: Authenticated `userA` creates `/watchHistory/userB_movie-1` with `{ uid: "userB", ... }` -> `PERMISSION_DENIED`.
@@ -26,3 +27,4 @@
 10. **Payload 10 (Composite Key Anti-Squatting Mismatch)**: `userA` creates `/friends/userA_friend-999` where payload `friendId` is `"friend-1"` -> `PERMISSION_DENIED` (`friendDocId == request.auth.uid + '_' + incoming().friendId`).
 11. **Payload 11 (Malformed PIN / Unbounded Queue Array)**: `userA` creates `/savedRooms/userA_k8x4` with `hasPin: true, pinCode: "abcd"` or `queueItems` of length 50 -> `PERMISSION_DENIED`.
 12. **Payload 12 (Denial-of-Wallet Oversized String)**: `userA` writes a 50KB `friendName` string into `/friends/userA_friend-5` -> `PERMISSION_DENIED` (`friendName.size() <= 40`).
+13. **Payload 13 (Cross-User Music Subcollection Injection)**: `userA` creates `/musicLibraries/userB/likedTracks/track1` -> `PERMISSION_DENIED` (`userId == request.auth.uid`).

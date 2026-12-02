@@ -23,7 +23,7 @@ import { IdleStandbyStage } from './IdleStandbyStage';
 import { MiniPlayerHud } from './MiniPlayerHud';
 import { PlayerStageOverlays } from './PlayerStageOverlays';
 import { PlayerTopHudBar } from './PlayerTopHudBar';
-import { PlayerTransportBar } from './PlayerTransportBar';
+import { PlayerTransportBar, type GoalTimelinePin } from './PlayerTransportBar';
 import { PlayerYoutubeStage } from './PlayerYoutubeAndVoiceAlert';
 import {
   PlayerProSettingsModal,
@@ -168,6 +168,7 @@ export interface PlayerViewportContentProps {
   dvrRange?: { start: number; end: number } | null;
   onJumpToLive?: () => void;
   onOpenInstantClip?: () => void;
+  goalTimelinePins?: GoalTimelinePin[];
   proSettingsProps?: PlayerProSettingsModalProps;
   videoCallbacks: {
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLVideoElement>) => void;
@@ -633,6 +634,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
           dvrRange={p.dvrRange}
           onJumpToLive={p.onJumpToLive}
           onOpenInstantClip={p.onOpenInstantClip}
+          goalTimelinePins={p.goalTimelinePins}
         />
       )}
 

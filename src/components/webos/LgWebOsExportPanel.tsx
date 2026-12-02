@@ -168,7 +168,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
         })}
       </div>
 
-      {/* Destination server selector (defaults to Publish riffan.ai.studio) */}
+      {/* Destination server selector (defaults to Publish tvriffan.ai.studio) */}
       <div className="p-3 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center justify-between gap-2.5 flex-wrap">
         <div className="min-w-0">
           <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
@@ -190,7 +190,7 @@ export const LgWebOsExportPanel: React.FC<LgWebOsExportPanelProps> = ({
                 : 'bg-black border-white/10 text-zinc-300 hover:text-white'
             }`}
           >
-            Publish (riffan.ai.studio)
+            Publish (tvriffan.ai.studio)
           </button>
           {currentOrigin && currentOrigin !== PUBLISHED_RIFFAN_ORIGIN && (
             <button

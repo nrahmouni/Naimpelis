@@ -41,7 +41,7 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
     currentHost === 'localhost' ||
     currentHost === '127.0.0.1' ||
     currentHost.startsWith('ais-dev-');
-  const defaultOrigin = isDevHost ? 'https://riffan.ai.studio' : currentOrigin;
+  const defaultOrigin = isDevHost ? 'https://tvriffan.ai.studio' : currentOrigin;
 
   const [appName, setAppName] = useState('RiffanTV');
   const [packageId, setPackageId] = useState('RiffanTv01');

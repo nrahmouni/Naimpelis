@@ -13,7 +13,7 @@ interface StoredGoalReplayRecord {
   minuteLabel: string;
   scoreLabel: string;
   createdAt: number;
-  source: 'auto_goal' | 'manual_goal';
+  source: GoalReplayItem['source'];
   isDisallowedVar?: boolean;
   captureCenterMs?: number;
   durationSec: number;

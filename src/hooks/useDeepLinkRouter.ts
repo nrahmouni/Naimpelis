@@ -247,6 +247,13 @@ export function useDeepLinkRouter({
         return;
       }
 
+      if (target.kind === 'goalClip') {
+        store.setFutbolTab('matches');
+        enterWorldRef.current('futbol');
+        showAppShareToast(`⚽ Gol sincronizado: /gol/${target.clipId}`);
+        return;
+      }
+
       // Dynamic entities: movie, series, channel, match
       setDeepLinkResolving(true);
       try {

@@ -304,6 +304,7 @@ export async function exportHlsBufferWindowAsMp4({
   title,
   scoreLabel,
   centerTimestampMs,
+  centerMediaTimeSec,
   preSec = 18,
   postSec = 10,
   fromEndSec,
@@ -314,6 +315,7 @@ export async function exportHlsBufferWindowAsMp4({
   title: string;
   scoreLabel?: string;
   centerTimestampMs?: number;
+  centerMediaTimeSec?: number;
   preSec?: number;
   postSec?: number;
   fromEndSec?: number;
@@ -321,6 +323,7 @@ export async function exportHlsBufferWindowAsMp4({
 }): Promise<GeneratedClipResult & { centerTimestampMs: number }> {
   const extracted = await hlsBuffer.extractWindowBlob({
     centerTimestampMs,
+    centerMediaTimeSec,
     preSec,
     postSec,
     fromEndSec,
@@ -853,44 +856,68 @@ export async function shareClipToSocial({
     targetUrl && !targetUrl.startsWith('blob:') ? targetUrl : 'https://riffantv.com';
   const shareText = `¡Mira este clip de ${title} en RiffanTV! ⚽🔥 ${cleanPageUrl}`;
 
-  if (
-    typeof navigator !== 'undefined' &&
-    typeof navigator.share === 'function' &&
-    typeof navigator.canShare === 'function'
-  ) {
+  let resolvedBlob = clip.blob;
+  let tempBlobUrl: string | null = null;
+  if ((!resolvedBlob || resolvedBlob.size === 0) && clip.blobUrl && !clip.blobUrl.startsWith('blob:')) {
     try {
-      const file = new File([clip.blob], clip.fileName, {
-        type: clip.blob.type || 'video/mp4',
-      });
-      if (navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title,
-          text: shareText,
-          files: [file],
-        });
-        return { shared: true, method: 'web_share' };
+      const resp = await fetch(clip.blobUrl);
+      if (resp.ok) {
+        resolvedBlob = await resp.blob();
+        tempBlobUrl = URL.createObjectURL(resolvedBlob);
       }
-    } catch (err) {
-      if ((err as Error)?.name === 'AbortError') {
-        return { shared: false, method: 'web_share' };
-      }
+    } catch {
+      // fallback to direct URL download if fetch fails
     }
   }
 
-  if (platform === 'whatsapp') {
-    triggerAnchorDownload(clip.blobUrl, clip.fileName);
-    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`;
-    triggerExternalLinkTab(waUrl);
-    return { shared: true, method: 'download_and_link' };
-  }
+  const downloadHref = tempBlobUrl || clip.blobUrl;
 
-  if (platform === 'telegram') {
-    triggerAnchorDownload(clip.blobUrl, clip.fileName);
-    const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(cleanPageUrl)}&text=${encodeURIComponent(shareText)}`;
-    triggerExternalLinkTab(tgUrl);
-    return { shared: true, method: 'download_and_link' };
-  }
+  try {
+    if (
+      resolvedBlob &&
+      resolvedBlob.size > 0 &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function'
+    ) {
+      try {
+        const file = new File([resolvedBlob], clip.fileName, {
+          type: resolvedBlob.type || 'video/mp4',
+        });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            title,
+            text: shareText,
+            files: [file],
+          });
+          return { shared: true, method: 'web_share' };
+        }
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') {
+          return { shared: false, method: 'web_share' };
+        }
+      }
+    }
 
-  triggerAnchorDownload(clip.blobUrl, clip.fileName);
-  return { shared: true, method: 'download' };
+    if (platform === 'whatsapp') {
+      triggerAnchorDownload(downloadHref, clip.fileName);
+      const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`;
+      triggerExternalLinkTab(waUrl);
+      return { shared: true, method: 'download_and_link' };
+    }
+
+    if (platform === 'telegram') {
+      triggerAnchorDownload(downloadHref, clip.fileName);
+      const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(cleanPageUrl)}&text=${encodeURIComponent(shareText)}`;
+      triggerExternalLinkTab(tgUrl);
+      return { shared: true, method: 'download_and_link' };
+    }
+
+    triggerAnchorDownload(downloadHref, clip.fileName);
+    return { shared: true, method: 'download' };
+  } finally {
+    if (tempBlobUrl) {
+      setTimeout(() => URL.revokeObjectURL(tempBlobUrl!), 5_000);
+    }
+  }
 }

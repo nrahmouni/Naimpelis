@@ -83,7 +83,7 @@ export const SamsungTvGuidePage: React.FC<SamsungTvGuidePageProps> = ({
   const liveTvUrl =
     !isDevHost && typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
       ? `${window.location.origin}/tv`
-      : 'https://riffan.ai.studio/tv';
+      : 'https://tvriffan.ai.studio/tv';
 
   const handleCopy = async (text: string, id: string) => {
     triggerHaptic('light');

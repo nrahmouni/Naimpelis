@@ -479,6 +479,147 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MusicLikedTrackItem": {
+      "title": "MusicLikedTrackItem",
+      "description": "Owner-only granular liked track stored within musicLibraries subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trackId": {
+          "type": "string",
+          "description": "Sanitized track identifier.",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Track title.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "artistName": {
+          "type": "string",
+          "description": "Artist display name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "albumTitle": {
+          "type": "string",
+          "description": "Album title.",
+          "maxLength": 120
+        },
+        "cover": {
+          "type": "string",
+          "description": "Cover artwork URL.",
+          "maxLength": 600
+        },
+        "durationSec": {
+          "type": "number",
+          "description": "Track duration in seconds."
+        },
+        "source": {
+          "type": "string",
+          "description": "Optional audio source provider.",
+          "maxLength": 40
+        },
+        "youtubeVideoId": {
+          "type": "string",
+          "description": "Optional YouTube audio video ID.",
+          "maxLength": 64
+        },
+        "spotifyId": {
+          "type": "string",
+          "description": "Optional Spotify reference ID.",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when track was liked."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when track item was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "trackId",
+        "title",
+        "artistName",
+        "durationSec",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MusicPlaylistItem": {
+      "title": "MusicPlaylistItem",
+      "description": "Owner-only granular custom playlist stored within musicLibraries subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playlistId": {
+          "type": "string",
+          "description": "Sanitized playlist identifier.",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Playlist display title.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional playlist description.",
+          "maxLength": 300
+        },
+        "tracksCount": {
+          "type": "integer",
+          "description": "Count of tracks currently in the playlist."
+        },
+        "tracksJson": {
+          "type": "string",
+          "description": "Serialized bounded tracks list in the playlist.",
+          "maxLength": 180000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when playlist was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when playlist was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "playlistId",
+        "title",
+        "tracksCount",
+        "tracksJson",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -505,6 +646,14 @@
     "/musicLibraries/{userId}": {
       "schema": "MusicLibrary",
       "description": "Owner-only cloud-synced Riffan Music library, taste profile, stats, and DSP settings."
+    },
+    "/musicLibraries/{userId}/likedTracks/{trackId}": {
+      "schema": "MusicLikedTrackItem",
+      "description": "Owner-only granular liked tracks subcollection."
+    },
+    "/musicLibraries/{userId}/playlists/{playlistId}": {
+      "schema": "MusicPlaylistItem",
+      "description": "Owner-only granular custom playlists subcollection."
     }
   }
 }

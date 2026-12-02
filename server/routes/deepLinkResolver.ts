@@ -19,6 +19,7 @@ import {
   getFootballBoardMatches,
   getPermanent247SportsMatches,
 } from './sports.ts';
+import { getAutoGoalClipsIndex } from '../services/teamAutoGoalDvrService.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
 import {
   buildCanonicalRoute,
@@ -52,7 +53,8 @@ export interface ResolvedDeepLinkResult {
     | 'pack'
     | 'footballScope'
     | 'match'
-    | 'game';
+    | 'game'
+    | 'goalClip';
   route: string;
   movie?: any;
   series?: any;
@@ -63,6 +65,7 @@ export interface ResolvedDeepLinkResult {
   footballScope?: { scope: string; config: FootballScopeConfig };
   match?: any;
   game?: { gameId: string; gameSlug: string; title: string };
+  goalClip?: any;
   world?: {
     world: 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'youtube' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'elecciones29n';
     cineTab?: 'movies' | 'series';
@@ -663,6 +666,48 @@ export async function resolveDeepLinkTarget(
           type: 'website',
         },
       };
+      break;
+    }
+    case 'goalClip': {
+      const route = `/gol/${encodeURIComponent(target.clipId)}`;
+      let clipItem: any = null;
+      try {
+        const index = getAutoGoalClipsIndex();
+        clipItem = index.find(
+          (c: any) => c.id === target.clipId || c.clipFileName.includes(target.clipId)
+        );
+      } catch {
+        // Fallback if index is empty
+      }
+
+      if (clipItem) {
+        result = {
+          found: true,
+          kind: 'goalClip',
+          route,
+          goalClip: clipItem,
+          og: {
+            title: `⚽ ¡GOL! ${clipItem.goalScorer || clipItem.team} (${clipItem.matchMinute}') — ${clipItem.matchTeams || 'RiffanTV'}`,
+            description: `Revive el gol de ${clipItem.team} en el minuto ${clipItem.matchMinute}' (${clipItem.scoreLine}). Clip DVR sincronizado automáticamente en RiffanTV.`,
+            image: `${cleanOrigin}/assets/games/penalty/stadium_backdrop.webp`,
+            url: `${cleanOrigin}${route}`,
+            type: 'video.other',
+          },
+        };
+      } else {
+        result = {
+          found: true,
+          kind: 'goalClip',
+          route,
+          og: {
+            title: '⚽ Gol en Directo — RiffanTV Auto-DVR',
+            description: 'Revive los goles del FC Barcelona y Real Madrid sincronizados al instante en RiffanTV.',
+            image: `${cleanOrigin}/assets/games/penalty/stadium_backdrop.webp`,
+            url: `${cleanOrigin}${route}`,
+            type: 'video.other',
+          },
+        };
+      }
       break;
     }
     case 'system':

@@ -53,6 +53,7 @@ export function buildCinemaProSettingsProps(args: {
   autoActiveHeight: number | null;
   onChangeQuality: (idx: number) => void;
   onJumpToLive?: () => void;
+  onOpenInstantClip?: () => void;
 }): PlayerProSettingsModalProps {
   return {
     isOpen: args.showProMenu,
@@ -96,6 +97,7 @@ export function buildCinemaProSettingsProps(args: {
     autoActiveHeight: args.autoActiveHeight,
     onChangeQuality: args.onChangeQuality,
     onJumpToLive: args.onJumpToLive,
+    onOpenInstantClip: args.onOpenInstantClip,
   };
 }
 

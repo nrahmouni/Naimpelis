@@ -281,6 +281,76 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidMusicLikedTrackItem(data) {
+      return data.keys().hasAll([
+          'uid',
+          'trackId',
+          'title',
+          'artistName',
+          'durationSec',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'trackId',
+          'title',
+          'artistName',
+          'albumTitle',
+          'cover',
+          'durationSec',
+          'source',
+          'youtubeVideoId',
+          'spotifyId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid == request.auth.uid &&
+        data.trackId is string && data.trackId.size() >= 1 && data.trackId.size() <= 96 && data.trackId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 120 &&
+        (!('albumTitle' in data) || (data.albumTitle is string && data.albumTitle.size() <= 120)) &&
+        (!('cover' in data) || (data.cover is string && data.cover.size() <= 600)) &&
+        data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 86400 &&
+        (!('source' in data) || (data.source is string && data.source.size() <= 40)) &&
+        (!('youtubeVideoId' in data) || (data.youtubeVideoId is string && data.youtubeVideoId.size() <= 64)) &&
+        (!('spotifyId' in data) || (data.spotifyId is string && data.spotifyId.size() <= 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMusicPlaylistItem(data) {
+      return data.keys().hasAll([
+          'uid',
+          'playlistId',
+          'title',
+          'tracksCount',
+          'tracksJson',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'playlistId',
+          'title',
+          'description',
+          'tracksCount',
+          'tracksJson',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid == request.auth.uid &&
+        data.playlistId is string && data.playlistId.size() >= 1 && data.playlistId.size() <= 96 && data.playlistId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        data.tracksCount is int && data.tracksCount >= 0 && data.tracksCount <= 1000 &&
+        data.tracksJson is string && data.tracksJson.size() <= 180000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // 4. COLLECTION RULES (ALL COLLECTIONS IN firebase-blueprint.json)
     // =========================================================================
@@ -569,6 +639,76 @@ service cloud.firestore {
         );
 
       allow delete: if isVerified() && isValidId(userId) && userId == request.auth.uid;
+
+      match /likedTracks/{trackId} {
+        allow get, list: if isVerified() && isValidId(userId) && userId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(trackId) &&
+          userId == request.auth.uid &&
+          isValidMusicLikedTrackItem(incoming()) &&
+          trackId == incoming().trackId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(trackId) &&
+          userId == request.auth.uid &&
+          isValidMusicLikedTrackItem(incoming()) &&
+          existing().uid == request.auth.uid &&
+          incoming().uid == existing().uid &&
+          incoming().trackId == existing().trackId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'artistName',
+            'albumTitle',
+            'cover',
+            'durationSec',
+            'source',
+            'youtubeVideoId',
+            'spotifyId',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(trackId) && userId == request.auth.uid;
+      }
+
+      match /playlists/{playlistId} {
+        allow get, list: if isVerified() && isValidId(userId) && userId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(playlistId) &&
+          userId == request.auth.uid &&
+          isValidMusicPlaylistItem(incoming()) &&
+          playlistId == incoming().playlistId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerified() &&
+          isValidId(userId) &&
+          isValidId(playlistId) &&
+          userId == request.auth.uid &&
+          isValidMusicPlaylistItem(incoming()) &&
+          existing().uid == request.auth.uid &&
+          incoming().uid == existing().uid &&
+          incoming().playlistId == existing().playlistId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'description',
+            'tracksCount',
+            'tracksJson',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(playlistId) && userId == request.auth.uid;
+      }
     }
   }
 }

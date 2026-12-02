@@ -217,24 +217,53 @@ export async function pushCloudMusicLibrary(payload: CloudMusicSnapshotPayload):
     if (existsOnServer) {
       try {
         await updateDoc(ref, updateFields);
-        return;
       } catch (error) {
         if (!isNotFoundError(error)) {
           if (isTransientFirestoreError(error)) return;
           handleFirestoreError(error, OperationType.UPDATE, path);
         }
       }
+    } else {
+      try {
+        await setDoc(ref, {
+          uid: user.uid,
+          ...updateFields,
+          createdAt: serverTimestamp(),
+        });
+      } catch (error) {
+        if (isTransientFirestoreError(error)) return;
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
     }
 
+    // Best-effort granular sync for top liked tracks and playlists to subcollections
     try {
-      await setDoc(ref, {
-        uid: user.uid,
-        ...updateFields,
-        createdAt: serverTimestamp(),
-      });
-    } catch (error) {
-      if (isTransientFirestoreError(error)) return;
-      handleFirestoreError(error, OperationType.CREATE, path);
+      const topLikes = compactedLikes.slice(0, 20);
+      for (const track of topLikes) {
+        const sanitizedTrackId = String(track.id || '').replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 96);
+        if (!sanitizedTrackId) continue;
+        const trackRef = doc(db, 'musicLibraries', user.uid, 'likedTracks', sanitizedTrackId);
+        await setDoc(
+          trackRef,
+          {
+            uid: user.uid,
+            trackId: sanitizedTrackId,
+            title: String(track.title || 'Track').slice(0, 140),
+            artistName: String(track.artist?.name || 'Artista').slice(0, 120),
+            ...(track.album?.title ? { albumTitle: String(track.album.title).slice(0, 120) } : {}),
+            ...(track.album?.cover ? { cover: String(track.album.cover).slice(0, 600) } : {}),
+            durationSec: Math.max(0, Math.min(86400, Number(track.durationSec) || 0)),
+            ...(track.source ? { source: String(track.source).slice(0, 40) } : {}),
+            ...(track.youtubeVideoId ? { youtubeVideoId: String(track.youtubeVideoId).slice(0, 64) } : {}),
+            ...(track.spotifyId ? { spotifyId: String(track.spotifyId).slice(0, 64) } : {}),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ).catch(() => {});
+      }
+    } catch {
+      // Non-blocking subcollection sync
     }
   });
 }

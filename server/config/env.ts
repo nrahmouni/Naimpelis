@@ -89,5 +89,5 @@ export const ENV: AppEnvironmentConfig = {
   urbanVpnApiPass: String(process.env.URBAN_VPN_API_PASS || '').trim(),
   vapidPublicKey: String(process.env.VAPID_PUBLIC_KEY || '').trim(),
   vapidPrivateKey: String(process.env.VAPID_PRIVATE_KEY || '').trim(),
-  vapidSubject: String(process.env.VAPID_SUBJECT || 'mailto:soporte@riffan.ai.studio').trim(),
+  vapidSubject: String(process.env.VAPID_SUBJECT || 'mailto:soporte@tvriffan.ai.studio').trim(),
 };

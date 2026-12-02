@@ -5,7 +5,7 @@
  * Shared across frontend (React router / share actions) and backend (deepLinkResolver / OG SSR).
  */
 
-export const PUBLIC_PRODUCTION_DOMAIN = 'riffan.ai.studio';
+export const PUBLIC_PRODUCTION_DOMAIN = 'tvriffan.ai.studio';
 export const PUBLIC_PRODUCTION_ORIGIN = `https://${PUBLIC_PRODUCTION_DOMAIN}`;
 
 export function slugify(text: string): string {
@@ -702,6 +702,9 @@ export const SYSTEM_RESERVED_SLUGS = new Set([
   'canal',
   'pack',
   'partido',
+  'gol',
+  'goal',
+  'clip',
 ]);
 
 export const ALL_RESERVED_SLUGS = new Set<string>([
@@ -749,7 +752,8 @@ export type AppRouteTarget =
   | { kind: 'pack'; packSlug: string; pack: TvPackMapping; roomId?: string }
   | { kind: 'footballScope'; scope: string; config: FootballScopeConfig; roomId?: string }
   | { kind: 'match'; matchIdOrSlug: string; roomId?: string }
-  | { kind: 'game'; gameSlug: string; gameId: string; roomId?: string };
+  | { kind: 'game'; gameSlug: string; gameId: string; roomId?: string }
+  | { kind: 'goalClip'; clipId: string; roomId?: string };
 
 function parseLeadingTmdbId(idOrSlug: string): number | undefined {
   const clean = decodeURIComponent(String(idOrSlug || '')).trim();
@@ -927,6 +931,15 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     return {
       kind: 'match',
       matchIdOrSlug: segments.slice(1).join('/'),
+      roomId: queryRoomId,
+    };
+  }
+
+  // Typed Goal Clip route: /gol/:clipId, /goal/:clipId, /clip/:clipId
+  if ((seg0 === 'gol' || seg0 === 'goal' || seg0 === 'clip') && segments[1]) {
+    return {
+      kind: 'goalClip',
+      clipId: segments[1],
       roomId: queryRoomId,
     };
   }
@@ -1122,6 +1135,7 @@ export type CanonicalLinkInput =
   | { kind: 'footballScope'; scope: string }
   | { kind: 'match'; id?: string; eventId?: string; homeTeam?: string; awayTeam?: string; slug?: string }
   | { kind: 'game'; gameId: string }
+  | { kind: 'goalClip'; clipId: string }
   | { kind: 'room'; roomId: string; tvMode?: boolean; gameType?: string };
 
 export function buildCanonicalRoute(
@@ -1248,6 +1262,10 @@ export function buildCanonicalRoute(
     case 'game': {
       const canonicalSlug = GAME_ID_TO_SLUG[input.gameId] || slugify(input.gameId);
       basePath = `/juegos/${canonicalSlug}`;
+      break;
+    }
+    case 'goalClip': {
+      basePath = `/gol/${encodeURIComponent(input.clipId)}`;
       break;
     }
     case 'room': {

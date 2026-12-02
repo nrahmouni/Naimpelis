@@ -111,7 +111,7 @@ export function getCaptureAudioStreamForVideo(video: HTMLVideoElement): MediaStr
  */
 export function createAudioEnergyMonitor(
   video: HTMLVideoElement,
-  onSample: (rms: number, timestampMs: number) => void,
+  onSample: (rms: number, timestampMs: number, mediaTimeSec: number) => void,
   options?: { intervalMs?: number; attachIfMissing?: boolean }
 ): () => void {
   const intervalMs = Math.max(150, Math.round(options?.intervalMs ?? 250));
@@ -140,7 +140,7 @@ export function createAudioEnergyMonitor(
         sumSq += norm * norm;
       }
       const rms = Math.sqrt(sumSq / Math.max(1, buf.length));
-      onSample(rms, Date.now());
+      onSample(rms, Date.now(), Number.isFinite(video.currentTime) ? video.currentTime : 0);
     } catch {
       // ignore muted/cross-origin edge cases
     }

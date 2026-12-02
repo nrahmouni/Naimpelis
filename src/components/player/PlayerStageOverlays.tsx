@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, RotateCcw, RotateCw, SkipForward, Tv, Unlock, X } from 'lucide-react';
+import { Check, RotateCcw, RotateCw, SkipForward, Tv, Unlock } from 'lucide-react';
 import {
   RiffanChatIcon,
   RiffanCloseIcon,

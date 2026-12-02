@@ -14,7 +14,7 @@ on:
       public_api_origin:
         description: 'Public Backend Origin for Live TV/VOD APIs'
         required: false
-        default: 'https://riffan.ai.studio'
+        default: 'https://tvriffan.ai.studio'
   push:
     branches:
       - main
@@ -51,7 +51,7 @@ jobs:
         env:
           PKG_ID: ${{ github.event.inputs.package_id || 'RiffanTv01' }}
           APP_NAME: ${{ github.event.inputs.app_name || 'RiffanTV' }}
-          PUBLIC_ORIGIN: ${{ github.event.inputs.public_api_origin || secrets.RIFFAN_PUBLIC_ORIGIN || 'https://riffan.ai.studio' }}
+          PUBLIC_ORIGIN: ${{ github.event.inputs.public_api_origin || secrets.RIFFAN_PUBLIC_ORIGIN || 'https://tvriffan.ai.studio' }}
         run: |
           rm -rf tizen-build && mkdir -p tizen-build
           cp -r dist/* tizen-build/

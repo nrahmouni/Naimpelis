@@ -5,6 +5,7 @@ import {
   Moon,
   PictureInPicture2,
   Radio,
+  Scissors,
   Share2,
   SlidersHorizontal,
   Sparkles,
@@ -69,6 +70,7 @@ export interface PlayerProSettingsModalProps {
   onChangeQuality: (idx: number) => void;
   inStageFullscreen?: boolean;
   onJumpToLive?: () => void;
+  onOpenInstantClip?: () => void;
 }
 
 export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
@@ -114,6 +116,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   onChangeQuality,
   inStageFullscreen = false,
   onJumpToLive,
+  onOpenInstantClip,
 }) => {
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
@@ -317,47 +320,75 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
         </div>
 
         <div className="p-2.5 overflow-y-auto overscroll-contain custom-scrollbar space-y-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] text-[11px]">
-          <div className="grid grid-cols-2 gap-1.5">
-            {onToggleCinemaMode && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  onToggleCinemaMode();
-                }}
-                className={`min-h-[34px] px-2 py-1 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer ${
-                  isCinemaMode
-                    ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
-                    : 'bg-white/[0.05] hover:bg-white/[0.09] border-white/[0.08] text-zinc-200'
-                }`}
-              >
-                {isCinemaMode ? (
-                  <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                ) : (
-                  <Moon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          {(() => {
+            const canClipMp4 =
+              (videoState.mode === 'hls' || videoState.mode === 'direct') &&
+              Boolean(onOpenInstantClip);
+            const actionCount =
+              (onToggleCinemaMode ? 1 : 0) +
+              (canUseNativePiPOrCast ? 1 : 0) +
+              (canClipMp4 ? 1 : 0);
+            if (actionCount === 0) return null;
+            return (
+              <div className={`grid gap-1.5 ${actionCount >= 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                {onToggleCinemaMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onToggleCinemaMode();
+                    }}
+                    className={`min-h-[34px] px-2 py-1 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer ${
+                      isCinemaMode
+                        ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
+                        : 'bg-white/[0.05] hover:bg-white/[0.09] border-white/[0.08] text-zinc-200'
+                    }`}
+                  >
+                    {isCinemaMode ? (
+                      <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    ) : (
+                      <Moon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    )}
+                    <span>{pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' })}</span>
+                  </button>
                 )}
-                <span>{pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' })}</span>
-              </button>
-            )}
 
-            {canUseNativePiPOrCast && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  onTogglePiP(e);
-                  onClose();
-                }}
-                className={`min-h-[34px] px-2 py-1 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer ${
-                  isInPiP
-                    ? 'bg-[#9146FF]/25 border-[#A78BFA]/60 text-white'
-                    : 'bg-white/[0.05] hover:bg-white/[0.09] border-white/[0.08] text-zinc-200'
-                }`}
-              >
-                <PictureInPicture2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span>PiP</span>
-              </button>
-            )}
-          </div>
+                {canUseNativePiPOrCast && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      onTogglePiP(e);
+                      onClose();
+                    }}
+                    className={`min-h-[34px] px-2 py-1 rounded-xl border flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer ${
+                      isInPiP
+                        ? 'bg-[#9146FF]/25 border-[#A78BFA]/60 text-white'
+                        : 'bg-white/[0.05] hover:bg-white/[0.09] border-white/[0.08] text-zinc-200'
+                    }`}
+                  >
+                    <PictureInPicture2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <span>PiP</span>
+                  </button>
+                )}
+
+                {canClipMp4 && onOpenInstantClip && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      onClose();
+                      onOpenInstantClip();
+                    }}
+                    className="min-h-[34px] px-2 py-1 rounded-xl border bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border-[#A78BFA]/45 text-white flex items-center justify-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    title="Crear Clip MP4 (Gol o momento favorito)"
+                  >
+                    <Scissors className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                    <span>{pickLang(lang, { es: 'Clip MP4', ca: 'Clip MP4', en: 'Clip MP4' })}</span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {(videoState.tracks.length > 0 || hlsAudioTracks.length > 0 || !videoState.isLive) && (
             <div className="p-2 rounded-xl bg-white/[0.035] border border-white/[0.08] space-y-1.5">

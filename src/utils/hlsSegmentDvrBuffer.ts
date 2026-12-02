@@ -417,6 +417,7 @@ export class HlsSegmentDvrBuffer {
 
   public async extractWindowBlob(opts: {
     centerTimestampMs?: number;
+    centerMediaTimeSec?: number;
     preSec?: number;
     postSec?: number;
     fromEndSec?: number;
@@ -428,14 +429,23 @@ export class HlsSegmentDvrBuffer {
 
     // Hydrate from IndexedDB if RAM cache rolled older mobile chunks out
     const oldestRamMs = allMain[0]?.receivedAtMs || Date.now();
+    const oldestRamMediaSec = allMain[0]?.startSec ?? Number.POSITIVE_INFINITY;
     const requestedStartCheck =
       typeof opts.centerTimestampMs === 'number'
         ? opts.centerTimestampMs - (opts.preSec ?? 18) * 1000
         : Date.now() - (opts.fromEndSec ?? 28) * 1000;
+    const requestedMediaStartCheck =
+      typeof opts.centerMediaTimeSec === 'number'
+        ? Math.max(0, opts.centerMediaTimeSec - (opts.preSec ?? 18))
+        : typeof opts.targetMediaTimeSec === 'number'
+        ? opts.targetMediaTimeSec
+        : null;
 
     if (
       this.evictedToIdbIds.size > 0 &&
-      (allMain.length === 0 || requestedStartCheck < oldestRamMs + 2000)
+      (allMain.length === 0 ||
+        requestedStartCheck < oldestRamMs + 2000 ||
+        (requestedMediaStartCheck !== null && requestedMediaStartCheck < oldestRamMediaSec + 2))
     ) {
       const [idbMain, idbAudio] = await Promise.all([
         this.loadIdbSegmentsForStream('main'),
@@ -464,49 +474,91 @@ export class HlsSegmentDvrBuffer {
     const nowMs = Date.now();
     const latestMs = allMain[allMain.length - 1].receivedAtMs;
 
-    let windowStartMs: number;
-    let windowEndMs: number;
+    let selectedMain: BufferedHlsSegment[] = [];
     let centerTimestampMs: number;
+    let requestedSpanSec = 28;
+    let explicitStartOffsetSec: number | null = null;
 
-    if (typeof opts.targetMediaTimeSec === 'number') {
-      const dur = Math.max(6, Math.min(180, opts.durationSec ?? 45));
+    if (typeof opts.centerMediaTimeSec === 'number' && Number.isFinite(opts.centerMediaTimeSec)) {
+      const pre = Math.max(4, opts.preSec ?? 18);
+      const post = Math.max(4, opts.postSec ?? 10);
+      requestedSpanSec = Math.round(pre + post);
+      const winStartMedia = Math.max(0, opts.centerMediaTimeSec - pre);
+      const winEndMedia = opts.centerMediaTimeSec + post;
+
       const matchedByMedia = allMain.filter(
-        (s) => s.startSec + s.durationSec >= opts.targetMediaTimeSec! - 1 && s.startSec <= opts.targetMediaTimeSec! + dur
+        (s) => s.startSec + s.durationSec >= winStartMedia - 0.5 && s.startSec <= winEndMedia + 0.5
+      );
+      if (matchedByMedia.length > 0) {
+        const deduped = new Map<number, BufferedHlsSegment>();
+        for (const s of matchedByMedia) deduped.set(s.sn, s);
+        selectedMain = Array.from(deduped.values()).sort((a, b) => a.sn - b.sn);
+        explicitStartOffsetSec = Math.max(0, winStartMedia - selectedMain[0].startSec);
+      }
+    }
+
+    let windowStartMs = 0;
+    let windowEndMs = 0;
+
+    if (selectedMain.length > 0) {
+      centerTimestampMs =
+        typeof opts.centerTimestampMs === 'number'
+          ? Math.min(nowMs, opts.centerTimestampMs)
+          : Math.round(
+              (selectedMain[0].receivedAtMs + selectedMain[selectedMain.length - 1].receivedAtMs) / 2
+            );
+    } else if (typeof opts.targetMediaTimeSec === 'number') {
+      const dur = Math.max(6, Math.min(180, opts.durationSec ?? 45));
+      requestedSpanSec = dur;
+      const matchedByMedia = allMain.filter(
+        (s) => s.startSec + s.durationSec >= opts.targetMediaTimeSec! - 0.5 && s.startSec <= opts.targetMediaTimeSec! + dur + 0.5
       );
       if (matchedByMedia.length === 0) {
         throw new Error('Requested DVR time not found in segment ring');
       }
-      windowStartMs = matchedByMedia[0].receivedAtMs - matchedByMedia[0].durationSec * 1000;
-      windowEndMs = matchedByMedia[matchedByMedia.length - 1].receivedAtMs;
-      centerTimestampMs = Math.round((windowStartMs + windowEndMs) / 2);
-    } else if (typeof opts.centerTimestampMs === 'number') {
-      const pre = Math.max(4, opts.preSec ?? 18);
-      const post = Math.max(4, opts.postSec ?? 10);
-      centerTimestampMs = Math.min(nowMs, opts.centerTimestampMs);
-      windowStartMs = centerTimestampMs - pre * 1000;
-      windowEndMs = Math.min(nowMs, centerTimestampMs + post * 1000);
+      const deduped = new Map<number, BufferedHlsSegment>();
+      for (const s of matchedByMedia) deduped.set(s.sn, s);
+      selectedMain = Array.from(deduped.values()).sort((a, b) => a.sn - b.sn);
+      explicitStartOffsetSec = Math.max(0, opts.targetMediaTimeSec - selectedMain[0].startSec);
+      centerTimestampMs = Math.round(
+        (selectedMain[0].receivedAtMs + selectedMain[selectedMain.length - 1].receivedAtMs) / 2
+      );
     } else {
-      const fromEnd = Math.min(300, Math.max(5, opts.fromEndSec ?? 28));
-      windowEndMs = latestMs;
-      windowStartMs = windowEndMs - fromEnd * 1000;
-      centerTimestampMs = Math.round((windowStartMs + windowEndMs) / 2);
-    }
+      if (typeof opts.centerTimestampMs === 'number') {
+        const pre = Math.max(4, opts.preSec ?? 18);
+        const post = Math.max(4, opts.postSec ?? 10);
+        requestedSpanSec = Math.round(pre + post);
+        centerTimestampMs = Math.min(nowMs, opts.centerTimestampMs);
+        windowStartMs = centerTimestampMs - pre * 1000;
+        windowEndMs = Math.min(nowMs, centerTimestampMs + post * 1000);
+      } else {
+        const fromEnd = Math.min(300, Math.max(5, opts.fromEndSec ?? 28));
+        requestedSpanSec = fromEnd;
+        windowEndMs = latestMs;
+        windowStartMs = windowEndMs - fromEnd * 1000;
+        centerTimestampMs = Math.round((windowStartMs + windowEndMs) / 2);
+      }
 
-    const selectedMain = selectSegmentsForTimeWindow(allMain, windowStartMs, windowEndMs);
-    if (selectedMain.length === 0) {
-      throw new Error('No HLS main segments overlapped requested window');
+      selectedMain = selectSegmentsForTimeWindow(allMain, windowStartMs, windowEndMs);
+      if (selectedMain.length === 0) {
+        throw new Error('No HLS main segments overlapped requested window');
+      }
     }
 
     const firstMain = selectedMain[0];
     const lastMain = selectedMain[selectedMain.length - 1];
     const actualSpanSec = selectedMain.reduce((acc, s) => acc + s.durationSec, 0);
-    const requestedSpanSec = Math.max(5, Math.round((windowEndMs - windowStartMs) / 1000));
 
     // Calculate relative seek offset inside the stitched segments so exact window starts cleanly
-    const firstSegApproxStartMs = firstMain.receivedAtMs - firstMain.durationSec * 1000;
-    const rawOffsetSec = Math.max(0, (windowStartMs - firstSegApproxStartMs) / 1000);
+    let rawOffsetSec: number;
+    if (explicitStartOffsetSec !== null) {
+      rawOffsetSec = explicitStartOffsetSec;
+    } else {
+      const firstSegApproxStartMs = firstMain.receivedAtMs - firstMain.durationSec * 1000;
+      rawOffsetSec = Math.max(0, (windowStartMs - firstSegApproxStartMs) / 1000);
+    }
     const startOffsetSec =
-      actualSpanSec > requestedSpanSec + 2 && rawOffsetSec < actualSpanSec - 3
+      actualSpanSec > requestedSpanSec + 1.5 && rawOffsetSec < actualSpanSec - 3
         ? Number(rawOffsetSec.toFixed(2))
         : 0;
 

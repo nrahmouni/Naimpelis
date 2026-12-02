@@ -1176,24 +1176,25 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       const signedDrift = expectedTime - (video.currentTime || 0); // >0 means local client is behind
       const absDrift = Math.abs(signedDrift);
 
-      if (absDrift > 2.5) {
+      if (absDrift > 3.8) {
+        // Hard seek only when significant drift exceeds 3.8s
         try {
           video.playbackRate = baseRate;
           video.currentTime = Math.max(0, expectedTime);
         } catch {
           // ignore
         }
-      } else if (videoState.isPlaying && absDrift >= 0.35 && absDrift <= 2.0) {
-        // Gentle catch-up without triggering MSE seeks or buffering stalls
-        const nudgeRate =
-          signedDrift > 0 ? Math.min(1.04, baseRate * 1.02) : Math.max(0.96, baseRate * 0.98);
+      } else if (videoState.isPlaying && absDrift >= 0.25 && absDrift <= 3.8) {
+        // Gentle micro-adjustment without triggering MSE pipeline stalls or audio pops
+        const nudgeFactor = signedDrift > 0 ? (absDrift > 2.0 ? 1.03 : 1.015) : (absDrift > 2.0 ? 0.97 : 0.985);
+        const nudgeRate = Math.max(0.92, Math.min(1.08, baseRate * nudgeFactor));
         try {
           video.playbackRate = nudgeRate;
           smoothDriftTimerRef.current = setTimeout(() => {
             if (videoRef.current) {
               videoRef.current.playbackRate = playbackSpeedRef.current || 1;
             }
-          }, 2600);
+          }, 2400);
         } catch {
           // ignore
         }

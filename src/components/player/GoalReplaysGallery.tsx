@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   Check,
   ChevronDown,
   Download,
   Film,
+  Link,
   Loader2,
   MessageCircle,
   Play,
@@ -31,7 +32,7 @@ export interface GoalReplayItem {
   scoreLabel: string;
   createdAt: number;
   clip: GeneratedClipResult;
-  source: 'auto_goal' | 'manual_goal';
+  source: 'auto_goal' | 'manual_goal' | 'server_auto';
   isDisallowedVar?: boolean;
   captureCenterMs?: number;
 }
@@ -58,6 +59,7 @@ interface GoalReplaysGalleryProps {
   isCapturingGoal: boolean;
   shiftingReplayId?: string | null;
   canFineTrim?: boolean;
+  isBackgroundMonitoredMatch?: boolean;
   preferredAspect: ClipAspectRatio;
   bufferedSeconds: number;
   activeGoalSync?: ActiveGoalSyncStatus | null;
@@ -77,6 +79,7 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
   isCapturingGoal,
   shiftingReplayId = null,
   canFineTrim = false,
+  isBackgroundMonitoredMatch = false,
   preferredAspect,
   bufferedSeconds,
   activeGoalSync = null,
@@ -84,15 +87,9 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
   onShiftReplay,
   onDeleteReplay,
 }) => {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [actionHint, setActionHint] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (activeGoalSync) {
-      setExpanded(true);
-    }
-  }, [activeGoalSync?.goalKey, activeGoalSync?.stage]);
 
   const activePreview = replays.find((r) => r.id === previewId) || null;
   const totalItemsCount = replays.length;
@@ -121,15 +118,32 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
     }
   };
 
+  const handleCopyGoalLink = (item: GoalReplayItem) => {
+    triggerHaptic('light');
+    const origin =
+      typeof window !== 'undefined' ? window.location.origin : 'https://tvriffan.ai.studio';
+    const link = `${origin}/gol/${encodeURIComponent(item.id)}`;
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(link);
+    }
+    setActionHint(`Enlace del gol copiado: ${link}`);
+    setTimeout(() => setActionHint(null), 3500);
+  };
+
   return (
     <div className="w-full max-w-6xl mx-auto mt-2 px-2.5 sm:px-3">
       <div className="rounded-2xl bg-[#000000] border border-white/[0.1] overflow-hidden">
         {/* Compact Header Strip */}
-        <div className="px-3 py-2 flex items-center justify-between gap-2 border-b border-white/[0.06]">
+        <div
+          className={`px-3 py-2 flex items-center justify-between gap-2 ${
+            expanded ? 'border-b border-white/[0.06]' : ''
+          }`}
+        >
           <button
             type="button"
+            aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
-            className="min-h-9 flex items-center gap-2 min-w-0 text-left cursor-pointer"
+            className="min-h-9 flex-1 flex items-center gap-2 min-w-0 text-left cursor-pointer"
           >
             <img
               src="/logo-mark.png"
@@ -203,7 +217,7 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400 bg-emerald-950/40 border border-emerald-500/30 px-2.5 py-1 rounded-lg">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Auto-guardado activo
+              {isBackgroundMonitoredMatch ? '24/7 FCB · RMA' : 'Auto-guardado activo'}
             </span>
 
             <button
@@ -455,13 +469,22 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                       </div>
                     </div>
                   )}
-                {replays.map((item) => {
+                {replays.map((item, idx) => {
                   const isPreviewOpen = previewId === item.id;
                   const isShifting = shiftingReplayId === item.id;
+                  const isFreshAuto =
+                    idx === 0 &&
+                    item.source === 'auto_goal' &&
+                    activeGoalSync?.stage === 'saved' &&
+                    !item.isDisallowedVar;
                   return (
                     <div
                       key={item.id}
-                      className="min-w-[238px] max-w-[268px] shrink-0 rounded-xl bg-[#0D0D12] border border-white/[0.1] p-2.5 flex flex-col justify-between gap-2"
+                      className={`min-w-[238px] max-w-[268px] shrink-0 rounded-xl bg-[#0D0D12] p-2.5 flex flex-col justify-between gap-2 transition-all ${
+                        isFreshAuto
+                          ? 'border-2 border-emerald-400/75 shadow-[0_0_20px_rgba(16,185,129,0.22)]'
+                          : 'border border-white/[0.1]'
+                      }`}
                     >
                       {/* Real JPEG Video Frame Thumbnail */}
                       {item.clip.posterUrl && (
@@ -486,11 +509,19 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                           <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono text-white tabular-nums">
                             {item.clip.durationSec}s · {item.clip.aspectRatio}
                           </span>
-                          {item.isDisallowedVar && (
+                          {item.isDisallowedVar ? (
                             <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-500/90 text-[10px] font-extrabold text-black">
                               VAR Anulado
                             </span>
-                          )}
+                          ) : item.source === 'server_auto' ? (
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-emerald-500/90 text-[10px] font-extrabold text-black">
+                              24/7 AUTO
+                            </span>
+                          ) : item.source === 'auto_goal' ? (
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-emerald-500/90 text-[10px] font-extrabold text-black">
+                              AUTO
+                            </span>
+                          ) : null}
                         </button>
                       )}
 
@@ -503,6 +534,13 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                                 VAR
                               </span>
                             )}
+                            {!item.clip.posterUrl &&
+                              !item.isDisallowedVar &&
+                              (item.source === 'auto_goal' || item.source === 'server_auto') && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-300 shrink-0">
+                                  {item.source === 'server_auto' ? '24/7' : 'AUTO'}
+                                </span>
+                              )}
                           </div>
                           <p className="text-[11px] text-zinc-400 font-mono tabular-nums truncate">
                             {item.minuteLabel} · {item.scoreLabel} · {item.clip.aspectRatio} ·{' '}
@@ -574,6 +612,16 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                         >
                           <Send className="w-3.5 h-3.5" />
                         </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleCopyGoalLink(item)}
+                          aria-label="Copiar enlace directo del gol"
+                          title="Copiar enlace universal /gol/:clipId"
+                          className="h-9 w-9 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+                        >
+                          <Link className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   );
@@ -584,7 +632,15 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                 <div className="flex items-center gap-2 min-w-0">
                   <Film className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span className="leading-snug">
-                    ⚡ <strong className="text-zinc-200">Auto-guardado activo:</strong> cuando haya un gol en el partido se sincronizará automáticamente con tu retransmisión y se guardará aquí en MP4 ({preferredAspect}) con marcador y logo oficial, sin que tengas que pulsar ningún botón.
+                    ⚡{' '}
+                    <strong className="text-zinc-200">
+                      {isBackgroundMonitoredMatch
+                        ? 'Grabación automática 24/7 (FCB y Real Madrid):'
+                        : 'Auto-guardado activo:'}
+                    </strong>{' '}
+                    {isBackgroundMonitoredMatch
+                      ? 'los goles de este partido se guardan automáticamente en el servidor aunque cierres la app, y aparecerán aquí en MP4 al entrar.'
+                      : `cuando haya un gol en el partido se sincronizará automáticamente con tu retransmisión y se guardará aquí en MP4 (${preferredAspect}) con marcador y logo oficial, sin que tengas que pulsar ningún botón.`}
                   </span>
                 </div>
               </div>

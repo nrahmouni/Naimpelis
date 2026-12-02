@@ -184,7 +184,7 @@ export function isAllowedPublicOriginHostname(hostname: string, extraDomain?: st
     return true;
   }
   if (
-    low === 'riffan.ai.studio' ||
+    low === 'tvriffan.ai.studio' ||
     low === 'riffantv.ai.studio' ||
     low.endsWith('.run.app') ||
     low.endsWith('.ai.studio') ||
@@ -205,7 +205,7 @@ export function resolveSafePublicOrigin(
     hostHeader?: string;
     protocol?: string;
   },
-  fallbackDomain = 'riffan.ai.studio'
+  fallbackDomain = 'tvriffan.ai.studio'
 ): string {
   const overrideOrigin = String(params.queryOrigin || '').trim();
   if (/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(overrideOrigin)) {
@@ -238,7 +238,7 @@ export function resolveSafePublicOrigin(
 
   const domain = isAllowedPublicOriginHostname(hostWithoutPort, fallbackDomain)
     ? rawHost
-    : fallbackDomain || 'riffan.ai.studio';
+    : fallbackDomain || 'tvriffan.ai.studio';
   const proto = domain.includes('localhost') ? 'http' : 'https';
   return `${proto}://${domain}`;
 }

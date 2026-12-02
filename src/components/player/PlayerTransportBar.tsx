@@ -55,6 +55,19 @@ interface PlayerTransportBarProps {
   dvrRange?: { start: number; end: number } | null;
   onJumpToLive?: (e?: React.MouseEvent) => void;
   onOpenInstantClip?: (e?: React.MouseEvent) => void;
+  goalTimelinePins?: {
+    id: string;
+    second: number;
+    minuteLabel: string;
+    title: string;
+  }[];
+}
+
+export interface GoalTimelinePin {
+  id: string;
+  second: number;
+  minuteLabel: string;
+  title: string;
 }
 
 export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
@@ -98,6 +111,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   dvrRange = null,
   onJumpToLive,
   onOpenInstantClip,
+  goalTimelinePins = [],
 }) => {
   const t = UI_COPY[lang];
   const controlsActive = showControls && !isTouchLocked;
@@ -181,6 +195,27 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               }
               className="absolute inset-x-1 inset-y-0 w-[calc(100%-0.5rem)] h-full cinema-range cinema-range-overlay z-10"
             />
+            {goalTimelinePins.length > 0 &&
+              goalTimelinePins.map((pin) => {
+                if (pin.second < minSec || pin.second > maxSec) return null;
+                const pinPct = Math.min(100, Math.max(0, ((pin.second - minSec) / span) * 100));
+                return (
+                  <button
+                    key={pin.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerHaptic('medium');
+                      onScrub(pin.second);
+                    }}
+                    title={`⚽ ¡Gol! ${pin.title} (${pin.minuteLabel})`}
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-20 w-4 h-4 rounded-full bg-amber-400 border border-black flex items-center justify-center text-[9px] shadow-[0_0_8px_rgba(251,191,36,0.8)] hover:scale-125 transition-transform cursor-pointer"
+                    style={{ left: `${pinPct}%` }}
+                  >
+                    ⚽
+                  </button>
+                );
+              })}
           </div>
         );
       })()}

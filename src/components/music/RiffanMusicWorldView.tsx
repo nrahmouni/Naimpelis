@@ -72,13 +72,13 @@ import { MUSIC_IMPORT_PROMPT_SEEN_KEY } from './SpotifyYtmImportModal';
 import { CoverArt } from './CoverArt';
 import { RiffanMusicLogo } from './RiffanMusicLogo';
 
-import spatialHeroCover from '../../assets/images/music_spatial_hero_1795220135333.jpg';
-import chillLofiCover from '../../assets/images/music_chill_lofi_1795220135922.jpg';
-import rockArenaCover from '../../assets/images/music_rock_arena_1795220136170.jpg';
-import acousticSoulCover from '../../assets/images/music_acoustic_soul_1795220138262.jpg';
-import mixHeroCover from '../../assets/images/riffan_music_bento_1795218458890.jpg';
-import mixUrbanoCover from '../../assets/images/riffan_mix_urbano_1795218458959.jpg';
-import mixElectronicCover from '../../assets/images/riffan_mix_electronic_1795218458940.jpg';
+import spatialHeroCover from '../../assets/images/music_spatial_hero_1795220135333.webp';
+import chillLofiCover from '../../assets/images/music_chill_lofi_1795220135922.webp';
+import rockArenaCover from '../../assets/images/music_rock_arena_1795220136170.webp';
+import acousticSoulCover from '../../assets/images/music_acoustic_soul_1795220138262.webp';
+import mixHeroCover from '../../assets/images/riffan_music_bento_1795218458890.webp';
+import mixUrbanoCover from '../../assets/images/riffan_mix_urbano_1795218458959.webp';
+import mixElectronicCover from '../../assets/images/riffan_mix_electronic_1795218458940.webp';
 
 interface RiffanMusicWorldViewProps {
   lang: AppLanguage;

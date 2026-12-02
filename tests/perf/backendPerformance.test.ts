@@ -53,7 +53,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
         uptimeSec: 7200,
         activeDvbSessions: 3,
       }),
-      getPublicOrigin: () => 'https://riffan.ai.studio',
+      getPublicOrigin: () => 'https://tvriffan.ai.studio',
     });
 
     app.get('/api/perf/echo', (_req, res) => {
@@ -128,7 +128,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
     const adminStats = await benchmarkAsyncSamples('Admin buildAdminOverviewSnapshot (n=25)', 25, 1, async () => {
       const snap = await buildAdminOverviewSnapshot({
         getRoomStats: () => ({ roomsCount: 12, connectedClientsCount: 64 }),
-        getPublicOrigin: () => 'https://riffan.ai.studio',
+        getPublicOrigin: () => 'https://tvriffan.ai.studio',
       });
       expect(snap.architecture.controlPlane.cpuCores).toBeGreaterThanOrEqual(1);
     });
@@ -181,7 +181,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
         isPrivateIpAddress(ips[i % ips.length]);
         if ((i & 3) === 0) {
           isDisallowedHostnameSyntax(i % 2 === 0 ? 'localhost' : 'stream.example.com');
-          resolveSafePublicOrigin({ hostHeader: 'riffan.ai.studio', forwardedProto: 'https' });
+          resolveSafePublicOrigin({ hostHeader: 'tvriffan.ai.studio', forwardedProto: 'https' });
         }
       }
     });

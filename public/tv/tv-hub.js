@@ -1054,3 +1054,75 @@ if (window.addEventListener) {
     }
   });
 }
+
+// ===================================================================
+// SMART TV AUTO-GOAL DVR WATCHER & 10-FOOT REPLAY BANNER
+// ===================================================================
+var lastSeenTvGoalId = null;
+function checkTvAutoGoals() {
+  xhrJson('GET', '/api/clips/auto-goals', null, function (err, res) {
+    if (err || !res || !Array.isArray(res.clips) || res.clips.length === 0) return;
+    var latest = res.clips[0];
+    if (!latest || !latest.id || latest.id === lastSeenTvGoalId) return;
+    if (!lastSeenTvGoalId) {
+      lastSeenTvGoalId = latest.id;
+      return;
+    }
+    lastSeenTvGoalId = latest.id;
+    showTvGoalToast(latest);
+  });
+}
+
+function showTvGoalToast(clip) {
+  var existing = document.getElementById('tv-goal-toast');
+  if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+
+  var toast = document.createElement('div');
+  toast.id = 'tv-goal-toast';
+  toast.style.position = 'fixed';
+  toast.style.top = '36px';
+  toast.style.right = '40px';
+  toast.style.zIndex = '9999';
+  toast.style.background = 'rgba(10, 10, 16, 0.96)';
+  toast.style.border = '2px solid #10b981';
+  toast.style.borderRadius = '20px';
+  toast.style.padding = '18px 26px';
+  toast.style.boxShadow = '0 12px 36px rgba(16, 185, 129, 0.35)';
+  toast.style.color = '#ffffff';
+  toast.style.fontFamily = 'system-ui, -apple-system, sans-serif';
+  toast.style.display = 'flex';
+  toast.style.alignItems = 'center';
+  toast.style.gap = '16px';
+  toast.style.maxWidth = '560px';
+
+  toast.innerHTML =
+    '<div style="width:44px;height:44px;border-radius:12px;background:#10b981;display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0;">⚽</div>' +
+    '<div style="min-width:0;flex:1;">' +
+    '<div style="font-size:16px;font-weight:900;color:#34d399;text-transform:uppercase;letter-spacing:0.5px;">¡GOL! ' +
+    escapeHtml(clip.goalScorer || clip.team) + ' (' + escapeHtml(clip.matchMinute) + '\')</div>' +
+    '<div style="font-size:13px;color:#d1d5db;margin-top:2px;">' + escapeHtml(clip.matchTeams) + ' · ' + escapeHtml(clip.scoreLine) + '</div>' +
+    '</div>' +
+    '<button id="tv-goal-toast-btn" style="padding:10px 18px;border-radius:12px;background:#10b981;border:none;color:#000;font-weight:900;font-size:13px;cursor:pointer;">Ver Gol</button>';
+
+  document.body.appendChild(toast);
+
+  var btn = document.getElementById('tv-goal-toast-btn');
+  if (btn) {
+    btn.onclick = function () {
+      if (typeof playMediaUrl === 'function') {
+        playMediaUrl(
+          clip.clipUrl,
+          '⚽ ¡GOL! ' + (clip.goalScorer || clip.team) + ' (' + clip.matchMinute + '\')',
+          clip.matchTeams
+        );
+      }
+      if (toast.parentNode) toast.parentNode.removeChild(toast);
+    };
+  }
+
+  setTimeout(function () {
+    if (toast.parentNode) toast.parentNode.removeChild(toast);
+  }, 10000);
+}
+
+setInterval(checkTvAutoGoals, 15000);

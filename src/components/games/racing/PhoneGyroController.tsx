@@ -3,22 +3,25 @@ import {
   CarFront,
   Compass,
   Flame,
+  Gamepad2,
   Gauge,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
   Smartphone,
+  Tv,
   Volume2,
   VolumeX,
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import type { AppLanguage } from '../../../types';
+import type { AppLanguage, TvRemoteCommandType } from '../../../types';
 import { socketService } from '../../../services/socket';
 import { pickLang } from '../../../utils/i18n';
 import { triggerHaptic } from '../../../utils/haptics';
 import { RiffanBackIcon } from '../../ui/RiffanIcons';
 import { RACING_CAR_CATALOG, type RacingCarId } from './racingTypes';
+import { TvCompanionRemoteTab } from '../../tv/TvCompanionRemoteTab';
 
 interface PhoneGyroControllerProps {
   lang: AppLanguage;
@@ -210,7 +213,40 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
   const [activeRoomId, setActiveRoomId] = useState(cleanInitialRoom);
   const [gyroGameMode, setGyroGameMode] = useState<GyroControllerGame>(urlGameInfo.game);
   const [explicitGameFromUrl] = useState(urlGameInfo.explicit);
+  const [companionSection, setCompanionSection] = useState<'tv' | 'game'>(
+    urlGameInfo.explicit ? 'game' : 'tv'
+  );
   const [wsConnected, setWsConnected] = useState(false);
+
+  const handleTvRemoteCommand = useCallback(
+    (cmd: TvRemoteCommandType) => {
+      socketService.sendTvRemoteCommand(cmd, userName || 'Mando');
+    },
+    [userName]
+  );
+
+  const handleTvSeekRelative = useCallback(
+    (deltaSec: number) => {
+      socketService.sendTvRemoteCommand(
+        deltaSec < 0 ? 'dpad_left' : 'dpad_right',
+        userName || 'Mando'
+      );
+    },
+    [userName]
+  );
+
+  const handleTvCastUrl = useCallback((url: string, title?: string) => {
+    fetch('/api/tv/remote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomId: activeRoomId,
+        command: `play_url:${url}|${title || 'Vídeo'}`,
+        senderName: userName || 'Mando',
+        userId,
+      }),
+    }).catch(() => {});
+  }, [activeRoomId, userName, userId]);
   const [searchingStatus, setSearchingStatus] = useState(
     'Buscando partida abierta en TV o Web...'
   );
@@ -1007,8 +1043,57 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
       onContextMenu={(e) => e.preventDefault()}
       className="game-touch-surface h-[100dvh] w-full max-w-md mx-auto bg-[#06080f] text-white flex flex-col justify-between p-3 select-none touch-none overflow-hidden"
     >
-      {/* Compact Vertical Top Bar */}
-      <header className="flex items-center justify-between gap-1.5 rounded-lg bg-[#0f1320] border border-white/10 px-2.5 py-1.5 shrink-0">
+      {/* Top Mode Selector Tabs */}
+      <div className="flex items-center gap-1 p-1 bg-black/60 rounded-2xl border border-white/10 mb-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('light');
+            setCompanionSection('tv');
+          }}
+          className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            companionSection === 'tv'
+              ? 'bg-violet-600 text-white shadow-md'
+              : 'text-zinc-400 hover:text-white'
+          }`}
+        >
+          <Tv className="w-3.5 h-3.5" />
+          <span>Mando TV & Goles</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('light');
+            setCompanionSection('game');
+          }}
+          className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            companionSection === 'game'
+              ? 'bg-violet-600 text-white shadow-md'
+              : 'text-zinc-400 hover:text-white'
+          }`}
+        >
+          <Gamepad2 className="w-3.5 h-3.5" />
+          <span>Mando Juegos</span>
+        </button>
+      </div>
+
+      {companionSection === 'tv' ? (
+        <div className="flex-1 flex flex-col overflow-y-auto no-scrollbar">
+          <TvCompanionRemoteTab
+            roomId={activeRoomId}
+            userId={userId}
+            userName={userName}
+            wsConnected={wsConnected}
+            onSendCommand={handleTvRemoteCommand}
+            onSeekRelative={handleTvSeekRelative}
+            onCastUrl={handleTvCastUrl}
+            onExit={onExit}
+          />
+        </div>
+      ) : (
+        <>
+          {/* Compact Vertical Top Bar */}
+          <header className="flex items-center justify-between gap-1.5 rounded-lg bg-[#0f1320] border border-white/10 px-2.5 py-1.5 shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
@@ -1580,6 +1665,8 @@ export const PhoneGyroController: React.FC<PhoneGyroControllerProps> = ({
           <span className="text-[10px] font-semibold opacity-75">{buttonConfig.r2Sub}</span>
         </button>
       </div>
+        </>
+      )}
     </div>
   );
 };

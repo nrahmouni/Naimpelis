@@ -103,7 +103,7 @@ describe('Service Mesh Circuit Breaker & Middleware Enforcement', () => {
 describe('Public Origin Allowlist & Telemetry TTL Pruning', () => {
   it('validates allowed public domains and blocks untrusted query origin overrides', () => {
     expect(isAllowedPublicOriginHostname('riffantv.ai.studio')).toBe(true);
-    expect(isAllowedPublicOriginHostname('riffan.ai.studio')).toBe(true);
+    expect(isAllowedPublicOriginHostname('tvriffan.ai.studio')).toBe(true);
     expect(isAllowedPublicOriginHostname('svc-123.us-central1.run.app')).toBe(true);
     expect(isAllowedPublicOriginHostname('evil.example.com')).toBe(false);
 

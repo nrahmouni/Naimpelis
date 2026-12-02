@@ -199,7 +199,7 @@ let vapidConfigured = false;
 export function getOrInitVapidKeys(): VapidKeyPair {
   if (cachedVapidKeys) return cachedVapidKeys;
 
-  const subject = ENV.vapidSubject || 'mailto:soporte@riffan.ai.studio';
+  const subject = ENV.vapidSubject || 'mailto:soporte@tvriffan.ai.studio';
   if (ENV.vapidPublicKey && ENV.vapidPrivateKey) {
     cachedVapidKeys = {
       publicKey: ENV.vapidPublicKey,

@@ -11,7 +11,7 @@ const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
 /**
  * Generates a compact, readable 4-character room code (e.g. "k8x4")
- * so invite links on riffan.ai.studio are ultra-short and never collide
+ * so invite links on tvriffan.ai.studio are ultra-short and never collide
  * with reserved dedicated routes.
  */
 export function generateShortRoomCode(length = 4): string {
@@ -237,7 +237,7 @@ export function parseRoomFromWindow(): {
 
 /**
  * Parses either a raw code ("k8x4", "#k8x4") or a pasted full invite URL
- * ("https://riffan.ai.studio/k8x4").
+ * ("https://tvriffan.ai.studio/k8x4").
  */
 export function extractRoomCodeFromInput(raw: string): string {
   const trimmed = raw.trim();
@@ -246,6 +246,7 @@ export function extractRoomCodeFromInput(raw: string): string {
   try {
     if (
       /^https?:\/\//i.test(trimmed) ||
+      trimmed.includes('tvriffan.') ||
       trimmed.includes('riffan.') ||
       trimmed.includes('riffantv.') ||
       trimmed.includes('naimcine.')
@@ -298,7 +299,7 @@ export function resolvePublicLinkOrigin(): string {
 }
 
 /**
- * Builds a clean, ultra-short invite URL (e.g. https://riffan.ai.studio/k8x4)
+ * Builds a clean, ultra-short invite URL (e.g. https://tvriffan.ai.studio/k8x4)
  */
 export function buildShortInviteUrl(roomId: string, tvMode = false): string {
   if (!roomId?.trim()) {

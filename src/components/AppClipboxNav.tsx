@@ -2,7 +2,6 @@ import React, { useEffect } from 'react';
 import {
   Bookmark,
   ChevronLeft,
-  Clapperboard,
   Film,
   Gamepad2,
   Home,
@@ -101,10 +100,10 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
 
   const desktopTabs: Array<{ id: ClipboxTabKey; label: string }> = [
     { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }) },
-    { id: 'tv', label: 'TV' },
+    { id: 'peliculas', label: pickLang(lang, { es: 'Cine & Series', ca: 'Cinema & Series', en: 'Movies & Series' }) },
+    { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }) },
     { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }) },
-    { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Movies' }) },
-    { id: 'series', label: 'Series' },
+    { id: 'music', label: 'Riffan Music' },
     { id: 'servidores', label: pickLang(lang, { es: 'Servidores', ca: 'Servidors', en: 'Servers' }) },
   ];
 
@@ -320,11 +319,10 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     Icon: React.FC<{ className?: string }>;
   }> = [
     { id: 'inicio', label: pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' }), Icon: Home },
+    { id: 'peliculas', label: pickLang(lang, { es: 'Cine & Series', ca: 'Cinema & Series', en: 'Movies & Series' }), Icon: Film },
     { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }), Icon: Tv },
-    { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }), Icon: Trophy },
-    { id: 'peliculas', label: pickLang(lang, { es: 'Películas', ca: 'Pel·lícules', en: 'Movies' }), Icon: Film },
-    { id: 'series', label: 'Series', Icon: Clapperboard },
-    { id: 'servidores', label: pickLang(lang, { es: 'Servidores VIP', ca: 'Servidors VIP', en: 'VIP Servers' }), Icon: Server },
+    { id: 'futbol', label: pickLang(lang, { es: 'Fútbol y Deportes', ca: 'Futbol i Esports', en: 'Football' }), Icon: Trophy },
+    { id: 'music', label: 'Riffan Music', Icon: Music },
     { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }), Icon: Bookmark },
   ];
 
@@ -333,8 +331,8 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     label: string;
     Icon: React.FC<{ className?: string }>;
   }> = [
+    { world: 'server', label: pickLang(lang, { es: 'Servidores VIP', ca: 'Servidors VIP', en: 'VIP Servers' }), Icon: Server },
     { world: 'sala', label: pickLang(lang, { es: 'Sala con Amigos', ca: 'Sala amb Amics', en: 'Watch Party' }), Icon: Users },
-    { world: 'music', label: 'Riffan Music', Icon: Music },
     { world: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: Gamepad2 },
     { world: 'elecciones29n', label: 'Especial 29N', Icon: Landmark },
   ];

@@ -27,6 +27,7 @@ import { setupGeminiLiveWebSocket } from './server/routes/geminiLive.ts';
 import { registerYouTubeCatalogRoutes } from './server/routes/youtubeCatalog.ts';
 import {
   registerSportsRoutes,
+  getFootballBoardMatches,
   getPermanent247SportsMatches,
   getCachedSportsMatches,
   getLiveVoiceMatches,
@@ -113,6 +114,10 @@ import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
 import { getTvBuildSignature } from './server/utils/tvBuildSignature.ts';
 import { getLatestActiveGyroRoom } from './server/ws/handlers/racingGyroHandlers.ts';
 import { shutdownAllMatchEventWatchers } from './server/services/liveGoalStreamService.ts';
+import {
+  startTeamAutoGoalDvrService,
+  stopTeamAutoGoalDvrService,
+} from './server/services/teamAutoGoalDvrService.ts';
 
 // Prefer IPv4 to avoid transient container IPv6 socket resets with upstream CDNs
 dns.setDefaultResultOrder('ipv4first');
@@ -131,7 +136,7 @@ function getPublicOrigin(req: express.Request): string {
       hostHeader: String(req.get('host') || ''),
       protocol: req.protocol,
     },
-    ENV.publicDomain || 'riffan.ai.studio'
+    ENV.publicDomain || 'tvriffan.ai.studio'
   );
 }
 
@@ -637,6 +642,7 @@ async function startServer() {
           }, 1400).unref?.();
           setTimeout(() => {
             void prewarmTodayFootballBoard().catch((err) => logger.warn({ err }, 'prewarm_football_failed'));
+            startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
           }, 1800).unref?.();
           setTimeout(() => {
             void getMovistarDaznHome().catch((err) => logger.warn({ err }, 'prewarm_dazn_failed'));
@@ -681,6 +687,7 @@ const shutdownHandler = createGracefulShutdownHandler({
     () => {
       destroyAllLiveDvbSessions();
       shutdownAllMatchEventWatchers();
+      stopTeamAutoGoalDvrService();
     },
     () => closeTelemetryStore(),
   ],

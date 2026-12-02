@@ -18,7 +18,7 @@ on:
       public_api_origin:
         description: 'Public Backend Origin for Live TV/VOD APIs'
         required: false
-        default: 'https://riffan.ai.studio'
+        default: 'https://tvriffan.ai.studio'
   push:
     branches:
       - main
@@ -56,7 +56,7 @@ jobs:
           WEBOS_APP_ID: ${{ github.event.inputs.app_id || 'com.riffantv.webos' }}
           APP_NAME: ${{ github.event.inputs.app_name || 'RiffanTV' }}
           TARGET_TIER: ${{ github.event.inputs.target_tier || 'universal' }}
-          PUBLIC_ORIGIN: ${{ github.event.inputs.public_api_origin || secrets.RIFFAN_PUBLIC_ORIGIN || 'https://riffan.ai.studio' }}
+          PUBLIC_ORIGIN: ${{ github.event.inputs.public_api_origin || secrets.RIFFAN_PUBLIC_ORIGIN || 'https://tvriffan.ai.studio' }}
         run: |
           rm -rf webos-modern webos-universal release-ipk
           mkdir -p webos-modern webos-universal release-ipk
@@ -88,7 +88,7 @@ jobs:
             async function run() {
               const appId = normalizeWebOsAppId(process.env.WEBOS_APP_ID);
               const appName = (process.env.APP_NAME || "RiffanTV").trim();
-              const origin = (process.env.PUBLIC_ORIGIN || "https://riffan.ai.studio").replace(/\/+$/, "");
+              const origin = (process.env.PUBLIC_ORIGIN || "https://tvriffan.ai.studio").replace(/\/+$/, "");
 
               // 1. Universal ES5 Launcher (webOS 3.0 - 24+)
               const univAppInfo = generateWebOsAppInfoJson({ appId, appName, version: "1.0.0", targetTier: "universal" });

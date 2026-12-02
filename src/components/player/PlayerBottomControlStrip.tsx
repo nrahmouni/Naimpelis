@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Globe, MoreHorizontal, Scissors, Share2, Tv, Users } from 'lucide-react';
+import { Globe, MoreHorizontal, Share2, Tv, Users } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import {
   RiffanCastIcon,
@@ -45,7 +45,6 @@ interface PlayerBottomControlStripProps {
   onToggleBatterySaverTvMode: () => void;
   onDirectCastToTv: () => void;
   onOpenProMenu: () => void;
-  onOpenInstantClip?: () => void;
 }
 
 export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> = ({
@@ -76,7 +75,6 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   onToggleBatterySaverTvMode,
   onDirectCastToTv,
   onOpenProMenu,
-  onOpenInstantClip,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -158,22 +156,8 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
           )}
         </div>
 
-        {/* Right: Single-line Compact Action Group — [Clip MP4] [Sala] [···] [Ajustes] */}
+        {/* Right: Single-line Compact Action Group — [Sala] [···] [Ajustes] */}
         <div className="flex items-center justify-end gap-1.5 shrink-0">
-          {(videoState.mode === 'hls' || videoState.mode === 'direct') && onOpenInstantClip && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('medium');
-                onOpenInstantClip();
-              }}
-              className="h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-xl bg-[#9146FF]/22 hover:bg-[#9146FF]/38 border border-[#A78BFA]/45 text-[11px] sm:text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
-              title="Crear Clip MP4 (Gol o momento favorito)"
-            >
-              <Scissors className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
-              <span>{pickLang(lang, { es: 'Clip MP4', ca: 'Clip MP4', en: 'Clip MP4' })}</span>
-            </button>
-          )}
 
           {sessionMode !== 'solo' && onToggleFloatingChat && (
             <button
