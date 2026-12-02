@@ -1,21 +1,17 @@
 import crypto from 'crypto';
 import type express from 'express';
 import fs from 'fs';
-import { createRequire } from 'module';
-
-const require = createRequire(import.meta.url);
 
 function resolveFfmpegBin(): string {
+  const envBin = String(process.env.FFMPEG_PATH || '').trim();
+  if (envBin && fs.existsSync(envBin)) {
+    return envBin;
+  }
   if (fs.existsSync('/usr/bin/ffmpeg')) {
     return '/usr/bin/ffmpeg';
   }
-  try {
-    const mod = require('@ffmpeg-installer/ffmpeg') as { path?: string };
-    if (mod?.path && fs.existsSync(mod.path)) {
-      return mod.path;
-    }
-  } catch {
-    // fallback to PATH
+  if (fs.existsSync('/usr/local/bin/ffmpeg')) {
+    return '/usr/local/bin/ffmpeg';
   }
   return 'ffmpeg';
 }

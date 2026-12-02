@@ -82,6 +82,7 @@ export interface PlayerProSettingsModalProps {
   inStageFullscreen?: boolean;
   onJumpToLive?: () => void;
   onOpenInstantClip?: () => void;
+  onShareCurrentMedia?: () => void;
   hasMatchContext?: boolean;
 }
 
@@ -129,6 +130,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   inStageFullscreen = false,
   onJumpToLive,
   onOpenInstantClip,
+  onShareCurrentMedia,
   hasMatchContext = false,
 }) => {
   const onCloseRef = React.useRef(onClose);
@@ -195,6 +197,11 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   };
 
   const handleShareTimestamp = async () => {
+    if ((hasMatchContext || videoState.isLive) && onShareCurrentMedia) {
+      onShareCurrentMedia();
+      triggerHaptic('medium');
+      return;
+    }
     const currentWorld = useAppStore.getState().activeWorld;
     const worldParam = currentWorld === 'entry' ? 'cine' : currentWorld;
     const canonicalTarget = videoState.tmdbId
@@ -221,10 +228,23 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
             | 'elecciones29n'),
         };
 
+    const activeTracks = videoState.tracks || [];
+    const safeTrackIdx =
+      typeof videoState.activeTrackIndex === 'number' &&
+      videoState.activeTrackIndex >= 0 &&
+      videoState.activeTrackIndex < activeTracks.length
+        ? videoState.activeTrackIndex
+        : -1;
+    const activeTrack = safeTrackIdx >= 0 ? activeTracks[safeTrackIdx] : undefined;
+
     await shareDedicatedLink({
       target: canonicalTarget,
       tSec: Math.max(0, Math.floor(currentTime)),
       title: videoState.title || 'RiffanTV',
+      channelId: activeTrack?.id,
+      channel: activeTrack?.label,
+      signal: activeTrack?.sourceUrl || videoState.rawSourceUrl,
+      trackIndex: safeTrackIdx >= 0 ? safeTrackIdx : undefined,
       toastLabel: `Enlace en min ${Math.floor(currentTime / 60)}:${String(Math.floor(currentTime % 60)).padStart(2, '0')} listo`,
     });
     triggerHaptic('medium');

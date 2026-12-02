@@ -2,9 +2,9 @@ import type express from 'express';
 import { Readable } from 'node:stream';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import {
   generateAiMoodPlaylist,
   generateSeedRadioMix,
@@ -42,6 +42,15 @@ import {
 let cachedFfmpegBin: string | null = null;
 function resolveFfmpegBin(): string {
   if (cachedFfmpegBin) return cachedFfmpegBin;
+  const envBin = String(process.env.FFMPEG_PATH || '').trim();
+  if (envBin && existsSync(envBin)) {
+    cachedFfmpegBin = envBin;
+    return cachedFfmpegBin;
+  }
+  if (existsSync('/usr/bin/ffmpeg')) {
+    cachedFfmpegBin = '/usr/bin/ffmpeg';
+    return cachedFfmpegBin;
+  }
   try {
     const sysCheck = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore', timeout: 2500 });
     if (sysCheck.status === 0) {
@@ -49,9 +58,9 @@ function resolveFfmpegBin(): string {
       return cachedFfmpegBin;
     }
   } catch {
-    // fallback to bundled binary
+    // fallback to PATH name
   }
-  cachedFfmpegBin = ffmpegInstaller?.path || 'ffmpeg';
+  cachedFfmpegBin = 'ffmpeg';
   return cachedFfmpegBin;
 }
 

@@ -236,12 +236,36 @@ export function clearProviderRuntimeStateForTest(): void {
   opaqueSegmentCache.clear();
 }
 
-export function hydrateWarmProviderCachesFromDiskSync(): number {
-  return hydrateDiskSync(serverCatalogCache, SERVER_SYNC_TTL_MS);
+const warmCatalogUpdateListeners = new Set<() => void>();
+
+export function onWarmCatalogUpdated(cb: () => void): () => void {
+  warmCatalogUpdateListeners.add(cb);
+  return () => {
+    warmCatalogUpdateListeners.delete(cb);
+  };
 }
 
-export function hydrateWarmProviderCachesFromDiskAsync(): Promise<number> {
-  return hydrateDiskAsync(serverCatalogCache, SERVER_SYNC_TTL_MS);
+function notifyWarmCatalogUpdated(): void {
+  warmLiveSportsIndexCache = null;
+  for (const cb of warmCatalogUpdateListeners) {
+    try {
+      cb();
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+}
+
+export function hydrateWarmProviderCachesFromDiskSync(): number {
+  const count = hydrateDiskSync(serverCatalogCache, SERVER_SYNC_TTL_MS);
+  if (count > 0) notifyWarmCatalogUpdated();
+  return count;
+}
+
+export async function hydrateWarmProviderCachesFromDiskAsync(): Promise<number> {
+  const count = await hydrateDiskAsync(serverCatalogCache, SERVER_SYNC_TTL_MS);
+  if (count > 0) notifyWarmCatalogUpdated();
+  return count;
 }
 
 function isAccountRejectedPayload(data: unknown): boolean {
@@ -624,6 +648,7 @@ export async function syncProviderCatalog(
             expiresAt: Date.now() + SERVER_SYNC_TTL_MS,
           });
           persistWarmProviderCatalogToDisk(res.catalog);
+          notifyWarmCatalogUpdated();
           return res.catalog;
         }
       } catch {
@@ -1507,6 +1532,8 @@ interface IndexedWarmLiveEntry {
   hayCompact: string;
   lang: ProviderTrackLang;
   quality: ProviderQualityMeta;
+  isTimedOrEventSlot: boolean;
+  isMultiplexEventCat: boolean;
 }
 
 let warmLiveSportsIndexCache: {
@@ -1530,10 +1557,26 @@ function getIndexedWarmLiveSportsEntries(catalogs: ProviderCatalogData[]): {
       if (EXCLUDED_NON_ASIAN_NOW_RE.test(`${item.categoryName} ${item.name}`)) continue;
       const hay = normalizeSportsKeywordMatchText(`${item.name} ${item.categoryName}`);
       if (!hay) continue;
-      const hayCompact = hay.replace(/\bla\s+liga\b/g, 'laliga');
+      const hayCompact = hay
+        .replace(/\bla\s+liga\b/g, 'laliga')
+        .replace(/\blcampeons\b/g, 'liga de campeones');
       const lang = (item.langTag as ProviderTrackLang) || inferProviderTrackLang(item.categoryName, item.name);
       const quality = inferProviderQualityMeta(item.name, item.categoryName);
-      entries.push({ item, hay, hayCompact, lang, quality });
+      const isTimedOrEventSlot =
+        /^\s*end\s*\|/i.test(item.name) ||
+        /\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)/.test(item.name) ||
+        /\s+-\s+.+\|/.test(item.name) ||
+        /\bvs\.?\b/i.test(item.name);
+      const isMultiplexEventCat = /\b(?:events?|ppv|max\s*sport)\b/i.test(item.categoryName);
+      entries.push({
+        item,
+        hay,
+        hayCompact,
+        lang,
+        quality,
+        isTimedOrEventSlot,
+        isMultiplexEventCat,
+      });
     }
   }
   warmLiveSportsIndexCache = { sig, entries, queryCache: new Map() };
@@ -1602,6 +1645,7 @@ export function findWarmSportsChannelTracks(
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     if (strictAsianOnly && !prefSet.has(entry.lang)) continue;
+    if (entry.isTimedOrEventSlot) continue;
     if (!asksMotorSports && /\b(?:f1|formula\s*1|moto\s*gp|motogp|moto2|moto3)\b/i.test(entry.item.name)) {
       continue;
     }
@@ -1611,9 +1655,11 @@ export function findWarmSportsChannelTracks(
     let matchedSubchannelPenalty = false;
     for (let j = 0; j < normKeywords.length; j++) {
       const kw = normKeywords[j];
-      const kwCompact = kw.replace(/\bla\s+liga\b/g, 'laliga');
+      const kwCompact = kw
+        .replace(/\bla\s+liga\b/g, 'laliga')
+        .replace(/\blcampeons\b/g, 'liga de campeones');
       const kwNumMatch = kw.match(/\b([1-9]|1[0-9])\b/);
-      const entryNumMatch = entry.hay.match(/\b([2-9]|1[0-9])\b/);
+      const entryNumMatch = entry.hay.match(/\b([1-9]|1[0-9])\b/);
       if (kwNumMatch && entryNumMatch && kwNumMatch[1] !== entryNumMatch[1]) {
         continue;
       }
@@ -1644,6 +1690,7 @@ export function findWarmSportsChannelTracks(
     const isHevcOrRaw = /\b(?:hevc|h\.?265|x265|raw)\b/i.test(entry.item.name);
     const channelRoleAdj =
       (matchedMainUnnumbered ? 140 : matchedSubchannelPenalty ? -140 : 0) +
+      (entry.isMultiplexEventCat ? -90 : 0) +
       (isHevcOrRaw ? -220 : 0);
     const providerBonus = getProviderReliabilityScore(entry.item.providerId);
     candidates.push({
@@ -1700,6 +1747,119 @@ export function findWarmSportsChannelTracks(
   }
   queryCache.set(queryKey, tracks);
   return tracks.map((t) => ({ ...t }));
+}
+
+function cleanMatchEventStreamTitle(rawName: string): string {
+  let clean = String(rawName || '').trim();
+  // Strip leading channel prefix like "DAZN ES 07| " or "PRIME ES 14| "
+  const pipeParts = clean.split('|').map((p) => p.trim()).filter(Boolean);
+  if (pipeParts.length >= 2) {
+    const matchPart = pipeParts.find((p) => /\s+(?:vs\.?|v\.?|contra|-)\s+/i.test(p));
+    if (matchPart) clean = matchPart;
+  }
+  clean = clean
+    .replace(/\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\((?:la\s+dazoneta|hd|fhd|4k|uhd|es|en|fr|live|ppv)\)/gi, ' ')
+    .replace(/\b(?:round of \d+|matchday \d+|jornada \d+|laliga ea sports|premier league|champions league|serie a|bundesliga|copa del rey)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return clean;
+}
+
+export function findWarmMatchEventTracks(opts: {
+  homeTeam: string;
+  awayTeam: string;
+  kickoffMs?: number;
+  preferredLangs?: string[];
+  limit?: number;
+  matchesFixtureTitle: (title: string) => boolean;
+}): TrackRecord[] {
+  const catalogs = getAllWarmProviderCatalogs();
+  if (catalogs.length === 0) return [];
+  const limit = opts.limit ?? 10;
+  const prefList = (opts.preferredLangs || ['ES']).map((l) => l.toUpperCase());
+  const prefSet = new Set(prefList);
+  const targetKickoffMs = opts.kickoffMs && opts.kickoffMs > 0 ? opts.kickoffMs : Date.now();
+  const nonFootballEventRe =
+    /\b(?:nba|basketball|baloncesto|euroleague|euroliga|acb|nfl|nhl|mlb|tennis|tenis|golf|padel|f1|formula\s*1|motogp|moto\s*2|moto\s*3|boxeo|boxing|ufc|mma|cricket|rugby|cycling|ciclismo|handball|balonmano|women|femenino|femenina|femeni)\b/i;
+
+  const candidates: Array<{
+    item: ProviderLiveItem;
+    lang: ProviderTrackLang;
+    quality: ProviderQualityMeta;
+    score: number;
+  }> = [];
+
+  for (const cat of catalogs) {
+    for (const item of cat.liveStreams) {
+      if (/^\s*end\s*\|/i.test(item.name)) continue;
+      if (/[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/.test(item.name)) continue;
+      if (!/\s+(?:vs\.?|v\.?|contra|-)\s+/i.test(item.name)) continue;
+      if (nonFootballEventRe.test(`${item.name} ${item.categoryName}`)) continue;
+      if (isWarmLiveItemKnownDead(item)) continue;
+
+      const dateMatch = item.name.match(/\((\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\)/);
+      if (dateMatch) {
+        const parsedIso = `${dateMatch[1]}T${dateMatch[2]}Z`;
+        const parsedMs = Date.parse(parsedIso);
+        if (Number.isFinite(parsedMs) && Math.abs(parsedMs - targetKickoffMs) > 18 * 3600 * 1000) {
+          continue;
+        }
+      }
+
+      const cleanTitle = cleanMatchEventStreamTitle(item.name);
+      if (!cleanTitle || !opts.matchesFixtureTitle(cleanTitle)) continue;
+
+      const lang = (item.langTag as ProviderTrackLang) || inferProviderTrackLang(item.categoryName, item.name);
+      const quality = inferProviderQualityMeta(item.name, item.categoryName);
+      const isHevcOrRaw = /\b(?:hevc|h\.?265|x265|raw)\b/i.test(item.name);
+      const langBonus = prefSet.has(lang)
+        ? 900
+        : lang === 'ES'
+        ? 850
+        : lang === 'EN'
+        ? 520
+        : lang === 'FR' || lang === 'IT' || lang === 'PT' || lang === 'DE'
+        ? 180
+        : 60;
+      const providerBonus = getProviderReliabilityScore(item.providerId);
+      const codecBonus = isHevcOrRaw ? -240 : 120;
+      candidates.push({
+        item,
+        lang,
+        quality,
+        score: langBonus + quality.score + providerBonus + codecBonus,
+      });
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const seenUrls = new Set<string>();
+  const byProvider = new Map<string, typeof candidates>();
+  for (const c of candidates) {
+    if (seenUrls.has(c.item.playbackUrl)) continue;
+    seenUrls.add(c.item.playbackUrl);
+    const list = byProvider.get(c.item.providerId) || [];
+    list.push(c);
+    byProvider.set(c.item.providerId, list);
+  }
+  const ordered: typeof candidates = [];
+  const queues = Array.from(byProvider.values()).sort((a, b) => (b[0]?.score ?? 0) - (a[0]?.score ?? 0));
+  for (let round = 0; round < 3 && ordered.length < limit; round++) {
+    for (const q of queues) {
+      if (q[round] && ordered.length < limit) ordered.push(q[round]);
+    }
+  }
+  return ordered.map((c) => ({
+    id: `xt-ev-${c.item.id}`,
+    label: `${c.item.name.replace(/^\[[^\]]+\]\s*/g, '').replace(/\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)/g, '').trim()} · ${c.item.providerName}`,
+    lang: c.lang,
+    quality: c.quality.qualityLabel,
+    sourceUrl: c.item.playbackUrl,
+    resolvedStreamUrl: c.item.playbackUrl,
+    resolverType: 'tdt_hls',
+  }));
 }
 
 export async function findBestWarmProviderStreams(opts: {

@@ -400,6 +400,10 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
             <button
               type="button"
               onClick={() => {
+                const playingEntry = activeVideoRawUrl
+                  ? orderedAllChannels.find((e) => e.ch.sourceUrl === activeVideoRawUrl)
+                  : undefined;
+                const selectedEntry = playingEntry || orderedAllChannels[0];
                 void shareDedicatedLink({
                   target: {
                     kind: 'match',
@@ -409,7 +413,16 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                     awayTeam: selectedMatchObj.awayTeam,
                   },
                   roomId: shareRoomId,
-                  title: `${selectedMatchObj.homeTeam} vs ${selectedMatchObj.awayTeam}`,
+                  title: selectedEntry?.ch.label
+                    ? `${selectedMatchObj.homeTeam} vs ${selectedMatchObj.awayTeam} · ${selectedEntry.ch.label}`
+                    : `${selectedMatchObj.homeTeam} vs ${selectedMatchObj.awayTeam}`,
+                  channelId: selectedEntry?.ch.id,
+                  channel: selectedEntry?.ch.label,
+                  signal: selectedEntry?.ch.sourceUrl,
+                  trackIndex: selectedEntry ? selectedEntry.idx : undefined,
+                  toastLabel: selectedEntry?.ch.label
+                    ? `Enlace copiado con señal: ${selectedEntry.ch.label}`
+                    : undefined,
                 });
               }}
               aria-label={pickLang(lang, {
@@ -619,6 +632,42 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                                 {ch.quality || '1080p'}
                               </span>
                             </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              void shareDedicatedLink({
+                                target: {
+                                  kind: 'match',
+                                  id: selectedMatchObj.id,
+                                  eventId: selectedMatchObj.eventId,
+                                  homeTeam: selectedMatchObj.homeTeam,
+                                  awayTeam: selectedMatchObj.awayTeam,
+                                },
+                                roomId: shareRoomId,
+                                title: `${selectedMatchObj.homeTeam} vs ${selectedMatchObj.awayTeam} · ${ch.label || `Señal ${idx + 1}`}`,
+                                channelId: ch.id,
+                                channel: ch.label,
+                                signal: ch.sourceUrl,
+                                trackIndex: idx,
+                                toastLabel: `Enlace copiado con señal: ${ch.label || `Señal ${idx + 1}`}`,
+                              });
+                            }}
+                            aria-label={pickLang(lang, {
+                              es: `Compartir señal ${ch.label || idx + 1}`,
+                              ca: `Compartir senyal ${ch.label || idx + 1}`,
+                              en: `Share feed ${ch.label || idx + 1}`,
+                            })}
+                            title={pickLang(lang, {
+                              es: 'Compartir partido con esta señal',
+                              ca: 'Compartir partit amb aquest senyal',
+                              en: 'Share match with this signal',
+                            })}
+                            className="min-w-11 min-h-12 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
                           </button>
 
                           {activeVideoRawUrl && !isActiveSignal && onPlaySecondaryChannel && (

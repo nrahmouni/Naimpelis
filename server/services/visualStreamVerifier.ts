@@ -35,14 +35,14 @@ export interface VisualVerifyResult {
 const FRAME_W = 160;
 const FRAME_H = 90;
 const SINGLE_FRAME_BYTES = FRAME_W * FRAME_H * 3;
-const MAX_CONCURRENT_VISUAL_PROBES = 2;
-const VISUAL_PROBE_TIMEOUT_MS = 3_900;
+const MAX_CONCURRENT_VISUAL_PROBES = 4;
+const VISUAL_PROBE_TIMEOUT_MS = 3_100;
 
 const visualHealthCache = new LruTtlCache<string, VisualVerifyResult>(400, 45_000);
 let activeVisualProbes = 0;
 const visualProbeWaitQueue: Array<() => void> = [];
 
-function acquireVisualProbeSlot(maxWaitMs = 4_200): Promise<boolean> {
+function acquireVisualProbeSlot(maxWaitMs = 3_400): Promise<boolean> {
   if (activeVisualProbes < MAX_CONCURRENT_VISUAL_PROBES) {
     activeVisualProbes += 1;
     return Promise.resolve(true);
@@ -270,6 +270,14 @@ export function analyzeVisualFramePair(
       metrics,
     };
   }
+  if (hasSecondFrame && pitchGreenRatio < 0.03 && frameDiffRatio < 0.024) {
+    return {
+      status: 'slate_waiting',
+      confidence: 0.89,
+      reason: 'Cartel de espera o cuenta atrás sin césped ni emisión activa',
+      metrics,
+    };
+  }
   if (isStatic && frameDiffRatio < 0.005) {
     return {
       status: 'slate_waiting',
@@ -326,8 +334,16 @@ const ALLOWED_LOCAL_PROXY_PREFIXES = [
 async function resolveSafeVisualProbeTarget(
   rawUrl: string
 ): Promise<{ probeUrl: string; headers: Record<string, string>; encrypted?: boolean } | null> {
-  const clean = String(rawUrl || '').trim();
+  let clean = String(rawUrl || '').trim();
   if (!clean) return null;
+
+  const localOrigin = getTrustedLocalOrigin();
+  const localhostOrigin = `http://localhost:${Number(ENV.port) || 3000}`;
+  if (clean.startsWith(`${localOrigin}/api/`)) {
+    clean = clean.slice(localOrigin.length);
+  } else if (clean.startsWith(`${localhostOrigin}/api/`)) {
+    clean = clean.slice(localhostOrigin.length);
+  }
 
   if (clean.startsWith('/api/')) {
     const allowedPrefix = ALLOWED_LOCAL_PROXY_PREFIXES.some((p) => clean.startsWith(p));
@@ -436,13 +452,13 @@ function decodeTwoSmallRgbFrames(
     }
     args.push(
       '-rw_timeout',
-      '2500000',
+      '2200000',
       '-i',
       inputUrl,
       '-t',
-      '3.2',
+      '2.2',
       '-vf',
-      `fps=0.65,scale=${FRAME_W}:${FRAME_H}:flags=fast_bilinear`,
+      `fps=0.9,scale=${FRAME_W}:${FRAME_H}:flags=fast_bilinear`,
       '-vframes',
       '2',
       '-f',

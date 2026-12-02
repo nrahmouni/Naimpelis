@@ -2143,7 +2143,7 @@ var init_footballLiveService = __esm({
 
 // server/services/pushNotificationService.ts
 import fs5 from "fs";
-import { createRequire as createRequire2 } from "module";
+import { createRequire } from "module";
 import path5 from "path";
 function isAllowedPushEndpoint(rawEndpoint) {
   const endpoint = String(rawEndpoint || "").trim();
@@ -2352,15 +2352,15 @@ function listAllPushSubscriptions() {
 async function broadcastPushNotification(payload) {
   return sendWebPushToTargets(listAllPushSubscriptions(), payload);
 }
-var require3, webpush, CACHE_DIR, VAPID_KEYS_FILE, SUBSCRIPTIONS_FILE, MAX_STORED_SUBSCRIPTIONS, ALLOWED_PUSH_EXACT_HOSTS, ALLOWED_PUSH_SUFFIXES, cachedVapidKeys, vapidConfigured, subscriptions, diskLoaded, distributedSyncStarted, persistTimer, persistChain, PUSH_DISTRIBUTED_KEY;
+var require2, webpush, CACHE_DIR, VAPID_KEYS_FILE, SUBSCRIPTIONS_FILE, MAX_STORED_SUBSCRIPTIONS, ALLOWED_PUSH_EXACT_HOSTS, ALLOWED_PUSH_SUFFIXES, cachedVapidKeys, vapidConfigured, subscriptions, diskLoaded, distributedSyncStarted, persistTimer, persistChain, PUSH_DISTRIBUTED_KEY;
 var init_pushNotificationService = __esm({
   "server/services/pushNotificationService.ts"() {
     "use strict";
     init_env();
     init_logger();
     init_distributedStore();
-    require3 = createRequire2(import.meta.url);
-    webpush = require3("web-push");
+    require2 = createRequire(import.meta.url);
+    webpush = require2("web-push");
     CACHE_DIR = path5.join(ROOT_DIR, ".cache");
     VAPID_KEYS_FILE = path5.join(CACHE_DIR, "vapid-keys.json");
     SUBSCRIPTIONS_FILE = path5.join(CACHE_DIR, "push-subscriptions.json");
@@ -2962,18 +2962,16 @@ function createSlidingWindowRateLimiter(options) {
 // server/routes/proxies/proxyUtils.ts
 import crypto from "crypto";
 import fs from "fs";
-import { createRequire } from "module";
-var require2 = createRequire(import.meta.url);
 function resolveFfmpegBin() {
+  const envBin = String(process.env.FFMPEG_PATH || "").trim();
+  if (envBin && fs.existsSync(envBin)) {
+    return envBin;
+  }
   if (fs.existsSync("/usr/bin/ffmpeg")) {
     return "/usr/bin/ffmpeg";
   }
-  try {
-    const mod = require2("@ffmpeg-installer/ffmpeg");
-    if (mod?.path && fs.existsSync(mod.path)) {
-      return mod.path;
-    }
-  } catch {
+  if (fs.existsSync("/usr/local/bin/ffmpeg")) {
+    return "/usr/local/bin/ffmpeg";
   }
   return "ffmpeg";
 }
@@ -8828,12 +8826,12 @@ init_logger();
 var FRAME_W = 160;
 var FRAME_H = 90;
 var SINGLE_FRAME_BYTES = FRAME_W * FRAME_H * 3;
-var MAX_CONCURRENT_VISUAL_PROBES = 2;
-var VISUAL_PROBE_TIMEOUT_MS = 3900;
+var MAX_CONCURRENT_VISUAL_PROBES = 4;
+var VISUAL_PROBE_TIMEOUT_MS = 3100;
 var visualHealthCache = new LruTtlCache(400, 45e3);
 var activeVisualProbes = 0;
 var visualProbeWaitQueue = [];
-function acquireVisualProbeSlot(maxWaitMs = 4200) {
+function acquireVisualProbeSlot(maxWaitMs = 3400) {
   if (activeVisualProbes < MAX_CONCURRENT_VISUAL_PROBES) {
     activeVisualProbes += 1;
     return Promise.resolve(true);
@@ -9006,6 +9004,14 @@ function analyzeVisualFramePair(rawBuffer, width = FRAME_W, height = FRAME_H) {
       metrics
     };
   }
+  if (hasSecondFrame && pitchGreenRatio < 0.03 && frameDiffRatio < 0.024) {
+    return {
+      status: "slate_waiting",
+      confidence: 0.89,
+      reason: "Cartel de espera o cuenta atr\xE1s sin c\xE9sped ni emisi\xF3n activa",
+      metrics
+    };
+  }
   if (isStatic && frameDiffRatio < 5e-3) {
     return {
       status: "slate_waiting",
@@ -9047,8 +9053,15 @@ var ALLOWED_LOCAL_PROXY_PREFIXES = [
   "/api/vod-manifest/"
 ];
 async function resolveSafeVisualProbeTarget(rawUrl) {
-  const clean = String(rawUrl || "").trim();
+  let clean = String(rawUrl || "").trim();
   if (!clean) return null;
+  const localOrigin = getTrustedLocalOrigin();
+  const localhostOrigin = `http://localhost:${Number(ENV.port) || 3e3}`;
+  if (clean.startsWith(`${localOrigin}/api/`)) {
+    clean = clean.slice(localOrigin.length);
+  } else if (clean.startsWith(`${localhostOrigin}/api/`)) {
+    clean = clean.slice(localhostOrigin.length);
+  }
   if (clean.startsWith("/api/")) {
     const allowedPrefix = ALLOWED_LOCAL_PROXY_PREFIXES.some((p) => clean.startsWith(p));
     if (!allowedPrefix) return null;
@@ -9127,13 +9140,13 @@ function decodeTwoSmallRgbFrames(inputUrl, headers) {
     }
     args.push(
       "-rw_timeout",
-      "2500000",
+      "2200000",
       "-i",
       inputUrl,
       "-t",
-      "3.2",
+      "2.2",
       "-vf",
-      `fps=0.65,scale=${FRAME_W}:${FRAME_H}:flags=fast_bilinear`,
+      `fps=0.9,scale=${FRAME_W}:${FRAME_H}:flags=fast_bilinear`,
       "-vframes",
       "2",
       "-f",
@@ -9779,16 +9792,36 @@ var MAX_CLIP_AGE_MS = 72 * 60 * 60 * 1e3;
 var BOARD_SCAN_INTERVAL_MS = 25e3;
 var SCORE_POLL_INTERVAL_MS = 4500;
 var HLS_POLL_INTERVAL_MS = 4e3;
-var ROLLING_SEGMENT_SPAN_SEC = 150;
-var MAX_ROLLING_BYTES = 52 * 1024 * 1024;
-var STALLED_STREAM_TIMEOUT_MS = 18e3;
-var MAX_ADAPTIVE_ROAR_WAIT_MS = 78e3;
+var ROLLING_SEGMENT_SPAN_SEC = 180;
+var MAX_ROLLING_BYTES = 68 * 1024 * 1024;
+var STALLED_STREAM_TIMEOUT_MS = 45e3;
+var MAX_ADAPTIVE_ROAR_WAIT_MS = 155e3;
+var FAILED_CANDIDATE_COOLDOWN_MS = 45e3;
 var CLIP_DURATION_SEC = 28;
 var MAX_SEGMENT_BYTES = 14 * 1024 * 1024;
 var CLIP_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
 var DISQUALIFIED_TEAM_OR_LEAGUE_RE = /\b(?:ecuador|guayaquil|barcelona\s*sc|ligapro|atletic|barca\s*b|barcelona\s*b|castilla|real\s*madrid\s*[bc]|femenin[oa]?|femeni|women|woman|femenil|u-?19|u-?18|juvenil|basket|baloncesto|futsal|handball|balonmano)\b/i;
 var BARCELONA_FIRST_TEAM_RE = /\b(?:fc\s*barcelona|barcelona|fc\s*barca|barca)\b/i;
 var REAL_MADRID_FIRST_TEAM_RE = /\breal\s+madrid\b/i;
+function computeAdaptiveStallTimeoutMs(segments) {
+  const maxSegDur = segments.reduce(
+    (max, s) => Number.isFinite(s.durationSec) && s.durationSec > max ? s.durationSec : max,
+    4
+  );
+  return Math.min(75e3, Math.max(STALLED_STREAM_TIMEOUT_MS, Math.round(maxSegDur * 4500)));
+}
+function parseFootballClockMinute(rawClock) {
+  const clean = String(rawClock || "").trim();
+  if (!clean) return null;
+  const plusMatch = clean.match(/^(\d{1,3})\s*\+\s*(\d{1,2})/);
+  if (plusMatch) {
+    return Number.parseInt(plusMatch[1], 10) + Number.parseInt(plusMatch[2], 10);
+  }
+  const numMatch = clean.match(/(\d{1,3})/);
+  if (!numMatch) return null;
+  const val = Number.parseInt(numMatch[1], 10);
+  return Number.isFinite(val) ? val : null;
+}
 function normalizeAscii(raw) {
   return String(raw || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 }
@@ -10284,38 +10317,57 @@ async function isSlateWaitingStream(m3u8Url) {
   const vis = await probeVisualStreamHealth({ sourceUrl: m3u8Url, force: true }).catch(() => null);
   return vis?.status === "slate_waiting";
 }
-async function resolveWorkerHlsStream(worker) {
+async function resolveWorkerHlsStream(worker, startOffset = 0) {
   const channels = getPrioritizedChannels(worker.match);
   if (channels.length === 0) return null;
-  for (let offset = 0; offset < Math.min(channels.length, 8); offset += 1) {
-    const idx = (worker.channelIndex + offset) % channels.length;
-    const ch = channels[idx];
-    const rawSrc = String(ch?.sourceUrl || "").trim();
-    if (!rawSrc) continue;
-    const normalized = normalizeCandidateStreamUrl(rawSrc);
-    if (!normalized.startsWith("http")) continue;
-    if (isTrustedLocalLoopbackUrl(normalized) || /\.m3u8(\?|$)/i.test(normalized)) {
-      const ref = isTrustedLocalLoopbackUrl(normalized) ? getLocalLoopbackOrigin() : new URL(normalized).origin + "/";
-      const verified = await verifyPlayableHlsCandidate(normalized, ref);
-      if (verified) {
-        if (await isSlateWaitingStream(verified.m3u8Url)) continue;
-        worker.channelIndex = idx;
-        return verified;
-      }
-      continue;
-    }
-    try {
-      const extracted = await extractLiveSportsHlsDirect(normalized);
-      if (extracted?.streamUrl && !extracted.isBrokenGreenFeed) {
-        const ref = extracted.referer || new URL(normalized).origin + "/";
-        const verified = await verifyPlayableHlsCandidate(extracted.streamUrl, ref);
+  if (!worker.failedCandidateUntil) {
+    worker.failedCandidateUntil = /* @__PURE__ */ new Map();
+  }
+  const now = Date.now();
+  for (let pass = 0; pass < 2; pass += 1) {
+    const bypassCooldown = pass === 1;
+    for (let offset = 0; offset < channels.length; offset += 1) {
+      const idx = (worker.channelIndex + startOffset + offset) % channels.length;
+      const ch = channels[idx];
+      const rawSrc = String(ch?.sourceUrl || "").trim();
+      if (!rawSrc) continue;
+      const normalized = normalizeCandidateStreamUrl(rawSrc);
+      if (!normalized.startsWith("http")) continue;
+      const cooldownUntil = worker.failedCandidateUntil.get(normalized) || 0;
+      if (!bypassCooldown && cooldownUntil > now) continue;
+      if (isTrustedLocalLoopbackUrl(normalized) || /\.m3u8(\?|$)/i.test(normalized)) {
+        const ref = isTrustedLocalLoopbackUrl(normalized) ? getLocalLoopbackOrigin() : new URL(normalized).origin + "/";
+        const verified = await verifyPlayableHlsCandidate(normalized, ref);
         if (verified) {
-          if (await isSlateWaitingStream(verified.m3u8Url)) continue;
+          if (await isSlateWaitingStream(verified.m3u8Url)) {
+            worker.failedCandidateUntil.set(normalized, Date.now() + FAILED_CANDIDATE_COOLDOWN_MS);
+            continue;
+          }
+          worker.failedCandidateUntil.delete(normalized);
           worker.channelIndex = idx;
           return verified;
         }
+        worker.failedCandidateUntil.set(normalized, Date.now() + FAILED_CANDIDATE_COOLDOWN_MS);
+        continue;
       }
-    } catch {
+      try {
+        const extracted = await extractLiveSportsHlsDirect(normalized);
+        if (extracted?.streamUrl && !extracted.isBrokenGreenFeed) {
+          const ref = extracted.referer || new URL(normalized).origin + "/";
+          const verified = await verifyPlayableHlsCandidate(extracted.streamUrl, ref);
+          if (verified) {
+            if (await isSlateWaitingStream(verified.m3u8Url)) {
+              worker.failedCandidateUntil.set(normalized, Date.now() + FAILED_CANDIDATE_COOLDOWN_MS);
+              continue;
+            }
+            worker.failedCandidateUntil.delete(normalized);
+            worker.channelIndex = idx;
+            return verified;
+          }
+        }
+      } catch {
+      }
+      worker.failedCandidateUntil.set(normalized, Date.now() + FAILED_CANDIDATE_COOLDOWN_MS);
     }
   }
   return null;
@@ -10327,14 +10379,23 @@ async function pollWorkerHlsOnce(worker) {
     if (!worker.resolvedStream) return;
   }
   const { m3u8Url, referer } = worker.resolvedStream;
-  const playlistRes = await fetchSafeText(m3u8Url, referer, 4500).catch(() => null);
+  const playlistRes = await fetchSafeText(m3u8Url, referer, 5e3).catch(() => null);
   if (!playlistRes || !playlistRes.text.includes("#EXTM3U")) {
     worker.consecutiveStreamErrors += 1;
-    if (worker.consecutiveStreamErrors >= 3) {
-      worker.resolvedStream = null;
-      worker.channelIndex += 1;
-      worker.consecutiveStreamErrors = 0;
-      worker.lastSn = -1;
+    if (worker.consecutiveStreamErrors >= 5) {
+      const backup = await resolveWorkerHlsStream(worker, 1);
+      if (backup) {
+        worker.resolvedStream = backup;
+        worker.consecutiveStreamErrors = 0;
+        worker.lastSn = -1;
+        worker.initBytes = null;
+        worker.lastNewSegmentAtMs = Date.now();
+      } else {
+        worker.resolvedStream = null;
+        worker.channelIndex += 1;
+        worker.consecutiveStreamErrors = 0;
+        worker.lastSn = -1;
+      }
     }
     return;
   }
@@ -10342,7 +10403,7 @@ async function pollWorkerHlsOnce(worker) {
   let activeBaseUrl = playlistRes.finalUrl;
   if (parsed.isMaster && parsed.variants.length > 0) {
     const chosen = [...parsed.variants].filter((v) => v.width === 0 || v.width <= 1920).sort((a, b) => b.bandwidth - a.bandwidth)[0] || parsed.variants[0];
-    const variantRes = await fetchSafeText(chosen.url, referer, 4500).catch(() => null);
+    const variantRes = await fetchSafeText(chosen.url, referer, 5e3).catch(() => null);
     if (!variantRes || !variantRes.text.includes("#EXTM3U")) {
       worker.consecutiveStreamErrors += 1;
       return;
@@ -10377,15 +10438,20 @@ async function pollWorkerHlsOnce(worker) {
     });
     worker.lastSn = Math.max(worker.lastSn, seg.sn);
   }
+  const adaptiveStallMs = computeAdaptiveStallTimeoutMs(worker.segments);
   if (!downloadedAny) {
-    if (worker.lastNewSegmentAtMs > 0 && Date.now() - worker.lastNewSegmentAtMs > STALLED_STREAM_TIMEOUT_MS) {
-      logger.info({ matchKey: worker.matchKey }, "server_auto_goal_stalled_stream_rotating");
-      worker.resolvedStream = null;
-      worker.channelIndex += 1;
-      worker.consecutiveStreamErrors = 0;
-      worker.lastSn = -1;
-      worker.initBytes = null;
-      worker.lastNewSegmentAtMs = Date.now();
+    if (worker.lastNewSegmentAtMs > 0 && Date.now() - worker.lastNewSegmentAtMs > adaptiveStallMs) {
+      const backup = await resolveWorkerHlsStream(worker, 1);
+      if (backup) {
+        logger.info({ matchKey: worker.matchKey }, "server_auto_goal_stalled_stream_rotating");
+        worker.resolvedStream = backup;
+        worker.consecutiveStreamErrors = 0;
+        worker.lastSn = -1;
+        worker.initBytes = null;
+        worker.lastNewSegmentAtMs = Date.now();
+      } else {
+        worker.lastNewSegmentAtMs = Date.now();
+      }
     }
   }
   let totalSec = worker.segments.reduce((acc, s) => acc + s.durationSec, 0);
@@ -10507,6 +10573,8 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
       earliestPlausibleSec
     );
     const startOffsetSec = roarAnalysis.offsetSec;
+    const fallbackStartOffset = Math.max(0, probedDur - CLIP_DURATION_SEC - 1);
+    const resolvedOffset = startOffsetSec > 0.2 ? startOffsetSec : fallbackStartOffset;
     const hasLogoMark = fs6.existsSync(LOGO_MARK_PATH);
     await runWithClipRenderQueue(async () => {
       const args = buildClipFfmpegArgs({
@@ -10519,7 +10587,7 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
         clipTitle,
         scoreLabel: scorebugLabel,
         sseofSec: null,
-        startOffsetSec: startOffsetSec > 0.2 ? startOffsetSec : null,
+        startOffsetSec: resolvedOffset,
         durationSec: CLIP_DURATION_SEC
       });
       try {
@@ -10535,7 +10603,7 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
           clipTitle,
           scoreLabel: scorebugLabel,
           sseofSec: null,
-          startOffsetSec: null,
+          startOffsetSec: fallbackStartOffset,
           durationSec: CLIP_DURATION_SEC
         });
         await runFfmpegClipRenderWithTextFallback(retryArgs);
@@ -10577,8 +10645,8 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
     await persistIndexAndPrune();
     livePushHub.broadcastPublic("auto_goal:saved", {
       ...record,
-      videoUrl: `/api/clips/auto-goals/${encodeURIComponent(record.id)}.mp4`,
-      posterUrl: record.hasPoster ? `/api/clips/auto-goals/${encodeURIComponent(record.id)}.jpg` : null
+      videoUrl: `/api/clips/auto-goals/${encodeURIComponent(record.id)}/video.mp4`,
+      posterUrl: record.hasPoster ? `/api/clips/auto-goals/${encodeURIComponent(record.id)}/poster.jpg` : null
     });
     logger.info(
       {
@@ -10664,6 +10732,35 @@ async function pollWorkerScoreOnce(worker) {
     }
     if (!worker.prevDetails) {
       worker.prevDetails = details;
+      const hScore = Number.parseInt(String(details.homeScore ?? "0"), 10) || 0;
+      const aScore = Number.parseInt(String(details.awayScore ?? "0"), 10) || 0;
+      if (details.statusState === "live" && hScore + aScore > 0) {
+        const goalEvs = (details.events || []).filter((e) => e.type === "goal");
+        const latestGoal = goalEvs[goalEvs.length - 1];
+        const matchMin = parseFootballClockMinute(details.statusLabel);
+        const goalMin = parseFootballClockMinute(latestGoal?.clock);
+        const minDelta = matchMin !== null && goalMin !== null ? Math.max(0, matchMin - goalMin) : null;
+        if (minDelta !== null && minDelta <= 4) {
+          const scoreSig = `${worker.matchKey}_${hScore}_${aScore}`;
+          const alreadyStored = storedRecords.some(
+            (r) => r.scoreSig === scoreSig && !r.isDisallowedVar
+          );
+          if (!alreadyStored && !worker.capturedScoreSigs.has(scoreSig)) {
+            worker.capturedScoreSigs.add(scoreSig);
+            worker.lastCapturedScoreSig = scoreSig;
+            const teamName = latestGoal?.side === "home" ? details.homeShort || details.homeTeam || "" : latestGoal?.side === "away" ? details.awayShort || details.awayTeam || "" : "";
+            const scorerLabel = latestGoal?.playerName && latestGoal.playerName !== teamName ? teamName ? `${latestGoal.playerName} (${teamName})` : latestGoal.playerName : teamName;
+            scheduleAdaptiveGoalCapture(worker, {
+              scoreSig,
+              detectedAtMs: Math.max(Date.now() - minDelta * 6e4, Date.now() - 45e3),
+              minuteLabel: latestGoal?.clock || details.statusLabel || "EN VIVO",
+              scorerLabel: scorerLabel || "",
+              homeScore: hScore,
+              awayScore: aScore
+            });
+          }
+        }
+      }
       return;
     }
     const diff = diffFootballMatchSnapshots(worker.matchKey, worker.prevDetails, details);
@@ -11279,8 +11376,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     await persistRecapsAndPrune();
     livePushHub.broadcastPublic("match_recap:saved", {
       ...record,
-      videoUrl: `/api/clips/match-recaps/${encodeURIComponent(record.id)}.mp4`,
-      posterUrl: record.hasPoster ? `/api/clips/match-recaps/${encodeURIComponent(record.id)}.jpg` : null
+      videoUrl: `/api/clips/match-recaps/${encodeURIComponent(record.id)}/video.mp4`,
+      posterUrl: record.hasPoster ? `/api/clips/match-recaps/${encodeURIComponent(record.id)}/poster.jpg` : null
     });
     logger.info({ recapId, homeTeam, awayTeam, clipsCount: clipPaths.length }, "match_recap_saved");
     return record;
@@ -14293,12 +14390,12 @@ function rankProviderAccounts(providerId, accounts, metaMap, preferredIdx = 0, n
   });
 }
 var PROVIDER_RELIABILITY_SCORE = {
-  "shark-pro": 200,
-  "ultra-vip": 195,
-  "octopus-tv": 180,
-  "vod-4k": 175,
-  "24tv": 160,
-  "sult-vo": 120
+  "vod-4k": 200,
+  "shark-pro": 195,
+  "sult-vo": 185,
+  "octopus-tv": 175,
+  "ultra-vip": 170,
+  "24tv": 115
 };
 function getProviderReliabilityScore(providerId) {
   const norm = String(providerId || "").trim().toLowerCase();
@@ -14347,7 +14444,7 @@ function createOpaqueToken(rawUrl) {
 // server/services/providers/xtreamMetadataHelpers.ts
 var EXCLUDED_NON_ASIAN_NOW_RE = /\b(?:uk|gb|ie)\s*[:|]\s*now\s*tv\b|\bsky\s*(?:cinema|sports)\b|\bnow\s*(?:cinema|entertainment|kids|atlantic|comedy|documentaries|greats|sci-fi|action|thriller|romance)\b/i;
 function normalizeSportsKeywordMatchText(raw) {
-  return String(raw || "").toLowerCase().normalize("NFKC").replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, "").replace(/\b(?:4k|uhd|fhd|hd|sd|1080p|720p|raw|hevc|h\.?265)\b/gi, " ").replace(/[^a-z0-9\u4e00-\u9fff]+/g, " ").replace(/\s+/g, " ").trim();
+  return String(raw || "").toLowerCase().normalize("NFKC").replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, "").replace(/\b(?:4k|uhd|fhd|hd|sd|1080p|720p|raw|hevc|h\.?265)\b/gi, " ").replace(/[^a-z0-9\u4e00-\u9fff]+/g, " ").replace(/\b0+([1-9])\b/g, "$1").replace(/\s+/g, " ").trim();
 }
 function inferProviderTrackLang(categoryName, itemName) {
   const itemHay = ` ${itemName} `.toLowerCase();
@@ -14481,6 +14578,13 @@ function getRotatedAccountOrder(provider) {
     ({ account, index }) => ({ account, index })
   );
 }
+var warmCatalogUpdateListeners = /* @__PURE__ */ new Set();
+function onWarmCatalogUpdated(cb) {
+  warmCatalogUpdateListeners.add(cb);
+  return () => {
+    warmCatalogUpdateListeners.delete(cb);
+  };
+}
 function getAllWarmProviderCatalogs() {
   const ready = [];
   for (const p of DEFAULT_PROVIDERS) {
@@ -14504,10 +14608,20 @@ function getIndexedWarmLiveSportsEntries(catalogs) {
       if (EXCLUDED_NON_ASIAN_NOW_RE.test(`${item.categoryName} ${item.name}`)) continue;
       const hay = normalizeSportsKeywordMatchText(`${item.name} ${item.categoryName}`);
       if (!hay) continue;
-      const hayCompact = hay.replace(/\bla\s+liga\b/g, "laliga");
+      const hayCompact = hay.replace(/\bla\s+liga\b/g, "laliga").replace(/\blcampeons\b/g, "liga de campeones");
       const lang = item.langTag || inferProviderTrackLang(item.categoryName, item.name);
       const quality = inferProviderQualityMeta(item.name, item.categoryName);
-      entries.push({ item, hay, hayCompact, lang, quality });
+      const isTimedOrEventSlot = /^\s*end\s*\|/i.test(item.name) || /\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)/.test(item.name) || /\s+-\s+.+\|/.test(item.name) || /\bvs\.?\b/i.test(item.name);
+      const isMultiplexEventCat = /\b(?:events?|ppv|max\s*sport)\b/i.test(item.categoryName);
+      entries.push({
+        item,
+        hay,
+        hayCompact,
+        lang,
+        quality,
+        isTimedOrEventSlot,
+        isMultiplexEventCat
+      });
     }
   }
   warmLiveSportsIndexCache = { sig, entries, queryCache: /* @__PURE__ */ new Map() };
@@ -14559,6 +14673,7 @@ function findWarmSportsChannelTracks(keywords, preferredLangs = ["ES"], limit = 
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     if (strictAsianOnly && !prefSet.has(entry.lang)) continue;
+    if (entry.isTimedOrEventSlot) continue;
     if (!asksMotorSports && /\b(?:f1|formula\s*1|moto\s*gp|motogp|moto2|moto3)\b/i.test(entry.item.name)) {
       continue;
     }
@@ -14568,9 +14683,9 @@ function findWarmSportsChannelTracks(keywords, preferredLangs = ["ES"], limit = 
     let matchedSubchannelPenalty = false;
     for (let j = 0; j < normKeywords.length; j++) {
       const kw = normKeywords[j];
-      const kwCompact = kw.replace(/\bla\s+liga\b/g, "laliga");
+      const kwCompact = kw.replace(/\bla\s+liga\b/g, "laliga").replace(/\blcampeons\b/g, "liga de campeones");
       const kwNumMatch = kw.match(/\b([1-9]|1[0-9])\b/);
-      const entryNumMatch = entry.hay.match(/\b([2-9]|1[0-9])\b/);
+      const entryNumMatch = entry.hay.match(/\b([1-9]|1[0-9])\b/);
       if (kwNumMatch && entryNumMatch && kwNumMatch[1] !== entryNumMatch[1]) {
         continue;
       }
@@ -14592,7 +14707,7 @@ function findWarmSportsChannelTracks(keywords, preferredLangs = ["ES"], limit = 
     if (keywordScore === 0) continue;
     const langBonus = prefSet.has(entry.lang) ? 550 : entry.lang === "ES" ? 420 : entry.lang === "HK" || entry.lang === "TW" ? 280 : 120;
     const isHevcOrRaw = /\b(?:hevc|h\.?265|x265|raw)\b/i.test(entry.item.name);
-    const channelRoleAdj = (matchedMainUnnumbered ? 140 : matchedSubchannelPenalty ? -140 : 0) + (isHevcOrRaw ? -220 : 0);
+    const channelRoleAdj = (matchedMainUnnumbered ? 140 : matchedSubchannelPenalty ? -140 : 0) + (entry.isMultiplexEventCat ? -90 : 0) + (isHevcOrRaw ? -220 : 0);
     const providerBonus = getProviderReliabilityScore(entry.item.providerId);
     candidates.push({
       item: entry.item,
@@ -14643,6 +14758,83 @@ function findWarmSportsChannelTracks(keywords, preferredLangs = ["ES"], limit = 
   }
   queryCache.set(queryKey, tracks);
   return tracks.map((t) => ({ ...t }));
+}
+function cleanMatchEventStreamTitle(rawName) {
+  let clean = String(rawName || "").trim();
+  const pipeParts = clean.split("|").map((p) => p.trim()).filter(Boolean);
+  if (pipeParts.length >= 2) {
+    const matchPart = pipeParts.find((p) => /\s+(?:vs\.?|v\.?|contra|-)\s+/i.test(p));
+    if (matchPart) clean = matchPart;
+  }
+  clean = clean.replace(/\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)/g, " ").replace(/\[[^\]]*\]/g, " ").replace(/\((?:la\s+dazoneta|hd|fhd|4k|uhd|es|en|fr|live|ppv)\)/gi, " ").replace(/\b(?:round of \d+|matchday \d+|jornada \d+|laliga ea sports|premier league|champions league|serie a|bundesliga|copa del rey)\b/gi, " ").replace(/\s+/g, " ").trim();
+  return clean;
+}
+function findWarmMatchEventTracks(opts) {
+  const catalogs = getAllWarmProviderCatalogs();
+  if (catalogs.length === 0) return [];
+  const limit = opts.limit ?? 10;
+  const prefList = (opts.preferredLangs || ["ES"]).map((l) => l.toUpperCase());
+  const prefSet = new Set(prefList);
+  const targetKickoffMs = opts.kickoffMs && opts.kickoffMs > 0 ? opts.kickoffMs : Date.now();
+  const nonFootballEventRe = /\b(?:nba|basketball|baloncesto|euroleague|euroliga|acb|nfl|nhl|mlb|tennis|tenis|golf|padel|f1|formula\s*1|motogp|moto\s*2|moto\s*3|boxeo|boxing|ufc|mma|cricket|rugby|cycling|ciclismo|handball|balonmano|women|femenino|femenina|femeni)\b/i;
+  const candidates = [];
+  for (const cat of catalogs) {
+    for (const item of cat.liveStreams) {
+      if (/^\s*end\s*\|/i.test(item.name)) continue;
+      if (/[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/.test(item.name)) continue;
+      if (!/\s+(?:vs\.?|v\.?|contra|-)\s+/i.test(item.name)) continue;
+      if (nonFootballEventRe.test(`${item.name} ${item.categoryName}`)) continue;
+      if (isWarmLiveItemKnownDead(item)) continue;
+      const dateMatch = item.name.match(/\((\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\)/);
+      if (dateMatch) {
+        const parsedIso = `${dateMatch[1]}T${dateMatch[2]}Z`;
+        const parsedMs = Date.parse(parsedIso);
+        if (Number.isFinite(parsedMs) && Math.abs(parsedMs - targetKickoffMs) > 18 * 3600 * 1e3) {
+          continue;
+        }
+      }
+      const cleanTitle = cleanMatchEventStreamTitle(item.name);
+      if (!cleanTitle || !opts.matchesFixtureTitle(cleanTitle)) continue;
+      const lang = item.langTag || inferProviderTrackLang(item.categoryName, item.name);
+      const quality = inferProviderQualityMeta(item.name, item.categoryName);
+      const isHevcOrRaw = /\b(?:hevc|h\.?265|x265|raw)\b/i.test(item.name);
+      const langBonus = prefSet.has(lang) ? 900 : lang === "ES" ? 850 : lang === "EN" ? 520 : lang === "FR" || lang === "IT" || lang === "PT" || lang === "DE" ? 180 : 60;
+      const providerBonus = getProviderReliabilityScore(item.providerId);
+      const codecBonus = isHevcOrRaw ? -240 : 120;
+      candidates.push({
+        item,
+        lang,
+        quality,
+        score: langBonus + quality.score + providerBonus + codecBonus
+      });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  const seenUrls = /* @__PURE__ */ new Set();
+  const byProvider = /* @__PURE__ */ new Map();
+  for (const c of candidates) {
+    if (seenUrls.has(c.item.playbackUrl)) continue;
+    seenUrls.add(c.item.playbackUrl);
+    const list = byProvider.get(c.item.providerId) || [];
+    list.push(c);
+    byProvider.set(c.item.providerId, list);
+  }
+  const ordered = [];
+  const queues = Array.from(byProvider.values()).sort((a, b) => (b[0]?.score ?? 0) - (a[0]?.score ?? 0));
+  for (let round = 0; round < 3 && ordered.length < limit; round++) {
+    for (const q of queues) {
+      if (q[round] && ordered.length < limit) ordered.push(q[round]);
+    }
+  }
+  return ordered.map((c) => ({
+    id: `xt-ev-${c.item.id}`,
+    label: `${c.item.name.replace(/^\[[^\]]+\]\s*/g, "").replace(/\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)/g, "").trim()} \xB7 ${c.item.providerName}`,
+    lang: c.lang,
+    quality: c.quality.qualityLabel,
+    sourceUrl: c.item.playbackUrl,
+    resolvedStreamUrl: c.item.playbackUrl,
+    resolverType: "tdt_hls"
+  }));
 }
 function rewriteProviderPlaylist(manifestText, baseUrl, referer, originPrefix = "", prefetchLiveSegment = false) {
   const lines = manifestText.split(/\r?\n/);
@@ -17513,17 +17705,23 @@ var BILINGUAL_TEAM_ALIASES = {
   tottenham: ["tottenham", "tottenham hotspur", "spurs"],
   tottenham_hotspur: ["tottenham", "tottenham hotspur", "spurs"],
   nottm_forest: ["nottingham forest", "nottm forest", "forest"],
-  nottingham_forest: ["nottingham forest", "nottm forest"],
+  nottingham_forest: ["nottingham forest", "nottm forest", "forest"],
   wolves: ["wolverhampton", "wolverhampton wanderers", "wolves"],
   wolverhampton: ["wolverhampton", "wolverhampton wanderers", "wolves"],
   wolverhampton_wanderers: ["wolverhampton", "wolverhampton wanderers", "wolves"],
   brighton: ["brighton", "brighton and hove albion", "brighton hove"],
-  newcastle: ["newcastle", "newcastle united"],
-  newcastle_united: ["newcastle", "newcastle united"],
+  newcastle: ["newcastle", "newcastle united", "newcastle utd"],
+  newcastle_united: ["newcastle", "newcastle united", "newcastle utd"],
   west_ham: ["west ham", "west ham united"],
-  aston_villa: ["aston villa"],
-  crystal_palace: ["crystal palace"],
+  aston_villa: ["aston villa", "villa"],
+  crystal_palace: ["crystal palace", "palace"],
+  hull: ["hull city", "hull"],
+  hull_city: ["hull city", "hull"],
   leeds: ["leeds", "leeds united"],
+  barcelona: ["barcelona", "fc barcelona", "fc barcelone", "barcelone", "barca"],
+  fc_barcelona: ["barcelona", "fc barcelona", "fc barcelone", "barcelone", "barca"],
+  fc_barcelone: ["barcelona", "fc barcelona", "fc barcelone", "barcelone", "barca"],
+  barcelone: ["barcelona", "fc barcelona", "fc barcelone", "barcelone", "barca"],
   r_sociedad: ["real sociedad", "r sociedad"],
   real_sociedad: ["real sociedad", "r sociedad"],
   r_oviedo: ["real oviedo", "oviedo"],
@@ -17643,6 +17841,13 @@ function hasAmbiguousClubConflict(boardSpace, candSpace) {
   const bIsParisFc = /\bparis fc\b|\bpfc\b/.test(boardSpace);
   const cIsParisFc = /\bparis fc\b|\bpfc\b/.test(candSpace);
   if (bIsPsg && cIsParisFc || cIsPsg && bIsParisFc) return true;
+  const bIsVillarreal = /\bvillarreal\b/.test(boardSpace);
+  const cIsVillarreal = /\bvillarreal\b/.test(candSpace);
+  const bIsVilla = /\b(?:aston )?villa\b/.test(boardSpace);
+  const cIsVilla = /\b(?:aston )?villa\b/.test(candSpace);
+  if (bIsVillarreal && cIsVilla && !cIsVillarreal || cIsVillarreal && bIsVilla && !bIsVillarreal) {
+    return true;
+  }
   const bIsWomen = /\b(?:women|femenino|femenina|femeni|fem|kvinder|damen|frauen|damer)\b/.test(boardSpace);
   const cIsWomen = /\b(?:women|femenino|femenina|femeni|fem|kvinder|damen|frauen|damer)\b/.test(candSpace);
   if (bIsWomen !== cIsWomen && (cIsWomen || bIsWomen)) {
@@ -17723,7 +17928,7 @@ function sortTracksWithDaznPriority(tracks, leagueSlug, preferredLang = "ES") {
   const slugLower = String(leagueSlug || "").toLowerCase();
   const isLaLiga = slugLower === "esp.1";
   const isPremier = slugLower === "eng.1";
-  return tracks.map((tr, idx) => {
+  const sorted = tracks.map((tr, idx) => {
     const idLow = String(tr.id || "").toLowerCase();
     const lbl = String(tr.label || "").toLowerCase();
     const srcLow = String(tr.resolvedStreamUrl || tr.sourceUrl || "").toLowerCase();
@@ -17810,7 +18015,55 @@ function sortTracksWithDaznPriority(tracks, leagueSlug, preferredLang = "ES") {
     };
   }).sort(
     (a, b) => a.rbtvPenalty - b.rbtvPenalty || a.langBucket - b.langBucket || a.sourceTrustRank - b.sourceTrustRank || a.mseRiskPenalty - b.mseRiskPenalty || a.tier - b.tier || a.directBonus - b.directBonus || b.qualityScore - a.qualityScore || a.idx - b.idx
-  ).map((x) => x.tr);
+  );
+  const interleaved = [];
+  let cursor = 0;
+  while (cursor < sorted.length) {
+    const head = sorted[cursor];
+    let end = cursor + 1;
+    while (end < sorted.length && sorted[end].rbtvPenalty === head.rbtvPenalty && sorted[end].langBucket === head.langBucket && sorted[end].sourceTrustRank === head.sourceTrustRank && sorted[end].mseRiskPenalty === head.mseRiskPenalty && sorted[end].tier === head.tier) {
+      end += 1;
+    }
+    if (end - cursor > 2 && head.sourceTrustRank === 0) {
+      const bucket = sorted.slice(cursor, end);
+      const queues = /* @__PURE__ */ new Map();
+      const queueOrder = [];
+      bucket.forEach((entry, k) => {
+        const src = String(entry.tr.resolvedStreamUrl || entry.tr.sourceUrl || "");
+        const provMatch = src.match(/^\/api\/providers\/live\/([^/]+)\//);
+        const provKey = provMatch ? decodeURIComponent(provMatch[1]).toLowerCase() : `other-${k}`;
+        let list = queues.get(provKey);
+        if (!list) {
+          list = [];
+          queues.set(provKey, list);
+          queueOrder.push(provKey);
+        }
+        list.push(entry);
+      });
+      if (queueOrder.length > 1) {
+        let addedAny = true;
+        while (addedAny) {
+          addedAny = false;
+          for (const pk of queueOrder) {
+            const list = queues.get(pk);
+            const nextItem = list.shift();
+            if (nextItem) {
+              interleaved.push(nextItem);
+              addedAny = true;
+            }
+          }
+        }
+      } else {
+        interleaved.push(...bucket);
+      }
+    } else {
+      for (let i = cursor; i < end; i++) {
+        interleaved.push(sorted[i]);
+      }
+    }
+    cursor = end;
+  }
+  return interleaved.map((x) => x.tr);
 }
 function cleanDisplayBroadcasterNames(rawNames, maxItems = 2) {
   const out = [];
@@ -18199,6 +18452,19 @@ function buildFootballMatchChannels(params) {
       resolverType: epgMatch.resolverType
     });
   }
+  for (const xtEvent of findWarmMatchEventTracks({
+    homeTeam,
+    awayTeam,
+    kickoffMs: targetKickoff,
+    preferredLangs: [preferredLang],
+    limit: 10,
+    matchesFixtureTitle: (title) => doesScrapedEventMatchFixture(homeTeam, awayTeam, { title })
+  })) {
+    pushTrack({
+      ...xtEvent,
+      id: `${matchId}-${xtEvent.id}`
+    });
+  }
   const allEsNames = [
     ...verifiedSchedule?.esBroadcasterNames || [],
     ...epgMatches.filter((e) => e.lang === "ES").map((e) => e.channelLabel)
@@ -18230,15 +18496,19 @@ function buildFootballMatchChannels(params) {
           "es: la liga"
         ];
       }
+      if (/copa\s*del\s*rey/.test(low)) {
+        return ["m+ copa del rey", "copa del rey", "movistar copa del rey", "la 1", "teledeporte"];
+      }
       if (/campeones/.test(low)) {
-        return numSuffix ? [`liga de campeones ${numSuffix}`, `campeones ${numSuffix}`] : ["liga de campeones", "m+ campeones", "movistar liga de campeones"];
+        return numSuffix ? [`liga de campeones ${numSuffix}`, `lcampeons ${numSuffix}`, `campeones ${numSuffix}`] : ["liga de campeones", "lcampeons", "m+ campeones", "movistar liga de campeones"];
       }
       if (/hypermotion/.test(low)) {
         return numSuffix ? [`hypermotion ${numSuffix}`] : ["hypermotion", "laliga smartbank"];
       }
       if (/dazn\s*[1-4]/.test(low)) return [low.replace(/\s+/g, " ").trim()];
       if (/vamos/.test(low)) return numSuffix ? [`vamos ${numSuffix}`] : ["movistar vamos", "vamos"];
-      if (/movistar\s*plus|m\+\s*plus|movistar\+|#0/.test(low)) return ["movistar plus", "m+ plus", "m+"];
+      if (/movistar\s*plus|m\+\s*plus|movistar\+|#0/.test(low)) return ["movistar plus", "m+ plus", "m+ 2 plus", "m+"];
+      if (/\bgol\b|gol\s*play|gol\s*mundial/.test(low)) return ["gol play", "gol mundial", "gol"];
       if (/la 1/.test(low)) return ["la 1", "tve 1"];
       if (/teledeporte|\btdp\b/.test(low)) return ["teledeporte", "tdp"];
       return [name];
@@ -18255,7 +18525,7 @@ function buildFootballMatchChannels(params) {
   }
   const enNames = verifiedSchedule?.enBroadcasterNames || [];
   if (enNames.length > 0) {
-    for (const xt of findWarmSportsChannelTracks(enNames, ["EN"], 4)) {
+    for (const xt of findWarmSportsChannelTracks(enNames, ["EN"], 6)) {
       pushTrack({
         ...xt,
         id: `${matchId}-${xt.id}`
@@ -18286,6 +18556,51 @@ function buildFootballMatchChannels(params) {
         ...xt,
         id: `${matchId}-${xt.id}`,
         lang: "ZH"
+      });
+    }
+  }
+  const isWarmIptvOrTdtUrl = (tr) => {
+    const u = String(tr.sourceUrl || "").trim();
+    const isScraperHost = /(?:streamxhd\.sbs|streamxhd1\.com|footunder\.online|tilinhd\.lol|rojadirecta|rbtv)/i.test(u);
+    return !isScraperHost && tr.resolverType !== "sports_channel" && (/^\/api\/(?:providers\/live|iptv\/live|belix\/stream)\//i.test(u) || tr.resolverType === "tdt_hls" && (tr.lang === "ES" || tr.lang === "EN"));
+  };
+  const slugForFallback = String(league.slug || "").toLowerCase();
+  const hasEsIptvYet = channels.some((tr) => tr.lang === "ES" && isWarmIptvOrTdtUrl(tr));
+  const hasEnIptvYet = channels.some((tr) => tr.lang === "EN" && isWarmIptvOrTdtUrl(tr));
+  if (!hasEsIptvYet && !(verifiedSchedule?.esBroadcasterNames && verifiedSchedule.esBroadcasterNames.length > 0)) {
+    let leagueEsKeywords = [];
+    if (slugForFallback === "esp.1") {
+      leagueEsKeywords = ["dazn laliga", "dazn la liga", "dazn 1", "m+ laliga", "movistar laliga", "laliga tv"];
+    } else if (slugForFallback === "esp.2") {
+      leagueEsKeywords = ["hypermotion", "laliga hypermotion"];
+    } else if (slugForFallback.includes("copa_del_rey") || slugForFallback.includes("super_cup")) {
+      leagueEsKeywords = ["m+ copa del rey", "copa del rey", "m+ plus", "movistar plus", "vamos", "la 1", "teledeporte", "gol"];
+    } else if (slugForFallback === "eng.1") {
+      leagueEsKeywords = ["dazn 1", "dazn 2", "dazn 3", "dazn 4", "m+ plus", "movistar plus"];
+    } else if (slugForFallback.startsWith("eng.")) {
+      leagueEsKeywords = ["dazn 1", "dazn 2", "m+ plus", "vamos"];
+    } else if (slugForFallback.includes("champions")) {
+      leagueEsKeywords = ["liga de campeones", "lcampeons", "m+ plus", "movistar plus", "dazn 1", "dazn 2"];
+    } else if (slugForFallback.includes("europa")) {
+      leagueEsKeywords = ["liga de campeones", "lcampeons", "m+ plus", "vamos", "gol"];
+    } else if (slugForFallback === "ita.1" || slugForFallback === "ger.1" || slugForFallback === "fra.1") {
+      leagueEsKeywords = ["dazn 1", "dazn 2", "vamos", "m+ plus"];
+    }
+    if (leagueEsKeywords.length > 0) {
+      for (const xt of findWarmSportsChannelTracks(leagueEsKeywords, ["ES"], 10)) {
+        pushTrack({
+          ...xt,
+          id: `${matchId}-${xt.id}`
+        });
+      }
+    }
+  }
+  if (!hasEnIptvYet && (slugForFallback.startsWith("eng.") || slugForFallback.includes("champions") || slugForFallback === "esp.1")) {
+    const leagueEnKeywords = slugForFallback === "eng.1" ? ["sky sports premier league", "sky sports football", "tnt sports 1", "tnt sports 2", "sky sports main event"] : slugForFallback.startsWith("eng.") ? ["tnt sports 1", "tnt sports 2", "sky sports football", "itv 1", "bbc one"] : slugForFallback.includes("champions") ? ["tnt sports 1", "tnt sports 2", "tnt sports 3"] : ["premier sports 1", "laliga tv uk"];
+    for (const xt of findWarmSportsChannelTracks(leagueEnKeywords, ["EN"], 6)) {
+      pushTrack({
+        ...xt,
+        id: `${matchId}-${xt.id}`
       });
     }
   }
@@ -19972,6 +20287,8 @@ var resolutionCache = new LruTtlCache(12, 45 * 1e3);
 
 // server/routes/sports.ts
 init_livePushHub();
+var championsHubCache = /* @__PURE__ */ new Map();
+var cachedSportsSchedule = null;
 var cachedFootballBoard = null;
 var inFlightFootballBoards = /* @__PURE__ */ new Map();
 function orderBoardChannels(channels, leagueSlug, preferredLang = "ES") {
@@ -19988,6 +20305,12 @@ function shiftDateKey(dateKey, deltaDays) {
   return shifted.toISOString().slice(0, 10).replace(/-/g, "");
 }
 var footballBoardByTzDateCache = /* @__PURE__ */ new Map();
+onWarmCatalogUpdated(() => {
+  footballBoardByTzDateCache.clear();
+  championsHubCache.clear();
+  cachedFootballBoard = null;
+  cachedSportsSchedule = null;
+});
 async function getFootballBoardMatches(opts) {
   const safeTz = sanitizeTimeZone(opts?.tz);
   const requestedDate = String(opts?.date || "").replace(/\D/g, "").slice(0, 8);

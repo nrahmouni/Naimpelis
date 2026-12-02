@@ -3,6 +3,7 @@
   "appId": "1:1012872676702:web:40624ab175f28cb2a7bbcf",
   "apiKey": "AIzaSyDv-PPqMu8OVBybn0yNkG7h97OuGXpYfDA",
   "authDomain": "naim-free-usage.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-watch2gethermobi-97429da4-7a91-4bf8-b193-2e87c30f1a72",
   "storageBucket": "naim-free-usage.firebasestorage.app",
   "messagingSenderId": "1012872676702",
   "measurementId": "",

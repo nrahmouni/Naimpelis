@@ -972,29 +972,76 @@ export function registerPrePlaybackRoutes(app: Express): void {
         candidateIndices.length > 0
           ? candidateIndices
           : rawTracks.map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }));
-      const workingList = [...workingBase].sort((a, b) => {
-        const preplayPriorityPenalty = (entry: { tr: PreplayTrackInput; origIdx: number }) => {
-          const src = String(entry.tr.sourceUrl || '');
-          const lbl = String(entry.tr.label || '');
-          const cachedVis = getCachedVisualStatus(src);
-          let p = 0;
-          if (cachedVis?.status === 'slate_waiting') p += 400;
-          if (isOfficialTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr)) p += 0;
-          else if (isScraperTrack(entry.tr)) p += 30;
-          else p += 15;
-          if (isTvClient) {
-            if (!belixConnectedNow && src.startsWith('/api/belix/')) p += 100;
-            if (
-              /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(lbl) ||
-              /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src)
-            ) {
-              p += 50;
+      const preferSelectedSignal = Boolean(body.preferSelectedSignal);
+      const scoredWorking = [...workingBase].map((entry) => {
+        const src = String(entry.tr.sourceUrl || '');
+        const lbl = String(entry.tr.label || '');
+        const cachedVis = getCachedVisualStatus(src);
+        let p = 0;
+        if (preferSelectedSignal && entry.origIdx === 0) {
+          p = cachedVis?.status === 'slate_waiting' ? 400 : -100;
+          return { entry, penalty: p };
+        }
+        if (cachedVis?.status === 'slate_waiting') p += 400;
+        if (isOfficialTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr)) p += 0;
+        else if (isScraperTrack(entry.tr)) p += 30;
+        else p += 15;
+        if (isTvClient) {
+          if (!belixConnectedNow && src.startsWith('/api/belix/')) p += 100;
+          if (
+            /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(lbl) ||
+            /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src)
+          ) {
+            p += 50;
+          }
+        }
+        return { entry, penalty: p };
+      });
+      scoredWorking.sort((a, b) => a.penalty - b.penalty || a.entry.origIdx - b.entry.origIdx);
+
+      // Interleave warm IPTV server providers round-robin within identical penalty tiers
+      // so Wave 1 tests diverse servers (e.g. vod-4k, shark-pro, sult-vo, octopus-tv) immediately.
+      const workingList: typeof workingBase = [];
+      let wCursor = 0;
+      while (wCursor < scoredWorking.length) {
+        const headP = scoredWorking[wCursor].penalty;
+        let wEnd = wCursor + 1;
+        while (wEnd < scoredWorking.length && scoredWorking[wEnd].penalty === headP) {
+          wEnd += 1;
+        }
+        if (wEnd - wCursor > 2 && headP === 0) {
+          const provQueues = new Map<string, typeof workingBase>();
+          const provOrder: string[] = [];
+          for (let k = wCursor; k < wEnd; k++) {
+            const item = scoredWorking[k].entry;
+            const pm = String(item.tr.sourceUrl || '').match(/^\/api\/providers\/live\/([^/]+)\//);
+            const pk = pm ? decodeURIComponent(pm[1]).toLowerCase() : `other-${k}`;
+            let q = provQueues.get(pk);
+            if (!q) {
+              q = [];
+              provQueues.set(pk, q);
+              provOrder.push(pk);
+            }
+            q.push(item);
+          }
+          let pushed = true;
+          while (pushed) {
+            pushed = false;
+            for (const pk of provOrder) {
+              const next = provQueues.get(pk)!.shift();
+              if (next) {
+                workingList.push(next);
+                pushed = true;
+              }
             }
           }
-          return p;
-        };
-        return preplayPriorityPenalty(a) - preplayPriorityPenalty(b) || a.origIdx - b.origIdx;
-      });
+        } else {
+          for (let k = wCursor; k < wEnd; k++) {
+            workingList.push(scoredWorking[k].entry);
+          }
+        }
+        wCursor = wEnd;
+      }
 
       const routeStartedAt = Date.now();
       const epgPromise = ensureEpgScheduleReady(1_100).catch(() => false);
@@ -1152,7 +1199,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
             resolveWave();
           };
           let cursor = 0;
-          const workerCount = Math.min(2, entries.length);
+          const workerCount = Math.min(4, entries.length);
           const runNext = () => {
             if (waveResolved) return;
             const idx = cursor;
@@ -1174,7 +1221,11 @@ export function registerPrePlaybackRoutes(app: Express): void {
                     return;
                   }
                 }
-                const enoughAlive = isFlagshipAtresmedia ? aliveMatches.length >= 3 : true;
+                const enoughAlive = isFlagshipAtresmedia
+                  ? aliveMatches.length >= 3
+                  : isLiveSportsEvent
+                    ? aliveMatches.length >= 2 || pendingTrustedCount === 0
+                    : true;
                 const trustedWinnerOrNoTrustedPending =
                   hasTrustedHighDef(aliveMatches) || pendingTrustedCount === 0;
                 if (
@@ -1203,16 +1254,16 @@ export function registerPrePlaybackRoutes(app: Express): void {
       };
 
       const runBatchedPreplay = async () => {
-        await runWave(workingList.slice(0, 6));
+        await runWave(workingList.slice(0, 8));
         if (
-          workingList.length > 6 &&
+          workingList.length > 8 &&
           (!hasCleanHighDef(aliveMatches) ||
             aliveMatches.length === 0 ||
             (isFlagshipAtresmedia && aliveMatches.length < 2)) &&
           !aliveMatches.some((m) => isExplicitPreferredTrack(m.tr)) &&
           Date.now() - routeStartedAt < 6_800
         ) {
-          await runWave(workingList.slice(6, 12));
+          await runWave(workingList.slice(8, 14));
         }
       };
 
@@ -1238,9 +1289,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
         !process.env.VITEST &&
         (isFlagshipAtresmedia || isLiveSportsEvent) &&
         aliveMatches.length > 0 &&
-        Date.now() - routeStartedAt < 7_200
+        Date.now() - routeStartedAt < 7_600
       ) {
-        const preVisTargets = rankVerifiedSignals(
+        const preVisPool = rankVerifiedSignals(
           aliveMatches.map((m) => ({
             ...m,
             langVerified: m.verification.langVerified,
@@ -1258,9 +1309,10 @@ export function registerPrePlaybackRoutes(app: Express): void {
             isScraperFallback: isScraperTrack(m.tr),
           })),
           { tvMode: isTvClient }
-        ).slice(0, isTvClient ? 3 : 2);
+        );
+        const preVisTargets = preVisPool.slice(0, isTvClient ? 3 : 4);
 
-        await Promise.race([
+        const firstRound = await Promise.race([
           Promise.all(
             preVisTargets.map((cand) =>
               probeVisualStreamHealth({
@@ -1270,8 +1322,29 @@ export function registerPrePlaybackRoutes(app: Express): void {
               }).catch(() => null)
             )
           ),
-          new Promise<null>((r) => setTimeout(() => r(null), 2_400)),
+          new Promise<null>((r) => setTimeout(() => r(null), 3_600)),
         ]);
+
+        // If every checked primary stream is a waiting slate and unprobed alive tracks remain, probe them too
+        const allCheckedSlates =
+          Array.isArray(firstRound) &&
+          firstRound.length > 0 &&
+          firstRound.every((vr) => vr?.status === 'slate_waiting');
+        if (allCheckedSlates && preVisPool.length > preVisTargets.length) {
+          const restTargets = preVisPool.slice(preVisTargets.length, preVisTargets.length + 4);
+          await Promise.race([
+            Promise.all(
+              restTargets.map((cand) =>
+                probeVisualStreamHealth({
+                  sourceUrl: cand.tr.sourceUrl,
+                  resolvedStreamUrl: cand.resolvedStreamUrl || cand.tr.sourceUrl,
+                  resolverType: cand.tr.resolverType,
+                }).catch(() => null)
+              )
+            ),
+            new Promise<null>((r) => setTimeout(() => r(null), 2_600)),
+          ]);
+        }
       }
 
       await Promise.race([epgPromise, new Promise<void>((r) => setTimeout(r, 150))]);
@@ -1329,6 +1402,19 @@ export function registerPrePlaybackRoutes(app: Express): void {
       if (explicitIdx > 0) {
         const [preferredMatch] = rankedAlive.splice(explicitIdx, 1);
         rankedAlive.unshift(preferredMatch);
+      } else if (preferSelectedSignal) {
+        // Respect explicitly chosen / shared signal unless it is broken, MSE-incompatible, or a waiting slate
+        const chosenIdx = rankedAlive.findIndex(
+          (m) =>
+            m.origIdx === 0 &&
+            !m.verification.mseIncompatible &&
+            (m.verification.macroblockErrors || 0) === 0 &&
+            m.visualStatus !== 'slate_waiting'
+        );
+        if (chosenIdx > 0) {
+          const [chosenMatch] = rankedAlive.splice(chosenIdx, 1);
+          rankedAlive.unshift(chosenMatch);
+        }
       }
 
       const primaryMatch = rankedAlive[0];
@@ -1448,7 +1534,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
       let recommendedSwitchIndex: number | null = null;
       let fallbackOtherBroadcast: { url: string; index: number } | null = null;
 
-      // Probe warm provider servers before scraper URLs when searching for a non-slate live feed
+      // Probe warm provider servers concurrently before scraper URLs when searching for a non-slate live feed
       const altCandidates = parsedTracks
         .filter((t) => t.index !== activeTrack.index)
         .sort((a, b) => {
@@ -1456,39 +1542,43 @@ export function registerPrePlaybackRoutes(app: Express): void {
           const bWarm = /^\/api\/(?:providers\/live|iptv\/live)\//i.test(b.sourceUrl) ? 0 : 1;
           return aWarm - bWarm || a.index - b.index;
         })
-        .slice(0, activeRes.status === 'slate_waiting' ? 5 : 2);
+        .slice(0, activeRes.status === 'slate_waiting' ? 4 : 2);
 
-      for (const alt of altCandidates) {
-        const cached = !force
-          ? getCachedVisualStatus(alt.resolvedStreamUrl || alt.sourceUrl) ||
-            getCachedVisualStatus(alt.sourceUrl)
-          : null;
-        const altRes =
-          cached ||
-          (activeRes.status === 'slate_waiting'
-            ? await probeVisualStreamHealth({
-                sourceUrl: alt.sourceUrl,
-                resolvedStreamUrl: alt.resolvedStreamUrl,
-                resolverType: alt.resolverType,
-                force,
-              })
-            : null);
+      const altResults = await Promise.all(
+        altCandidates.map(async (alt) => {
+          const cached = !force
+            ? getCachedVisualStatus(alt.resolvedStreamUrl || alt.sourceUrl) ||
+              getCachedVisualStatus(alt.sourceUrl)
+            : null;
+          const altRes =
+            cached ||
+            (activeRes.status === 'slate_waiting'
+              ? await probeVisualStreamHealth({
+                  sourceUrl: alt.sourceUrl,
+                  resolvedStreamUrl: alt.resolvedStreamUrl,
+                  resolverType: alt.resolverType,
+                  force,
+                }).catch(() => null)
+              : null);
+          return { alt, altRes };
+        })
+      );
 
-        if (altRes) {
-          results[alt.sourceUrl] = altRes;
-          if (alt.resolvedStreamUrl && alt.resolvedStreamUrl !== alt.sourceUrl) {
-            results[alt.resolvedStreamUrl] = altRes;
-          }
-          if (activeRes.status === 'slate_waiting') {
-            if (altRes.status === 'live_match' && recommendedSwitchIndex === null) {
-              recommendedSwitchUrl = alt.resolvedStreamUrl || alt.sourceUrl;
-              recommendedSwitchIndex = alt.index;
-            } else if (altRes.status === 'live_broadcast_other' && !fallbackOtherBroadcast) {
-              fallbackOtherBroadcast = {
-                url: alt.resolvedStreamUrl || alt.sourceUrl,
-                index: alt.index,
-              };
-            }
+      for (const { alt, altRes } of altResults) {
+        if (!altRes) continue;
+        results[alt.sourceUrl] = altRes;
+        if (alt.resolvedStreamUrl && alt.resolvedStreamUrl !== alt.sourceUrl) {
+          results[alt.resolvedStreamUrl] = altRes;
+        }
+        if (activeRes.status === 'slate_waiting') {
+          if (altRes.status === 'live_match' && recommendedSwitchIndex === null) {
+            recommendedSwitchUrl = alt.resolvedStreamUrl || alt.sourceUrl;
+            recommendedSwitchIndex = alt.index;
+          } else if (altRes.status === 'live_broadcast_other' && !fallbackOtherBroadcast) {
+            fallbackOtherBroadcast = {
+              url: alt.resolvedStreamUrl || alt.sourceUrl,
+              index: alt.index,
+            };
           }
         }
       }

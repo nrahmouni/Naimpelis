@@ -54,6 +54,7 @@ export function buildCinemaProSettingsProps(args: {
   onChangeQuality: (idx: number) => void;
   onJumpToLive?: () => void;
   onOpenInstantClip?: () => void;
+  onShareCurrentMedia?: () => void;
   hasMatchContext?: boolean;
 }): PlayerProSettingsModalProps {
   return {
@@ -99,6 +100,7 @@ export function buildCinemaProSettingsProps(args: {
     onChangeQuality: args.onChangeQuality,
     onJumpToLive: args.onJumpToLive,
     onOpenInstantClip: args.onOpenInstantClip,
+    onShareCurrentMedia: args.onShareCurrentMedia,
     hasMatchContext: args.hasMatchContext,
   };
 }

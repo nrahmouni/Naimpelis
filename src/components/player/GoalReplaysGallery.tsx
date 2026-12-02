@@ -28,6 +28,7 @@ import {
 } from '../../utils/instantClipRecorder';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
+import { useSportsAntiSpoiler } from '../../utils/sportsAntiSpoiler';
 
 export interface GoalReplayItem {
   id: string;
@@ -119,6 +120,13 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [trimStartSec, setTrimStartSec] = useState(0);
   const [trimEndSec, setTrimEndSec] = useState(28);
+  const [antiSpoilerEnabled] = useSportsAntiSpoiler();
+
+  const visibleGoalSync =
+    activeGoalSync &&
+    (!antiSpoilerEnabled || activeGoalSync.stage === 'var_cancelled')
+      ? activeGoalSync
+      : null;
 
   const activePreview = replays.find((r) => r.id === previewId) || null;
   const totalItemsCount = replays.length;
@@ -228,36 +236,36 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                 <span className="font-mono text-[11px] text-[#A78BFA] tabular-nums">
                   ({totalItemsCount})
                 </span>
-                {activeGoalSync && (
+                {visibleGoalSync && (
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-black inline-flex items-center gap-1.5 shrink-0 transition-all ${
-                      activeGoalSync.stage === 'var_cancelled'
+                      visibleGoalSync.stage === 'var_cancelled'
                         ? 'bg-amber-500/20 border border-amber-400/50 text-amber-300'
-                        : activeGoalSync.stage === 'saved'
+                        : visibleGoalSync.stage === 'saved'
                         ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
-                        : activeGoalSync.stage === 'rendering'
+                        : visibleGoalSync.stage === 'rendering'
                         ? 'bg-[#9146FF]/20 border border-[#9146FF]/50 text-[#C4B5FD]'
                         : 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.3)]'
                     }`}
                   >
-                    {activeGoalSync.stage === 'audio_sync' && (
+                    {visibleGoalSync.stage === 'audio_sync' && (
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
                     )}
-                    {activeGoalSync.stage === 'rendering' && (
+                    {visibleGoalSync.stage === 'rendering' && (
                       <Loader2 className="w-3 h-3 animate-spin text-[#A78BFA]" />
                     )}
-                    {activeGoalSync.stage === 'saved' && (
+                    {visibleGoalSync.stage === 'saved' && (
                       <Check className="w-3 h-3 text-emerald-400" />
                     )}
-                    {activeGoalSync.stage === 'var_cancelled' && (
+                    {visibleGoalSync.stage === 'var_cancelled' && (
                       <AlertTriangle className="w-3 h-3 text-amber-400" />
                     )}
                     <span>
-                      {activeGoalSync.stage === 'var_cancelled'
+                      {visibleGoalSync.stage === 'var_cancelled'
                         ? 'VAR Anulado'
-                        : activeGoalSync.stage === 'saved'
+                        : visibleGoalSync.stage === 'saved'
                         ? '✓ ¡Gol guardado!'
-                        : activeGoalSync.stage === 'rendering'
+                        : visibleGoalSync.stage === 'rendering'
                         ? 'Guardando MP4...'
                         : '⚽ ¡GOL! Sincronizando...'}
                     </span>
@@ -266,10 +274,10 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
               </div>
               <p className="text-[11px] text-zinc-400 truncate tabular-nums">
                 {matchTitle}
-                {homeScore !== undefined && awayScore !== undefined
+                {!antiSpoilerEnabled && homeScore !== undefined && awayScore !== undefined
                   ? ` · ${homeScore}-${awayScore}`
                   : ''}
-                {statusLabel ? ` · ${statusLabel}` : ''}
+                {!antiSpoilerEnabled && statusLabel ? ` · ${statusLabel}` : ''}
                 {` · ${preferredAspect}`}
               </p>
             </div>
@@ -400,12 +408,12 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
               </div>
             )}
             {/* Live Goal Notification & Sync Status Box */}
-            {activeGoalSync && (
+            {visibleGoalSync && (
               <div
                 className={`p-2.5 sm:p-3 rounded-xl border flex items-center justify-between gap-3 transition-all ${
-                  activeGoalSync.stage === 'var_cancelled'
+                  visibleGoalSync.stage === 'var_cancelled'
                     ? 'bg-amber-950/35 border-amber-500/40 text-amber-200'
-                    : activeGoalSync.stage === 'saved'
+                    : visibleGoalSync.stage === 'saved'
                     ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
                     : 'bg-[#000000] border-emerald-500/60 shadow-[0_0_24px_rgba(16,185,129,0.18)]'
                 }`}
@@ -413,21 +421,21 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                 <div className="flex items-center gap-3 min-w-0">
                   <div
                     className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                      activeGoalSync.stage === 'var_cancelled'
+                      visibleGoalSync.stage === 'var_cancelled'
                         ? 'bg-amber-500/20 border border-amber-400/40 text-amber-300'
-                        : activeGoalSync.stage === 'saved'
+                        : visibleGoalSync.stage === 'saved'
                         ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
                         : 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
                     }`}
                   >
-                    {activeGoalSync.stage === 'audio_sync' ? (
+                    {visibleGoalSync.stage === 'audio_sync' ? (
                       <span className="relative flex h-4 w-4 items-center justify-center">
                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                         <Radio className="relative w-4 h-4 text-emerald-400" />
                       </span>
-                    ) : activeGoalSync.stage === 'rendering' ? (
+                    ) : visibleGoalSync.stage === 'rendering' ? (
                       <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-                    ) : activeGoalSync.stage === 'var_cancelled' ? (
+                    ) : visibleGoalSync.stage === 'var_cancelled' ? (
                       <AlertTriangle className="w-4 h-4 text-amber-400" />
                     ) : (
                       <Check className="w-4 h-4 text-emerald-400" />
@@ -437,31 +445,31 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-xs font-black tracking-wide text-white uppercase">
-                        {activeGoalSync.stage === 'var_cancelled'
+                        {visibleGoalSync.stage === 'var_cancelled'
                           ? '⚠️ VAR: Gol Anulado'
-                          : activeGoalSync.stage === 'saved'
+                          : visibleGoalSync.stage === 'saved'
                           ? '✓ Gol Guardado en la Galería'
-                          : activeGoalSync.scorerLabel
-                          ? `⚽ ¡GOL! ${activeGoalSync.scorerLabel}`
+                          : visibleGoalSync.scorerLabel
+                          ? `⚽ ¡GOL! ${visibleGoalSync.scorerLabel}`
                           : '⚽ ¡GOL EN DIRECTO!'}
                       </span>
-                      {activeGoalSync.minuteLabel && (
+                      {visibleGoalSync.minuteLabel && (
                         <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/30 text-emerald-300">
-                          {activeGoalSync.minuteLabel}
+                          {visibleGoalSync.minuteLabel}
                         </span>
                       )}
-                      {activeGoalSync.homeScore && activeGoalSync.awayScore && (
+                      {visibleGoalSync.homeScore && visibleGoalSync.awayScore && (
                         <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/10 text-white">
-                          {activeGoalSync.homeScore} - {activeGoalSync.awayScore}
+                          {visibleGoalSync.homeScore} - {visibleGoalSync.awayScore}
                         </span>
                       )}
                     </div>
                     <p className="text-[11px] text-zinc-300 truncate mt-0.5">
-                      {activeGoalSync.stage === 'audio_sync'
+                      {visibleGoalSync.stage === 'audio_sync'
                         ? 'Sincronizando el estruendo del público con tu retransmisión para fijar el segundo exacto. Se guardará solo sin pulsar nada.'
-                        : activeGoalSync.stage === 'rendering'
+                        : visibleGoalSync.stage === 'rendering'
                         ? 'Generando repetición oficial MP4 con marcador y logo oficial...'
-                        : activeGoalSync.stage === 'var_cancelled'
+                        : visibleGoalSync.stage === 'var_cancelled'
                         ? 'El gol fue invalidado en la revisión oficial del VAR. Repetición descartada.'
                         : 'Clip MP4 listo para reproducir, descargar o compartir en WhatsApp y Telegram.'}
                     </p>
@@ -657,28 +665,28 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
 
             {/* Captured Goal MP4 Cards */}
             {replays.length > 0 ||
-            (activeGoalSync &&
-              (activeGoalSync.stage === 'audio_sync' || activeGoalSync.stage === 'rendering')) ? (
+            (visibleGoalSync &&
+              (visibleGoalSync.stage === 'audio_sync' || visibleGoalSync.stage === 'rendering')) ? (
               <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
                 {/* Live Syncing Ghost Card */}
-                {activeGoalSync &&
-                  (activeGoalSync.stage === 'audio_sync' || activeGoalSync.stage === 'rendering') && (
+                {visibleGoalSync &&
+                  (visibleGoalSync.stage === 'audio_sync' || visibleGoalSync.stage === 'rendering') && (
                     <div className="min-w-[238px] max-w-[268px] shrink-0 rounded-xl bg-[#000000] border-2 border-emerald-500/50 p-2.5 flex flex-col justify-between gap-2 shadow-[0_0_24px_rgba(16,185,129,0.22)] animate-pulse">
                       <div className="relative w-full h-24 rounded-lg overflow-hidden bg-[#000000] border border-emerald-500/30 flex flex-col items-center justify-center p-2 text-center">
                         <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center mb-1.5">
-                          {activeGoalSync.stage === 'audio_sync' ? (
+                          {visibleGoalSync.stage === 'audio_sync' ? (
                             <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
                           ) : (
                             <Loader2 className="w-4 h-4 text-emerald-400 animate-spin" />
                           )}
                         </div>
                         <span className="text-[11px] font-bold text-emerald-300 truncate max-w-[90%]">
-                          {activeGoalSync.stage === 'audio_sync'
+                          {visibleGoalSync.stage === 'audio_sync'
                             ? 'Sincronizando gol...'
                             : 'Generando clip MP4...'}
                         </span>
                         <span className="text-[10px] text-zinc-400 font-mono mt-0.5">
-                          {activeGoalSync.minuteLabel} · {preferredAspect}
+                          {visibleGoalSync.minuteLabel} · {preferredAspect}
                         </span>
                       </div>
 
@@ -686,12 +694,12 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                         <div className="flex items-center gap-1.5">
                           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                           <p className="text-xs font-bold text-white truncate">
-                            {activeGoalSync.scorerLabel || 'Guardando gol automáticamente'}
+                            {visibleGoalSync.scorerLabel || 'Guardando gol automáticamente'}
                           </p>
                         </div>
                         <p className="text-[11px] text-emerald-400/90 font-mono mt-0.5">
-                          {activeGoalSync.homeScore && activeGoalSync.awayScore
-                            ? `${activeGoalSync.homeScore}-${activeGoalSync.awayScore} · Sin pulsar nada`
+                          {visibleGoalSync.homeScore && visibleGoalSync.awayScore
+                            ? `${visibleGoalSync.homeScore}-${visibleGoalSync.awayScore} · Sin pulsar nada`
                             : 'Auto-guardado activo'}
                         </p>
                       </div>
@@ -699,7 +707,7 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                       <div className="h-9 px-2.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1.5">
                         <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                         <span>
-                          {activeGoalSync.stage === 'audio_sync'
+                          {visibleGoalSync.stage === 'audio_sync'
                             ? 'Alineando jugada...'
                             : 'Guardando MP4...'}
                         </span>
@@ -903,7 +911,7 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
             )}
 
             {/* Official Timeline Goals Quick-Reference */}
-            {officialGoalEvents.length > 0 && (
+            {!antiSpoilerEnabled && officialGoalEvents.length > 0 && (
               <div className="pt-1.5 border-t border-white/[0.06] flex items-center gap-2 overflow-x-auto no-scrollbar">
                 <span className="text-[11px] font-semibold text-zinc-400 whitespace-nowrap shrink-0">
                   Goles oficiales:

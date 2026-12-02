@@ -33,7 +33,14 @@ interface UseDeepLinkRouterOptions {
   >;
   setIsInActiveGame: React.Dispatch<React.SetStateAction<boolean>>;
   handlePlayTdtChannel: (tdtCh: SpanishTdtChannel, signalIndex?: number) => Promise<void>;
-  handlePlaySportsMatch: (match: SportsMatch, channelIndex: number) => Promise<void>;
+  handlePlaySportsMatch: (
+    match: SportsMatch,
+    channelIndex: number,
+    failedIndices?: Set<number>,
+    activeExtraction?: { reqSeq: number; signal: AbortSignal },
+    allowSameMatchMirrorFallback?: boolean,
+    preferExplicitSignal?: boolean
+  ) => Promise<void>;
   quickPool: {
     movies: CatalogMovie[];
     series: CatalogMovie[];
@@ -284,7 +291,17 @@ export function useDeepLinkRouter({
           if (localTdt) {
             enterWorldRef.current('tv');
             setDeepLinkResolving(false);
-            void handlePlayTdtChannelRef.current(localTdt, 0);
+            let chSignalIdx = 0;
+            if (target.signalParam && localTdt.channels?.length) {
+              const reqSig = target.signalParam.trim();
+              const foundByUrl = localTdt.channels.findIndex(
+                (tr) => tr.sourceUrl === reqSig || String(tr.label || '').toLowerCase() === reqSig.toLowerCase()
+              );
+              if (foundByUrl >= 0) chSignalIdx = foundByUrl;
+            } else if (typeof target.trackIndex === 'number' && localTdt.channels?.[target.trackIndex]) {
+              chSignalIdx = target.trackIndex;
+            }
+            void handlePlayTdtChannelRef.current(localTdt, chSignalIdx);
             return;
           }
         }
@@ -330,7 +347,20 @@ export function useDeepLinkRouter({
 
         if (data.kind === 'channel' && data.channel) {
           enterWorldRef.current('tv');
-          await handlePlayTdtChannelRef.current(data.channel as SpanishTdtChannel, 0);
+          const tdtCh = data.channel as SpanishTdtChannel;
+          let chSignalIdx = 0;
+          if (target.kind === 'channel') {
+            if (target.signalParam && tdtCh.channels?.length) {
+              const reqSig = target.signalParam.trim();
+              const foundByUrl = tdtCh.channels.findIndex(
+                (tr) => tr.sourceUrl === reqSig || String(tr.label || '').toLowerCase() === reqSig.toLowerCase()
+              );
+              if (foundByUrl >= 0) chSignalIdx = foundByUrl;
+            } else if (typeof target.trackIndex === 'number' && tdtCh.channels?.[target.trackIndex]) {
+              chSignalIdx = target.trackIndex;
+            }
+          }
+          await handlePlayTdtChannelRef.current(tdtCh, chSignalIdx);
           return;
         }
 
@@ -338,8 +368,53 @@ export function useDeepLinkRouter({
           enterWorldRef.current('futbol');
           const m = data.match as SportsMatch;
           store.setRequestedMatchSlug(target.kind === 'match' ? target.matchIdOrSlug : m.id);
-          if (m.channels && m.channels.length > 0 && m.isLive) {
-            void handlePlaySportsMatchRef.current(m, 0);
+          let chosenIdx = 0;
+          let hasExplicitSignal = false;
+          if (target.kind === 'match' && m.channels && m.channels.length > 0) {
+            const reqSignal = target.signalParam?.trim();
+            const reqChannel = target.channelParam?.trim().toLowerCase();
+            const reqTrackIdx = target.trackIndex;
+            let matched = -1;
+            if (reqSignal) {
+              matched = m.channels.findIndex(
+                (ch) => ch.sourceUrl === reqSignal || ch.resolvedStreamUrl === reqSignal
+              );
+            }
+            if (matched < 0 && reqChannel) {
+              matched = m.channels.findIndex(
+                (ch) =>
+                  String(ch.id || '').trim().toLowerCase() === reqChannel ||
+                  String(ch.label || '').trim().toLowerCase() === reqChannel ||
+                  String(ch.sourceUrl || '').trim().toLowerCase() === reqChannel
+              );
+              if (matched < 0) {
+                matched = m.channels.findIndex((ch) =>
+                  String(ch.label || '').toLowerCase().includes(reqChannel)
+                );
+              }
+            }
+            if (
+              matched < 0 &&
+              typeof reqTrackIdx === 'number' &&
+              reqTrackIdx >= 0 &&
+              reqTrackIdx < m.channels.length
+            ) {
+              matched = reqTrackIdx;
+            }
+            if (matched >= 0) {
+              chosenIdx = matched;
+              hasExplicitSignal = true;
+            }
+          }
+          if (m.channels && m.channels.length > 0 && (m.isLive || hasExplicitSignal)) {
+            void handlePlaySportsMatchRef.current(
+              m,
+              chosenIdx,
+              new Set(),
+              undefined,
+              true,
+              hasExplicitSignal
+            );
           }
         }
       } catch {

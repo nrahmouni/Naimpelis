@@ -427,16 +427,146 @@ export function useCinemaPlatformApis({
     };
   }, [localPlaying, isMinimized, videoState.mode, videoRef]);
 
+  const wasPlayingBeforeHideRef = useRef(false);
+  const bgResumeTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const bgRetryCountRef = useRef(0);
+
   // Keep OS MediaSession playbackState in sync for background & PiP hardware controls
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const v = videoRef.current;
+    const isHiddenBgPlaying =
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden' &&
+      wasPlayingBeforeHideRef.current &&
+      v?.dataset.riffanUserPaused !== '1';
     try {
       navigator.mediaSession.playbackState =
-        videoState.mode === 'idle' ? 'none' : localPlaying ? 'playing' : 'paused';
+        videoState.mode === 'idle'
+          ? 'none'
+          : localPlaying || isHiddenBgPlaying
+          ? 'playing'
+          : 'paused';
     } catch {
       // ignore unsupported browsers
     }
-  }, [localPlaying, videoState.mode]);
+  }, [localPlaying, videoState.mode, videoRef]);
+
+  // Background Audio Continuity when leaving Chrome / mobile browser to another app
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || (videoState.mode !== 'hls' && videoState.mode !== 'direct')) {
+      wasPlayingBeforeHideRef.current = false;
+      return;
+    }
+
+    const clearBgTimers = () => {
+      for (const t of bgRetryTimersRefHelper(bgResumeTimersRef.current)) {
+        clearTimeout(t);
+      }
+      bgResumeTimersRef.current = [];
+    };
+
+    const resumeAudioIfBrowserPaused = () => {
+      const v = videoRef.current;
+      if (!v || v.ended) return;
+      if (v.dataset.riffanUserPaused === '1') return;
+      if (!videoState.isPlaying) return;
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') return;
+      if (!wasPlayingBeforeHideRef.current) return;
+      if (bgRetryCountRef.current >= 6) return;
+
+      if (audioGraphRef.current?.ctx?.state === 'suspended') {
+        audioGraphRef.current.ctx.resume().catch(() => {});
+      }
+
+      if ('mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.playbackState = 'playing';
+        } catch {
+          // ignore
+        }
+      }
+
+      if (v.paused) {
+        bgRetryCountRef.current += 1;
+        v.play().catch(() => {
+          // If browser paused both audio+video strictly, do not mute; keep retry queued
+        });
+      }
+    };
+
+    const onPlayingOrTime = () => {
+      if (!video.paused && !video.ended) {
+        delete video.dataset.riffanUserPaused;
+        wasPlayingBeforeHideRef.current = true;
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+          bgRetryCountRef.current = 0;
+        }
+      }
+    };
+
+    const onPause = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'hidden' &&
+        video.dataset.riffanUserPaused !== '1' &&
+        wasPlayingBeforeHideRef.current &&
+        videoState.isPlaying
+      ) {
+        clearBgTimers();
+        resumeAudioIfBrowserPaused();
+        for (const delayMs of [80, 260, 700, 1400]) {
+          bgResumeTimersRef.current.push(setTimeout(resumeAudioIfBrowserPaused, delayMs));
+        }
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (!video.paused || localPlaying) {
+          wasPlayingBeforeHideRef.current = video.dataset.riffanUserPaused !== '1';
+        }
+        if (wasPlayingBeforeHideRef.current && video.dataset.riffanUserPaused !== '1' && videoState.isPlaying) {
+          clearBgTimers();
+          resumeAudioIfBrowserPaused();
+          for (const delayMs of [60, 220, 600, 1200]) {
+            bgResumeTimersRef.current.push(setTimeout(resumeAudioIfBrowserPaused, delayMs));
+          }
+        }
+      } else {
+        clearBgTimers();
+        bgRetryCountRef.current = 0;
+        if (
+          wasPlayingBeforeHideRef.current &&
+          video.dataset.riffanUserPaused !== '1' &&
+          videoState.isPlaying &&
+          video.paused
+        ) {
+          video.play().catch(() => {});
+        }
+      }
+    };
+
+    if (!video.paused) {
+      wasPlayingBeforeHideRef.current = true;
+    }
+
+    video.addEventListener('playing', onPlayingOrTime);
+    video.addEventListener('timeupdate', onPlayingOrTime);
+    video.addEventListener('pause', onPause);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onVisibilityChange);
+
+    return () => {
+      clearBgTimers();
+      video.removeEventListener('playing', onPlayingOrTime);
+      video.removeEventListener('timeupdate', onPlayingOrTime);
+      video.removeEventListener('pause', onPause);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onVisibilityChange);
+    };
+  }, [videoRef, videoState.mode, videoState.url, videoState.isPlaying, localPlaying]);
 
   // OS MediaSession metadata & hardware controls
   useEffect(() => {
@@ -459,6 +589,8 @@ export function useCinemaPlatformApis({
       navigator.mediaSession.setActionHandler('play', () => {
         const v = videoRef.current;
         if (v) {
+          delete v.dataset.riffanUserPaused;
+          wasPlayingBeforeHideRef.current = true;
           v.play().catch(() => {});
           onSyncAction('play', { isPlaying: true, currentTime: v.currentTime || 0 });
         }
@@ -466,6 +598,8 @@ export function useCinemaPlatformApis({
       navigator.mediaSession.setActionHandler('pause', () => {
         const v = videoRef.current;
         if (v) {
+          v.dataset.riffanUserPaused = '1';
+          wasPlayingBeforeHideRef.current = false;
           v.pause();
           onSyncAction('pause', { isPlaying: false, currentTime: v.currentTime || 0 });
         }
@@ -540,4 +674,8 @@ export function useCinemaPlatformApis({
   }, [currentTime, duration, playbackSpeed, videoState.mode, videoState.isLive]);
 
   return { toggleVocalBoost };
+}
+
+function bgRetryTimersRefHelper(timers: Array<ReturnType<typeof setTimeout>>) {
+  return timers;
 }

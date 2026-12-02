@@ -171,6 +171,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     if (!video || (videoState.mode !== 'hls' && videoState.mode !== 'direct')) return;
 
     if (video.paused || !localPlaying) {
+      delete video.dataset.riffanUserPaused;
       video.play().catch(() => {});
       setLocalPlaying(true);
       onSyncAction('play', {
@@ -178,6 +179,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
         currentTime: video.currentTime || currentTime || 0,
       });
     } else {
+      video.dataset.riffanUserPaused = '1';
       video.pause();
       setLocalPlaying(false);
       onSyncAction('pause', {

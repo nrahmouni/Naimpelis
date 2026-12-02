@@ -22,3 +22,7 @@ logs
 .aistudio
 audit
 docs
+scripts
+.github
+bun.lock
+lighthouserc.json

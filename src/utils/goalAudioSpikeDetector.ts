@@ -123,9 +123,9 @@ export class GoalAudioSyncController {
     onGoalMoment: (match: GoalMomentMatch) => void;
   }) {
     this.baselineWindowMs = opts.baselineWindowMs ?? 55_000;
-    this.maxWaitMs = opts.maxWaitMs ?? 85_000;
-    this.fallbackCaptureDelayMs = opts.fallbackCaptureDelayMs ?? 54_000;
-    this.postRoarDelayMs = opts.postRoarDelayMs ?? 9_500;
+    this.maxWaitMs = opts.maxWaitMs ?? 155_000;
+    this.fallbackCaptureDelayMs = opts.fallbackCaptureDelayMs ?? 115_000;
+    this.postRoarDelayMs = opts.postRoarDelayMs ?? 10_000;
     this.onGoalMoment = opts.onGoalMoment;
   }
 
@@ -206,7 +206,7 @@ export class GoalAudioSyncController {
     const audioAlive = Boolean(task.isStreamAudible) && this.hasActiveAudioSignal(nowMs);
     const delayToFire = audioAlive
       ? Math.min(this.maxWaitMs, this.fallbackCaptureDelayMs)
-      : Math.min(18_000, this.fallbackCaptureDelayMs);
+      : Math.min(68_000, this.fallbackCaptureDelayMs);
 
     this.fallbackTimer = setTimeout(() => {
       if (!this.pendingTask || this.pendingTask.goalKey !== task.goalKey) return;

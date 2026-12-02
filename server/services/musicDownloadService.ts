@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import type { Request, Response } from 'express';
 import { resolveTrackPlayback } from './riffanMusicService.ts';
 import { logger } from '../utils/logger.ts';
@@ -25,8 +24,10 @@ export interface Mp3DownloadFxOptions {
 const EQ_BANDS_HZ = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const;
 
 function getFfmpegBinary(): string {
+  const envBin = String(process.env.FFMPEG_PATH || '').trim();
+  if (envBin && fs.existsSync(envBin)) return envBin;
   if (fs.existsSync('/usr/bin/ffmpeg')) return '/usr/bin/ffmpeg';
-  if (ffmpegInstaller?.path && fs.existsSync(ffmpegInstaller.path)) return ffmpegInstaller.path;
+  if (fs.existsSync('/usr/local/bin/ffmpeg')) return '/usr/local/bin/ffmpeg';
   return 'ffmpeg';
 }
 

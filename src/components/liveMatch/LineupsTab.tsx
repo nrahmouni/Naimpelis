@@ -27,6 +27,7 @@ interface LineupsTabProps {
   setLineupTeamView: (view: 'both' | 'home' | 'away') => void;
   selectedPlayer: FootballMatchLineupPlayer | null;
   setSelectedPlayer: (player: FootballMatchLineupPlayer | null) => void;
+  hideMatchEvents?: boolean;
 }
 
 export const LineupsTab: React.FC<LineupsTabProps> = ({
@@ -42,6 +43,7 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
   setLineupTeamView,
   selectedPlayer,
   setSelectedPlayer,
+  hideMatchEvents = false,
 }) => {
   return (
     <div className="space-y-3.5">
@@ -113,6 +115,7 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
                 metric={lineupMetric}
                 lang={lang}
                 onSelectPlayer={setSelectedPlayer}
+                hideMatchEvents={hideMatchEvents}
               />
             )}
           {(lineupTeamView === 'both' || lineupTeamView === 'away') &&
@@ -123,6 +126,7 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
                 metric={lineupMetric}
                 lang={lang}
                 onSelectPlayer={setSelectedPlayer}
+                hideMatchEvents={hideMatchEvents}
               />
             )}
         </div>

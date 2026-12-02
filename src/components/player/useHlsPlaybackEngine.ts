@@ -489,76 +489,54 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         startPlaybackSafely();
 
         // Watchdog: detect green/flat corrupt H.264 frames or audio-only videoWidth===0 hangs
-        // (extra fast threshold on Android Chrome to switch to a clean 1080p satellite track).
+        // after initial buffering has settled so slow-starting HD feeds are never falsely abandoned.
         if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
         videoWatchdogTimer = setTimeout(() => {
           if (cancelled || !video) return;
-          if (!video.paused && video.currentTime > 0.5 && video.videoWidth === 0) {
-            const uaWatch = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-            const isRealAppleHls =
-              Boolean(video.canPlayType('application/vnd.apple.mpegurl')) &&
-              /iPhone|iPad|iPod|Macintosh|AppleTV/i.test(uaWatch) &&
-              !/Chrome|CriOS|FxiOS|EdgiOS|Android/i.test(uaWatch);
-            if (isAndroidChrome && triggerBackupSwitch('android_no_video_frame')) {
+          if (!video.paused && video.readyState >= 2 && video.currentTime > 1.5 && video.videoWidth === 0) {
+            if (triggerBackupSwitch('black_screen_video_width_zero')) {
               return;
             }
-            if (isRealAppleHls) {
-              const savedT = video.currentTime;
-              hls.destroy();
-              hlsRef.current = null;
-              video.src = videoState.url;
-              video.addEventListener(
-                'loadedmetadata',
-                () => {
-                  if (savedT > 1) {
-                    try {
-                      video.currentTime = savedT;
-                    } catch {
-                      // ignore
-                    }
-                  }
-                  video.play().catch(() => {});
-                },
-                { once: true }
-              );
-            } else {
+            try {
               hls.recoverMediaError();
-              setTimeout(() => {
-                if (!cancelled && !video.paused && video.videoWidth === 0) {
-                  triggerBackupSwitch('persistent_no_video_frame');
-                }
-              }, 2200);
+            } catch {
+              // ignore
             }
           }
-        }, isAndroidChrome ? 2600 : 4000);
+        }, 5500);
 
         if (videoState.isLive) {
           if (frameHealthInterval) clearInterval(frameHealthInterval);
           liveHealthMonitor.reset();
+          let consecutiveZeroAudioTicks = 0;
           frameHealthInterval = setInterval(() => {
             if (cancelled || !video || video.paused || hlsRef.current !== hls) return;
             const mediaAudioInfo = video as HTMLVideoElement & {
               webkitAudioDecodedByteCount?: number;
-              mozHasAudio?: boolean;
             };
-            const hasZeroDecodedAudio =
-              mediaAudioInfo.mozHasAudio === false ||
-              (typeof mediaAudioInfo.webkitAudioDecodedByteCount === 'number' &&
-                mediaAudioInfo.webkitAudioDecodedByteCount === 0);
+            const hasExplicitZeroWebkitAudio =
+              typeof mediaAudioInfo.webkitAudioDecodedByteCount === 'number' &&
+              mediaAudioInfo.webkitAudioDecodedByteCount === 0;
             if (
               !liveAudioGuardTriggered &&
               !video.muted &&
               !userMuted &&
-              video.currentTime > 3 &&
+              video.currentTime > 8 &&
+              video.readyState >= 3 &&
               hls.audioTracks.length === 0 &&
               !manifestHasAudioCodec &&
-              hasZeroDecodedAudio
+              hasExplicitZeroWebkitAudio
             ) {
-              liveAudioGuardTriggered = true;
-              reportQoeLiveFailover('live_no_audio_decoded');
-              if (triggerBackupSwitch('live_no_audio_decoded')) {
-                return;
+              consecutiveZeroAudioTicks += 1;
+              if (consecutiveZeroAudioTicks >= 2) {
+                liveAudioGuardTriggered = true;
+                reportQoeLiveFailover('live_no_audio_decoded');
+                if (triggerBackupSwitch('live_no_audio_decoded')) {
+                  return;
+                }
               }
+            } else {
+              consecutiveZeroAudioTicks = 0;
             }
             const res = liveHealthMonitor.check(video, Date.now());
             if (res.isStalled) {
@@ -627,16 +605,41 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               }
             }
           }, 3_000);
+
+          const onVisibilityHealthReset = () => {
+            if (document.visibilityState === 'visible') {
+              liveHealthMonitor.reset();
+            }
+          };
+          document.addEventListener('visibilitychange', onVisibilityHealthReset);
+          const prevCleanups = cleanupDirectListeners;
+          cleanupDirectListeners = () => {
+            document.removeEventListener('visibilitychange', onVisibilityHealthReset);
+            prevCleanups?.();
+          };
         } else {
           if (frameHealthInterval) clearInterval(frameHealthInterval);
           vodHealthMonitor.reset();
           frameHealthInterval = setInterval(() => {
             if (cancelled || !video || video.paused || hlsRef.current !== hls) return;
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
             if (vodHealthMonitor.checkDroppedFrames(video)) {
               reportQoeLiveFailover('vod_dropped_frames');
               triggerBackupSwitch('vod_dropped_frames');
             }
           }, 10_000);
+
+          const onVisibilityVodReset = () => {
+            if (document.visibilityState === 'visible') {
+              vodHealthMonitor.reset();
+            }
+          };
+          document.addEventListener('visibilitychange', onVisibilityVodReset);
+          const prevCleanups = cleanupDirectListeners;
+          cleanupDirectListeners = () => {
+            document.removeEventListener('visibilitychange', onVisibilityVodReset);
+            prevCleanups?.();
+          };
         }
       });
 
@@ -697,10 +700,21 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
               data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR)
           ) {
+            const isActuallyStarving =
+              data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR || video.readyState < 3;
+            if (!isActuallyStarving) {
+              // Healthy playback from existing buffer: retry segment silently without interrupting
+              try {
+                hls.startLoad(-1);
+              } catch {
+                // ignore
+              }
+              return;
+            }
             liveNetworkStallBurst += 1;
             setStreamRefreshPhase(liveNetworkStallBurst >= 2 ? 'reconnecting' : 'recovering');
             setIsBuffering(true);
-            if (liveNetworkStallBurst >= 3 && Date.now() - lastNonFatalRecoverAt > 5000) {
+            if (liveNetworkStallBurst >= 5 && Date.now() - lastNonFatalRecoverAt > 5000) {
               lastNonFatalRecoverAt = Date.now();
               if (!triggerBackupSwitch(`live_${data.details}`)) {
                 try {
@@ -1263,6 +1277,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     }
 
     if (videoState.isPlaying && video.paused) {
+      delete video.dataset.riffanUserPaused;
       video.play().catch(() => {
         video.muted = true;
         setIsMuted(true);
@@ -1270,6 +1285,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       });
       setLocalPlaying(true);
     } else if (!videoState.isPlaying && !video.paused) {
+      video.dataset.riffanUserPaused = '1';
       video.pause();
       setLocalPlaying(false);
     }

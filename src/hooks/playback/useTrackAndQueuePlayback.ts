@@ -49,7 +49,8 @@ interface TrackQueueDeps {
     channelIndex: number,
     failedIndices?: Set<number>,
     activeExtraction?: { reqSeq: number; signal: AbortSignal },
-    allowSameMatchMirrorFallback?: boolean
+    allowSameMatchMirrorFallback?: boolean,
+    preferExplicitSignal?: boolean
   ) => Promise<void>;
 }
 

@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Eye,
+  EyeOff,
   Loader2,
   MapPin,
   Radio,
@@ -19,6 +21,7 @@ import type {
 } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 import { pickLang } from '../utils/i18n';
+import { useSportsAntiSpoiler } from '../utils/sportsAntiSpoiler';
 import {
   ClubLogoImg,
   LineupMetric,
@@ -87,6 +90,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
   const [selectedShot, setSelectedShot] = useState<FootballMatchShotItem | null>(null);
   const [selectedPlayer, setSelectedPlayer] = useState<FootballMatchLineupPlayer | null>(null);
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [antiSpoilerEnabled, toggleAntiSpoiler] = useSportsAntiSpoiler();
 
   const normalizeBoardScore = (raw?: string): string => {
     const clean = String(raw ?? '').trim();
@@ -103,6 +107,8 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
   const rawStatusLabel = String(details?.statusLabel || statusLabel || '').trim();
   const resolvedStatusLabel =
     resolvedState === 'live' && /^(?:en vivo|live)$/i.test(rawStatusLabel) ? '' : rawStatusLabel;
+  const antiSpoilerActive =
+    antiSpoilerEnabled && (resolvedState === 'live' || resolvedState === 'finished');
 
   const periodStats: FootballMatchStatItem[] = useMemo(() => {
     if (!details) return [];
@@ -191,6 +197,29 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {(resolvedState === 'live' || resolvedState === 'finished') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    toggleAntiSpoiler();
+                  }}
+                  aria-pressed={antiSpoilerEnabled}
+                  aria-label={pickLang(lang, {
+                    es: antiSpoilerEnabled ? 'Desactivar Anti-Spoiler' : 'Activar Anti-Spoiler',
+                    ca: antiSpoilerEnabled ? 'Desactivar Anti-Espòiler' : 'Activar Anti-Espòiler',
+                    en: antiSpoilerEnabled ? 'Disable Anti-Spoiler' : 'Enable Anti-Spoiler',
+                  })}
+                  className={`h-8 px-2.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all border ${
+                    antiSpoilerEnabled
+                      ? 'bg-[#9146FF]/20 border-[#A78BFA]/50 text-[#E9D5FF]'
+                      : 'bg-white/[0.06] border-white/[0.09] text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {antiSpoilerEnabled ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>Anti-Spoiler</span>
+                </button>
+              )}
               {onRefresh && (
                 <button
                   type="button"
@@ -276,20 +305,44 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
               <ClubLogoImg src={resolvedHomeLogo} alt={resolvedHomeTeam} shortCode={homeShort} size="w-8 h-8 sm:w-9 sm:h-9" />
             </div>
 
-            <div className="flex flex-col items-center shrink-0 min-w-[72px]">
-              <div
-                className={`text-xl sm:text-2xl font-mono font-black tabular-nums tracking-tight ${
-                  resolvedState === 'live' ? 'text-rose-400' : 'text-white'
-                }`}
+            {antiSpoilerActive ? (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  toggleAntiSpoiler(false);
+                }}
+                title={pickLang(lang, {
+                  es: 'Tocar para ver marcador real',
+                  ca: 'Tocar per veure marcador real',
+                  en: 'Tap to reveal live score',
+                })}
+                className="flex flex-col items-center shrink-0 min-w-[84px] px-2.5 py-1 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] cursor-pointer transition-colors"
               >
-                {resolvedHomeScore} - {resolvedAwayScore}
-              </div>
-              {resolvedStatusLabel && (
-                <span className="text-[11px] font-mono font-bold text-rose-300 tabular-nums">
-                  {resolvedStatusLabel}
+                <div className="text-lg sm:text-xl font-mono font-black tabular-nums tracking-widest text-zinc-300 flex items-center gap-1.5">
+                  <EyeOff className="w-3.5 h-3.5 text-[#A78BFA]" />
+                  <span>• - •</span>
+                </div>
+                <span className="text-[10px] font-semibold text-zinc-400">
+                  {pickLang(lang, { es: 'Sin spoilers', ca: 'Sense espòilers', en: 'Spoiler-free' })}
                 </span>
-              )}
-            </div>
+              </button>
+            ) : (
+              <div className="flex flex-col items-center shrink-0 min-w-[72px]">
+                <div
+                  className={`text-xl sm:text-2xl font-mono font-black tabular-nums tracking-tight ${
+                    resolvedState === 'live' ? 'text-rose-400' : 'text-white'
+                  }`}
+                >
+                  {resolvedHomeScore} - {resolvedAwayScore}
+                </div>
+                {resolvedStatusLabel && (
+                  <span className="text-[11px] font-mono font-bold text-rose-300 tabular-nums">
+                    {resolvedStatusLabel}
+                  </span>
+                )}
+              </div>
+            )}
 
             <div className="flex items-center justify-start gap-2.5 flex-1 min-w-0">
               <ClubLogoImg src={resolvedAwayLogo} alt={resolvedAwayTeam} shortCode={awayShort} size="w-8 h-8 sm:w-9 sm:h-9" />
@@ -435,7 +488,47 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
               setLineupTeamView={setLineupTeamView}
               selectedPlayer={selectedPlayer}
               setSelectedPlayer={setSelectedPlayer}
+              hideMatchEvents={antiSpoilerActive}
             />
+          ) : antiSpoilerActive ? (
+            <div className="p-6 rounded-xl bg-[#0B0D14] border border-white/[0.08] flex flex-col items-center justify-center text-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#9146FF]/15 border border-[#A78BFA]/35 flex items-center justify-center text-[#C4B5FD]">
+                <EyeOff className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 max-w-sm">
+                <p className="text-xs sm:text-sm font-bold text-white">
+                  {pickLang(lang, {
+                    es: 'Modo Anti-Spoiler activo',
+                    ca: 'Mode Anti-Espòiler actiu',
+                    en: 'Anti-Spoiler Mode active',
+                  })}
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  {pickLang(lang, {
+                    es: 'Marcador y eventos en vivo ocultos para no adelantarte goles respecto a tu emisión.',
+                    ca: 'Marcador i esdeveniments en directe ocults per no avançar-te gols.',
+                    en: 'Live score and events hidden so your stream is never spoiled.',
+                  })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  toggleAntiSpoiler(false);
+                }}
+                className="h-9 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>
+                  {pickLang(lang, {
+                    es: 'Mostrar marcador real',
+                    ca: 'Mostrar marcador real',
+                    en: 'Show real-time score',
+                  })}
+                </span>
+              </button>
+            </div>
           ) : activeTab === 'stats' ? (
             <StatsAndShotsTab
               lang={lang}

@@ -61,7 +61,10 @@ import { registerChiringuitoRoutes } from './chiringuitoRoutes.ts';
 import { extractLiveSportsHlsDirect } from '../extractors/sportsExtractor.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { getHydratedHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
-import { findWarmSportsChannelTracks } from '../services/providers/xtreamMultiProviderService.ts';
+import {
+  findWarmSportsChannelTracks,
+  onWarmCatalogUpdated,
+} from '../services/providers/xtreamMultiProviderService.ts';
 import { getOrGenerateMatchStats } from '../services/matchStatsService.ts';
 
 const championsHubCache = new Map<string, { payload: any; ts: number }>();
@@ -101,6 +104,13 @@ function shiftDateKey(dateKey: string, deltaDays: number): string {
 }
 
 const footballBoardByTzDateCache = new Map<string, { dateKey: string; matches: any[]; ts: number }>();
+
+onWarmCatalogUpdated(() => {
+  footballBoardByTzDateCache.clear();
+  championsHubCache.clear();
+  cachedFootballBoard = null;
+  cachedSportsSchedule = null;
+});
 
 export async function getFootballBoardMatches(opts?: {
   date?: string;

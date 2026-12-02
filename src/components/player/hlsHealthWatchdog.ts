@@ -162,7 +162,7 @@ export function createLivePlaybackHealthMonitor() {
           stalledSinceMs = nowMs;
         }
         const stallDurationMs = Math.max(0, nowMs - stalledSinceMs);
-        if (stallDurationMs >= 6500 && lastStallActionTier < 3) {
+        if (stallDurationMs >= 13000 && lastStallActionTier < 3) {
           lastStallActionTier = 3;
           return {
             action: 'switch_backup',
@@ -171,7 +171,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 4000 && lastStallActionTier < 2) {
+        if (stallDurationMs >= 7500 && lastStallActionTier < 2) {
           lastStallActionTier = 2;
           return {
             action: 'soft_reconnect',
@@ -180,7 +180,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 2000 && lastStallActionTier < 1) {
+        if (stallDurationMs >= 3500 && lastStallActionTier < 1) {
           lastStallActionTier = 1;
           return {
             action: 'recover_signal',
@@ -189,7 +189,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 1400) {
+        if (stallDurationMs >= 1800) {
           return {
             action: 'healthy',
             isStalled: true,
@@ -199,6 +199,10 @@ export function createLivePlaybackHealthMonitor() {
       }
 
       if (video.readyState < 2) {
+        return { action: 'healthy', isStalled: false, stallDurationMs: 0 };
+      }
+
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         return { action: 'healthy', isStalled: false, stallDurationMs: 0 };
       }
 
@@ -226,7 +230,7 @@ export function createLivePlaybackHealthMonitor() {
           prevTotalFrames = total;
           prevDroppedFrames = dropped;
 
-          if (deltaTotal >= 18 && deltaDropped / deltaTotal >= 0.22) {
+          if (deltaTotal >= 55 && deltaDropped / deltaTotal >= 0.6) {
             consecutiveDropSpikes += 1;
           } else {
             consecutiveDropSpikes = 0;
@@ -234,10 +238,11 @@ export function createLivePlaybackHealthMonitor() {
         }
       }
 
+      const isReallyStalled = stalledSinceMs > 0 && nowMs - stalledSinceMs >= 8000;
       const reason =
-        consecutiveCorruptFrames >= 2
+        consecutiveCorruptFrames >= 5
           ? frameCheck.reason || 'corrupt_frame'
-          : consecutiveDropSpikes >= 2
+          : isReallyStalled && consecutiveDropSpikes >= 8
             ? 'dropped_frame_burst'
             : '';
 
@@ -248,7 +253,7 @@ export function createLivePlaybackHealthMonitor() {
       consecutiveCorruptFrames = 0;
       consecutiveDropSpikes = 0;
 
-      if (lastRecoveryAt === 0 || nowMs - lastRecoveryAt > 20_000) {
+      if (lastRecoveryAt === 0 || nowMs - lastRecoveryAt > 35_000) {
         lastRecoveryAt = nowMs;
         return { action: 'recover_media', reason, isStalled: true };
       }

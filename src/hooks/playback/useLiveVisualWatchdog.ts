@@ -23,7 +23,8 @@ interface UseLiveVisualWatchdogOptions {
   showTransientToast: (msg: string) => void;
 }
 
-const AUTO_SWITCH_COOLDOWN_MS = 90_000;
+const AUTO_SWITCH_COOLDOWN_MS = 120_000;
+const STARTUP_SLATE_WINDOW_MS = 28_000;
 
 export function lookupVisualStatus(
   trackSourceUrl: string,
@@ -45,6 +46,9 @@ export function useLiveVisualWatchdog({
 }: UseLiveVisualWatchdogOptions) {
   const [visualStatusByUrl, setVisualStatusByUrl] = useState<Record<string, VisualStatusEntry>>({});
   const autoSwitchedUrlsRef = useRef<Map<string, number>>(new Map());
+  const confirmedLiveUrlRef = useRef<string>('');
+  const consecutiveSlateCountRef = useRef<{ url: string; count: number }>({ url: '', count: 0 });
+  const trackStartedAtRef = useRef<number>(Date.now());
   const onSelectTrackRef = useRef(onSelectTrack);
   onSelectTrackRef.current = onSelectTrack;
   const showToastRef = useRef(showTransientToast);
@@ -61,6 +65,9 @@ export function useLiveVisualWatchdog({
       Boolean(videoState.url);
 
     if (!canInspect) return;
+
+    trackStartedAtRef.current = Date.now();
+    consecutiveSlateCountRef.current = { url: videoState.url, count: 0 };
 
     let cancelled = false;
     let timerId: ReturnType<typeof setTimeout> | null = null;
@@ -87,6 +94,11 @@ export function useLiveVisualWatchdog({
       const activeUrl = activeTrack?.sourceUrl || vs.rawSourceUrl || vs.url;
       if (!activeUrl) {
         scheduleNext(26_000);
+        return;
+      }
+
+      // Never touch a stable stream once live action was already confirmed on it
+      if (confirmedLiveUrlRef.current === vs.url) {
         return;
       }
 
@@ -163,7 +175,28 @@ export function useLiveVisualWatchdog({
         }
 
         const activeStatus = data.activeStatus || 'unknown';
-        if (activeStatus === 'slate_waiting') {
+        const withinStartupWindow = Date.now() - trackStartedAtRef.current <= STARTUP_SLATE_WINDOW_MS;
+
+        if (activeStatus === 'live_match' || activeStatus === 'live_broadcast_other') {
+          confirmedLiveUrlRef.current = vs.url;
+          consecutiveSlateCountRef.current = { url: vs.url, count: 0 };
+          // Signal is live & stable: stop background visual watchdog polling so it never interrupts playback
+          return;
+        }
+
+        if (activeStatus === 'slate_waiting' && withinStartupWindow) {
+          const curCount =
+            consecutiveSlateCountRef.current.url === vs.url
+              ? consecutiveSlateCountRef.current.count + 1
+              : 1;
+          consecutiveSlateCountRef.current = { url: vs.url, count: curCount };
+
+          if (curCount < 2) {
+            // Confirm once more 3s later before interrupting playback
+            scheduleNext(3_000);
+            return;
+          }
+
           nextIntervalMs = 26_000;
           const targetIdx = data.recommendedSwitchIndex;
           const targetUrl = data.recommendedSwitchUrl;
@@ -188,17 +221,18 @@ export function useLiveVisualWatchdog({
               return;
             }
           }
-        } else if (activeStatus === 'live_match') {
-          nextIntervalMs = 60_000;
         } else {
-          nextIntervalMs = 28_000;
+          consecutiveSlateCountRef.current = { url: vs.url, count: 0 };
+          nextIntervalMs = 30_000;
         }
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') return;
         nextIntervalMs = 30_000;
       }
 
-      scheduleNext(nextIntervalMs);
+      if (Date.now() - trackStartedAtRef.current <= STARTUP_SLATE_WINDOW_MS) {
+        scheduleNext(nextIntervalMs);
+      }
     };
 
     // Wait 2.6s so initial buffering completes while quickly catching "Comenzará pronto" slates

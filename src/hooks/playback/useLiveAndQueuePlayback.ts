@@ -92,6 +92,7 @@ async function verifyChannelPreplay(opts: {
   channelName: string;
   preferLang?: string;
   expectedProgram?: string;
+  preferSelectedSignal?: boolean;
   tracks: Array<{ id?: string; label?: string; lang?: string; sourceUrl: string; resolverType?: string }>;
   signal: AbortSignal;
 }): Promise<{
@@ -113,6 +114,7 @@ async function verifyChannelPreplay(opts: {
         channelName: opts.channelName,
         preferLang: opts.preferLang || 'ES',
         expectedProgram: opts.expectedProgram || '',
+        preferSelectedSignal: Boolean(opts.preferSelectedSignal),
         device: isTvEnv ? 'tv' : 'web',
         platform: isTizenTvRuntime() ? 'tizen' : isWebOsTvRuntime() ? 'webos' : undefined,
         tracks: opts.tracks,
@@ -197,7 +199,8 @@ export function useLiveAndQueuePlayback(
     channelIndex: number,
     failedIndices: Set<number> = new Set(),
     activeExtraction?: { reqSeq: number; signal: AbortSignal },
-    allowSameMatchMirrorFallback = true
+    allowSameMatchMirrorFallback = true,
+    preferExplicitSignal = false
   ) => {
     if (!canChangeMedia) {
       showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
@@ -302,6 +305,7 @@ export function useLiveAndQueuePlayback(
           channelName: activeChannel.label,
           preferLang: activeChannel.lang || 'ES',
           expectedProgram: match.is247Channel ? '' : match.title,
+          preferSelectedSignal: channelIndex > 0 || preferExplicitSignal,
           tracks: orderedCandidates.map(({ ch }) => ({
             id: ch.id,
             label: ch.label,

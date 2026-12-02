@@ -28,11 +28,11 @@ export function useAutoGoalSync({
   showTransientToast,
 }: UseAutoGoalSyncOptions) {
   const [autoGoalClipEnabled, setAutoGoalClipEnabled] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
+    if (typeof window === 'undefined') return true;
     try {
-      return localStorage.getItem('riffan_auto_goal_clip_v1') === '1';
+      return localStorage.getItem('riffan_auto_goal_clip_v1') !== '0';
     } catch {
-      return false;
+      return true;
     }
   });
 

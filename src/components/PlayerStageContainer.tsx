@@ -281,10 +281,39 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
       target = { kind: 'movie', title: effectiveVideoState.title };
     }
 
+    const activeTracks = effectiveVideoState.tracks || [];
+    const safeTrackIdx =
+      typeof effectiveVideoState.activeTrackIndex === 'number' &&
+      effectiveVideoState.activeTrackIndex >= 0 &&
+      effectiveVideoState.activeTrackIndex < activeTracks.length
+        ? effectiveVideoState.activeTrackIndex
+        : activeTracks.findIndex(
+            (tr) =>
+              Boolean(effectiveVideoState.rawSourceUrl) &&
+              tr.sourceUrl === effectiveVideoState.rawSourceUrl
+          );
+    const activeTrack = safeTrackIdx >= 0 ? activeTracks[safeTrackIdx] : undefined;
+    const isLiveShare = target.kind === 'match' || target.kind === 'channel';
+    const shareSignalUrl = activeTrack?.sourceUrl || effectiveVideoState.rawSourceUrl || undefined;
+    const shareChannelLabel = activeTrack?.label || undefined;
+    const shareChannelId = activeTrack?.id || shareChannelLabel;
+    const shareTrackIdx = safeTrackIdx >= 0 ? safeTrackIdx : undefined;
+
     void shareDedicatedLink({
       target,
       roomId: sessionMode !== 'solo' && roomId ? roomId : undefined,
-      title: effectiveVideoState.title || 'RiffanTV',
+      title:
+        activeSportsMatch && shareChannelLabel
+          ? `${activeSportsMatch.homeTeam} vs ${activeSportsMatch.awayTeam} · ${shareChannelLabel}`
+          : effectiveVideoState.title || 'RiffanTV',
+      channelId: isLiveShare ? shareChannelId : undefined,
+      channel: isLiveShare ? shareChannelLabel : undefined,
+      signal: isLiveShare ? shareSignalUrl : undefined,
+      trackIndex: isLiveShare ? shareTrackIdx : undefined,
+      toastLabel:
+        isLiveShare && shareChannelLabel
+          ? `Enlace copiado con señal: ${shareChannelLabel}`
+          : undefined,
     });
   };
 

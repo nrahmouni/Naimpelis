@@ -165,12 +165,12 @@ export function matchPrioritySpanishChannelKey(
 }
 
 export const PROVIDER_RELIABILITY_SCORE: Record<string, number> = {
-  'shark-pro': 200,
-  'ultra-vip': 195,
-  'octopus-tv': 180,
-  'vod-4k': 175,
-  '24tv': 160,
-  'sult-vo': 120,
+  'vod-4k': 200,
+  'shark-pro': 195,
+  'sult-vo': 185,
+  'octopus-tv': 175,
+  'ultra-vip': 170,
+  '24tv': 115,
 };
 
 export function getProviderReliabilityScore(providerId: string): number {

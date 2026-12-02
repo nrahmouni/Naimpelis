@@ -20,7 +20,8 @@ export const TacticalPitchHalf: React.FC<{
   metric: LineupMetric;
   lang: AppLanguage;
   onSelectPlayer: (p: FootballMatchLineupPlayer) => void;
-}> = ({ lineup, side, metric, lang, onSelectPlayer }) => {
+  hideMatchEvents?: boolean;
+}> = ({ lineup, side, metric, lang, onSelectPlayer, hideMatchEvents = false }) => {
   const starters = lineup.starters || [];
   const fallbackCoords = useMemo(
     () => computeFallbackPitchCoords(starters, lineup.formation),
@@ -117,22 +118,22 @@ export const TacticalPitchHalf: React.FC<{
                   sizeClass="w-9 h-9 sm:w-10 sm:h-10 group-hover:scale-110 transition-transform"
                 />
                 {/* Goal / Assist / Card Micro-Badges */}
-                {player.goals ? (
+                {!hideMatchEvents && player.goals ? (
                   <span className="absolute -top-1 -right-1.5 px-1 rounded-full bg-emerald-500 text-white text-[9px] font-black shadow">
                     ⚽{player.goals > 1 ? player.goals : ''}
                   </span>
                 ) : null}
-                {player.assists ? (
+                {!hideMatchEvents && player.assists ? (
                   <span className="absolute -top-1 -left-1.5 px-1 rounded-full bg-sky-500 text-white text-[9px] font-black shadow">
                     👟
                   </span>
                 ) : null}
-                {player.redCard ? (
+                {!hideMatchEvents && player.redCard ? (
                   <span className="absolute bottom-0 -right-1 w-2.5 h-3.5 rounded-[2px] bg-rose-500 border border-black shadow" />
-                ) : player.yellowCard ? (
+                ) : !hideMatchEvents && player.yellowCard ? (
                   <span className="absolute bottom-0 -right-1 w-2.5 h-3.5 rounded-[2px] bg-amber-400 border border-black shadow" />
                 ) : null}
-                {player.subOutMinute ? (
+                {!hideMatchEvents && player.subOutMinute ? (
                   <span className="absolute bottom-0 -left-1.5 px-1 rounded bg-black/80 text-rose-300 text-[8px] font-mono">
                     ↓{player.subOutMinute}
                   </span>

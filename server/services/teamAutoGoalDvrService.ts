@@ -50,10 +50,11 @@ const MAX_CLIP_AGE_MS = 72 * 60 * 60 * 1000;
 const BOARD_SCAN_INTERVAL_MS = 25_000;
 const SCORE_POLL_INTERVAL_MS = 4_500;
 const HLS_POLL_INTERVAL_MS = 4_000;
-const ROLLING_SEGMENT_SPAN_SEC = 150;
-const MAX_ROLLING_BYTES = 52 * 1024 * 1024;
-const STALLED_STREAM_TIMEOUT_MS = 18_000;
-const MAX_ADAPTIVE_ROAR_WAIT_MS = 78_000;
+const ROLLING_SEGMENT_SPAN_SEC = 180;
+const MAX_ROLLING_BYTES = 68 * 1024 * 1024;
+const STALLED_STREAM_TIMEOUT_MS = 45_000;
+const MAX_ADAPTIVE_ROAR_WAIT_MS = 155_000;
+const FAILED_CANDIDATE_COOLDOWN_MS = 45_000;
 const CLIP_DURATION_SEC = 28;
 const MAX_SEGMENT_BYTES = 14 * 1024 * 1024;
 const CLIP_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
@@ -163,6 +164,30 @@ interface LiveMatchWorker {
   pendingScoreDropPolls: number;
   finishedAtMs: number | null;
   recapScheduled?: boolean;
+  failedCandidateUntil?: Map<string, number>;
+}
+
+export function computeAdaptiveStallTimeoutMs(
+  segments: Array<{ durationSec: number }>
+): number {
+  const maxSegDur = segments.reduce(
+    (max, s) => (Number.isFinite(s.durationSec) && s.durationSec > max ? s.durationSec : max),
+    4
+  );
+  return Math.min(75_000, Math.max(STALLED_STREAM_TIMEOUT_MS, Math.round(maxSegDur * 4_500)));
+}
+
+export function parseFootballClockMinute(rawClock?: string): number | null {
+  const clean = String(rawClock || '').trim();
+  if (!clean) return null;
+  const plusMatch = clean.match(/^(\d{1,3})\s*\+\s*(\d{1,2})/);
+  if (plusMatch) {
+    return Number.parseInt(plusMatch[1], 10) + Number.parseInt(plusMatch[2], 10);
+  }
+  const numMatch = clean.match(/(\d{1,3})/);
+  if (!numMatch) return null;
+  const val = Number.parseInt(numMatch[1], 10);
+  return Number.isFinite(val) ? val : null;
 }
 
 function normalizeAscii(raw: string): string {
@@ -790,45 +815,68 @@ async function isSlateWaitingStream(m3u8Url: string): Promise<boolean> {
   return vis?.status === 'slate_waiting';
 }
 
-async function resolveWorkerHlsStream(worker: LiveMatchWorker): Promise<{ m3u8Url: string; referer: string } | null> {
+async function resolveWorkerHlsStream(
+  worker: LiveMatchWorker,
+  startOffset = 0
+): Promise<{ m3u8Url: string; referer: string } | null> {
   const channels = getPrioritizedChannels(worker.match);
   if (channels.length === 0) return null;
+  if (!worker.failedCandidateUntil) {
+    worker.failedCandidateUntil = new Map();
+  }
+  const now = Date.now();
 
-  for (let offset = 0; offset < Math.min(channels.length, 8); offset += 1) {
-    const idx = (worker.channelIndex + offset) % channels.length;
-    const ch = channels[idx];
-    const rawSrc = String(ch?.sourceUrl || '').trim();
-    if (!rawSrc) continue;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const bypassCooldown = pass === 1;
+    for (let offset = 0; offset < channels.length; offset += 1) {
+      const idx = (worker.channelIndex + startOffset + offset) % channels.length;
+      const ch = channels[idx];
+      const rawSrc = String(ch?.sourceUrl || '').trim();
+      if (!rawSrc) continue;
 
-    const normalized = normalizeCandidateStreamUrl(rawSrc);
-    if (!normalized.startsWith('http')) continue;
+      const normalized = normalizeCandidateStreamUrl(rawSrc);
+      if (!normalized.startsWith('http')) continue;
 
-    if (isTrustedLocalLoopbackUrl(normalized) || /\.m3u8(\?|$)/i.test(normalized)) {
-      const ref = isTrustedLocalLoopbackUrl(normalized)
-        ? getLocalLoopbackOrigin()
-        : new URL(normalized).origin + '/';
-      const verified = await verifyPlayableHlsCandidate(normalized, ref);
-      if (verified) {
-        if (await isSlateWaitingStream(verified.m3u8Url)) continue;
-        worker.channelIndex = idx;
-        return verified;
-      }
-      continue;
-    }
+      const cooldownUntil = worker.failedCandidateUntil.get(normalized) || 0;
+      if (!bypassCooldown && cooldownUntil > now) continue;
 
-    try {
-      const extracted = await extractLiveSportsHlsDirect(normalized);
-      if (extracted?.streamUrl && !extracted.isBrokenGreenFeed) {
-        const ref = extracted.referer || new URL(normalized).origin + '/';
-        const verified = await verifyPlayableHlsCandidate(extracted.streamUrl, ref);
+      if (isTrustedLocalLoopbackUrl(normalized) || /\.m3u8(\?|$)/i.test(normalized)) {
+        const ref = isTrustedLocalLoopbackUrl(normalized)
+          ? getLocalLoopbackOrigin()
+          : new URL(normalized).origin + '/';
+        const verified = await verifyPlayableHlsCandidate(normalized, ref);
         if (verified) {
-          if (await isSlateWaitingStream(verified.m3u8Url)) continue;
+          if (await isSlateWaitingStream(verified.m3u8Url)) {
+            worker.failedCandidateUntil.set(normalized, Date.now() + FAILED_CANDIDATE_COOLDOWN_MS);
+            continue;
+          }
+          worker.failedCandidateUntil.delete(normalized);
           worker.channelIndex = idx;
           return verified;
         }
+        worker.failedCandidateUntil.set(normalized, Date.now() + FAILED_CANDIDATE_COOLDOWN_MS);
+        continue;
       }
-    } catch {
-      // try next channel
+
+      try {
+        const extracted = await extractLiveSportsHlsDirect(normalized);
+        if (extracted?.streamUrl && !extracted.isBrokenGreenFeed) {
+          const ref = extracted.referer || new URL(normalized).origin + '/';
+          const verified = await verifyPlayableHlsCandidate(extracted.streamUrl, ref);
+          if (verified) {
+            if (await isSlateWaitingStream(verified.m3u8Url)) {
+              worker.failedCandidateUntil.set(normalized, Date.now() + FAILED_CANDIDATE_COOLDOWN_MS);
+              continue;
+            }
+            worker.failedCandidateUntil.delete(normalized);
+            worker.channelIndex = idx;
+            return verified;
+          }
+        }
+      } catch {
+        // try next channel
+      }
+      worker.failedCandidateUntil.set(normalized, Date.now() + FAILED_CANDIDATE_COOLDOWN_MS);
     }
   }
   return null;
@@ -843,14 +891,23 @@ async function pollWorkerHlsOnce(worker: LiveMatchWorker): Promise<void> {
   }
 
   const { m3u8Url, referer } = worker.resolvedStream;
-  const playlistRes = await fetchSafeText(m3u8Url, referer, 4500).catch(() => null);
+  const playlistRes = await fetchSafeText(m3u8Url, referer, 5000).catch(() => null);
   if (!playlistRes || !playlistRes.text.includes('#EXTM3U')) {
     worker.consecutiveStreamErrors += 1;
-    if (worker.consecutiveStreamErrors >= 3) {
-      worker.resolvedStream = null;
-      worker.channelIndex += 1;
-      worker.consecutiveStreamErrors = 0;
-      worker.lastSn = -1;
+    if (worker.consecutiveStreamErrors >= 5) {
+      const backup = await resolveWorkerHlsStream(worker, 1);
+      if (backup) {
+        worker.resolvedStream = backup;
+        worker.consecutiveStreamErrors = 0;
+        worker.lastSn = -1;
+        worker.initBytes = null;
+        worker.lastNewSegmentAtMs = Date.now();
+      } else {
+        worker.resolvedStream = null;
+        worker.channelIndex += 1;
+        worker.consecutiveStreamErrors = 0;
+        worker.lastSn = -1;
+      }
     }
     return;
   }
@@ -863,7 +920,7 @@ async function pollWorkerHlsOnce(worker: LiveMatchWorker): Promise<void> {
       [...parsed.variants]
         .filter((v) => v.width === 0 || v.width <= 1920)
         .sort((a, b) => b.bandwidth - a.bandwidth)[0] || parsed.variants[0];
-    const variantRes = await fetchSafeText(chosen.url, referer, 4500).catch(() => null);
+    const variantRes = await fetchSafeText(chosen.url, referer, 5000).catch(() => null);
     if (!variantRes || !variantRes.text.includes('#EXTM3U')) {
       worker.consecutiveStreamErrors += 1;
       return;
@@ -906,23 +963,28 @@ async function pollWorkerHlsOnce(worker: LiveMatchWorker): Promise<void> {
     worker.lastSn = Math.max(worker.lastSn, seg.sn);
   }
 
-  // Frozen-stream watchdog: rotate to backup channel if HLS sequence stops advancing for > 18s
+  // Adaptive frozen-stream watchdog: tolerate longer ~10s HLS segments and keep current stream if no backup resolves
+  const adaptiveStallMs = computeAdaptiveStallTimeoutMs(worker.segments);
   if (!downloadedAny) {
     if (
       worker.lastNewSegmentAtMs > 0 &&
-      Date.now() - worker.lastNewSegmentAtMs > STALLED_STREAM_TIMEOUT_MS
+      Date.now() - worker.lastNewSegmentAtMs > adaptiveStallMs
     ) {
-      logger.info({ matchKey: worker.matchKey }, 'server_auto_goal_stalled_stream_rotating');
-      worker.resolvedStream = null;
-      worker.channelIndex += 1;
-      worker.consecutiveStreamErrors = 0;
-      worker.lastSn = -1;
-      worker.initBytes = null;
-      worker.lastNewSegmentAtMs = Date.now();
+      const backup = await resolveWorkerHlsStream(worker, 1);
+      if (backup) {
+        logger.info({ matchKey: worker.matchKey }, 'server_auto_goal_stalled_stream_rotating');
+        worker.resolvedStream = backup;
+        worker.consecutiveStreamErrors = 0;
+        worker.lastSn = -1;
+        worker.initBytes = null;
+        worker.lastNewSegmentAtMs = Date.now();
+      } else {
+        worker.lastNewSegmentAtMs = Date.now();
+      }
     }
   }
 
-  // Retain last ~150 seconds / max 52 MB of segments in RAM
+  // Retain last ~180 seconds / max 68 MB of segments in RAM for delayed IPTV feeds
   let totalSec = worker.segments.reduce((acc, s) => acc + s.durationSec, 0);
   let totalBytes = worker.segments.reduce((acc, s) => acc + s.bytes.length, 0);
   while (
@@ -1099,6 +1161,8 @@ async function renderAndPersistGoalFromWorker(
       earliestPlausibleSec
     );
     const startOffsetSec = roarAnalysis.offsetSec;
+    const fallbackStartOffset = Math.max(0, probedDur - CLIP_DURATION_SEC - 1);
+    const resolvedOffset = startOffsetSec > 0.2 ? startOffsetSec : fallbackStartOffset;
     const hasLogoMark = fs.existsSync(LOGO_MARK_PATH);
 
     await runWithClipRenderQueue(async () => {
@@ -1112,7 +1176,7 @@ async function renderAndPersistGoalFromWorker(
         clipTitle,
         scoreLabel: scorebugLabel,
         sseofSec: null,
-        startOffsetSec: startOffsetSec > 0.2 ? startOffsetSec : null,
+        startOffsetSec: resolvedOffset,
         durationSec: CLIP_DURATION_SEC,
       });
 
@@ -1129,7 +1193,7 @@ async function renderAndPersistGoalFromWorker(
           clipTitle,
           scoreLabel: scorebugLabel,
           sseofSec: null,
-          startOffsetSec: null,
+          startOffsetSec: fallbackStartOffset,
           durationSec: CLIP_DURATION_SEC,
         });
         await runFfmpegClipRenderWithTextFallback(retryArgs);
@@ -1176,9 +1240,9 @@ async function renderAndPersistGoalFromWorker(
     await persistIndexAndPrune();
     livePushHub.broadcastPublic('auto_goal:saved', {
       ...record,
-      videoUrl: `/api/clips/auto-goals/${encodeURIComponent(record.id)}.mp4`,
+      videoUrl: `/api/clips/auto-goals/${encodeURIComponent(record.id)}/video.mp4`,
       posterUrl: record.hasPoster
-        ? `/api/clips/auto-goals/${encodeURIComponent(record.id)}.jpg`
+        ? `/api/clips/auto-goals/${encodeURIComponent(record.id)}/poster.jpg`
         : null,
     });
     logger.info(
@@ -1285,6 +1349,48 @@ async function pollWorkerScoreOnce(worker: LiveMatchWorker): Promise<void> {
 
     if (!worker.prevDetails) {
       worker.prevDetails = details;
+      // Late-attach catch-up: if server started/restarted within ~4 min of a goal that hasn't been saved yet,
+      // schedule capture so delayed IPTV feeds (~2 min behind) still save the goal replay!
+      const hScore = Number.parseInt(String(details.homeScore ?? '0'), 10) || 0;
+      const aScore = Number.parseInt(String(details.awayScore ?? '0'), 10) || 0;
+      if (details.statusState === 'live' && hScore + aScore > 0) {
+        const goalEvs = (details.events || []).filter((e) => e.type === 'goal');
+        const latestGoal = goalEvs[goalEvs.length - 1];
+        const matchMin = parseFootballClockMinute(details.statusLabel);
+        const goalMin = parseFootballClockMinute(latestGoal?.clock);
+        const minDelta =
+          matchMin !== null && goalMin !== null ? Math.max(0, matchMin - goalMin) : null;
+        if (minDelta !== null && minDelta <= 4) {
+          const scoreSig = `${worker.matchKey}_${hScore}_${aScore}`;
+          const alreadyStored = storedRecords.some(
+            (r) => r.scoreSig === scoreSig && !r.isDisallowedVar
+          );
+          if (!alreadyStored && !worker.capturedScoreSigs.has(scoreSig)) {
+            worker.capturedScoreSigs.add(scoreSig);
+            worker.lastCapturedScoreSig = scoreSig;
+            const teamName =
+              latestGoal?.side === 'home'
+                ? details.homeShort || details.homeTeam || ''
+                : latestGoal?.side === 'away'
+                ? details.awayShort || details.awayTeam || ''
+                : '';
+            const scorerLabel =
+              latestGoal?.playerName && latestGoal.playerName !== teamName
+                ? teamName
+                  ? `${latestGoal.playerName} (${teamName})`
+                  : latestGoal.playerName
+                : teamName;
+            scheduleAdaptiveGoalCapture(worker, {
+              scoreSig,
+              detectedAtMs: Math.max(Date.now() - minDelta * 60_000, Date.now() - 45_000),
+              minuteLabel: latestGoal?.clock || details.statusLabel || 'EN VIVO',
+              scorerLabel: scorerLabel || '',
+              homeScore: hScore,
+              awayScore: aScore,
+            });
+          }
+        }
+      }
       return;
     }
 
@@ -2023,9 +2129,9 @@ export async function compileMatchRecapFromClipsOrWorker(opts: {
     await persistRecapsAndPrune();
     livePushHub.broadcastPublic('match_recap:saved', {
       ...record,
-      videoUrl: `/api/clips/match-recaps/${encodeURIComponent(record.id)}.mp4`,
+      videoUrl: `/api/clips/match-recaps/${encodeURIComponent(record.id)}/video.mp4`,
       posterUrl: record.hasPoster
-        ? `/api/clips/match-recaps/${encodeURIComponent(record.id)}.jpg`
+        ? `/api/clips/match-recaps/${encodeURIComponent(record.id)}/poster.jpg`
         : null,
     });
     logger.info({ recapId, homeTeam, awayTeam, clipsCount: clipPaths.length }, 'match_recap_saved');

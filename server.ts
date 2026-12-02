@@ -256,9 +256,12 @@ app.use('/api', serviceMeshGatewayMiddleware);
 // Serve ES5 UMD Hls.js locally for Samsung Tizen / LG webOS Smart TVs
 app.get('/vendor/hls.min.js', (_req, res) => {
   const hlsPath = path.resolve(__dirname, 'node_modules', 'hls.js', 'dist', 'hls.min.js');
-  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-  applyPublicCacheHeaders(res, 86400, 86400);
-  res.sendFile(hlsPath);
+  if (fs.existsSync(hlsPath)) {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    applyPublicCacheHeaders(res, 86400, 86400);
+    return res.sendFile(hlsPath);
+  }
+  return res.redirect(302, 'https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js');
 });
 
 const roomHub = createRoomHub(app, wss);

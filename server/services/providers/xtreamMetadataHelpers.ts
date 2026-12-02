@@ -35,6 +35,7 @@ export function normalizeSportsKeywordMatchText(raw: string): string {
     .replace(/^\s*(?:\[[^\]]{1,20}\]|\|[^|]{1,18}\|)\s*/g, '')
     .replace(/\b(?:4k|uhd|fhd|hd|sd|1080p|720p|raw|hevc|h\.?265)\b/gi, ' ')
     .replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ')
+    .replace(/\b0+([1-9])\b/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }

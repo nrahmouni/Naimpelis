@@ -751,10 +751,24 @@ export type AppRouteTarget =
       episode?: number;
       roomId?: string;
     }
-  | { kind: 'channel'; channelSlug: string; channelIdAlias?: string; roomId?: string }
+  | {
+      kind: 'channel';
+      channelSlug: string;
+      channelIdAlias?: string;
+      signalParam?: string;
+      trackIndex?: number;
+      roomId?: string;
+    }
   | { kind: 'pack'; packSlug: string; pack: TvPackMapping; roomId?: string }
   | { kind: 'footballScope'; scope: string; config: FootballScopeConfig; roomId?: string }
-  | { kind: 'match'; matchIdOrSlug: string; roomId?: string }
+  | {
+      kind: 'match';
+      matchIdOrSlug: string;
+      channelParam?: string;
+      signalParam?: string;
+      trackIndex?: number;
+      roomId?: string;
+    }
   | { kind: 'game'; gameSlug: string; gameId: string; roomId?: string }
   | { kind: 'goalClip'; clipId: string; roomId?: string };
 
@@ -795,7 +809,12 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
   const rawGame = params.get('game')?.trim().toLowerCase() || '';
   const queryGameType = /^[a-z0-9_-]{2,24}$/.test(rawGame) ? rawGame : undefined;
   const isTvMode = params.get('tv') === '1';
-  const musicTrackParam = params.get('track')?.trim() || undefined;
+  const rawTrackParam = params.get('track')?.trim();
+  const parsedTrackIndex =
+    rawTrackParam && /^\d+$/.test(rawTrackParam) ? Number.parseInt(rawTrackParam, 10) : undefined;
+  const queryChannelParam = params.get('channel')?.trim() || undefined;
+  const querySignalParam = params.get('signal')?.trim() || undefined;
+  const musicTrackParam = rawTrackParam || undefined;
   const musicQuery = params.get('musicq')?.trim() || undefined;
 
   const segments = String(pathname || '/')
@@ -917,6 +936,8 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
       kind: 'channel',
       channelSlug: slug || seg1,
       channelIdAlias: TOP_CHANNEL_ALIASES[slug],
+      signalParam: querySignalParam || queryChannelParam,
+      trackIndex: parsedTrackIndex,
       roomId: queryRoomId,
     };
   }
@@ -934,6 +955,9 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
     return {
       kind: 'match',
       matchIdOrSlug: segments.slice(1).join('/'),
+      channelParam: queryChannelParam,
+      signalParam: querySignalParam,
+      trackIndex: parsedTrackIndex,
       roomId: queryRoomId,
     };
   }
@@ -1108,6 +1132,8 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
         kind: 'channel',
         channelSlug: norm || seg0,
         channelIdAlias: TOP_CHANNEL_ALIASES[norm] || TOP_CHANNEL_ALIASES[seg0],
+        signalParam: querySignalParam || queryChannelParam,
+        trackIndex: parsedTrackIndex,
         roomId: queryRoomId,
       };
     }
@@ -1366,9 +1392,13 @@ export function buildCanonicalShareUrl(
     q.set('t', String(tVal));
   }
 
-  const chParam = opts?.channelId || opts?.channel || opts?.signal;
-  if (chParam && chParam.trim()) {
-    q.set('channel', chParam.trim());
+  const chParam = (opts?.channelId || opts?.channel || '').trim();
+  const sigParam = (opts?.signal || '').trim();
+  if (chParam) {
+    q.set('channel', chParam);
+  }
+  if (sigParam && sigParam !== chParam) {
+    q.set('signal', sigParam);
   }
 
   const trackIdx = opts?.trackIndex;

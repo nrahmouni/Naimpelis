@@ -3,6 +3,7 @@ import { findEpgVerifiedBroadcastersForFixture } from '../../services/epgService
 import type { VerifiedMatchTvSchedule } from '../../services/tvScheduleVerifier.ts';
 import { findWarmAsianBroadcasterTracks } from '../../services/providers/asianSportsBroadcasters.ts';
 import {
+  findWarmMatchEventTracks,
   findWarmSportsChannelTracks,
   inferProviderQualityMeta,
 } from '../../services/providers/xtreamMultiProviderService.ts';
@@ -121,17 +122,23 @@ const BILINGUAL_TEAM_ALIASES: Record<string, string[]> = {
   tottenham: ['tottenham', 'tottenham hotspur', 'spurs'],
   tottenham_hotspur: ['tottenham', 'tottenham hotspur', 'spurs'],
   nottm_forest: ['nottingham forest', 'nottm forest', 'forest'],
-  nottingham_forest: ['nottingham forest', 'nottm forest'],
+  nottingham_forest: ['nottingham forest', 'nottm forest', 'forest'],
   wolves: ['wolverhampton', 'wolverhampton wanderers', 'wolves'],
   wolverhampton: ['wolverhampton', 'wolverhampton wanderers', 'wolves'],
   wolverhampton_wanderers: ['wolverhampton', 'wolverhampton wanderers', 'wolves'],
   brighton: ['brighton', 'brighton and hove albion', 'brighton hove'],
-  newcastle: ['newcastle', 'newcastle united'],
-  newcastle_united: ['newcastle', 'newcastle united'],
+  newcastle: ['newcastle', 'newcastle united', 'newcastle utd'],
+  newcastle_united: ['newcastle', 'newcastle united', 'newcastle utd'],
   west_ham: ['west ham', 'west ham united'],
-  aston_villa: ['aston villa'],
-  crystal_palace: ['crystal palace'],
+  aston_villa: ['aston villa', 'villa'],
+  crystal_palace: ['crystal palace', 'palace'],
+  hull: ['hull city', 'hull'],
+  hull_city: ['hull city', 'hull'],
   leeds: ['leeds', 'leeds united'],
+  barcelona: ['barcelona', 'fc barcelona', 'fc barcelone', 'barcelone', 'barca'],
+  fc_barcelona: ['barcelona', 'fc barcelona', 'fc barcelone', 'barcelone', 'barca'],
+  fc_barcelone: ['barcelona', 'fc barcelona', 'fc barcelone', 'barcelone', 'barca'],
+  barcelone: ['barcelona', 'fc barcelona', 'fc barcelone', 'barcelone', 'barca'],
   r_sociedad: ['real sociedad', 'r sociedad'],
   real_sociedad: ['real sociedad', 'r sociedad'],
   r_oviedo: ['real oviedo', 'oviedo'],
@@ -209,6 +216,14 @@ function hasAmbiguousClubConflict(boardSpace: string, candSpace: string): boolea
   const bIsParisFc = /\bparis fc\b|\bpfc\b/.test(boardSpace);
   const cIsParisFc = /\bparis fc\b|\bpfc\b/.test(candSpace);
   if ((bIsPsg && cIsParisFc) || (cIsPsg && bIsParisFc)) return true;
+
+  const bIsVillarreal = /\bvillarreal\b/.test(boardSpace);
+  const cIsVillarreal = /\bvillarreal\b/.test(candSpace);
+  const bIsVilla = /\b(?:aston )?villa\b/.test(boardSpace);
+  const cIsVilla = /\b(?:aston )?villa\b/.test(candSpace);
+  if ((bIsVillarreal && cIsVilla && !cIsVillarreal) || (cIsVillarreal && bIsVilla && !bIsVillarreal)) {
+    return true;
+  }
 
   const bIsWomen = /\b(?:women|femenino|femenina|femeni|fem|kvinder|damen|frauen|damer)\b/.test(boardSpace);
   const cIsWomen = /\b(?:women|femenino|femenina|femeni|fem|kvinder|damen|frauen|damer)\b/.test(candSpace);
@@ -381,7 +396,7 @@ export function sortTracksWithDaznPriority<
   const isLaLiga = slugLower === 'esp.1';
   const isPremier = slugLower === 'eng.1';
 
-  return tracks
+  const sorted = tracks
     .map((tr, idx) => {
       const idLow = String(tr.id || '').toLowerCase();
       const lbl = String(tr.label || '').toLowerCase();
@@ -538,8 +553,66 @@ export function sortTracksWithDaznPriority<
         a.directBonus - b.directBonus ||
         b.qualityScore - a.qualityScore ||
         a.idx - b.idx
-    )
-    .map((x) => x.tr);
+    );
+
+  // Interleave IPTV server providers round-robin within identical priority buckets
+  // so 5 streams from a single server never crowd out alternative working servers.
+  const interleaved: typeof sorted = [];
+  let cursor = 0;
+  while (cursor < sorted.length) {
+    const head = sorted[cursor];
+    let end = cursor + 1;
+    while (
+      end < sorted.length &&
+      sorted[end].rbtvPenalty === head.rbtvPenalty &&
+      sorted[end].langBucket === head.langBucket &&
+      sorted[end].sourceTrustRank === head.sourceTrustRank &&
+      sorted[end].mseRiskPenalty === head.mseRiskPenalty &&
+      sorted[end].tier === head.tier
+    ) {
+      end += 1;
+    }
+    if (end - cursor > 2 && head.sourceTrustRank === 0) {
+      const bucket = sorted.slice(cursor, end);
+      const queues = new Map<string, typeof bucket>();
+      const queueOrder: string[] = [];
+      bucket.forEach((entry, k) => {
+        const src = String(entry.tr.resolvedStreamUrl || entry.tr.sourceUrl || '');
+        const provMatch = src.match(/^\/api\/providers\/live\/([^/]+)\//);
+        const provKey = provMatch ? decodeURIComponent(provMatch[1]).toLowerCase() : `other-${k}`;
+        let list = queues.get(provKey);
+        if (!list) {
+          list = [];
+          queues.set(provKey, list);
+          queueOrder.push(provKey);
+        }
+        list.push(entry);
+      });
+      if (queueOrder.length > 1) {
+        let addedAny = true;
+        while (addedAny) {
+          addedAny = false;
+          for (const pk of queueOrder) {
+            const list = queues.get(pk)!;
+            const nextItem = list.shift();
+            if (nextItem) {
+              interleaved.push(nextItem);
+              addedAny = true;
+            }
+          }
+        }
+      } else {
+        interleaved.push(...bucket);
+      }
+    } else {
+      for (let i = cursor; i < end; i++) {
+        interleaved.push(sorted[i]);
+      }
+    }
+    cursor = end;
+  }
+
+  return interleaved.map((x) => x.tr);
 }
 
 export interface VerifiedSpanishBroadcasterBadge {
@@ -1052,6 +1125,21 @@ export function buildFootballMatchChannels(params: {
     });
   }
 
+  // 1b. DIRECT MATCH-EVENT STREAMS IN WARM IPTV SERVERS (e.g. DAZN ES Events, Prime Video Events, LaLiga+ Events)
+  for (const xtEvent of findWarmMatchEventTracks({
+    homeTeam,
+    awayTeam,
+    kickoffMs: targetKickoff,
+    preferredLangs: [preferredLang],
+    limit: 10,
+    matchesFixtureTitle: (title) => doesScrapedEventMatchFixture(homeTeam, awayTeam, { title }),
+  })) {
+    pushTrack({
+      ...xtEvent,
+      id: `${matchId}-${xtEvent.id}`,
+    });
+  }
+
   // 2. WARM SERVER SPORTS FEEDS MATCHING CONFIRMED BROADCASTERS (DIRECT HLS, NO EMBEDS)
   const allEsNames = [
     ...(verifiedSchedule?.esBroadcasterNames || []),
@@ -1088,17 +1176,21 @@ export function buildFootballMatchChannels(params: {
               'es: la liga',
             ];
       }
+      if (/copa\s*del\s*rey/.test(low)) {
+        return ['m+ copa del rey', 'copa del rey', 'movistar copa del rey', 'la 1', 'teledeporte'];
+      }
       if (/campeones/.test(low)) {
         return numSuffix
-          ? [`liga de campeones ${numSuffix}`, `campeones ${numSuffix}`]
-          : ['liga de campeones', 'm+ campeones', 'movistar liga de campeones'];
+          ? [`liga de campeones ${numSuffix}`, `lcampeons ${numSuffix}`, `campeones ${numSuffix}`]
+          : ['liga de campeones', 'lcampeons', 'm+ campeones', 'movistar liga de campeones'];
       }
       if (/hypermotion/.test(low)) {
         return numSuffix ? [`hypermotion ${numSuffix}`] : ['hypermotion', 'laliga smartbank'];
       }
       if (/dazn\s*[1-4]/.test(low)) return [low.replace(/\s+/g, ' ').trim()];
       if (/vamos/.test(low)) return numSuffix ? [`vamos ${numSuffix}`] : ['movistar vamos', 'vamos'];
-      if (/movistar\s*plus|m\+\s*plus|movistar\+|#0/.test(low)) return ['movistar plus', 'm+ plus', 'm+'];
+      if (/movistar\s*plus|m\+\s*plus|movistar\+|#0/.test(low)) return ['movistar plus', 'm+ plus', 'm+ 2 plus', 'm+'];
+      if (/\bgol\b|gol\s*play|gol\s*mundial/.test(low)) return ['gol play', 'gol mundial', 'gol'];
       if (/la 1/.test(low)) return ['la 1', 'tve 1'];
       if (/teledeporte|\btdp\b/.test(low)) return ['teledeporte', 'tdp'];
       return [name];
@@ -1119,7 +1211,7 @@ export function buildFootballMatchChannels(params: {
   // 4. REAL CONFIRMED ENGLISH / UK TV LISTING CHANNELS (FotMob GB / ESPN EN + Warm Providers)
   const enNames = verifiedSchedule?.enBroadcasterNames || [];
   if (enNames.length > 0) {
-    for (const xt of findWarmSportsChannelTracks(enNames, ['EN'], 4)) {
+    for (const xt of findWarmSportsChannelTracks(enNames, ['EN'], 6)) {
       pushTrack({
         ...xt,
         id: `${matchId}-${xt.id}`,
@@ -1154,6 +1246,69 @@ export function buildFootballMatchChannels(params: {
         ...xt,
         id: `${matchId}-${xt.id}`,
         lang: 'ZH',
+      });
+    }
+  }
+
+  // 6b. LEAGUE-AWARE WARM IPTV SERVER FALLBACK BEFORE SCRAPERS
+  // Ensures major competitions (Copa del Rey, Premier League, LaLiga, UCL...) ALWAYS get real server HLS feeds
+  // even when upstream FotMob/ESPN TV listings omit explicit broadcaster names.
+  const isWarmIptvOrTdtUrl = (tr: TrackRecord): boolean => {
+    const u = String(tr.sourceUrl || '').trim();
+    const isScraperHost = /(?:streamxhd\.sbs|streamxhd1\.com|footunder\.online|tilinhd\.lol|rojadirecta|rbtv)/i.test(u);
+    return (
+      !isScraperHost &&
+      tr.resolverType !== 'sports_channel' &&
+      (/^\/api\/(?:providers\/live|iptv\/live|belix\/stream)\//i.test(u) ||
+        (tr.resolverType === 'tdt_hls' && (tr.lang === 'ES' || tr.lang === 'EN')))
+    );
+  };
+  const slugForFallback = String(league.slug || '').toLowerCase();
+  const hasEsIptvYet = channels.some((tr) => tr.lang === 'ES' && isWarmIptvOrTdtUrl(tr));
+  const hasEnIptvYet = channels.some((tr) => tr.lang === 'EN' && isWarmIptvOrTdtUrl(tr));
+
+  if (!hasEsIptvYet && !(verifiedSchedule?.esBroadcasterNames && verifiedSchedule.esBroadcasterNames.length > 0)) {
+    let leagueEsKeywords: string[] = [];
+    if (slugForFallback === 'esp.1') {
+      leagueEsKeywords = ['dazn laliga', 'dazn la liga', 'dazn 1', 'm+ laliga', 'movistar laliga', 'laliga tv'];
+    } else if (slugForFallback === 'esp.2') {
+      leagueEsKeywords = ['hypermotion', 'laliga hypermotion'];
+    } else if (slugForFallback.includes('copa_del_rey') || slugForFallback.includes('super_cup')) {
+      leagueEsKeywords = ['m+ copa del rey', 'copa del rey', 'm+ plus', 'movistar plus', 'vamos', 'la 1', 'teledeporte', 'gol'];
+    } else if (slugForFallback === 'eng.1') {
+      leagueEsKeywords = ['dazn 1', 'dazn 2', 'dazn 3', 'dazn 4', 'm+ plus', 'movistar plus'];
+    } else if (slugForFallback.startsWith('eng.')) {
+      leagueEsKeywords = ['dazn 1', 'dazn 2', 'm+ plus', 'vamos'];
+    } else if (slugForFallback.includes('champions')) {
+      leagueEsKeywords = ['liga de campeones', 'lcampeons', 'm+ plus', 'movistar plus', 'dazn 1', 'dazn 2'];
+    } else if (slugForFallback.includes('europa')) {
+      leagueEsKeywords = ['liga de campeones', 'lcampeons', 'm+ plus', 'vamos', 'gol'];
+    } else if (slugForFallback === 'ita.1' || slugForFallback === 'ger.1' || slugForFallback === 'fra.1') {
+      leagueEsKeywords = ['dazn 1', 'dazn 2', 'vamos', 'm+ plus'];
+    }
+    if (leagueEsKeywords.length > 0) {
+      for (const xt of findWarmSportsChannelTracks(leagueEsKeywords, ['ES'], 10)) {
+        pushTrack({
+          ...xt,
+          id: `${matchId}-${xt.id}`,
+        });
+      }
+    }
+  }
+
+  if (!hasEnIptvYet && (slugForFallback.startsWith('eng.') || slugForFallback.includes('champions') || slugForFallback === 'esp.1')) {
+    const leagueEnKeywords =
+      slugForFallback === 'eng.1'
+        ? ['sky sports premier league', 'sky sports football', 'tnt sports 1', 'tnt sports 2', 'sky sports main event']
+        : slugForFallback.startsWith('eng.')
+          ? ['tnt sports 1', 'tnt sports 2', 'sky sports football', 'itv 1', 'bbc one']
+          : slugForFallback.includes('champions')
+            ? ['tnt sports 1', 'tnt sports 2', 'tnt sports 3']
+            : ['premier sports 1', 'laliga tv uk'];
+    for (const xt of findWarmSportsChannelTracks(leagueEnKeywords, ['EN'], 6)) {
+      pushTrack({
+        ...xt,
+        id: `${matchId}-${xt.id}`,
       });
     }
   }
