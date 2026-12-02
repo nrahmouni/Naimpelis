@@ -10,6 +10,9 @@ export interface RankableVerifiedSignal {
   epgVerified?: boolean;
   epgMatched?: boolean;
   visualStatus?: 'live_match' | 'slate_waiting' | 'live_broadcast_other' | 'unknown';
+  isWarmServer?: boolean;
+  isOfficialTdt?: boolean;
+  isScraperFallback?: boolean;
 }
 
 function visualStatusRank(status?: RankableVerifiedSignal['visualStatus']): number {
@@ -17,6 +20,12 @@ function visualStatusRank(status?: RankableVerifiedSignal['visualStatus']): numb
   if (status === 'live_broadcast_other') return 1;
   if (status === 'slate_waiting') return 3;
   return 2; // unknown / unprobed neutral
+}
+
+function serverTrustRank(signal: RankableVerifiedSignal): number {
+  if (signal.isOfficialTdt || signal.isWarmServer) return 0;
+  if (signal.isScraperFallback) return 2;
+  return 1;
 }
 
 function isTvHeavyCodecOr4k(signal: RankableVerifiedSignal): boolean {
@@ -43,11 +52,11 @@ export function rankVerifiedSignals<T extends RankableVerifiedSignal>(
     const bEpgTier = b.epgVerified ? (b.epgMatched ? 0 : 2) : 1;
     if (aEpgTier !== bEpgTier) return aEpgTier - bEpgTier;
 
-    if (aVis !== bVis) return aVis - bVis;
-
     const aIncompatible = Boolean(a.mseIncompatible);
     const bIncompatible = Boolean(b.mseIncompatible);
     if (aIncompatible !== bIncompatible) return aIncompatible ? 1 : -1;
+
+    if (aVis !== bVis) return aVis - bVis;
 
     if (tvMode) {
       const aHeavy = isTvHeavyCodecOr4k(a);
@@ -65,6 +74,10 @@ export function rankVerifiedSignals<T extends RankableVerifiedSignal>(
     const aLang = Boolean(a.langVerified);
     const bLang = Boolean(b.langVerified);
     if (aLang !== bLang) return aLang ? -1 : 1;
+
+    const aTrust = serverTrustRank(a);
+    const bTrust = serverTrustRank(b);
+    if (aTrust !== bTrust) return aTrust - bTrust;
 
     const aScore = typeof a.qualityScore === 'number' ? a.qualityScore : (a.height || 0);
     const bScore = typeof b.qualityScore === 'number' ? b.qualityScore : (b.height || 0);

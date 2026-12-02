@@ -183,7 +183,7 @@ export function useLiveVisualWatchdog({
             ) {
               autoSwitchedUrlsRef.current.set(activeUrl, now);
               autoSwitchedUrlsRef.current.set(targetUrl, now);
-              showToastRef.current('Señal en espera · Cambiando a señal con partido en vivo');
+              showToastRef.current('Cartel en espera detectado · Cambiando a servidor en vivo');
               onSelectTrackRef.current(targetIdx, 0);
               return;
             }
@@ -201,8 +201,8 @@ export function useLiveVisualWatchdog({
       scheduleNext(nextIntervalMs);
     };
 
-    // Wait 4.2s so player initialization and initial buffering finish completely untouched
-    scheduleNext(4_200);
+    // Wait 2.6s so initial buffering completes while quickly catching "Comenzará pronto" slates
+    scheduleNext(2_600);
 
     return () => {
       cancelled = true;

@@ -228,6 +228,25 @@ describe('Verified TV schedule per match & DAZN priority rules', () => {
       { label: 'DAZN LaLiga HD', lang: 'ES' },
     ]);
     expect(sorted[0].label).toBe('DAZN LaLiga HD');
+
+    const trustedOrder = sortTracksWithDaznPriority([
+      {
+        label: 'DAZN LaLiga Directo HD (ES)',
+        lang: 'ES',
+        sourceUrl: 'https://streamxhd.sbs/live2.php?stream=laliga',
+      },
+      {
+        label: 'DAZN LaLiga (VIP)',
+        lang: 'ES',
+        sourceUrl: '/api/providers/live/ultra-vip/692708.m3u8',
+      },
+      {
+        label: 'M+ LaLiga HD',
+        lang: 'ES',
+        sourceUrl: 'https://pig.footunder.online/stream/84',
+      },
+    ]);
+    expect(trustedOrder[0].sourceUrl).toContain('/api/providers/live/ultra-vip/692708');
   });
 
   it('prioritizes FC Barcelona & Real Madrid and resolves quick shortcuts including barça', () => {

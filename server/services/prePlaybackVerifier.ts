@@ -957,28 +957,45 @@ export function registerPrePlaybackRoutes(app: Express): void {
           const h = channelHealthMonitor.getTrackHealth(tr.sourceUrl);
           return !h || (h.status !== 'down' && h.statusCode !== 422 && (h.qoeFailures || 0) < 2);
         });
+      const isWarmProviderTrack = (tr: PreplayTrackInput): boolean =>
+        /^\/api\/(?:providers\/live|iptv\/live)\//i.test(String(tr.sourceUrl || ''));
+      const isOfficialTdtTrack = (tr: PreplayTrackInput): boolean =>
+        tr.resolverType === 'tdt_hls' &&
+        /(?:rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net)/i.test(
+          String(tr.sourceUrl || '')
+        );
+      const isScraperTrack = (tr: PreplayTrackInput): boolean =>
+        /(?:footunder\.online|streamxhd\.sbs|streamxhd1\.com|tilinhd|rojadirecta)/i.test(
+          String(tr.sourceUrl || '')
+        ) || tr.resolverType === 'sports_channel';
+
       const workingBase =
         candidateIndices.length > 0
           ? candidateIndices
           : rawTracks.map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }));
-      const workingList = isTvClient
-        ? [...workingBase].sort((a, b) => {
-            const penalty = (tr: PreplayTrackInput) => {
-              const src = String(tr.sourceUrl || '');
-              const lbl = String(tr.label || '');
-              let p = 0;
-              if (!belixConnectedNow && src.startsWith('/api/belix/')) p += 100;
-              if (
-                /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(lbl) ||
-                /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src)
-              ) {
-                p += 50;
-              }
-              return p;
-            };
-            return penalty(a.tr) - penalty(b.tr);
-          })
-        : workingBase;
+      const workingList = [...workingBase].sort((a, b) => {
+        const preplayPriorityPenalty = (entry: { tr: PreplayTrackInput; origIdx: number }) => {
+          const src = String(entry.tr.sourceUrl || '');
+          const lbl = String(entry.tr.label || '');
+          const cachedVis = getCachedVisualStatus(src);
+          let p = 0;
+          if (cachedVis?.status === 'slate_waiting') p += 400;
+          if (isOfficialTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr)) p += 0;
+          else if (isScraperTrack(entry.tr)) p += 30;
+          else p += 15;
+          if (isTvClient) {
+            if (!belixConnectedNow && src.startsWith('/api/belix/')) p += 100;
+            if (
+              /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(lbl) ||
+              /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src)
+            ) {
+              p += 50;
+            }
+          }
+          return p;
+        };
+        return preplayPriorityPenalty(a) - preplayPriorityPenalty(b) || a.origIdx - b.origIdx;
+      });
 
       const routeStartedAt = Date.now();
       const epgPromise = ensureEpgScheduleReady(1_100).catch(() => false);
@@ -1090,10 +1107,22 @@ export function registerPrePlaybackRoutes(app: Express): void {
         channelId === 'tdt-antena3' ||
         channelId === 'tdt-lasexta' ||
         /\b(?:antena\s*3|la\s*sexta|lasexta)\b/i.test(channelName);
+      const isLiveSportsEvent =
+        Boolean(expectedProgram) || workingList.some((e) => isScraperTrack(e.tr));
 
       const hasCleanHighDef = (list: EvaluatedEntry[]): boolean =>
         list.some(
           (r) =>
+            r.verification.langVerified &&
+            !r.verification.mseIncompatible &&
+            (r.verification.macroblockErrors || 0) === 0 &&
+            ((r.verification.qualityScore ?? 0) >= 720 || (r.verification.height ?? 0) >= 720)
+        );
+
+      const hasTrustedHighDef = (list: EvaluatedEntry[]): boolean =>
+        list.some(
+          (r) =>
+            (isOfficialTdtTrack(r.tr) || isWarmProviderTrack(r.tr)) &&
             r.verification.langVerified &&
             !r.verification.mseIncompatible &&
             (r.verification.macroblockErrors || 0) === 0 &&
@@ -1108,6 +1137,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
         let waveResolved = false;
         let graceTimer: ReturnType<typeof setTimeout> | null = null;
         let pendingExplicitCount = entries.filter((entry) => isExplicitPreferredTrack(entry.tr)).length;
+        let pendingTrustedCount = entries.filter(
+          (entry) => isOfficialTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr)
+        ).length;
         await new Promise<void>((resolveWave) => {
           let pending = entries.length;
           if (pending === 0) {
@@ -1122,9 +1154,13 @@ export function registerPrePlaybackRoutes(app: Express): void {
           };
           for (const entry of entries) {
             const isExplicitEntry = isExplicitPreferredTrack(entry.tr);
+            const isTrustedEntry = isOfficialTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr);
             void verifyOne(entry)
               .then((evaluated) => {
                 pushEvaluated(evaluated);
+                if (isTrustedEntry) {
+                  pendingTrustedCount = Math.max(0, pendingTrustedCount - 1);
+                }
                 if (isExplicitEntry) {
                   pendingExplicitCount = Math.max(0, pendingExplicitCount - 1);
                   if (evaluated.alive && !graceTimer) {
@@ -1133,10 +1169,13 @@ export function registerPrePlaybackRoutes(app: Express): void {
                   }
                 }
                 const enoughAlive = isFlagshipAtresmedia ? aliveMatches.length >= 3 : true;
+                const trustedWinnerOrNoTrustedPending =
+                  hasTrustedHighDef(aliveMatches) || pendingTrustedCount === 0;
                 if (
                   pendingExplicitCount === 0 &&
                   !graceTimer &&
                   enoughAlive &&
+                  trustedWinnerOrNoTrustedPending &&
                   ((evaluated.alive && hasCleanHighDef([evaluated])) || hasCleanHighDef(aliveMatches))
                 ) {
                   graceTimer = setTimeout(finishWave, isFlagshipAtresmedia ? 550 : 350);
@@ -1181,10 +1220,10 @@ export function registerPrePlaybackRoutes(app: Express): void {
           });
       });
 
-      // On Antena 3 / laSexta (especially on Smart TV), verify real frame motion so a frozen slate server never wins
+      // Verify real frame motion on Antena 3 / laSexta AND live sports events so frozen waiting slates never win
       if (
         !process.env.VITEST &&
-        isFlagshipAtresmedia &&
+        (isFlagshipAtresmedia || isLiveSportsEvent) &&
         aliveMatches.length > 0 &&
         Date.now() - routeStartedAt < 7_200
       ) {
@@ -1201,6 +1240,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
             audioCodec: m.verification.audioCodec,
             epgVerified: m.verification.epgVerified,
             epgMatched: m.verification.epgMatched,
+            isWarmServer: isWarmProviderTrack(m.tr),
+            isOfficialTdt: isOfficialTdtTrack(m.tr),
+            isScraperFallback: isScraperTrack(m.tr),
           })),
           { tvMode: isTvClient }
         ).slice(0, isTvClient ? 3 : 2);
@@ -1260,6 +1302,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
             epgVerified: m.verification.epgVerified,
             epgMatched: m.verification.epgMatched,
             visualStatus: cachedVis?.status,
+            isWarmServer: isWarmProviderTrack(m.tr),
+            isOfficialTdt: isOfficialTdtTrack(m.tr),
+            isScraperFallback: isScraperTrack(m.tr),
           };
         }),
         { tvMode: isTvClient }
@@ -1389,7 +1434,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         return res.status(400).json({ success: false, error: 'Missing tracks to inspect' });
       }
 
-      // Always probe active track first + up to 2 backup mirrors in background (bounded latency)
+      // Always probe active track first + prioritize warm provider servers as alternatives
       const activeTrack =
         parsedTracks.find((t) => t.sourceUrl === activeUrl || t.resolvedStreamUrl === activeUrl) ||
         parsedTracks[0];
@@ -1408,11 +1453,17 @@ export function registerPrePlaybackRoutes(app: Express): void {
 
       let recommendedSwitchUrl: string | null = null;
       let recommendedSwitchIndex: number | null = null;
+      let fallbackOtherBroadcast: { url: string; index: number } | null = null;
 
-      // Only probe alternatives if active feed is waiting slate / unknown or cached
+      // Probe warm provider servers before scraper URLs when searching for a non-slate live feed
       const altCandidates = parsedTracks
         .filter((t) => t.index !== activeTrack.index)
-        .slice(0, activeRes.status === 'slate_waiting' ? 4 : 2);
+        .sort((a, b) => {
+          const aWarm = /^\/api\/(?:providers\/live|iptv\/live)\//i.test(a.sourceUrl) ? 0 : 1;
+          const bWarm = /^\/api\/(?:providers\/live|iptv\/live)\//i.test(b.sourceUrl) ? 0 : 1;
+          return aWarm - bWarm || a.index - b.index;
+        })
+        .slice(0, activeRes.status === 'slate_waiting' ? 5 : 2);
 
       for (const alt of altCandidates) {
         const cached = !force
@@ -1435,15 +1486,23 @@ export function registerPrePlaybackRoutes(app: Express): void {
           if (alt.resolvedStreamUrl && alt.resolvedStreamUrl !== alt.sourceUrl) {
             results[alt.resolvedStreamUrl] = altRes;
           }
-          if (
-            activeRes.status === 'slate_waiting' &&
-            altRes.status === 'live_match' &&
-            recommendedSwitchIndex === null
-          ) {
-            recommendedSwitchUrl = alt.resolvedStreamUrl || alt.sourceUrl;
-            recommendedSwitchIndex = alt.index;
+          if (activeRes.status === 'slate_waiting') {
+            if (altRes.status === 'live_match' && recommendedSwitchIndex === null) {
+              recommendedSwitchUrl = alt.resolvedStreamUrl || alt.sourceUrl;
+              recommendedSwitchIndex = alt.index;
+            } else if (altRes.status === 'live_broadcast_other' && !fallbackOtherBroadcast) {
+              fallbackOtherBroadcast = {
+                url: alt.resolvedStreamUrl || alt.sourceUrl,
+                index: alt.index,
+              };
+            }
           }
         }
+      }
+
+      if (activeRes.status === 'slate_waiting' && recommendedSwitchIndex === null && fallbackOtherBroadcast) {
+        recommendedSwitchUrl = fallbackOtherBroadcast.url;
+        recommendedSwitchIndex = fallbackOtherBroadcast.index;
       }
 
       res.setHeader('Cache-Control', 'no-store');

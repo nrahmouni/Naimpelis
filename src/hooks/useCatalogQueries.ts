@@ -24,7 +24,7 @@ export const queryClient = new QueryClient({
   },
 });
 
-const FOOTBALL_BOARD_CACHE_PREFIX = 'riffan_football_board_v2:';
+const FOOTBALL_BOARD_CACHE_PREFIX = 'riffan_football_board_v3:';
 const LIVE_SCORES_CACHE_KEY = 'riffan_live_scores_v2';
 const SNAPSHOT_TTL_MS = 12 * 60 * 60 * 1000;
 export const LIVE_SCORE_FRESHNESS_MS = 60_000;

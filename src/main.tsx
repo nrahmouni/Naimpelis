@@ -92,15 +92,19 @@ try {
               });
             });
 
-            void reg.update().catch(() => {});
+            let lastSwCheckAt = Date.now();
+            const safeSwUpdateCheck = () => {
+              const now = Date.now();
+              if (now - lastSwCheckAt < 5 * 60_000) return;
+              lastSwCheckAt = now;
+              void reg.update().catch(() => {});
+            };
             document.addEventListener('visibilitychange', () => {
               if (document.visibilityState === 'visible') {
-                void reg.update().catch(() => {});
+                safeSwUpdateCheck();
               }
             });
-            window.setInterval(() => {
-              void reg.update().catch(() => {});
-            }, 60_000);
+            window.setInterval(safeSwUpdateCheck, 15 * 60_000);
           })
           .catch(() => {
             // Graceful fallback when running outside HTTPS/PWA scope

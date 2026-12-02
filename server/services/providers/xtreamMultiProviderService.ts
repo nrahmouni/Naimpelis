@@ -1504,6 +1504,7 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
 interface IndexedWarmLiveEntry {
   item: ProviderLiveItem;
   hay: string;
+  hayCompact: string;
   lang: ProviderTrackLang;
   quality: ProviderQualityMeta;
 }
@@ -1529,13 +1530,30 @@ function getIndexedWarmLiveSportsEntries(catalogs: ProviderCatalogData[]): {
       if (EXCLUDED_NON_ASIAN_NOW_RE.test(`${item.categoryName} ${item.name}`)) continue;
       const hay = normalizeSportsKeywordMatchText(`${item.name} ${item.categoryName}`);
       if (!hay) continue;
+      const hayCompact = hay.replace(/\bla\s+liga\b/g, 'laliga');
       const lang = (item.langTag as ProviderTrackLang) || inferProviderTrackLang(item.categoryName, item.name);
       const quality = inferProviderQualityMeta(item.name, item.categoryName);
-      entries.push({ item, hay, lang, quality });
+      entries.push({ item, hay, hayCompact, lang, quality });
     }
   }
   warmLiveSportsIndexCache = { sig, entries, queryCache: new Map() };
   return warmLiveSportsIndexCache;
+}
+
+function isWarmLiveItemKnownDead(item: ProviderLiveItem): boolean {
+  const streamKey = `${item.providerId}:${item.streamId}`;
+  if (DEAD_XTREAM_STREAM_IDS.has(streamKey) || brokenLiveStreamCache.get(streamKey)) {
+    return true;
+  }
+  const probe = liveHealthProbeCache.get(streamKey);
+  if (probe && !probe.ok) {
+    return true;
+  }
+  const health = channelHealthMonitor.getTrackHealth(item.playbackUrl);
+  if (health?.status === 'down') {
+    return true;
+  }
+  return false;
 }
 
 export function findWarmSportsChannelTracks(
@@ -1555,7 +1573,19 @@ export function findWarmSportsChannelTracks(
   const queryKey = `${normKeywords.join('|')}::${prefList.join(',')}::${limit}`;
   const memoized = queryCache.get(queryKey);
   if (memoized) {
-    return memoized.map((t) => ({ ...t }));
+    const stillAlive = memoized.filter((t) => {
+      const m = String(t.sourceUrl || '').match(/^\/api\/providers\/live\/([^/]+)\/([^.]+)/);
+      if (m) {
+        const key = `${decodeURIComponent(m[1])}:${decodeURIComponent(m[2])}`;
+        if (DEAD_XTREAM_STREAM_IDS.has(key) || brokenLiveStreamCache.get(key)) return false;
+        const p = liveHealthProbeCache.get(key);
+        if (p && !p.ok) return false;
+      }
+      return channelHealthMonitor.getTrackHealth(t.sourceUrl)?.status !== 'down';
+    });
+    if (stillAlive.length === memoized.length || stillAlive.length >= Math.max(4, Math.floor(limit / 2))) {
+      return stillAlive.map((t) => ({ ...t }));
+    }
   }
 
   const prefSet = new Set(prefList);
@@ -1575,18 +1605,32 @@ export function findWarmSportsChannelTracks(
     if (!asksMotorSports && /\b(?:f1|formula\s*1|moto\s*gp|motogp|moto2|moto3)\b/i.test(entry.item.name)) {
       continue;
     }
-    const knownHealth = channelHealthMonitor.getTrackHealth(entry.item.playbackUrl);
-    if (knownHealth?.status === 'down') continue;
+    if (isWarmLiveItemKnownDead(entry.item)) continue;
     let keywordScore = 0;
+    let matchedMainUnnumbered = false;
+    let matchedSubchannelPenalty = false;
     for (let j = 0; j < normKeywords.length; j++) {
       const kw = normKeywords[j];
+      const kwCompact = kw.replace(/\bla\s+liga\b/g, 'laliga');
       const kwNumMatch = kw.match(/\b([1-9]|1[0-9])\b/);
-      const entryNumMatch = entry.hay.match(/\b([1-9]|1[0-9])\b/);
+      const entryNumMatch = entry.hay.match(/\b([2-9]|1[0-9])\b/);
       if (kwNumMatch && entryNumMatch && kwNumMatch[1] !== entryNumMatch[1]) {
         continue;
       }
-      if (entry.hay === kw) keywordScore = Math.max(keywordScore, 400);
-      else if (entry.hay.includes(kw)) keywordScore = Math.max(keywordScore, 240 + Math.min(80, kw.length * 4));
+      const isExact = entry.hay === kw || entry.hayCompact === kwCompact;
+      const isIncl = entry.hay.includes(kw) || entry.hayCompact.includes(kwCompact);
+      if (isExact) {
+        keywordScore = Math.max(keywordScore, 420);
+      } else if (isIncl) {
+        keywordScore = Math.max(keywordScore, 240 + Math.min(80, kw.length * 4));
+      }
+      if ((isExact || isIncl) && !kwNumMatch) {
+        if (!entryNumMatch && !/\bbar\b/i.test(entry.hay)) {
+          matchedMainUnnumbered = true;
+        } else {
+          matchedSubchannelPenalty = true;
+        }
+      }
     }
     if (keywordScore === 0) continue;
 
@@ -1597,32 +1641,59 @@ export function findWarmSportsChannelTracks(
       : entry.lang === 'HK' || entry.lang === 'TW'
       ? 280
       : 120;
+    const isHevcOrRaw = /\b(?:hevc|h\.?265|x265|raw)\b/i.test(entry.item.name);
+    const channelRoleAdj =
+      (matchedMainUnnumbered ? 140 : matchedSubchannelPenalty ? -140 : 0) +
+      (isHevcOrRaw ? -220 : 0);
     const providerBonus = getProviderReliabilityScore(entry.item.providerId);
     candidates.push({
       item: entry.item,
       lang: entry.lang,
       quality: entry.quality,
-      score: keywordScore + langBonus + entry.quality.score + providerBonus,
+      score: keywordScore + langBonus + entry.quality.score + providerBonus + channelRoleAdj,
     });
   }
 
   candidates.sort((a, b) => b.score - a.score);
-  const seen = new Set<string>();
-  const tracks: TrackRecord[] = [];
+
+  // Diversify across providers (up to 3 top candidates per provider in round-robin, then fill remaining slots)
+  const byProvider = new Map<string, typeof candidates>();
   for (const c of candidates) {
-    if (seen.has(c.item.playbackUrl)) continue;
-    seen.add(c.item.playbackUrl);
-    tracks.push({
-      id: `xt-${c.item.id}`,
-      label: `${c.item.name.replace(/^\[[^\]]+\]\s*/g, '').trim()} · ${c.item.providerName}`,
-      lang: c.lang,
-      quality: c.quality.qualityLabel,
-      sourceUrl: c.item.playbackUrl,
-      resolvedStreamUrl: c.item.playbackUrl,
-      resolverType: 'tdt_hls',
-    });
-    if (tracks.length >= limit) break;
+    const list = byProvider.get(c.item.providerId) || [];
+    list.push(c);
+    byProvider.set(c.item.providerId, list);
   }
+  const orderedDiversified: typeof candidates = [];
+  const usedUrls = new Set<string>();
+  const providerQueues = Array.from(byProvider.values()).sort(
+    (a, b) => (b[0]?.score ?? 0) - (a[0]?.score ?? 0)
+  );
+  for (let round = 0; round < 3 && orderedDiversified.length < limit; round++) {
+    for (const q of providerQueues) {
+      const c = q[round];
+      if (!c || usedUrls.has(c.item.playbackUrl)) continue;
+      usedUrls.add(c.item.playbackUrl);
+      orderedDiversified.push(c);
+      if (orderedDiversified.length >= limit) break;
+    }
+  }
+  for (const c of candidates) {
+    if (orderedDiversified.length >= limit) break;
+    if (usedUrls.has(c.item.playbackUrl)) continue;
+    usedUrls.add(c.item.playbackUrl);
+    orderedDiversified.push(c);
+  }
+
+  const tracks: TrackRecord[] = orderedDiversified.map((c) => ({
+    id: `xt-${c.item.id}`,
+    label: `${c.item.name.replace(/^\[[^\]]+\]\s*/g, '').trim()} · ${c.item.providerName}`,
+    lang: c.lang,
+    quality: c.quality.qualityLabel,
+    sourceUrl: c.item.playbackUrl,
+    resolvedStreamUrl: c.item.playbackUrl,
+    resolverType: 'tdt_hls',
+  }));
+
   if (queryCache.size >= 256) {
     const oldest = queryCache.keys().next().value;
     if (oldest !== undefined) queryCache.delete(oldest);

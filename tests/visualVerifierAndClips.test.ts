@@ -94,7 +94,7 @@ describe('Zero-Cost Visual Signal Verifier & Goal Clips Suite', () => {
     assert.equal(res.status, 'live_broadcast_other');
   });
 
-  it('5. Signal quality engine prioritizes live_match over unknown and puts slate_waiting last', () => {
+  it('5. Signal quality engine prioritizes live_match over unknown, prefers warm servers over scrapers, and puts slate_waiting last', () => {
     const ranked = rankVerifiedSignals([
       { id: 'waiting', qualityScore: 1080, signalLatencyMs: 90, visualStatus: 'slate_waiting' },
       { id: 'unknown', qualityScore: 1080, signalLatencyMs: 120, visualStatus: 'unknown' },
@@ -103,6 +103,25 @@ describe('Zero-Cost Visual Signal Verifier & Goal Clips Suite', () => {
     assert.equal(ranked[0].id, 'match');
     assert.equal(ranked[1].id, 'unknown');
     assert.equal(ranked[2].id, 'waiting');
+
+    const rankedTrusted = rankVerifiedSignals([
+      { id: 'scraper', qualityScore: 1080, signalLatencyMs: 80, visualStatus: 'unknown', isScraperFallback: true },
+      { id: 'warm', qualityScore: 1080, signalLatencyMs: 220, visualStatus: 'unknown', isWarmServer: true },
+    ]);
+    assert.equal(rankedTrusted[0].id, 'warm');
+  });
+
+  it('5b. Detects dark waiting slate with synthetic neon-lime badge & slight spinner shimmer as slate_waiting', () => {
+    const buf = createSolidFramePair((x, y, frameIdx) => {
+      // Synthetic neon-lime badge/banner (like "ESPERE POR FAVOR — COMENZARÁ PRONTO")
+      if (y >= 4 && y <= 10 && x >= 10 && x <= 55) return [40, 215, 25];
+      if (y >= 34 && y <= 48 && x >= 32 && x <= 128) return [55, 235, 35];
+      // Small spinner shimmer (~2% difference between frames)
+      if (y >= 54 && y <= 60 && x >= 18 + frameIdx * 3 && x <= 26 + frameIdx * 3) return [90, 80, 195];
+      return [8, 9, 12];
+    });
+    const res = analyzeVisualFramePair(buf, W, H);
+    assert.equal(res.status, 'slate_waiting');
   });
 
   it('6. GoalAudioSyncController returns recent roar peak within lookback window', () => {

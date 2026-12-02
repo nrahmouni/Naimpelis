@@ -363,7 +363,15 @@ export function isFeaturedSpanishClubMatch(
 }
 
 export function sortTracksWithDaznPriority<
-  T extends { id?: string; label?: string; lang?: string; resolverType?: string; quality?: string }
+  T extends {
+    id?: string;
+    label?: string;
+    lang?: string;
+    resolverType?: string;
+    quality?: string;
+    sourceUrl?: string;
+    resolvedStreamUrl?: string;
+  }
 >(
   tracks: T[],
   leagueSlug?: string,
@@ -377,6 +385,7 @@ export function sortTracksWithDaznPriority<
     .map((tr, idx) => {
       const idLow = String(tr.id || '').toLowerCase();
       const lbl = String(tr.label || '').toLowerCase();
+      const srcLow = String(tr.resolvedStreamUrl || tr.sourceUrl || '').toLowerCase();
       const trLang = String(tr.lang || '').toUpperCase();
       const isHk =
         trLang === 'HK' ||
@@ -396,9 +405,9 @@ export function sortTracksWithDaznPriority<
       const isEn =
         trLang === 'EN' ||
         /\(uk\)|\buk\b|sky sports|talksport|cbs sports|fifa\+|eurosport.*uk/i.test(lbl);
-      const isDaznLaLiga = /\bdazn\b.*laliga/.test(lbl);
+      const isDaznLaLiga = /\bdazn\b.*la\s*liga/.test(lbl);
       const isDazn = /\bdazn\b/.test(lbl);
-      const isMovistar = /\bmovistar\b|\bm\+/.test(lbl);
+      const isMovistar = /\bmovistar\b|\bm\+|\bla\s*liga\s*(?:tv|fhd|hd|1|2)\b/i.test(lbl);
       const isRtve = /\bla 1\b|\bteledeporte\b|\brtve\b/.test(lbl);
       const isEs =
         trLang === 'ES' ||
@@ -408,6 +417,19 @@ export function sortTracksWithDaznPriority<
       const isRbtvBackup = idLow.includes('-rbtv-') || lbl.startsWith('rbtv+');
       const isScrapedUnverified = /-live-\d+$/.test(idLow) || idLow.startsWith('sxhd-');
       const isDirectNative = tr.resolverType === 'tdt_hls' || tr.resolverType === 'direct_hls';
+      const isWarmProviderServer =
+        idLow.startsWith('xt-') ||
+        idLow.includes('-xt-') ||
+        srcLow.startsWith('/api/providers/live/') ||
+        srcLow.startsWith('/api/iptv/live/');
+      const isOfficialTdt =
+        isDirectNative &&
+        /(?:rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net)/i.test(srcLow);
+      const isScraperHost =
+        /(?:footunder\.online|streamxhd\.sbs|streamxhd1\.com|tilinhd|rojadirecta)/i.test(srcLow) ||
+        tr.resolverType === 'sports_channel';
+      const mseRiskPenalty =
+        isWarmProviderServer && /\b(?:hevc|h\.?265|x265|raw)\b|\|4k\|/i.test(lbl) ? 1 : 0;
       const qualityScore = inferProviderQualityMeta(String(tr.quality || tr.label || '')).score;
 
       let tier = 6;
@@ -448,6 +470,28 @@ export function sortTracksWithDaznPriority<
         }
       }
 
+      // Keep primary preferred-language tracks strictly ahead of secondary languages
+      const langBucket =
+        preferredLang === 'EN'
+          ? isEn
+            ? 0
+            : isEs
+              ? 1
+              : 2
+          : preferredLang === 'ZH'
+            ? isZh
+              ? 0
+              : isHk || isTw
+                ? 1
+                : isEs
+                  ? 2
+                  : 3
+            : isEs
+              ? 0
+              : isEn
+                ? 1
+                : 2;
+
       // RBTV+ always stays below primary confirmed broadcasters as an optional backup server
       if (isRbtvBackup) {
         if (preferredLang === 'EN') {
@@ -457,12 +501,27 @@ export function sortTracksWithDaznPriority<
         }
       }
 
-      const sourceTrustRank = isEpgVerifiedTrack ? 0 : isRbtvBackup ? 3 : isScrapedUnverified ? 2 : 1;
+      // Real warm IPTV servers & Official TDT streams ALWAYS outrank third-party HTML scrapers
+      const sourceTrustRank = isRbtvBackup
+        ? 4
+        : isOfficialTdt || isWarmProviderServer
+          ? 0
+          : isDirectNative && !isScraperHost
+            ? 1
+            : isEpgVerifiedTrack || isScraperHost
+              ? isScrapedUnverified
+                ? 3
+                : 2
+              : isScrapedUnverified
+                ? 3
+                : 1;
 
       return {
         tr,
+        langBucket,
         tier,
         sourceTrustRank,
+        mseRiskPenalty,
         rbtvPenalty: isRbtvBackup ? 1 : 0,
         directBonus: isDirectNative ? 0 : 1,
         qualityScore,
@@ -471,9 +530,11 @@ export function sortTracksWithDaznPriority<
     })
     .sort(
       (a, b) =>
-        a.tier - b.tier ||
-        a.sourceTrustRank - b.sourceTrustRank ||
         a.rbtvPenalty - b.rbtvPenalty ||
+        a.langBucket - b.langBucket ||
+        a.sourceTrustRank - b.sourceTrustRank ||
+        a.mseRiskPenalty - b.mseRiskPenalty ||
+        a.tier - b.tier ||
         a.directBonus - b.directBonus ||
         b.qualityScore - a.qualityScore ||
         a.idx - b.idx
@@ -998,13 +1059,31 @@ export function buildFootballMatchChannels(params: {
       const low = name.toLowerCase();
       const numMatch = low.match(/\b([2-9]|1\d)\b/);
       const numSuffix = numMatch ? numMatch[1] : '';
-      if (/dazn\s*laliga/.test(low)) {
-        return numSuffix ? [`dazn laliga ${numSuffix}`, `dazn la liga ${numSuffix}`] : ['dazn laliga', 'dazn la liga'];
-      }
-      if (/m\+\s*laliga|movistar\s*laliga/.test(low)) {
+      if (/dazn\s*la\s*liga/.test(low)) {
         return numSuffix
-          ? [`m+ laliga ${numSuffix}`, `movistar laliga ${numSuffix}`, `laliga tv ${numSuffix}`]
-          : ['m+ laliga', 'movistar laliga', 'laliga tv'];
+          ? [`dazn laliga ${numSuffix}`, `dazn la liga ${numSuffix}`]
+          : ['dazn laliga', 'dazn la liga'];
+      }
+      if (/m\+\s*la\s*liga|movistar\s*la\s*liga/.test(low)) {
+        return numSuffix
+          ? [
+              `m+ laliga ${numSuffix}`,
+              `m+ la liga ${numSuffix}`,
+              `movistar laliga ${numSuffix}`,
+              `movistar la liga ${numSuffix}`,
+              `laliga ${numSuffix}`,
+              `la liga ${numSuffix}`,
+            ]
+          : [
+              'm+ laliga',
+              'm+ la liga',
+              'movistar laliga',
+              'movistar la liga',
+              'laliga tv',
+              'la liga tv',
+              '1001 la liga 1',
+              'es: la liga',
+            ];
       }
       if (/campeones/.test(low)) {
         return numSuffix
@@ -1016,12 +1095,12 @@ export function buildFootballMatchChannels(params: {
       }
       if (/dazn\s*[1-4]/.test(low)) return [low.replace(/\s+/g, ' ').trim()];
       if (/vamos/.test(low)) return numSuffix ? [`vamos ${numSuffix}`] : ['movistar vamos', 'vamos'];
-      if (/movistar\s*plus|m\+\s*plus|movistar\+|#0/.test(low)) return ['movistar plus', 'm+'];
+      if (/movistar\s*plus|m\+\s*plus|movistar\+|#0/.test(low)) return ['movistar plus', 'm+ plus', 'm+'];
       if (/la 1/.test(low)) return ['la 1', 'tve 1'];
       if (/teledeporte|\btdp\b/.test(low)) return ['teledeporte', 'tdp'];
       return [name];
     });
-    for (const xt of findWarmSportsChannelTracks(esKeywords, ['ES'], 6)) {
+    for (const xt of findWarmSportsChannelTracks(esKeywords, ['ES'], 16)) {
       pushTrack({
         ...xt,
         id: `${matchId}-${xt.id}`,
@@ -1136,20 +1215,28 @@ export function buildFootballMatchChannels(params: {
 
   if (channels.length === 0) return [];
 
-  // Order by preferred language and broadcaster priority without discarding any verified feed
+  // Order by preferred language and broadcaster priority without discarding any verified feed,
+  // keeping RBTV+ backup multiplexes strictly after primary & live-scraped match feeds.
+  const isRbtvBackupTrack = (c: TrackRecord) => {
+    const idLow = String(c.id || '').toLowerCase();
+    const lblLow = String(c.label || '').toLowerCase();
+    return idLow.includes('-rbtv-') || lblLow.startsWith('rbtv+');
+  };
   const sorted = sortTracksWithDaznPriority(channels, league.slug, preferredLang);
-  const esTracks = sorted.filter((c) => c.lang === 'ES').slice(0, 10);
-  const enTracks = sorted.filter((c) => c.lang === 'EN').slice(0, 6);
-  const hkTwTracks = sorted.filter((c) => c.lang === 'HK' || c.lang === 'TW').slice(0, 6);
-  const zhTracks = sorted.filter((c) => c.lang === 'ZH').slice(0, 4);
-  const others = sorted
+  const primaryTracks = sorted.filter((c) => !isRbtvBackupTrack(c));
+  const rbtvBackups = sorted.filter((c) => isRbtvBackupTrack(c)).slice(0, 3);
+  const esTracks = primaryTracks.filter((c) => c.lang === 'ES').slice(0, 16);
+  const enTracks = primaryTracks.filter((c) => c.lang === 'EN').slice(0, 6);
+  const hkTwTracks = primaryTracks.filter((c) => c.lang === 'HK' || c.lang === 'TW').slice(0, 6);
+  const zhTracks = primaryTracks.filter((c) => c.lang === 'ZH').slice(0, 4);
+  const others = primaryTracks
     .filter((c) => c.lang !== 'ES' && c.lang !== 'EN' && c.lang !== 'ZH' && c.lang !== 'HK' && c.lang !== 'TW')
-    .slice(0, 3);
+    .slice(0, 4);
 
   return preferredLang === 'EN'
-    ? [...enTracks, ...esTracks, ...hkTwTracks, ...zhTracks, ...others]
+    ? [...enTracks, ...esTracks, ...hkTwTracks, ...zhTracks, ...others, ...rbtvBackups]
     : preferredLang === 'ZH'
-      ? [...zhTracks, ...hkTwTracks, ...esTracks, ...enTracks, ...others]
-      : [...esTracks, ...enTracks, ...hkTwTracks, ...zhTracks, ...others];
+      ? [...zhTracks, ...hkTwTracks, ...esTracks, ...enTracks, ...others, ...rbtvBackups]
+      : [...esTracks, ...enTracks, ...hkTwTracks, ...zhTracks, ...others, ...rbtvBackups];
 }
 

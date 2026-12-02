@@ -123,16 +123,19 @@ export function analyzeVisualFramePair(
         darkPixels += 1;
       }
 
-      // Natural turf green heuristic (excludes pure dark #005200 artifacts and neon text slates)
+      // Natural turf green heuristic (excludes pure dark #005200 artifacts and synthetic neon lime waiting slates)
       if (inPitchZone) {
+        const isSyntheticNeonGreen =
+          (g >= 188 && r < 95 && b < 75) || (g - Math.max(r, b) > 95 && b < 60);
         const isNaturalTurfGreen =
+          !isSyntheticNeonGreen &&
           g > r + 9 &&
           g > b + 12 &&
           g >= 54 &&
-          g <= 215 &&
-          r >= 20 &&
-          r <= 165 &&
-          b >= 14 &&
+          g <= 202 &&
+          r >= 24 &&
+          r <= 158 &&
+          b >= 18 &&
           b <= 145 &&
           !(r <= 24 && b <= 24 && g >= 62 && g <= 104); // exclude flat decoder 005200 blocks
         if (isNaturalTurfGreen) {
@@ -198,7 +201,7 @@ export function analyzeVisualFramePair(
     colorBarScore: Number(colorBarScore.toFixed(4)),
   };
 
-  // 1. Static slate ("La transmision comenzara pronto", black screen, test color bars, frozen feed)
+  // 1. Static or lightly-animated waiting slate ("La transmision comenzara pronto", black screen, color bars, frozen feed)
   const isStatic = hasSecondFrame && frameDiffRatio < 0.015;
   if (colorBarScore >= 0.45) {
     return {
@@ -216,7 +219,15 @@ export function analyzeVisualFramePair(
       metrics,
     };
   }
-  if (isStatic && (darkRatio >= 0.48 || pitchGreenRatio < 0.08)) {
+  if (hasSecondFrame && darkRatio >= 0.5 && pitchGreenRatio < 0.14 && frameDiffRatio < 0.048) {
+    return {
+      status: 'slate_waiting',
+      confidence: 0.93,
+      reason: 'Cartel de espera sobre fondo negro detectado (La transmisión comenzará pronto)',
+      metrics,
+    };
+  }
+  if (isStatic && (darkRatio >= 0.36 || pitchGreenRatio < 0.1)) {
     return {
       status: 'slate_waiting',
       confidence: 0.92,
