@@ -1,5 +1,6 @@
 import type express from 'express';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
 import { LruTtlCache } from '../../utils/lruCache.ts';
@@ -85,8 +86,8 @@ try {
 } catch {
   // ignore cleanup permission errors
 }
-const MAX_LIVE_DVB_SESSIONS = 6;
-const DVB_SESSION_IDLE_MS = 120_000;
+const MAX_LIVE_DVB_SESSIONS = 3;
+const DVB_SESSION_IDLE_MS = 20_000;
 const liveDvbSessions = new Map<string, LiveDvbRelaySession>();
 const inflightDvbSessionStarts = new Map<string, Promise<string | null>>();
 const dvbSessionUpstreamMeta = new LruTtlCache<
@@ -108,7 +109,8 @@ export function hasActiveDvbSessionForAccount(rawUpstreamUrl: string): boolean {
 
 export function getActiveDvbSessionPath(
   rawUpstreamUrl: string,
-  profile: 'hd' | 'fast' | 'iptv' = 'hd'
+  profile: 'hd' | 'fast' | 'iptv' = 'hd',
+  touchSession = false
 ): string | null {
   const sessionKey = buildDvbSessionKey(rawUpstreamUrl, profile);
   const existing = liveDvbSessions.get(sessionKey);
@@ -118,7 +120,9 @@ export function getActiveDvbSessionPath(
   try {
     const st = fs.statSync(plFile);
     if (Date.now() - st.mtimeMs < 28_000) {
-      existing.lastAccessAt = Date.now();
+      if (touchSession) {
+        existing.lastAccessAt = Date.now();
+      }
       return `/api/dvb-live/${sessionKey}/index.m3u8`;
     }
   } catch {
@@ -381,6 +385,11 @@ async function startOrReuseLiveDvbCleanHlsSession(
   }
 
   const proc = spawn(FFMPEG_BIN, ffArgs);
+  try {
+    if (proc.pid) os.setPriority(proc.pid, 10);
+  } catch {
+    // ignore
+  }
 
   const session: LiveDvbRelaySession = {
     key: sessionKey,
@@ -544,14 +553,17 @@ async function startOrReuseLiveDvbCleanHlsSession(
 
 export function readLiveDvbPlaylistForIptv(
   sessionPath: string,
-  publicOrigin = ''
+  publicOrigin = '',
+  options?: { touchSession?: boolean }
 ): string | null {
   const m = String(sessionPath || '').match(/\/api\/dvb-live\/([^/]+)\/index\.m3u8/i);
   if (!m) return null;
   const sessionKey = m[1].replace(/[^a-zA-Z0-9_-]/g, '');
   const sess = liveDvbSessions.get(sessionKey);
   if (!sess || sess.dead) return null;
-  sess.lastAccessAt = Date.now();
+  if (options?.touchSession !== false) {
+    sess.lastAccessAt = Date.now();
+  }
   return rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, publicOrigin);
 }
 
@@ -563,13 +575,17 @@ export const handleDvbLive = async (
   const reqId = getOrCreateRequestId(req);
   const sessionKey = String(req.params.sessionKey || '').replace(/[^a-zA-Z0-9_-]/g, '');
   const filename = String(req.params.filename || '').replace(/[^a-zA-Z0-9_.-]/g, '');
+  const isProbeReq =
+    req.method === 'HEAD' ||
+    req.query.probe === '1' ||
+    req.headers['x-riffan-probe'] === '1';
   if (!filename || filename.includes('..')) {
     res.status(404).send('Invalid filename');
     return;
   }
 
   let sess = liveDvbSessions.get(sessionKey);
-  if ((!sess || sess.dead) && filename === 'index.m3u8') {
+  if ((!sess || sess.dead) && filename === 'index.m3u8' && !isProbeReq) {
     const remembered = dvbSessionUpstreamMeta.get(sessionKey);
     if (remembered) {
       await ensureLiveDvbCleanHlsSession(
@@ -586,8 +602,10 @@ export const handleDvbLive = async (
     return;
   }
 
-  sess.lastAccessAt = Date.now();
-  videoTranscodeGuard.touchSlot(`dvb:${sessionKey}`, sess.lastAccessAt);
+  if (!isProbeReq) {
+    sess.lastAccessAt = Date.now();
+    videoTranscodeGuard.touchSlot(`dvb:${sessionKey}`, sess.lastAccessAt);
+  }
   const filePath = path.join(sess.dir, filename);
   let fileStat: fs.Stats | null = await fs.promises.stat(filePath).catch(() => null);
   if (!fileStat && filename === 'index.m3u8') {

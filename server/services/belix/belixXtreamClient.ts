@@ -1126,22 +1126,28 @@ export async function resolveBelixManifest(
   streamId: string,
   originPrefix = '',
   sessionKey = DEFAULT_BELIX_SESSION_KEY,
-  channelNameHint = ''
+  channelNameHint = '',
+  options?: { allowDvbTranscode?: boolean }
 ): Promise<string | null> {
+  const allowDvb = options?.allowDvbTranscode !== false;
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
-  const dedupeKey = `${sessionKey}|${originPrefix}|${cleanId}`;
+  const dedupeKey = `${sessionKey}|${originPrefix}|${cleanId}|${allowDvb ? 'dvb' : 'nodvb'}`;
   const existingInflight = inflightBelixManifestResolves.get(dedupeKey);
   if (existingInflight) {
     return existingInflight;
   }
 
-  const task = resolveBelixManifestInternal(cleanId, originPrefix, sessionKey, channelNameHint).finally(
-    () => {
-      if (inflightBelixManifestResolves.get(dedupeKey) === task) {
-        inflightBelixManifestResolves.delete(dedupeKey);
-      }
+  const task = resolveBelixManifestInternal(
+    cleanId,
+    originPrefix,
+    sessionKey,
+    channelNameHint,
+    options
+  ).finally(() => {
+    if (inflightBelixManifestResolves.get(dedupeKey) === task) {
+      inflightBelixManifestResolves.delete(dedupeKey);
     }
-  );
+  });
   inflightBelixManifestResolves.set(dedupeKey, task);
   return task;
 }
@@ -1150,7 +1156,8 @@ async function resolveBelixManifestInternal(
   streamId: string,
   originPrefix: string,
   sessionKey: string,
-  channelNameHint: string
+  channelNameHint: string,
+  options?: { allowDvbTranscode?: boolean }
 ): Promise<string | null> {
   const startedAt = Date.now();
   let primaryCreds = getActiveSession(sessionKey) || null;
@@ -1195,7 +1202,8 @@ async function resolveBelixManifestInternal(
       const primaryRes = await resolveBelixManifestForSession(
         primaryCreds,
         candidateId,
-        originPrefix
+        originPrefix,
+        options
       ).catch(() => null);
       if (primaryRes) {
         if (candidateId !== cleanId) {
@@ -1244,7 +1252,8 @@ async function resolveBelixManifestInternal(
     const backupRes = await resolveBelixManifestForSession(
       { origin: backup.origin, username: backup.username, password: backup.password },
       targetStreamId,
-      originPrefix
+      originPrefix,
+      options
     ).catch(() => null);
     if (backupRes) return backupRes;
   }
@@ -1259,7 +1268,7 @@ export async function probeBelixTrackHealth(
   const startedAt = Date.now();
   try {
     const manifest = await Promise.race([
-      resolveBelixManifest(streamId, '', sessionKey),
+      resolveBelixManifest(streamId, '', sessionKey, '', { allowDvbTranscode: false }),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_600)),
     ]);
     const ok = Boolean(manifest && manifest.includes('#EXTM3U'));

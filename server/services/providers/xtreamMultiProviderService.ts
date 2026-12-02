@@ -2411,14 +2411,16 @@ async function fetchProviderPlaylistText(
 export async function resolveProviderLiveManifest(
   providerId: string,
   streamId: string,
-  originPrefix = ''
+  originPrefix = '',
+  options?: { allowDvbTranscode?: boolean }
 ): Promise<string | null> {
+  const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
   if (DEAD_XTREAM_STREAM_IDS.has(`${provider.id}:${cleanId}`)) return null;
 
-  const cacheKey = `${providerId}:${cleanId}:${originPrefix}`;
+  const cacheKey = `${providerId}:${cleanId}:${originPrefix}:${allowDvbTranscode ? 'dvb' : 'nodvb'}`;
   const cachedManifest = liveManifestResponseCache.get(cacheKey);
   if (cachedManifest) return cachedManifest;
 
@@ -2465,9 +2467,11 @@ export async function resolveProviderLiveManifest(
       const tsUrl = `${cleanOrigin}/live/${u}/${p}/${idEnc}.ts`;
       await assertSafeProxyUrl(tsUrl);
 
-      const warmPath = getActiveDvbSessionPath(tsUrl, 'hd');
+      const warmPath = getActiveDvbSessionPath(tsUrl, 'hd', allowDvbTranscode);
       if (warmPath) {
-        const warmManifest = readLiveDvbPlaylistForIptv(warmPath, originPrefix);
+        const warmManifest = readLiveDvbPlaylistForIptv(warmPath, originPrefix, {
+          touchSession: allowDvbTranscode,
+        });
         if (warmManifest) {
           activeAccountIndexMap.set(provider.id, index);
           recordAccountSuccessMeta(provider.id, account);
@@ -2517,7 +2521,7 @@ export async function resolveProviderLiveManifest(
         }
       }
 
-      if (!isTestEnv && Date.now() <= resolveDeadline - 800) {
+      if (allowDvbTranscode && !isTestEnv && Date.now() <= resolveDeadline - 800) {
         const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
         if (dvbPath) {
           const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
@@ -2532,7 +2536,7 @@ export async function resolveProviderLiveManifest(
         }
       }
 
-      if (preferredProto === 'ts' && !accountIsCooling && Date.now() <= resolveDeadline) {
+      if ((preferredProto === 'ts' || !allowDvbTranscode) && !accountIsCooling && Date.now() <= resolveDeadline) {
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
@@ -3141,7 +3145,7 @@ export async function probeProviderLiveHealth(
   try {
     let manifestTimedOut = false;
     const manifest = await Promise.race([
-      resolveProviderLiveManifest(providerId, cleanId),
+      resolveProviderLiveManifest(providerId, cleanId, '', { allowDvbTranscode: false }),
       new Promise<null>((resolve) =>
         setTimeout(() => {
           manifestTimedOut = true;
@@ -3222,32 +3226,42 @@ export async function probeProviderLiveHealth(
     if (segTokenMatch?.[1]) {
       let segTimedOut = false;
       const seg = await Promise.race([
-        fetchProviderOpaqueSegment(segTokenMatch[1], 'bytes=0-393215', {
-          maxBytes: 393_216,
-          timeoutMs: 2_600,
+        fetchProviderOpaqueSegment(segTokenMatch[1], 'bytes=0-196607', {
+          maxBytes: 196_608,
+          timeoutMs: 2_800,
           skipCurl: true,
         }).catch(() => null),
         new Promise<null>((r) =>
           setTimeout(() => {
             segTimedOut = true;
             r(null);
-          }, 2_700)
+          }, 2_900)
         ),
       ]);
       if (!seg || !seg.buffer || seg.buffer.length < 564) {
-        if (!segTimedOut) {
-          brokenLiveStreamCache.set(streamKey, true);
+        if (segTimedOut) {
+          const softScore = Math.max(400, (height || 720) - 180);
+          return {
+            ok: true,
+            latencyMs: Date.now() - startedAt,
+            width,
+            height,
+            fps,
+            bitrateKbps,
+            qualityScore: softScore,
+            macroblockErrors: 0,
+            mseIncompatible: false,
+            videoCodec,
+            audioCodec,
+          };
         }
+        brokenLiveStreamCache.set(streamKey, true);
         const deadSegRes: LiveHealthProbeResult = {
           ok: false,
           latencyMs: Date.now() - startedAt,
-          reason: segTimedOut
-            ? 'Tiempo de espera agotado al recibir segmento inicial'
-            : 'Segmento de vídeo inaccesible o error 502 en origen',
+          reason: 'Segmento de vídeo inaccesible o error 502 en origen',
         };
-        if (!segTimedOut) {
-          liveHealthProbeCache.set(streamKey, deadSegRes);
-        }
+        liveHealthProbeCache.set(streamKey, deadSegRes);
         return deadSegRes;
       }
 

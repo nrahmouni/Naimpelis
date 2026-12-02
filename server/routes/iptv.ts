@@ -626,20 +626,41 @@ export function registerIptvAndTdtRoutes(
 
     const publicOrigin = getPublicOrigin(req);
     const forceAacOverride = req.query.aac === '1';
+    const isProbeReq =
+      req.method === 'HEAD' ||
+      req.query.probe === '1' ||
+      req.headers['x-riffan-probe'] === '1';
     const cached = iptvChannelResolveCache.get(channel.id);
     if (cached && Date.now() - cached.ts < (cached.isDvb ? 10 * 60 * 1000 : 45_000)) {
       if (cached.isDvb) {
-        const activeDvbPath = getActiveDvbSessionPath(cached.rawM3u8Url);
+        const activeDvbPath = getActiveDvbSessionPath(cached.rawM3u8Url, 'hd', !isProbeReq);
         const dvbText =
-          (activeDvbPath && readLiveDvbPlaylistForIptv(activeDvbPath, publicOrigin)) ||
-          (await resolveDvbIptvPlaylistText(
-            cached.rawM3u8Url,
-            cached.referer,
-            publicOrigin
-          ));
+          (activeDvbPath &&
+            readLiveDvbPlaylistForIptv(activeDvbPath, publicOrigin, {
+              touchSession: !isProbeReq,
+            })) ||
+          (!isProbeReq
+            ? await resolveDvbIptvPlaylistText(cached.rawM3u8Url, cached.referer, publicOrigin)
+            : null);
         if (dvbText) {
           cached.ts = Date.now();
           return sendIptvM3u8Response(res, dvbText);
+        }
+        if (isProbeReq) {
+          const probeManifest = await fetchUpstreamManifestText(cached.rawM3u8Url, cached.referer, true);
+          if (probeManifest) {
+            return sendIptvM3u8Response(
+              res,
+              rewriteManifestForSamsungIptv(
+                trimLiveDvrManifestForIptv(probeManifest.text, 6),
+                probeManifest.finalUrl,
+                cached.referer,
+                true,
+                false,
+                publicOrigin
+              )
+            );
+          }
         }
         iptvChannelResolveCache.delete(channel.id);
       } else {
@@ -769,7 +790,8 @@ export function registerIptvAndTdtRoutes(
             belixStreamId,
             publicOrigin,
             belixSessionKey,
-            channel.name
+            channel.name,
+            { allowDvbTranscode: !isProbeReq }
           );
           if (!belixManifest) {
             markTrackDown(sourceUrl, 503);
@@ -790,10 +812,13 @@ export function registerIptvAndTdtRoutes(
           if (isDvbHeadendStream(cleanUrl)) {
             if (triedDvbUrls.has(cleanUrl)) return null;
             triedDvbUrls.add(cleanUrl);
-            const activeDvbPath = getActiveDvbSessionPath(cleanUrl);
+            const activeDvbPath = getActiveDvbSessionPath(cleanUrl, 'hd', !isProbeReq);
             const dvbPlaylist =
-              (activeDvbPath && readLiveDvbPlaylistForIptv(activeDvbPath, publicOrigin)) ||
-              (await resolveDvbIptvPlaylistText(cleanUrl, referer, publicOrigin));
+              (activeDvbPath &&
+                readLiveDvbPlaylistForIptv(activeDvbPath, publicOrigin, {
+                  touchSession: !isProbeReq,
+                })) ||
+              (!isProbeReq ? await resolveDvbIptvPlaylistText(cleanUrl, referer, publicOrigin) : null);
             if (dvbPlaylist) {
               return {
                 rewritten: dvbPlaylist,

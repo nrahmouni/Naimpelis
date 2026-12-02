@@ -160,3 +160,4 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </React.StrictMode>
 );
+(window as Window & { __riffanBootMounted?: boolean }).__riffanBootMounted = true;

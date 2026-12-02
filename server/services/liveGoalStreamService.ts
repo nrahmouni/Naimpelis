@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import type { FootballMatchDetails, FootballMatchTimelineEvent } from '../../src/types.ts';
 import { fetchRealFootballMatchDetails } from './footballLiveService.ts';
+import { livePushHub } from './livePushHub.ts';
 import { logger } from '../utils/logger.ts';
 
 export interface LiveGoalSseEvent {
@@ -39,6 +40,7 @@ interface MatchWatcherState {
   key: string;
   params: LiveMatchStreamQuery;
   clients: Set<Response>;
+  sharedSubscribers: Set<string>;
   lastSnapshot: FootballMatchDetails | null;
   lastSnapshotJson: string;
   pollTimer: ReturnType<typeof setInterval> | null;
@@ -49,6 +51,10 @@ interface MatchWatcherState {
 const POLL_INTERVAL_MS = 4_500;
 const HEARTBEAT_INTERVAL_MS = 15_000;
 const watchers = new Map<string, MatchWatcherState>();
+
+livePushHub.onMatchSubscriptionClosed((clientId, prevKey) => {
+  detachSharedSseMatchSubscriber(clientId, prevKey);
+});
 
 export function buildCanonicalWatchMatchKey(params: LiveMatchStreamQuery): string {
   const fotmob = String(params.fotmobMatchId || '').replace(/\D/g, '');
@@ -194,7 +200,7 @@ function broadcastToWatcher(watcher: MatchWatcherState, eventName: string, paylo
 }
 
 async function pollWatcherOnce(watcher: MatchWatcherState): Promise<void> {
-  if (watcher.inFlight || watcher.clients.size === 0) return;
+  if (watcher.inFlight || (watcher.clients.size === 0 && watcher.sharedSubscribers.size === 0)) return;
   watcher.inFlight = true;
   try {
     const details = await fetchRealFootballMatchDetails({
@@ -214,13 +220,19 @@ async function pollWatcherOnce(watcher: MatchWatcherState): Promise<void> {
     if (diff.changed || nextJson !== watcher.lastSnapshotJson) {
       watcher.lastSnapshotJson = nextJson;
       broadcastToWatcher(watcher, 'snapshot', { details });
+      livePushHub.broadcastToMatchSubscribers(watcher.key, 'match:snapshot', {
+        matchKey: watcher.key,
+        details,
+      });
     }
 
     for (const g of diff.goalEvents) {
       broadcastToWatcher(watcher, 'goal', g);
+      livePushHub.broadcastToMatchSubscribers(watcher.key, 'match:goal', g);
     }
     for (const varEv of diff.disallowedGoalEvents) {
       broadcastToWatcher(watcher, 'goal_disallowed', varEv);
+      livePushHub.broadcastToMatchSubscribers(watcher.key, 'match:goal_disallowed', varEv);
     }
   } catch (err) {
     logger.debug({ err: (err as Error)?.message, key: watcher.key }, 'live_goal_sse_poll_error');
@@ -243,21 +255,7 @@ function disposeWatcher(key: string): void {
   watchers.delete(key);
 }
 
-export function subscribeMatchEventsStream(
-  req: Request,
-  res: Response,
-  params: LiveMatchStreamQuery
-): void {
-  req.setTimeout(0);
-  res.setTimeout(0);
-
-  res.status(200);
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-store, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders?.();
-
+function createOrGetWatcher(params: LiveMatchStreamQuery): MatchWatcherState {
   const key = buildCanonicalWatchMatchKey(params);
   let watcher = watchers.get(key);
   if (!watcher) {
@@ -265,6 +263,7 @@ export function subscribeMatchEventsStream(
       key,
       params,
       clients: new Set<Response>(),
+      sharedSubscribers: new Set<string>(),
       lastSnapshot: null,
       lastSnapshotJson: '',
       pollTimer: null,
@@ -291,6 +290,69 @@ export function subscribeMatchEventsStream(
     }, HEARTBEAT_INTERVAL_MS);
     watcher.pingTimer.unref?.();
   }
+  return watcher;
+}
+
+export function detachSharedSseMatchSubscriber(clientId: string, explicitMatchKey?: string): void {
+  if (explicitMatchKey) {
+    const watcher = watchers.get(explicitMatchKey);
+    if (watcher) {
+      watcher.sharedSubscribers.delete(clientId);
+      if (watcher.clients.size === 0 && watcher.sharedSubscribers.size === 0) {
+        disposeWatcher(explicitMatchKey);
+      }
+    }
+    return;
+  }
+  const prevKey = livePushHub.setPublicClientMatch(clientId, null);
+  for (const [key, watcher] of watchers.entries()) {
+    if (watcher.sharedSubscribers.delete(clientId) || key === prevKey) {
+      if (watcher.clients.size === 0 && watcher.sharedSubscribers.size === 0) {
+        disposeWatcher(key);
+      }
+    }
+  }
+}
+
+export function attachSharedSseMatchSubscriber(
+  clientId: string,
+  params: LiveMatchStreamQuery
+): string {
+  const nextKey = buildCanonicalWatchMatchKey(params);
+  const prevKey = livePushHub.setPublicClientMatch(clientId, nextKey);
+  if (prevKey && prevKey !== nextKey) {
+    detachSharedSseMatchSubscriber(clientId, prevKey);
+  }
+  const watcher = createOrGetWatcher(params);
+  watcher.sharedSubscribers.add(clientId);
+  if (watcher.lastSnapshot) {
+    livePushHub.sendToPublicClient(clientId, 'match:snapshot', {
+      matchKey: watcher.key,
+      details: watcher.lastSnapshot,
+    });
+  } else {
+    void pollWatcherOnce(watcher);
+  }
+  return watcher.key;
+}
+
+export function subscribeMatchEventsStream(
+  req: Request,
+  res: Response,
+  params: LiveMatchStreamQuery
+): void {
+  req.setTimeout(0);
+  res.setTimeout(0);
+
+  res.status(200);
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-store, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const watcher = createOrGetWatcher(params);
+  const key = watcher.key;
 
   watcher.clients.add(res);
   res.write(`retry: 3500\n\n`);
@@ -305,7 +367,7 @@ export function subscribeMatchEventsStream(
     const active = watchers.get(key);
     if (!active) return;
     active.clients.delete(res);
-    if (active.clients.size === 0) {
+    if (active.clients.size === 0 && active.sharedSubscribers.size === 0) {
       disposeWatcher(key);
     }
   };

@@ -21,8 +21,15 @@ export interface SpaFrontendMountDeps {
 
 export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDeps): void {
   const { rootDir, isProd, httpServer, getPublicOrigin, sendSmartTvReceiverHtml } = deps;
+  const distDir = path.resolve(rootDir, 'dist');
+  const distIndex = path.join(distDir, 'index.html');
+  const serveBuiltDist =
+    isProd ||
+    (process.env.DISABLE_HMR === 'true' &&
+      process.env.FORCE_VITE_DEV !== '1' &&
+      fs.existsSync(distIndex));
 
-  if (!isProd) {
+  if (!serveBuiltDist) {
     let viteMiddleware: express.RequestHandler | null = null;
     let viteInstance: {
       transformIndexHtml: (url: string, html: string) => Promise<string>;
@@ -112,8 +119,6 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
     return;
   }
 
-  const distDir = path.resolve(rootDir, 'dist');
-  const distIndex = path.join(distDir, 'index.html');
   let cachedDistIndexHtml: string | null = null;
 
   if (fs.existsSync(distDir)) {

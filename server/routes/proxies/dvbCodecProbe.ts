@@ -1,3 +1,4 @@
+import os from 'os';
 import { spawn } from 'child_process';
 import { fetch as undiciFetch } from 'undici';
 import { TDT_DVB_UA } from '../../extractors/httpHelpers.ts';
@@ -144,6 +145,11 @@ export async function probeDvbStreamFromBuffer(
       'json',
       'pipe:0',
     ]);
+    try {
+      if (proc.pid) os.setPriority(proc.pid, 15);
+    } catch {
+      // ignore
+    }
 
     const finish = (val: ProbedStreamCodecInfo | null) => {
       if (settled) return;
@@ -215,6 +221,11 @@ export async function probeDvbStreamCodec(
     const stdoutChunks: Buffer[] = [];
     let stderrStr = '';
     const proc = spawn(FFPROBE_BIN, probeArgs);
+    try {
+      if (proc.pid) os.setPriority(proc.pid, 15);
+    } catch {
+      // ignore
+    }
 
     const finish = (val: ProbedStreamCodecInfo | null) => {
       if (settled) return;
@@ -399,7 +410,7 @@ export function buildDvbLiveFfmpegArgs(options: {
       '-force_key_frames',
       'expr:gte(t,n_forced*2)',
       '-threads',
-      '0',
+      isFastProfile ? '1' : '2',
       ...audioCodecArgs,
     ];
   }

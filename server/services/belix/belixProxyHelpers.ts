@@ -158,9 +158,11 @@ export async function fetchBelixPlaylistText(
 export async function resolveBelixManifestForSession(
   session: BelixSessionCredentials | null,
   streamId: string,
-  originPrefix = ''
+  originPrefix = '',
+  options?: { allowDvbTranscode?: boolean }
 ): Promise<string | null> {
   if (!session) return null;
+  const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   if (!/^[a-zA-Z0-9_-]{1,24}$/.test(cleanId)) return null;
 
@@ -172,17 +174,19 @@ export async function resolveBelixManifestForSession(
   // Fast path: reuse an active FFmpeg HLS relay for the .ts stream if already warm (0.2ms, 0 new upstream sockets)
   const tsUrl = `${session.origin}/live/${u}/${p}/${idEnc}.ts`;
   await assertSafeProxyUrl(tsUrl);
-  const warmPath = getActiveDvbSessionPath(tsUrl, 'hd');
+  const warmPath = getActiveDvbSessionPath(tsUrl, 'hd', allowDvbTranscode);
   if (warmPath) {
-    const warmManifest = readLiveDvbPlaylistForIptv(warmPath, originPrefix);
+    const warmManifest = readLiveDvbPlaylistForIptv(warmPath, originPrefix, {
+      touchSession: allowDvbTranscode,
+    });
     if (warmManifest) return warmManifest;
   }
 
   // In live runtime, Xtream .ts streams push a pre-buffered MPEG-TS burst in ~0.5-2.4s and allow
   // clean 2-second monotonic HLS segments with a single portal connection (while .m3u8 edges often
-  // stall or return static MEDIA-SEQUENCE:0 10s chunks). Keep .m3u8 first in Vitest unit tests.
+  // stall or return static MEDIA-SEQUENCE:0 10s chunks). Keep .m3u8 first in Vitest unit tests or probes.
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-  const preferTsRelay = !isTestEnv;
+  const preferTsRelay = !isTestEnv && allowDvbTranscode;
   if (preferTsRelay) {
     const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
     if (dvbPath) {
@@ -203,7 +207,7 @@ export async function resolveBelixManifestForSession(
     return rewritePlaylistWithOpaqueTokens(loaded.text, loaded.baseUrl, referer, originPrefix);
   }
 
-  if (!preferTsRelay) {
+  if (!preferTsRelay && allowDvbTranscode) {
     const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
     if (dvbPath) {
       return readLiveDvbPlaylistForIptv(dvbPath, originPrefix);

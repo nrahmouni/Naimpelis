@@ -184,7 +184,9 @@ export async function probeChannelTrack(
     if (provMatch) {
       const t0 = Date.now();
       const manifest = await Promise.race([
-        resolveProviderLiveManifest(decodeURIComponent(provMatch[1]), decodeURIComponent(provMatch[2]), ''),
+        resolveProviderLiveManifest(decodeURIComponent(provMatch[1]), decodeURIComponent(provMatch[2]), '', {
+          allowDvbTranscode: false,
+        }),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), options?.timeoutMs ?? 2600)),
       ]).catch(() => null);
       const latencyMs = Math.max(1, Date.now() - t0);
@@ -228,7 +230,7 @@ export async function probeChannelTrack(
     }
     const t0 = Date.now();
     const manifest = await Promise.race([
-      resolveProviderLiveManifest(providerId, streamId, ''),
+      resolveProviderLiveManifest(providerId, streamId, '', { allowDvbTranscode: false }),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), options?.timeoutMs ?? 2500)),
     ]).catch(() => null);
     const latencyMs = Math.max(1, Date.now() - t0);

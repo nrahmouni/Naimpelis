@@ -332,8 +332,12 @@ export function registerProvidersRoutes(
       return;
     }
 
+    const isProbeReq =
+      req.query.probe === '1' || req.headers['x-riffan-probe'] === '1';
     const probeStarted = Date.now();
-    const manifest = await resolveProviderLiveManifest(providerId, streamId, absOrigin);
+    const manifest = await resolveProviderLiveManifest(providerId, streamId, absOrigin, {
+      allowDvbTranscode: !isProbeReq,
+    });
     recordProviderModeOutcome(providerId, 'live', Boolean(manifest), Date.now() - probeStarted);
     if (!manifest) {
       res.status(502).json({ success: false, error: 'Canal no disponible temporalmente' });

@@ -37,9 +37,18 @@ let cachedRuntimeFontconfigPath: string | null = null;
 export type ClipInputFormat = 'ts' | 'fmp4' | 'mp4' | 'webm';
 export type ClipCropMode = 'letterbox' | 'smart_pan';
 
-const MAX_CONCURRENT_RENDERS = 2;
+const MAX_CONCURRENT_RENDERS = 1;
 let activeRenderJobs = 0;
 const renderWaitQueue: Array<() => void> = [];
+
+function applyLowCpuPriority(pid: number | undefined, priority = 15): void {
+  if (!pid || !Number.isFinite(pid)) return;
+  try {
+    os.setPriority(pid, priority);
+  } catch {
+    // ignore if runtime disallows process priority adjustment
+  }
+}
 
 export async function runWithClipRenderQueue<T>(task: () => Promise<T>): Promise<T> {
   if (activeRenderJobs >= MAX_CONCURRENT_RENDERS) {
@@ -265,7 +274,7 @@ export function parseDemuxedAvPacket(rawBuffer: Buffer): {
 
 export function probeClipDurationSec(filePath: string): Promise<number | null> {
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       FFPROBE_BIN,
       ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', filePath],
       { timeout: 3500 },
@@ -278,6 +287,7 @@ export function probeClipDurationSec(filePath: string): Promise<number | null> {
         resolve(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
       }
     );
+    applyLowCpuPriority(child.pid, 15);
   });
 }
 
@@ -291,7 +301,7 @@ export interface ClipVideoSpec {
 
 export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | null> {
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       FFPROBE_BIN,
       [
         '-v',
@@ -335,6 +345,7 @@ export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | nu
         }
       }
     );
+    applyLowCpuPriority(child.pid, 15);
   });
 }
 
@@ -355,6 +366,7 @@ export function runFfmpegClipRender(
         ...resolveFontconfigEnv(),
       },
     });
+    applyLowCpuPriority(child.pid, 15);
     let stderr = '';
     let settled = false;
 
@@ -440,6 +452,7 @@ function runFfmpegPipeOutput(args: string[], timeoutMs = 8_000): Promise<Buffer>
       stdio: ['ignore', 'pipe', 'ignore'],
       env: { ...process.env, ...resolveFontconfigEnv() },
     });
+    applyLowCpuPriority(child.pid, 15);
     const chunks: Buffer[] = [];
     let settled = false;
     const finish = (buf: Buffer) => {
@@ -472,7 +485,7 @@ export async function detectAudioPeakEnvelope(
   audioSourcePath: string,
   inputFormat: ClipInputFormat = 'mp4'
 ): Promise<{ peakSec: number | null; peaks: number[]; durationSec: number }> {
-  const args: string[] = ['-y', '-loglevel', 'error'];
+  const args: string[] = ['-y', '-loglevel', 'error', '-threads', '1'];
   if (inputFormat === 'ts') args.push('-f', 'mpegts');
   args.push('-i', audioSourcePath, '-vn', '-ar', '8000', '-ac', '1', '-f', 's16le', 'pipe:1');
 
@@ -566,7 +579,7 @@ export async function detectHorizontalActionPanRatio(
   const W = 96;
   const H = 54;
   const frameBytes = W * H * 3;
-  const args: string[] = ['-y', '-loglevel', 'error'];
+  const args: string[] = ['-y', '-loglevel', 'error', '-threads', '1'];
   if (inputFormat === 'ts') args.push('-f', 'mpegts');
   args.push(
     '-i',
@@ -643,6 +656,8 @@ export async function extractClipFilmstripAndPeaks(
         '-y',
         '-loglevel',
         'error',
+        '-threads',
+        '1',
         '-i',
         inputPath,
         '-vf',
@@ -704,7 +719,7 @@ export async function compileHighlightsConcat(
   const aspect = options?.aspectRatio === '9:16' ? '9:16' : '16:9';
   const outW = aspect === '9:16' ? 576 : 1024;
   const outH = aspect === '9:16' ? 1024 : 576;
-  const threads = options?.threads ?? 0;
+  const threads = options?.threads ?? 1;
   const specs = await Promise.all(safeList.map((p) => probeClipVideoSpec(p)));
   const durations = await Promise.all(safeList.map((p) => probeClipDurationSec(p)));
   const allHaveAudio = specs.every((s) => s !== null && s.hasAudio);
@@ -890,7 +905,10 @@ export async function compileHighlightsConcatTurbo(
     }
   }
 
-  await compileHighlightsConcat(safeList, outputPath, clipTitle, options);
+  await compileHighlightsConcat(safeList, outputPath, clipTitle, {
+    ...options,
+    threads: options?.threads ?? 1,
+  });
 }
 
 export async function extractClipPosterBuffer(
@@ -980,7 +998,7 @@ export function buildClipFfmpegArgs(opts: {
   const logoInputIdx = hasSeparateAudio ? 2 : 1;
   const audioMap = hasSeparateAudio ? '1:a?' : '0:a?';
 
-  const ffArgs: string[] = ['-y', '-threads', '0'];
+  const ffArgs: string[] = ['-y', '-threads', '1'];
   const hasStartOffset =
     typeof startOffsetSec === 'number' && Number.isFinite(startOffsetSec) && startOffsetSec > 0.1;
 

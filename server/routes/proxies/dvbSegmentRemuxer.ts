@@ -1,3 +1,4 @@
+import os from 'os';
 import { spawn } from 'child_process';
 import {
   curlGetBuffer,
@@ -18,7 +19,7 @@ interface DvbTranscodeTask {
   highPriority: boolean;
 }
 let activeDvbTranscodes = 0;
-const MAX_CONCURRENT_DVB_TRANSCODES = 4;
+const MAX_CONCURRENT_DVB_TRANSCODES = 2;
 const dvbTranscodeQueue: DvbTranscodeTask[] = [];
 
 export function scheduleDvbTranscode<T>(fn: () => Promise<T>, highPriority: boolean): Promise<T> {
@@ -101,6 +102,8 @@ export function remuxDvbTsToAacWithHealth(options: {
             '-hide_banner',
             '-loglevel',
             'error',
+            '-threads',
+            '1',
             '-fflags',
             '+genpts+discardcorrupt',
             '-f',
@@ -136,6 +139,11 @@ export function remuxDvbTsToAacWithHealth(options: {
             'mpegts',
             'pipe:1',
           ]);
+          try {
+            if (ff.pid) os.setPriority(ff.pid, 10);
+          } catch {
+            // ignore
+          }
 
           const outChunks: Buffer[] = [];
           const safetyTimer = setTimeout(() => {

@@ -155,8 +155,41 @@ function mapRawBoardToSportsMatches(
 let sharedPushSource: EventSource | null = null;
 let sharedPushSubscribers = 0;
 let sharedPushConnected = false;
+let sharedPushClientId: string | null = null;
+let pendingMatchSubscription: Record<string, string | undefined> | null = null;
 
-function useLiveCatalogPush(enabled: boolean) {
+async function syncMatchSubscriptionOnServer(
+  clientId: string,
+  sub: Record<string, string | undefined> | null
+): Promise<void> {
+  try {
+    await fetch('/api/events/match-subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(sub ? { clientId, ...sub } : { clientId, clear: true }),
+    });
+  } catch {
+    // non-fatal; initial details fetch + visibility fallback still keep view hydrated
+  }
+}
+
+export function subscribeMatchOnSharedSse(
+  matchParams: {
+    eventId?: string;
+    fotmobMatchId?: string;
+    leagueSlug?: string;
+    homeTeam?: string;
+    awayTeam?: string;
+    dateKey?: string;
+  } | null
+): void {
+  pendingMatchSubscription = matchParams ? { ...matchParams } : null;
+  if (sharedPushClientId) {
+    void syncMatchSubscriptionOnServer(sharedPushClientId, pendingMatchSubscription);
+  }
+}
+
+export function useLiveCatalogPush(enabled: boolean) {
   useEffect(() => {
     if (!enabled || typeof window === 'undefined' || typeof EventSource === 'undefined') {
       return undefined;
@@ -164,15 +197,49 @@ function useLiveCatalogPush(enabled: boolean) {
     sharedPushSubscribers += 1;
     if (!sharedPushSource) {
       try {
+        const dispatchSseJson = (windowEventName: string, rawData: string) => {
+          try {
+            const detail = JSON.parse(rawData || '{}');
+            window.dispatchEvent(new CustomEvent(windowEventName, { detail }));
+          } catch {
+            // ignore malformed SSE payload
+          }
+        };
         const es = new EventSource('/api/events/stream');
-        es.addEventListener('connected', () => {
+        es.addEventListener('connected', (ev) => {
           sharedPushConnected = true;
+          try {
+            const parsed = JSON.parse((ev as MessageEvent).data || '{}') as { id?: string };
+            if (typeof parsed?.id === 'string' && parsed.id) {
+              sharedPushClientId = parsed.id;
+              if (pendingMatchSubscription) {
+                void syncMatchSubscriptionOnServer(sharedPushClientId, pendingMatchSubscription);
+              }
+            }
+          } catch {
+            // ignore
+          }
         });
         es.addEventListener('scores:update', () => {
           void queryClient.invalidateQueries({ queryKey: ['sports', 'live-scores'] });
         });
         es.addEventListener('football-board:update', () => {
           void queryClient.invalidateQueries({ queryKey: ['sports', 'football-board-home'] });
+        });
+        es.addEventListener('auto_goal:saved', (ev) => {
+          dispatchSseJson('riffan:auto-goal-saved', (ev as MessageEvent).data);
+        });
+        es.addEventListener('match_recap:saved', (ev) => {
+          dispatchSseJson('riffan:match-recap-saved', (ev as MessageEvent).data);
+        });
+        es.addEventListener('match:snapshot', (ev) => {
+          dispatchSseJson('riffan:match-snapshot', (ev as MessageEvent).data);
+        });
+        es.addEventListener('match:goal', (ev) => {
+          dispatchSseJson('riffan:match-goal', (ev as MessageEvent).data);
+        });
+        es.addEventListener('match:goal_disallowed', (ev) => {
+          dispatchSseJson('riffan:match-goal-disallowed', (ev as MessageEvent).data);
         });
         es.addEventListener('feature-flags:update', (ev) => {
           try {
@@ -188,10 +255,12 @@ function useLiveCatalogPush(enabled: boolean) {
         });
         es.onerror = () => {
           sharedPushConnected = false;
+          sharedPushClientId = null;
         };
         sharedPushSource = es;
       } catch {
         sharedPushConnected = false;
+        sharedPushClientId = null;
       }
     }
 
@@ -201,6 +270,7 @@ function useLiveCatalogPush(enabled: boolean) {
         sharedPushSource.close();
         sharedPushSource = null;
         sharedPushConnected = false;
+        sharedPushClientId = null;
       }
     };
   }, [enabled]);

@@ -141,7 +141,13 @@ export function registerBelixRoutes(
     const channelHint = String(req.query.name || '').trim();
     const originPrefix = resolveBelixOriginPrefix(req, deps?.getPublicOrigin);
     const sessionKey = getBelixSessionKey(req);
-    const manifest = await resolveBelixManifest(streamId, originPrefix, sessionKey, channelHint);
+    const isProbeReq =
+      req.method === 'HEAD' ||
+      req.query.probe === '1' ||
+      req.headers['x-riffan-probe'] === '1';
+    const manifest = await resolveBelixManifest(streamId, originPrefix, sessionKey, channelHint, {
+      allowDvbTranscode: !isProbeReq,
+    });
     if (!manifest) {
       return res.status(503).send('Belix live stream unavailable');
     }

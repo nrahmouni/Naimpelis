@@ -92,7 +92,8 @@ const inFlightSportsDirect = new Map<
 async function verifyCleanFrameCached(m3u: string, m3uUrl: string, referer: string): Promise<boolean> {
   const now = Date.now();
   const cached = verifiedCleanFrameCache.get(m3uUrl);
-  if (cached && now - cached.ts < 120_000) {
+  const ttlMs = cached?.ok ? 120_000 : 45_000;
+  if (cached && now - cached.ts < ttlMs) {
     return cached.ok;
   }
   const ok = await verifyM3u8HasCleanVideoFrame(m3u, m3uUrl, referer);

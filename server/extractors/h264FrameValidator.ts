@@ -2,6 +2,7 @@ import { LruTtlCache } from '../utils/lruCache.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { CHROME_UA, curlGetText } from './httpHelpers.ts';
 import { probeDvbStreamFromBuffer } from '../routes/proxies/dvbCodecProbe.ts';
+import { probeVisualStreamHealth } from '../services/visualStreamVerifier.ts';
 
 const FRAME_W = 160;
 const FRAME_H = 90;
@@ -272,8 +273,24 @@ export async function verifyM3u8HasCleanVideoFrame(
     }
 
     const bufCheck = validateH264StreamBuffer(sampleBuf);
-    liveFrameHealthCache.set(m3uUrl, bufCheck.valid);
-    return bufCheck.valid;
+    if (!bufCheck.valid) {
+      liveFrameHealthCache.set(m3uUrl, false);
+      return false;
+    }
+
+    if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
+      const visualCheck = await probeVisualStreamHealth({
+        sourceUrl: m3uUrl,
+        force: true,
+      }).catch(() => null);
+      if (visualCheck?.status === 'slate_waiting') {
+        liveFrameHealthCache.set(m3uUrl, false);
+        return false;
+      }
+    }
+
+    liveFrameHealthCache.set(m3uUrl, true);
+    return true;
   } catch {
     return true;
   }

@@ -288,7 +288,8 @@ async function fetchClipApiJson<T>(
         }
       }
 
-      const isTransientStatus = res.status === 502 || res.status === 503 || res.status === 504;
+      const isTransientStatus =
+        res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504;
       if (!looksHtml && !isTransientStatus) {
         return { status: res.status, data: parsed, rawText: lastText };
       }
@@ -296,6 +297,17 @@ async function fetchClipApiJson<T>(
       if (attempt === attempts - 1) {
         return { status: res.status, data: parsed, rawText: lastText };
       }
+      const retryAfterRaw = Number(res.headers.get('retry-after') || '');
+      const retryAfterMs =
+        Number.isFinite(retryAfterRaw) && retryAfterRaw > 0
+          ? Math.min(6_000, Math.max(1_000, Math.round(retryAfterRaw * 1_000)))
+          : null;
+      const waitMs =
+        res.status === 429
+          ? retryAfterMs ?? Math.min(6_000, 1_100 * 2 ** attempt)
+          : 850 * (attempt + 1);
+      await new Promise((r) => setTimeout(r, waitMs));
+      continue;
     } catch (err) {
       if (attempt === attempts - 1) throw err;
     }

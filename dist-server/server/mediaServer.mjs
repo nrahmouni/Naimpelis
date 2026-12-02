@@ -126,6 +126,228 @@ var init_logger = __esm({
   }
 });
 
+// server/services/runtimeMetricsCollector.ts
+import os2 from "os";
+import { monitorEventLoopDelay } from "perf_hooks";
+var RuntimeMetricsCollector, runtimeMetrics;
+var init_runtimeMetricsCollector = __esm({
+  "server/services/runtimeMetricsCollector.ts"() {
+    "use strict";
+    RuntimeMetricsCollector = class {
+      eventLoopMonitor = null;
+      lastCpuUsage = process.cpuUsage();
+      lastCpuSampleAt = Date.now();
+      latestCpuPercent = 0;
+      httpCounters = {
+        totalRequests: 0,
+        errors5xx: 0,
+        rateLimited429: 0,
+        avgLatencyMs: 0
+      };
+      latencyWindow = [];
+      media = {
+        hlsRequests: 0,
+        tsRequests: 0,
+        dvbRequests: 0,
+        embedRequests: 0,
+        belixRequests: 0,
+        musicProxyRequests: 0,
+        activeMediaStreams: 0,
+        totalBytesProxied: 0,
+        nativeFetchSuccess: 0,
+        curlFallbackCount: 0,
+        directPlayEvaluated: 0,
+        directPlayEligible: 0,
+        vodManifestCacheHits: 0,
+        dvbTranscodeSuccess: 0,
+        dvbTranscodeErrors: 0
+      };
+      aiMetrics = {
+        totalRequests: 0,
+        fallbackResponses: 0,
+        rateLimit429Count: 0,
+        overload503Count: 0,
+        liveVoiceSessions: 0
+      };
+      workerStats = {
+        mode: "in-process",
+        healthy: true,
+        sweepsCompleted: 0,
+        lastSweepDurationMs: 0,
+        lastSweepAt: 0,
+        lastError: null
+      };
+      clientVitals = [];
+      adminEvents = [];
+      latencyHistory = [];
+      constructor() {
+        try {
+          this.eventLoopMonitor = monitorEventLoopDelay({ resolution: 20 });
+          this.eventLoopMonitor.enable();
+        } catch {
+          this.eventLoopMonitor = null;
+        }
+      }
+      sampleSystemTick() {
+        const now = Date.now();
+        const elapsedMs = Math.max(100, now - this.lastCpuSampleAt);
+        const diff = process.cpuUsage(this.lastCpuUsage);
+        this.lastCpuUsage = process.cpuUsage();
+        this.lastCpuSampleAt = now;
+        const cpuCount = Math.max(1, os2.cpus()?.length || 1);
+        const totalMicros = diff.user + diff.system;
+        const pct = totalMicros / (elapsedMs * 1e3 * cpuCount) * 100;
+        this.latestCpuPercent = Number(Math.min(100, Math.max(0, pct)).toFixed(1));
+        const mem = process.memoryUsage();
+        const el = this.getEventLoopStats();
+        this.latencyHistory.push({
+          ts: now,
+          eventLoopP95Ms: el.p95Ms,
+          httpAvgMs: this.httpCounters.avgLatencyMs,
+          rssMb: Math.round(mem.rss / (1024 * 1024))
+        });
+        if (this.latencyHistory.length > 60) {
+          this.latencyHistory.shift();
+        }
+      }
+      getEventLoopStats() {
+        if (!this.eventLoopMonitor) {
+          return { minMs: 0, meanMs: 0, p95Ms: 0, p99Ms: 0, maxMs: 0 };
+        }
+        const toMs = (ns) => Number((Math.max(0, ns) / 1e6).toFixed(2));
+        return {
+          minMs: toMs(this.eventLoopMonitor.min),
+          meanMs: toMs(this.eventLoopMonitor.mean),
+          p95Ms: toMs(this.eventLoopMonitor.percentile(95)),
+          p99Ms: toMs(this.eventLoopMonitor.percentile(99)),
+          maxMs: toMs(this.eventLoopMonitor.max)
+        };
+      }
+      recordHttpRequest(statusCode, durationMs) {
+        this.httpCounters.totalRequests += 1;
+        if (statusCode >= 500) this.httpCounters.errors5xx += 1;
+        if (statusCode === 429) this.httpCounters.rateLimited429 += 1;
+        this.latencyWindow.push(Math.max(0, Math.round(durationMs)));
+        if (this.latencyWindow.length > 100) this.latencyWindow.shift();
+        const sum = this.latencyWindow.reduce((a, b) => a + b, 0);
+        this.httpCounters.avgLatencyMs = Math.round(sum / Math.max(1, this.latencyWindow.length));
+      }
+      recordMediaRequest(kind, bytes = 0) {
+        if (kind === "hls") this.media.hlsRequests += 1;
+        else if (kind === "ts") this.media.tsRequests += 1;
+        else if (kind === "dvb") this.media.dvbRequests += 1;
+        else if (kind === "embed") this.media.embedRequests += 1;
+        else if (kind === "belix") this.media.belixRequests += 1;
+        else if (kind === "music") this.media.musicProxyRequests += 1;
+        if (bytes > 0) this.media.totalBytesProxied += bytes;
+      }
+      adjustActiveMediaStreams(delta) {
+        this.media.activeMediaStreams = Math.max(0, this.media.activeMediaStreams + delta);
+      }
+      recordUpstreamTransport(usedCurlFallback, bytes = 0) {
+        if (usedCurlFallback) this.media.curlFallbackCount += 1;
+        else this.media.nativeFetchSuccess += 1;
+        if (bytes > 0) this.media.totalBytesProxied += bytes;
+      }
+      recordDirectPlayDecision(eligible) {
+        this.media.directPlayEvaluated += 1;
+        if (eligible) this.media.directPlayEligible += 1;
+      }
+      recordVodManifestHit() {
+        this.media.vodManifestCacheHits += 1;
+      }
+      recordDvbTranscodeResult(ok) {
+        if (ok) this.media.dvbTranscodeSuccess += 1;
+        else this.media.dvbTranscodeErrors += 1;
+      }
+      recordAiOutcome(outcome) {
+        this.aiMetrics.totalRequests += 1;
+        if (outcome === "fallback") this.aiMetrics.fallbackResponses += 1;
+        if (outcome === "429") this.aiMetrics.rateLimit429Count += 1;
+        if (outcome === "503") this.aiMetrics.overload503Count += 1;
+      }
+      adjustLiveVoiceSessions(delta) {
+        this.aiMetrics.liveVoiceSessions = Math.max(0, this.aiMetrics.liveVoiceSessions + delta);
+      }
+      updateWorkerStatus(patch) {
+        Object.assign(this.workerStats, patch);
+      }
+      recordClientVitals(sample) {
+        const entry = {
+          id: `vital-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          ts: Date.now(),
+          ...sample
+        };
+        this.clientVitals.push(entry);
+        if (this.clientVitals.length > 200) {
+          this.clientVitals.shift();
+        }
+        return entry;
+      }
+      pushAdminEvent(event) {
+        const entry = {
+          id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          ts: Date.now(),
+          ...event
+        };
+        this.adminEvents.unshift(entry);
+        if (this.adminEvents.length > 150) {
+          this.adminEvents.pop();
+        }
+        return entry;
+      }
+      getClientVitalsSummary() {
+        const byPlatform = {};
+        const byVertical = {};
+        for (const s of this.clientVitals) {
+          byVertical[s.vertical] = (byVertical[s.vertical] || 0) + 1;
+          const cur = byPlatform[s.platform] || { count: 0, avgTtfbMs: 0, avgFcpMs: 0, pwaCount: 0 };
+          const nextCount = cur.count + 1;
+          cur.avgTtfbMs = typeof s.ttfbMs === "number" ? Math.round((cur.avgTtfbMs * cur.count + s.ttfbMs) / nextCount) : cur.avgTtfbMs;
+          cur.avgFcpMs = typeof s.fcpMs === "number" ? Math.round((cur.avgFcpMs * cur.count + s.fcpMs) / nextCount) : cur.avgFcpMs;
+          if (s.standalonePwa) cur.pwaCount += 1;
+          cur.count = nextCount;
+          byPlatform[s.platform] = cur;
+        }
+        return {
+          totalSamples: this.clientVitals.length,
+          byPlatform,
+          byVertical,
+          recent: this.clientVitals.slice(-15).reverse()
+        };
+      }
+      getSnapshot() {
+        const mem = process.memoryUsage();
+        return {
+          ts: Date.now(),
+          uptimeSec: Math.round(process.uptime()),
+          nodeVersion: process.version,
+          pid: process.pid,
+          cpuPercent: this.latestCpuPercent,
+          cpuCores: os2.cpus()?.length || 1,
+          memory: {
+            rssMb: Math.round(mem.rss / (1024 * 1024)),
+            heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
+            heapTotalMb: Math.round(mem.heapTotal / (1024 * 1024)),
+            externalMb: Math.round(mem.external / (1024 * 1024)),
+            systemFreeMb: Math.round(os2.freemem() / (1024 * 1024)),
+            systemTotalMb: Math.round(os2.totalmem() / (1024 * 1024))
+          },
+          eventLoop: this.getEventLoopStats(),
+          http: { ...this.httpCounters },
+          media: { ...this.media },
+          ai: { ...this.aiMetrics },
+          worker: { ...this.workerStats },
+          latencyHistory: [...this.latencyHistory],
+          recentEvents: [...this.adminEvents],
+          clientVitals: this.getClientVitalsSummary()
+        };
+      }
+    };
+    runtimeMetrics = new RuntimeMetricsCollector();
+  }
+});
+
 // server/services/distributedStore.ts
 function isDistributedStoreEnabled() {
   return Boolean(UPSTASH_URL && UPSTASH_TOKEN);
@@ -179,10 +401,1750 @@ var init_distributedStore = __esm({
   }
 });
 
+// server/services/footballHelpers/teamMatchingAndFotmobDay.ts
+function normalizeFootballToken(raw) {
+  return String(raw || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+function escapeFotmobRe(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function hasFotmobWholePhrase(hay, phrase) {
+  if (!phrase) return false;
+  return new RegExp(`(?:^|\\s)${escapeFotmobRe(phrase)}(?:$|\\s)`).test(hay);
+}
+function hasFotmobClubConflict(a, b) {
+  const aRealMadrid = /\breal madrid\b/.test(a);
+  const bRealMadrid = /\breal madrid\b/.test(b);
+  const aAtleti = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b/.test(a);
+  const bAtleti = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b/.test(b);
+  if (aRealMadrid && bAtleti && !bRealMadrid || bRealMadrid && aAtleti && !aRealMadrid) return true;
+  const aManUtd = /\b(?:manchester united|manchester utd|man utd)\b/.test(a);
+  const bManUtd = /\b(?:manchester united|manchester utd|man utd)\b/.test(b);
+  const aManCity = /\b(?:manchester city|man city)\b/.test(a);
+  const bManCity = /\b(?:manchester city|man city)\b/.test(b);
+  if (aManUtd && bManCity || bManUtd && aManCity) return true;
+  const aInter = /\b(?:inter milan|internazionale)\b|^inter$/.test(a);
+  const bInter = /\b(?:inter milan|internazionale)\b|^inter$/.test(b);
+  const aMilan = /\bac milan\b|^milan$/.test(a);
+  const bMilan = /\bac milan\b|^milan$/.test(b);
+  if (aInter && bMilan || bInter && aMilan) return true;
+  const aPsg = /\b(?:psg|paris saint germain|paris st germain|paris sg)\b/.test(a);
+  const bPsg = /\b(?:psg|paris saint germain|paris st germain|paris sg)\b/.test(b);
+  const aParisFc = /\bparis fc\b|\bpfc\b/.test(a);
+  const bParisFc = /\bparis fc\b|\bpfc\b/.test(b);
+  if (aPsg && bParisFc || bPsg && aParisFc) return true;
+  return false;
+}
+function doFootballTeamNamesMatch(aRaw, bRaw) {
+  const a = normalizeFootballToken(aRaw);
+  const b = normalizeFootballToken(bRaw);
+  if (!a || !b) return false;
+  if (hasFotmobClubConflict(a, b)) return false;
+  if (a === b) return true;
+  if ((hasFotmobWholePhrase(a, b) || hasFotmobWholePhrase(b, a)) && !STOPWORDS.has(a) && !STOPWORDS.has(b) && Math.min(a.length, b.length) >= 4) {
+    return true;
+  }
+  const aUnderscore = a.replace(/\s+/g, "_");
+  const bUnderscore = b.replace(/\s+/g, "_");
+  const aAliases = TEAM_NORMALIZE_ALIASES[aUnderscore] || [a];
+  const bAliases = TEAM_NORMALIZE_ALIASES[bUnderscore] || [b];
+  for (const al of aAliases) {
+    for (const bl of bAliases) {
+      if (al === bl) return true;
+      if ((hasFotmobWholePhrase(al, bl) || hasFotmobWholePhrase(bl, al)) && !STOPWORDS.has(al) && !STOPWORDS.has(bl) && Math.min(al.length, bl.length) >= 4) {
+        return true;
+      }
+    }
+  }
+  const aTokens = a.split(" ").filter((w) => w.length >= 4 && !STOPWORDS.has(w));
+  const bTokens = b.split(" ").filter((w) => w.length >= 4 && !STOPWORDS.has(w));
+  return aTokens.some((tok) => bTokens.includes(tok));
+}
+function getMadridDateKey(dayOffset = 0) {
+  const d = /* @__PURE__ */ new Date();
+  d.setDate(d.getDate() + dayOffset);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid" }).format(d).replace(/-/g, "");
+}
+async function fetchFotmobDayIndex(dateKeyInput) {
+  const madridToday = getMadridDateKey(0);
+  const dateKey = dateKeyInput && /^\d{8}$/.test(dateKeyInput) ? dateKeyInput : madridToday;
+  const isToday = dateKey === madridToday;
+  const ttlMs = isToday ? 20 * 1e3 : 5 * 60 * 1e3;
+  const cached = fotmobDayCache.get(dateKey);
+  if (cached && Date.now() - cached.ts < ttlMs) {
+    return cached.matches;
+  }
+  try {
+    const res = await fetch(`https://www.fotmob.com/api/data/matches?date=${dateKey}`, {
+      headers: FOTMOB_HEADERS,
+      signal: AbortSignal.timeout(5500)
+    });
+    if (!res.ok) return cached?.matches || [];
+    const data = await res.json();
+    const leagues = Array.isArray(data?.leagues) ? data.leagues : [];
+    const madridTimeFmt = new Intl.DateTimeFormat("es-ES", {
+      timeZone: "Europe/Madrid",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    });
+    const out = [];
+    for (const lg of leagues) {
+      const leagueId = Number(lg?.primaryId || lg?.id || 0);
+      const leagueName = String(lg?.name || "F\xFAtbol").trim();
+      const ccode = String(lg?.ccode || "INT").toUpperCase();
+      const flagIso = CCODE_TO_FLAG[ccode] || "eu";
+      const regionFlagUrl = `https://flagcdn.com/w40/${flagIso}.png`;
+      const rawMatches = Array.isArray(lg?.matches) ? lg.matches : [];
+      for (const m of rawMatches) {
+        const fotmobId = String(m?.id || "").trim();
+        if (!fotmobId) continue;
+        const homeId = Number(m?.home?.id || 0);
+        const awayId = Number(m?.away?.id || 0);
+        const homeName = String(m?.home?.name || "Local").trim();
+        const awayName = String(m?.away?.name || "Visitante").trim();
+        const st = m?.status || {};
+        const started = Boolean(st.started);
+        const finished = Boolean(st.finished);
+        const cancelled = Boolean(st.cancelled);
+        const statusState = finished || cancelled ? "finished" : started ? "live" : "upcoming";
+        const utcStr = String(st.utcTime || "");
+        const kickoffDate = utcStr ? new Date(utcStr) : new Date(Number(m?.timeTS || Date.now()));
+        const kickoffTime = Number.isNaN(kickoffDate.getTime()) ? "20:45" : madridTimeFmt.format(kickoffDate);
+        let statusLabel = "";
+        if (statusState === "live") {
+          const raw = String(st?.liveTime?.short || st?.reason?.short || "EN VIVO").trim();
+          if (/^(ht|half-time|half time|half_time|descanso)$/i.test(raw)) {
+            statusLabel = "Descanso";
+          } else {
+            statusLabel = raw;
+          }
+        } else if (statusState === "finished") {
+          const raw = String(st?.reason?.short || "FT").trim();
+          if (cancelled || /^can(cel.*)?$/i.test(raw)) {
+            statusLabel = "Cancelado";
+          } else if (/^(ppd|pst|postponed)$/i.test(raw)) {
+            statusLabel = "Aplazado";
+          } else if (/^(susp|suspended|abd|abandoned)$/i.test(raw)) {
+            statusLabel = "Suspendido";
+          } else if (/pen/i.test(raw)) {
+            statusLabel = "Penaltis";
+          } else if (/aet/i.test(raw)) {
+            statusLabel = "Pr\xF3rroga";
+          } else {
+            statusLabel = /^(ft|full-time|full time|finished)$/i.test(raw) ? "Final" : raw;
+          }
+        } else {
+          statusLabel = "Por empezar";
+        }
+        const homeScore = statusState === "upcoming" ? "-" : String(m?.home?.score ?? "0");
+        const awayScore = statusState === "upcoming" ? "-" : String(m?.away?.score ?? "0");
+        out.push({
+          fotmobId,
+          leagueId,
+          leagueName,
+          ccode,
+          homeId,
+          homeName,
+          homeScore,
+          homeRedCards: Number(m?.home?.redCards || 0),
+          awayId,
+          awayName,
+          awayScore,
+          awayRedCards: Number(m?.away?.redCards || 0),
+          utcTime: utcStr,
+          kickoffTime,
+          kickoffMs: Number.isNaN(kickoffDate.getTime()) ? Date.now() : kickoffDate.getTime(),
+          statusState,
+          statusLabel,
+          homeLogo: homeId ? `https://images.fotmob.com/image_resources/logo/teamlogo/${homeId}_small.png` : "",
+          awayLogo: awayId ? `https://images.fotmob.com/image_resources/logo/teamlogo/${awayId}_small.png` : "",
+          regionFlagUrl
+        });
+      }
+    }
+    fotmobDayCache.set(dateKey, { matches: out, ts: Date.now() });
+    return out;
+  } catch {
+    return cached?.matches || [];
+  }
+}
+function getRegionLabelFromCcode(ccode) {
+  return CCODE_TO_REGION[ccode.toUpperCase()] || "Internacional";
+}
+async function findMatchingFotmobFixture(params) {
+  const { homeTeam, awayTeam, dateKey } = params;
+  if (!homeTeam || !awayTeam) return null;
+  const candidateDates = Array.from(
+    new Set(
+      [dateKey, getMadridDateKey(0), getMadridDateKey(-1), getMadridDateKey(1)].filter(
+        Boolean
+      )
+    )
+  );
+  for (const dk of candidateDates) {
+    const matches = await fetchFotmobDayIndex(dk);
+    const direct = matches.find(
+      (m) => doFootballTeamNamesMatch(homeTeam, m.homeName) && doFootballTeamNamesMatch(awayTeam, m.awayName)
+    );
+    if (direct) return direct;
+    const swapped = matches.find(
+      (m) => doFootballTeamNamesMatch(homeTeam, m.awayName) && doFootballTeamNamesMatch(awayTeam, m.homeName)
+    );
+    if (swapped) return swapped;
+  }
+  return null;
+}
+var FOTMOB_HEADERS, fotmobDayCache, CCODE_TO_FLAG, CCODE_TO_REGION, TEAM_NORMALIZE_ALIASES, STOPWORDS;
+var init_teamMatchingAndFotmobDay = __esm({
+  "server/services/footballHelpers/teamMatchingAndFotmobDay.ts"() {
+    "use strict";
+    FOTMOB_HEADERS = {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      Accept: "application/json, text/plain, */*",
+      "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
+      Referer: "https://www.fotmob.com/"
+    };
+    fotmobDayCache = /* @__PURE__ */ new Map();
+    CCODE_TO_FLAG = {
+      ESP: "es",
+      ENG: "gb-eng",
+      ITA: "it",
+      GER: "de",
+      FRA: "fr",
+      POR: "pt",
+      NED: "nl",
+      BEL: "be",
+      TUR: "tr",
+      SCO: "gb-sct",
+      ARG: "ar",
+      BRA: "br",
+      COL: "co",
+      MEX: "mx",
+      USA: "us",
+      URU: "uy",
+      CHI: "cl",
+      PER: "pe",
+      ECU: "ec",
+      INT: "eu",
+      EUR: "eu",
+      SAM: "ar",
+      SAU: "sa",
+      JPN: "jp",
+      KOR: "kr"
+    };
+    CCODE_TO_REGION = {
+      ESP: "Espa\xF1a",
+      ENG: "Inglaterra",
+      ITA: "Italia",
+      GER: "Alemania",
+      FRA: "Francia",
+      POR: "Portugal",
+      NED: "Pa\xEDses Bajos",
+      ARG: "Argentina",
+      BRA: "Brasil",
+      COL: "Colombia",
+      MEX: "M\xE9xico",
+      USA: "EE. UU.",
+      INT: "Internacional",
+      EUR: "Europa",
+      SAM: "Sudam\xE9rica",
+      SAU: "Arabia Saud\xED"
+    };
+    TEAM_NORMALIZE_ALIASES = {
+      espana: ["espana", "spain"],
+      spain: ["espana", "spain"],
+      francia: ["francia", "france"],
+      france: ["francia", "france"],
+      inglaterra: ["inglaterra", "england"],
+      england: ["inglaterra", "england"],
+      alemania: ["alemania", "germany"],
+      germany: ["alemania", "germany"],
+      italia: ["italia", "italy"],
+      italy: ["italia", "italy"],
+      paises_bajos: ["paises bajos", "holanda", "netherlands"],
+      netherlands: ["paises bajos", "holanda", "netherlands"],
+      croacia: ["croacia", "croatia"],
+      croatia: ["croacia", "croatia"],
+      republica_checa: ["republica checa", "chequia", "czechia", "czech republic"],
+      czechia: ["republica checa", "chequia", "czechia"],
+      belgica: ["belgica", "belgium"],
+      belgium: ["belgica", "belgium"],
+      suiza: ["suiza", "switzerland"],
+      switzerland: ["suiza", "switzerland"],
+      escocia: ["escocia", "scotland"],
+      scotland: ["escocia", "scotland"],
+      gales: ["gales", "wales"],
+      wales: ["gales", "wales"],
+      dinamarca: ["dinamarca", "denmark"],
+      denmark: ["dinamarca", "denmark"],
+      suecia: ["suecia", "sweden"],
+      sweden: ["suecia", "sweden"],
+      noruega: ["noruega", "norway"],
+      norway: ["noruega", "norway"],
+      polonia: ["polonia", "poland"],
+      poland: ["polonia", "poland"],
+      grecia: ["grecia", "greece"],
+      greece: ["grecia", "greece"],
+      turquia: ["turquia", "turkey", "turkiye"],
+      turkiye: ["turquia", "turkey", "turkiye"],
+      hungria: ["hungria", "hungary"],
+      hungary: ["hungria", "hungary"],
+      ucrania: ["ucrania", "ukraine"],
+      ukraine: ["ucrania", "ukraine"],
+      rumania: ["rumania", "romania"],
+      romania: ["rumania", "romania"],
+      eslovaquia: ["eslovaquia", "slovakia"],
+      slovakia: ["eslovaquia", "slovakia"],
+      eslovenia: ["eslovenia", "slovenia"],
+      slovenia: ["eslovenia", "slovenia"],
+      irlanda: ["irlanda", "ireland", "republic of ireland"],
+      ireland: ["irlanda", "ireland", "republic of ireland"],
+      irlanda_del_norte: ["irlanda del norte", "northern ireland"],
+      northern_ireland: ["irlanda del norte", "northern ireland"],
+      estados_unidos: ["estados unidos", "usa", "united states"],
+      united_states: ["estados unidos", "usa", "united states"],
+      brasil: ["brasil", "brazil"],
+      brazil: ["brasil", "brazil"],
+      marruecos: ["marruecos", "morocco"],
+      morocco: ["marruecos", "morocco"],
+      argelia: ["argelia", "algeria"],
+      algeria: ["argelia", "algeria"],
+      egipto: ["egipto", "egypt"],
+      egypt: ["egipto", "egypt"],
+      costa_de_marfil: ["costa de marfil", "ivory coast", "cote divoire"],
+      sudafrica: ["sudafrica", "south africa"],
+      japon: ["japon", "japan"],
+      corea_del_sur: ["corea del sur", "south korea"],
+      atletico_madrid: ["atletico madrid", "atletico de madrid", "atletico"],
+      athletic_club: ["athletic club", "athletic bilbao", "athletic"],
+      real_madrid: ["real madrid", "real madrid cf"],
+      fc_barcelona: ["fc barcelona", "barcelona", "barca"],
+      psg: ["psg", "paris saint germain", "paris sg"],
+      inter: ["inter", "inter milan", "internazionale"],
+      ac_milan: ["ac milan", "milan"],
+      bayern: ["bayern", "bayern munich", "bayern munchen"],
+      bayern_munich: ["bayern", "bayern munich", "bayern munchen"],
+      bayern_munchen: ["bayern", "bayern munich", "bayern munchen"],
+      vienna: ["vienna", "austria wien", "viena", "fkv"],
+      viena: ["vienna", "austria wien", "viena"],
+      austria_wien: ["austria wien", "vienna", "viena", "austria vienna"],
+      austria_vienna: ["austria wien", "vienna", "viena", "austria vienna"],
+      koge: ["koge", "hb koge", "hb koege", "koge kvinder"],
+      hb_koge: ["hb koge", "koge", "hb koege", "koge kvinder"],
+      paris_fc: ["paris fc", "pfc"],
+      lyon: ["lyon", "olympique lyonnais", "ol lyon"],
+      servette: ["servette", "servette chenois"],
+      celta: ["celta", "celta de vigo", "celta vigo"],
+      celta_vigo: ["celta", "celta de vigo", "celta vigo"],
+      osasuna: ["osasuna", "ca osasuna"],
+      betis: ["betis", "real betis"],
+      sevilla: ["sevilla", "sevilla fc"],
+      valencia: ["valencia", "valencia cf"],
+      espanyol: ["espanyol", "rcd espanyol"],
+      mallorca: ["mallorca", "rcd mallorca"],
+      man_utd: ["manchester united", "manchester utd", "man utd"],
+      manchester_utd: ["manchester united", "manchester utd", "man utd"],
+      manchester_united: ["manchester united", "manchester utd", "man utd"],
+      man_city: ["manchester city", "man city"],
+      manchester_city: ["manchester city", "man city"],
+      spurs: ["tottenham", "tottenham hotspur", "spurs"],
+      tottenham: ["tottenham", "tottenham hotspur", "spurs"],
+      tottenham_hotspur: ["tottenham", "tottenham hotspur", "spurs"],
+      nottm_forest: ["nottingham forest", "nottm forest", "forest"],
+      nottingham_forest: ["nottingham forest", "nottm forest"],
+      wolves: ["wolverhampton", "wolverhampton wanderers", "wolves"],
+      wolverhampton: ["wolverhampton", "wolverhampton wanderers", "wolves"],
+      wolverhampton_wanderers: ["wolverhampton", "wolverhampton wanderers", "wolves"],
+      brighton: ["brighton", "brighton and hove albion", "brighton hove"],
+      newcastle: ["newcastle", "newcastle united"],
+      newcastle_united: ["newcastle", "newcastle united"],
+      west_ham: ["west ham", "west ham united"],
+      aston_villa: ["aston villa"],
+      crystal_palace: ["crystal palace"],
+      leeds: ["leeds", "leeds united"],
+      r_sociedad: ["real sociedad", "r sociedad"],
+      real_sociedad: ["real sociedad", "r sociedad"],
+      r_oviedo: ["real oviedo", "oviedo"],
+      real_oviedo: ["real oviedo", "oviedo"],
+      deportivo: ["deportivo", "deportivo la coruna", "deportivo a coruna"],
+      alaves: ["alaves", "deportivo alaves"],
+      deportivo_alaves: ["alaves", "deportivo alaves"],
+      atletico: ["atletico madrid", "atletico de madrid", "atletico", "at madrid"],
+      atl_madrid: ["atletico madrid", "atletico de madrid", "atletico"],
+      athletic: ["athletic club", "athletic bilbao", "athletic"],
+      ath_bilbao: ["athletic club", "athletic bilbao", "athletic"],
+      rayo: ["rayo vallecano", "rayo"],
+      rayo_vallecano: ["rayo vallecano", "rayo"],
+      paris_saint_germain: ["psg", "paris saint germain", "paris sg"],
+      inter_milan: ["inter", "inter milan", "internazionale"],
+      milan: ["ac milan", "milan"],
+      frankfurt: ["eintracht frankfurt", "frankfurt"],
+      eintracht_frankfurt: ["eintracht frankfurt", "frankfurt"],
+      stuttgart: ["vfb stuttgart", "stuttgart"],
+      vfb_stuttgart: ["vfb stuttgart", "stuttgart"],
+      sporting: ["sporting cp", "sporting lisbon", "sporting"],
+      sporting_cp: ["sporting cp", "sporting lisbon", "sporting"],
+      america_de_cali: ["america de cali", "america cali", "cd america"],
+      america_cali: ["america de cali", "america cali", "cd america"],
+      millonarios: ["millonarios", "millonarios fc"],
+      atletico_nacional: ["atletico nacional", "atl nacional"],
+      atl_nacional: ["atletico nacional", "atl nacional"],
+      santa_fe: ["santa fe", "independiente santa fe", "ind santa fe"],
+      independiente_medellin: ["independiente medellin", "ind medellin", "medellin"],
+      ind_medellin: ["independiente medellin", "ind medellin", "medellin"],
+      junior: ["junior", "atletico junior", "junior de barranquilla"]
+    };
+    STOPWORDS = /* @__PURE__ */ new Set([
+      "fc",
+      "cf",
+      "cd",
+      "ud",
+      "sd",
+      "rc",
+      "ca",
+      "sc",
+      "ac",
+      "club",
+      "real",
+      "atletico",
+      "deportivo",
+      "united",
+      "city",
+      "sporting",
+      "madrid",
+      "manchester",
+      "paris",
+      "milan",
+      "inter",
+      "athletic",
+      "san",
+      "de",
+      "la",
+      "el",
+      "del",
+      "los",
+      "las",
+      "les",
+      "the",
+      "w",
+      "women",
+      "fem",
+      "femenino",
+      "femenina",
+      "feminines",
+      "kvinder",
+      "damen",
+      "frauen",
+      "damer"
+    ]);
+  }
+});
+
+// server/services/footballHelpers/liveScoreFallback.ts
+function shiftDateKeyYmd(dateKey, deltaDays) {
+  const y = Number(dateKey.slice(0, 4));
+  const m = Number(dateKey.slice(4, 6)) - 1;
+  const d = Number(dateKey.slice(6, 8));
+  const shifted = new Date(Date.UTC(y, m, d + deltaDays, 12, 0, 0));
+  return shifted.toISOString().slice(0, 10).replace(/-/g, "");
+}
+function normalizeSpanishLiveStatusLabel(rawInput, statusState) {
+  const raw = String(rawInput || "").trim();
+  if (!raw) {
+    if (statusState === "live") return "EN VIVO";
+    if (statusState === "finished") return "Final";
+    return "Por empezar";
+  }
+  const upper = raw.toUpperCase();
+  if (/^(?:HT|HALF[\s_-]*TIME|HALFTIME|DESCANSO|ENTRETIEMPO|MEDIO TIEMPO)$/i.test(upper) || upper.includes("HALFTIME")) {
+    return "Descanso";
+  }
+  if (/^(?:FT|F|FINAL|FULL[\s_-]*TIME|FINISHED)$/i.test(upper) || upper === "STATUS_FINAL" || upper === "STATUS_FULL_TIME") {
+    return "Final";
+  }
+  if (/^(?:AET|ET|PRORROGA|PRÓRROGA)$/i.test(upper)) {
+    return "Pr\xF3rroga";
+  }
+  if (/^(?:AP|PEN|PENALTIS|PENALTIES)$/i.test(upper)) {
+    return "Penaltis";
+  }
+  if (/^(?:NS|PRE|SCHEDULED|POR EMPEZAR)$/i.test(upper) || upper === "STATUS_SCHEDULED") {
+    return "Por empezar";
+  }
+  if (/^(?:PST|PPD|POSTPONED|APLAZADO)$/i.test(upper)) {
+    return "Aplazado";
+  }
+  if (/^(?:CANC|CANCELLED|CANCELADO|ABN|ABANDONED)$/i.test(upper)) {
+    return "Cancelado";
+  }
+  if (/^(?:SUSP|SUSPENDED|SUSPENDIDO|INT)$/i.test(upper)) {
+    return "Suspendido";
+  }
+  return raw;
+}
+function doesAmericaAliasMatch(aRaw, bRaw) {
+  if (doFootballTeamNamesMatch(aRaw, bRaw)) return true;
+  const a = normalizeFootballToken(aRaw);
+  const b = normalizeFootballToken(bRaw);
+  if (!a || !b) return false;
+  const isCaliA = a === "america" || a === "america de cali" || a === "america cali";
+  const isCaliB = b === "america" || b === "america de cali" || b === "america cali";
+  return isCaliA && isCaliB;
+}
+function mapLiveScoreStatus(epsRaw, esid, epr) {
+  const eps = String(epsRaw || "").trim();
+  const upper = eps.toUpperCase();
+  if (/^(?:FT|F|AET|AP|CANC|ABN|PST|PPD|SUSP)$/i.test(upper)) {
+    return {
+      statusState: "finished",
+      statusLabel: normalizeSpanishLiveStatusLabel(eps, "finished")
+    };
+  }
+  if (/^(?:HT|HALF[\s_-]*TIME)$/i.test(upper)) {
+    return { statusState: "live", statusLabel: "Descanso" };
+  }
+  if (/^\d+\s*(?:\+\s*\d+)?['′]?$/.test(eps)) {
+    const cleanMin = eps.endsWith("'") || eps.endsWith("\u2032") ? eps : `${eps}'`;
+    return { statusState: "live", statusLabel: cleanMin };
+  }
+  if (/^NS$/i.test(upper) || epr === 0) {
+    return { statusState: "upcoming", statusLabel: "Por empezar" };
+  }
+  if (epr === 1 || esid === 2 || esid === 3 || esid === 10) {
+    return { statusState: "live", statusLabel: normalizeSpanishLiveStatusLabel(eps, "live") };
+  }
+  if (epr === 2 || esid === 6) {
+    return { statusState: "finished", statusLabel: normalizeSpanishLiveStatusLabel(eps, "finished") };
+  }
+  return { statusState: "live", statusLabel: normalizeSpanishLiveStatusLabel(eps, "live") };
+}
+async function fetchLiveScoreLiveIndex(maxAgeMs = 12e3) {
+  if (liveScoreCache && Date.now() - liveScoreCache.ts < Math.max(1e3, maxAgeMs)) {
+    return liveScoreCache.items;
+  }
+  if (liveScoreInFlight) return liveScoreInFlight;
+  const job = (async () => {
+    try {
+      const res = await fetch(LIVE_SCORE_URL, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          Accept: "application/json"
+        },
+        signal: AbortSignal.timeout(3800)
+      });
+      if (!res.ok) return liveScoreCache?.items || [];
+      const data = await res.json();
+      const stages = Array.isArray(data?.Stages) ? data.Stages : [];
+      const out = [];
+      for (const st of stages) {
+        const compName = [st?.Cnm, st?.Snm].filter(Boolean).join(" \xB7 ") || "F\xFAtbol en Directo";
+        const events = Array.isArray(st?.Events) ? st.Events : [];
+        for (const ev of events) {
+          const homeName = String(ev?.T1?.[0]?.Nm || "").trim();
+          const awayName = String(ev?.T2?.[0]?.Nm || "").trim();
+          if (!homeName || !awayName) continue;
+          const { statusState, statusLabel } = mapLiveScoreStatus(
+            String(ev?.Eps || ""),
+            Number(ev?.Esid),
+            Number(ev?.Epr)
+          );
+          const homeScore = statusState === "upcoming" ? "-" : String(ev?.Tr1 ?? "0");
+          const awayScore = statusState === "upcoming" ? "-" : String(ev?.Tr2 ?? "0");
+          out.push({
+            source: "livescore",
+            liveScoreId: String(ev?.Eid || ""),
+            tournamentName: compName,
+            homeTeam: homeName,
+            awayTeam: awayName,
+            homeScore,
+            awayScore,
+            statusState,
+            statusLabel
+          });
+        }
+      }
+      liveScoreCache = { items: out, ts: Date.now() };
+      return out;
+    } catch {
+      return liveScoreCache?.items || [];
+    } finally {
+      liveScoreInFlight = null;
+    }
+  })();
+  liveScoreInFlight = job;
+  return job;
+}
+function findLiveScoreMatchInPool(items, homeTeam, awayTeam) {
+  if (!homeTeam || !awayTeam || !items.length) return null;
+  const match = items.find(
+    (it) => doesAmericaAliasMatch(homeTeam, it.homeTeam) && doesAmericaAliasMatch(awayTeam, it.awayTeam)
+  ) || items.find(
+    (it) => doesAmericaAliasMatch(homeTeam, it.awayTeam) && doesAmericaAliasMatch(awayTeam, it.homeTeam)
+  );
+  return match || null;
+}
+async function findMatchingLiveScoreFixture(params) {
+  const { homeTeam, awayTeam, maxAgeMs } = params;
+  if (!homeTeam || !awayTeam) return null;
+  const items = await fetchLiveScoreLiveIndex(maxAgeMs);
+  return findLiveScoreMatchInPool(items, homeTeam, awayTeam);
+}
+function extractEspnLeagueSlugFromEvent(ev) {
+  const links = Array.isArray(ev?.links) ? ev.links : [];
+  for (const lk of links) {
+    const href = String(lk?.href || "");
+    const m = href.match(/\/league\/([a-z0-9._-]+)/i);
+    if (m?.[1]) return m[1];
+  }
+  return "all";
+}
+async function fetchEspnGlobalDayIndex(dateKeyInput) {
+  const madridToday = getMadridDateKey(0);
+  const dateKey = dateKeyInput && /^\d{8}$/.test(dateKeyInput) ? dateKeyInput : madridToday;
+  const isNearLive = dateKey === madridToday || dateKey === shiftDateKeyYmd(madridToday, -1);
+  const ttlMs = isNearLive ? 18e3 : 3 * 60 * 1e3;
+  const cached = espnGlobalDayCache.get(dateKey);
+  if (cached && Date.now() - cached.ts < ttlMs) {
+    return cached.items;
+  }
+  const existingFlight = espnGlobalInFlight.get(dateKey);
+  if (existingFlight) return existingFlight;
+  const job = (async () => {
+    try {
+      const res = await fetch(
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=${dateKey}&lang=es&region=es`,
+        { signal: AbortSignal.timeout(4800) }
+      );
+      if (!res.ok) return cached?.items || [];
+      const data = await res.json();
+      const events = Array.isArray(data?.events) ? data.events : [];
+      const out = [];
+      for (const ev of events) {
+        const eventId = String(ev?.id || "").trim();
+        if (!eventId) continue;
+        const comp = ev?.competitions?.[0];
+        const competitors = Array.isArray(comp?.competitors) ? comp.competitors : [];
+        const home = competitors.find((c) => c.homeAway === "home") || competitors[0];
+        const away = competitors.find((c) => c.homeAway === "away") || competitors[1];
+        if (!home || !away) continue;
+        const homeTeam = String(home?.team?.shortDisplayName || home?.team?.displayName || "").trim();
+        const awayTeam = String(away?.team?.shortDisplayName || away?.team?.displayName || "").trim();
+        if (!homeTeam || !awayTeam) continue;
+        const rawState = String(ev?.status?.type?.state || comp?.status?.type?.state || "").toLowerCase();
+        const statusState = rawState === "in" ? "live" : rawState === "post" ? "finished" : "upcoming";
+        const statusName = String(ev?.status?.type?.name || comp?.status?.type?.name || "");
+        const rawStatus = statusState === "live" ? statusName.includes("HALFTIME") ? "HT" : String(ev?.status?.displayClock || ev?.status?.type?.shortDetail || "").trim() : statusName || String(ev?.status?.type?.shortDetail || "");
+        const statusLabel = normalizeSpanishLiveStatusLabel(rawStatus, statusState);
+        const kickoffMs = ev?.date ? new Date(ev.date).getTime() : 0;
+        out.push({
+          source: "espn_global",
+          eventId,
+          leagueSlug: extractEspnLeagueSlugFromEvent(ev),
+          tournamentName: ev?.competitions?.[0]?.notes?.[0]?.headline ? String(ev.competitions[0].notes[0].headline).trim() : void 0,
+          venue: comp?.venue?.fullName ? String(comp.venue.fullName).trim() : void 0,
+          homeTeam,
+          awayTeam,
+          homeShort: home?.team?.abbreviation ? String(home.team.abbreviation).toUpperCase() : void 0,
+          awayShort: away?.team?.abbreviation ? String(away.team.abbreviation).toUpperCase() : void 0,
+          homeLogo: String(home?.team?.logo || home?.team?.logos?.[0]?.href || "").trim() || void 0,
+          awayLogo: String(away?.team?.logo || away?.team?.logos?.[0]?.href || "").trim() || void 0,
+          homeScore: statusState === "upcoming" ? "-" : String(home?.score ?? "0"),
+          awayScore: statusState === "upcoming" ? "-" : String(away?.score ?? "0"),
+          statusState,
+          statusLabel,
+          kickoffMs: Number.isFinite(kickoffMs) ? kickoffMs : 0
+        });
+      }
+      espnGlobalDayCache.set(dateKey, { items: out, ts: Date.now() });
+      return out;
+    } catch {
+      return cached?.items || [];
+    } finally {
+      espnGlobalInFlight.delete(dateKey);
+    }
+  })();
+  espnGlobalInFlight.set(dateKey, job);
+  return job;
+}
+function findEspnGlobalMatchInPool(items, homeTeam, awayTeam) {
+  if (!homeTeam || !awayTeam || !items.length) return null;
+  const candidates = [];
+  for (const item of items) {
+    const matchesDirect = doesAmericaAliasMatch(homeTeam, item.homeTeam) && doesAmericaAliasMatch(awayTeam, item.awayTeam);
+    const matchesSwapped = doesAmericaAliasMatch(homeTeam, item.awayTeam) && doesAmericaAliasMatch(awayTeam, item.homeTeam);
+    if (matchesDirect || matchesSwapped) {
+      candidates.push(item);
+    }
+  }
+  if (candidates.length === 0) return null;
+  const rank = (s) => s === "live" ? 0 : s === "upcoming" ? 1 : 2;
+  candidates.sort((a, b) => rank(a.statusState) - rank(b.statusState));
+  return candidates[0];
+}
+async function findMatchingEspnGlobalFixture(params) {
+  const { homeTeam, awayTeam, dateKey } = params;
+  if (!homeTeam || !awayTeam) return null;
+  const baseDate = dateKey && /^\d{8}$/.test(dateKey) ? dateKey : getMadridDateKey(0);
+  const candidateDates = Array.from(
+    /* @__PURE__ */ new Set([baseDate, shiftDateKeyYmd(baseDate, -1), shiftDateKeyYmd(baseDate, 1)])
+  );
+  const dayLists = await Promise.all(candidateDates.map((dk) => fetchEspnGlobalDayIndex(dk)));
+  return findEspnGlobalMatchInPool(dayLists.flat(), homeTeam, awayTeam);
+}
+var LIVE_SCORE_URL, liveScoreCache, liveScoreInFlight, espnGlobalDayCache, espnGlobalInFlight;
+var init_liveScoreFallback = __esm({
+  "server/services/footballHelpers/liveScoreFallback.ts"() {
+    "use strict";
+    init_teamMatchingAndFotmobDay();
+    LIVE_SCORE_URL = "https://prod-public-api.livescore.com/v1/api/app/live/soccer/0.00?MD=1";
+    liveScoreCache = null;
+    liveScoreInFlight = null;
+    espnGlobalDayCache = /* @__PURE__ */ new Map();
+    espnGlobalInFlight = /* @__PURE__ */ new Map();
+  }
+});
+
+// server/services/footballHelpers/espnSummaryFallback.ts
+function parseEspnSummaryFallback(sj, eventId) {
+  const espnHeightsByName = /* @__PURE__ */ new Map();
+  const comp = sj?.header?.competitions?.[0];
+  const competitors = Array.isArray(comp?.competitors) ? comp.competitors : [];
+  const homeComp = competitors.find((c) => c.homeAway === "home") || competitors[0];
+  const awayComp = competitors.find((c) => c.homeAway === "away") || competitors[1];
+  const homeTeamId = String(homeComp?.team?.id || homeComp?.id || "");
+  const awayTeamId = String(awayComp?.team?.id || awayComp?.id || "");
+  const homeName = String(
+    homeComp?.team?.shortDisplayName || homeComp?.team?.displayName || ""
+  ).trim();
+  const awayName = String(
+    awayComp?.team?.shortDisplayName || awayComp?.team?.displayName || ""
+  ).trim();
+  const homeLogo = String(homeComp?.team?.logos?.[0]?.href || homeComp?.team?.logo || "").trim() || void 0;
+  const awayLogo = String(awayComp?.team?.logos?.[0]?.href || awayComp?.team?.logo || "").trim() || void 0;
+  const tournamentName = String(sj?.header?.league?.name || comp?.notes?.[0]?.headline || "").trim() || void 0;
+  const rawState = String(comp?.status?.type?.state || "").toLowerCase();
+  const statusState = rawState === "in" ? "live" : rawState === "post" ? "finished" : "upcoming";
+  const statusTypeName = String(comp?.status?.type?.name || "").toUpperCase();
+  const rawStatus = statusState === "live" ? statusTypeName.includes("HALFTIME") ? "HT" : String(comp?.status?.displayClock || comp?.status?.type?.shortDetail || "").trim() : statusTypeName || String(comp?.status?.type?.shortDetail || "");
+  const statusLabel = normalizeSpanishLiveStatusLabel(rawStatus, statusState);
+  const boxTeams = Array.isArray(sj?.boxscore?.teams) ? sj.boxscore.teams : [];
+  const homeStatsArr = boxTeams.find((t) => String(t?.team?.id || "") === homeTeamId)?.statistics || boxTeams[0]?.statistics || [];
+  const awayStatsArr = boxTeams.find((t) => String(t?.team?.id || "") === awayTeamId)?.statistics || boxTeams[1]?.statistics || [];
+  const statKeysOrder = [
+    { key: "possessionPct", esLabel: "Posesi\xF3n de bal\xF3n" },
+    { key: "totalShots", esLabel: "Tiros totales" },
+    { key: "shotsOnTarget", esLabel: "Tiros a puerta" },
+    { key: "saves", esLabel: "Paradas" },
+    { key: "wonCorners", esLabel: "Saques de esquina" },
+    { key: "foulsCommitted", esLabel: "Faltas" },
+    { key: "totalPasses", esLabel: "Pases" },
+    { key: "accuratePasses", esLabel: "Pases precisos" },
+    { key: "offsides", esLabel: "Fueras de juego" },
+    { key: "yellowCards", esLabel: "Tarjetas amarillas" },
+    { key: "redCards", esLabel: "Tarjetas rojas" }
+  ];
+  const stats = [];
+  const seenLabels = /* @__PURE__ */ new Set();
+  for (const def of statKeysOrder) {
+    const hs = homeStatsArr.find((s) => s?.name === def.key);
+    const as = awayStatsArr.find((s) => s?.name === def.key);
+    if (!hs && !as) continue;
+    const label = def.esLabel || hs?.label || as?.label || def.key;
+    if (seenLabels.has(label)) continue;
+    seenLabels.add(label);
+    const hStr = String(hs?.displayValue ?? "0");
+    const aStr = String(as?.displayValue ?? "0");
+    const hNum = parseFloat(hStr.replace(/[^0-9.]/g, "")) || 0;
+    const aNum = parseFloat(aStr.replace(/[^0-9.]/g, "")) || 0;
+    const sum = hNum + aNum;
+    const homePct = sum > 0 ? Math.round(hNum / sum * 100) : 50;
+    stats.push({
+      key: def.key,
+      label,
+      homeValue: def.key === "possessionPct" && !hStr.includes("%") ? `${hStr}%` : hStr,
+      awayValue: def.key === "possessionPct" && !aStr.includes("%") ? `${aStr}%` : aStr,
+      homePct,
+      awayPct: 100 - homePct
+    });
+  }
+  const rawKeyEvents = Array.isArray(sj?.keyEvents) ? sj.keyEvents : Array.isArray(comp?.details) ? comp.details : [];
+  const events = [];
+  for (let idx = 0; idx < rawKeyEvents.length; idx++) {
+    const ke = rawKeyEvents[idx];
+    const rawType = String(ke?.type?.type || ke?.type?.text || "").toLowerCase();
+    const isGoal = Boolean(ke?.scoringPlay) || rawType.includes("goal") || rawType.includes("gol");
+    const isRed = rawType.includes("red") || rawType.includes("roja");
+    const isYellow = !isRed && (rawType.includes("yellow") || rawType.includes("amarilla"));
+    const isSub = rawType.includes("sub") || rawType.includes("cambio");
+    if (!isGoal && !isRed && !isYellow && !isSub) continue;
+    const evTeamId = String(ke?.team?.id || "");
+    const side = evTeamId && evTeamId === homeTeamId ? "home" : evTeamId && evTeamId === awayTeamId ? "away" : "neutral";
+    const participants = Array.isArray(ke?.participants) ? ke.participants : [];
+    const playerName = String(
+      participants[0]?.athlete?.displayName || ke?.athletesInvolved?.[0]?.displayName || ke?.shortText || ""
+    ).trim() || "Jugador";
+    const assistOrSubName = String(participants[1]?.athlete?.displayName || "").trim() || void 0;
+    events.push({
+      id: String(ke?.id || `espn-ev-${idx}`),
+      clock: String(ke?.clock?.displayValue || "").trim() || "\u2022",
+      type: isGoal ? "goal" : isRed ? "red-card" : isYellow ? "yellow-card" : "substitution",
+      typeLabel: isGoal ? "Gol" : isRed ? "Roja" : isYellow ? "Amarilla" : "Cambio",
+      playerName,
+      assistOrSubName,
+      side,
+      detailText: String(ke?.shortText || ke?.text || "").trim() || void 0
+    });
+  }
+  const rosters = Array.isArray(sj?.rosters) ? sj.rosters : [];
+  const parseEspnRoster = (rObj, fallbackName) => {
+    const rawList = Array.isArray(rObj?.roster) ? rObj.roster : [];
+    if (rawList.length === 0) return void 0;
+    const mapped = rawList.map((p, idx) => {
+      const name = String(
+        p?.athlete?.displayName || p?.athlete?.shortName || "Jugador"
+      ).trim();
+      const displayHeight = String(p?.athlete?.displayHeight || "").trim() || void 0;
+      if (displayHeight) {
+        espnHeightsByName.set(normalizeFootballToken(name), displayHeight);
+      }
+      return {
+        id: String(p?.athlete?.id || `espn-p-${eventId}-${idx}`),
+        jersey: String(p?.jersey || idx + 1),
+        name,
+        position: String(p?.position?.abbreviation || "JUG"),
+        starter: Boolean(p?.starter ?? idx < 11),
+        height: displayHeight,
+        photoUrl: p?.athlete?.headshot?.href || void 0
+      };
+    });
+    return {
+      teamName: String(rObj?.team?.displayName || fallbackName),
+      formation: rObj?.formation ? String(rObj.formation) : void 0,
+      starters: mapped.filter((x) => x.starter),
+      substitutes: mapped.filter((x) => !x.starter)
+    };
+  };
+  const homeRoster = rosters.find((r) => r?.homeAway === "home") || rosters[0];
+  const awayRoster = rosters.find((r) => r?.homeAway === "away") || rosters[1];
+  const rawPlays = Array.isArray(sj?.plays) ? sj.plays : Array.isArray(sj?.commentary) ? sj.commentary : [];
+  const commentary = rawPlays.filter((pl) => pl?.text || pl?.headline).slice(0, 40).map((pl, idx) => ({
+    id: String(pl?.id || `espn-com-${idx}`),
+    minute: String(pl?.clock?.displayValue || "\u2022"),
+    text: String(pl?.text || pl?.headline || "").trim(),
+    isImportant: Boolean(pl?.scoringPlay || /gol|goal|red|roja/i.test(String(pl?.type?.text || "")))
+  }));
+  return {
+    venue: sj?.gameInfo?.venue?.fullName ? String(sj.gameInfo.venue.fullName) : void 0,
+    stats,
+    events,
+    homeLineup: parseEspnRoster(homeRoster, homeName || "Local"),
+    awayLineup: parseEspnRoster(awayRoster, awayName || "Visitante"),
+    commentary,
+    espnHeightsByName,
+    statusState,
+    statusLabel,
+    homeScore: statusState === "upcoming" ? "-" : String(homeComp?.score ?? "0"),
+    awayScore: statusState === "upcoming" ? "-" : String(awayComp?.score ?? "0"),
+    homeTeam: homeName || void 0,
+    awayTeam: awayName || void 0,
+    homeLogo,
+    awayLogo,
+    tournamentName
+  };
+}
+var init_espnSummaryFallback = __esm({
+  "server/services/footballHelpers/espnSummaryFallback.ts"() {
+    "use strict";
+    init_teamMatchingAndFotmobDay();
+    init_liveScoreFallback();
+  }
+});
+
+// server/services/footballHelpers/fotmobDetailsParsers.ts
+function formatMarketValueEur(val) {
+  if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) return void 0;
+  if (val >= 1e6) {
+    const millions = val / 1e6;
+    return `${millions >= 100 ? millions.toFixed(0) : +millions.toFixed(1)}M \u20AC`;
+  }
+  if (val >= 1e3) {
+    return `${Math.round(val / 1e3)}K \u20AC`;
+  }
+  return `${Math.round(val)} \u20AC`;
+}
+function parseFotmobPeriodStats(periodObj, homeAvgRating, awayAvgRating) {
+  const groups = Array.isArray(periodObj?.stats) ? periodObj.stats : [];
+  const items = [];
+  const seenKeys = /* @__PURE__ */ new Set();
+  for (const grp of groups) {
+    const rawStats = Array.isArray(grp?.stats) ? grp.stats : [];
+    for (const s of rawStats) {
+      if (!s || s.type === "title" || !Array.isArray(s.stats) || s.stats.length < 2) {
+        continue;
+      }
+      const key = String(s.key || s.title || "").trim();
+      const rawTitle = String(s.title || key).trim();
+      if (!key || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const label = STAT_TITLE_ES_MAP[rawTitle] || rawTitle;
+      const hRaw = s.stats[0];
+      const aRaw = s.stats[1];
+      if (hRaw == null && aRaw == null) continue;
+      const hStrBase = String(hRaw ?? "0");
+      const aStrBase = String(aRaw ?? "0");
+      const isPossession = /possess/i.test(key) || /possess/i.test(rawTitle);
+      const hStr = isPossession && !hStrBase.includes("%") ? `${hStrBase}%` : hStrBase;
+      const aStr = isPossession && !aStrBase.includes("%") ? `${aStrBase}%` : aStrBase;
+      const hNum = parseFloat(hStr.replace(/[^0-9.]/g, "")) || 0;
+      const aNum = parseFloat(aStr.replace(/[^0-9.]/g, "")) || 0;
+      const sum = hNum + aNum;
+      const homePct = sum > 0 ? Math.round(hNum / sum * 100) : 50;
+      const awayPct = sum > 0 ? 100 - homePct : 50;
+      items.push({
+        key,
+        label,
+        homeValue: hStr,
+        awayValue: aStr,
+        homePct,
+        awayPct
+      });
+    }
+  }
+  if (homeAvgRating && awayAvgRating && !seenKeys.has("average_rating")) {
+    const hNum = parseFloat(homeAvgRating) || 0;
+    const aNum = parseFloat(awayAvgRating) || 0;
+    const sum = hNum + aNum;
+    items.push({
+      key: "average_rating",
+      label: "Nota media (Rating)",
+      homeValue: homeAvgRating,
+      awayValue: awayAvgRating,
+      homePct: sum > 0 ? Math.round(hNum / sum * 100) : 50,
+      awayPct: sum > 0 ? 100 - Math.round(hNum / sum * 100) : 50
+    });
+  }
+  return items;
+}
+function mapPositionCode(posId, usualPosId) {
+  const id = typeof usualPosId === "number" ? usualPosId : posId;
+  if (id === 0 || id === 11) return "POR";
+  if (id === 1 || typeof posId === "number" && posId >= 31 && posId <= 39) return "DEF";
+  if (id === 2 || typeof posId === "number" && posId >= 60 && posId <= 89) return "MC";
+  if (id === 3 || typeof posId === "number" && posId >= 100) return "DEL";
+  return "JUG";
+}
+function parseFotmobLineupTeam(teamObj, espnHeightsByName) {
+  if (!teamObj) return void 0;
+  const mapPlayer = (p, isStarter, idx) => {
+    const fullName = String(p?.name || "Jugador").trim();
+    const parts = fullName.split(" ");
+    const shortName = parts.length >= 2 ? `${parts[0].slice(0, 1)}. ${parts.slice(1).join(" ")}` : fullName;
+    const perf = p?.performance || {};
+    const events = Array.isArray(perf.events) ? perf.events : [];
+    const subEvents = Array.isArray(perf.substitutionEvents) ? perf.substitutionEvents : [];
+    let goals = 0;
+    let assists = 0;
+    let yellowCard = false;
+    let redCard = false;
+    for (const ev of events) {
+      const et = String(ev?.type || "").toLowerCase();
+      if (et === "goal") goals += 1;
+      else if (et === "assist") assists += 1;
+      else if (et === "yellowcard") yellowCard = true;
+      else if (et === "redcard" || et === "yellowredcard") redCard = true;
+    }
+    let subInMinute;
+    let subOutMinute;
+    for (const sub of subEvents) {
+      if (sub?.type === "subIn" && sub?.time) subInMinute = `${sub.time}'`;
+      if (sub?.type === "subOut" && sub?.time) subOutMinute = `${sub.time}'`;
+    }
+    const rawRating = perf?.rating;
+    const rating = typeof rawRating === "number" && rawRating > 0 ? rawRating.toFixed(1) : void 0;
+    const marketValueNum = typeof p?.marketValue === "number" && p.marketValue > 0 ? p.marketValue : void 0;
+    const marketValue = formatMarketValueEur(marketValueNum);
+    const verticalLayout = p?.verticalLayout;
+    const layout = verticalLayout && typeof verticalLayout.x === "number" && typeof verticalLayout.y === "number" ? {
+      x: Math.max(0.08, Math.min(0.92, verticalLayout.x)),
+      y: Math.max(0.08, Math.min(0.92, verticalLayout.y))
+    } : void 0;
+    const normKey = normalizeFootballToken(fullName);
+    const height = espnHeightsByName?.get(normKey);
+    return {
+      id: String(p?.id || `fm-${idx}`),
+      jersey: String(p?.shirtNumber || idx + 1),
+      name: fullName,
+      shortName,
+      position: mapPositionCode(p?.positionId, p?.usualPlayingPositionId),
+      starter: isStarter,
+      age: typeof p?.age === "number" && p.age > 0 ? p.age : void 0,
+      club: String(p?.primaryTeamName || "").trim() || void 0,
+      country: String(p?.countryName || "").trim() || void 0,
+      height,
+      marketValue,
+      marketValueNum,
+      rating,
+      photoUrl: p?.id ? `https://images.fotmob.com/image_resources/playerimages/${p.id}.png` : void 0,
+      isCaptain: Boolean(p?.isCaptain),
+      goals: goals > 0 ? goals : void 0,
+      assists: assists > 0 ? assists : void 0,
+      yellowCard: yellowCard || void 0,
+      redCard: redCard || void 0,
+      subInMinute,
+      subOutMinute,
+      layout
+    };
+  };
+  const startersRaw = Array.isArray(teamObj?.starters) ? teamObj.starters : [];
+  const subsRaw = Array.isArray(teamObj?.subs) ? teamObj.subs : [];
+  const unavailRaw = Array.isArray(teamObj?.unavailable) ? teamObj.unavailable : [];
+  const starters = startersRaw.map((p, idx) => mapPlayer(p, true, idx));
+  const substitutes = subsRaw.map((p, idx) => mapPlayer(p, false, idx + 20));
+  const unavailable = unavailRaw.map((u, idx) => ({
+    id: String(u?.id || `unav-${idx}`),
+    name: String(u?.name || "Baja"),
+    reason: String(
+      u?.unavailability?.reason || u?.unavailability?.type || "Lesi\xF3n / Sanci\xF3n"
+    ),
+    photoUrl: u?.id ? `https://images.fotmob.com/image_resources/playerimages/${u.id}.png` : void 0
+  }));
+  const rawTeamRating = teamObj?.rating;
+  const avgRating = typeof rawTeamRating === "number" && rawTeamRating > 0 ? rawTeamRating.toFixed(2) : void 0;
+  const totalMarketValue = formatMarketValueEur(teamObj?.totalStarterMarketValue);
+  return {
+    teamName: String(teamObj?.name || "Equipo"),
+    formation: teamObj?.formation ? String(teamObj.formation) : void 0,
+    coach: teamObj?.coach?.name ? String(teamObj.coach.name) : void 0,
+    starters,
+    substitutes,
+    unavailable: unavailable.length > 0 ? unavailable : void 0,
+    avgRating,
+    totalMarketValue,
+    averageAge: typeof teamObj?.averageStarterAge === "number" ? +teamObj.averageStarterAge.toFixed(1) : void 0
+  };
+}
+function parseFotmobEvents(rawEvents, homeTeamName, awayTeamName) {
+  if (!Array.isArray(rawEvents)) return [];
+  const out = [];
+  for (let idx = 0; idx < rawEvents.length; idx++) {
+    const ev = rawEvents[idx];
+    const typeRaw = String(ev?.type || "").trim();
+    if (!typeRaw || typeRaw === "AddedTime" || typeRaw === "Half") continue;
+    const minNum = ev?.time != null ? String(ev.time) : "";
+    const extra = ev?.overloadTime ? `+${ev.overloadTime}` : "";
+    const clock = minNum ? `${minNum}${extra}'` : String(ev?.timeStr || "\u2022");
+    const side = ev?.isHome === true ? "home" : ev?.isHome === false ? "away" : "neutral";
+    const typeLower = typeRaw.toLowerCase();
+    if (typeLower === "goal") {
+      const player = String(
+        ev?.player?.name || ev?.nameStr || "Gol"
+      ).trim();
+      const assist = String(ev?.assistInput || ev?.assistStr || "").trim() || void 0;
+      const isOwn = Boolean(ev?.ownGoal);
+      const isPen = String(ev?.goalDescriptionKey || "").toLowerCase().includes("penalty");
+      out.push({
+        id: String(ev?.eventId || `fm-ev-${idx}`),
+        clock,
+        type: "goal",
+        typeLabel: isOwn ? "Gol en propia" : isPen ? "Gol (Pen.)" : "Gol",
+        playerName: player,
+        assistOrSubName: assist,
+        side,
+        detailText: ev?.newScore ? `${ev.newScore[0]} - ${ev.newScore[1]}` : void 0
+      });
+    } else if (typeLower === "card") {
+      const cardType = String(ev?.card || ev?.cardDescription || "").toLowerCase();
+      const isRed = cardType.includes("red") || cardType === "yellowred";
+      out.push({
+        id: String(ev?.eventId || `fm-ev-${idx}`),
+        clock,
+        type: isRed ? "red-card" : "yellow-card",
+        typeLabel: isRed ? "Roja" : "Amarilla",
+        playerName: String(ev?.player?.name || ev?.nameStr || "Jugador").trim(),
+        side
+      });
+    } else if (typeLower === "substitution") {
+      const swap = Array.isArray(ev?.swap) ? ev.swap : [];
+      const playerIn = String(swap[0]?.name || ev?.player?.name || "Cambio").trim();
+      const playerOut = String(swap[1]?.name || "").trim() || void 0;
+      out.push({
+        id: String(ev?.eventId || `fm-ev-${idx}`),
+        clock,
+        type: "substitution",
+        typeLabel: "Cambio",
+        playerName: playerIn,
+        assistOrSubName: playerOut,
+        side
+      });
+    } else if (typeLower === "var") {
+      out.push({
+        id: String(ev?.eventId || `fm-ev-${idx}`),
+        clock,
+        type: "var",
+        typeLabel: "VAR",
+        playerName: String(
+          ev?.VARResult?.description || ev?.player?.name || homeTeamName || awayTeamName
+        ).trim(),
+        side
+      });
+    }
+  }
+  return out;
+}
+async function fetchFotmobLiveCommentary(fotmobId) {
+  for (const langCode of ["es_gen", "en"]) {
+    try {
+      const res = await fetch(
+        `https://data.fotmob.com/webcl/ltc/gsm/${fotmobId}_${langCode}.json.gz`,
+        {
+          headers: FOTMOB_HEADERS,
+          signal: AbortSignal.timeout(4e3)
+        }
+      );
+      if (!res.ok) continue;
+      const json = await res.json();
+      const events = Array.isArray(json?.Events) ? json.Events : [];
+      if (events.length === 0) continue;
+      return events.slice(0, 60).map((ev, idx) => {
+        const elapsed = Number(ev?.Elapsed || 0);
+        const plus = Number(ev?.ElapsedPlus || 0);
+        const minute = elapsed > 0 ? `${elapsed}${plus > 0 ? `+${plus}` : ""}'` : String(ev?.IncidentCode || "Resumen").replace(/_/g, " ");
+        const inc = String(ev?.IncidentCode || ev?.Type || "").toLowerCase();
+        const isImportant = /goal|red|yellow|penalty|kickoff|whistle|summary/.test(inc);
+        return {
+          id: String(ev?.MessageId || `ltc-${idx}`),
+          minute,
+          text: String(ev?.Description || "").trim(),
+          type: inc || void 0,
+          isImportant
+        };
+      });
+    } catch {
+    }
+  }
+  return [];
+}
+var STAT_TITLE_ES_MAP;
+var init_fotmobDetailsParsers = __esm({
+  "server/services/footballHelpers/fotmobDetailsParsers.ts"() {
+    "use strict";
+    init_teamMatchingAndFotmobDay();
+    STAT_TITLE_ES_MAP = {
+      "Ball possession": "Posesi\xF3n de bal\xF3n",
+      "Expected goals (xG)": "Goles esperados (xG)",
+      "xG open play": "xG en jugada",
+      "xG set play": "xG a bal\xF3n parado",
+      "xG on target (xGOT)": "xG a puerta (xGOT)",
+      "Total shots": "Tiros totales",
+      "Shots on target": "Tiros a puerta",
+      "Shots off target": "Tiros fuera",
+      "Blocked shots": "Tiros bloqueados",
+      "Hit woodwork": "Al palo",
+      "Shots inside box": "Tiros dentro del \xE1rea",
+      "Shots outside box": "Tiros fuera del \xE1rea",
+      "Big chances": "Grandes ocasiones",
+      "Big chances missed": "Ocasiones claras falladas",
+      "Touches in opposition box": "Toques en \xE1rea rival",
+      "Keeper saves": "Paradas",
+      "Goalkeeper saves": "Paradas",
+      Corners: "Saques de esquina",
+      "Corner kicks": "Saques de esquina",
+      Fouls: "Faltas",
+      "Fouls committed": "Faltas cometidas",
+      Passes: "Pases",
+      "Accurate passes": "Pases precisos",
+      "Own half passes": "Pases en campo propio",
+      "Opposition half passes": "Pases en campo rival",
+      "Accurate long balls": "Pases largos precisos",
+      "Accurate crosses": "Centros precisos",
+      Tackles: "Entradas",
+      "Tackles won": "Entradas ganadas",
+      Interceptions: "Intercepciones",
+      Blocks: "Despejes bloqueados",
+      Clearances: "Despejes",
+      Offsides: "Fueras de juego",
+      "Free kicks": "Tiros libres",
+      "Throw-ins": "Saques de banda",
+      "Duels won": "Duelos ganados",
+      "Ground duels won": "Duelos en el suelo ganados",
+      "Aerial duels won": "Duelos a\xE9reos ganados",
+      "Successful dribbles": "Regates completados",
+      "Yellow cards": "Tarjetas amarillas",
+      "Red cards": "Tarjetas rojas"
+    };
+  }
+});
+
+// server/services/footballHelpers/standingsParser.ts
+function translateLegendTitle(raw) {
+  const clean = String(raw || "").trim();
+  if (!clean) return "";
+  const mapped = LEGEND_TITLE_ES_MAP[clean.toLowerCase()];
+  return mapped || clean;
+}
+function parseScoresStr(scoresStr) {
+  const m = String(scoresStr || "").match(/(-?\d+)\s*[-:]\s*(-?\d+)/);
+  if (!m) return { gf: 0, ga: 0 };
+  return {
+    gf: Number(m[1]) || 0,
+    ga: Number(m[2]) || 0
+  };
+}
+function formatOngoingMatchLabel(ongoing) {
+  if (!ongoing || typeof ongoing !== "object") return void 0;
+  const h = ongoing.hScore;
+  const a = ongoing.aScore;
+  if (h === void 0 || a === void 0) return void 0;
+  return `${h}-${a}`;
+}
+function mapFotmobRows(rawRows, ctx, ongoingByTeamId) {
+  if (!Array.isArray(rawRows)) return [];
+  return rawRows.filter((r) => Boolean(r && typeof r === "object" && "name" in r && r.name)).map((r, idx) => {
+    const teamIdNum = Number(r.id || 0);
+    const teamName = String(r.name || "").trim();
+    const shortName = String(r.shortName || teamName).trim();
+    const { gf, ga } = parseScoresStr(r.scoresStr);
+    const ongoing = r.ongoing || (teamIdNum ? ongoingByTeamId.get(teamIdNum) : void 0);
+    const isHomeTeam = Boolean(ctx.homeTeamId) && teamIdNum === ctx.homeTeamId || Boolean(ctx.homeTeam) && doFootballTeamNamesMatch(teamName, ctx.homeTeam);
+    const isAwayTeam = Boolean(ctx.awayTeamId) && teamIdNum === ctx.awayTeamId || Boolean(ctx.awayTeam) && doFootballTeamNamesMatch(teamName, ctx.awayTeam);
+    let isPlayingLive = Boolean(ongoing);
+    let liveMatchLabel = formatOngoingMatchLabel(ongoing);
+    if (!isPlayingLive && ctx.statusState === "live" && (isHomeTeam || isAwayTeam) && ctx.homeScore !== void 0 && ctx.awayScore !== void 0 && ctx.homeScore !== "-" && ctx.awayScore !== "-") {
+      isPlayingLive = true;
+      liveMatchLabel = `${ctx.homeScore}-${ctx.awayScore}`;
+    }
+    return {
+      rank: Number(r.idx || idx + 1),
+      teamId: teamIdNum ? String(teamIdNum) : void 0,
+      teamName,
+      shortName: shortName || void 0,
+      logo: teamIdNum ? `https://images.fotmob.com/image_resources/logo/teamlogo/${teamIdNum}_small.png` : void 0,
+      played: Number(r.played ?? 0),
+      wins: Number(r.wins ?? 0),
+      draws: Number(r.draws ?? 0),
+      losses: Number(r.losses ?? 0),
+      goalsFor: gf,
+      goalsAgainst: ga,
+      goalDiff: Number(r.goalConDiff ?? gf - ga),
+      pts: Number(r.pts ?? 0),
+      deduction: typeof r.deduction === "number" && r.deduction !== 0 ? r.deduction : void 0,
+      qualColor: typeof r.qualColor === "string" && r.qualColor ? r.qualColor : void 0,
+      isHomeTeam: isHomeTeam || void 0,
+      isAwayTeam: isAwayTeam || void 0,
+      isPlayingLive: isPlayingLive || void 0,
+      liveMatchLabel
+    };
+  });
+}
+function buildLegend(rawLegend) {
+  if (!Array.isArray(rawLegend)) return [];
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const item of rawLegend) {
+    const title = translateLegendTitle(item?.title);
+    const color = String(item?.color || "").trim();
+    if (!title || !color) continue;
+    const key = `${title.toLowerCase()}:${color.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ title, color });
+  }
+  return out;
+}
+function parseFotmobTltableStandings(raw, ctx = {}) {
+  const root = Array.isArray(raw) ? raw[0] : raw;
+  const d = root?.data ?? root;
+  if (!d || typeof d !== "object") return null;
+  const ongoingByTeamId = /* @__PURE__ */ new Map();
+  const registerOngoing = (list) => {
+    if (!Array.isArray(list)) return;
+    for (const o of list) {
+      if (!o || typeof o !== "object") continue;
+      if (o.hId) ongoingByTeamId.set(Number(o.hId), o);
+      if (o.aId) ongoingByTeamId.set(Number(o.aId), o);
+    }
+  };
+  registerOngoing(d.ongoing);
+  const legend = buildLegend(d.legend);
+  const groups = [];
+  if (Array.isArray(d.tables) && d.tables.length > 0) {
+    for (let i = 0; i < d.tables.length; i++) {
+      const grp = d.tables[i];
+      if (!grp || !grp.table) continue;
+      registerOngoing(grp.ongoing);
+      const all = mapFotmobRows(grp.table.all, ctx, ongoingByTeamId);
+      if (all.length === 0) continue;
+      const home = mapFotmobRows(grp.table.home, ctx, ongoingByTeamId);
+      const away = mapFotmobRows(grp.table.away, ctx, ongoingByTeamId);
+      groups.push({
+        groupName: String(grp.leagueName || grp.name || `Grupo ${i + 1}`).trim(),
+        all,
+        home: home.length > 0 ? home : void 0,
+        away: away.length > 0 ? away : void 0
+      });
+    }
+  } else if (d.table && Array.isArray(d.table.all)) {
+    const all = mapFotmobRows(d.table.all, ctx, ongoingByTeamId);
+    if (all.length > 0) {
+      const home = mapFotmobRows(d.table.home, ctx, ongoingByTeamId);
+      const away = mapFotmobRows(d.table.away, ctx, ongoingByTeamId);
+      groups.push({
+        groupName: String(d.leagueName || ctx.tournamentName || "Clasificaci\xF3n").trim(),
+        all,
+        home: home.length > 0 ? home : void 0,
+        away: away.length > 0 ? away : void 0
+      });
+    }
+  }
+  if (groups.length === 0) return null;
+  const hasLiveMatches = ongoingByTeamId.size > 0 || groups.some((g) => g.all.some((row) => Boolean(row.isPlayingLive)));
+  return {
+    leagueId: d.leagueId ? String(d.leagueId) : void 0,
+    leagueName: String(d.leagueName || ctx.tournamentName || "").trim() || void 0,
+    hasLiveMatches,
+    legend: legend.length > 0 ? legend : void 0,
+    groups
+  };
+}
+function parseEspnStandingsFallback(rawInput, ctx = {}) {
+  const raw = rawInput;
+  const children = Array.isArray(raw?.children) ? raw.children : raw?.standings ? [{ standings: raw.standings }] : [];
+  const groups = [];
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    const entries = Array.isArray(child?.standings?.entries) ? child.standings.entries : [];
+    if (entries.length === 0) continue;
+    const rows = entries.map((entry, idx) => {
+      const teamName = String(
+        entry?.team?.displayName || entry?.team?.shortDisplayName || entry?.team?.name || ""
+      ).trim();
+      const shortName = String(entry?.team?.shortDisplayName || entry?.team?.abbreviation || teamName).trim();
+      const logo = entry?.team?.logos?.[0]?.href ? String(entry.team.logos[0].href) : void 0;
+      const statsMap = /* @__PURE__ */ new Map();
+      for (const st of Array.isArray(entry?.stats) ? entry.stats : []) {
+        if (st?.name) statsMap.set(String(st.name), Number(st.value ?? st.displayValue ?? 0));
+      }
+      const isHomeTeam = Boolean(ctx.homeTeam) && doFootballTeamNamesMatch(teamName, ctx.homeTeam);
+      const isAwayTeam = Boolean(ctx.awayTeam) && doFootballTeamNamesMatch(teamName, ctx.awayTeam);
+      const isPlayingLive = ctx.statusState === "live" && (isHomeTeam || isAwayTeam);
+      const liveMatchLabel = isPlayingLive && ctx.homeScore !== void 0 && ctx.awayScore !== void 0 && ctx.homeScore !== "-" && ctx.awayScore !== "-" ? `${ctx.homeScore}-${ctx.awayScore}` : void 0;
+      const gf = statsMap.get("pointsFor") ?? 0;
+      const ga = statsMap.get("pointsAgainst") ?? 0;
+      return {
+        rank: statsMap.get("rank") || idx + 1,
+        teamId: entry?.team?.id ? String(entry.team.id) : void 0,
+        teamName,
+        shortName: shortName || void 0,
+        logo,
+        played: statsMap.get("gamesPlayed") ?? 0,
+        wins: statsMap.get("wins") ?? 0,
+        draws: statsMap.get("ties") ?? 0,
+        losses: statsMap.get("losses") ?? 0,
+        goalsFor: gf,
+        goalsAgainst: ga,
+        goalDiff: statsMap.get("pointDifferential") ?? gf - ga,
+        pts: statsMap.get("points") ?? 0,
+        qualColor: entry?.note?.color ? String(entry.note.color) : void 0,
+        isHomeTeam: isHomeTeam || void 0,
+        isAwayTeam: isAwayTeam || void 0,
+        isPlayingLive: isPlayingLive || void 0,
+        liveMatchLabel
+      };
+    });
+    groups.push({
+      groupName: String(child?.name || child?.abbreviation || `Grupo ${i + 1}`).trim(),
+      all: rows
+    });
+  }
+  if (groups.length === 0) return null;
+  return {
+    leagueName: String(raw?.name || raw?.shortName || ctx.tournamentName || "").trim() || void 0,
+    hasLiveMatches: ctx.statusState === "live" || groups.some((g) => g.all.some((r) => r.isPlayingLive)),
+    groups
+  };
+}
+function reapplyMatchHighlights(standings, ctx) {
+  const applyRow = (r) => {
+    const numId = r.teamId ? Number(r.teamId) : 0;
+    const isHomeTeam = Boolean(ctx.homeTeamId) && numId === ctx.homeTeamId || Boolean(ctx.homeTeam) && doFootballTeamNamesMatch(r.teamName, ctx.homeTeam);
+    const isAwayTeam = Boolean(ctx.awayTeamId) && numId === ctx.awayTeamId || Boolean(ctx.awayTeam) && doFootballTeamNamesMatch(r.teamName, ctx.awayTeam);
+    const liveMatchLabel = r.liveMatchLabel || (ctx.statusState === "live" && (isHomeTeam || isAwayTeam) && ctx.homeScore && ctx.awayScore && ctx.homeScore !== "-" && ctx.awayScore !== "-" ? `${ctx.homeScore}-${ctx.awayScore}` : void 0);
+    return {
+      ...r,
+      isHomeTeam: isHomeTeam || void 0,
+      isAwayTeam: isAwayTeam || void 0,
+      isPlayingLive: Boolean(r.isPlayingLive || liveMatchLabel) || void 0,
+      liveMatchLabel
+    };
+  };
+  return {
+    ...standings,
+    hasLiveMatches: standings.hasLiveMatches || ctx.statusState === "live",
+    groups: standings.groups.map((g) => ({
+      ...g,
+      all: g.all.map(applyRow),
+      home: g.home?.map(applyRow),
+      away: g.away?.map(applyRow)
+    }))
+  };
+}
+async function fetchLeagueStandings(params) {
+  const candidateIds = Array.from(
+    new Set(
+      [params.leagueId, params.parentLeagueId].map((id) => String(id || "").replace(/\D/g, "")).filter(Boolean)
+    )
+  );
+  const slug = String(params.leagueSlug || "").replace(/[^a-z0-9._-]/gi, "");
+  const espnAllowedSlug = slug && slug !== "all" && !slug.startsWith("live.") && !slug.startsWith("fotmob.") ? slug : "";
+  const cacheKey = candidateIds[0] || espnAllowedSlug;
+  if (!cacheKey) return void 0;
+  const cached = standingsCache.get(cacheKey);
+  if (cached) {
+    const ttlMs = cached.data.hasLiveMatches || params.statusState === "live" ? 20 * 1e3 : 5 * 60 * 1e3;
+    if (Date.now() - cached.ts < ttlMs) {
+      return reapplyMatchHighlights(cached.data, params);
+    }
+  }
+  for (const id of candidateIds) {
+    try {
+      const res = await fetch(`https://www.fotmob.com/api/data/tltable?leagueId=${id}`, {
+        headers: FOTMOB_HEADERS,
+        signal: AbortSignal.timeout(4500)
+      });
+      if (!res.ok) continue;
+      const text = await res.text();
+      if (!text || !text.trim()) continue;
+      const parsed = parseFotmobTltableStandings(JSON.parse(text), params);
+      if (parsed) {
+        standingsCache.set(cacheKey, { data: parsed, ts: Date.now() });
+        return parsed;
+      }
+    } catch {
+    }
+  }
+  if (espnAllowedSlug) {
+    try {
+      const res = await fetch(
+        `https://site.api.espn.com/apis/v2/sports/soccer/${espnAllowedSlug}/standings?lang=es&region=es`,
+        { signal: AbortSignal.timeout(4500) }
+      );
+      if (res.ok) {
+        const raw = await res.json();
+        const parsed = parseEspnStandingsFallback(raw, params);
+        if (parsed) {
+          standingsCache.set(cacheKey, { data: parsed, ts: Date.now() });
+          return parsed;
+        }
+      }
+    } catch {
+    }
+  }
+  return cached ? reapplyMatchHighlights(cached.data, params) : void 0;
+}
+var standingsCache, LEGEND_TITLE_ES_MAP;
+var init_standingsParser = __esm({
+  "server/services/footballHelpers/standingsParser.ts"() {
+    "use strict";
+    init_teamMatchingAndFotmobDay();
+    standingsCache = /* @__PURE__ */ new Map();
+    LEGEND_TITLE_ES_MAP = {
+      "champions league": "Champions League",
+      "champions league qualification": "Previa Champions League",
+      "europa league": "Europa League",
+      "europa league qualification": "Previa Europa League",
+      "conference league": "Conference League",
+      "conference league qualification": "Conference League",
+      "europa conference league": "Conference League",
+      relegation: "Descenso",
+      "relegation playoff": "Play-off de descenso",
+      promotion: "Ascenso directo",
+      "promotion playoff": "Play-off de ascenso",
+      "qualification to 1/8 finals": "Octavos de final",
+      "qualification to 1/16 finals": "Dieciseisavos de final",
+      "next round": "Siguiente fase"
+    };
+  }
+});
+
+// server/services/footballLiveService.ts
+async function fetchRealFootballMatchDetails(params) {
+  const cleanEventId = String(params.eventId || "").trim();
+  let cleanLeagueSlug = String(params.leagueSlug || "all").replace(/[^a-z0-9._-]/gi, "") || "all";
+  const requestedFotmobId = String(params.fotmobMatchId || "").replace(/\D/g, "");
+  let numericEspnId = /^\d+$/.test(cleanEventId) ? cleanEventId : "";
+  const cacheKey = `${requestedFotmobId || numericEspnId || `${params.homeTeam || ""}-${params.awayTeam || ""}`}:${cleanLeagueSlug}`;
+  const cached = fotmobDetailsCache.get(cacheKey);
+  if (cached) {
+    const defaultTtl = cached.details.statusState === "live" ? 12 * 1e3 : cached.details.source === "none" || cached.details.statusState === "upcoming" ? 10 * 1e3 : 3 * 60 * 1e3;
+    const ttl = typeof params.maxCacheAgeMs === "number" ? Math.min(defaultTtl, Math.max(1e3, params.maxCacheAgeMs)) : defaultTtl;
+    if (Date.now() - cached.ts < ttl) {
+      return cached.details;
+    }
+  }
+  let fotmobId = requestedFotmobId;
+  const [matchedFotmob, matchedEspnGlobal, matchedLiveScore] = await Promise.all([
+    !fotmobId && params.homeTeam && params.awayTeam ? findMatchingFotmobFixture({
+      homeTeam: params.homeTeam,
+      awayTeam: params.awayTeam,
+      dateKey: params.dateKey
+    }).catch(() => null) : Promise.resolve(null),
+    !numericEspnId && params.homeTeam && params.awayTeam ? findMatchingEspnGlobalFixture({
+      homeTeam: params.homeTeam,
+      awayTeam: params.awayTeam,
+      dateKey: params.dateKey
+    }).catch(() => null) : Promise.resolve(null),
+    params.homeTeam && params.awayTeam ? findMatchingLiveScoreFixture({
+      homeTeam: params.homeTeam,
+      awayTeam: params.awayTeam,
+      maxAgeMs: params.maxCacheAgeMs
+    }).catch(() => null) : Promise.resolve(null)
+  ]);
+  if (!fotmobId && matchedFotmob) {
+    fotmobId = matchedFotmob.fotmobId;
+  }
+  if (!numericEspnId && matchedEspnGlobal?.eventId) {
+    numericEspnId = matchedEspnGlobal.eventId;
+    if (matchedEspnGlobal.leagueSlug && matchedEspnGlobal.leagueSlug !== "all") {
+      cleanLeagueSlug = matchedEspnGlobal.leagueSlug;
+    }
+  }
+  const espnSummaryLeague = cleanLeagueSlug.startsWith("live.") || cleanLeagueSlug.startsWith("fotmob.") ? "all" : cleanLeagueSlug;
+  const [fotmobRaw, fotmobCommentary, espnRaw] = await Promise.all([
+    fotmobId ? fetch(`https://www.fotmob.com/api/data/matchDetails?matchId=${fotmobId}`, {
+      headers: FOTMOB_HEADERS,
+      signal: AbortSignal.timeout(5e3)
+    }).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
+    fotmobId ? fetchFotmobLiveCommentary(fotmobId) : Promise.resolve([]),
+    numericEspnId ? fetch(
+      `https://site.api.espn.com/apis/site/v2/sports/soccer/${espnSummaryLeague}/summary?event=${numericEspnId}&lang=es&region=es`,
+      { signal: AbortSignal.timeout(4500) }
+    ).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null)
+  ]);
+  const espnParsed = espnRaw ? parseEspnSummaryFallback(espnRaw, numericEspnId) : null;
+  if (fotmobRaw && (fotmobRaw.content || fotmobRaw.header)) {
+    const header = fotmobRaw.header || {};
+    const general = fotmobRaw.general || {};
+    const content = fotmobRaw.content || {};
+    const st = header.status || {};
+    const teams = Array.isArray(header.teams) ? header.teams : [];
+    const homeTeamObj = teams[0] || {};
+    const awayTeamObj = teams[1] || {};
+    const homeTeamId = Number(homeTeamObj.id || 0);
+    const awayTeamId = Number(awayTeamObj.id || 0);
+    const homeName = String(homeTeamObj.name || params.homeTeam || "Local").trim();
+    const awayName = String(awayTeamObj.name || params.awayTeam || "Visitante").trim();
+    const started = Boolean(st.started);
+    const finished = Boolean(st.finished);
+    const cancelled = Boolean(st.cancelled);
+    const statusState = finished || cancelled ? "finished" : started ? "live" : "upcoming";
+    let statusLabel = "";
+    if (statusState === "live") {
+      const raw = String(st?.liveTime?.long || st?.liveTime?.short || st?.reason?.short || "EN VIVO").trim();
+      statusLabel = /^(ht|half-time|half time|half_time|descanso)$/i.test(raw) ? "Descanso" : raw;
+    } else if (statusState === "finished") {
+      const raw = String(st?.reason?.short || "FT").trim();
+      statusLabel = /^(ft|full-time|full time|finished)$/i.test(raw) ? "Final" : raw;
+    } else {
+      statusLabel = "Por empezar";
+    }
+    const homeLineup = parseFotmobLineupTeam(
+      content?.lineup?.homeTeam,
+      espnParsed?.espnHeightsByName
+    );
+    const awayLineup = parseFotmobLineupTeam(
+      content?.lineup?.awayTeam,
+      espnParsed?.espnHeightsByName
+    );
+    const periods = content?.stats?.Periods || {};
+    const allStats = parseFotmobPeriodStats(
+      periods.All,
+      homeLineup?.avgRating,
+      awayLineup?.avgRating
+    );
+    const firstHalfStats = parseFotmobPeriodStats(periods.FirstHalf);
+    const secondHalfStats = parseFotmobPeriodStats(periods.SecondHalf);
+    const rawShots = Array.isArray(content?.shotmap?.shots) ? content.shotmap.shots : [];
+    const shotsMap = rawShots.map((sh, idx) => {
+      const isHomeShot = homeTeamId ? Number(sh?.teamId) === homeTeamId : true;
+      const rawX = Number(sh?.x || 50);
+      const rawY = Number(sh?.y || 34);
+      const normX = Math.max(2, Math.min(98, rawX / 105 * 100));
+      const normY = Math.max(4, Math.min(96, rawY / 68 * 100));
+      const x = isHomeShot ? normX : 100 - normX;
+      const y = isHomeShot ? normY : 100 - normY;
+      const onGoalRaw = sh?.onGoalShot;
+      const onGoalShot = onGoalRaw && typeof onGoalRaw.x === "number" && typeof onGoalRaw.y === "number" ? { x: onGoalRaw.x, y: onGoalRaw.y } : null;
+      return {
+        id: String(sh?.id || `shot-${idx}`),
+        x,
+        y,
+        onTarget: Boolean(sh?.isOnTarget),
+        isGoal: String(sh?.eventType || "").toLowerCase() === "goal",
+        isBlocked: Boolean(sh?.isBlocked),
+        home: isHomeShot,
+        minute: `${sh?.min ?? 0}${sh?.minAdded ? `+${sh.minAdded}` : ""}'`,
+        player: String(sh?.playerName || "Jugador").trim(),
+        xG: typeof sh?.expectedGoals === "number" ? +sh.expectedGoals.toFixed(2) : void 0,
+        shotType: sh?.shotType ? String(sh.shotType) : void 0,
+        situation: sh?.situation ? String(sh.situation) : void 0,
+        period: sh?.period ? String(sh.period) : void 0,
+        onGoalShot
+      };
+    });
+    const events = parseFotmobEvents(
+      content?.matchFacts?.events?.events || [],
+      homeName,
+      awayName
+    );
+    const infoBox = content?.matchFacts?.infoBox || {};
+    const venue = String(
+      infoBox?.Stadium?.name || espnParsed?.venue || ""
+    ).trim() || void 0;
+    const referee = String(infoBox?.Referee?.text || "").trim() || void 0;
+    const attendance = infoBox?.Attendance ? String(infoBox.Attendance) : void 0;
+    const rawMomentum = Array.isArray(content?.momentum?.main?.data) ? content.momentum.main.data : [];
+    const momentum = rawMomentum.filter((m) => typeof m?.minute === "number" && typeof m?.value === "number").map((m) => ({ minute: m.minute, value: m.value }));
+    const commentary = fotmobCommentary.length > 0 ? fotmobCommentary : espnParsed?.commentary || [];
+    const resolvedStats = allStats.length > 0 ? allStats : espnParsed?.stats || [];
+    const resolvedHomeLineup = homeLineup && homeLineup.starters.length > 0 ? homeLineup : espnParsed?.homeLineup;
+    const resolvedAwayLineup = awayLineup && awayLineup.starters.length > 0 ? awayLineup : espnParsed?.awayLineup;
+    const fotmobTableLeagueId = String(
+      content?.table?.leagueId || general?.leagueId || ""
+    ).replace(/\D/g, "");
+    const fotmobParentLeagueId = String(
+      content?.table?.parentLeagueId || general?.parentLeagueId || ""
+    ).replace(/\D/g, "");
+    const computedHomeScore = statusState === "upcoming" ? "-" : String(homeTeamObj?.score ?? "0");
+    const computedAwayScore = statusState === "upcoming" ? "-" : String(awayTeamObj?.score ?? "0");
+    const standings = await fetchLeagueStandings({
+      leagueId: fotmobTableLeagueId || void 0,
+      parentLeagueId: fotmobParentLeagueId || void 0,
+      leagueSlug: cleanLeagueSlug,
+      homeTeamId,
+      awayTeamId,
+      homeTeam: homeName,
+      awayTeam: awayName,
+      statusState,
+      homeScore: computedHomeScore,
+      awayScore: computedAwayScore,
+      tournamentName: general?.leagueName ? String(general.leagueName) : void 0
+    });
+    const details = {
+      eventId: cleanEventId || fotmobId,
+      fotmobMatchId: fotmobId,
+      source: "fotmob",
+      venue,
+      referee,
+      attendance,
+      tournamentName: general?.leagueName ? String(general.leagueName) : void 0,
+      roundName: general?.leagueRoundName ? `Jornada ${general.leagueRoundName}` : void 0,
+      statusState,
+      statusLabel,
+      homeTeam: homeName,
+      awayTeam: awayName,
+      homeShort: homeName.slice(0, 3).toUpperCase(),
+      awayShort: awayName.slice(0, 3).toUpperCase(),
+      homeLogo: homeTeamId ? `https://images.fotmob.com/image_resources/logo/teamlogo/${homeTeamId}_small.png` : void 0,
+      awayLogo: awayTeamId ? `https://images.fotmob.com/image_resources/logo/teamlogo/${awayTeamId}_small.png` : void 0,
+      homeScore: computedHomeScore,
+      awayScore: computedAwayScore,
+      homeColor: general?.teamColors?.darkMode?.home || "#22C55E",
+      awayColor: general?.teamColors?.darkMode?.away || "#60A5FA",
+      lineupsConfirmed: Boolean(
+        resolvedHomeLineup && resolvedHomeLineup.starters.length >= 11
+      ),
+      stats: resolvedStats,
+      statsByPeriod: {
+        all: resolvedStats,
+        firstHalf: firstHalfStats,
+        secondHalf: secondHalfStats
+      },
+      events: events.length > 0 ? events : espnParsed?.events || [],
+      homeLineup: resolvedHomeLineup,
+      awayLineup: resolvedAwayLineup,
+      commentary,
+      shotsMap,
+      momentum: momentum.length > 0 ? momentum : void 0,
+      standings,
+      updatedAt: Date.now()
+    };
+    fotmobDetailsCache.set(cacheKey, { details, ts: Date.now() });
+    return details;
+  }
+  const baseState = espnParsed?.statusState || matchedEspnGlobal?.statusState || matchedLiveScore?.statusState;
+  const preferLiveScore = Boolean(matchedLiveScore) && (baseState !== "live" || matchedLiveScore?.statusLabel === "Descanso" || matchedLiveScore?.statusState === "finished");
+  const resolvedState = preferLiveScore ? matchedLiveScore.statusState : baseState;
+  const resolvedStatusLabel = preferLiveScore ? matchedLiveScore.statusLabel : espnParsed?.statusLabel || matchedEspnGlobal?.statusLabel || matchedLiveScore?.statusLabel;
+  const resolvedHomeScore = preferLiveScore ? matchedLiveScore.homeScore : espnParsed?.homeScore ?? matchedEspnGlobal?.homeScore ?? matchedLiveScore?.homeScore;
+  const resolvedAwayScore = preferLiveScore ? matchedLiveScore.awayScore : espnParsed?.awayScore ?? matchedEspnGlobal?.awayScore ?? matchedLiveScore?.awayScore;
+  const resolvedHomeTeam = espnParsed?.homeTeam || matchedEspnGlobal?.homeTeam || params.homeTeam;
+  const resolvedAwayTeam = espnParsed?.awayTeam || matchedEspnGlobal?.awayTeam || params.awayTeam;
+  const resolvedTournament = espnParsed?.tournamentName || matchedEspnGlobal?.tournamentName || matchedLiveScore?.tournamentName;
+  const fallbackStandings = await fetchLeagueStandings({
+    leagueSlug: espnSummaryLeague,
+    homeTeam: resolvedHomeTeam,
+    awayTeam: resolvedAwayTeam,
+    statusState: resolvedState,
+    homeScore: resolvedHomeScore,
+    awayScore: resolvedAwayScore,
+    tournamentName: resolvedTournament
+  });
+  const resolvedSource = espnParsed ? "espn" : matchedEspnGlobal || matchedLiveScore ? "espn" : "none";
+  const fallbackDetails = {
+    eventId: numericEspnId || cleanEventId || matchedLiveScore?.liveScoreId || "",
+    fotmobMatchId: fotmobId || void 0,
+    source: resolvedSource,
+    venue: espnParsed?.venue || matchedEspnGlobal?.venue,
+    tournamentName: resolvedTournament,
+    statusState: resolvedState,
+    statusLabel: resolvedStatusLabel,
+    homeTeam: resolvedHomeTeam,
+    awayTeam: resolvedAwayTeam,
+    homeShort: matchedEspnGlobal?.homeShort || (resolvedHomeTeam ? resolvedHomeTeam.slice(0, 3).toUpperCase() : void 0),
+    awayShort: matchedEspnGlobal?.awayShort || (resolvedAwayTeam ? resolvedAwayTeam.slice(0, 3).toUpperCase() : void 0),
+    homeLogo: espnParsed?.homeLogo || matchedEspnGlobal?.homeLogo,
+    awayLogo: espnParsed?.awayLogo || matchedEspnGlobal?.awayLogo,
+    homeScore: resolvedHomeScore,
+    awayScore: resolvedAwayScore,
+    lineupsConfirmed: Boolean(
+      espnParsed?.homeLineup && espnParsed.homeLineup.starters.length >= 11
+    ),
+    stats: espnParsed?.stats || [],
+    statsByPeriod: {
+      all: espnParsed?.stats || [],
+      firstHalf: [],
+      secondHalf: []
+    },
+    events: espnParsed?.events || [],
+    homeLineup: espnParsed?.homeLineup,
+    awayLineup: espnParsed?.awayLineup,
+    commentary: espnParsed?.commentary || [],
+    shotsMap: [],
+    standings: fallbackStandings,
+    updatedAt: Date.now()
+  };
+  fotmobDetailsCache.set(cacheKey, { details: fallbackDetails, ts: Date.now() });
+  return fallbackDetails;
+}
+var fotmobDetailsCache;
+var init_footballLiveService = __esm({
+  "server/services/footballLiveService.ts"() {
+    "use strict";
+    init_teamMatchingAndFotmobDay();
+    init_espnSummaryFallback();
+    init_fotmobDetailsParsers();
+    init_standingsParser();
+    init_liveScoreFallback();
+    init_teamMatchingAndFotmobDay();
+    fotmobDetailsCache = /* @__PURE__ */ new Map();
+  }
+});
+
 // server/services/pushNotificationService.ts
-import fs11 from "fs";
+import fs5 from "fs";
 import { createRequire as createRequire2 } from "module";
-import path10 from "path";
+import path5 from "path";
 function isAllowedPushEndpoint(rawEndpoint) {
   const endpoint = String(rawEndpoint || "").trim();
   if (!endpoint || endpoint.length > 2048) return false;
@@ -219,8 +2181,8 @@ function isCategoryAllowedByPrefs(category, prefs) {
 }
 function ensureCacheDir() {
   try {
-    if (!fs11.existsSync(CACHE_DIR)) {
-      fs11.mkdirSync(CACHE_DIR, { recursive: true });
+    if (!fs5.existsSync(CACHE_DIR)) {
+      fs5.mkdirSync(CACHE_DIR, { recursive: true });
     }
   } catch {
   }
@@ -236,8 +2198,8 @@ function getOrInitVapidKeys() {
     };
   } else {
     try {
-      if (fs11.existsSync(VAPID_KEYS_FILE)) {
-        const parsed = JSON.parse(fs11.readFileSync(VAPID_KEYS_FILE, "utf8"));
+      if (fs5.existsSync(VAPID_KEYS_FILE)) {
+        const parsed = JSON.parse(fs5.readFileSync(VAPID_KEYS_FILE, "utf8"));
         if (parsed.publicKey && parsed.privateKey) {
           cachedVapidKeys = {
             publicKey: parsed.publicKey,
@@ -258,7 +2220,7 @@ function getOrInitVapidKeys() {
       if (ENV.nodeEnv !== "test") {
         ensureCacheDir();
         try {
-          fs11.writeFileSync(VAPID_KEYS_FILE, JSON.stringify(cachedVapidKeys, null, 2), {
+          fs5.writeFileSync(VAPID_KEYS_FILE, JSON.stringify(cachedVapidKeys, null, 2), {
             mode: 384
           });
         } catch (err) {
@@ -299,8 +2261,8 @@ function loadSubscriptionsFromDisk() {
   }
   diskLoaded = true;
   try {
-    if (fs11.existsSync(SUBSCRIPTIONS_FILE)) {
-      const raw = JSON.parse(fs11.readFileSync(SUBSCRIPTIONS_FILE, "utf8"));
+    if (fs5.existsSync(SUBSCRIPTIONS_FILE)) {
+      const raw = JSON.parse(fs5.readFileSync(SUBSCRIPTIONS_FILE, "utf8"));
       mergeSubscriptions(raw);
     }
   } catch (err) {
@@ -323,9 +2285,9 @@ function schedulePersistSubscriptions() {
     const payload = JSON.stringify(entries);
     const tmpFile = `${SUBSCRIPTIONS_FILE}.tmp-${process.pid}`;
     persistChain = persistChain.then(async () => {
-      await fs11.promises.mkdir(CACHE_DIR, { recursive: true });
-      await fs11.promises.writeFile(tmpFile, payload, { mode: 384 });
-      await fs11.promises.rename(tmpFile, SUBSCRIPTIONS_FILE);
+      await fs5.promises.mkdir(CACHE_DIR, { recursive: true });
+      await fs5.promises.writeFile(tmpFile, payload, { mode: 384 });
+      await fs5.promises.rename(tmpFile, SUBSCRIPTIONS_FILE);
       await saveDistributedKey(PUSH_DISTRIBUTED_KEY, entries, 30 * 24 * 3600);
     }).catch((err) => {
       logger.warn({ err }, "push_subscriptions_persist_failed");
@@ -399,9 +2361,9 @@ var init_pushNotificationService = __esm({
     init_distributedStore();
     require3 = createRequire2(import.meta.url);
     webpush = require3("web-push");
-    CACHE_DIR = path10.join(ROOT_DIR, ".cache");
-    VAPID_KEYS_FILE = path10.join(CACHE_DIR, "vapid-keys.json");
-    SUBSCRIPTIONS_FILE = path10.join(CACHE_DIR, "push-subscriptions.json");
+    CACHE_DIR = path5.join(ROOT_DIR, ".cache");
+    VAPID_KEYS_FILE = path5.join(CACHE_DIR, "vapid-keys.json");
+    SUBSCRIPTIONS_FILE = path5.join(CACHE_DIR, "push-subscriptions.json");
     MAX_STORED_SUBSCRIPTIONS = 2500;
     ALLOWED_PUSH_EXACT_HOSTS = /* @__PURE__ */ new Set([
       "fcm.googleapis.com",
@@ -592,11 +2554,333 @@ var init_footballGoalPushService = __esm({
   }
 });
 
+// server/services/livePushHub.ts
+import express2 from "express";
+var LivePushHub, livePushHub;
+var init_livePushHub = __esm({
+  "server/services/livePushHub.ts"() {
+    "use strict";
+    init_logger();
+    init_runtimeMetricsCollector();
+    LivePushHub = class {
+      publicClients = /* @__PURE__ */ new Map();
+      adminClients = /* @__PURE__ */ new Map();
+      clientMatchSubscriptions = /* @__PURE__ */ new Map();
+      matchCloseHooks = /* @__PURE__ */ new Set();
+      heartbeatTimer = null;
+      adminTickerTimer = null;
+      totalBroadcasts = 0;
+      adminSnapshotProvider = null;
+      setAdminSnapshotProvider(fn) {
+        this.adminSnapshotProvider = fn;
+      }
+      onMatchSubscriptionClosed(hook) {
+        this.matchCloseHooks.add(hook);
+        return () => {
+          this.matchCloseHooks.delete(hook);
+        };
+      }
+      start() {
+        if (!this.heartbeatTimer) {
+          this.heartbeatTimer = setInterval(() => {
+            runtimeMetrics.sampleSystemTick();
+            this.broadcastPublic("heartbeat", { ts: Date.now() });
+          }, 15e3);
+          this.heartbeatTimer.unref?.();
+        }
+        if (!this.adminTickerTimer) {
+          this.adminTickerTimer = setInterval(() => {
+            if (this.adminClients.size === 0 || !this.adminSnapshotProvider) return;
+            void Promise.resolve(this.adminSnapshotProvider()).then((snap) => {
+              this.broadcastAdmin("admin:telemetry", snap);
+            }).catch((err) => {
+              logger.debug({ err }, "admin_sse_snapshot_error");
+            });
+          }, 2500);
+          this.adminTickerTimer.unref?.();
+        }
+      }
+      stop() {
+        Promise.resolve().then(() => (init_footballGoalPushService(), footballGoalPushService_exports)).then((m) => m.stopFootballGoalPushWatcher()).catch(() => {
+        });
+        if (this.heartbeatTimer) {
+          clearInterval(this.heartbeatTimer);
+          this.heartbeatTimer = null;
+        }
+        if (this.adminTickerTimer) {
+          clearInterval(this.adminTickerTimer);
+          this.adminTickerTimer = null;
+        }
+        for (const [id, matchKey] of this.clientMatchSubscriptions.entries()) {
+          for (const hook of this.matchCloseHooks) {
+            try {
+              hook(id, matchKey);
+            } catch {
+            }
+          }
+        }
+        this.clientMatchSubscriptions.clear();
+        for (const c of this.publicClients.values()) {
+          try {
+            c.res.end();
+          } catch {
+          }
+        }
+        for (const c of this.adminClients.values()) {
+          try {
+            c.res.end();
+          } catch {
+          }
+        }
+        this.publicClients.clear();
+        this.adminClients.clear();
+      }
+      writeSse(res, event, data) {
+        if (res.writableEnded || res.destroyed) return false;
+        try {
+          res.write(`event: ${event}
+data: ${JSON.stringify(data)}
+
+`);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      attachPublicClient(req, res) {
+        const id = `sse-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache, no-transform");
+        res.setHeader("Connection", "keep-alive");
+        res.setHeader("X-Accel-Buffering", "no");
+        res.flushHeaders?.();
+        this.publicClients.set(id, { id, res, connectedAt: Date.now() });
+        this.writeSse(res, "connected", { id, ts: Date.now() });
+        req.on("close", () => {
+          this.publicClients.delete(id);
+          const prevMatchKey = this.clientMatchSubscriptions.get(id);
+          if (prevMatchKey) {
+            this.clientMatchSubscriptions.delete(id);
+            for (const hook of this.matchCloseHooks) {
+              try {
+                hook(id, prevMatchKey);
+              } catch {
+              }
+            }
+          }
+        });
+      }
+      hasPublicClient(clientId) {
+        const client = this.publicClients.get(clientId);
+        return Boolean(client && !client.res.writableEnded && !client.res.destroyed);
+      }
+      setPublicClientMatch(clientId, matchKey) {
+        const prev = this.clientMatchSubscriptions.get(clientId) || null;
+        if (!matchKey) {
+          this.clientMatchSubscriptions.delete(clientId);
+          return prev;
+        }
+        if (!this.hasPublicClient(clientId)) return prev;
+        this.clientMatchSubscriptions.set(clientId, matchKey);
+        return prev;
+      }
+      sendToPublicClient(clientId, event, payload) {
+        const client = this.publicClients.get(clientId);
+        if (!client) return false;
+        const ok = this.writeSse(client.res, event, payload);
+        if (!ok) {
+          this.publicClients.delete(clientId);
+          this.clientMatchSubscriptions.delete(clientId);
+        }
+        return ok;
+      }
+      broadcastToMatchSubscribers(matchKey, event, payload) {
+        if (!matchKey || this.clientMatchSubscriptions.size === 0) return;
+        for (const [clientId, subKey] of this.clientMatchSubscriptions.entries()) {
+          if (subKey !== matchKey) continue;
+          this.sendToPublicClient(clientId, event, payload);
+        }
+      }
+      attachAdminClient(req, res) {
+        const id = `admin-sse-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache, no-transform");
+        res.setHeader("Connection", "keep-alive");
+        res.setHeader("X-Accel-Buffering", "no");
+        res.flushHeaders?.();
+        this.adminClients.set(id, { id, res, connectedAt: Date.now() });
+        this.writeSse(res, "connected", { id, ts: Date.now() });
+        if (this.adminSnapshotProvider) {
+          void Promise.resolve(this.adminSnapshotProvider()).then((snap) => this.writeSse(res, "admin:telemetry", snap)).catch(() => {
+          });
+        }
+        req.on("close", () => {
+          this.adminClients.delete(id);
+        });
+      }
+      broadcastPublic(event, payload) {
+        if (this.publicClients.size === 0) return;
+        this.totalBroadcasts += 1;
+        for (const [id, client] of this.publicClients.entries()) {
+          if (!this.writeSse(client.res, event, payload)) {
+            this.publicClients.delete(id);
+            this.clientMatchSubscriptions.delete(id);
+          }
+        }
+      }
+      broadcastAdmin(event, payload) {
+        if (this.adminClients.size === 0) return;
+        this.totalBroadcasts += 1;
+        for (const [id, client] of this.adminClients.entries()) {
+          if (!this.writeSse(client.res, event, payload)) {
+            this.adminClients.delete(id);
+          }
+        }
+      }
+      getStats() {
+        return {
+          publicSseClients: this.publicClients.size,
+          adminSseClients: this.adminClients.size,
+          matchSubscribedClients: this.clientMatchSubscriptions.size,
+          totalBroadcasts: this.totalBroadcasts
+        };
+      }
+    };
+    livePushHub = new LivePushHub();
+  }
+});
+
+// server/services/liveGoalStreamService.ts
+function buildCanonicalWatchMatchKey(params) {
+  const fotmob = String(params.fotmobMatchId || "").replace(/\D/g, "");
+  const event = String(params.eventId || "").trim();
+  const home = String(params.homeTeam || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  const away = String(params.awayTeam || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  if (fotmob) return `fm:${fotmob}`;
+  if (/^\d+$/.test(event)) return `espn:${event}`;
+  if (home || away) return `teams:${home}__${away}`;
+  return `evt:${event || "unknown"}`;
+}
+function parseScoreNum(raw) {
+  const n = Number.parseInt(String(raw ?? ""), 10);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+function isVarDisallowedEvent(ev) {
+  if (ev.type === "var") {
+    const text = `${ev.typeLabel || ""} ${ev.detailText || ""} ${ev.playerName || ""}`.toLowerCase();
+    if (/disallowed|no goal|anulado|invalidado|offside|fuera de juego|handball|mano|foul|falta/i.test(text)) {
+      return true;
+    }
+  }
+  return false;
+}
+function diffFootballMatchSnapshots(matchKey, prev, next, nowMs = Date.now()) {
+  if (!prev) {
+    return { changed: true, goalEvents: [], disallowedGoalEvents: [] };
+  }
+  const prevHome = parseScoreNum(prev.homeScore);
+  const prevAway = parseScoreNum(prev.awayScore);
+  const nextHome = parseScoreNum(next.homeScore);
+  const nextAway = parseScoreNum(next.awayScore);
+  const prevEvents = Array.isArray(prev.events) ? prev.events : [];
+  const nextEvents = Array.isArray(next.events) ? next.events : [];
+  const prevIds = new Set(prevEvents.map((e) => e.id || `${e.type}-${e.clock}-${e.playerName}`));
+  const prevGoals = prevEvents.filter((e) => e.type === "goal");
+  const nextGoals = nextEvents.filter((e) => e.type === "goal");
+  const goalEvents = [];
+  const disallowedGoalEvents = [];
+  const scoreDropped = nextHome < prevHome || nextAway < prevAway;
+  const newDisallowedVar = nextEvents.find(
+    (ev) => !prevIds.has(ev.id || `${ev.type}-${ev.clock}-${ev.playerName}`) && isVarDisallowedEvent(ev)
+  );
+  if (scoreDropped || newDisallowedVar) {
+    disallowedGoalEvents.push({
+      id: `var_${matchKey}_${nowMs}`,
+      matchKey,
+      previousHomeScore: prevHome,
+      previousAwayScore: prevAway,
+      homeScore: nextHome,
+      awayScore: nextAway,
+      reason: newDisallowedVar?.detailText || newDisallowedVar?.typeLabel || "VAR \xB7 Gol anulado",
+      detectedAt: nowMs
+    });
+  } else {
+    const scoreIncreased = nextHome > prevHome || nextAway > prevAway;
+    const newlyAddedGoals = nextGoals.filter(
+      (g) => !prevIds.has(g.id || `${g.type}-${g.clock}-${g.playerName}`)
+    );
+    if (scoreIncreased || nextGoals.length > prevGoals.length && newlyAddedGoals.length > 0) {
+      const latestGoal = newlyAddedGoals[newlyAddedGoals.length - 1] || nextGoals[nextGoals.length - 1];
+      const teamSide = nextHome > prevHome ? "home" : nextAway > prevAway ? "away" : latestGoal?.side || "neutral";
+      const teamName = teamSide === "home" ? next.homeShort || next.homeTeam || "Local" : teamSide === "away" ? next.awayShort || next.awayTeam || "Visitante" : "";
+      goalEvents.push({
+        id: latestGoal?.id || `goal_${matchKey}_${nextHome}_${nextAway}_${nextGoals.length}`,
+        matchKey,
+        clock: latestGoal?.clock || next.statusLabel || "EN VIVO",
+        teamSide,
+        teamName,
+        playerName: latestGoal?.playerName || teamName || "Gol",
+        homeScore: nextHome,
+        awayScore: nextAway,
+        detectedAt: nowMs
+      });
+    }
+  }
+  const changed = prev.homeScore !== next.homeScore || prev.awayScore !== next.awayScore || prev.statusState !== next.statusState || prev.statusLabel !== next.statusLabel || prevEvents.length !== nextEvents.length || goalEvents.length > 0 || disallowedGoalEvents.length > 0 || (prev.stats?.length || 0) !== (next.stats?.length || 0);
+  return { changed, goalEvents, disallowedGoalEvents };
+}
+function disposeWatcher(key) {
+  const watcher = watchers.get(key);
+  if (!watcher) return;
+  if (watcher.pollTimer) {
+    clearInterval(watcher.pollTimer);
+    watcher.pollTimer = null;
+  }
+  if (watcher.pingTimer) {
+    clearInterval(watcher.pingTimer);
+    watcher.pingTimer = null;
+  }
+  watchers.delete(key);
+}
+function detachSharedSseMatchSubscriber(clientId, explicitMatchKey) {
+  if (explicitMatchKey) {
+    const watcher = watchers.get(explicitMatchKey);
+    if (watcher) {
+      watcher.sharedSubscribers.delete(clientId);
+      if (watcher.clients.size === 0 && watcher.sharedSubscribers.size === 0) {
+        disposeWatcher(explicitMatchKey);
+      }
+    }
+    return;
+  }
+  const prevKey = livePushHub.setPublicClientMatch(clientId, null);
+  for (const [key, watcher] of watchers.entries()) {
+    if (watcher.sharedSubscribers.delete(clientId) || key === prevKey) {
+      if (watcher.clients.size === 0 && watcher.sharedSubscribers.size === 0) {
+        disposeWatcher(key);
+      }
+    }
+  }
+}
+var watchers;
+var init_liveGoalStreamService = __esm({
+  "server/services/liveGoalStreamService.ts"() {
+    "use strict";
+    init_footballLiveService();
+    init_livePushHub();
+    init_logger();
+    watchers = /* @__PURE__ */ new Map();
+    livePushHub.onMatchSubscriptionClosed((clientId, prevKey) => {
+      detachSharedSseMatchSubscriber(clientId, prevKey);
+    });
+  }
+});
+
 // server/mediaServer.ts
 init_env();
 init_logger();
 import dns3 from "dns";
-import express3 from "express";
+import express4 from "express";
 import compression from "compression";
 import { createServer } from "http";
 
@@ -739,6 +3023,7 @@ function findDisguisedTsOffset(buf) {
 
 // server/routes/proxies/dvbTranscoder.ts
 import fs3 from "fs";
+import os4 from "os";
 import path3 from "path";
 import { spawn as spawn3 } from "child_process";
 
@@ -836,6 +3121,7 @@ var LruTtlCache = class {
 init_logger();
 
 // server/routes/proxies/dvbCodecProbe.ts
+import os from "os";
 import { spawn } from "child_process";
 import { fetch as undiciFetch3 } from "undici";
 
@@ -2772,6 +5058,10 @@ async function probeDvbStreamFromBuffer(preamble, cacheKeyUrl = "") {
       "json",
       "pipe:0"
     ]);
+    try {
+      if (proc.pid) os.setPriority(proc.pid, 15);
+    } catch {
+    }
     const finish = (val) => {
       if (settled) return;
       settled = true;
@@ -2833,6 +5123,10 @@ async function probeDvbStreamCodec(cleanUpstream, referer = "", isXtreamLive = f
     const stdoutChunks = [];
     let stderrStr = "";
     const proc = spawn(FFPROBE_BIN, probeArgs);
+    try {
+      if (proc.pid) os.setPriority(proc.pid, 15);
+    } catch {
+    }
     const finish = (val) => {
       if (settled) return;
       settled = true;
@@ -2961,7 +5255,7 @@ function buildDvbLiveFfmpegArgs(options) {
       "-force_key_frames",
       "expr:gte(t,n_forced*2)",
       "-threads",
-      "0",
+      isFastProfile ? "1" : "2",
       ...audioCodecArgs
     ];
   }
@@ -3201,231 +5495,15 @@ function pumpMpegTsPipeToFfmpeg(options) {
 }
 
 // server/routes/proxies/dvbSegmentRemuxer.ts
+import os3 from "os";
 import { spawn as spawn2 } from "child_process";
-
-// server/services/runtimeMetricsCollector.ts
-import os from "os";
-import { monitorEventLoopDelay } from "perf_hooks";
-var RuntimeMetricsCollector = class {
-  eventLoopMonitor = null;
-  lastCpuUsage = process.cpuUsage();
-  lastCpuSampleAt = Date.now();
-  latestCpuPercent = 0;
-  httpCounters = {
-    totalRequests: 0,
-    errors5xx: 0,
-    rateLimited429: 0,
-    avgLatencyMs: 0
-  };
-  latencyWindow = [];
-  media = {
-    hlsRequests: 0,
-    tsRequests: 0,
-    dvbRequests: 0,
-    embedRequests: 0,
-    belixRequests: 0,
-    musicProxyRequests: 0,
-    activeMediaStreams: 0,
-    totalBytesProxied: 0,
-    nativeFetchSuccess: 0,
-    curlFallbackCount: 0,
-    directPlayEvaluated: 0,
-    directPlayEligible: 0,
-    vodManifestCacheHits: 0,
-    dvbTranscodeSuccess: 0,
-    dvbTranscodeErrors: 0
-  };
-  aiMetrics = {
-    totalRequests: 0,
-    fallbackResponses: 0,
-    rateLimit429Count: 0,
-    overload503Count: 0,
-    liveVoiceSessions: 0
-  };
-  workerStats = {
-    mode: "in-process",
-    healthy: true,
-    sweepsCompleted: 0,
-    lastSweepDurationMs: 0,
-    lastSweepAt: 0,
-    lastError: null
-  };
-  clientVitals = [];
-  adminEvents = [];
-  latencyHistory = [];
-  constructor() {
-    try {
-      this.eventLoopMonitor = monitorEventLoopDelay({ resolution: 20 });
-      this.eventLoopMonitor.enable();
-    } catch {
-      this.eventLoopMonitor = null;
-    }
-  }
-  sampleSystemTick() {
-    const now = Date.now();
-    const elapsedMs = Math.max(100, now - this.lastCpuSampleAt);
-    const diff = process.cpuUsage(this.lastCpuUsage);
-    this.lastCpuUsage = process.cpuUsage();
-    this.lastCpuSampleAt = now;
-    const cpuCount = Math.max(1, os.cpus()?.length || 1);
-    const totalMicros = diff.user + diff.system;
-    const pct = totalMicros / (elapsedMs * 1e3 * cpuCount) * 100;
-    this.latestCpuPercent = Number(Math.min(100, Math.max(0, pct)).toFixed(1));
-    const mem = process.memoryUsage();
-    const el = this.getEventLoopStats();
-    this.latencyHistory.push({
-      ts: now,
-      eventLoopP95Ms: el.p95Ms,
-      httpAvgMs: this.httpCounters.avgLatencyMs,
-      rssMb: Math.round(mem.rss / (1024 * 1024))
-    });
-    if (this.latencyHistory.length > 60) {
-      this.latencyHistory.shift();
-    }
-  }
-  getEventLoopStats() {
-    if (!this.eventLoopMonitor) {
-      return { minMs: 0, meanMs: 0, p95Ms: 0, p99Ms: 0, maxMs: 0 };
-    }
-    const toMs = (ns) => Number((Math.max(0, ns) / 1e6).toFixed(2));
-    return {
-      minMs: toMs(this.eventLoopMonitor.min),
-      meanMs: toMs(this.eventLoopMonitor.mean),
-      p95Ms: toMs(this.eventLoopMonitor.percentile(95)),
-      p99Ms: toMs(this.eventLoopMonitor.percentile(99)),
-      maxMs: toMs(this.eventLoopMonitor.max)
-    };
-  }
-  recordHttpRequest(statusCode, durationMs) {
-    this.httpCounters.totalRequests += 1;
-    if (statusCode >= 500) this.httpCounters.errors5xx += 1;
-    if (statusCode === 429) this.httpCounters.rateLimited429 += 1;
-    this.latencyWindow.push(Math.max(0, Math.round(durationMs)));
-    if (this.latencyWindow.length > 100) this.latencyWindow.shift();
-    const sum = this.latencyWindow.reduce((a, b) => a + b, 0);
-    this.httpCounters.avgLatencyMs = Math.round(sum / Math.max(1, this.latencyWindow.length));
-  }
-  recordMediaRequest(kind, bytes = 0) {
-    if (kind === "hls") this.media.hlsRequests += 1;
-    else if (kind === "ts") this.media.tsRequests += 1;
-    else if (kind === "dvb") this.media.dvbRequests += 1;
-    else if (kind === "embed") this.media.embedRequests += 1;
-    else if (kind === "belix") this.media.belixRequests += 1;
-    else if (kind === "music") this.media.musicProxyRequests += 1;
-    if (bytes > 0) this.media.totalBytesProxied += bytes;
-  }
-  adjustActiveMediaStreams(delta) {
-    this.media.activeMediaStreams = Math.max(0, this.media.activeMediaStreams + delta);
-  }
-  recordUpstreamTransport(usedCurlFallback, bytes = 0) {
-    if (usedCurlFallback) this.media.curlFallbackCount += 1;
-    else this.media.nativeFetchSuccess += 1;
-    if (bytes > 0) this.media.totalBytesProxied += bytes;
-  }
-  recordDirectPlayDecision(eligible) {
-    this.media.directPlayEvaluated += 1;
-    if (eligible) this.media.directPlayEligible += 1;
-  }
-  recordVodManifestHit() {
-    this.media.vodManifestCacheHits += 1;
-  }
-  recordDvbTranscodeResult(ok) {
-    if (ok) this.media.dvbTranscodeSuccess += 1;
-    else this.media.dvbTranscodeErrors += 1;
-  }
-  recordAiOutcome(outcome) {
-    this.aiMetrics.totalRequests += 1;
-    if (outcome === "fallback") this.aiMetrics.fallbackResponses += 1;
-    if (outcome === "429") this.aiMetrics.rateLimit429Count += 1;
-    if (outcome === "503") this.aiMetrics.overload503Count += 1;
-  }
-  adjustLiveVoiceSessions(delta) {
-    this.aiMetrics.liveVoiceSessions = Math.max(0, this.aiMetrics.liveVoiceSessions + delta);
-  }
-  updateWorkerStatus(patch) {
-    Object.assign(this.workerStats, patch);
-  }
-  recordClientVitals(sample) {
-    const entry = {
-      id: `vital-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      ts: Date.now(),
-      ...sample
-    };
-    this.clientVitals.push(entry);
-    if (this.clientVitals.length > 200) {
-      this.clientVitals.shift();
-    }
-    return entry;
-  }
-  pushAdminEvent(event) {
-    const entry = {
-      id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      ts: Date.now(),
-      ...event
-    };
-    this.adminEvents.unshift(entry);
-    if (this.adminEvents.length > 150) {
-      this.adminEvents.pop();
-    }
-    return entry;
-  }
-  getClientVitalsSummary() {
-    const byPlatform = {};
-    const byVertical = {};
-    for (const s of this.clientVitals) {
-      byVertical[s.vertical] = (byVertical[s.vertical] || 0) + 1;
-      const cur = byPlatform[s.platform] || { count: 0, avgTtfbMs: 0, avgFcpMs: 0, pwaCount: 0 };
-      const nextCount = cur.count + 1;
-      cur.avgTtfbMs = typeof s.ttfbMs === "number" ? Math.round((cur.avgTtfbMs * cur.count + s.ttfbMs) / nextCount) : cur.avgTtfbMs;
-      cur.avgFcpMs = typeof s.fcpMs === "number" ? Math.round((cur.avgFcpMs * cur.count + s.fcpMs) / nextCount) : cur.avgFcpMs;
-      if (s.standalonePwa) cur.pwaCount += 1;
-      cur.count = nextCount;
-      byPlatform[s.platform] = cur;
-    }
-    return {
-      totalSamples: this.clientVitals.length,
-      byPlatform,
-      byVertical,
-      recent: this.clientVitals.slice(-15).reverse()
-    };
-  }
-  getSnapshot() {
-    const mem = process.memoryUsage();
-    return {
-      ts: Date.now(),
-      uptimeSec: Math.round(process.uptime()),
-      nodeVersion: process.version,
-      pid: process.pid,
-      cpuPercent: this.latestCpuPercent,
-      cpuCores: os.cpus()?.length || 1,
-      memory: {
-        rssMb: Math.round(mem.rss / (1024 * 1024)),
-        heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
-        heapTotalMb: Math.round(mem.heapTotal / (1024 * 1024)),
-        externalMb: Math.round(mem.external / (1024 * 1024)),
-        systemFreeMb: Math.round(os.freemem() / (1024 * 1024)),
-        systemTotalMb: Math.round(os.totalmem() / (1024 * 1024))
-      },
-      eventLoop: this.getEventLoopStats(),
-      http: { ...this.httpCounters },
-      media: { ...this.media },
-      ai: { ...this.aiMetrics },
-      worker: { ...this.workerStats },
-      latencyHistory: [...this.latencyHistory],
-      recentEvents: [...this.adminEvents],
-      clientVitals: this.getClientVitalsSummary()
-    };
-  }
-};
-var runtimeMetrics = new RuntimeMetricsCollector();
-
-// server/routes/proxies/dvbSegmentRemuxer.ts
+init_runtimeMetricsCollector();
 var dvbAacSegmentCache = new LruTtlCache(
   80,
   8e4
 );
 var activeDvbTranscodes = 0;
-var MAX_CONCURRENT_DVB_TRANSCODES = 4;
+var MAX_CONCURRENT_DVB_TRANSCODES = 2;
 var dvbTranscodeQueue = [];
 function scheduleDvbTranscode(fn, highPriority) {
   return new Promise((resolve, reject) => {
@@ -3492,6 +5570,8 @@ function remuxDvbTsToAacWithHealth(options) {
           "-hide_banner",
           "-loglevel",
           "error",
+          "-threads",
+          "1",
           "-fflags",
           "+genpts+discardcorrupt",
           "-f",
@@ -3527,6 +5607,10 @@ function remuxDvbTsToAacWithHealth(options) {
           "mpegts",
           "pipe:1"
         ]);
+        try {
+          if (ff.pid) os3.setPriority(ff.pid, 10);
+        } catch {
+        }
         const outChunks = [];
         const safetyTimer = setTimeout(() => {
           try {
@@ -3672,6 +5756,9 @@ function rewriteLiveDvbPlaylistFromDisk(sessionKey, sessionDir, publicOrigin = "
   }
 }
 
+// server/routes/proxies/dvbTranscoder.ts
+init_runtimeMetricsCollector();
+
 // server/services/videoTranscodeGuard.ts
 var DEFAULT_MAX_SLOTS = 4;
 var STALE_SLOT_TTL_MS = 95e3;
@@ -3764,12 +5851,12 @@ try {
   }
 } catch {
 }
-var MAX_LIVE_DVB_SESSIONS = 6;
-var DVB_SESSION_IDLE_MS = 12e4;
+var MAX_LIVE_DVB_SESSIONS = 3;
+var DVB_SESSION_IDLE_MS = 2e4;
 var liveDvbSessions = /* @__PURE__ */ new Map();
 var inflightDvbSessionStarts = /* @__PURE__ */ new Map();
 var dvbSessionUpstreamMeta = new LruTtlCache(200, 24 * 60 * 60 * 1e3);
-function getActiveDvbSessionPath(rawUpstreamUrl, profile = "hd") {
+function getActiveDvbSessionPath(rawUpstreamUrl, profile = "hd", touchSession = false) {
   const sessionKey = buildDvbSessionKey(rawUpstreamUrl, profile);
   const existing = liveDvbSessions.get(sessionKey);
   if (!existing || existing.dead) return null;
@@ -3778,7 +5865,9 @@ function getActiveDvbSessionPath(rawUpstreamUrl, profile = "hd") {
   try {
     const st = fs3.statSync(plFile);
     if (Date.now() - st.mtimeMs < 28e3) {
-      existing.lastAccessAt = Date.now();
+      if (touchSession) {
+        existing.lastAccessAt = Date.now();
+      }
       return `/api/dvb-live/${sessionKey}/index.m3u8`;
     }
   } catch {
@@ -3981,6 +6070,10 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     }
   }
   const proc = spawn3(FFMPEG_BIN, ffArgs);
+  try {
+    if (proc.pid) os4.setPriority(proc.pid, 10);
+  } catch {
+  }
   const session = {
     key: sessionKey,
     upstreamUrl: cleanUpstream,
@@ -4118,13 +6211,15 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   }
   return null;
 }
-function readLiveDvbPlaylistForIptv(sessionPath, publicOrigin = "") {
+function readLiveDvbPlaylistForIptv(sessionPath, publicOrigin = "", options) {
   const m = String(sessionPath || "").match(/\/api\/dvb-live\/([^/]+)\/index\.m3u8/i);
   if (!m) return null;
   const sessionKey = m[1].replace(/[^a-zA-Z0-9_-]/g, "");
   const sess = liveDvbSessions.get(sessionKey);
   if (!sess || sess.dead) return null;
-  sess.lastAccessAt = Date.now();
+  if (options?.touchSession !== false) {
+    sess.lastAccessAt = Date.now();
+  }
   return rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, publicOrigin);
 }
 var handleDvbLive = async (req, res) => {
@@ -4132,12 +6227,13 @@ var handleDvbLive = async (req, res) => {
   const reqId = getOrCreateRequestId(req);
   const sessionKey = String(req.params.sessionKey || "").replace(/[^a-zA-Z0-9_-]/g, "");
   const filename = String(req.params.filename || "").replace(/[^a-zA-Z0-9_.-]/g, "");
+  const isProbeReq = req.method === "HEAD" || req.query.probe === "1" || req.headers["x-riffan-probe"] === "1";
   if (!filename || filename.includes("..")) {
     res.status(404).send("Invalid filename");
     return;
   }
   let sess = liveDvbSessions.get(sessionKey);
-  if ((!sess || sess.dead) && filename === "index.m3u8") {
+  if ((!sess || sess.dead) && filename === "index.m3u8" && !isProbeReq) {
     const remembered = dvbSessionUpstreamMeta.get(sessionKey);
     if (remembered) {
       await ensureLiveDvbCleanHlsSession(
@@ -4152,8 +6248,10 @@ var handleDvbLive = async (req, res) => {
     res.status(404).send("Live session expired");
     return;
   }
-  sess.lastAccessAt = Date.now();
-  videoTranscodeGuard.touchSlot(`dvb:${sessionKey}`, sess.lastAccessAt);
+  if (!isProbeReq) {
+    sess.lastAccessAt = Date.now();
+    videoTranscodeGuard.touchSlot(`dvb:${sessionKey}`, sess.lastAccessAt);
+  }
   const filePath = path3.join(sess.dir, filename);
   let fileStat = await fs3.promises.stat(filePath).catch(() => null);
   if (!fileStat && filename === "index.m3u8") {
@@ -4796,7 +6894,11 @@ for (const seed of INITIAL_VEST_SEEDS) {
   vestCatalogRegistry.set(seed.key, seed);
 }
 
+// server/routes/proxies/hlsProxyHandler.ts
+init_runtimeMetricsCollector();
+
 // server/services/mediaPlaneRouter.ts
+init_runtimeMetricsCollector();
 var KNOWN_DIRECT_PLAY_CORS_HOSTS = [
   /(\.|^)rtve\.es$/i,
   /(\.|^)atresmedia\.com$/i,
@@ -5038,7 +7140,7 @@ function createHlsProxyHandler(getPublicOrigin2) {
     }
     runtimeMetrics.recordMediaRequest("hls");
     evaluateDirectPlayEligibility(targetUrl, { referer, forceAac });
-    if (isDvbHeadendStream(targetUrl) && req.query.raw_dvb !== "1" && req.method !== "HEAD" && process.env.NODE_ENV !== "test" && !process.env.VITEST) {
+    if (isDvbHeadendStream(targetUrl) && req.query.raw_dvb !== "1" && req.query.probe !== "1" && req.headers["x-riffan-probe"] !== "1" && req.method !== "HEAD" && process.env.NODE_ENV !== "test" && !process.env.VITEST) {
       const profile = /profile=fast/i.test(targetUrl) || req.query.profile === "fast" ? "fast" : "hd";
       const dvbPath = await Promise.race([
         ensureLiveDvbCleanHlsSession(targetUrl, profile, referer).catch(() => null),
@@ -5263,6 +7365,7 @@ function createHlsProxyHandler(getPublicOrigin2) {
 // server/routes/proxies/tsProxyHandler.ts
 import { spawn as spawn4 } from "child_process";
 import { Readable as Readable2 } from "stream";
+init_runtimeMetricsCollector();
 async function handleTsProxy(req, res) {
   const reqId = getOrCreateRequestId(req);
   const targetUrl = String(req.query.url || "");
@@ -5803,16 +7906,16 @@ function registerProxyRoutes(app2, deps) {
 // server/routes/clipsRoutes.ts
 init_env();
 import crypto6 from "crypto";
-import fs8 from "fs";
-import os5 from "os";
-import path8 from "path";
-import express2 from "express";
+import fs9 from "fs";
+import os9 from "os";
+import path9 from "path";
+import express3 from "express";
 init_logger();
 
 // server/services/clipFfmpegRenderer.ts
 import { execFile as execFile3, spawn as spawn5 } from "child_process";
 import fs4 from "fs";
-import os2 from "os";
+import os5 from "os";
 import path4 from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 var __filename2 = fileURLToPath2(import.meta.url);
@@ -5836,9 +7939,16 @@ var FONT_CANDIDATES_BOLD = [
   ...FONT_CANDIDATES_REGULAR
 ];
 var cachedRuntimeFontconfigPath = null;
-var MAX_CONCURRENT_RENDERS = 2;
+var MAX_CONCURRENT_RENDERS = 1;
 var activeRenderJobs = 0;
 var renderWaitQueue = [];
+function applyLowCpuPriority(pid, priority = 15) {
+  if (!pid || !Number.isFinite(pid)) return;
+  try {
+    os5.setPriority(pid, priority);
+  } catch {
+  }
+}
 async function runWithClipRenderQueue(task) {
   if (activeRenderJobs >= MAX_CONCURRENT_RENDERS) {
     await new Promise((resolve) => {
@@ -5874,9 +7984,9 @@ function resolveFontconfigEnv() {
     };
   }
   try {
-    const tmpConf = path4.join(os2.tmpdir(), "riffan-runtime-fonts.conf");
+    const tmpConf = path4.join(os5.tmpdir(), "riffan-runtime-fonts.conf");
     const dirs = [BUNDLED_FONT_DIR, "/usr/share/fonts"].filter((d) => fs4.existsSync(d)).map((d) => `  <dir>${d}</dir>`).join("\n");
-    const cacheDir = path4.join(os2.tmpdir(), "riffan-fontconfig-cache");
+    const cacheDir = path4.join(os5.tmpdir(), "riffan-fontconfig-cache");
     fs4.mkdirSync(cacheDir, { recursive: true });
     const xml = [
       '<?xml version="1.0"?>',
@@ -6002,7 +8112,7 @@ function parseDemuxedAvPacket(rawBuffer) {
 }
 function probeClipDurationSec(filePath) {
   return new Promise((resolve) => {
-    execFile3(
+    const child = execFile3(
       FFPROBE_BIN2,
       ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", filePath],
       { timeout: 3500 },
@@ -6015,11 +8125,12 @@ function probeClipDurationSec(filePath) {
         resolve(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
       }
     );
+    applyLowCpuPriority(child.pid, 15);
   });
 }
 function probeClipVideoSpec(filePath) {
   return new Promise((resolve) => {
-    execFile3(
+    const child = execFile3(
       FFPROBE_BIN2,
       [
         "-v",
@@ -6056,6 +8167,7 @@ function probeClipVideoSpec(filePath) {
         }
       }
     );
+    applyLowCpuPriority(child.pid, 15);
   });
 }
 function runFfmpegClipRender(args, timeoutMs = 75e3, opts) {
@@ -6070,6 +8182,7 @@ function runFfmpegClipRender(args, timeoutMs = 75e3, opts) {
         ...resolveFontconfigEnv()
       }
     });
+    applyLowCpuPriority(child.pid, 15);
     let stderr = "";
     let settled = false;
     const killChild = () => {
@@ -6137,6 +8250,7 @@ function runFfmpegPipeOutput(args, timeoutMs = 8e3) {
       stdio: ["ignore", "pipe", "ignore"],
       env: { ...process.env, ...resolveFontconfigEnv() }
     });
+    applyLowCpuPriority(child.pid, 15);
     const chunks = [];
     let settled = false;
     const finish = (buf) => {
@@ -6160,7 +8274,7 @@ function runFfmpegPipeOutput(args, timeoutMs = 8e3) {
   });
 }
 async function detectAudioPeakEnvelope(audioSourcePath, inputFormat = "mp4") {
-  const args = ["-y", "-loglevel", "error"];
+  const args = ["-y", "-loglevel", "error", "-threads", "1"];
   if (inputFormat === "ts") args.push("-f", "mpegts");
   args.push("-i", audioSourcePath, "-vn", "-ar", "8000", "-ac", "1", "-f", "s16le", "pipe:1");
   const pcm = await runFfmpegPipeOutput(args, 6500);
@@ -6227,7 +8341,7 @@ async function detectHorizontalActionPanRatio(inputPath, inputFormat = "mp4") {
   const W = 96;
   const H = 54;
   const frameBytes = W * H * 3;
-  const args = ["-y", "-loglevel", "error"];
+  const args = ["-y", "-loglevel", "error", "-threads", "1"];
   if (inputFormat === "ts") args.push("-f", "mpegts");
   args.push(
     "-i",
@@ -6290,6 +8404,8 @@ async function extractClipFilmstripAndPeaks(inputPath, workDir, thumbCount = 7) 
         "-y",
         "-loglevel",
         "error",
+        "-threads",
+        "1",
         "-i",
         inputPath,
         "-vf",
@@ -6332,7 +8448,7 @@ async function compileHighlightsConcat(inputPaths, outputPath, clipTitle, option
   const aspect = options?.aspectRatio === "9:16" ? "9:16" : "16:9";
   const outW = aspect === "9:16" ? 576 : 1024;
   const outH = aspect === "9:16" ? 1024 : 576;
-  const threads = options?.threads ?? 0;
+  const threads = options?.threads ?? 1;
   const specs = await Promise.all(safeList.map((p) => probeClipVideoSpec(p)));
   const durations = await Promise.all(safeList.map((p) => probeClipDurationSec(p)));
   const allHaveAudio = specs.every((s) => s !== null && s.hasAudio);
@@ -6475,7 +8591,10 @@ async function compileHighlightsConcatTurbo(inputPaths, outputPath, clipTitle, w
       }
     }
   }
-  await compileHighlightsConcat(safeList, outputPath, clipTitle, options);
+  await compileHighlightsConcat(safeList, outputPath, clipTitle, {
+    ...options,
+    threads: options?.threads ?? 1
+  });
 }
 async function extractClipPosterBuffer(outputPath, posterPath, durationHintSec) {
   const seekAt = durationHintSec && durationHintSec > 2 ? Math.min(8, Math.max(0.5, Number((durationHintSec * 0.45).toFixed(2)))) : 0.6;
@@ -6533,7 +8652,7 @@ function buildClipFfmpegArgs(opts) {
   const hasSeparateAudio = Boolean(audioInputPath);
   const logoInputIdx = hasSeparateAudio ? 2 : 1;
   const audioMap = hasSeparateAudio ? "1:a?" : "0:a?";
-  const ffArgs = ["-y", "-threads", "0"];
+  const ffArgs = ["-y", "-threads", "1"];
   const hasStartOffset = typeof startOffsetSec === "number" && Number.isFinite(startOffsetSec) && startOffsetSec > 0.1;
   if (sseofSec && sseofSec > 0) {
     ffArgs.push("-sseof", `-${sseofSec}`);
@@ -6693,19 +8812,494 @@ function buildClipFfmpegArgs(opts) {
 // server/services/teamAutoGoalDvrService.ts
 init_env();
 import crypto3 from "crypto";
-import { spawn as spawn6 } from "child_process";
-import fs5 from "fs";
-import os3 from "os";
-import path5 from "path";
+import { spawn as spawn7 } from "child_process";
+import fs6 from "fs";
+import os7 from "os";
+import path6 from "path";
 import { fileURLToPath as fileURLToPath3 } from "url";
 
 // server/services/streamSnifferService.ts
 init_logger();
 
-// server/extractors/h264FrameValidator.ts
+// server/services/visualStreamVerifier.ts
+init_env();
+import os6 from "os";
+import { spawn as spawn6 } from "child_process";
+init_logger();
 var FRAME_W = 160;
 var FRAME_H = 90;
-var FRAME_BYTES = FRAME_W * FRAME_H * 3;
+var SINGLE_FRAME_BYTES = FRAME_W * FRAME_H * 3;
+var MAX_CONCURRENT_VISUAL_PROBES = 2;
+var VISUAL_PROBE_TIMEOUT_MS = 3900;
+var visualHealthCache = new LruTtlCache(400, 45e3);
+var activeVisualProbes = 0;
+var visualProbeWaitQueue = [];
+function acquireVisualProbeSlot(maxWaitMs = 4200) {
+  if (activeVisualProbes < MAX_CONCURRENT_VISUAL_PROBES) {
+    activeVisualProbes += 1;
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const grant = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      activeVisualProbes += 1;
+      resolve(true);
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const idx = visualProbeWaitQueue.indexOf(grant);
+      if (idx >= 0) visualProbeWaitQueue.splice(idx, 1);
+      resolve(false);
+    }, maxWaitMs);
+    visualProbeWaitQueue.push(grant);
+  });
+}
+function releaseVisualProbeSlot() {
+  activeVisualProbes = Math.max(0, activeVisualProbes - 1);
+  if (activeVisualProbes < MAX_CONCURRENT_VISUAL_PROBES) {
+    const next = visualProbeWaitQueue.shift();
+    if (next) next();
+  }
+}
+function normalizeVisualCacheKey(rawUrl) {
+  return String(rawUrl || "").trim();
+}
+function getCachedVisualStatus(rawUrl) {
+  const key = normalizeVisualCacheKey(rawUrl);
+  if (!key) return null;
+  return visualHealthCache.get(key) || null;
+}
+function setCachedVisualStatus(rawUrl, result) {
+  const key = normalizeVisualCacheKey(rawUrl);
+  if (!key) return;
+  visualHealthCache.set(key, result);
+}
+function analyzeVisualFramePair(rawBuffer, width = FRAME_W, height = FRAME_H) {
+  const singleFrameBytes = width * height * 3;
+  if (!rawBuffer || rawBuffer.length < singleFrameBytes) {
+    return {
+      status: "unknown",
+      confidence: 0,
+      reason: "Sin fotogramas decodificados para an\xE1lisis visual",
+      metrics: {
+        frameCount: 0,
+        frameDiffRatio: 0,
+        darkRatio: 0,
+        pitchGreenRatio: 0,
+        scoreboardHudScore: 0,
+        colorBarScore: 0
+      }
+    };
+  }
+  const hasSecondFrame = rawBuffer.length >= singleFrameBytes * 2;
+  const frameCount = hasSecondFrame ? 2 : 1;
+  const f1 = rawBuffer.subarray(0, singleFrameBytes);
+  const f2 = hasSecondFrame ? rawBuffer.subarray(singleFrameBytes, singleFrameBytes * 2) : f1;
+  const totalPixels = width * height;
+  const pitchYStart = Math.floor(height * 0.2);
+  const pitchYEnd = Math.floor(height * 0.92);
+  const pitchTotalPixels = Math.max(1, (pitchYEnd - pitchYStart) * width);
+  let darkPixels = 0;
+  let pitchGreenPixels = 0;
+  let diffSum = 0;
+  let hudEdgeHits = 0;
+  let hudSamples = 0;
+  const colUniformHits = new Array(width).fill(0);
+  for (let y = 0; y < height; y++) {
+    const inPitchZone = y >= pitchYStart && y < pitchYEnd;
+    const inHudBand = y >= 3 && y <= Math.floor(height * 0.18) || y >= Math.floor(height * 0.82) && y <= height - 3;
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 3;
+      const r = f2[idx];
+      const g = f2[idx + 1];
+      const b = f2[idx + 2];
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (lum < 26) {
+        darkPixels += 1;
+      }
+      if (inPitchZone) {
+        const isSyntheticNeonGreen = g >= 188 && r < 95 && b < 75 || g - Math.max(r, b) > 95 && b < 60;
+        const isNaturalTurfGreen = !isSyntheticNeonGreen && g > r + 9 && g > b + 12 && g >= 54 && g <= 202 && r >= 24 && r <= 158 && b >= 18 && b <= 145 && !(r <= 24 && b <= 24 && g >= 62 && g <= 104);
+        if (isNaturalTurfGreen) {
+          pitchGreenPixels += 1;
+        }
+      }
+      if (hasSecondFrame) {
+        const dr = Math.abs(r - f1[idx]);
+        const dg = Math.abs(g - f1[idx + 1]);
+        const db = Math.abs(b - f1[idx + 2]);
+        diffSum += (dr + dg + db) / (3 * 255);
+      }
+      if (inHudBand && x > 3 && x < width - 3) {
+        const inCornerOrTopBar = x <= Math.floor(width * 0.48) || x >= Math.floor(width * 0.62);
+        if (inCornerOrTopBar) {
+          hudSamples += 1;
+          const prevIdx = idx - 3;
+          const prevLum = 0.299 * f2[prevIdx] + 0.587 * f2[prevIdx + 1] + 0.114 * f2[prevIdx + 2];
+          if (Math.abs(lum - prevLum) >= 48) {
+            hudEdgeHits += 1;
+          }
+        }
+      }
+      if (y > 4 && y < height - 4) {
+        const aboveIdx = ((y - 1) * width + x) * 3;
+        const deltaV = Math.abs(r - f2[aboveIdx]) + Math.abs(g - f2[aboveIdx + 1]) + Math.abs(b - f2[aboveIdx + 2]);
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        if (deltaV <= 6 && (sat >= 65 || lum >= 220)) {
+          colUniformHits[x] += 1;
+        }
+      }
+    }
+  }
+  const frameDiffRatio = hasSecondFrame ? diffSum / totalPixels : 0.05;
+  const darkRatio = darkPixels / totalPixels;
+  const pitchGreenRatio = pitchGreenPixels / pitchTotalPixels;
+  const scoreboardHudScore = hudSamples > 0 ? Math.min(1, hudEdgeHits / hudSamples * 4.5) : 0;
+  let uniformCols = 0;
+  for (let x = 0; x < width; x++) {
+    if (colUniformHits[x] / Math.max(1, height - 10) >= 0.78) {
+      uniformCols += 1;
+    }
+  }
+  const colorBarScore = uniformCols / width;
+  const metrics = {
+    frameCount,
+    frameDiffRatio: Number(frameDiffRatio.toFixed(4)),
+    darkRatio: Number(darkRatio.toFixed(4)),
+    pitchGreenRatio: Number(pitchGreenRatio.toFixed(4)),
+    scoreboardHudScore: Number(scoreboardHudScore.toFixed(4)),
+    colorBarScore: Number(colorBarScore.toFixed(4))
+  };
+  const isStatic = hasSecondFrame && frameDiffRatio < 0.015;
+  if (colorBarScore >= 0.45) {
+    return {
+      status: "slate_waiting",
+      confidence: 0.94,
+      reason: "Cartel de ajuste / barras de color detectadas",
+      metrics
+    };
+  }
+  if (darkRatio >= 0.88 && pitchGreenRatio < 0.04) {
+    return {
+      status: "slate_waiting",
+      confidence: 0.9,
+      reason: "Pantalla en negro o sin emisi\xF3n de v\xEDdeo activa",
+      metrics
+    };
+  }
+  if (hasSecondFrame && darkRatio >= 0.5 && pitchGreenRatio < 0.14 && frameDiffRatio < 0.048) {
+    return {
+      status: "slate_waiting",
+      confidence: 0.93,
+      reason: "Cartel de espera sobre fondo negro detectado (La transmisi\xF3n comenzar\xE1 pronto)",
+      metrics
+    };
+  }
+  if (isStatic && (darkRatio >= 0.36 || pitchGreenRatio < 0.1)) {
+    return {
+      status: "slate_waiting",
+      confidence: 0.92,
+      reason: "Cartel est\xE1tico de espera (La transmisi\xF3n comenzar\xE1 pronto)",
+      metrics
+    };
+  }
+  if (isStatic && frameDiffRatio < 5e-3) {
+    return {
+      status: "slate_waiting",
+      confidence: 0.86,
+      reason: "Se\xF1al congelada o imagen fija sin movimiento",
+      metrics
+    };
+  }
+  const isMoving = !hasSecondFrame || frameDiffRatio >= 0.015;
+  if (isMoving && (pitchGreenRatio >= 0.16 || pitchGreenRatio >= 0.085 && scoreboardHudScore >= 0.18)) {
+    const conf = Math.min(
+      0.98,
+      0.62 + Math.min(0.24, pitchGreenRatio * 0.65) + Math.min(0.14, scoreboardHudScore * 0.25)
+    );
+    return {
+      status: "live_match",
+      confidence: Number(conf.toFixed(2)),
+      reason: scoreboardHudScore >= 0.18 ? "Partido en directo verificado (c\xE9sped, movimiento y marcador TV)" : "Partido en directo verificado (terreno de juego en movimiento)",
+      metrics
+    };
+  }
+  return {
+    status: "live_broadcast_other",
+    confidence: 0.68,
+    reason: "Emisi\xF3n en movimiento (previa, estudio o pausa comercial)",
+    metrics
+  };
+}
+function getTrustedLocalOrigin() {
+  const port = Number(ENV.port) || 3e3;
+  return `http://127.0.0.1:${port}`;
+}
+var ALLOWED_LOCAL_PROXY_PREFIXES = [
+  "/api/hls-proxy",
+  "/api/providers/live/",
+  "/api/dvb-live/",
+  "/api/iptv/live/",
+  "/api/belix/stream/",
+  "/api/vod-manifest/"
+];
+async function resolveSafeVisualProbeTarget(rawUrl) {
+  const clean = String(rawUrl || "").trim();
+  if (!clean) return null;
+  if (clean.startsWith("/api/")) {
+    const allowedPrefix = ALLOWED_LOCAL_PROXY_PREFIXES.some((p) => clean.startsWith(p));
+    if (!allowedPrefix) return null;
+    if (clean.startsWith("/api/hls-proxy")) {
+      try {
+        const parsed = new URL(clean, "http://localhost");
+        const innerUrl = parsed.searchParams.get("url") || "";
+        const innerRef = parsed.searchParams.get("referer") || "";
+        if (innerUrl) {
+          const check2 = await validateSafeOutboundUrl(innerUrl);
+          if (!check2.safe) return null;
+          if (innerRef) {
+            const refCheck = await validateSafeOutboundUrl(innerRef).catch(() => null);
+            if (!refCheck || !refCheck.safe) {
+            }
+          }
+        }
+      } catch {
+        return null;
+      }
+    }
+    const cleanWithProbe = clean.includes("probe=1") ? clean : `${clean}${clean.includes("?") ? "&" : "?"}probe=1`;
+    return {
+      probeUrl: `${getTrustedLocalOrigin()}${cleanWithProbe}`,
+      headers: {
+        "User-Agent": CHROME_UA,
+        "x-riffan-probe": "1",
+        Accept: "*/*"
+      }
+    };
+  }
+  const check = await validateSafeOutboundUrl(clean);
+  if (!check.safe) return null;
+  const ref = resolveKnownUpstreamReferer(check.url.href) || `${check.url.origin}/`;
+  return {
+    probeUrl: check.url.href,
+    headers: {
+      "User-Agent": getPreferredUpstreamUa(check.url.href),
+      Referer: ref,
+      Accept: "*/*"
+    }
+  };
+}
+async function resolveLatestHlsSegmentForVisualProbe(playlistUrl, headers, isLocal, depth = 0) {
+  if (depth > 2) return null;
+  try {
+    const res = isLocal ? await fetch(playlistUrl, { headers, signal: AbortSignal.timeout(1800) }) : await streamingFetch(playlistUrl, { headers, timeoutMs: 1800 });
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (!text.includes("#EXTM3U")) return null;
+    if (/#EXT-X-KEY:/i.test(text)) {
+      return { inputUrl: playlistUrl, encrypted: true };
+    }
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+    if (lines.length === 0) return null;
+    if (text.includes("#EXT-X-STREAM-INF")) {
+      const subUrl = new URL(lines[0], res.url || playlistUrl).href;
+      if (!isLocal) {
+        const subSafe = await validateSafeOutboundUrl(subUrl);
+        if (!subSafe.safe) return null;
+      }
+      return resolveLatestHlsSegmentForVisualProbe(subUrl, headers, isLocal, depth + 1);
+    }
+    return { inputUrl: res.url || playlistUrl, encrypted: false };
+  } catch {
+    return null;
+  }
+}
+function decodeTwoSmallRgbFrames(inputUrl, headers) {
+  return new Promise((resolve) => {
+    const headerLines = Object.entries(headers).filter(([k, v]) => k && v && !/[\r\n]/.test(k) && !/[\r\n]/.test(v)).map(([k, v]) => `${k}: ${v}`).join("\r\n");
+    const args = ["-y", "-loglevel", "error", "-threads", "1"];
+    if (headerLines) {
+      args.push("-headers", `${headerLines}\r
+`);
+    }
+    args.push(
+      "-rw_timeout",
+      "2500000",
+      "-i",
+      inputUrl,
+      "-t",
+      "3.2",
+      "-vf",
+      `fps=0.65,scale=${FRAME_W}:${FRAME_H}:flags=fast_bilinear`,
+      "-vframes",
+      "2",
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgb24",
+      "pipe:1"
+    );
+    const child = spawn6(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "pipe"] });
+    try {
+      if (child.pid) os6.setPriority(child.pid, 15);
+    } catch {
+    }
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+    const finish = (buf) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(buf);
+    };
+    const timer = setTimeout(() => {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+      }
+      const partial = Buffer.concat(chunks);
+      finish(partial.length >= SINGLE_FRAME_BYTES ? partial : null);
+    }, VISUAL_PROBE_TIMEOUT_MS);
+    child.stdout?.on("data", (chunk) => {
+      totalBytes += chunk.byteLength;
+      chunks.push(chunk);
+      if (totalBytes >= SINGLE_FRAME_BYTES * 2) {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+        }
+        finish(Buffer.concat(chunks).subarray(0, SINGLE_FRAME_BYTES * 2));
+      }
+    });
+    child.on("error", () => finish(null));
+    child.on("close", () => {
+      const full = Buffer.concat(chunks);
+      finish(full.length >= SINGLE_FRAME_BYTES ? full : null);
+    });
+  });
+}
+async function probeVisualStreamHealth(opts) {
+  const startedAt = Date.now();
+  const rawUrl = String(opts.resolvedStreamUrl || opts.sourceUrl || "").trim();
+  const cacheKey = normalizeVisualCacheKey(opts.sourceUrl || rawUrl);
+  if (!rawUrl || opts.resolverType === "youtube" || opts.resolverType === "web_embed") {
+    return {
+      status: "unknown",
+      confidence: 0,
+      reason: "Se\xF1al no compatible con an\xE1lisis de v\xEDdeo directo",
+      checkedAt: Date.now(),
+      latencyMs: 0
+    };
+  }
+  if (!opts.force) {
+    const cached = getCachedVisualStatus(cacheKey) || getCachedVisualStatus(rawUrl);
+    if (cached) {
+      return cached;
+    }
+  }
+  if (process.env.VITEST) {
+    return {
+      status: "unknown",
+      confidence: 0,
+      reason: "Test mode skip",
+      checkedAt: Date.now(),
+      latencyMs: 0
+    };
+  }
+  const acquired = await acquireVisualProbeSlot(4200);
+  if (!acquired) {
+    return {
+      status: "unknown",
+      confidence: 0,
+      reason: "Cola de an\xE1lisis visual agotada temporalmente",
+      checkedAt: Date.now(),
+      latencyMs: Date.now() - startedAt
+    };
+  }
+  try {
+    const target = await resolveSafeVisualProbeTarget(rawUrl);
+    if (!target) {
+      return {
+        status: "unknown",
+        confidence: 0,
+        reason: "Origen no verificable por sonda visual",
+        checkedAt: Date.now(),
+        latencyMs: Date.now() - startedAt
+      };
+    }
+    const isLocal = target.probeUrl.startsWith(getTrustedLocalOrigin());
+    let ffmpegInputUrl = target.probeUrl;
+    if (/\.m3u8(\?|$)/i.test(target.probeUrl) || isLocal) {
+      const playlistCheck = await resolveLatestHlsSegmentForVisualProbe(
+        target.probeUrl,
+        target.headers,
+        isLocal
+      );
+      if (playlistCheck?.encrypted) {
+        const res = {
+          status: "unknown",
+          confidence: 0,
+          reason: "Stream cifrado (#EXT-X-KEY); an\xE1lisis omitido sin corte",
+          checkedAt: Date.now(),
+          latencyMs: Date.now() - startedAt
+        };
+        setCachedVisualStatus(cacheKey, res);
+        return res;
+      }
+      if (playlistCheck?.inputUrl) {
+        ffmpegInputUrl = playlistCheck.inputUrl;
+      }
+    }
+    const frameBuf = await decodeTwoSmallRgbFrames(
+      ffmpegInputUrl,
+      isLocal ? {} : target.headers
+    );
+    if (!frameBuf) {
+      return {
+        status: "unknown",
+        confidence: 0,
+        reason: "No se pudieron extraer fotogramas dentro del presupuesto de tiempo",
+        checkedAt: Date.now(),
+        latencyMs: Date.now() - startedAt
+      };
+    }
+    const analyzed = analyzeVisualFramePair(frameBuf);
+    const result = {
+      status: analyzed.status,
+      confidence: analyzed.confidence,
+      reason: analyzed.reason,
+      checkedAt: Date.now(),
+      latencyMs: Date.now() - startedAt,
+      metrics: analyzed.metrics
+    };
+    setCachedVisualStatus(cacheKey, result);
+    if (rawUrl !== cacheKey) {
+      setCachedVisualStatus(rawUrl, result);
+    }
+    return result;
+  } catch (err) {
+    logger.debug({ err: err?.message }, "visual_stream_probe_skipped");
+    return {
+      status: "unknown",
+      confidence: 0,
+      reason: "Sonda visual omitida",
+      checkedAt: Date.now(),
+      latencyMs: Date.now() - startedAt
+    };
+  } finally {
+    releaseVisualProbeSlot();
+  }
+}
+
+// server/extractors/h264FrameValidator.ts
+var FRAME_W2 = 160;
+var FRAME_H2 = 90;
+var FRAME_BYTES = FRAME_W2 * FRAME_H2 * 3;
 var liveFrameHealthCache = new LruTtlCache(350, 9e4);
 function validateH264StreamBuffer(sampleBuf) {
   if (!sampleBuf || sampleBuf.length < 4096) {
@@ -6837,8 +9431,22 @@ async function verifyM3u8HasCleanVideoFrame(m3uText, m3uUrl, referer, depth = 0)
       return true;
     }
     const bufCheck = validateH264StreamBuffer(sampleBuf);
-    liveFrameHealthCache.set(m3uUrl, bufCheck.valid);
-    return bufCheck.valid;
+    if (!bufCheck.valid) {
+      liveFrameHealthCache.set(m3uUrl, false);
+      return false;
+    }
+    if (!process.env.VITEST && process.env.NODE_ENV !== "test") {
+      const visualCheck = await probeVisualStreamHealth({
+        sourceUrl: m3uUrl,
+        force: true
+      }).catch(() => null);
+      if (visualCheck?.status === "slate_waiting") {
+        liveFrameHealthCache.set(m3uUrl, false);
+        return false;
+      }
+    }
+    liveFrameHealthCache.set(m3uUrl, true);
+    return true;
   } catch {
     return true;
   }
@@ -6897,7 +9505,8 @@ var inFlightSportsDirect = /* @__PURE__ */ new Map();
 async function verifyCleanFrameCached(m3u, m3uUrl, referer) {
   const now = Date.now();
   const cached = verifiedCleanFrameCache.get(m3uUrl);
-  if (cached && now - cached.ts < 12e4) {
+  const ttlMs = cached?.ok ? 12e4 : 45e3;
+  if (cached && now - cached.ts < ttlMs) {
     return cached.ok;
   }
   const ok = await verifyM3u8HasCleanVideoFrame(m3u, m3uUrl, referer);
@@ -7157,1791 +9766,17 @@ async function extractLiveSportsHlsDirectUncached(initialUrl, signal) {
 // server/services/teamAutoGoalDvrService.ts
 init_logger();
 init_distributedStore();
-
-// server/services/footballHelpers/teamMatchingAndFotmobDay.ts
-var FOTMOB_HEADERS = {
-  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-  Accept: "application/json, text/plain, */*",
-  "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
-  Referer: "https://www.fotmob.com/"
-};
-var fotmobDayCache = /* @__PURE__ */ new Map();
-var CCODE_TO_FLAG = {
-  ESP: "es",
-  ENG: "gb-eng",
-  ITA: "it",
-  GER: "de",
-  FRA: "fr",
-  POR: "pt",
-  NED: "nl",
-  BEL: "be",
-  TUR: "tr",
-  SCO: "gb-sct",
-  ARG: "ar",
-  BRA: "br",
-  COL: "co",
-  MEX: "mx",
-  USA: "us",
-  URU: "uy",
-  CHI: "cl",
-  PER: "pe",
-  ECU: "ec",
-  INT: "eu",
-  EUR: "eu",
-  SAM: "ar",
-  SAU: "sa",
-  JPN: "jp",
-  KOR: "kr"
-};
-var CCODE_TO_REGION = {
-  ESP: "Espa\xF1a",
-  ENG: "Inglaterra",
-  ITA: "Italia",
-  GER: "Alemania",
-  FRA: "Francia",
-  POR: "Portugal",
-  NED: "Pa\xEDses Bajos",
-  ARG: "Argentina",
-  BRA: "Brasil",
-  COL: "Colombia",
-  MEX: "M\xE9xico",
-  USA: "EE. UU.",
-  INT: "Internacional",
-  EUR: "Europa",
-  SAM: "Sudam\xE9rica",
-  SAU: "Arabia Saud\xED"
-};
-var TEAM_NORMALIZE_ALIASES = {
-  espana: ["espana", "spain"],
-  spain: ["espana", "spain"],
-  francia: ["francia", "france"],
-  france: ["francia", "france"],
-  inglaterra: ["inglaterra", "england"],
-  england: ["inglaterra", "england"],
-  alemania: ["alemania", "germany"],
-  germany: ["alemania", "germany"],
-  italia: ["italia", "italy"],
-  italy: ["italia", "italy"],
-  paises_bajos: ["paises bajos", "holanda", "netherlands"],
-  netherlands: ["paises bajos", "holanda", "netherlands"],
-  croacia: ["croacia", "croatia"],
-  croatia: ["croacia", "croatia"],
-  republica_checa: ["republica checa", "chequia", "czechia", "czech republic"],
-  czechia: ["republica checa", "chequia", "czechia"],
-  belgica: ["belgica", "belgium"],
-  belgium: ["belgica", "belgium"],
-  suiza: ["suiza", "switzerland"],
-  switzerland: ["suiza", "switzerland"],
-  escocia: ["escocia", "scotland"],
-  scotland: ["escocia", "scotland"],
-  gales: ["gales", "wales"],
-  wales: ["gales", "wales"],
-  dinamarca: ["dinamarca", "denmark"],
-  denmark: ["dinamarca", "denmark"],
-  suecia: ["suecia", "sweden"],
-  sweden: ["suecia", "sweden"],
-  noruega: ["noruega", "norway"],
-  norway: ["noruega", "norway"],
-  polonia: ["polonia", "poland"],
-  poland: ["polonia", "poland"],
-  grecia: ["grecia", "greece"],
-  greece: ["grecia", "greece"],
-  turquia: ["turquia", "turkey", "turkiye"],
-  turkiye: ["turquia", "turkey", "turkiye"],
-  hungria: ["hungria", "hungary"],
-  hungary: ["hungria", "hungary"],
-  ucrania: ["ucrania", "ukraine"],
-  ukraine: ["ucrania", "ukraine"],
-  rumania: ["rumania", "romania"],
-  romania: ["rumania", "romania"],
-  eslovaquia: ["eslovaquia", "slovakia"],
-  slovakia: ["eslovaquia", "slovakia"],
-  eslovenia: ["eslovenia", "slovenia"],
-  slovenia: ["eslovenia", "slovenia"],
-  irlanda: ["irlanda", "ireland", "republic of ireland"],
-  ireland: ["irlanda", "ireland", "republic of ireland"],
-  irlanda_del_norte: ["irlanda del norte", "northern ireland"],
-  northern_ireland: ["irlanda del norte", "northern ireland"],
-  estados_unidos: ["estados unidos", "usa", "united states"],
-  united_states: ["estados unidos", "usa", "united states"],
-  brasil: ["brasil", "brazil"],
-  brazil: ["brasil", "brazil"],
-  marruecos: ["marruecos", "morocco"],
-  morocco: ["marruecos", "morocco"],
-  argelia: ["argelia", "algeria"],
-  algeria: ["argelia", "algeria"],
-  egipto: ["egipto", "egypt"],
-  egypt: ["egipto", "egypt"],
-  costa_de_marfil: ["costa de marfil", "ivory coast", "cote divoire"],
-  sudafrica: ["sudafrica", "south africa"],
-  japon: ["japon", "japan"],
-  corea_del_sur: ["corea del sur", "south korea"],
-  atletico_madrid: ["atletico madrid", "atletico de madrid", "atletico"],
-  athletic_club: ["athletic club", "athletic bilbao", "athletic"],
-  real_madrid: ["real madrid", "real madrid cf"],
-  fc_barcelona: ["fc barcelona", "barcelona", "barca"],
-  psg: ["psg", "paris saint germain", "paris sg"],
-  inter: ["inter", "inter milan", "internazionale"],
-  ac_milan: ["ac milan", "milan"],
-  bayern: ["bayern", "bayern munich", "bayern munchen"],
-  bayern_munich: ["bayern", "bayern munich", "bayern munchen"],
-  bayern_munchen: ["bayern", "bayern munich", "bayern munchen"],
-  vienna: ["vienna", "austria wien", "viena", "fkv"],
-  viena: ["vienna", "austria wien", "viena"],
-  austria_wien: ["austria wien", "vienna", "viena", "austria vienna"],
-  austria_vienna: ["austria wien", "vienna", "viena", "austria vienna"],
-  koge: ["koge", "hb koge", "hb koege", "koge kvinder"],
-  hb_koge: ["hb koge", "koge", "hb koege", "koge kvinder"],
-  paris_fc: ["paris fc", "pfc"],
-  lyon: ["lyon", "olympique lyonnais", "ol lyon"],
-  servette: ["servette", "servette chenois"],
-  celta: ["celta", "celta de vigo", "celta vigo"],
-  celta_vigo: ["celta", "celta de vigo", "celta vigo"],
-  osasuna: ["osasuna", "ca osasuna"],
-  betis: ["betis", "real betis"],
-  sevilla: ["sevilla", "sevilla fc"],
-  valencia: ["valencia", "valencia cf"],
-  espanyol: ["espanyol", "rcd espanyol"],
-  mallorca: ["mallorca", "rcd mallorca"],
-  man_utd: ["manchester united", "manchester utd", "man utd"],
-  manchester_utd: ["manchester united", "manchester utd", "man utd"],
-  manchester_united: ["manchester united", "manchester utd", "man utd"],
-  man_city: ["manchester city", "man city"],
-  manchester_city: ["manchester city", "man city"],
-  spurs: ["tottenham", "tottenham hotspur", "spurs"],
-  tottenham: ["tottenham", "tottenham hotspur", "spurs"],
-  tottenham_hotspur: ["tottenham", "tottenham hotspur", "spurs"],
-  nottm_forest: ["nottingham forest", "nottm forest", "forest"],
-  nottingham_forest: ["nottingham forest", "nottm forest"],
-  wolves: ["wolverhampton", "wolverhampton wanderers", "wolves"],
-  wolverhampton: ["wolverhampton", "wolverhampton wanderers", "wolves"],
-  wolverhampton_wanderers: ["wolverhampton", "wolverhampton wanderers", "wolves"],
-  brighton: ["brighton", "brighton and hove albion", "brighton hove"],
-  newcastle: ["newcastle", "newcastle united"],
-  newcastle_united: ["newcastle", "newcastle united"],
-  west_ham: ["west ham", "west ham united"],
-  aston_villa: ["aston villa"],
-  crystal_palace: ["crystal palace"],
-  leeds: ["leeds", "leeds united"],
-  r_sociedad: ["real sociedad", "r sociedad"],
-  real_sociedad: ["real sociedad", "r sociedad"],
-  r_oviedo: ["real oviedo", "oviedo"],
-  real_oviedo: ["real oviedo", "oviedo"],
-  deportivo: ["deportivo", "deportivo la coruna", "deportivo a coruna"],
-  alaves: ["alaves", "deportivo alaves"],
-  deportivo_alaves: ["alaves", "deportivo alaves"],
-  atletico: ["atletico madrid", "atletico de madrid", "atletico", "at madrid"],
-  atl_madrid: ["atletico madrid", "atletico de madrid", "atletico"],
-  athletic: ["athletic club", "athletic bilbao", "athletic"],
-  ath_bilbao: ["athletic club", "athletic bilbao", "athletic"],
-  rayo: ["rayo vallecano", "rayo"],
-  rayo_vallecano: ["rayo vallecano", "rayo"],
-  paris_saint_germain: ["psg", "paris saint germain", "paris sg"],
-  inter_milan: ["inter", "inter milan", "internazionale"],
-  milan: ["ac milan", "milan"],
-  frankfurt: ["eintracht frankfurt", "frankfurt"],
-  eintracht_frankfurt: ["eintracht frankfurt", "frankfurt"],
-  stuttgart: ["vfb stuttgart", "stuttgart"],
-  vfb_stuttgart: ["vfb stuttgart", "stuttgart"],
-  sporting: ["sporting cp", "sporting lisbon", "sporting"],
-  sporting_cp: ["sporting cp", "sporting lisbon", "sporting"],
-  america_de_cali: ["america de cali", "america cali", "cd america"],
-  america_cali: ["america de cali", "america cali", "cd america"],
-  millonarios: ["millonarios", "millonarios fc"],
-  atletico_nacional: ["atletico nacional", "atl nacional"],
-  atl_nacional: ["atletico nacional", "atl nacional"],
-  santa_fe: ["santa fe", "independiente santa fe", "ind santa fe"],
-  independiente_medellin: ["independiente medellin", "ind medellin", "medellin"],
-  ind_medellin: ["independiente medellin", "ind medellin", "medellin"],
-  junior: ["junior", "atletico junior", "junior de barranquilla"]
-};
-var STOPWORDS = /* @__PURE__ */ new Set([
-  "fc",
-  "cf",
-  "cd",
-  "ud",
-  "sd",
-  "rc",
-  "ca",
-  "sc",
-  "ac",
-  "club",
-  "real",
-  "atletico",
-  "deportivo",
-  "united",
-  "city",
-  "sporting",
-  "madrid",
-  "manchester",
-  "paris",
-  "milan",
-  "inter",
-  "athletic",
-  "san",
-  "de",
-  "la",
-  "el",
-  "del",
-  "los",
-  "las",
-  "les",
-  "the",
-  "w",
-  "women",
-  "fem",
-  "femenino",
-  "femenina",
-  "feminines",
-  "kvinder",
-  "damen",
-  "frauen",
-  "damer"
-]);
-function normalizeFootballToken(raw) {
-  return String(raw || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
-}
-function escapeFotmobRe(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-function hasFotmobWholePhrase(hay, phrase) {
-  if (!phrase) return false;
-  return new RegExp(`(?:^|\\s)${escapeFotmobRe(phrase)}(?:$|\\s)`).test(hay);
-}
-function hasFotmobClubConflict(a, b) {
-  const aRealMadrid = /\breal madrid\b/.test(a);
-  const bRealMadrid = /\breal madrid\b/.test(b);
-  const aAtleti = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b/.test(a);
-  const bAtleti = /\b(?:atletico(?: de)? madrid|atl madrid|at madrid|atleti)\b/.test(b);
-  if (aRealMadrid && bAtleti && !bRealMadrid || bRealMadrid && aAtleti && !aRealMadrid) return true;
-  const aManUtd = /\b(?:manchester united|manchester utd|man utd)\b/.test(a);
-  const bManUtd = /\b(?:manchester united|manchester utd|man utd)\b/.test(b);
-  const aManCity = /\b(?:manchester city|man city)\b/.test(a);
-  const bManCity = /\b(?:manchester city|man city)\b/.test(b);
-  if (aManUtd && bManCity || bManUtd && aManCity) return true;
-  const aInter = /\b(?:inter milan|internazionale)\b|^inter$/.test(a);
-  const bInter = /\b(?:inter milan|internazionale)\b|^inter$/.test(b);
-  const aMilan = /\bac milan\b|^milan$/.test(a);
-  const bMilan = /\bac milan\b|^milan$/.test(b);
-  if (aInter && bMilan || bInter && aMilan) return true;
-  const aPsg = /\b(?:psg|paris saint germain|paris st germain|paris sg)\b/.test(a);
-  const bPsg = /\b(?:psg|paris saint germain|paris st germain|paris sg)\b/.test(b);
-  const aParisFc = /\bparis fc\b|\bpfc\b/.test(a);
-  const bParisFc = /\bparis fc\b|\bpfc\b/.test(b);
-  if (aPsg && bParisFc || bPsg && aParisFc) return true;
-  return false;
-}
-function doFootballTeamNamesMatch(aRaw, bRaw) {
-  const a = normalizeFootballToken(aRaw);
-  const b = normalizeFootballToken(bRaw);
-  if (!a || !b) return false;
-  if (hasFotmobClubConflict(a, b)) return false;
-  if (a === b) return true;
-  if ((hasFotmobWholePhrase(a, b) || hasFotmobWholePhrase(b, a)) && !STOPWORDS.has(a) && !STOPWORDS.has(b) && Math.min(a.length, b.length) >= 4) {
-    return true;
-  }
-  const aUnderscore = a.replace(/\s+/g, "_");
-  const bUnderscore = b.replace(/\s+/g, "_");
-  const aAliases = TEAM_NORMALIZE_ALIASES[aUnderscore] || [a];
-  const bAliases = TEAM_NORMALIZE_ALIASES[bUnderscore] || [b];
-  for (const al of aAliases) {
-    for (const bl of bAliases) {
-      if (al === bl) return true;
-      if ((hasFotmobWholePhrase(al, bl) || hasFotmobWholePhrase(bl, al)) && !STOPWORDS.has(al) && !STOPWORDS.has(bl) && Math.min(al.length, bl.length) >= 4) {
-        return true;
-      }
-    }
-  }
-  const aTokens = a.split(" ").filter((w) => w.length >= 4 && !STOPWORDS.has(w));
-  const bTokens = b.split(" ").filter((w) => w.length >= 4 && !STOPWORDS.has(w));
-  return aTokens.some((tok) => bTokens.includes(tok));
-}
-function getMadridDateKey(dayOffset = 0) {
-  const d = /* @__PURE__ */ new Date();
-  d.setDate(d.getDate() + dayOffset);
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid" }).format(d).replace(/-/g, "");
-}
-async function fetchFotmobDayIndex(dateKeyInput) {
-  const madridToday = getMadridDateKey(0);
-  const dateKey = dateKeyInput && /^\d{8}$/.test(dateKeyInput) ? dateKeyInput : madridToday;
-  const isToday = dateKey === madridToday;
-  const ttlMs = isToday ? 20 * 1e3 : 5 * 60 * 1e3;
-  const cached = fotmobDayCache.get(dateKey);
-  if (cached && Date.now() - cached.ts < ttlMs) {
-    return cached.matches;
-  }
-  try {
-    const res = await fetch(`https://www.fotmob.com/api/data/matches?date=${dateKey}`, {
-      headers: FOTMOB_HEADERS,
-      signal: AbortSignal.timeout(5500)
-    });
-    if (!res.ok) return cached?.matches || [];
-    const data = await res.json();
-    const leagues = Array.isArray(data?.leagues) ? data.leagues : [];
-    const madridTimeFmt = new Intl.DateTimeFormat("es-ES", {
-      timeZone: "Europe/Madrid",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false
-    });
-    const out = [];
-    for (const lg of leagues) {
-      const leagueId = Number(lg?.primaryId || lg?.id || 0);
-      const leagueName = String(lg?.name || "F\xFAtbol").trim();
-      const ccode = String(lg?.ccode || "INT").toUpperCase();
-      const flagIso = CCODE_TO_FLAG[ccode] || "eu";
-      const regionFlagUrl = `https://flagcdn.com/w40/${flagIso}.png`;
-      const rawMatches = Array.isArray(lg?.matches) ? lg.matches : [];
-      for (const m of rawMatches) {
-        const fotmobId = String(m?.id || "").trim();
-        if (!fotmobId) continue;
-        const homeId = Number(m?.home?.id || 0);
-        const awayId = Number(m?.away?.id || 0);
-        const homeName = String(m?.home?.name || "Local").trim();
-        const awayName = String(m?.away?.name || "Visitante").trim();
-        const st = m?.status || {};
-        const started = Boolean(st.started);
-        const finished = Boolean(st.finished);
-        const cancelled = Boolean(st.cancelled);
-        const statusState = finished || cancelled ? "finished" : started ? "live" : "upcoming";
-        const utcStr = String(st.utcTime || "");
-        const kickoffDate = utcStr ? new Date(utcStr) : new Date(Number(m?.timeTS || Date.now()));
-        const kickoffTime = Number.isNaN(kickoffDate.getTime()) ? "20:45" : madridTimeFmt.format(kickoffDate);
-        let statusLabel = "";
-        if (statusState === "live") {
-          const raw = String(st?.liveTime?.short || st?.reason?.short || "EN VIVO").trim();
-          if (/^(ht|half-time|half time|half_time|descanso)$/i.test(raw)) {
-            statusLabel = "Descanso";
-          } else {
-            statusLabel = raw;
-          }
-        } else if (statusState === "finished") {
-          const raw = String(st?.reason?.short || "FT").trim();
-          if (cancelled || /^can(cel.*)?$/i.test(raw)) {
-            statusLabel = "Cancelado";
-          } else if (/^(ppd|pst|postponed)$/i.test(raw)) {
-            statusLabel = "Aplazado";
-          } else if (/^(susp|suspended|abd|abandoned)$/i.test(raw)) {
-            statusLabel = "Suspendido";
-          } else if (/pen/i.test(raw)) {
-            statusLabel = "Penaltis";
-          } else if (/aet/i.test(raw)) {
-            statusLabel = "Pr\xF3rroga";
-          } else {
-            statusLabel = /^(ft|full-time|full time|finished)$/i.test(raw) ? "Final" : raw;
-          }
-        } else {
-          statusLabel = "Por empezar";
-        }
-        const homeScore = statusState === "upcoming" ? "-" : String(m?.home?.score ?? "0");
-        const awayScore = statusState === "upcoming" ? "-" : String(m?.away?.score ?? "0");
-        out.push({
-          fotmobId,
-          leagueId,
-          leagueName,
-          ccode,
-          homeId,
-          homeName,
-          homeScore,
-          homeRedCards: Number(m?.home?.redCards || 0),
-          awayId,
-          awayName,
-          awayScore,
-          awayRedCards: Number(m?.away?.redCards || 0),
-          utcTime: utcStr,
-          kickoffTime,
-          kickoffMs: Number.isNaN(kickoffDate.getTime()) ? Date.now() : kickoffDate.getTime(),
-          statusState,
-          statusLabel,
-          homeLogo: homeId ? `https://images.fotmob.com/image_resources/logo/teamlogo/${homeId}_small.png` : "",
-          awayLogo: awayId ? `https://images.fotmob.com/image_resources/logo/teamlogo/${awayId}_small.png` : "",
-          regionFlagUrl
-        });
-      }
-    }
-    fotmobDayCache.set(dateKey, { matches: out, ts: Date.now() });
-    return out;
-  } catch {
-    return cached?.matches || [];
-  }
-}
-function getRegionLabelFromCcode(ccode) {
-  return CCODE_TO_REGION[ccode.toUpperCase()] || "Internacional";
-}
-async function findMatchingFotmobFixture(params) {
-  const { homeTeam, awayTeam, dateKey } = params;
-  if (!homeTeam || !awayTeam) return null;
-  const candidateDates = Array.from(
-    new Set(
-      [dateKey, getMadridDateKey(0), getMadridDateKey(-1), getMadridDateKey(1)].filter(
-        Boolean
-      )
-    )
-  );
-  for (const dk of candidateDates) {
-    const matches = await fetchFotmobDayIndex(dk);
-    const direct = matches.find(
-      (m) => doFootballTeamNamesMatch(homeTeam, m.homeName) && doFootballTeamNamesMatch(awayTeam, m.awayName)
-    );
-    if (direct) return direct;
-    const swapped = matches.find(
-      (m) => doFootballTeamNamesMatch(homeTeam, m.awayName) && doFootballTeamNamesMatch(awayTeam, m.homeName)
-    );
-    if (swapped) return swapped;
-  }
-  return null;
-}
-
-// server/services/footballHelpers/liveScoreFallback.ts
-var LIVE_SCORE_URL = "https://prod-public-api.livescore.com/v1/api/app/live/soccer/0.00?MD=1";
-var liveScoreCache = null;
-var liveScoreInFlight = null;
-var espnGlobalDayCache = /* @__PURE__ */ new Map();
-var espnGlobalInFlight = /* @__PURE__ */ new Map();
-function shiftDateKeyYmd(dateKey, deltaDays) {
-  const y = Number(dateKey.slice(0, 4));
-  const m = Number(dateKey.slice(4, 6)) - 1;
-  const d = Number(dateKey.slice(6, 8));
-  const shifted = new Date(Date.UTC(y, m, d + deltaDays, 12, 0, 0));
-  return shifted.toISOString().slice(0, 10).replace(/-/g, "");
-}
-function normalizeSpanishLiveStatusLabel(rawInput, statusState) {
-  const raw = String(rawInput || "").trim();
-  if (!raw) {
-    if (statusState === "live") return "EN VIVO";
-    if (statusState === "finished") return "Final";
-    return "Por empezar";
-  }
-  const upper = raw.toUpperCase();
-  if (/^(?:HT|HALF[\s_-]*TIME|HALFTIME|DESCANSO|ENTRETIEMPO|MEDIO TIEMPO)$/i.test(upper) || upper.includes("HALFTIME")) {
-    return "Descanso";
-  }
-  if (/^(?:FT|F|FINAL|FULL[\s_-]*TIME|FINISHED)$/i.test(upper) || upper === "STATUS_FINAL" || upper === "STATUS_FULL_TIME") {
-    return "Final";
-  }
-  if (/^(?:AET|ET|PRORROGA|PRÓRROGA)$/i.test(upper)) {
-    return "Pr\xF3rroga";
-  }
-  if (/^(?:AP|PEN|PENALTIS|PENALTIES)$/i.test(upper)) {
-    return "Penaltis";
-  }
-  if (/^(?:NS|PRE|SCHEDULED|POR EMPEZAR)$/i.test(upper) || upper === "STATUS_SCHEDULED") {
-    return "Por empezar";
-  }
-  if (/^(?:PST|PPD|POSTPONED|APLAZADO)$/i.test(upper)) {
-    return "Aplazado";
-  }
-  if (/^(?:CANC|CANCELLED|CANCELADO|ABN|ABANDONED)$/i.test(upper)) {
-    return "Cancelado";
-  }
-  if (/^(?:SUSP|SUSPENDED|SUSPENDIDO|INT)$/i.test(upper)) {
-    return "Suspendido";
-  }
-  return raw;
-}
-function doesAmericaAliasMatch(aRaw, bRaw) {
-  if (doFootballTeamNamesMatch(aRaw, bRaw)) return true;
-  const a = normalizeFootballToken(aRaw);
-  const b = normalizeFootballToken(bRaw);
-  if (!a || !b) return false;
-  const isCaliA = a === "america" || a === "america de cali" || a === "america cali";
-  const isCaliB = b === "america" || b === "america de cali" || b === "america cali";
-  return isCaliA && isCaliB;
-}
-function mapLiveScoreStatus(epsRaw, esid, epr) {
-  const eps = String(epsRaw || "").trim();
-  const upper = eps.toUpperCase();
-  if (/^(?:FT|F|AET|AP|CANC|ABN|PST|PPD|SUSP)$/i.test(upper)) {
-    return {
-      statusState: "finished",
-      statusLabel: normalizeSpanishLiveStatusLabel(eps, "finished")
-    };
-  }
-  if (/^(?:HT|HALF[\s_-]*TIME)$/i.test(upper)) {
-    return { statusState: "live", statusLabel: "Descanso" };
-  }
-  if (/^\d+\s*(?:\+\s*\d+)?['′]?$/.test(eps)) {
-    const cleanMin = eps.endsWith("'") || eps.endsWith("\u2032") ? eps : `${eps}'`;
-    return { statusState: "live", statusLabel: cleanMin };
-  }
-  if (/^NS$/i.test(upper) || epr === 0) {
-    return { statusState: "upcoming", statusLabel: "Por empezar" };
-  }
-  if (epr === 1 || esid === 2 || esid === 3 || esid === 10) {
-    return { statusState: "live", statusLabel: normalizeSpanishLiveStatusLabel(eps, "live") };
-  }
-  if (epr === 2 || esid === 6) {
-    return { statusState: "finished", statusLabel: normalizeSpanishLiveStatusLabel(eps, "finished") };
-  }
-  return { statusState: "live", statusLabel: normalizeSpanishLiveStatusLabel(eps, "live") };
-}
-async function fetchLiveScoreLiveIndex(maxAgeMs = 12e3) {
-  if (liveScoreCache && Date.now() - liveScoreCache.ts < Math.max(1e3, maxAgeMs)) {
-    return liveScoreCache.items;
-  }
-  if (liveScoreInFlight) return liveScoreInFlight;
-  const job = (async () => {
-    try {
-      const res = await fetch(LIVE_SCORE_URL, {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-          Accept: "application/json"
-        },
-        signal: AbortSignal.timeout(3800)
-      });
-      if (!res.ok) return liveScoreCache?.items || [];
-      const data = await res.json();
-      const stages = Array.isArray(data?.Stages) ? data.Stages : [];
-      const out = [];
-      for (const st of stages) {
-        const compName = [st?.Cnm, st?.Snm].filter(Boolean).join(" \xB7 ") || "F\xFAtbol en Directo";
-        const events = Array.isArray(st?.Events) ? st.Events : [];
-        for (const ev of events) {
-          const homeName = String(ev?.T1?.[0]?.Nm || "").trim();
-          const awayName = String(ev?.T2?.[0]?.Nm || "").trim();
-          if (!homeName || !awayName) continue;
-          const { statusState, statusLabel } = mapLiveScoreStatus(
-            String(ev?.Eps || ""),
-            Number(ev?.Esid),
-            Number(ev?.Epr)
-          );
-          const homeScore = statusState === "upcoming" ? "-" : String(ev?.Tr1 ?? "0");
-          const awayScore = statusState === "upcoming" ? "-" : String(ev?.Tr2 ?? "0");
-          out.push({
-            source: "livescore",
-            liveScoreId: String(ev?.Eid || ""),
-            tournamentName: compName,
-            homeTeam: homeName,
-            awayTeam: awayName,
-            homeScore,
-            awayScore,
-            statusState,
-            statusLabel
-          });
-        }
-      }
-      liveScoreCache = { items: out, ts: Date.now() };
-      return out;
-    } catch {
-      return liveScoreCache?.items || [];
-    } finally {
-      liveScoreInFlight = null;
-    }
-  })();
-  liveScoreInFlight = job;
-  return job;
-}
-function findLiveScoreMatchInPool(items, homeTeam, awayTeam) {
-  if (!homeTeam || !awayTeam || !items.length) return null;
-  const match = items.find(
-    (it) => doesAmericaAliasMatch(homeTeam, it.homeTeam) && doesAmericaAliasMatch(awayTeam, it.awayTeam)
-  ) || items.find(
-    (it) => doesAmericaAliasMatch(homeTeam, it.awayTeam) && doesAmericaAliasMatch(awayTeam, it.homeTeam)
-  );
-  return match || null;
-}
-async function findMatchingLiveScoreFixture(params) {
-  const { homeTeam, awayTeam, maxAgeMs } = params;
-  if (!homeTeam || !awayTeam) return null;
-  const items = await fetchLiveScoreLiveIndex(maxAgeMs);
-  return findLiveScoreMatchInPool(items, homeTeam, awayTeam);
-}
-function extractEspnLeagueSlugFromEvent(ev) {
-  const links = Array.isArray(ev?.links) ? ev.links : [];
-  for (const lk of links) {
-    const href = String(lk?.href || "");
-    const m = href.match(/\/league\/([a-z0-9._-]+)/i);
-    if (m?.[1]) return m[1];
-  }
-  return "all";
-}
-async function fetchEspnGlobalDayIndex(dateKeyInput) {
-  const madridToday = getMadridDateKey(0);
-  const dateKey = dateKeyInput && /^\d{8}$/.test(dateKeyInput) ? dateKeyInput : madridToday;
-  const isNearLive = dateKey === madridToday || dateKey === shiftDateKeyYmd(madridToday, -1);
-  const ttlMs = isNearLive ? 18e3 : 3 * 60 * 1e3;
-  const cached = espnGlobalDayCache.get(dateKey);
-  if (cached && Date.now() - cached.ts < ttlMs) {
-    return cached.items;
-  }
-  const existingFlight = espnGlobalInFlight.get(dateKey);
-  if (existingFlight) return existingFlight;
-  const job = (async () => {
-    try {
-      const res = await fetch(
-        `https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=${dateKey}&lang=es&region=es`,
-        { signal: AbortSignal.timeout(4800) }
-      );
-      if (!res.ok) return cached?.items || [];
-      const data = await res.json();
-      const events = Array.isArray(data?.events) ? data.events : [];
-      const out = [];
-      for (const ev of events) {
-        const eventId = String(ev?.id || "").trim();
-        if (!eventId) continue;
-        const comp = ev?.competitions?.[0];
-        const competitors = Array.isArray(comp?.competitors) ? comp.competitors : [];
-        const home = competitors.find((c) => c.homeAway === "home") || competitors[0];
-        const away = competitors.find((c) => c.homeAway === "away") || competitors[1];
-        if (!home || !away) continue;
-        const homeTeam = String(home?.team?.shortDisplayName || home?.team?.displayName || "").trim();
-        const awayTeam = String(away?.team?.shortDisplayName || away?.team?.displayName || "").trim();
-        if (!homeTeam || !awayTeam) continue;
-        const rawState = String(ev?.status?.type?.state || comp?.status?.type?.state || "").toLowerCase();
-        const statusState = rawState === "in" ? "live" : rawState === "post" ? "finished" : "upcoming";
-        const statusName = String(ev?.status?.type?.name || comp?.status?.type?.name || "");
-        const rawStatus = statusState === "live" ? statusName.includes("HALFTIME") ? "HT" : String(ev?.status?.displayClock || ev?.status?.type?.shortDetail || "").trim() : statusName || String(ev?.status?.type?.shortDetail || "");
-        const statusLabel = normalizeSpanishLiveStatusLabel(rawStatus, statusState);
-        const kickoffMs = ev?.date ? new Date(ev.date).getTime() : 0;
-        out.push({
-          source: "espn_global",
-          eventId,
-          leagueSlug: extractEspnLeagueSlugFromEvent(ev),
-          tournamentName: ev?.competitions?.[0]?.notes?.[0]?.headline ? String(ev.competitions[0].notes[0].headline).trim() : void 0,
-          venue: comp?.venue?.fullName ? String(comp.venue.fullName).trim() : void 0,
-          homeTeam,
-          awayTeam,
-          homeShort: home?.team?.abbreviation ? String(home.team.abbreviation).toUpperCase() : void 0,
-          awayShort: away?.team?.abbreviation ? String(away.team.abbreviation).toUpperCase() : void 0,
-          homeLogo: String(home?.team?.logo || home?.team?.logos?.[0]?.href || "").trim() || void 0,
-          awayLogo: String(away?.team?.logo || away?.team?.logos?.[0]?.href || "").trim() || void 0,
-          homeScore: statusState === "upcoming" ? "-" : String(home?.score ?? "0"),
-          awayScore: statusState === "upcoming" ? "-" : String(away?.score ?? "0"),
-          statusState,
-          statusLabel,
-          kickoffMs: Number.isFinite(kickoffMs) ? kickoffMs : 0
-        });
-      }
-      espnGlobalDayCache.set(dateKey, { items: out, ts: Date.now() });
-      return out;
-    } catch {
-      return cached?.items || [];
-    } finally {
-      espnGlobalInFlight.delete(dateKey);
-    }
-  })();
-  espnGlobalInFlight.set(dateKey, job);
-  return job;
-}
-function findEspnGlobalMatchInPool(items, homeTeam, awayTeam) {
-  if (!homeTeam || !awayTeam || !items.length) return null;
-  const candidates = [];
-  for (const item of items) {
-    const matchesDirect = doesAmericaAliasMatch(homeTeam, item.homeTeam) && doesAmericaAliasMatch(awayTeam, item.awayTeam);
-    const matchesSwapped = doesAmericaAliasMatch(homeTeam, item.awayTeam) && doesAmericaAliasMatch(awayTeam, item.homeTeam);
-    if (matchesDirect || matchesSwapped) {
-      candidates.push(item);
-    }
-  }
-  if (candidates.length === 0) return null;
-  const rank = (s) => s === "live" ? 0 : s === "upcoming" ? 1 : 2;
-  candidates.sort((a, b) => rank(a.statusState) - rank(b.statusState));
-  return candidates[0];
-}
-async function findMatchingEspnGlobalFixture(params) {
-  const { homeTeam, awayTeam, dateKey } = params;
-  if (!homeTeam || !awayTeam) return null;
-  const baseDate = dateKey && /^\d{8}$/.test(dateKey) ? dateKey : getMadridDateKey(0);
-  const candidateDates = Array.from(
-    /* @__PURE__ */ new Set([baseDate, shiftDateKeyYmd(baseDate, -1), shiftDateKeyYmd(baseDate, 1)])
-  );
-  const dayLists = await Promise.all(candidateDates.map((dk) => fetchEspnGlobalDayIndex(dk)));
-  return findEspnGlobalMatchInPool(dayLists.flat(), homeTeam, awayTeam);
-}
-
-// server/services/footballHelpers/espnSummaryFallback.ts
-function parseEspnSummaryFallback(sj, eventId) {
-  const espnHeightsByName = /* @__PURE__ */ new Map();
-  const comp = sj?.header?.competitions?.[0];
-  const competitors = Array.isArray(comp?.competitors) ? comp.competitors : [];
-  const homeComp = competitors.find((c) => c.homeAway === "home") || competitors[0];
-  const awayComp = competitors.find((c) => c.homeAway === "away") || competitors[1];
-  const homeTeamId = String(homeComp?.team?.id || homeComp?.id || "");
-  const awayTeamId = String(awayComp?.team?.id || awayComp?.id || "");
-  const homeName = String(
-    homeComp?.team?.shortDisplayName || homeComp?.team?.displayName || ""
-  ).trim();
-  const awayName = String(
-    awayComp?.team?.shortDisplayName || awayComp?.team?.displayName || ""
-  ).trim();
-  const homeLogo = String(homeComp?.team?.logos?.[0]?.href || homeComp?.team?.logo || "").trim() || void 0;
-  const awayLogo = String(awayComp?.team?.logos?.[0]?.href || awayComp?.team?.logo || "").trim() || void 0;
-  const tournamentName = String(sj?.header?.league?.name || comp?.notes?.[0]?.headline || "").trim() || void 0;
-  const rawState = String(comp?.status?.type?.state || "").toLowerCase();
-  const statusState = rawState === "in" ? "live" : rawState === "post" ? "finished" : "upcoming";
-  const statusTypeName = String(comp?.status?.type?.name || "").toUpperCase();
-  const rawStatus = statusState === "live" ? statusTypeName.includes("HALFTIME") ? "HT" : String(comp?.status?.displayClock || comp?.status?.type?.shortDetail || "").trim() : statusTypeName || String(comp?.status?.type?.shortDetail || "");
-  const statusLabel = normalizeSpanishLiveStatusLabel(rawStatus, statusState);
-  const boxTeams = Array.isArray(sj?.boxscore?.teams) ? sj.boxscore.teams : [];
-  const homeStatsArr = boxTeams.find((t) => String(t?.team?.id || "") === homeTeamId)?.statistics || boxTeams[0]?.statistics || [];
-  const awayStatsArr = boxTeams.find((t) => String(t?.team?.id || "") === awayTeamId)?.statistics || boxTeams[1]?.statistics || [];
-  const statKeysOrder = [
-    { key: "possessionPct", esLabel: "Posesi\xF3n de bal\xF3n" },
-    { key: "totalShots", esLabel: "Tiros totales" },
-    { key: "shotsOnTarget", esLabel: "Tiros a puerta" },
-    { key: "saves", esLabel: "Paradas" },
-    { key: "wonCorners", esLabel: "Saques de esquina" },
-    { key: "foulsCommitted", esLabel: "Faltas" },
-    { key: "totalPasses", esLabel: "Pases" },
-    { key: "accuratePasses", esLabel: "Pases precisos" },
-    { key: "offsides", esLabel: "Fueras de juego" },
-    { key: "yellowCards", esLabel: "Tarjetas amarillas" },
-    { key: "redCards", esLabel: "Tarjetas rojas" }
-  ];
-  const stats = [];
-  const seenLabels = /* @__PURE__ */ new Set();
-  for (const def of statKeysOrder) {
-    const hs = homeStatsArr.find((s) => s?.name === def.key);
-    const as = awayStatsArr.find((s) => s?.name === def.key);
-    if (!hs && !as) continue;
-    const label = def.esLabel || hs?.label || as?.label || def.key;
-    if (seenLabels.has(label)) continue;
-    seenLabels.add(label);
-    const hStr = String(hs?.displayValue ?? "0");
-    const aStr = String(as?.displayValue ?? "0");
-    const hNum = parseFloat(hStr.replace(/[^0-9.]/g, "")) || 0;
-    const aNum = parseFloat(aStr.replace(/[^0-9.]/g, "")) || 0;
-    const sum = hNum + aNum;
-    const homePct = sum > 0 ? Math.round(hNum / sum * 100) : 50;
-    stats.push({
-      key: def.key,
-      label,
-      homeValue: def.key === "possessionPct" && !hStr.includes("%") ? `${hStr}%` : hStr,
-      awayValue: def.key === "possessionPct" && !aStr.includes("%") ? `${aStr}%` : aStr,
-      homePct,
-      awayPct: 100 - homePct
-    });
-  }
-  const rawKeyEvents = Array.isArray(sj?.keyEvents) ? sj.keyEvents : Array.isArray(comp?.details) ? comp.details : [];
-  const events = [];
-  for (let idx = 0; idx < rawKeyEvents.length; idx++) {
-    const ke = rawKeyEvents[idx];
-    const rawType = String(ke?.type?.type || ke?.type?.text || "").toLowerCase();
-    const isGoal = Boolean(ke?.scoringPlay) || rawType.includes("goal") || rawType.includes("gol");
-    const isRed = rawType.includes("red") || rawType.includes("roja");
-    const isYellow = !isRed && (rawType.includes("yellow") || rawType.includes("amarilla"));
-    const isSub = rawType.includes("sub") || rawType.includes("cambio");
-    if (!isGoal && !isRed && !isYellow && !isSub) continue;
-    const evTeamId = String(ke?.team?.id || "");
-    const side = evTeamId && evTeamId === homeTeamId ? "home" : evTeamId && evTeamId === awayTeamId ? "away" : "neutral";
-    const participants = Array.isArray(ke?.participants) ? ke.participants : [];
-    const playerName = String(
-      participants[0]?.athlete?.displayName || ke?.athletesInvolved?.[0]?.displayName || ke?.shortText || ""
-    ).trim() || "Jugador";
-    const assistOrSubName = String(participants[1]?.athlete?.displayName || "").trim() || void 0;
-    events.push({
-      id: String(ke?.id || `espn-ev-${idx}`),
-      clock: String(ke?.clock?.displayValue || "").trim() || "\u2022",
-      type: isGoal ? "goal" : isRed ? "red-card" : isYellow ? "yellow-card" : "substitution",
-      typeLabel: isGoal ? "Gol" : isRed ? "Roja" : isYellow ? "Amarilla" : "Cambio",
-      playerName,
-      assistOrSubName,
-      side,
-      detailText: String(ke?.shortText || ke?.text || "").trim() || void 0
-    });
-  }
-  const rosters = Array.isArray(sj?.rosters) ? sj.rosters : [];
-  const parseEspnRoster = (rObj, fallbackName) => {
-    const rawList = Array.isArray(rObj?.roster) ? rObj.roster : [];
-    if (rawList.length === 0) return void 0;
-    const mapped = rawList.map((p, idx) => {
-      const name = String(
-        p?.athlete?.displayName || p?.athlete?.shortName || "Jugador"
-      ).trim();
-      const displayHeight = String(p?.athlete?.displayHeight || "").trim() || void 0;
-      if (displayHeight) {
-        espnHeightsByName.set(normalizeFootballToken(name), displayHeight);
-      }
-      return {
-        id: String(p?.athlete?.id || `espn-p-${eventId}-${idx}`),
-        jersey: String(p?.jersey || idx + 1),
-        name,
-        position: String(p?.position?.abbreviation || "JUG"),
-        starter: Boolean(p?.starter ?? idx < 11),
-        height: displayHeight,
-        photoUrl: p?.athlete?.headshot?.href || void 0
-      };
-    });
-    return {
-      teamName: String(rObj?.team?.displayName || fallbackName),
-      formation: rObj?.formation ? String(rObj.formation) : void 0,
-      starters: mapped.filter((x) => x.starter),
-      substitutes: mapped.filter((x) => !x.starter)
-    };
-  };
-  const homeRoster = rosters.find((r) => r?.homeAway === "home") || rosters[0];
-  const awayRoster = rosters.find((r) => r?.homeAway === "away") || rosters[1];
-  const rawPlays = Array.isArray(sj?.plays) ? sj.plays : Array.isArray(sj?.commentary) ? sj.commentary : [];
-  const commentary = rawPlays.filter((pl) => pl?.text || pl?.headline).slice(0, 40).map((pl, idx) => ({
-    id: String(pl?.id || `espn-com-${idx}`),
-    minute: String(pl?.clock?.displayValue || "\u2022"),
-    text: String(pl?.text || pl?.headline || "").trim(),
-    isImportant: Boolean(pl?.scoringPlay || /gol|goal|red|roja/i.test(String(pl?.type?.text || "")))
-  }));
-  return {
-    venue: sj?.gameInfo?.venue?.fullName ? String(sj.gameInfo.venue.fullName) : void 0,
-    stats,
-    events,
-    homeLineup: parseEspnRoster(homeRoster, homeName || "Local"),
-    awayLineup: parseEspnRoster(awayRoster, awayName || "Visitante"),
-    commentary,
-    espnHeightsByName,
-    statusState,
-    statusLabel,
-    homeScore: statusState === "upcoming" ? "-" : String(homeComp?.score ?? "0"),
-    awayScore: statusState === "upcoming" ? "-" : String(awayComp?.score ?? "0"),
-    homeTeam: homeName || void 0,
-    awayTeam: awayName || void 0,
-    homeLogo,
-    awayLogo,
-    tournamentName
-  };
-}
-
-// server/services/footballHelpers/fotmobDetailsParsers.ts
-var STAT_TITLE_ES_MAP = {
-  "Ball possession": "Posesi\xF3n de bal\xF3n",
-  "Expected goals (xG)": "Goles esperados (xG)",
-  "xG open play": "xG en jugada",
-  "xG set play": "xG a bal\xF3n parado",
-  "xG on target (xGOT)": "xG a puerta (xGOT)",
-  "Total shots": "Tiros totales",
-  "Shots on target": "Tiros a puerta",
-  "Shots off target": "Tiros fuera",
-  "Blocked shots": "Tiros bloqueados",
-  "Hit woodwork": "Al palo",
-  "Shots inside box": "Tiros dentro del \xE1rea",
-  "Shots outside box": "Tiros fuera del \xE1rea",
-  "Big chances": "Grandes ocasiones",
-  "Big chances missed": "Ocasiones claras falladas",
-  "Touches in opposition box": "Toques en \xE1rea rival",
-  "Keeper saves": "Paradas",
-  "Goalkeeper saves": "Paradas",
-  Corners: "Saques de esquina",
-  "Corner kicks": "Saques de esquina",
-  Fouls: "Faltas",
-  "Fouls committed": "Faltas cometidas",
-  Passes: "Pases",
-  "Accurate passes": "Pases precisos",
-  "Own half passes": "Pases en campo propio",
-  "Opposition half passes": "Pases en campo rival",
-  "Accurate long balls": "Pases largos precisos",
-  "Accurate crosses": "Centros precisos",
-  Tackles: "Entradas",
-  "Tackles won": "Entradas ganadas",
-  Interceptions: "Intercepciones",
-  Blocks: "Despejes bloqueados",
-  Clearances: "Despejes",
-  Offsides: "Fueras de juego",
-  "Free kicks": "Tiros libres",
-  "Throw-ins": "Saques de banda",
-  "Duels won": "Duelos ganados",
-  "Ground duels won": "Duelos en el suelo ganados",
-  "Aerial duels won": "Duelos a\xE9reos ganados",
-  "Successful dribbles": "Regates completados",
-  "Yellow cards": "Tarjetas amarillas",
-  "Red cards": "Tarjetas rojas"
-};
-function formatMarketValueEur(val) {
-  if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) return void 0;
-  if (val >= 1e6) {
-    const millions = val / 1e6;
-    return `${millions >= 100 ? millions.toFixed(0) : +millions.toFixed(1)}M \u20AC`;
-  }
-  if (val >= 1e3) {
-    return `${Math.round(val / 1e3)}K \u20AC`;
-  }
-  return `${Math.round(val)} \u20AC`;
-}
-function parseFotmobPeriodStats(periodObj, homeAvgRating, awayAvgRating) {
-  const groups = Array.isArray(periodObj?.stats) ? periodObj.stats : [];
-  const items = [];
-  const seenKeys = /* @__PURE__ */ new Set();
-  for (const grp of groups) {
-    const rawStats = Array.isArray(grp?.stats) ? grp.stats : [];
-    for (const s of rawStats) {
-      if (!s || s.type === "title" || !Array.isArray(s.stats) || s.stats.length < 2) {
-        continue;
-      }
-      const key = String(s.key || s.title || "").trim();
-      const rawTitle = String(s.title || key).trim();
-      if (!key || seenKeys.has(key)) continue;
-      seenKeys.add(key);
-      const label = STAT_TITLE_ES_MAP[rawTitle] || rawTitle;
-      const hRaw = s.stats[0];
-      const aRaw = s.stats[1];
-      if (hRaw == null && aRaw == null) continue;
-      const hStrBase = String(hRaw ?? "0");
-      const aStrBase = String(aRaw ?? "0");
-      const isPossession = /possess/i.test(key) || /possess/i.test(rawTitle);
-      const hStr = isPossession && !hStrBase.includes("%") ? `${hStrBase}%` : hStrBase;
-      const aStr = isPossession && !aStrBase.includes("%") ? `${aStrBase}%` : aStrBase;
-      const hNum = parseFloat(hStr.replace(/[^0-9.]/g, "")) || 0;
-      const aNum = parseFloat(aStr.replace(/[^0-9.]/g, "")) || 0;
-      const sum = hNum + aNum;
-      const homePct = sum > 0 ? Math.round(hNum / sum * 100) : 50;
-      const awayPct = sum > 0 ? 100 - homePct : 50;
-      items.push({
-        key,
-        label,
-        homeValue: hStr,
-        awayValue: aStr,
-        homePct,
-        awayPct
-      });
-    }
-  }
-  if (homeAvgRating && awayAvgRating && !seenKeys.has("average_rating")) {
-    const hNum = parseFloat(homeAvgRating) || 0;
-    const aNum = parseFloat(awayAvgRating) || 0;
-    const sum = hNum + aNum;
-    items.push({
-      key: "average_rating",
-      label: "Nota media (Rating)",
-      homeValue: homeAvgRating,
-      awayValue: awayAvgRating,
-      homePct: sum > 0 ? Math.round(hNum / sum * 100) : 50,
-      awayPct: sum > 0 ? 100 - Math.round(hNum / sum * 100) : 50
-    });
-  }
-  return items;
-}
-function mapPositionCode(posId, usualPosId) {
-  const id = typeof usualPosId === "number" ? usualPosId : posId;
-  if (id === 0 || id === 11) return "POR";
-  if (id === 1 || typeof posId === "number" && posId >= 31 && posId <= 39) return "DEF";
-  if (id === 2 || typeof posId === "number" && posId >= 60 && posId <= 89) return "MC";
-  if (id === 3 || typeof posId === "number" && posId >= 100) return "DEL";
-  return "JUG";
-}
-function parseFotmobLineupTeam(teamObj, espnHeightsByName) {
-  if (!teamObj) return void 0;
-  const mapPlayer = (p, isStarter, idx) => {
-    const fullName = String(p?.name || "Jugador").trim();
-    const parts = fullName.split(" ");
-    const shortName = parts.length >= 2 ? `${parts[0].slice(0, 1)}. ${parts.slice(1).join(" ")}` : fullName;
-    const perf = p?.performance || {};
-    const events = Array.isArray(perf.events) ? perf.events : [];
-    const subEvents = Array.isArray(perf.substitutionEvents) ? perf.substitutionEvents : [];
-    let goals = 0;
-    let assists = 0;
-    let yellowCard = false;
-    let redCard = false;
-    for (const ev of events) {
-      const et = String(ev?.type || "").toLowerCase();
-      if (et === "goal") goals += 1;
-      else if (et === "assist") assists += 1;
-      else if (et === "yellowcard") yellowCard = true;
-      else if (et === "redcard" || et === "yellowredcard") redCard = true;
-    }
-    let subInMinute;
-    let subOutMinute;
-    for (const sub of subEvents) {
-      if (sub?.type === "subIn" && sub?.time) subInMinute = `${sub.time}'`;
-      if (sub?.type === "subOut" && sub?.time) subOutMinute = `${sub.time}'`;
-    }
-    const rawRating = perf?.rating;
-    const rating = typeof rawRating === "number" && rawRating > 0 ? rawRating.toFixed(1) : void 0;
-    const marketValueNum = typeof p?.marketValue === "number" && p.marketValue > 0 ? p.marketValue : void 0;
-    const marketValue = formatMarketValueEur(marketValueNum);
-    const verticalLayout = p?.verticalLayout;
-    const layout = verticalLayout && typeof verticalLayout.x === "number" && typeof verticalLayout.y === "number" ? {
-      x: Math.max(0.08, Math.min(0.92, verticalLayout.x)),
-      y: Math.max(0.08, Math.min(0.92, verticalLayout.y))
-    } : void 0;
-    const normKey = normalizeFootballToken(fullName);
-    const height = espnHeightsByName?.get(normKey);
-    return {
-      id: String(p?.id || `fm-${idx}`),
-      jersey: String(p?.shirtNumber || idx + 1),
-      name: fullName,
-      shortName,
-      position: mapPositionCode(p?.positionId, p?.usualPlayingPositionId),
-      starter: isStarter,
-      age: typeof p?.age === "number" && p.age > 0 ? p.age : void 0,
-      club: String(p?.primaryTeamName || "").trim() || void 0,
-      country: String(p?.countryName || "").trim() || void 0,
-      height,
-      marketValue,
-      marketValueNum,
-      rating,
-      photoUrl: p?.id ? `https://images.fotmob.com/image_resources/playerimages/${p.id}.png` : void 0,
-      isCaptain: Boolean(p?.isCaptain),
-      goals: goals > 0 ? goals : void 0,
-      assists: assists > 0 ? assists : void 0,
-      yellowCard: yellowCard || void 0,
-      redCard: redCard || void 0,
-      subInMinute,
-      subOutMinute,
-      layout
-    };
-  };
-  const startersRaw = Array.isArray(teamObj?.starters) ? teamObj.starters : [];
-  const subsRaw = Array.isArray(teamObj?.subs) ? teamObj.subs : [];
-  const unavailRaw = Array.isArray(teamObj?.unavailable) ? teamObj.unavailable : [];
-  const starters = startersRaw.map((p, idx) => mapPlayer(p, true, idx));
-  const substitutes = subsRaw.map((p, idx) => mapPlayer(p, false, idx + 20));
-  const unavailable = unavailRaw.map((u, idx) => ({
-    id: String(u?.id || `unav-${idx}`),
-    name: String(u?.name || "Baja"),
-    reason: String(
-      u?.unavailability?.reason || u?.unavailability?.type || "Lesi\xF3n / Sanci\xF3n"
-    ),
-    photoUrl: u?.id ? `https://images.fotmob.com/image_resources/playerimages/${u.id}.png` : void 0
-  }));
-  const rawTeamRating = teamObj?.rating;
-  const avgRating = typeof rawTeamRating === "number" && rawTeamRating > 0 ? rawTeamRating.toFixed(2) : void 0;
-  const totalMarketValue = formatMarketValueEur(teamObj?.totalStarterMarketValue);
-  return {
-    teamName: String(teamObj?.name || "Equipo"),
-    formation: teamObj?.formation ? String(teamObj.formation) : void 0,
-    coach: teamObj?.coach?.name ? String(teamObj.coach.name) : void 0,
-    starters,
-    substitutes,
-    unavailable: unavailable.length > 0 ? unavailable : void 0,
-    avgRating,
-    totalMarketValue,
-    averageAge: typeof teamObj?.averageStarterAge === "number" ? +teamObj.averageStarterAge.toFixed(1) : void 0
-  };
-}
-function parseFotmobEvents(rawEvents, homeTeamName, awayTeamName) {
-  if (!Array.isArray(rawEvents)) return [];
-  const out = [];
-  for (let idx = 0; idx < rawEvents.length; idx++) {
-    const ev = rawEvents[idx];
-    const typeRaw = String(ev?.type || "").trim();
-    if (!typeRaw || typeRaw === "AddedTime" || typeRaw === "Half") continue;
-    const minNum = ev?.time != null ? String(ev.time) : "";
-    const extra = ev?.overloadTime ? `+${ev.overloadTime}` : "";
-    const clock = minNum ? `${minNum}${extra}'` : String(ev?.timeStr || "\u2022");
-    const side = ev?.isHome === true ? "home" : ev?.isHome === false ? "away" : "neutral";
-    const typeLower = typeRaw.toLowerCase();
-    if (typeLower === "goal") {
-      const player = String(
-        ev?.player?.name || ev?.nameStr || "Gol"
-      ).trim();
-      const assist = String(ev?.assistInput || ev?.assistStr || "").trim() || void 0;
-      const isOwn = Boolean(ev?.ownGoal);
-      const isPen = String(ev?.goalDescriptionKey || "").toLowerCase().includes("penalty");
-      out.push({
-        id: String(ev?.eventId || `fm-ev-${idx}`),
-        clock,
-        type: "goal",
-        typeLabel: isOwn ? "Gol en propia" : isPen ? "Gol (Pen.)" : "Gol",
-        playerName: player,
-        assistOrSubName: assist,
-        side,
-        detailText: ev?.newScore ? `${ev.newScore[0]} - ${ev.newScore[1]}` : void 0
-      });
-    } else if (typeLower === "card") {
-      const cardType = String(ev?.card || ev?.cardDescription || "").toLowerCase();
-      const isRed = cardType.includes("red") || cardType === "yellowred";
-      out.push({
-        id: String(ev?.eventId || `fm-ev-${idx}`),
-        clock,
-        type: isRed ? "red-card" : "yellow-card",
-        typeLabel: isRed ? "Roja" : "Amarilla",
-        playerName: String(ev?.player?.name || ev?.nameStr || "Jugador").trim(),
-        side
-      });
-    } else if (typeLower === "substitution") {
-      const swap = Array.isArray(ev?.swap) ? ev.swap : [];
-      const playerIn = String(swap[0]?.name || ev?.player?.name || "Cambio").trim();
-      const playerOut = String(swap[1]?.name || "").trim() || void 0;
-      out.push({
-        id: String(ev?.eventId || `fm-ev-${idx}`),
-        clock,
-        type: "substitution",
-        typeLabel: "Cambio",
-        playerName: playerIn,
-        assistOrSubName: playerOut,
-        side
-      });
-    } else if (typeLower === "var") {
-      out.push({
-        id: String(ev?.eventId || `fm-ev-${idx}`),
-        clock,
-        type: "var",
-        typeLabel: "VAR",
-        playerName: String(
-          ev?.VARResult?.description || ev?.player?.name || homeTeamName || awayTeamName
-        ).trim(),
-        side
-      });
-    }
-  }
-  return out;
-}
-async function fetchFotmobLiveCommentary(fotmobId) {
-  for (const langCode of ["es_gen", "en"]) {
-    try {
-      const res = await fetch(
-        `https://data.fotmob.com/webcl/ltc/gsm/${fotmobId}_${langCode}.json.gz`,
-        {
-          headers: FOTMOB_HEADERS,
-          signal: AbortSignal.timeout(4e3)
-        }
-      );
-      if (!res.ok) continue;
-      const json = await res.json();
-      const events = Array.isArray(json?.Events) ? json.Events : [];
-      if (events.length === 0) continue;
-      return events.slice(0, 60).map((ev, idx) => {
-        const elapsed = Number(ev?.Elapsed || 0);
-        const plus = Number(ev?.ElapsedPlus || 0);
-        const minute = elapsed > 0 ? `${elapsed}${plus > 0 ? `+${plus}` : ""}'` : String(ev?.IncidentCode || "Resumen").replace(/_/g, " ");
-        const inc = String(ev?.IncidentCode || ev?.Type || "").toLowerCase();
-        const isImportant = /goal|red|yellow|penalty|kickoff|whistle|summary/.test(inc);
-        return {
-          id: String(ev?.MessageId || `ltc-${idx}`),
-          minute,
-          text: String(ev?.Description || "").trim(),
-          type: inc || void 0,
-          isImportant
-        };
-      });
-    } catch {
-    }
-  }
-  return [];
-}
-
-// server/services/footballHelpers/standingsParser.ts
-var standingsCache = /* @__PURE__ */ new Map();
-var LEGEND_TITLE_ES_MAP = {
-  "champions league": "Champions League",
-  "champions league qualification": "Previa Champions League",
-  "europa league": "Europa League",
-  "europa league qualification": "Previa Europa League",
-  "conference league": "Conference League",
-  "conference league qualification": "Conference League",
-  "europa conference league": "Conference League",
-  relegation: "Descenso",
-  "relegation playoff": "Play-off de descenso",
-  promotion: "Ascenso directo",
-  "promotion playoff": "Play-off de ascenso",
-  "qualification to 1/8 finals": "Octavos de final",
-  "qualification to 1/16 finals": "Dieciseisavos de final",
-  "next round": "Siguiente fase"
-};
-function translateLegendTitle(raw) {
-  const clean = String(raw || "").trim();
-  if (!clean) return "";
-  const mapped = LEGEND_TITLE_ES_MAP[clean.toLowerCase()];
-  return mapped || clean;
-}
-function parseScoresStr(scoresStr) {
-  const m = String(scoresStr || "").match(/(-?\d+)\s*[-:]\s*(-?\d+)/);
-  if (!m) return { gf: 0, ga: 0 };
-  return {
-    gf: Number(m[1]) || 0,
-    ga: Number(m[2]) || 0
-  };
-}
-function formatOngoingMatchLabel(ongoing) {
-  if (!ongoing || typeof ongoing !== "object") return void 0;
-  const h = ongoing.hScore;
-  const a = ongoing.aScore;
-  if (h === void 0 || a === void 0) return void 0;
-  return `${h}-${a}`;
-}
-function mapFotmobRows(rawRows, ctx, ongoingByTeamId) {
-  if (!Array.isArray(rawRows)) return [];
-  return rawRows.filter((r) => Boolean(r && typeof r === "object" && "name" in r && r.name)).map((r, idx) => {
-    const teamIdNum = Number(r.id || 0);
-    const teamName = String(r.name || "").trim();
-    const shortName = String(r.shortName || teamName).trim();
-    const { gf, ga } = parseScoresStr(r.scoresStr);
-    const ongoing = r.ongoing || (teamIdNum ? ongoingByTeamId.get(teamIdNum) : void 0);
-    const isHomeTeam = Boolean(ctx.homeTeamId) && teamIdNum === ctx.homeTeamId || Boolean(ctx.homeTeam) && doFootballTeamNamesMatch(teamName, ctx.homeTeam);
-    const isAwayTeam = Boolean(ctx.awayTeamId) && teamIdNum === ctx.awayTeamId || Boolean(ctx.awayTeam) && doFootballTeamNamesMatch(teamName, ctx.awayTeam);
-    let isPlayingLive = Boolean(ongoing);
-    let liveMatchLabel = formatOngoingMatchLabel(ongoing);
-    if (!isPlayingLive && ctx.statusState === "live" && (isHomeTeam || isAwayTeam) && ctx.homeScore !== void 0 && ctx.awayScore !== void 0 && ctx.homeScore !== "-" && ctx.awayScore !== "-") {
-      isPlayingLive = true;
-      liveMatchLabel = `${ctx.homeScore}-${ctx.awayScore}`;
-    }
-    return {
-      rank: Number(r.idx || idx + 1),
-      teamId: teamIdNum ? String(teamIdNum) : void 0,
-      teamName,
-      shortName: shortName || void 0,
-      logo: teamIdNum ? `https://images.fotmob.com/image_resources/logo/teamlogo/${teamIdNum}_small.png` : void 0,
-      played: Number(r.played ?? 0),
-      wins: Number(r.wins ?? 0),
-      draws: Number(r.draws ?? 0),
-      losses: Number(r.losses ?? 0),
-      goalsFor: gf,
-      goalsAgainst: ga,
-      goalDiff: Number(r.goalConDiff ?? gf - ga),
-      pts: Number(r.pts ?? 0),
-      deduction: typeof r.deduction === "number" && r.deduction !== 0 ? r.deduction : void 0,
-      qualColor: typeof r.qualColor === "string" && r.qualColor ? r.qualColor : void 0,
-      isHomeTeam: isHomeTeam || void 0,
-      isAwayTeam: isAwayTeam || void 0,
-      isPlayingLive: isPlayingLive || void 0,
-      liveMatchLabel
-    };
-  });
-}
-function buildLegend(rawLegend) {
-  if (!Array.isArray(rawLegend)) return [];
-  const seen = /* @__PURE__ */ new Set();
-  const out = [];
-  for (const item of rawLegend) {
-    const title = translateLegendTitle(item?.title);
-    const color = String(item?.color || "").trim();
-    if (!title || !color) continue;
-    const key = `${title.toLowerCase()}:${color.toLowerCase()}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ title, color });
-  }
-  return out;
-}
-function parseFotmobTltableStandings(raw, ctx = {}) {
-  const root = Array.isArray(raw) ? raw[0] : raw;
-  const d = root?.data ?? root;
-  if (!d || typeof d !== "object") return null;
-  const ongoingByTeamId = /* @__PURE__ */ new Map();
-  const registerOngoing = (list) => {
-    if (!Array.isArray(list)) return;
-    for (const o of list) {
-      if (!o || typeof o !== "object") continue;
-      if (o.hId) ongoingByTeamId.set(Number(o.hId), o);
-      if (o.aId) ongoingByTeamId.set(Number(o.aId), o);
-    }
-  };
-  registerOngoing(d.ongoing);
-  const legend = buildLegend(d.legend);
-  const groups = [];
-  if (Array.isArray(d.tables) && d.tables.length > 0) {
-    for (let i = 0; i < d.tables.length; i++) {
-      const grp = d.tables[i];
-      if (!grp || !grp.table) continue;
-      registerOngoing(grp.ongoing);
-      const all = mapFotmobRows(grp.table.all, ctx, ongoingByTeamId);
-      if (all.length === 0) continue;
-      const home = mapFotmobRows(grp.table.home, ctx, ongoingByTeamId);
-      const away = mapFotmobRows(grp.table.away, ctx, ongoingByTeamId);
-      groups.push({
-        groupName: String(grp.leagueName || grp.name || `Grupo ${i + 1}`).trim(),
-        all,
-        home: home.length > 0 ? home : void 0,
-        away: away.length > 0 ? away : void 0
-      });
-    }
-  } else if (d.table && Array.isArray(d.table.all)) {
-    const all = mapFotmobRows(d.table.all, ctx, ongoingByTeamId);
-    if (all.length > 0) {
-      const home = mapFotmobRows(d.table.home, ctx, ongoingByTeamId);
-      const away = mapFotmobRows(d.table.away, ctx, ongoingByTeamId);
-      groups.push({
-        groupName: String(d.leagueName || ctx.tournamentName || "Clasificaci\xF3n").trim(),
-        all,
-        home: home.length > 0 ? home : void 0,
-        away: away.length > 0 ? away : void 0
-      });
-    }
-  }
-  if (groups.length === 0) return null;
-  const hasLiveMatches = ongoingByTeamId.size > 0 || groups.some((g) => g.all.some((row) => Boolean(row.isPlayingLive)));
-  return {
-    leagueId: d.leagueId ? String(d.leagueId) : void 0,
-    leagueName: String(d.leagueName || ctx.tournamentName || "").trim() || void 0,
-    hasLiveMatches,
-    legend: legend.length > 0 ? legend : void 0,
-    groups
-  };
-}
-function parseEspnStandingsFallback(rawInput, ctx = {}) {
-  const raw = rawInput;
-  const children = Array.isArray(raw?.children) ? raw.children : raw?.standings ? [{ standings: raw.standings }] : [];
-  const groups = [];
-  for (let i = 0; i < children.length; i++) {
-    const child = children[i];
-    const entries = Array.isArray(child?.standings?.entries) ? child.standings.entries : [];
-    if (entries.length === 0) continue;
-    const rows = entries.map((entry, idx) => {
-      const teamName = String(
-        entry?.team?.displayName || entry?.team?.shortDisplayName || entry?.team?.name || ""
-      ).trim();
-      const shortName = String(entry?.team?.shortDisplayName || entry?.team?.abbreviation || teamName).trim();
-      const logo = entry?.team?.logos?.[0]?.href ? String(entry.team.logos[0].href) : void 0;
-      const statsMap = /* @__PURE__ */ new Map();
-      for (const st of Array.isArray(entry?.stats) ? entry.stats : []) {
-        if (st?.name) statsMap.set(String(st.name), Number(st.value ?? st.displayValue ?? 0));
-      }
-      const isHomeTeam = Boolean(ctx.homeTeam) && doFootballTeamNamesMatch(teamName, ctx.homeTeam);
-      const isAwayTeam = Boolean(ctx.awayTeam) && doFootballTeamNamesMatch(teamName, ctx.awayTeam);
-      const isPlayingLive = ctx.statusState === "live" && (isHomeTeam || isAwayTeam);
-      const liveMatchLabel = isPlayingLive && ctx.homeScore !== void 0 && ctx.awayScore !== void 0 && ctx.homeScore !== "-" && ctx.awayScore !== "-" ? `${ctx.homeScore}-${ctx.awayScore}` : void 0;
-      const gf = statsMap.get("pointsFor") ?? 0;
-      const ga = statsMap.get("pointsAgainst") ?? 0;
-      return {
-        rank: statsMap.get("rank") || idx + 1,
-        teamId: entry?.team?.id ? String(entry.team.id) : void 0,
-        teamName,
-        shortName: shortName || void 0,
-        logo,
-        played: statsMap.get("gamesPlayed") ?? 0,
-        wins: statsMap.get("wins") ?? 0,
-        draws: statsMap.get("ties") ?? 0,
-        losses: statsMap.get("losses") ?? 0,
-        goalsFor: gf,
-        goalsAgainst: ga,
-        goalDiff: statsMap.get("pointDifferential") ?? gf - ga,
-        pts: statsMap.get("points") ?? 0,
-        qualColor: entry?.note?.color ? String(entry.note.color) : void 0,
-        isHomeTeam: isHomeTeam || void 0,
-        isAwayTeam: isAwayTeam || void 0,
-        isPlayingLive: isPlayingLive || void 0,
-        liveMatchLabel
-      };
-    });
-    groups.push({
-      groupName: String(child?.name || child?.abbreviation || `Grupo ${i + 1}`).trim(),
-      all: rows
-    });
-  }
-  if (groups.length === 0) return null;
-  return {
-    leagueName: String(raw?.name || raw?.shortName || ctx.tournamentName || "").trim() || void 0,
-    hasLiveMatches: ctx.statusState === "live" || groups.some((g) => g.all.some((r) => r.isPlayingLive)),
-    groups
-  };
-}
-function reapplyMatchHighlights(standings, ctx) {
-  const applyRow = (r) => {
-    const numId = r.teamId ? Number(r.teamId) : 0;
-    const isHomeTeam = Boolean(ctx.homeTeamId) && numId === ctx.homeTeamId || Boolean(ctx.homeTeam) && doFootballTeamNamesMatch(r.teamName, ctx.homeTeam);
-    const isAwayTeam = Boolean(ctx.awayTeamId) && numId === ctx.awayTeamId || Boolean(ctx.awayTeam) && doFootballTeamNamesMatch(r.teamName, ctx.awayTeam);
-    const liveMatchLabel = r.liveMatchLabel || (ctx.statusState === "live" && (isHomeTeam || isAwayTeam) && ctx.homeScore && ctx.awayScore && ctx.homeScore !== "-" && ctx.awayScore !== "-" ? `${ctx.homeScore}-${ctx.awayScore}` : void 0);
-    return {
-      ...r,
-      isHomeTeam: isHomeTeam || void 0,
-      isAwayTeam: isAwayTeam || void 0,
-      isPlayingLive: Boolean(r.isPlayingLive || liveMatchLabel) || void 0,
-      liveMatchLabel
-    };
-  };
-  return {
-    ...standings,
-    hasLiveMatches: standings.hasLiveMatches || ctx.statusState === "live",
-    groups: standings.groups.map((g) => ({
-      ...g,
-      all: g.all.map(applyRow),
-      home: g.home?.map(applyRow),
-      away: g.away?.map(applyRow)
-    }))
-  };
-}
-async function fetchLeagueStandings(params) {
-  const candidateIds = Array.from(
-    new Set(
-      [params.leagueId, params.parentLeagueId].map((id) => String(id || "").replace(/\D/g, "")).filter(Boolean)
-    )
-  );
-  const slug = String(params.leagueSlug || "").replace(/[^a-z0-9._-]/gi, "");
-  const espnAllowedSlug = slug && slug !== "all" && !slug.startsWith("live.") && !slug.startsWith("fotmob.") ? slug : "";
-  const cacheKey = candidateIds[0] || espnAllowedSlug;
-  if (!cacheKey) return void 0;
-  const cached = standingsCache.get(cacheKey);
-  if (cached) {
-    const ttlMs = cached.data.hasLiveMatches || params.statusState === "live" ? 20 * 1e3 : 5 * 60 * 1e3;
-    if (Date.now() - cached.ts < ttlMs) {
-      return reapplyMatchHighlights(cached.data, params);
-    }
-  }
-  for (const id of candidateIds) {
-    try {
-      const res = await fetch(`https://www.fotmob.com/api/data/tltable?leagueId=${id}`, {
-        headers: FOTMOB_HEADERS,
-        signal: AbortSignal.timeout(4500)
-      });
-      if (!res.ok) continue;
-      const text = await res.text();
-      if (!text || !text.trim()) continue;
-      const parsed = parseFotmobTltableStandings(JSON.parse(text), params);
-      if (parsed) {
-        standingsCache.set(cacheKey, { data: parsed, ts: Date.now() });
-        return parsed;
-      }
-    } catch {
-    }
-  }
-  if (espnAllowedSlug) {
-    try {
-      const res = await fetch(
-        `https://site.api.espn.com/apis/v2/sports/soccer/${espnAllowedSlug}/standings?lang=es&region=es`,
-        { signal: AbortSignal.timeout(4500) }
-      );
-      if (res.ok) {
-        const raw = await res.json();
-        const parsed = parseEspnStandingsFallback(raw, params);
-        if (parsed) {
-          standingsCache.set(cacheKey, { data: parsed, ts: Date.now() });
-          return parsed;
-        }
-      }
-    } catch {
-    }
-  }
-  return cached ? reapplyMatchHighlights(cached.data, params) : void 0;
-}
-
-// server/services/footballLiveService.ts
-var fotmobDetailsCache = /* @__PURE__ */ new Map();
-async function fetchRealFootballMatchDetails(params) {
-  const cleanEventId = String(params.eventId || "").trim();
-  let cleanLeagueSlug = String(params.leagueSlug || "all").replace(/[^a-z0-9._-]/gi, "") || "all";
-  const requestedFotmobId = String(params.fotmobMatchId || "").replace(/\D/g, "");
-  let numericEspnId = /^\d+$/.test(cleanEventId) ? cleanEventId : "";
-  const cacheKey = `${requestedFotmobId || numericEspnId || `${params.homeTeam || ""}-${params.awayTeam || ""}`}:${cleanLeagueSlug}`;
-  const cached = fotmobDetailsCache.get(cacheKey);
-  if (cached) {
-    const defaultTtl = cached.details.statusState === "live" ? 12 * 1e3 : cached.details.source === "none" || cached.details.statusState === "upcoming" ? 10 * 1e3 : 3 * 60 * 1e3;
-    const ttl = typeof params.maxCacheAgeMs === "number" ? Math.min(defaultTtl, Math.max(1e3, params.maxCacheAgeMs)) : defaultTtl;
-    if (Date.now() - cached.ts < ttl) {
-      return cached.details;
-    }
-  }
-  let fotmobId = requestedFotmobId;
-  const [matchedFotmob, matchedEspnGlobal, matchedLiveScore] = await Promise.all([
-    !fotmobId && params.homeTeam && params.awayTeam ? findMatchingFotmobFixture({
-      homeTeam: params.homeTeam,
-      awayTeam: params.awayTeam,
-      dateKey: params.dateKey
-    }).catch(() => null) : Promise.resolve(null),
-    !numericEspnId && params.homeTeam && params.awayTeam ? findMatchingEspnGlobalFixture({
-      homeTeam: params.homeTeam,
-      awayTeam: params.awayTeam,
-      dateKey: params.dateKey
-    }).catch(() => null) : Promise.resolve(null),
-    params.homeTeam && params.awayTeam ? findMatchingLiveScoreFixture({
-      homeTeam: params.homeTeam,
-      awayTeam: params.awayTeam,
-      maxAgeMs: params.maxCacheAgeMs
-    }).catch(() => null) : Promise.resolve(null)
-  ]);
-  if (!fotmobId && matchedFotmob) {
-    fotmobId = matchedFotmob.fotmobId;
-  }
-  if (!numericEspnId && matchedEspnGlobal?.eventId) {
-    numericEspnId = matchedEspnGlobal.eventId;
-    if (matchedEspnGlobal.leagueSlug && matchedEspnGlobal.leagueSlug !== "all") {
-      cleanLeagueSlug = matchedEspnGlobal.leagueSlug;
-    }
-  }
-  const espnSummaryLeague = cleanLeagueSlug.startsWith("live.") || cleanLeagueSlug.startsWith("fotmob.") ? "all" : cleanLeagueSlug;
-  const [fotmobRaw, fotmobCommentary, espnRaw] = await Promise.all([
-    fotmobId ? fetch(`https://www.fotmob.com/api/data/matchDetails?matchId=${fotmobId}`, {
-      headers: FOTMOB_HEADERS,
-      signal: AbortSignal.timeout(5e3)
-    }).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
-    fotmobId ? fetchFotmobLiveCommentary(fotmobId) : Promise.resolve([]),
-    numericEspnId ? fetch(
-      `https://site.api.espn.com/apis/site/v2/sports/soccer/${espnSummaryLeague}/summary?event=${numericEspnId}&lang=es&region=es`,
-      { signal: AbortSignal.timeout(4500) }
-    ).then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null)
-  ]);
-  const espnParsed = espnRaw ? parseEspnSummaryFallback(espnRaw, numericEspnId) : null;
-  if (fotmobRaw && (fotmobRaw.content || fotmobRaw.header)) {
-    const header = fotmobRaw.header || {};
-    const general = fotmobRaw.general || {};
-    const content = fotmobRaw.content || {};
-    const st = header.status || {};
-    const teams = Array.isArray(header.teams) ? header.teams : [];
-    const homeTeamObj = teams[0] || {};
-    const awayTeamObj = teams[1] || {};
-    const homeTeamId = Number(homeTeamObj.id || 0);
-    const awayTeamId = Number(awayTeamObj.id || 0);
-    const homeName = String(homeTeamObj.name || params.homeTeam || "Local").trim();
-    const awayName = String(awayTeamObj.name || params.awayTeam || "Visitante").trim();
-    const started = Boolean(st.started);
-    const finished = Boolean(st.finished);
-    const cancelled = Boolean(st.cancelled);
-    const statusState = finished || cancelled ? "finished" : started ? "live" : "upcoming";
-    let statusLabel = "";
-    if (statusState === "live") {
-      const raw = String(st?.liveTime?.long || st?.liveTime?.short || st?.reason?.short || "EN VIVO").trim();
-      statusLabel = /^(ht|half-time|half time|half_time|descanso)$/i.test(raw) ? "Descanso" : raw;
-    } else if (statusState === "finished") {
-      const raw = String(st?.reason?.short || "FT").trim();
-      statusLabel = /^(ft|full-time|full time|finished)$/i.test(raw) ? "Final" : raw;
-    } else {
-      statusLabel = "Por empezar";
-    }
-    const homeLineup = parseFotmobLineupTeam(
-      content?.lineup?.homeTeam,
-      espnParsed?.espnHeightsByName
-    );
-    const awayLineup = parseFotmobLineupTeam(
-      content?.lineup?.awayTeam,
-      espnParsed?.espnHeightsByName
-    );
-    const periods = content?.stats?.Periods || {};
-    const allStats = parseFotmobPeriodStats(
-      periods.All,
-      homeLineup?.avgRating,
-      awayLineup?.avgRating
-    );
-    const firstHalfStats = parseFotmobPeriodStats(periods.FirstHalf);
-    const secondHalfStats = parseFotmobPeriodStats(periods.SecondHalf);
-    const rawShots = Array.isArray(content?.shotmap?.shots) ? content.shotmap.shots : [];
-    const shotsMap = rawShots.map((sh, idx) => {
-      const isHomeShot = homeTeamId ? Number(sh?.teamId) === homeTeamId : true;
-      const rawX = Number(sh?.x || 50);
-      const rawY = Number(sh?.y || 34);
-      const normX = Math.max(2, Math.min(98, rawX / 105 * 100));
-      const normY = Math.max(4, Math.min(96, rawY / 68 * 100));
-      const x = isHomeShot ? normX : 100 - normX;
-      const y = isHomeShot ? normY : 100 - normY;
-      const onGoalRaw = sh?.onGoalShot;
-      const onGoalShot = onGoalRaw && typeof onGoalRaw.x === "number" && typeof onGoalRaw.y === "number" ? { x: onGoalRaw.x, y: onGoalRaw.y } : null;
-      return {
-        id: String(sh?.id || `shot-${idx}`),
-        x,
-        y,
-        onTarget: Boolean(sh?.isOnTarget),
-        isGoal: String(sh?.eventType || "").toLowerCase() === "goal",
-        isBlocked: Boolean(sh?.isBlocked),
-        home: isHomeShot,
-        minute: `${sh?.min ?? 0}${sh?.minAdded ? `+${sh.minAdded}` : ""}'`,
-        player: String(sh?.playerName || "Jugador").trim(),
-        xG: typeof sh?.expectedGoals === "number" ? +sh.expectedGoals.toFixed(2) : void 0,
-        shotType: sh?.shotType ? String(sh.shotType) : void 0,
-        situation: sh?.situation ? String(sh.situation) : void 0,
-        period: sh?.period ? String(sh.period) : void 0,
-        onGoalShot
-      };
-    });
-    const events = parseFotmobEvents(
-      content?.matchFacts?.events?.events || [],
-      homeName,
-      awayName
-    );
-    const infoBox = content?.matchFacts?.infoBox || {};
-    const venue = String(
-      infoBox?.Stadium?.name || espnParsed?.venue || ""
-    ).trim() || void 0;
-    const referee = String(infoBox?.Referee?.text || "").trim() || void 0;
-    const attendance = infoBox?.Attendance ? String(infoBox.Attendance) : void 0;
-    const rawMomentum = Array.isArray(content?.momentum?.main?.data) ? content.momentum.main.data : [];
-    const momentum = rawMomentum.filter((m) => typeof m?.minute === "number" && typeof m?.value === "number").map((m) => ({ minute: m.minute, value: m.value }));
-    const commentary = fotmobCommentary.length > 0 ? fotmobCommentary : espnParsed?.commentary || [];
-    const resolvedStats = allStats.length > 0 ? allStats : espnParsed?.stats || [];
-    const resolvedHomeLineup = homeLineup && homeLineup.starters.length > 0 ? homeLineup : espnParsed?.homeLineup;
-    const resolvedAwayLineup = awayLineup && awayLineup.starters.length > 0 ? awayLineup : espnParsed?.awayLineup;
-    const fotmobTableLeagueId = String(
-      content?.table?.leagueId || general?.leagueId || ""
-    ).replace(/\D/g, "");
-    const fotmobParentLeagueId = String(
-      content?.table?.parentLeagueId || general?.parentLeagueId || ""
-    ).replace(/\D/g, "");
-    const computedHomeScore = statusState === "upcoming" ? "-" : String(homeTeamObj?.score ?? "0");
-    const computedAwayScore = statusState === "upcoming" ? "-" : String(awayTeamObj?.score ?? "0");
-    const standings = await fetchLeagueStandings({
-      leagueId: fotmobTableLeagueId || void 0,
-      parentLeagueId: fotmobParentLeagueId || void 0,
-      leagueSlug: cleanLeagueSlug,
-      homeTeamId,
-      awayTeamId,
-      homeTeam: homeName,
-      awayTeam: awayName,
-      statusState,
-      homeScore: computedHomeScore,
-      awayScore: computedAwayScore,
-      tournamentName: general?.leagueName ? String(general.leagueName) : void 0
-    });
-    const details = {
-      eventId: cleanEventId || fotmobId,
-      fotmobMatchId: fotmobId,
-      source: "fotmob",
-      venue,
-      referee,
-      attendance,
-      tournamentName: general?.leagueName ? String(general.leagueName) : void 0,
-      roundName: general?.leagueRoundName ? `Jornada ${general.leagueRoundName}` : void 0,
-      statusState,
-      statusLabel,
-      homeTeam: homeName,
-      awayTeam: awayName,
-      homeShort: homeName.slice(0, 3).toUpperCase(),
-      awayShort: awayName.slice(0, 3).toUpperCase(),
-      homeLogo: homeTeamId ? `https://images.fotmob.com/image_resources/logo/teamlogo/${homeTeamId}_small.png` : void 0,
-      awayLogo: awayTeamId ? `https://images.fotmob.com/image_resources/logo/teamlogo/${awayTeamId}_small.png` : void 0,
-      homeScore: computedHomeScore,
-      awayScore: computedAwayScore,
-      homeColor: general?.teamColors?.darkMode?.home || "#22C55E",
-      awayColor: general?.teamColors?.darkMode?.away || "#60A5FA",
-      lineupsConfirmed: Boolean(
-        resolvedHomeLineup && resolvedHomeLineup.starters.length >= 11
-      ),
-      stats: resolvedStats,
-      statsByPeriod: {
-        all: resolvedStats,
-        firstHalf: firstHalfStats,
-        secondHalf: secondHalfStats
-      },
-      events: events.length > 0 ? events : espnParsed?.events || [],
-      homeLineup: resolvedHomeLineup,
-      awayLineup: resolvedAwayLineup,
-      commentary,
-      shotsMap,
-      momentum: momentum.length > 0 ? momentum : void 0,
-      standings,
-      updatedAt: Date.now()
-    };
-    fotmobDetailsCache.set(cacheKey, { details, ts: Date.now() });
-    return details;
-  }
-  const baseState = espnParsed?.statusState || matchedEspnGlobal?.statusState || matchedLiveScore?.statusState;
-  const preferLiveScore = Boolean(matchedLiveScore) && (baseState !== "live" || matchedLiveScore?.statusLabel === "Descanso" || matchedLiveScore?.statusState === "finished");
-  const resolvedState = preferLiveScore ? matchedLiveScore.statusState : baseState;
-  const resolvedStatusLabel = preferLiveScore ? matchedLiveScore.statusLabel : espnParsed?.statusLabel || matchedEspnGlobal?.statusLabel || matchedLiveScore?.statusLabel;
-  const resolvedHomeScore = preferLiveScore ? matchedLiveScore.homeScore : espnParsed?.homeScore ?? matchedEspnGlobal?.homeScore ?? matchedLiveScore?.homeScore;
-  const resolvedAwayScore = preferLiveScore ? matchedLiveScore.awayScore : espnParsed?.awayScore ?? matchedEspnGlobal?.awayScore ?? matchedLiveScore?.awayScore;
-  const resolvedHomeTeam = espnParsed?.homeTeam || matchedEspnGlobal?.homeTeam || params.homeTeam;
-  const resolvedAwayTeam = espnParsed?.awayTeam || matchedEspnGlobal?.awayTeam || params.awayTeam;
-  const resolvedTournament = espnParsed?.tournamentName || matchedEspnGlobal?.tournamentName || matchedLiveScore?.tournamentName;
-  const fallbackStandings = await fetchLeagueStandings({
-    leagueSlug: espnSummaryLeague,
-    homeTeam: resolvedHomeTeam,
-    awayTeam: resolvedAwayTeam,
-    statusState: resolvedState,
-    homeScore: resolvedHomeScore,
-    awayScore: resolvedAwayScore,
-    tournamentName: resolvedTournament
-  });
-  const resolvedSource = espnParsed ? "espn" : matchedEspnGlobal || matchedLiveScore ? "espn" : "none";
-  const fallbackDetails = {
-    eventId: numericEspnId || cleanEventId || matchedLiveScore?.liveScoreId || "",
-    fotmobMatchId: fotmobId || void 0,
-    source: resolvedSource,
-    venue: espnParsed?.venue || matchedEspnGlobal?.venue,
-    tournamentName: resolvedTournament,
-    statusState: resolvedState,
-    statusLabel: resolvedStatusLabel,
-    homeTeam: resolvedHomeTeam,
-    awayTeam: resolvedAwayTeam,
-    homeShort: matchedEspnGlobal?.homeShort || (resolvedHomeTeam ? resolvedHomeTeam.slice(0, 3).toUpperCase() : void 0),
-    awayShort: matchedEspnGlobal?.awayShort || (resolvedAwayTeam ? resolvedAwayTeam.slice(0, 3).toUpperCase() : void 0),
-    homeLogo: espnParsed?.homeLogo || matchedEspnGlobal?.homeLogo,
-    awayLogo: espnParsed?.awayLogo || matchedEspnGlobal?.awayLogo,
-    homeScore: resolvedHomeScore,
-    awayScore: resolvedAwayScore,
-    lineupsConfirmed: Boolean(
-      espnParsed?.homeLineup && espnParsed.homeLineup.starters.length >= 11
-    ),
-    stats: espnParsed?.stats || [],
-    statsByPeriod: {
-      all: espnParsed?.stats || [],
-      firstHalf: [],
-      secondHalf: []
-    },
-    events: espnParsed?.events || [],
-    homeLineup: espnParsed?.homeLineup,
-    awayLineup: espnParsed?.awayLineup,
-    commentary: espnParsed?.commentary || [],
-    shotsMap: [],
-    standings: fallbackStandings,
-    updatedAt: Date.now()
-  };
-  fotmobDetailsCache.set(cacheKey, { details: fallbackDetails, ts: Date.now() });
-  return fallbackDetails;
-}
-
-// server/services/liveGoalStreamService.ts
-init_logger();
-function buildCanonicalWatchMatchKey(params) {
-  const fotmob = String(params.fotmobMatchId || "").replace(/\D/g, "");
-  const event = String(params.eventId || "").trim();
-  const home = String(params.homeTeam || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-  const away = String(params.awayTeam || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-  if (fotmob) return `fm:${fotmob}`;
-  if (/^\d+$/.test(event)) return `espn:${event}`;
-  if (home || away) return `teams:${home}__${away}`;
-  return `evt:${event || "unknown"}`;
-}
-function parseScoreNum(raw) {
-  const n = Number.parseInt(String(raw ?? ""), 10);
-  return Number.isFinite(n) && n >= 0 ? n : 0;
-}
-function isVarDisallowedEvent(ev) {
-  if (ev.type === "var") {
-    const text = `${ev.typeLabel || ""} ${ev.detailText || ""} ${ev.playerName || ""}`.toLowerCase();
-    if (/disallowed|no goal|anulado|invalidado|offside|fuera de juego|handball|mano|foul|falta/i.test(text)) {
-      return true;
-    }
-  }
-  return false;
-}
-function diffFootballMatchSnapshots(matchKey, prev, next, nowMs = Date.now()) {
-  if (!prev) {
-    return { changed: true, goalEvents: [], disallowedGoalEvents: [] };
-  }
-  const prevHome = parseScoreNum(prev.homeScore);
-  const prevAway = parseScoreNum(prev.awayScore);
-  const nextHome = parseScoreNum(next.homeScore);
-  const nextAway = parseScoreNum(next.awayScore);
-  const prevEvents = Array.isArray(prev.events) ? prev.events : [];
-  const nextEvents = Array.isArray(next.events) ? next.events : [];
-  const prevIds = new Set(prevEvents.map((e) => e.id || `${e.type}-${e.clock}-${e.playerName}`));
-  const prevGoals = prevEvents.filter((e) => e.type === "goal");
-  const nextGoals = nextEvents.filter((e) => e.type === "goal");
-  const goalEvents = [];
-  const disallowedGoalEvents = [];
-  const scoreDropped = nextHome < prevHome || nextAway < prevAway;
-  const newDisallowedVar = nextEvents.find(
-    (ev) => !prevIds.has(ev.id || `${ev.type}-${ev.clock}-${ev.playerName}`) && isVarDisallowedEvent(ev)
-  );
-  if (scoreDropped || newDisallowedVar) {
-    disallowedGoalEvents.push({
-      id: `var_${matchKey}_${nowMs}`,
-      matchKey,
-      previousHomeScore: prevHome,
-      previousAwayScore: prevAway,
-      homeScore: nextHome,
-      awayScore: nextAway,
-      reason: newDisallowedVar?.detailText || newDisallowedVar?.typeLabel || "VAR \xB7 Gol anulado",
-      detectedAt: nowMs
-    });
-  } else {
-    const scoreIncreased = nextHome > prevHome || nextAway > prevAway;
-    const newlyAddedGoals = nextGoals.filter(
-      (g) => !prevIds.has(g.id || `${g.type}-${g.clock}-${g.playerName}`)
-    );
-    if (scoreIncreased || nextGoals.length > prevGoals.length && newlyAddedGoals.length > 0) {
-      const latestGoal = newlyAddedGoals[newlyAddedGoals.length - 1] || nextGoals[nextGoals.length - 1];
-      const teamSide = nextHome > prevHome ? "home" : nextAway > prevAway ? "away" : latestGoal?.side || "neutral";
-      const teamName = teamSide === "home" ? next.homeShort || next.homeTeam || "Local" : teamSide === "away" ? next.awayShort || next.awayTeam || "Visitante" : "";
-      goalEvents.push({
-        id: latestGoal?.id || `goal_${matchKey}_${nextHome}_${nextAway}_${nextGoals.length}`,
-        matchKey,
-        clock: latestGoal?.clock || next.statusLabel || "EN VIVO",
-        teamSide,
-        teamName,
-        playerName: latestGoal?.playerName || teamName || "Gol",
-        homeScore: nextHome,
-        awayScore: nextAway,
-        detectedAt: nowMs
-      });
-    }
-  }
-  const changed = prev.homeScore !== next.homeScore || prev.awayScore !== next.awayScore || prev.statusState !== next.statusState || prev.statusLabel !== next.statusLabel || prevEvents.length !== nextEvents.length || goalEvents.length > 0 || disallowedGoalEvents.length > 0 || (prev.stats?.length || 0) !== (next.stats?.length || 0);
-  return { changed, goalEvents, disallowedGoalEvents };
-}
-
-// server/services/teamAutoGoalDvrService.ts
+init_footballLiveService();
+init_liveGoalStreamService();
+init_livePushHub();
 var __filename3 = fileURLToPath3(import.meta.url);
-var __dirname3 = path5.dirname(__filename3);
-var ROOT_DIR3 = path5.resolve(__dirname3, "../..");
-var STORAGE_ROOT = process.env.AUTO_GOAL_STORAGE_DIR ? path5.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path5.resolve(ROOT_DIR3, ".cache", "auto-goals");
-var CLIPS_DIR = path5.resolve(STORAGE_ROOT, "clips");
-var RECAPS_DIR = path5.resolve(STORAGE_ROOT, "recaps");
-var INDEX_FILE = path5.resolve(STORAGE_ROOT, "index.json");
-var RECAPS_INDEX_FILE = path5.resolve(STORAGE_ROOT, "recaps-index.json");
+var __dirname3 = path6.dirname(__filename3);
+var ROOT_DIR3 = path6.resolve(__dirname3, "../..");
+var STORAGE_ROOT = process.env.AUTO_GOAL_STORAGE_DIR ? path6.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path6.resolve(ROOT_DIR3, ".cache", "auto-goals");
+var CLIPS_DIR = path6.resolve(STORAGE_ROOT, "clips");
+var RECAPS_DIR = path6.resolve(STORAGE_ROOT, "recaps");
+var INDEX_FILE = path6.resolve(STORAGE_ROOT, "index.json");
+var RECAPS_INDEX_FILE = path6.resolve(STORAGE_ROOT, "recaps-index.json");
 var MAX_STORED_CLIPS = 30;
 var MAX_STORED_RECAPS = 20;
 var MAX_CLIP_AGE_MS = 72 * 60 * 60 * 1e3;
@@ -8949,6 +9784,7 @@ var BOARD_SCAN_INTERVAL_MS = 25e3;
 var SCORE_POLL_INTERVAL_MS = 4500;
 var HLS_POLL_INTERVAL_MS = 4e3;
 var ROLLING_SEGMENT_SPAN_SEC = 150;
+var MAX_ROLLING_BYTES = 52 * 1024 * 1024;
 var STALLED_STREAM_TIMEOUT_MS = 18e3;
 var MAX_ADAPTIVE_ROAR_WAIT_MS = 78e3;
 var CLIP_DURATION_SEC = 28;
@@ -9132,7 +9968,7 @@ function detectRoarOffsetFromAudioFile(mediaPath, inputFormat, totalDurationSec,
       confident: false,
       tailAfterPeakSec: 0
     };
-    const args = ["-v", "error"];
+    const args = ["-v", "error", "-threads", "1"];
     if (inputFormat === "ts") args.push("-f", "mpegts");
     args.push(
       "-i",
@@ -9144,7 +9980,11 @@ function detectRoarOffsetFromAudioFile(mediaPath, inputFormat, totalDurationSec,
       "null",
       "-"
     );
-    const child = spawn6(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn7(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "ignore"] });
+    try {
+      if (child.pid) os7.setPriority(child.pid, 15);
+    } catch {
+    }
     let stdout = "";
     const timer = setTimeout(() => {
       try {
@@ -9192,12 +10032,31 @@ var activeWorkers = /* @__PURE__ */ new Map();
 var boardScanTimer = null;
 var serviceStopped = false;
 var boardFetcherFn = null;
+async function cleanupStaleTempDirs() {
+  try {
+    const tmpBase = os7.tmpdir();
+    const entries = await fs6.promises.readdir(tmpBase, { withFileTypes: true });
+    const cutoff = Date.now() - 10 * 6e4;
+    const prefixRe = /^riffan-(?:bg-goal|probe|mrecap|clip|livecap|trim|reel|thumbs|pub)-/;
+    for (const entry of entries) {
+      if (!prefixRe.test(entry.name)) continue;
+      const full = path6.join(tmpBase, entry.name);
+      const stat = await fs6.promises.stat(full).catch(() => null);
+      if (stat && stat.mtimeMs < cutoff) {
+        await fs6.promises.rm(full, { recursive: true, force: true }).catch(() => {
+        });
+      }
+    }
+  } catch {
+  }
+}
 async function ensureStorageReady() {
   if (indexInitialized) return;
   indexInitialized = true;
+  void cleanupStaleTempDirs();
   try {
-    await fs5.promises.mkdir(CLIPS_DIR, { recursive: true });
-    await fs5.promises.mkdir(RECAPS_DIR, { recursive: true });
+    await fs6.promises.mkdir(CLIPS_DIR, { recursive: true });
+    await fs6.promises.mkdir(RECAPS_DIR, { recursive: true });
     const mergedById = /* @__PURE__ */ new Map();
     const now = Date.now();
     const ingestCandidates = (items) => {
@@ -9205,14 +10064,14 @@ async function ensureStorageReady() {
       for (const rec of items) {
         if (!rec || !isValidAutoGoalClipId(rec.id)) continue;
         if (now - Number(rec.createdAt || 0) > MAX_CLIP_AGE_MS) continue;
-        const mp4Path = path5.resolve(CLIPS_DIR, `${rec.id}.mp4`);
-        if (mp4Path.startsWith(CLIPS_DIR + path5.sep) && fs5.existsSync(mp4Path)) {
+        const mp4Path = path6.resolve(CLIPS_DIR, `${rec.id}.mp4`);
+        if (mp4Path.startsWith(CLIPS_DIR + path6.sep) && fs6.existsSync(mp4Path)) {
           mergedById.set(rec.id, rec);
         }
       }
     };
-    if (fs5.existsSync(INDEX_FILE)) {
-      const raw = await fs5.promises.readFile(INDEX_FILE, "utf8");
+    if (fs6.existsSync(INDEX_FILE)) {
+      const raw = await fs6.promises.readFile(INDEX_FILE, "utf8");
       ingestCandidates(JSON.parse(raw));
     }
     const remoteIndex = await loadDistributedKey("auto-goals:index:v1").catch(() => null);
@@ -9220,15 +10079,15 @@ async function ensureStorageReady() {
       ingestCandidates(remoteIndex);
     }
     storedRecords = Array.from(mergedById.values()).sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_STORED_CLIPS);
-    if (fs5.existsSync(RECAPS_INDEX_FILE)) {
-      const rawRecaps = await fs5.promises.readFile(RECAPS_INDEX_FILE, "utf8");
+    if (fs6.existsSync(RECAPS_INDEX_FILE)) {
+      const rawRecaps = await fs6.promises.readFile(RECAPS_INDEX_FILE, "utf8");
       const parsedRecaps = JSON.parse(rawRecaps);
       if (Array.isArray(parsedRecaps)) {
         storedRecaps = parsedRecaps.filter((rec) => {
           if (!rec || !isValidAutoGoalClipId(rec.id)) return false;
           if (now - Number(rec.createdAt || 0) > MAX_CLIP_AGE_MS) return false;
-          const mp4Path = path5.resolve(RECAPS_DIR, `${rec.id}.mp4`);
-          return mp4Path.startsWith(RECAPS_DIR + path5.sep) && fs5.existsSync(mp4Path);
+          const mp4Path = path6.resolve(RECAPS_DIR, `${rec.id}.mp4`);
+          return mp4Path.startsWith(RECAPS_DIR + path6.sep) && fs6.existsSync(mp4Path);
         }).sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_STORED_RECAPS);
       }
     }
@@ -9237,7 +10096,7 @@ async function ensureStorageReady() {
   }
 }
 async function persistIndexAndPrune() {
-  await fs5.promises.mkdir(CLIPS_DIR, { recursive: true });
+  await fs6.promises.mkdir(CLIPS_DIR, { recursive: true });
   const now = Date.now();
   const sorted = [...storedRecords].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -9252,25 +10111,25 @@ async function persistIndexAndPrune() {
   storedRecords = kept;
   for (const old of evicted) {
     if (!isValidAutoGoalClipId(old.id)) continue;
-    const mp4Path = path5.resolve(CLIPS_DIR, `${old.id}.mp4`);
-    const jpgPath = path5.resolve(CLIPS_DIR, `${old.id}.jpg`);
-    if (mp4Path.startsWith(CLIPS_DIR + path5.sep)) {
-      await fs5.promises.rm(mp4Path, { force: true }).catch(() => {
+    const mp4Path = path6.resolve(CLIPS_DIR, `${old.id}.mp4`);
+    const jpgPath = path6.resolve(CLIPS_DIR, `${old.id}.jpg`);
+    if (mp4Path.startsWith(CLIPS_DIR + path6.sep)) {
+      await fs6.promises.rm(mp4Path, { force: true }).catch(() => {
       });
     }
-    if (jpgPath.startsWith(CLIPS_DIR + path5.sep)) {
-      await fs5.promises.rm(jpgPath, { force: true }).catch(() => {
+    if (jpgPath.startsWith(CLIPS_DIR + path6.sep)) {
+      await fs6.promises.rm(jpgPath, { force: true }).catch(() => {
       });
     }
   }
   const tmpIndex = `${INDEX_FILE}.tmp`;
-  await fs5.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
-  await fs5.promises.rename(tmpIndex, INDEX_FILE);
+  await fs6.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
+  await fs6.promises.rename(tmpIndex, INDEX_FILE);
   void saveDistributedKey("auto-goals:index:v1", kept, Math.round(MAX_CLIP_AGE_MS / 1e3)).catch(() => {
   });
 }
 async function persistRecapsAndPrune() {
-  await fs5.promises.mkdir(RECAPS_DIR, { recursive: true });
+  await fs6.promises.mkdir(RECAPS_DIR, { recursive: true });
   const now = Date.now();
   const sorted = [...storedRecaps].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -9285,20 +10144,20 @@ async function persistRecapsAndPrune() {
   storedRecaps = kept;
   for (const old of evicted) {
     if (!isValidAutoGoalClipId(old.id)) continue;
-    const mp4Path = path5.resolve(RECAPS_DIR, `${old.id}.mp4`);
-    const jpgPath = path5.resolve(RECAPS_DIR, `${old.id}.jpg`);
-    if (mp4Path.startsWith(RECAPS_DIR + path5.sep)) {
-      await fs5.promises.rm(mp4Path, { force: true }).catch(() => {
+    const mp4Path = path6.resolve(RECAPS_DIR, `${old.id}.mp4`);
+    const jpgPath = path6.resolve(RECAPS_DIR, `${old.id}.jpg`);
+    if (mp4Path.startsWith(RECAPS_DIR + path6.sep)) {
+      await fs6.promises.rm(mp4Path, { force: true }).catch(() => {
       });
     }
-    if (jpgPath.startsWith(RECAPS_DIR + path5.sep)) {
-      await fs5.promises.rm(jpgPath, { force: true }).catch(() => {
+    if (jpgPath.startsWith(RECAPS_DIR + path6.sep)) {
+      await fs6.promises.rm(jpgPath, { force: true }).catch(() => {
       });
     }
   }
   const tmpIndex = `${RECAPS_INDEX_FILE}.tmp`;
-  await fs5.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
-  await fs5.promises.rename(tmpIndex, RECAPS_INDEX_FILE);
+  await fs6.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
+  await fs6.promises.rename(tmpIndex, RECAPS_INDEX_FILE);
 }
 function isMpegTsPayload(buf) {
   return buf.length >= 189 && buf[0] === 71 && buf[188] === 71;
@@ -9385,9 +10244,26 @@ async function fetchSafeBinary(url, referer, timeoutMs = 8e3) {
   }
   return Buffer.from(arrBuf);
 }
+function isRealIptvOrTdtUrl(rawUrl) {
+  const src = String(rawUrl || "").trim();
+  return /^\/api\/(?:providers\/live|iptv\/live|belix\/stream)\//i.test(src) || /\/api\/(?:providers\/live|iptv\/live|belix\/stream)\//i.test(src) || /rtvelivestream|3catdirectes|eitb\.eus|rmtv\.akamaized/i.test(src);
+}
+function isScraperMirrorUrl(rawUrl, label) {
+  const src = String(rawUrl || "").trim();
+  const lbl = String(label || "").trim();
+  return /(?:footunder\.online|streamxhd\.sbs|tilinhd\.|rojadirecta)/i.test(src) || /\brbtv\b/i.test(`${src} ${lbl}`);
+}
 function getPrioritizedChannels(match) {
   const raw = Array.isArray(match.channels) ? match.channels : [];
-  return raw.filter((ch) => ch?.sourceUrl && ch.health?.status !== "down").sort((a, b) => {
+  const valid = raw.filter((ch) => ch?.sourceUrl && ch.health?.status !== "down");
+  const hasRealIptvOrTdt = valid.some(
+    (ch) => isRealIptvOrTdtUrl(ch.sourceUrl || "") && !isScraperMirrorUrl(ch.sourceUrl || "", ch.label)
+  );
+  const filtered = hasRealIptvOrTdt ? valid.filter((ch) => !isScraperMirrorUrl(ch.sourceUrl || "", ch.label)) : valid;
+  return filtered.sort((a, b) => {
+    const aReal = isRealIptvOrTdtUrl(a.sourceUrl || "") ? 0 : 1;
+    const bReal = isRealIptvOrTdtUrl(b.sourceUrl || "") ? 0 : 1;
+    if (aReal !== bReal) return aReal - bReal;
     const aEs = String(a.lang || "").toUpperCase() === "ES" ? 0 : 1;
     const bEs = String(b.lang || "").toUpperCase() === "ES" ? 0 : 1;
     return aEs - bEs;
@@ -9407,6 +10283,11 @@ async function verifyPlayableHlsCandidate(candidateUrl, referer) {
   }
   return null;
 }
+async function isSlateWaitingStream(m3u8Url) {
+  if (process.env.VITEST || process.env.NODE_ENV === "test") return false;
+  const vis = await probeVisualStreamHealth({ sourceUrl: m3u8Url, force: true }).catch(() => null);
+  return vis?.status === "slate_waiting";
+}
 async function resolveWorkerHlsStream(worker) {
   const channels = getPrioritizedChannels(worker.match);
   if (channels.length === 0) return null;
@@ -9421,6 +10302,7 @@ async function resolveWorkerHlsStream(worker) {
       const ref = isTrustedLocalLoopbackUrl(normalized) ? getLocalLoopbackOrigin() : new URL(normalized).origin + "/";
       const verified = await verifyPlayableHlsCandidate(normalized, ref);
       if (verified) {
+        if (await isSlateWaitingStream(verified.m3u8Url)) continue;
         worker.channelIndex = idx;
         return verified;
       }
@@ -9432,6 +10314,7 @@ async function resolveWorkerHlsStream(worker) {
         const ref = extracted.referer || new URL(normalized).origin + "/";
         const verified = await verifyPlayableHlsCandidate(extracted.streamUrl, ref);
         if (verified) {
+          if (await isSlateWaitingStream(verified.m3u8Url)) continue;
           worker.channelIndex = idx;
           return verified;
         }
@@ -9510,9 +10393,11 @@ async function pollWorkerHlsOnce(worker) {
     }
   }
   let totalSec = worker.segments.reduce((acc, s) => acc + s.durationSec, 0);
-  while (worker.segments.length > 4 && totalSec > ROLLING_SEGMENT_SPAN_SEC) {
+  let totalBytes = worker.segments.reduce((acc, s) => acc + s.bytes.length, 0);
+  while (worker.segments.length > 4 && (totalSec > ROLLING_SEGMENT_SPAN_SEC || totalBytes > MAX_ROLLING_BYTES)) {
     const removed = worker.segments.shift();
     totalSec -= removed.durationSec;
+    totalBytes -= removed.bytes.length;
   }
 }
 function buildCombinedSegmentSnapshot(worker, segmentsSlice) {
@@ -9535,12 +10420,12 @@ async function probeBufferedRoarForGoal(worker, detectedAtMs) {
   if (!snap || snap.totalSpanSec < CLIP_DURATION_SEC + 2) {
     return { ready: false, startOffsetSec: 0 };
   }
-  const probeDir = path5.join(os3.tmpdir(), `riffan-probe-${crypto3.randomUUID().slice(0, 8)}`);
+  const probeDir = path6.join(os7.tmpdir(), `riffan-probe-${crypto3.randomUUID().slice(0, 8)}`);
   const ext = snap.inputFormat === "ts" ? "ts" : "mp4";
-  const probeInput = path5.join(probeDir, `probe.${ext}`);
+  const probeInput = path6.join(probeDir, `probe.${ext}`);
   try {
-    await fs5.promises.mkdir(probeDir, { recursive: true });
-    await fs5.promises.writeFile(probeInput, snap.combinedBuf);
+    await fs6.promises.mkdir(probeDir, { recursive: true });
+    await fs6.promises.writeFile(probeInput, snap.combinedBuf);
     const probedDur = await probeClipDurationSec(probeInput) || snap.totalSpanSec;
     const earliestPlausibleSec = Math.max(
       0,
@@ -9566,7 +10451,7 @@ async function probeBufferedRoarForGoal(worker, detectedAtMs) {
   } catch {
     return { ready: false, startOffsetSec: Math.max(0, snap.totalSpanSec - CLIP_DURATION_SEC) };
   } finally {
-    await fs5.promises.rm(probeDir, { recursive: true, force: true }).catch(() => {
+    await fs6.promises.rm(probeDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -9595,10 +10480,10 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
   const enrichedGoal = resolveLatestGoalMetadata(worker, goalInfo);
   const clipId = `bg_${Date.now()}_${crypto3.randomUUID().slice(0, 8)}`;
   const ext = snap.inputFormat === "ts" ? "ts" : "mp4";
-  const jobDir = path5.join(os3.tmpdir(), `riffan-bg-goal-${clipId}`);
-  const inputPath = path5.join(jobDir, `input.${ext}`);
-  const tempMp4 = path5.join(jobDir, "output.mp4");
-  const tempPoster = path5.join(jobDir, "poster.jpg");
+  const jobDir = path6.join(os7.tmpdir(), `riffan-bg-goal-${clipId}`);
+  const inputPath = path6.join(jobDir, `input.${ext}`);
+  const tempMp4 = path6.join(jobDir, "output.mp4");
+  const tempPoster = path6.join(jobDir, "poster.jpg");
   const hAbbr = worker.match.homeShort || worker.match.homeTeam.slice(0, 3).toUpperCase();
   const aAbbr = worker.match.awayShort || worker.match.awayTeam.slice(0, 3).toUpperCase();
   const scoreLabel = `${enrichedGoal.homeScore}-${enrichedGoal.awayScore}`;
@@ -9612,8 +10497,8 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
   );
   try {
     await ensureStorageReady();
-    await fs5.promises.mkdir(jobDir, { recursive: true });
-    await fs5.promises.writeFile(inputPath, snap.combinedBuf);
+    await fs6.promises.mkdir(jobDir, { recursive: true });
+    await fs6.promises.writeFile(inputPath, snap.combinedBuf);
     const probedDur = await probeClipDurationSec(inputPath) || snap.totalSpanSec;
     const earliestPlausibleSec = Math.max(
       0,
@@ -9626,7 +10511,7 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
       earliestPlausibleSec
     );
     const startOffsetSec = roarAnalysis.offsetSec;
-    const hasLogoMark = fs5.existsSync(LOGO_MARK_PATH);
+    const hasLogoMark = fs6.existsSync(LOGO_MARK_PATH);
     await runWithClipRenderQueue(async () => {
       const args = buildClipFfmpegArgs({
         inputPath,
@@ -9660,19 +10545,19 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
         await runFfmpegClipRenderWithTextFallback(retryArgs);
       }
     });
-    const outStat = await fs5.promises.stat(tempMp4).catch(() => null);
+    const outStat = await fs6.promises.stat(tempMp4).catch(() => null);
     const probedOutDuration = await probeClipDurationSec(tempMp4);
     if (!outStat || outStat.size < 32768 || !probedOutDuration || probedOutDuration < 6) {
       throw new Error("Rendered MP4 failed output integrity check");
     }
     const finalDuration = probedOutDuration;
     const posterBuf = await extractClipPosterBuffer(tempMp4, tempPoster, finalDuration);
-    const finalMp4Path = path5.resolve(CLIPS_DIR, `${clipId}.mp4`);
-    const finalJpgPath = path5.resolve(CLIPS_DIR, `${clipId}.jpg`);
-    if (!finalMp4Path.startsWith(CLIPS_DIR + path5.sep)) return;
-    await fs5.promises.copyFile(tempMp4, finalMp4Path);
-    if (posterBuf && finalJpgPath.startsWith(CLIPS_DIR + path5.sep)) {
-      await fs5.promises.writeFile(finalJpgPath, posterBuf);
+    const finalMp4Path = path6.resolve(CLIPS_DIR, `${clipId}.mp4`);
+    const finalJpgPath = path6.resolve(CLIPS_DIR, `${clipId}.jpg`);
+    if (!finalMp4Path.startsWith(CLIPS_DIR + path6.sep)) return;
+    await fs6.promises.copyFile(tempMp4, finalMp4Path);
+    if (posterBuf && finalJpgPath.startsWith(CLIPS_DIR + path6.sep)) {
+      await fs6.promises.writeFile(finalJpgPath, posterBuf);
     }
     const record = {
       id: clipId,
@@ -9694,6 +10579,11 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
     };
     storedRecords.unshift(record);
     await persistIndexAndPrune();
+    livePushHub.broadcastPublic("auto_goal:saved", {
+      ...record,
+      videoUrl: `/api/clips/auto-goals/${encodeURIComponent(record.id)}.mp4`,
+      posterUrl: record.hasPoster ? `/api/clips/auto-goals/${encodeURIComponent(record.id)}.jpg` : null
+    });
     logger.info(
       {
         clipId,
@@ -9710,7 +10600,7 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
       "server_auto_goal_render_failed"
     );
   } finally {
-    await fs5.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs6.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -9735,7 +10625,7 @@ function scheduleAdaptiveGoalCapture(worker, goalInfo) {
     }, delayMs);
     worker.pendingGoals.set(goalInfo.scoreSig, { timer, scoreSig: goalInfo.scoreSig });
   };
-  scheduleCheck(16e3);
+  scheduleCheck(14e3);
 }
 async function pollWorkerScoreOnce(worker) {
   if (worker.stopped || serviceStopped) return;
@@ -9814,6 +10704,7 @@ async function pollWorkerScoreOnce(worker) {
       worker.pendingScoreDropPolls = 0;
     }
     for (const g of diff.goalEvents) {
+      if (g.homeScore === 0 && g.awayScore === 0) continue;
       const scoreSig = `${worker.matchKey}_${g.homeScore}_${g.awayScore}`;
       if (worker.capturedScoreSigs.has(scoreSig)) continue;
       if (storedRecords.some((r) => r.scoreSig === scoreSig && !r.isDisallowedVar)) {
@@ -9980,16 +10871,16 @@ async function listServerAutoGoals(filter) {
 async function getServerAutoGoalClipFile(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return null;
   await ensureStorageReady();
-  const filePath = path5.resolve(CLIPS_DIR, `${clipId}.mp4`);
-  if (!filePath.startsWith(CLIPS_DIR + path5.sep)) return null;
-  return fs5.existsSync(filePath) ? filePath : null;
+  const filePath = path6.resolve(CLIPS_DIR, `${clipId}.mp4`);
+  if (!filePath.startsWith(CLIPS_DIR + path6.sep)) return null;
+  return fs6.existsSync(filePath) ? filePath : null;
 }
 async function getServerAutoGoalPosterFile(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return null;
   await ensureStorageReady();
-  const filePath = path5.resolve(CLIPS_DIR, `${clipId}.jpg`);
-  if (!filePath.startsWith(CLIPS_DIR + path5.sep)) return null;
-  return fs5.existsSync(filePath) ? filePath : null;
+  const filePath = path6.resolve(CLIPS_DIR, `${clipId}.jpg`);
+  if (!filePath.startsWith(CLIPS_DIR + path6.sep)) return null;
+  return fs6.existsSync(filePath) ? filePath : null;
 }
 async function deleteServerAutoGoalClip(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return false;
@@ -9997,14 +10888,14 @@ async function deleteServerAutoGoalClip(clipId) {
   const idx = storedRecords.findIndex((r) => r.id === clipId);
   if (idx < 0) return false;
   storedRecords.splice(idx, 1);
-  const mp4Path = path5.resolve(CLIPS_DIR, `${clipId}.mp4`);
-  const jpgPath = path5.resolve(CLIPS_DIR, `${clipId}.jpg`);
-  if (mp4Path.startsWith(CLIPS_DIR + path5.sep)) {
-    await fs5.promises.rm(mp4Path, { force: true }).catch(() => {
+  const mp4Path = path6.resolve(CLIPS_DIR, `${clipId}.mp4`);
+  const jpgPath = path6.resolve(CLIPS_DIR, `${clipId}.jpg`);
+  if (mp4Path.startsWith(CLIPS_DIR + path6.sep)) {
+    await fs6.promises.rm(mp4Path, { force: true }).catch(() => {
     });
   }
-  if (jpgPath.startsWith(CLIPS_DIR + path5.sep)) {
-    await fs5.promises.rm(jpgPath, { force: true }).catch(() => {
+  if (jpgPath.startsWith(CLIPS_DIR + path6.sep)) {
+    await fs6.promises.rm(jpgPath, { force: true }).catch(() => {
     });
   }
   await persistIndexAndPrune();
@@ -10045,21 +10936,21 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
   const orderedClips = [...sourceClips].sort((a, b) => a.createdAt - b.createdAt);
   const clipPaths = [];
   for (const c of orderedClips) {
-    const p = path5.resolve(CLIPS_DIR, `${c.id}.mp4`);
-    if (p.startsWith(CLIPS_DIR + path5.sep) && fs5.existsSync(p)) {
+    const p = path6.resolve(CLIPS_DIR, `${c.id}.mp4`);
+    if (p.startsWith(CLIPS_DIR + path6.sep) && fs6.existsSync(p)) {
       clipPaths.push(p);
     }
   }
   const recapId = `recap_${Date.now()}_${crypto3.randomUUID().slice(0, 6)}`;
-  const jobDir = path5.join(os3.tmpdir(), `riffan-mrecap-${recapId}`);
-  const tempOut = path5.join(jobDir, "recap.mp4");
-  const tempPoster = path5.join(jobDir, "poster.jpg");
+  const jobDir = path6.join(os7.tmpdir(), `riffan-mrecap-${recapId}`);
+  const tempOut = path6.join(jobDir, "recap.mp4");
+  const tempPoster = path6.join(jobDir, "poster.jpg");
   const bannerTitle = sanitizeClipText(
     recapKind === "full_match" ? `Resumen Partido ${homeTeam} vs ${awayTeam} (${scoreLabel})` : `Goles ${homeTeam} vs ${awayTeam} (${scoreLabel})`,
     48
   );
   try {
-    await fs5.promises.mkdir(jobDir, { recursive: true });
+    await fs6.promises.mkdir(jobDir, { recursive: true });
     const extraHighlightPaths = [];
     const extraHighlightLabels = [];
     if (recapKind === "full_match") {
@@ -10070,8 +10961,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
       );
       const workerSnap = matchingWorker && remainingNeedSec > 20 ? buildCombinedSegmentSnapshot(matchingWorker, [...matchingWorker.segments]) : null;
       if (workerSnap && workerSnap.combinedBuf.length >= 16384 && workerSnap.totalSpanSec >= 18) {
-        const rawWorkerIn = path5.join(jobDir, `full_worker.${workerSnap.inputFormat === "ts" ? "ts" : "mp4"}`);
-        await fs5.promises.writeFile(rawWorkerIn, workerSnap.combinedBuf);
+        const rawWorkerIn = path6.join(jobDir, `full_worker.${workerSnap.inputFormat === "ts" ? "ts" : "mp4"}`);
+        await fs6.promises.writeFile(rawWorkerIn, workerSnap.combinedBuf);
         const sliceCount = workerSnap.totalSpanSec >= 90 ? 3 : workerSnap.totalSpanSec >= 50 ? 2 : 1;
         const perSliceDur = Math.min(60, Math.max(18, Math.floor(Math.min(remainingNeedSec, workerSnap.totalSpanSec) / sliceCount)));
         for (let idx = 0; idx < sliceCount; idx += 1) {
@@ -10082,7 +10973,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
               Math.round(workerSnap.totalSpanSec * idx / Math.max(1, sliceCount))
             )
           );
-          const sliceOut = path5.join(jobDir, `hl_w_${idx}.mp4`);
+          const sliceOut = path6.join(jobDir, `hl_w_${idx}.mp4`);
           const ok = await runWithClipRenderQueue(async () => {
             await runFfmpegClipRenderWithTextFallback(
               buildClipFfmpegArgs({
@@ -10091,7 +10982,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
                 outputPath: sliceOut,
                 aspect: aspectRatio,
                 alreadyWatermarked: false,
-                hasLogoMark: fs5.existsSync(LOGO_MARK_PATH),
+                hasLogoMark: fs6.existsSync(LOGO_MARK_PATH),
                 clipTitle: bannerTitle,
                 scoreLabel,
                 startOffsetSec: offset,
@@ -10100,7 +10991,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
               }),
               7e4
             );
-            return fs5.existsSync(sliceOut) && fs5.statSync(sliceOut).size > 16384;
+            return fs6.existsSync(sliceOut) && fs6.statSync(sliceOut).size > 16384;
           }).catch(() => false);
           if (ok) {
             extraHighlightPaths.push(sliceOut);
@@ -10114,18 +11005,19 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     const combinedLabels = [
       ...extraHighlightLabels,
       ...orderedClips.filter((c) => {
-        const p = path5.resolve(CLIPS_DIR, `${c.id}.mp4`);
-        return p.startsWith(CLIPS_DIR + path5.sep) && fs5.existsSync(p);
+        const p = path6.resolve(CLIPS_DIR, `${c.id}.mp4`);
+        return p.startsWith(CLIPS_DIR + path6.sep) && fs6.existsSync(p);
       }).map((c) => sanitizeClipText(`${c.minuteLabel} \xB7 ${c.scoreLabel}`, 40))
     ];
     if (combinedPaths.length >= 2) {
       await runWithClipRenderQueue(async () => {
+        const useFastCopyMode = recapKind === "goals_reel" || aspectRatio === "16:9";
         await compileHighlightsConcatTurbo(combinedPaths, tempOut, bannerTitle, jobDir, {
           aspectRatio,
           chapterLabels: combinedLabels,
-          loudnorm: true,
-          transitionSec: 0.3,
-          threads: 2
+          loudnorm: !useFastCopyMode,
+          transitionSec: useFastCopyMode ? 0 : 0.25,
+          threads: 1
         });
       });
     } else if (combinedPaths.length === 1) {
@@ -10156,7 +11048,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
             [
               "-y",
               "-threads",
-              "2",
+              "1",
               "-i",
               combinedPaths[0],
               "-vf",
@@ -10189,12 +11081,12 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
       );
       const snap = matchingWorker ? buildCombinedSegmentSnapshot(matchingWorker, [...matchingWorker.segments]) : null;
       if (snap && snap.combinedBuf.length >= 16384) {
-        const rawIn = path5.join(jobDir, `worker.${snap.inputFormat === "ts" ? "ts" : "mp4"}`);
-        await fs5.promises.writeFile(rawIn, snap.combinedBuf);
+        const rawIn = path6.join(jobDir, `worker.${snap.inputFormat === "ts" ? "ts" : "mp4"}`);
+        await fs6.promises.writeFile(rawIn, snap.combinedBuf);
         const peakData = await detectAudioPeakEnvelope(rawIn, snap.inputFormat).catch(() => null);
         const targetDur = Math.min(45, Math.max(22, Math.round(snap.totalSpanSec)));
         const startOffset = peakData?.peakSec !== null && peakData?.peakSec !== void 0 && peakData.durationSec > targetDur + 4 ? Math.max(0, Math.min(peakData.durationSec - targetDur, peakData.peakSec - targetDur * 0.55)) : void 0;
-        const hasLogo = fs5.existsSync(LOGO_MARK_PATH);
+        const hasLogo = fs6.existsSync(LOGO_MARK_PATH);
         await runWithClipRenderQueue(async () => {
           await runFfmpegClipRenderWithTextFallback(
             buildClipFfmpegArgs({
@@ -10271,8 +11163,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
                 if (bufs.length > 0) {
                   const joined = Buffer.concat(bufs);
                   hlsFormat = initBuf || !isMpegTsPayload(joined) ? "mp4" : "ts";
-                  hlsSavedPath = path5.join(jobDir, `hls_tail.${hlsFormat}`);
-                  await fs5.promises.writeFile(hlsSavedPath, joined);
+                  hlsSavedPath = path6.join(jobDir, `hls_tail.${hlsFormat}`);
+                  await fs6.promises.writeFile(hlsSavedPath, joined);
                 }
               }
             }
@@ -10282,7 +11174,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
         }
         if (hlsSavedPath) {
           const peakData = await detectAudioPeakEnvelope(hlsSavedPath, hlsFormat).catch(() => null);
-          const hasLogo = fs5.existsSync(LOGO_MARK_PATH);
+          const hasLogo = fs6.existsSync(LOGO_MARK_PATH);
           const startOffset = peakData?.peakSec !== null && peakData?.peakSec !== void 0 && peakData.durationSec > 38 ? Math.max(0, Math.min(peakData.durationSec - 35, peakData.peakSec - 18)) : void 0;
           await runWithClipRenderQueue(async () => {
             await runFfmpegClipRenderWithTextFallback(
@@ -10321,7 +11213,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
               [
                 "-y",
                 "-threads",
-                "2",
+                "1",
                 "-user_agent",
                 CHROME_UA,
                 "-i",
@@ -10356,20 +11248,20 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
         throw new Error("No hay goles guardados ni se\xF1al en directo activa para este partido");
       }
     }
-    const outStat = await fs5.promises.stat(tempOut).catch(() => null);
+    const outStat = await fs6.promises.stat(tempOut).catch(() => null);
     const outDuration = await probeClipDurationSec(tempOut);
     if (!outStat || outStat.size < 16384 || !outDuration || outDuration < 3) {
       throw new Error("El v\xEDdeo resumen del partido no super\xF3 la verificaci\xF3n");
     }
     const posterBuf = await extractClipPosterBuffer(tempOut, tempPoster, outDuration);
-    const finalMp4 = path5.resolve(RECAPS_DIR, `${recapId}.mp4`);
-    const finalJpg = path5.resolve(RECAPS_DIR, `${recapId}.jpg`);
-    if (!finalMp4.startsWith(RECAPS_DIR + path5.sep)) {
+    const finalMp4 = path6.resolve(RECAPS_DIR, `${recapId}.mp4`);
+    const finalJpg = path6.resolve(RECAPS_DIR, `${recapId}.jpg`);
+    if (!finalMp4.startsWith(RECAPS_DIR + path6.sep)) {
       throw new Error("Ruta de archivo inv\xE1lida");
     }
-    await fs5.promises.copyFile(tempOut, finalMp4);
-    if (posterBuf && finalJpg.startsWith(RECAPS_DIR + path5.sep)) {
-      await fs5.promises.writeFile(finalJpg, posterBuf);
+    await fs6.promises.copyFile(tempOut, finalMp4);
+    if (posterBuf && finalJpg.startsWith(RECAPS_DIR + path6.sep)) {
+      await fs6.promises.writeFile(finalJpg, posterBuf);
     }
     const cleanName = (recapKind === "full_match" ? `RiffanTV_Resumen_Partido_${homeTeam}_vs_${awayTeam}_${scoreLabel}.mp4` : `RiffanTV_Goles_${homeTeam}_vs_${awayTeam}_${scoreLabel}.mp4`).replace(/[^a-zA-Z0-9._-]/g, "_");
     const record = {
@@ -10389,10 +11281,15 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     };
     storedRecaps.unshift(record);
     await persistRecapsAndPrune();
+    livePushHub.broadcastPublic("match_recap:saved", {
+      ...record,
+      videoUrl: `/api/clips/match-recaps/${encodeURIComponent(record.id)}.mp4`,
+      posterUrl: record.hasPoster ? `/api/clips/match-recaps/${encodeURIComponent(record.id)}.jpg` : null
+    });
     logger.info({ recapId, homeTeam, awayTeam, clipsCount: clipPaths.length }, "match_recap_saved");
     return record;
   } finally {
-    await fs5.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs6.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -10412,16 +11309,16 @@ async function listMatchRecaps(filter) {
 async function getMatchRecapVideoFile(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return null;
   await ensureStorageReady();
-  const p = path5.resolve(RECAPS_DIR, `${recapId}.mp4`);
-  if (!p.startsWith(RECAPS_DIR + path5.sep)) return null;
-  return fs5.existsSync(p) ? p : null;
+  const p = path6.resolve(RECAPS_DIR, `${recapId}.mp4`);
+  if (!p.startsWith(RECAPS_DIR + path6.sep)) return null;
+  return fs6.existsSync(p) ? p : null;
 }
 async function getMatchRecapPosterFile(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return null;
   await ensureStorageReady();
-  const p = path5.resolve(RECAPS_DIR, `${recapId}.jpg`);
-  if (!p.startsWith(RECAPS_DIR + path5.sep)) return null;
-  return fs5.existsSync(p) ? p : null;
+  const p = path6.resolve(RECAPS_DIR, `${recapId}.jpg`);
+  if (!p.startsWith(RECAPS_DIR + path6.sep)) return null;
+  return fs6.existsSync(p) ? p : null;
 }
 async function deleteMatchRecap(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return false;
@@ -10429,14 +11326,14 @@ async function deleteMatchRecap(recapId) {
   const idx = storedRecaps.findIndex((r) => r.id === recapId);
   if (idx < 0) return false;
   storedRecaps.splice(idx, 1);
-  const mp4 = path5.resolve(RECAPS_DIR, `${recapId}.mp4`);
-  const jpg = path5.resolve(RECAPS_DIR, `${recapId}.jpg`);
-  if (mp4.startsWith(RECAPS_DIR + path5.sep)) {
-    await fs5.promises.rm(mp4, { force: true }).catch(() => {
+  const mp4 = path6.resolve(RECAPS_DIR, `${recapId}.mp4`);
+  const jpg = path6.resolve(RECAPS_DIR, `${recapId}.jpg`);
+  if (mp4.startsWith(RECAPS_DIR + path6.sep)) {
+    await fs6.promises.rm(mp4, { force: true }).catch(() => {
     });
   }
-  if (jpg.startsWith(RECAPS_DIR + path5.sep)) {
-    await fs5.promises.rm(jpg, { force: true }).catch(() => {
+  if (jpg.startsWith(RECAPS_DIR + path6.sep)) {
+    await fs6.promises.rm(jpg, { force: true }).catch(() => {
     });
   }
   await persistRecapsAndPrune();
@@ -10448,17 +11345,17 @@ init_env();
 import crypto4 from "crypto";
 import { EventEmitter } from "events";
 import { execFile as execFile4 } from "child_process";
-import fs6 from "fs";
-import os4 from "os";
-import path6 from "path";
+import fs7 from "fs";
+import os8 from "os";
+import path7 from "path";
 import { fileURLToPath as fileURLToPath4 } from "url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 init_logger();
 var __filename4 = fileURLToPath4(import.meta.url);
-var __dirname4 = path6.dirname(__filename4);
-var ROOT_DIR4 = path6.resolve(__dirname4, "../..");
-var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path6.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path6.resolve(ROOT_DIR4, ".cache", "movie-recaps");
-var INDEX_FILE2 = path6.resolve(STORAGE_ROOT2, "index.json");
+var __dirname4 = path7.dirname(__filename4);
+var ROOT_DIR4 = path7.resolve(__dirname4, "../..");
+var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path7.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path7.resolve(ROOT_DIR4, ".cache", "movie-recaps");
+var INDEX_FILE2 = path7.resolve(STORAGE_ROOT2, "index.json");
 var JOB_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
 var PART_KEY_RE = /^(?:part-[1-5]|master)(?:\.mp4)?$/i;
 var MAX_STORED_JOBS = 12;
@@ -10601,17 +11498,17 @@ function normalizeAspectRatio(raw) {
 }
 function getJobDir(jobId) {
   if (!isValidMovieRecapJobId(jobId)) return null;
-  const resolved = path6.resolve(STORAGE_ROOT2, jobId);
-  if (!resolved.startsWith(STORAGE_ROOT2 + path6.sep)) return null;
+  const resolved = path7.resolve(STORAGE_ROOT2, jobId);
+  if (!resolved.startsWith(STORAGE_ROOT2 + path7.sep)) return null;
   return resolved;
 }
 async function ensureStorageReady2() {
   if (storageInitialized) return;
   storageInitialized = true;
   try {
-    await fs6.promises.mkdir(STORAGE_ROOT2, { recursive: true });
-    if (fs6.existsSync(INDEX_FILE2)) {
-      const raw = await fs6.promises.readFile(INDEX_FILE2, "utf8");
+    await fs7.promises.mkdir(STORAGE_ROOT2, { recursive: true });
+    if (fs7.existsSync(INDEX_FILE2)) {
+      const raw = await fs7.promises.readFile(INDEX_FILE2, "utf8");
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         const now = Date.now();
@@ -10636,7 +11533,7 @@ async function ensureStorageReady2() {
   }
 }
 async function persistJobsAndPrune() {
-  await fs6.promises.mkdir(STORAGE_ROOT2, { recursive: true });
+  await fs7.promises.mkdir(STORAGE_ROOT2, { recursive: true });
   const now = Date.now();
   const sorted = [...jobsCache].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -10652,13 +11549,13 @@ async function persistJobsAndPrune() {
   for (const old of evicted) {
     const dir = getJobDir(old.id);
     if (dir) {
-      await fs6.promises.rm(dir, { recursive: true, force: true }).catch(() => {
+      await fs7.promises.rm(dir, { recursive: true, force: true }).catch(() => {
       });
     }
   }
   const tmpFile = `${INDEX_FILE2}.tmp`;
-  await fs6.promises.writeFile(tmpFile, JSON.stringify(kept, null, 2), "utf8");
-  await fs6.promises.rename(tmpFile, INDEX_FILE2);
+  await fs7.promises.writeFile(tmpFile, JSON.stringify(kept, null, 2), "utf8");
+  await fs7.promises.rename(tmpFile, INDEX_FILE2);
 }
 function getLocalOrigin() {
   return `http://127.0.0.1:${Number(ENV.port) || 3e3}`;
@@ -11122,8 +12019,8 @@ async function planIntelligentMovieNarrativeWithGemini(opts) {
 async function synthesizeAndMixPartNarration(opts) {
   const apiKey = process.env.GEMINI_API_KEY || "";
   if (!apiKey || !opts.narrationText || opts.signal?.aborted) return;
-  const wavPath = path6.join(opts.workDir, `nar_${opts.partKey}.wav`);
-  const mixedPath = path6.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
+  const wavPath = path7.join(opts.workDir, `nar_${opts.partKey}.wav`);
+  const mixedPath = path7.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
   try {
     const ai = new GoogleGenAI({
       apiKey,
@@ -11160,7 +12057,7 @@ async function synthesizeAndMixPartNarration(opts) {
     if (opts.signal?.aborted) return;
     const b64 = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
     if (!b64) return;
-    await fs6.promises.writeFile(wavPath, Buffer.from(b64, "base64"));
+    await fs7.promises.writeFile(wavPath, Buffer.from(b64, "base64"));
     const spec = await probeClipVideoSpec(opts.partPath);
     const args = ["-y", "-threads", "2", "-i", opts.partPath, "-i", wavPath];
     if (spec?.hasAudio) {
@@ -11204,15 +12101,15 @@ async function synthesizeAndMixPartNarration(opts) {
       );
     }
     await runFfmpegClipRender(args, 45e3, { signal: opts.signal });
-    if (fs6.existsSync(mixedPath) && fs6.statSync(mixedPath).size > 16384) {
-      await fs6.promises.rename(mixedPath, opts.partPath);
+    if (fs7.existsSync(mixedPath) && fs7.statSync(mixedPath).size > 16384) {
+      await fs7.promises.rename(mixedPath, opts.partPath);
     }
   } catch (err) {
     logger.warn({ partKey: opts.partKey, err: err?.message }, "movie_recap_tts_mix_skipped");
   } finally {
-    await fs6.promises.rm(wavPath, { force: true }).catch(() => {
+    await fs7.promises.rm(wavPath, { force: true }).catch(() => {
     });
-    await fs6.promises.rm(mixedPath, { force: true }).catch(() => {
+    await fs7.promises.rm(mixedPath, { force: true }).catch(() => {
     });
   }
 }
@@ -11258,11 +12155,11 @@ async function renderSceneSegmentFast(opts) {
         if (bufs.length > 0) {
           const joined = Buffer.concat(bufs);
           const isTsRaw = !initBuf && joined.length > 4 && joined[0] === 71;
-          const rawPath = path6.join(
+          const rawPath = path7.join(
             workDir,
             `hls_raw_${crypto4.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
           );
-          await fs6.promises.writeFile(rawPath, joined);
+          await fs7.promises.writeFile(rawPath, joined);
           try {
             const muxArgs = [
               "-y",
@@ -11287,11 +12184,11 @@ async function renderSceneSegmentFast(opts) {
             ];
             await runFfmpegClipRender(muxArgs, 25e3, { signal });
             const spec = await probeClipVideoSpec(outputPath);
-            if (fs6.existsSync(outputPath) && fs6.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
+            if (fs7.existsSync(outputPath) && fs7.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
               return;
             }
           } finally {
-            await fs6.promises.rm(rawPath, { force: true }).catch(() => {
+            await fs7.promises.rm(rawPath, { force: true }).catch(() => {
             });
           }
         }
@@ -11336,7 +12233,7 @@ async function renderSceneSegmentFast(opts) {
         { signal }
       );
       const spec = await probeClipVideoSpec(outputPath);
-      if (fs6.existsSync(outputPath) && fs6.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
+      if (fs7.existsSync(outputPath) && fs7.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
         return;
       }
     } catch (err) {
@@ -11344,7 +12241,7 @@ async function renderSceneSegmentFast(opts) {
     }
   }
   const safeBadge = sanitizeClipText(badgeText, 46);
-  const hasLogo = fs6.existsSync(LOGO_MARK_PATH);
+  const hasLogo = fs7.existsSync(LOGO_MARK_PATH);
   const isVertical = aspectRatio === "9:16";
   const args = [
     "-y",
@@ -11464,7 +12361,7 @@ async function renderSceneWithSourceFailover(opts) {
 }
 async function concatMp4FilesSafe(inputFiles, outputPath, workDir, fallbackTitle, opts) {
   if (inputFiles.length === 1) {
-    await fs6.promises.copyFile(inputFiles[0], outputPath);
+    await fs7.promises.copyFile(inputFiles[0], outputPath);
     return;
   }
   const fastCopy = Boolean(opts?.fastCopy);
@@ -11490,14 +12387,14 @@ async function processMovieRecapJob(jobId, params) {
     await persistJobsAndPrune().catch(() => {
     });
   };
-  const workDir = path6.join(os4.tmpdir(), `riffan-recap-${jobId}`);
+  const workDir = path7.join(os8.tmpdir(), `riffan-recap-${jobId}`);
   const targetDurationMin = normalizeDurationMin(params.targetDurationMin);
   const aspectRatio = normalizeAspectRatio(params.aspectRatio);
   const spoilerFree = Boolean(params.spoilerFree);
   const narrationEnabled = Boolean(params.narrationEnabled);
   try {
-    await fs6.promises.mkdir(jobDir, { recursive: true });
-    await fs6.promises.mkdir(workDir, { recursive: true });
+    await fs7.promises.mkdir(jobDir, { recursive: true });
+    await fs7.promises.mkdir(workDir, { recursive: true });
     await updateJob((j) => {
       j.status = "resolving";
       j.progressPct = 4;
@@ -11580,7 +12477,7 @@ async function processMovieRecapJob(jobId, params) {
       const badge = `Parte ${partPlan.partNumber}/${plan.length} \xB7 ${params.title}`;
       const sceneFiles = await Promise.all(
         partPlan.scenes.map(async (sc, sIdx) => {
-          const sceneOut = path6.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+          const sceneOut = path7.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
           await renderSceneWithSourceFailover({
             candidates: activeEntries,
             speedMode,
@@ -11602,8 +12499,8 @@ async function processMovieRecapJob(jobId, params) {
         })
       );
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
-      const partOutPath = path6.resolve(jobDir, `${partPlan.partKey}.mp4`);
-      if (!partOutPath.startsWith(jobDir + path6.sep)) {
+      const partOutPath = path7.resolve(jobDir, `${partPlan.partKey}.mp4`);
+      if (!partOutPath.startsWith(jobDir + path7.sep)) {
         throw new Error("Ruta de archivo inv\xE1lida");
       }
       const useFastCopyConcat = speedMode === "turbo" && aspectRatio === "16:9";
@@ -11613,7 +12510,7 @@ async function processMovieRecapJob(jobId, params) {
         signal: ctrl.abortController.signal
       });
       for (const sf of sceneFiles) {
-        await fs6.promises.rm(sf, { force: true }).catch(() => {
+        await fs7.promises.rm(sf, { force: true }).catch(() => {
         });
       }
       if (narrationEnabled && narrationScripts[partPlan.partKey]) {
@@ -11626,13 +12523,13 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       const [partStat, partDur] = await Promise.all([
-        fs6.promises.stat(partOutPath),
+        fs7.promises.stat(partOutPath),
         probeClipDurationSec(partOutPath)
       ]);
       let posterSaved = false;
       if (partPlan.partNumber === 1) {
-        const posterPath = path6.resolve(jobDir, "poster.jpg");
-        if (posterPath.startsWith(jobDir + path6.sep)) {
+        const posterPath = path7.resolve(jobDir, "poster.jpg");
+        if (posterPath.startsWith(jobDir + path7.sep)) {
           await runFfmpegClipRender(
             [
               "-y",
@@ -11652,7 +12549,7 @@ async function processMovieRecapJob(jobId, params) {
             { signal: ctrl.abortController.signal }
           ).catch(() => {
           });
-          posterSaved = fs6.existsSync(posterPath);
+          posterSaved = fs7.existsSync(posterPath);
         }
       }
       readyPartFiles.push(partOutPath);
@@ -11678,8 +12575,8 @@ async function processMovieRecapJob(jobId, params) {
       j.progressPct = 92;
       j.statusMessage = `Uniendo las partes en Resumen Completo de ${targetDurationMin} min...`;
     });
-    const masterOutPath = path6.resolve(jobDir, "master.mp4");
-    if (masterOutPath.startsWith(jobDir + path6.sep) && readyPartFiles.length > 0) {
+    const masterOutPath = path7.resolve(jobDir, "master.mp4");
+    if (masterOutPath.startsWith(jobDir + path7.sep) && readyPartFiles.length > 0) {
       const useFastMasterCopy = speedMode === "turbo" && aspectRatio === "16:9";
       await concatMp4FilesSafe(readyPartFiles, masterOutPath, workDir, `Resumen ${params.title}`, {
         aspectRatio,
@@ -11696,7 +12593,7 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       const [masterStat, masterDur] = await Promise.all([
-        fs6.promises.stat(masterOutPath),
+        fs7.promises.stat(masterOutPath),
         probeClipDurationSec(masterOutPath)
       ]);
       await updateJob((j) => {
@@ -11734,7 +12631,7 @@ async function processMovieRecapJob(jobId, params) {
     });
   } finally {
     activeControllers.delete(jobId);
-    await fs6.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
+    await fs7.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -11759,7 +12656,7 @@ async function startMovieRecapJob(params) {
       }
       if (j.status === "completed" && j.masterUrl) {
         const dir = getJobDir(j.id);
-        return Boolean(dir && fs6.existsSync(path6.join(dir, "master.mp4")));
+        return Boolean(dir && fs7.existsSync(path7.join(dir, "master.mp4")));
       }
       return false;
     });
@@ -11877,12 +12774,12 @@ async function retryMovieRecapPart(jobId, partKey) {
     j.statusMessage = `Reintentando Parte ${partRec.partNumber}...`;
   });
   enqueueRecapTask(async () => {
-    const workDir = path6.join(os4.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
+    const workDir = path7.join(os8.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
     const ctrl = activeControllers.get(jobId);
     const sig = ctrl?.abortController.signal;
     try {
-      await fs6.promises.mkdir(jobDir, { recursive: true });
-      await fs6.promises.mkdir(workDir, { recursive: true });
+      await fs7.promises.mkdir(jobDir, { recursive: true });
+      await fs7.promises.mkdir(workDir, { recursive: true });
       const resolved = await resolveMovieStreamForRecap(
         {
           tmdbId: target.tmdbId,
@@ -11914,7 +12811,7 @@ async function retryMovieRecapPart(jobId, partKey) {
       const badge = `Parte ${partPlan.partNumber}/${plan.length} \xB7 ${target.title}`;
       const sceneFiles = await Promise.all(
         partPlan.scenes.map(async (sc, sIdx) => {
-          const sceneOut = path6.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+          const sceneOut = path7.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
           await renderSceneSegmentFast({
             streamUrl: resolved.streamUrl,
             headersArgs: resolved.headersArgs,
@@ -11931,17 +12828,17 @@ async function retryMovieRecapPart(jobId, partKey) {
           return sceneOut;
         })
       );
-      const partOutPath = path6.resolve(jobDir, `${partKey}.mp4`);
+      const partOutPath = path7.resolve(jobDir, `${partKey}.mp4`);
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
         aspectRatio,
         signal: sig
       });
       for (const sf of sceneFiles) {
-        await fs6.promises.rm(sf, { force: true }).catch(() => {
+        await fs7.promises.rm(sf, { force: true }).catch(() => {
         });
       }
       const [partStat, partDur] = await Promise.all([
-        fs6.promises.stat(partOutPath),
+        fs7.promises.stat(partOutPath),
         probeClipDurationSec(partOutPath)
       ]);
       await updateJob((j) => {
@@ -11956,14 +12853,14 @@ async function retryMovieRecapPart(jobId, partKey) {
       });
       const currentJob = jobsCache.find((x) => x.id === jobId);
       if (currentJob && currentJob.parts.every((p) => p.status === "ready")) {
-        const partPaths = currentJob.parts.map((p) => path6.resolve(jobDir, `${p.partKey}.mp4`));
-        if (partPaths.every((p) => fs6.existsSync(p))) {
+        const partPaths = currentJob.parts.map((p) => path7.resolve(jobDir, `${p.partKey}.mp4`));
+        if (partPaths.every((p) => fs7.existsSync(p))) {
           await updateJob((j) => {
             j.status = "stitching";
             j.masterStatus = "rendering";
             j.statusMessage = "Uniendo todas las partes...";
           });
-          const masterOutPath = path6.resolve(jobDir, "master.mp4");
+          const masterOutPath = path7.resolve(jobDir, "master.mp4");
           await concatMp4FilesSafe(partPaths, masterOutPath, workDir, `Resumen ${currentJob.title}`, {
             aspectRatio,
             chapterLabels: currentJob.parts.map(
@@ -11972,7 +12869,7 @@ async function retryMovieRecapPart(jobId, partKey) {
             signal: sig
           });
           const [mStat, mDur] = await Promise.all([
-            fs6.promises.stat(masterOutPath),
+            fs7.promises.stat(masterOutPath),
             probeClipDurationSec(masterOutPath)
           ]);
           await updateJob((j) => {
@@ -12006,7 +12903,7 @@ async function retryMovieRecapPart(jobId, partKey) {
       });
     } finally {
       activeControllers.delete(jobId);
-      await fs6.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
+      await fs7.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -12027,14 +12924,14 @@ async function getMovieRecapFile(jobId, fileKeyRaw) {
   const dir = getJobDir(jobId);
   if (!dir) return null;
   if (fileKeyRaw === "poster.jpg") {
-    const p = path6.resolve(dir, "poster.jpg");
-    if (!p.startsWith(dir + path6.sep) || !fs6.existsSync(p)) return null;
+    const p = path7.resolve(dir, "poster.jpg");
+    if (!p.startsWith(dir + path7.sep) || !fs7.existsSync(p)) return null;
     return { filePath: p, fileName: "poster.jpg" };
   }
   const fileKey = String(fileKeyRaw || "").replace(/\.mp4$/i, "");
   if (!isValidMovieRecapPartKey(fileKey)) return null;
-  const filePath = path6.resolve(dir, `${fileKey}.mp4`);
-  if (!filePath.startsWith(dir + path6.sep) || !fs6.existsSync(filePath)) return null;
+  const filePath = path7.resolve(dir, `${fileKey}.mp4`);
+  if (!filePath.startsWith(dir + path7.sep) || !fs7.existsSync(filePath)) return null;
   if (fileKey === "master") {
     return { filePath, fileName: job.masterFileName };
   }
@@ -12055,7 +12952,7 @@ async function deleteMovieRecapJob(jobId) {
   }
   const dir = getJobDir(jobId);
   if (dir) {
-    await fs6.promises.rm(dir, { recursive: true, force: true }).catch(() => {
+    await fs7.promises.rm(dir, { recursive: true, force: true }).catch(() => {
     });
   }
   await persistJobsAndPrune();
@@ -12065,36 +12962,36 @@ async function deleteMovieRecapJob(jobId) {
 // server/services/sharedGoalsStore.ts
 init_logger();
 import crypto5 from "crypto";
-import fs7 from "fs";
-import path7 from "path";
+import fs8 from "fs";
+import path8 from "path";
 import { fileURLToPath as fileURLToPath5 } from "url";
 var __filename5 = fileURLToPath5(import.meta.url);
-var __dirname5 = path7.dirname(__filename5);
-var ROOT_DIR5 = path7.resolve(__dirname5, "../..");
-var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path7.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : path7.resolve(ROOT_DIR5, ".cache", "shared-goals");
-var CLIPS_DIR2 = path7.resolve(SHARED_ROOT, "clips");
-var INDEX_FILE3 = path7.resolve(SHARED_ROOT, "index.json");
+var __dirname5 = path8.dirname(__filename5);
+var ROOT_DIR5 = path8.resolve(__dirname5, "../..");
+var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path8.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : path8.resolve(ROOT_DIR5, ".cache", "shared-goals");
+var CLIPS_DIR2 = path8.resolve(SHARED_ROOT, "clips");
+var INDEX_FILE3 = path8.resolve(SHARED_ROOT, "index.json");
 var CLIP_ID_RE2 = /^[a-zA-Z0-9_-]{4,80}$/;
 var MAX_SHARED_CLIPS = 100;
 var MAX_AGE_MS = 48 * 60 * 60 * 1e3;
 var inMemoryIndex = null;
 function isPathInsideDir(targetPath, baseDir) {
-  const resolvedBase = path7.resolve(baseDir);
-  const resolvedTarget = path7.resolve(targetPath);
-  return resolvedTarget.startsWith(resolvedBase + path7.sep);
+  const resolvedBase = path8.resolve(baseDir);
+  const resolvedTarget = path8.resolve(targetPath);
+  return resolvedTarget.startsWith(resolvedBase + path8.sep);
 }
 async function ensureStorage() {
-  await fs7.promises.mkdir(CLIPS_DIR2, { recursive: true });
+  await fs8.promises.mkdir(CLIPS_DIR2, { recursive: true });
 }
 async function readIndex() {
   if (inMemoryIndex) return inMemoryIndex;
   try {
     await ensureStorage();
-    if (!fs7.existsSync(INDEX_FILE3)) {
+    if (!fs8.existsSync(INDEX_FILE3)) {
       inMemoryIndex = [];
       return [];
     }
-    const raw = await fs7.promises.readFile(INDEX_FILE3, "utf8");
+    const raw = await fs8.promises.readFile(INDEX_FILE3, "utf8");
     const parsed = JSON.parse(raw);
     inMemoryIndex = Array.isArray(parsed) ? parsed : [];
     return inMemoryIndex;
@@ -12111,16 +13008,16 @@ async function writeIndex(records) {
   inMemoryIndex = kept;
   try {
     await ensureStorage();
-    await fs7.promises.writeFile(INDEX_FILE3, JSON.stringify(kept, null, 2), "utf8");
+    await fs8.promises.writeFile(INDEX_FILE3, JSON.stringify(kept, null, 2), "utf8");
     for (const old of pruned) {
-      const mp4 = path7.resolve(CLIPS_DIR2, `${old.id}.mp4`);
-      const jpg = path7.resolve(CLIPS_DIR2, `${old.id}.jpg`);
+      const mp4 = path8.resolve(CLIPS_DIR2, `${old.id}.mp4`);
+      const jpg = path8.resolve(CLIPS_DIR2, `${old.id}.jpg`);
       if (isPathInsideDir(mp4, CLIPS_DIR2)) {
-        await fs7.promises.rm(mp4, { force: true }).catch(() => {
+        await fs8.promises.rm(mp4, { force: true }).catch(() => {
         });
       }
       if (isPathInsideDir(jpg, CLIPS_DIR2)) {
-        await fs7.promises.rm(jpg, { force: true }).catch(() => {
+        await fs8.promises.rm(jpg, { force: true }).catch(() => {
         });
       }
     }
@@ -12136,16 +13033,16 @@ function normalizeSafeClipId(raw) {
 async function publishSharedGoalClip(opts) {
   await ensureStorage();
   const safeId = normalizeSafeClipId(opts.requestedId || "") || `gol_${Date.now()}_${crypto5.randomBytes(3).toString("hex")}`;
-  const mp4Path = path7.resolve(CLIPS_DIR2, `${safeId}.mp4`);
+  const mp4Path = path8.resolve(CLIPS_DIR2, `${safeId}.mp4`);
   if (!isPathInsideDir(mp4Path, CLIPS_DIR2)) {
     throw new Error("Invalid shared clip path");
   }
-  await fs7.promises.writeFile(mp4Path, opts.mp4Buffer);
+  await fs8.promises.writeFile(mp4Path, opts.mp4Buffer);
   let hasPoster = false;
   if (opts.posterBuffer && opts.posterBuffer.length > 128) {
-    const posterPath = path7.resolve(CLIPS_DIR2, `${safeId}.jpg`);
+    const posterPath = path8.resolve(CLIPS_DIR2, `${safeId}.jpg`);
     if (isPathInsideDir(posterPath, CLIPS_DIR2)) {
-      await fs7.promises.writeFile(posterPath, opts.posterBuffer);
+      await fs8.promises.writeFile(posterPath, opts.posterBuffer);
       hasPoster = true;
     }
   }
@@ -12176,16 +13073,16 @@ async function getSharedGoalRecord(clipId) {
 async function getSharedGoalVideoFile(clipId) {
   const safeId = normalizeSafeClipId(clipId);
   if (!safeId) return null;
-  const filePath = path7.resolve(CLIPS_DIR2, `${safeId}.mp4`);
+  const filePath = path8.resolve(CLIPS_DIR2, `${safeId}.mp4`);
   if (!isPathInsideDir(filePath, CLIPS_DIR2)) return null;
-  return fs7.existsSync(filePath) ? filePath : null;
+  return fs8.existsSync(filePath) ? filePath : null;
 }
 async function getSharedGoalPosterFile(clipId) {
   const safeId = normalizeSafeClipId(clipId);
   if (!safeId) return null;
-  const filePath = path7.resolve(CLIPS_DIR2, `${safeId}.jpg`);
+  const filePath = path8.resolve(CLIPS_DIR2, `${safeId}.jpg`);
   if (!isPathInsideDir(filePath, CLIPS_DIR2)) return null;
-  return fs7.existsSync(filePath) ? filePath : null;
+  return fs8.existsSync(filePath) ? filePath : null;
 }
 
 // server/routes/clipsRoutes.ts
@@ -12206,7 +13103,7 @@ function sanitizeDownloadFilename(raw) {
 function streamMp4WithByteRanges(filePath, fileName, req, res) {
   let stat;
   try {
-    stat = fs8.statSync(filePath);
+    stat = fs9.statSync(filePath);
   } catch {
     res.status(404).json({ ok: false, error: "Video file not accessible" });
     return;
@@ -12248,7 +13145,7 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     res.status(206);
     res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
     res.setHeader("Content-Length", String(chunkSize));
-    const stream2 = fs8.createReadStream(filePath, { start, end });
+    const stream2 = fs9.createReadStream(filePath, { start, end });
     stream2.on("error", () => {
       if (!res.headersSent) res.status(500).end();
     });
@@ -12256,7 +13153,7 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     return;
   }
   res.setHeader("Content-Length", String(totalSize));
-  const stream = fs8.createReadStream(filePath);
+  const stream = fs9.createReadStream(filePath);
   stream.on("error", () => {
     if (!res.headersSent) res.status(500).end();
   });
@@ -12420,7 +13317,7 @@ function registerClipsRoutes(app2) {
   app2.post(
     "/api/clips/render-mp4",
     clipRenderRateLimit,
-    express2.raw({
+    express3.raw({
       type: ["video/*", "application/octet-stream", "application/x-riffan-av"],
       limit: "95mb"
     }),
@@ -12447,24 +13344,24 @@ function registerClipsRoutes(app2) {
       const clipTitle = sanitizeClipText(String(req.query.title || ""), 46);
       const scoreLabel = sanitizeClipText(String(req.query.scoreLabel || ""), 28);
       const downloadName = sanitizeDownloadFilename(String(req.query.filename || "riffantv_goal"));
-      const hasLogoMark = fs8.existsSync(LOGO_MARK_PATH);
+      const hasLogoMark = fs9.existsSync(LOGO_MARK_PATH);
       const contentType = String(req.headers["content-type"] || "").toLowerCase();
       const rawInputFormat = String(req.query.inputFormat || "").toLowerCase();
       const inputFormat = rawInputFormat === "ts" || contentType.includes("mp2t") ? "ts" : rawInputFormat === "fmp4" ? "fmp4" : rawInputFormat === "mp4" || contentType.includes("mp4") ? "mp4" : "webm";
       const { videoBuffer, audioBuffer } = parseDemuxedAvPacket(rawBuffer);
-      const jobDir = path8.join(os5.tmpdir(), `riffan-clip-${crypto6.randomUUID()}`);
+      const jobDir = path9.join(os9.tmpdir(), `riffan-clip-${crypto6.randomUUID()}`);
       const ext = inputFormat === "ts" ? "ts" : inputFormat === "fmp4" || inputFormat === "mp4" ? "mp4" : "webm";
-      const inputPath = path8.join(jobDir, `input.${ext}`);
-      const audioInputPath = audioBuffer ? path8.join(jobDir, `audio.${ext}`) : null;
-      const outputPath = path8.join(jobDir, "output.mp4");
-      const posterPath = path8.join(jobDir, "poster.jpg");
+      const inputPath = path9.join(jobDir, `input.${ext}`);
+      const audioInputPath = audioBuffer ? path9.join(jobDir, `audio.${ext}`) : null;
+      const outputPath = path9.join(jobDir, "output.mp4");
+      const posterPath = path9.join(jobDir, "poster.jpg");
       let detectedAudioPeakSec = null;
       try {
         await runWithClipRenderQueue(async () => {
-          await fs8.promises.mkdir(jobDir, { recursive: true });
-          await fs8.promises.writeFile(inputPath, videoBuffer);
+          await fs9.promises.mkdir(jobDir, { recursive: true });
+          await fs9.promises.writeFile(inputPath, videoBuffer);
           if (audioBuffer && audioInputPath) {
-            await fs8.promises.writeFile(audioInputPath, audioBuffer);
+            await fs9.promises.writeFile(audioInputPath, audioBuffer);
           }
           if (autoCenterAudio && startOffsetSec === null && trimLastSec === 0) {
             const audioEnvelope = await detectAudioPeakEnvelope(
@@ -12530,7 +13427,7 @@ function registerClipsRoutes(app2) {
           }
         });
         const [mp4Bytes, finalDuration] = await Promise.all([
-          fs8.promises.readFile(outputPath),
+          fs9.promises.readFile(outputPath),
           probeClipDurationSec(outputPath)
         ]);
         const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration);
@@ -12556,12 +13453,12 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_render_mp4_failed");
         res.status(500).json({ ok: false, error: "Unable to render MP4 clip" });
       } finally {
-        await fs8.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs9.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
   );
-  app2.post("/api/clips/capture-live", clipRenderRateLimit, express2.json({ limit: "16kb" }), async (req, res) => {
+  app2.post("/api/clips/capture-live", clipRenderRateLimit, express3.json({ limit: "16kb" }), async (req, res) => {
     req.setTimeout(7e4);
     res.setTimeout(7e4);
     const streamUrl = String(req.body?.streamUrl || "").trim();
@@ -12578,20 +13475,20 @@ function registerClipsRoutes(app2) {
     const matchTitle = sanitizeClipText(String(req.body?.matchTitle || clipTitle), 64);
     const scoreLabel = sanitizeClipText(String(req.body?.scoreLabel || ""), 28);
     const minuteLabel = sanitizeClipText(String(req.body?.minuteLabel || "EN VIVO"), 24);
-    const hasLogoMark = fs8.existsSync(LOGO_MARK_PATH);
+    const hasLogoMark = fs9.existsSync(LOGO_MARK_PATH);
     const tail = await downloadHlsTailBuffer(streamUrl, targetDuration + 10).catch(() => null);
     if (!tail || tail.buffer.length < 4096) {
       res.status(422).json({ ok: false, error: "No hay segmentos HLS descargables en el servidor para esta se\xF1al" });
       return;
     }
-    const jobDir = path8.join(os5.tmpdir(), `riffan-livecap-${crypto6.randomUUID()}`);
-    const inputPath = path8.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
-    const outputPath = path8.join(jobDir, "output.mp4");
-    const posterPath = path8.join(jobDir, "poster.jpg");
+    const jobDir = path9.join(os9.tmpdir(), `riffan-livecap-${crypto6.randomUUID()}`);
+    const inputPath = path9.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
+    const outputPath = path9.join(jobDir, "output.mp4");
+    const posterPath = path9.join(jobDir, "poster.jpg");
     try {
       await runWithClipRenderQueue(async () => {
-        await fs8.promises.mkdir(jobDir, { recursive: true });
-        await fs8.promises.writeFile(inputPath, tail.buffer);
+        await fs9.promises.mkdir(jobDir, { recursive: true });
+        await fs9.promises.writeFile(inputPath, tail.buffer);
         const audioEnv = await detectAudioPeakEnvelope(inputPath, tail.inputFormat).catch(() => null);
         let startOffsetSec = null;
         if (audioEnv?.peakSec !== null && audioEnv?.peakSec !== void 0 && audioEnv.durationSec > targetDuration + 2) {
@@ -12617,7 +13514,7 @@ function registerClipsRoutes(app2) {
         await runFfmpegClipRenderWithTextFallback(ffArgs);
       });
       const [mp4Bytes, finalDuration] = await Promise.all([
-        fs8.promises.readFile(outputPath),
+        fs9.promises.readFile(outputPath),
         probeClipDurationSec(outputPath)
       ]);
       const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration);
@@ -12652,26 +13549,26 @@ function registerClipsRoutes(app2) {
       logger.warn({ err: err?.message }, "clip_capture_live_failed");
       res.status(500).json({ ok: false, error: "Error capturando se\xF1al en vivo desde servidor" });
     } finally {
-      await fs8.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+      await fs9.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
   app2.post(
     "/api/clips/publish",
     clipPublishRateLimit,
-    express2.raw({ type: ["video/mp4", "application/octet-stream"], limit: "35mb" }),
+    express3.raw({ type: ["video/mp4", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const mp4Buffer = Buffer.isBuffer(req.body) ? req.body : null;
       if (!mp4Buffer || mp4Buffer.length < 1024) {
         res.status(400).json({ ok: false, error: "MP4 body required" });
         return;
       }
-      const jobDir = path8.join(os5.tmpdir(), `riffan-pub-${crypto6.randomUUID()}`);
-      const mp4Temp = path8.join(jobDir, "clip.mp4");
-      const posterTemp = path8.join(jobDir, "poster.jpg");
+      const jobDir = path9.join(os9.tmpdir(), `riffan-pub-${crypto6.randomUUID()}`);
+      const mp4Temp = path9.join(jobDir, "clip.mp4");
+      const posterTemp = path9.join(jobDir, "poster.jpg");
       try {
-        await fs8.promises.mkdir(jobDir, { recursive: true });
-        await fs8.promises.writeFile(mp4Temp, mp4Buffer);
+        await fs9.promises.mkdir(jobDir, { recursive: true });
+        await fs9.promises.writeFile(mp4Temp, mp4Buffer);
         const dur = await probeClipDurationSec(mp4Temp);
         const posterBuf = await extractClipPosterBuffer(mp4Temp, posterTemp, dur);
         const rec = await publishSharedGoalClip({
@@ -12698,7 +13595,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_publish_failed");
         res.status(500).json({ ok: false, error: "Failed to publish shared goal clip" });
       } finally {
-        await fs8.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs9.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -12706,12 +13603,12 @@ function registerClipsRoutes(app2) {
   app2.post(
     "/api/clips/thumbnails",
     clipRenderRateLimit,
-    express2.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
+    express3.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path8.join(os5.tmpdir(), `riffan-thumbs-${crypto6.randomUUID()}`);
+      const jobDir = path9.join(os9.tmpdir(), `riffan-thumbs-${crypto6.randomUUID()}`);
       try {
-        await fs8.promises.mkdir(jobDir, { recursive: true });
+        await fs9.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
         if (!inputPath) {
           const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
@@ -12719,8 +13616,8 @@ function registerClipsRoutes(app2) {
             res.status(400).json({ ok: false, error: "Clip source missing" });
             return;
           }
-          inputPath = path8.join(jobDir, "clip.mp4");
-          await fs8.promises.writeFile(inputPath, rawBuf);
+          inputPath = path9.join(jobDir, "clip.mp4");
+          await fs9.promises.writeFile(inputPath, rawBuf);
         }
         const analysis = await extractClipFilmstripAndPeaks(inputPath, jobDir, 7);
         res.setHeader("Cache-Control", "no-store");
@@ -12729,7 +13626,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_thumbnails_failed");
         res.status(500).json({ ok: false, error: "Unable to extract timeline thumbnails" });
       } finally {
-        await fs8.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs9.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -12737,17 +13634,17 @@ function registerClipsRoutes(app2) {
   app2.post(
     "/api/clips/trim-mp4",
     clipRenderRateLimit,
-    express2.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
+    express3.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const startSec = Math.max(0, Number(req.query.startSec ?? 0));
       const endSec = Math.max(startSec + 3, Number(req.query.endSec ?? 28));
       const durSec = Math.min(180, Math.max(3, Number((endSec - startSec).toFixed(2))));
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path8.join(os5.tmpdir(), `riffan-trim-${crypto6.randomUUID()}`);
-      const outputPath = path8.join(jobDir, "trimmed.mp4");
-      const posterPath = path8.join(jobDir, "poster.jpg");
+      const jobDir = path9.join(os9.tmpdir(), `riffan-trim-${crypto6.randomUUID()}`);
+      const outputPath = path9.join(jobDir, "trimmed.mp4");
+      const posterPath = path9.join(jobDir, "poster.jpg");
       try {
-        await fs8.promises.mkdir(jobDir, { recursive: true });
+        await fs9.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
         if (!inputPath) {
           const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
@@ -12755,13 +13652,15 @@ function registerClipsRoutes(app2) {
             res.status(400).json({ ok: false, error: "Clip buffer missing" });
             return;
           }
-          inputPath = path8.join(jobDir, "input.mp4");
-          await fs8.promises.writeFile(inputPath, rawBuf);
+          inputPath = path9.join(jobDir, "input.mp4");
+          await fs9.promises.writeFile(inputPath, rawBuf);
         }
         await runWithClipRenderQueue(async () => {
           await runFfmpegClipRender(
             [
               "-y",
+              "-threads",
+              "1",
               "-ss",
               startSec.toFixed(2),
               "-i",
@@ -12788,7 +13687,7 @@ function registerClipsRoutes(app2) {
           );
         });
         const [mp4Bytes, finalDuration] = await Promise.all([
-          fs8.promises.readFile(outputPath),
+          fs9.promises.readFile(outputPath),
           probeClipDurationSec(outputPath)
         ]);
         const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration);
@@ -12805,12 +13704,12 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_trim_mp4_failed");
         res.status(500).json({ ok: false, error: "Unable to trim MP4 clip" });
       } finally {
-        await fs8.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs9.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
   );
-  app2.post("/api/clips/compile-highlights", clipRenderRateLimit, express2.json({ limit: "32kb" }), async (req, res) => {
+  app2.post("/api/clips/compile-highlights", clipRenderRateLimit, express3.json({ limit: "32kb" }), async (req, res) => {
     req.setTimeout(105e3);
     res.setTimeout(105e3);
     const rawIds = Array.isArray(req.body?.clipIds) ? req.body.clipIds : [];
@@ -12830,22 +13729,22 @@ function registerClipsRoutes(app2) {
     const aspectRatio = String(req.body?.aspectRatio || "16:9") === "9:16" ? "9:16" : "16:9";
     const chapterLabels = Array.isArray(req.body?.chapterLabels) ? req.body.chapterLabels.map((l) => sanitizeClipText(String(l || ""), 40)).slice(0, 12) : void 0;
     const transitionSec = typeof req.body?.transitionSec === "number" && Number.isFinite(req.body.transitionSec) ? Math.min(0.6, Math.max(0, req.body.transitionSec)) : 0.3;
-    const jobDir = path8.join(os5.tmpdir(), `riffan-reel-${crypto6.randomUUID()}`);
-    const outputPath = path8.join(jobDir, "highlights.mp4");
-    const posterPath = path8.join(jobDir, "poster.jpg");
+    const jobDir = path9.join(os9.tmpdir(), `riffan-reel-${crypto6.randomUUID()}`);
+    const outputPath = path9.join(jobDir, "highlights.mp4");
+    const posterPath = path9.join(jobDir, "poster.jpg");
     try {
       await runWithClipRenderQueue(async () => {
-        await fs8.promises.mkdir(jobDir, { recursive: true });
-        await compileHighlightsConcat(resolvedFiles, outputPath, title, {
+        await fs9.promises.mkdir(jobDir, { recursive: true });
+        await compileHighlightsConcatTurbo(resolvedFiles, outputPath, title, jobDir, {
           aspectRatio,
           chapterLabels,
-          loudnorm: true,
+          loudnorm: false,
           transitionSec,
-          threads: 2
+          threads: 1
         });
       });
       const [mp4Bytes, finalDuration] = await Promise.all([
-        fs8.promises.readFile(outputPath),
+        fs9.promises.readFile(outputPath),
         probeClipDurationSec(outputPath)
       ]);
       const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration);
@@ -12879,7 +13778,7 @@ function registerClipsRoutes(app2) {
       logger.warn({ err: err?.message }, "clip_compile_highlights_failed");
       res.status(500).json({ ok: false, error: "Unable to compile highlights MP4" });
     } finally {
-      await fs8.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+      await fs9.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -13003,7 +13902,7 @@ function registerClipsRoutes(app2) {
       }))
     });
   });
-  app2.post("/api/clips/match-recap", clipRenderRateLimit, express2.json({ limit: "32kb" }), async (req, res) => {
+  app2.post("/api/clips/match-recap", clipRenderRateLimit, express3.json({ limit: "32kb" }), async (req, res) => {
     req.setTimeout(105e3);
     res.setTimeout(105e3);
     const homeTeam = sanitizeClipText(String(req.body?.homeTeam || ""), 48);
@@ -13073,7 +13972,7 @@ function registerClipsRoutes(app2) {
     const deleted = await deleteMatchRecap(recapId);
     res.json({ success: deleted });
   });
-  app2.post("/api/clips/movie-recap", clipRenderRateLimit, express2.json({ limit: "256kb" }), async (req, res) => {
+  app2.post("/api/clips/movie-recap", clipRenderRateLimit, express3.json({ limit: "256kb" }), async (req, res) => {
     const title = String(req.body?.title || "").trim();
     if (!title) {
       res.status(400).json({ success: false, error: "Movie title required" });
@@ -13212,11 +14111,14 @@ function registerClipsRoutes(app2) {
 
 // server/routes/sports.ts
 init_logger();
+init_footballLiveService();
+init_liveGoalStreamService();
+init_liveScoreFallback();
 
 // server/services/channelHealthMonitor.ts
 init_logger();
 init_distributedStore();
-import fs10 from "fs";
+import fs11 from "fs";
 
 // server/services/belix/belixXtreamClient.ts
 init_env();
@@ -13273,7 +14175,7 @@ function getFallbackBelixSessionCreds() {
 var belixResolvedAliasCache = new LruTtlCache(200, 2e4);
 
 // server/services/providers/xtreamMultiProviderService.ts
-import { execFile as execFile5, spawn as spawn7 } from "node:child_process";
+import { execFile as execFile5, spawn as spawn8 } from "node:child_process";
 import { promisify } from "node:util";
 
 // server/config/defaultProviders.ts
@@ -13416,24 +14318,24 @@ function getProviderReliabilityScore(providerId) {
 
 // server/services/providers/xtreamArtworkSeal.ts
 import crypto7 from "node:crypto";
-import fs9 from "node:fs";
-import path9 from "node:path";
+import fs10 from "node:fs";
+import path10 from "node:path";
 function resolvePersistentArtworkSecret() {
   const fromEnv = String(process.env.PROVIDER_ARTWORK_SECRET || "").trim();
   if (fromEnv) return fromEnv;
   if (process.env.NODE_ENV === "test" || Boolean(process.env.VITEST)) {
     return "test-artwork-seal-secret-key";
   }
-  const keyDir = path9.resolve(process.cwd(), ".cache");
-  const keyFile = path9.join(keyDir, "artwork-seal.key");
+  const keyDir = path10.resolve(process.cwd(), ".cache");
+  const keyFile = path10.join(keyDir, "artwork-seal.key");
   try {
-    if (fs9.existsSync(keyFile)) {
-      const existing = fs9.readFileSync(keyFile, "utf8").trim();
+    if (fs10.existsSync(keyFile)) {
+      const existing = fs10.readFileSync(keyFile, "utf8").trim();
       if (existing.length >= 32) return existing;
     }
-    if (!fs9.existsSync(keyDir)) fs9.mkdirSync(keyDir, { recursive: true });
+    if (!fs10.existsSync(keyDir)) fs10.mkdirSync(keyDir, { recursive: true });
     const generated = crypto7.randomBytes(32).toString("hex");
-    fs9.writeFileSync(keyFile, generated, { mode: 384 });
+    fs10.writeFileSync(keyFile, generated, { mode: 384 });
     return generated;
   } catch {
     return crypto7.randomBytes(32).toString("hex");
@@ -13896,12 +14798,13 @@ async function fetchProviderPlaylistText(targetUrl, referer, timeoutMs = 2400) {
   }
   return null;
 }
-async function resolveProviderLiveManifest(providerId, streamId, originPrefix = "") {
+async function resolveProviderLiveManifest(providerId, streamId, originPrefix = "", options) {
+  const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || "").replace(/\.m3u8$/i, "").trim();
   if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
   if (DEAD_XTREAM_STREAM_IDS.has(`${provider.id}:${cleanId}`)) return null;
-  const cacheKey = `${providerId}:${cleanId}:${originPrefix}`;
+  const cacheKey = `${providerId}:${cleanId}:${originPrefix}:${allowDvbTranscode ? "dvb" : "nodvb"}`;
   const cachedManifest = liveManifestResponseCache.get(cacheKey);
   if (cachedManifest) return cachedManifest;
   const existingInFlight = inFlightLiveManifestMap.get(cacheKey);
@@ -13942,9 +14845,11 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       const p = encodeURIComponent(account.password);
       const tsUrl = `${cleanOrigin}/live/${u}/${p}/${idEnc}.ts`;
       await assertSafeProxyUrl(tsUrl);
-      const warmPath = getActiveDvbSessionPath(tsUrl, "hd");
+      const warmPath = getActiveDvbSessionPath(tsUrl, "hd", allowDvbTranscode);
       if (warmPath) {
-        const warmManifest = readLiveDvbPlaylistForIptv(warmPath, originPrefix);
+        const warmManifest = readLiveDvbPlaylistForIptv(warmPath, originPrefix, {
+          touchSession: allowDvbTranscode
+        });
         if (warmManifest) {
           activeAccountIndexMap.set(provider.id, index);
           recordAccountSuccessMeta(provider.id, account);
@@ -13985,7 +14890,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
           continue;
         }
       }
-      if (!isTestEnv && Date.now() <= resolveDeadline - 800) {
+      if (allowDvbTranscode && !isTestEnv && Date.now() <= resolveDeadline - 800) {
         const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer).catch(() => null);
         if (dvbPath) {
           const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
@@ -13999,7 +14904,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
           }
         }
       }
-      if (preferredProto === "ts" && !accountIsCooling && Date.now() <= resolveDeadline) {
+      if ((preferredProto === "ts" || !allowDvbTranscode) && !accountIsCooling && Date.now() <= resolveDeadline) {
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
@@ -14196,7 +15101,9 @@ async function probeChannelTrack(track, options) {
     if (provMatch) {
       const t02 = Date.now();
       const manifest2 = await Promise.race([
-        resolveProviderLiveManifest(decodeURIComponent(provMatch[1]), decodeURIComponent(provMatch[2]), ""),
+        resolveProviderLiveManifest(decodeURIComponent(provMatch[1]), decodeURIComponent(provMatch[2]), "", {
+          allowDvbTranscode: false
+        }),
         new Promise((resolve) => setTimeout(() => resolve(null), options?.timeoutMs ?? 2600))
       ]).catch(() => null);
       const latencyMs2 = Math.max(1, Date.now() - t02);
@@ -14239,7 +15146,7 @@ async function probeChannelTrack(track, options) {
     }
     const t0 = Date.now();
     const manifest = await Promise.race([
-      resolveProviderLiveManifest(providerId, streamId, ""),
+      resolveProviderLiveManifest(providerId, streamId, "", { allowDvbTranscode: false }),
       new Promise((resolve) => setTimeout(() => resolve(null), options?.timeoutMs ?? 2500))
     ]).catch(() => null);
     const latencyMs = Math.max(1, Date.now() - t0);
@@ -14520,8 +15427,8 @@ var ChannelHealthMonitor = class {
   hydrateFromDisk() {
     if (process.env.VITEST) return;
     try {
-      if (fs10.existsSync(CHANNEL_HEALTH_SNAPSHOT_PATH)) {
-        const parsed = JSON.parse(fs10.readFileSync(CHANNEL_HEALTH_SNAPSHOT_PATH, "utf8"));
+      if (fs11.existsSync(CHANNEL_HEALTH_SNAPSHOT_PATH)) {
+        const parsed = JSON.parse(fs11.readFileSync(CHANNEL_HEALTH_SNAPSHOT_PATH, "utf8"));
         this.importTrackStatuses(parsed);
       }
     } catch {
@@ -14548,7 +15455,7 @@ var ChannelHealthMonitor = class {
       this.persistTimer = null;
       const snapshot = this.getAllTrackStatuses();
       if (Object.keys(snapshot).length === 0) return;
-      void fs10.promises.writeFile(CHANNEL_HEALTH_SNAPSHOT_PATH, JSON.stringify(snapshot), "utf8").catch(() => {
+      void fs11.promises.writeFile(CHANNEL_HEALTH_SNAPSHOT_PATH, JSON.stringify(snapshot), "utf8").catch(() => {
       });
       void saveDistributedKey("channel-health:v1", snapshot, 1800).catch(() => {
       });
@@ -16995,9 +17902,9 @@ function sanitizeScrapedChannelLabel(rawLabel, idx = 1) {
   }
   return lbl.replace(/\b(disney\s*\+|star\s*\+|vix\s*\+|paramount\s*\+|peacock)\b/gi, "Directo").replace(/\s+/g, " ").trim();
 }
-function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTrack) {
+function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTrack, allowScraperFallback = false) {
   const b = broadcasterName.toLowerCase();
-  if (/\bdazn\s*laliga\b/.test(b)) {
+  if (allowScraperFallback && /\bdazn\s*laliga\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-daznll`,
       label: "DAZN LaLiga HD (Espa\xF1ol)",
@@ -17016,7 +17923,7 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
     });
     return;
   }
-  if (/m\+\s*laliga|movistar\s*laliga/.test(b) && !/(?:m\+\s*laliga|movistar\s*laliga)\s*(?:[2-9]|1\d)\b/.test(b)) {
+  if (allowScraperFallback && /m\+\s*laliga|movistar\s*laliga/.test(b) && !/(?:m\+\s*laliga|movistar\s*laliga)\s*(?:[2-9]|1\d)\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-mlaliga`,
       label: "M+ LaLiga HD (Espa\xF1ol)",
@@ -17035,7 +17942,7 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
     });
     return;
   }
-  if (/movistar\s*plus\+|m\+\s*plus|^movistar\+$/.test(b)) {
+  if (allowScraperFallback && /movistar\s*plus\+|m\+\s*plus|^movistar\+$/.test(b)) {
     pushTrack({
       id: `${matchId}-es-mplus`,
       label: "Movistar Plus+ HD (Espa\xF1ol)",
@@ -17046,7 +17953,7 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
     });
     return;
   }
-  if (/\bdazn\s*1\b/.test(b)) {
+  if (allowScraperFallback && /\bdazn\s*1\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn1`,
       label: "DAZN 1 HD (Espa\xF1ol)",
@@ -17057,7 +17964,7 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
     });
     return;
   }
-  if (/\bdazn\s*2\b/.test(b)) {
+  if (allowScraperFallback && /\bdazn\s*2\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn2`,
       label: "DAZN 2 HD (Espa\xF1ol)",
@@ -17068,7 +17975,7 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
     });
     return;
   }
-  if (/\bdazn\s*3\b/.test(b)) {
+  if (allowScraperFallback && /\bdazn\s*3\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn3`,
       label: "DAZN 3 HD (Espa\xF1ol)",
@@ -17079,7 +17986,7 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
     });
     return;
   }
-  if (/\bdazn\s*4\b/.test(b)) {
+  if (allowScraperFallback && /\bdazn\s*4\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn4`,
       label: "DAZN 4 HD (Espa\xF1ol)",
@@ -17090,7 +17997,7 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
     });
     return;
   }
-  if (/m\+\s*liga\s*de\s*campeones|movistar.*campeones|m\+\s*campeones/.test(b) && !/(?:liga\s*de\s*campeones|campeones)\s*(?:[2-9]|1\d)\b/.test(b)) {
+  if (allowScraperFallback && /m\+\s*liga\s*de\s*campeones|movistar.*campeones|m\+\s*campeones/.test(b) && !/(?:liga\s*de\s*campeones|campeones)\s*(?:[2-9]|1\d)\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-mucl`,
       label: "M+ Liga de Campeones HD (Espa\xF1ol)",
@@ -17109,7 +18016,7 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
     });
     return;
   }
-  if (/vamos/.test(b) && !/bar/.test(b)) {
+  if (allowScraperFallback && /vamos/.test(b) && !/bar/.test(b)) {
     pushTrack({
       id: `${matchId}-es-vamos`,
       label: "Movistar Vamos HD (Espa\xF1ol)",
@@ -17120,7 +18027,7 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
     });
     return;
   }
-  if (/hypermotion/.test(b)) {
+  if (allowScraperFallback && /hypermotion/.test(b)) {
     pushTrack({
       id: `${matchId}-es-mhyper`,
       label: "LaLiga TV Hypermotion HD (Espa\xF1ol)",
@@ -17183,9 +18090,9 @@ function mapConfirmedSpanishBroadcasterToTracks(matchId, broadcasterName, pushTr
     });
   }
 }
-function mapConfirmedEnglishBroadcasterToTracks(matchId, broadcasterName, pushTrack) {
+function mapConfirmedEnglishBroadcasterToTracks(matchId, broadcasterName, pushTrack, allowScraperFallback = false) {
   const b = broadcasterName.toLowerCase();
-  if (/sky sports|tnt sports/.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
+  if (allowScraperFallback && /sky sports|tnt sports/.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
     pushTrack({
       id: `${matchId}-en-tnt`,
       label: "TNT Sports / UK Football HD",
@@ -17355,7 +18262,7 @@ function buildFootballMatchChannels(params) {
     }
   }
   for (const esName of verifiedSchedule?.esBroadcasterNames || []) {
-    mapConfirmedSpanishBroadcasterToTracks(matchId, esName, pushTrack);
+    mapConfirmedSpanishBroadcasterToTracks(matchId, esName, pushTrack, false);
   }
   const enNames = verifiedSchedule?.enBroadcasterNames || [];
   if (enNames.length > 0) {
@@ -17367,7 +18274,7 @@ function buildFootballMatchChannels(params) {
     }
   }
   for (const enName of enNames) {
-    mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack);
+    mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack, false);
   }
   for (const hkName of verifiedSchedule?.hkBroadcasterNames || []) {
     if (/\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i.test(hkName)) continue;
@@ -17393,61 +18300,89 @@ function buildFootballMatchChannels(params) {
       });
     }
   }
-  let feedCounter = 1;
-  for (const sm of scrapedMatches) {
-    if (sm.is247Channel) continue;
-    if (doesScrapedEventMatchFixture(homeTeam, awayTeam, sm)) {
-      for (const ch of sm.channels || []) {
-        const cleanedLabel = sanitizeScrapedChannelLabel(ch.label, feedCounter++);
-        pushTrack({
-          id: `${matchId}-live-${channels.length + 1}`,
-          label: cleanedLabel,
-          lang: ch.lang || "ES",
-          quality: ch.quality || "1080p",
-          sourceUrl: ch.sourceUrl,
-          resolverType: ch.resolverType || "sports_channel"
-        });
-      }
+  const isPrimaryIptvOrTdtTrack = (tr) => {
+    const u = String(tr.sourceUrl || "").trim();
+    const isScraperHost = /(?:streamxhd\.sbs|streamxhd1\.com|footunder\.online|tilinhd\.lol|rojadirecta|rbtv)/i.test(u);
+    return !isScraperHost && tr.resolverType !== "sports_channel" && (/^\/api\/(?:providers\/live|iptv\/live|belix\/stream)\//i.test(u) || tr.resolverType === "tdt_hls" && (tr.lang === "ES" || tr.lang === "EN"));
+  };
+  const hasPrimaryEsIptv = channels.some((tr) => tr.lang === "ES" && isPrimaryIptvOrTdtTrack(tr));
+  const hasPrimaryEnIptv = channels.some((tr) => tr.lang === "EN" && isPrimaryIptvOrTdtTrack(tr));
+  const hasPrimaryIptvOrTdt = hasPrimaryEsIptv || hasPrimaryEnIptv;
+  if (!hasPrimaryEsIptv) {
+    for (const esName of verifiedSchedule?.esBroadcasterNames || []) {
+      mapConfirmedSpanishBroadcasterToTracks(matchId, esName, pushTrack, true);
     }
   }
-  if (channels.length > 0) {
-    try {
-      const curatedRbtv = getCuratedRbtvChannels();
-      const nonFootballSportRe = /\b(f1|formula\s*1|motogp|moto\s*2|moto\s*3|nba|cricket|ufc|boxing|nfl|tenis|tennis|golf|padel|baloncesto|basketball|euroliga|acb|nhl|mlb)\b/i;
-      const slugLower = String(league.slug || "").toLowerCase();
-      let addedRbtv = 0;
-      for (const rCh of curatedRbtv) {
-        if (addedRbtv >= 3) break;
-        const chText = `${rCh.name} ${rCh.network}`.toLowerCase();
-        if (nonFootballSportRe.test(chText)) continue;
-        if (slugLower === "esp.1" && !/(laliga|movistar|dazn|espn|bein|tnt|sky|eurosport|vamos|gol)/i.test(chText)) {
-          continue;
-        }
-        const primaryTrack = (rCh.channels || []).find((tr) => !isDisallowedRbtvTrack(tr));
-        if (!primaryTrack) continue;
-        const cleanLabel = String(primaryTrack.label || rCh.name).replace(/^RBTV\+\s*·\s*/i, "").trim();
-        const inferredLang = primaryTrack.lang || (/\b(uk|sky sports|tnt|espn\b|bein english|fox|cbs)\b/i.test(cleanLabel) ? "EN" : "ES");
-        const beforeLen = channels.length;
-        pushTrack({
-          ...primaryTrack,
-          id: `${matchId}-rbtv-${addedRbtv + 1}`,
-          label: `RBTV+ \xB7 ${cleanLabel}`,
-          lang: inferredLang
-        });
-        if (channels.length > beforeLen) {
-          addedRbtv += 1;
+  if (!hasPrimaryEnIptv) {
+    for (const enName of enNames) {
+      mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack, true);
+    }
+  }
+  if (!hasPrimaryIptvOrTdt) {
+    let feedCounter = 1;
+    for (const sm of scrapedMatches) {
+      if (sm.is247Channel) continue;
+      if (doesScrapedEventMatchFixture(homeTeam, awayTeam, sm)) {
+        for (const ch of sm.channels || []) {
+          const cleanedLabel = sanitizeScrapedChannelLabel(ch.label, feedCounter++);
+          pushTrack({
+            id: `${matchId}-live-${channels.length + 1}`,
+            label: cleanedLabel,
+            lang: ch.lang || "ES",
+            quality: ch.quality || "1080p",
+            sourceUrl: ch.sourceUrl,
+            resolverType: ch.resolverType || "sports_channel"
+          });
         }
       }
-    } catch {
+    }
+    if (channels.length > 0) {
+      try {
+        const curatedRbtv = getCuratedRbtvChannels();
+        const nonFootballSportRe = /\b(f1|formula\s*1|motogp|moto\s*2|moto\s*3|nba|cricket|ufc|boxing|nfl|tenis|tennis|golf|padel|baloncesto|basketball|euroliga|acb|nhl|mlb)\b/i;
+        const slugLower = String(league.slug || "").toLowerCase();
+        let addedRbtv = 0;
+        for (const rCh of curatedRbtv) {
+          if (addedRbtv >= 3) break;
+          const chText = `${rCh.name} ${rCh.network}`.toLowerCase();
+          if (nonFootballSportRe.test(chText)) continue;
+          if (slugLower === "esp.1" && !/(laliga|movistar|dazn|espn|bein|tnt|sky|eurosport|vamos|gol)/i.test(chText)) {
+            continue;
+          }
+          const primaryTrack = (rCh.channels || []).find((tr) => !isDisallowedRbtvTrack(tr));
+          if (!primaryTrack) continue;
+          const cleanLabel = String(primaryTrack.label || rCh.name).replace(/^RBTV\+\s*·\s*/i, "").trim();
+          const inferredLang = primaryTrack.lang || (/\b(uk|sky sports|tnt|espn\b|bein english|fox|cbs)\b/i.test(cleanLabel) ? "EN" : "ES");
+          const beforeLen = channels.length;
+          pushTrack({
+            ...primaryTrack,
+            id: `${matchId}-rbtv-${addedRbtv + 1}`,
+            label: `RBTV+ \xB7 ${cleanLabel}`,
+            lang: inferredLang
+          });
+          if (channels.length > beforeLen) {
+            addedRbtv += 1;
+          }
+        }
+      } catch {
+      }
     }
   }
   if (channels.length === 0) return [];
+  const hasDaznLaLigaSchedule = allEsNames.some((n) => /dazn\s*la\s*liga/i.test(n));
+  const hasMovistarLaLigaSchedule = allEsNames.some((n) => /movistar\s*la\s*liga|m\+\s*la\s*liga/i.test(n));
+  let finalChannels = channels;
+  if (hasDaznLaLigaSchedule && !hasMovistarLaLigaSchedule) {
+    finalChannels = channels.filter((tr) => !/movistar\s*la\s*liga|m\+\s*la\s*liga/i.test(tr.label || ""));
+  } else if (hasMovistarLaLigaSchedule && !hasDaznLaLigaSchedule) {
+    finalChannels = channels.filter((tr) => !/dazn\s*la\s*liga/i.test(tr.label || ""));
+  }
   const isRbtvBackupTrack = (c) => {
     const idLow = String(c.id || "").toLowerCase();
     const lblLow = String(c.label || "").toLowerCase();
     return idLow.includes("-rbtv-") || lblLow.startsWith("rbtv+");
   };
-  const sorted = sortTracksWithDaznPriority(channels, league.slug, preferredLang);
+  const sorted = sortTracksWithDaznPriority(finalChannels, league.slug, preferredLang);
   const primaryTracks = sorted.filter((c) => !isRbtvBackupTrack(c));
   const rbtvBackups = sorted.filter((c) => isRbtvBackupTrack(c)).slice(0, 3);
   const esTracks = primaryTracks.filter((c) => c.lang === "ES").slice(0, 16);
@@ -17458,7 +18393,11 @@ function buildFootballMatchChannels(params) {
   return preferredLang === "EN" ? [...enTracks, ...esTracks, ...hkTwTracks, ...zhTracks, ...others, ...rbtvBackups] : preferredLang === "ZH" ? [...zhTracks, ...hkTwTracks, ...esTracks, ...enTracks, ...others, ...rbtvBackups] : [...esTracks, ...enTracks, ...hkTwTracks, ...zhTracks, ...others, ...rbtvBackups];
 }
 
+// server/routes/sportsHelpers/upcomingCalendarHelper.ts
+init_footballLiveService();
+
 // server/services/tvScheduleVerifier.ts
+init_teamMatchingAndFotmobDay();
 var fotmobTvCache = new LruTtlCache(600, 30 * 60 * 1e3);
 var cntvDayCache = new LruTtlCache(60, 45 * 60 * 1e3);
 var BEIJING_DATE_KEY_FMT = new Intl.DateTimeFormat("en-CA", {
@@ -18177,6 +19116,9 @@ async function fetchExtendedFootballCalendar(scope, scrapedMatches, timeZone = "
   }
   return list;
 }
+
+// server/routes/sports.ts
+init_standingsParser();
 
 // server/data/tdtDaznSportsChannels.ts
 var TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS = [
@@ -19039,135 +19981,8 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
 // server/services/chiringuitoLiveService.ts
 var resolutionCache = new LruTtlCache(12, 45 * 1e3);
 
-// server/services/livePushHub.ts
-init_logger();
-var LivePushHub = class {
-  publicClients = /* @__PURE__ */ new Map();
-  adminClients = /* @__PURE__ */ new Map();
-  heartbeatTimer = null;
-  adminTickerTimer = null;
-  totalBroadcasts = 0;
-  adminSnapshotProvider = null;
-  setAdminSnapshotProvider(fn) {
-    this.adminSnapshotProvider = fn;
-  }
-  start() {
-    if (!this.heartbeatTimer) {
-      this.heartbeatTimer = setInterval(() => {
-        runtimeMetrics.sampleSystemTick();
-        this.broadcastPublic("heartbeat", { ts: Date.now() });
-      }, 15e3);
-      this.heartbeatTimer.unref?.();
-    }
-    if (!this.adminTickerTimer) {
-      this.adminTickerTimer = setInterval(() => {
-        if (this.adminClients.size === 0 || !this.adminSnapshotProvider) return;
-        void Promise.resolve(this.adminSnapshotProvider()).then((snap) => {
-          this.broadcastAdmin("admin:telemetry", snap);
-        }).catch((err) => {
-          logger.debug({ err }, "admin_sse_snapshot_error");
-        });
-      }, 2500);
-      this.adminTickerTimer.unref?.();
-    }
-  }
-  stop() {
-    Promise.resolve().then(() => (init_footballGoalPushService(), footballGoalPushService_exports)).then((m) => m.stopFootballGoalPushWatcher()).catch(() => {
-    });
-    if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
-    }
-    if (this.adminTickerTimer) {
-      clearInterval(this.adminTickerTimer);
-      this.adminTickerTimer = null;
-    }
-    for (const c of this.publicClients.values()) {
-      try {
-        c.res.end();
-      } catch {
-      }
-    }
-    for (const c of this.adminClients.values()) {
-      try {
-        c.res.end();
-      } catch {
-      }
-    }
-    this.publicClients.clear();
-    this.adminClients.clear();
-  }
-  writeSse(res, event, data) {
-    if (res.writableEnded || res.destroyed) return false;
-    try {
-      res.write(`event: ${event}
-data: ${JSON.stringify(data)}
-
-`);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  attachPublicClient(req, res) {
-    const id = `sse-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders?.();
-    this.publicClients.set(id, { id, res, connectedAt: Date.now() });
-    this.writeSse(res, "connected", { id, ts: Date.now() });
-    req.on("close", () => {
-      this.publicClients.delete(id);
-    });
-  }
-  attachAdminClient(req, res) {
-    const id = `admin-sse-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders?.();
-    this.adminClients.set(id, { id, res, connectedAt: Date.now() });
-    this.writeSse(res, "connected", { id, ts: Date.now() });
-    if (this.adminSnapshotProvider) {
-      void Promise.resolve(this.adminSnapshotProvider()).then((snap) => this.writeSse(res, "admin:telemetry", snap)).catch(() => {
-      });
-    }
-    req.on("close", () => {
-      this.adminClients.delete(id);
-    });
-  }
-  broadcastPublic(event, payload) {
-    if (this.publicClients.size === 0) return;
-    this.totalBroadcasts += 1;
-    for (const [id, client] of this.publicClients.entries()) {
-      if (!this.writeSse(client.res, event, payload)) {
-        this.publicClients.delete(id);
-      }
-    }
-  }
-  broadcastAdmin(event, payload) {
-    if (this.adminClients.size === 0) return;
-    this.totalBroadcasts += 1;
-    for (const [id, client] of this.adminClients.entries()) {
-      if (!this.writeSse(client.res, event, payload)) {
-        this.adminClients.delete(id);
-      }
-    }
-  }
-  getStats() {
-    return {
-      publicSseClients: this.publicClients.size,
-      adminSseClients: this.adminClients.size,
-      totalBroadcasts: this.totalBroadcasts
-    };
-  }
-};
-var livePushHub = new LivePushHub();
-
 // server/routes/sports.ts
+init_livePushHub();
 var cachedFootballBoard = null;
 var inFlightFootballBoards = /* @__PURE__ */ new Map();
 function orderBoardChannels(channels, leagueSlug, preferredLang = "ES") {
@@ -19808,7 +20623,7 @@ function createGracefulShutdownHandler(deps) {
 // server/mediaServer.ts
 dns3.setDefaultResultOrder("ipv4first");
 var MEDIA_PORT = Number(process.env.MEDIA_PORT || 3001);
-var app = express3();
+var app = express4();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
 app.use(

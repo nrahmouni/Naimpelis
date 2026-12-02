@@ -136,6 +136,8 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
     if (
       isDvbHeadendStream(targetUrl) &&
       req.query.raw_dvb !== '1' &&
+      req.query.probe !== '1' &&
+      req.headers['x-riffan-probe'] !== '1' &&
       req.method !== 'HEAD' &&
       process.env.NODE_ENV !== 'test' &&
       !process.env.VITEST

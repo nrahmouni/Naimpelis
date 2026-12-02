@@ -21,7 +21,7 @@ import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
 import { CATALA_LIVE_CHANNELS } from '../data/catalaRegistry.ts';
 import { isAnyBelixConnected, probeBelixTrackHealth } from './belix/belixXtreamClient.ts';
 import {
-  ensureLiveDvbCleanHlsSession,
+  getActiveDvbSessionPath,
   hasLiveDvbSessionReady,
   isDvbUpstreamCoolingDown,
 } from '../routes/proxies/dvbTranscoder.ts';
@@ -30,7 +30,6 @@ import { getIptvChannelById } from '../routes/iptvHelpers/iptvChannelRegistry.ts
 import {
   probeProviderLiveHealth,
   probeProviderStreamAlive,
-  resolveProviderLiveManifest,
 } from './providers/xtreamMultiProviderService.ts';
 import { extractLiveSportsHlsDirect, fetchSportsHtmlHop } from '../extractors/sportsExtractor.ts';
 import { verifyM3u8AudioAndVideo } from '../extractors/h264FrameValidator.ts';
@@ -1152,7 +1151,14 @@ export function registerPrePlaybackRoutes(app: Express): void {
             if (graceTimer) clearTimeout(graceTimer);
             resolveWave();
           };
-          for (const entry of entries) {
+          let cursor = 0;
+          const workerCount = Math.min(2, entries.length);
+          const runNext = () => {
+            if (waveResolved) return;
+            const idx = cursor;
+            cursor += 1;
+            if (idx >= entries.length) return;
+            const entry = entries[idx];
             const isExplicitEntry = isExplicitPreferredTrack(entry.tr);
             const isTrustedEntry = isOfficialTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr);
             void verifyOne(entry)
@@ -1183,8 +1189,15 @@ export function registerPrePlaybackRoutes(app: Express): void {
               })
               .finally(() => {
                 pending -= 1;
-                if (pending <= 0) finishWave();
+                if (pending <= 0) {
+                  finishWave();
+                } else {
+                  runNext();
+                }
               });
+          };
+          for (let w = 0; w < workerCount; w += 1) {
+            runNext();
           }
         });
       };
@@ -1335,40 +1348,20 @@ export function registerPrePlaybackRoutes(app: Express): void {
           .filter(Boolean);
 
         let resolvedStreamUrl = primaryMatch.resolvedStreamUrl || primaryMatch.tr.sourceUrl;
-        if (!process.env.VITEST) {
-          const provLive = resolvedStreamUrl.match(/^\/api\/providers\/live\/([^/?#]+)\/([^/?#]+)/i);
-          if (provLive) {
-            await Promise.race([
-              resolveProviderLiveManifest(
-                decodeURIComponent(provLive[1]),
-                decodeURIComponent(provLive[2]).replace(/\.m3u8$/i, '')
-              ).catch(() => null),
-              new Promise((r) => setTimeout(() => r(null), 1_500)),
-            ]);
-          } else {
-            let innerUrl = resolvedStreamUrl;
-            let innerRef = '';
-            if (resolvedStreamUrl.startsWith('/api/hls-proxy')) {
-              try {
-                const parsed = new URL(resolvedStreamUrl, 'http://localhost');
-                innerUrl = parsed.searchParams.get('url') || resolvedStreamUrl;
-                innerRef = parsed.searchParams.get('referer') || '';
-              } catch {
-                // keep resolvedStreamUrl
-              }
+        if (!process.env.VITEST && !resolvedStreamUrl.startsWith('/api/providers/live/')) {
+          let innerUrl = resolvedStreamUrl;
+          if (resolvedStreamUrl.startsWith('/api/hls-proxy')) {
+            try {
+              const parsed = new URL(resolvedStreamUrl, 'http://localhost');
+              innerUrl = parsed.searchParams.get('url') || resolvedStreamUrl;
+            } catch {
+              // keep resolvedStreamUrl
             }
-            if (isDvbHeadendStream(innerUrl)) {
-              const warmedDvbPath = await Promise.race([
-                ensureLiveDvbCleanHlsSession(
-                  innerUrl,
-                  'hd',
-                  innerRef || resolveKnownUpstreamReferer(innerUrl) || ''
-                ).catch(() => null),
-                new Promise<null>((r) => setTimeout(() => r(null), 3_500)),
-              ]);
-              if (warmedDvbPath) {
-                resolvedStreamUrl = warmedDvbPath;
-              }
+          }
+          if (isDvbHeadendStream(innerUrl)) {
+            const warmedDvbPath = getActiveDvbSessionPath(innerUrl, 'hd', false);
+            if (warmedDvbPath) {
+              resolvedStreamUrl = warmedDvbPath;
             }
           }
         }

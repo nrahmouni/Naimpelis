@@ -1,3 +1,4 @@
+import os from 'os';
 import { spawn } from 'child_process';
 import { ENV } from '../config/env.ts';
 import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
@@ -39,6 +40,40 @@ const VISUAL_PROBE_TIMEOUT_MS = 3_900;
 
 const visualHealthCache = new LruTtlCache<string, VisualVerifyResult>(400, 45_000);
 let activeVisualProbes = 0;
+const visualProbeWaitQueue: Array<() => void> = [];
+
+function acquireVisualProbeSlot(maxWaitMs = 4_200): Promise<boolean> {
+  if (activeVisualProbes < MAX_CONCURRENT_VISUAL_PROBES) {
+    activeVisualProbes += 1;
+    return Promise.resolve(true);
+  }
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const grant = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      activeVisualProbes += 1;
+      resolve(true);
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const idx = visualProbeWaitQueue.indexOf(grant);
+      if (idx >= 0) visualProbeWaitQueue.splice(idx, 1);
+      resolve(false);
+    }, maxWaitMs);
+    visualProbeWaitQueue.push(grant);
+  });
+}
+
+function releaseVisualProbeSlot(): void {
+  activeVisualProbes = Math.max(0, activeVisualProbes - 1);
+  if (activeVisualProbes < MAX_CONCURRENT_VISUAL_PROBES) {
+    const next = visualProbeWaitQueue.shift();
+    if (next) next();
+  }
+}
 
 function normalizeVisualCacheKey(rawUrl: string): string {
   return String(rawUrl || '').trim();
@@ -318,10 +353,14 @@ async function resolveSafeVisualProbeTarget(
       }
     }
 
+    const cleanWithProbe = clean.includes('probe=1')
+      ? clean
+      : `${clean}${clean.includes('?') ? '&' : '?'}probe=1`;
     return {
-      probeUrl: `${getTrustedLocalOrigin()}${clean}`,
+      probeUrl: `${getTrustedLocalOrigin()}${cleanWithProbe}`,
       headers: {
         'User-Agent': CHROME_UA,
+        'x-riffan-probe': '1',
         Accept: '*/*',
       },
     };
@@ -391,7 +430,7 @@ function decodeTwoSmallRgbFrames(
       .map(([k, v]) => `${k}: ${v}`)
       .join('\r\n');
 
-    const args: string[] = ['-y', '-loglevel', 'error'];
+    const args: string[] = ['-y', '-loglevel', 'error', '-threads', '1'];
     if (headerLines) {
       args.push('-headers', `${headerLines}\r\n`);
     }
@@ -414,6 +453,11 @@ function decodeTwoSmallRgbFrames(
     );
 
     const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      if (child.pid) os.setPriority(child.pid, 15);
+    } catch {
+      // ignore
+    }
     const chunks: Buffer[] = [];
     let totalBytes = 0;
     let settled = false;
@@ -493,17 +537,17 @@ export async function probeVisualStreamHealth(opts: {
     };
   }
 
-  if (activeVisualProbes >= MAX_CONCURRENT_VISUAL_PROBES) {
+  const acquired = await acquireVisualProbeSlot(4_200);
+  if (!acquired) {
     return {
       status: 'unknown',
       confidence: 0,
-      reason: 'Sonda visual ocupada en segundo plano',
+      reason: 'Cola de análisis visual agotada temporalmente',
       checkedAt: Date.now(),
       latencyMs: Date.now() - startedAt,
     };
   }
 
-  activeVisualProbes += 1;
   try {
     const target = await resolveSafeVisualProbeTarget(rawUrl);
     if (!target) {
@@ -579,6 +623,6 @@ export async function probeVisualStreamHealth(opts: {
       latencyMs: Date.now() - startedAt,
     };
   } finally {
-    activeVisualProbes = Math.max(0, activeVisualProbes - 1);
+    releaseVisualProbeSlot();
   }
 }

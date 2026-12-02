@@ -13,7 +13,7 @@ import {
   buildClipFfmpegArgs,
   type ClipCropMode,
   type ClipInputFormat,
-  compileHighlightsConcat,
+  compileHighlightsConcatTurbo,
   detectAudioPeakEnvelope,
   detectHorizontalActionPanRatio,
   extractClipFilmstripAndPeaks,
@@ -751,6 +751,8 @@ export function registerClipsRoutes(app: express.Application): void {
           await runFfmpegClipRender(
             [
               '-y',
+              '-threads',
+              '1',
               '-ss',
               startSec.toFixed(2),
               '-i',
@@ -841,12 +843,12 @@ export function registerClipsRoutes(app: express.Application): void {
     try {
       await runWithClipRenderQueue(async () => {
         await fs.promises.mkdir(jobDir, { recursive: true });
-        await compileHighlightsConcat(resolvedFiles, outputPath, title, {
+        await compileHighlightsConcatTurbo(resolvedFiles, outputPath, title, jobDir, {
           aspectRatio,
           chapterLabels,
-          loudnorm: true,
+          loudnorm: false,
           transitionSec,
-          threads: 2,
+          threads: 1,
         });
       });
 

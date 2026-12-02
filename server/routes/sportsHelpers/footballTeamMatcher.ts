@@ -688,11 +688,12 @@ export function sanitizeScrapedChannelLabel(rawLabel?: string, idx = 1): string 
 function mapConfirmedSpanishBroadcasterToTracks(
   matchId: string,
   broadcasterName: string,
-  pushTrack: (tr: TrackRecord) => void
+  pushTrack: (tr: TrackRecord) => void,
+  allowScraperFallback = false
 ): void {
   const b = broadcasterName.toLowerCase();
 
-  if (/\bdazn\s*laliga\b/.test(b)) {
+  if (allowScraperFallback && /\bdazn\s*laliga\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-daznll`,
       label: 'DAZN LaLiga HD (Español)',
@@ -712,7 +713,7 @@ function mapConfirmedSpanishBroadcasterToTracks(
     return;
   }
 
-  if (/m\+\s*laliga|movistar\s*laliga/.test(b) && !/(?:m\+\s*laliga|movistar\s*laliga)\s*(?:[2-9]|1\d)\b/.test(b)) {
+  if (allowScraperFallback && /m\+\s*laliga|movistar\s*laliga/.test(b) && !/(?:m\+\s*laliga|movistar\s*laliga)\s*(?:[2-9]|1\d)\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-mlaliga`,
       label: 'M+ LaLiga HD (Español)',
@@ -732,7 +733,7 @@ function mapConfirmedSpanishBroadcasterToTracks(
     return;
   }
 
-  if (/movistar\s*plus\+|m\+\s*plus|^movistar\+$/.test(b)) {
+  if (allowScraperFallback && /movistar\s*plus\+|m\+\s*plus|^movistar\+$/.test(b)) {
     pushTrack({
       id: `${matchId}-es-mplus`,
       label: 'Movistar Plus+ HD (Español)',
@@ -744,7 +745,7 @@ function mapConfirmedSpanishBroadcasterToTracks(
     return;
   }
 
-  if (/\bdazn\s*1\b/.test(b)) {
+  if (allowScraperFallback && /\bdazn\s*1\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn1`,
       label: 'DAZN 1 HD (Español)',
@@ -755,7 +756,7 @@ function mapConfirmedSpanishBroadcasterToTracks(
     });
     return;
   }
-  if (/\bdazn\s*2\b/.test(b)) {
+  if (allowScraperFallback && /\bdazn\s*2\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn2`,
       label: 'DAZN 2 HD (Español)',
@@ -766,7 +767,7 @@ function mapConfirmedSpanishBroadcasterToTracks(
     });
     return;
   }
-  if (/\bdazn\s*3\b/.test(b)) {
+  if (allowScraperFallback && /\bdazn\s*3\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn3`,
       label: 'DAZN 3 HD (Español)',
@@ -777,7 +778,7 @@ function mapConfirmedSpanishBroadcasterToTracks(
     });
     return;
   }
-  if (/\bdazn\s*4\b/.test(b)) {
+  if (allowScraperFallback && /\bdazn\s*4\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn4`,
       label: 'DAZN 4 HD (Español)',
@@ -790,6 +791,7 @@ function mapConfirmedSpanishBroadcasterToTracks(
   }
 
   if (
+    allowScraperFallback &&
     /m\+\s*liga\s*de\s*campeones|movistar.*campeones|m\+\s*campeones/.test(b) &&
     !/(?:liga\s*de\s*campeones|campeones)\s*(?:[2-9]|1\d)\b/.test(b)
   ) {
@@ -812,7 +814,7 @@ function mapConfirmedSpanishBroadcasterToTracks(
     return;
   }
 
-  if (/vamos/.test(b) && !/bar/.test(b)) {
+  if (allowScraperFallback && /vamos/.test(b) && !/bar/.test(b)) {
     pushTrack({
       id: `${matchId}-es-vamos`,
       label: 'Movistar Vamos HD (Español)',
@@ -824,7 +826,7 @@ function mapConfirmedSpanishBroadcasterToTracks(
     return;
   }
 
-  if (/hypermotion/.test(b)) {
+  if (allowScraperFallback && /hypermotion/.test(b)) {
     pushTrack({
       id: `${matchId}-es-mhyper`,
       label: 'LaLiga TV Hypermotion HD (Español)',
@@ -895,11 +897,12 @@ function mapConfirmedSpanishBroadcasterToTracks(
 function mapConfirmedEnglishBroadcasterToTracks(
   matchId: string,
   broadcasterName: string,
-  pushTrack: (tr: TrackRecord) => void
+  pushTrack: (tr: TrackRecord) => void,
+  allowScraperFallback = false
 ): void {
   const b = broadcasterName.toLowerCase();
 
-  if (/sky sports|tnt sports/.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
+  if (allowScraperFallback && /sky sports|tnt sports/.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
     pushTrack({
       id: `${matchId}-en-tnt`,
       label: 'TNT Sports / UK Football HD',
@@ -1108,9 +1111,9 @@ export function buildFootballMatchChannels(params: {
     }
   }
 
-  // 3. REAL CONFIRMED SPANISH TV LISTING CHANNELS (FotMob ES / ESPN ES)
+  // 3. REAL CONFIRMED SPANISH TV LISTING CHANNELS (official TDT first; scrapers gated as fallback only)
   for (const esName of verifiedSchedule?.esBroadcasterNames || []) {
-    mapConfirmedSpanishBroadcasterToTracks(matchId, esName, pushTrack);
+    mapConfirmedSpanishBroadcasterToTracks(matchId, esName, pushTrack, false);
   }
 
   // 4. REAL CONFIRMED ENGLISH / UK TV LISTING CHANNELS (FotMob GB / ESPN EN + Warm Providers)
@@ -1124,7 +1127,7 @@ export function buildFootballMatchChannels(params: {
     }
   }
   for (const enName of enNames) {
-    mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack);
+    mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack, false);
   }
 
   // 5. CONFIRMED HONG KONG & TAIWAN TV CHANNELS (Only if confirmed in fixture TV guide)
@@ -1155,61 +1158,89 @@ export function buildFootballMatchChannels(params: {
     }
   }
 
-  // 7. LIVE SCRAPED FEEDS FROM MATCH AGENDA (Only when that exact fixture is in today's live agenda)
-  let feedCounter = 1;
-  for (const sm of scrapedMatches) {
-    if (sm.is247Channel) continue;
-    if (doesScrapedEventMatchFixture(homeTeam, awayTeam, sm)) {
-      for (const ch of sm.channels || []) {
-        const cleanedLabel = sanitizeScrapedChannelLabel(ch.label, feedCounter++);
-        pushTrack({
-          id: `${matchId}-live-${channels.length + 1}`,
-          label: cleanedLabel,
-          lang: ch.lang || 'ES',
-          quality: ch.quality || '1080p',
-          sourceUrl: ch.sourceUrl,
-          resolverType: ch.resolverType || 'sports_channel',
-        });
-      }
+  // Gate web scrapers (streamxhd.sbs / footunder.online / RBTV+) strictly behind absence of real ES/EN IPTV/TDT feeds
+  const isPrimaryIptvOrTdtTrack = (tr: TrackRecord): boolean => {
+    const u = String(tr.sourceUrl || '').trim();
+    const isScraperHost = /(?:streamxhd\.sbs|streamxhd1\.com|footunder\.online|tilinhd\.lol|rojadirecta|rbtv)/i.test(u);
+    return (
+      !isScraperHost &&
+      tr.resolverType !== 'sports_channel' &&
+      (/^\/api\/(?:providers\/live|iptv\/live|belix\/stream)\//i.test(u) ||
+        (tr.resolverType === 'tdt_hls' && (tr.lang === 'ES' || tr.lang === 'EN')))
+    );
+  };
+  const hasPrimaryEsIptv = channels.some((tr) => tr.lang === 'ES' && isPrimaryIptvOrTdtTrack(tr));
+  const hasPrimaryEnIptv = channels.some((tr) => tr.lang === 'EN' && isPrimaryIptvOrTdtTrack(tr));
+  const hasPrimaryIptvOrTdt = hasPrimaryEsIptv || hasPrimaryEnIptv;
+
+  if (!hasPrimaryEsIptv) {
+    for (const esName of verifiedSchedule?.esBroadcasterNames || []) {
+      mapConfirmedSpanishBroadcasterToTracks(matchId, esName, pushTrack, true);
+    }
+  }
+  if (!hasPrimaryEnIptv) {
+    for (const enName of enNames) {
+      mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack, true);
     }
   }
 
-  // 8. OPTIONAL RBTV+ CURATED BACKUP SERVERS (strictly backup, never higher priority than EPG/DAZN/M+)
-  if (channels.length > 0) {
-    try {
-      const curatedRbtv = getCuratedRbtvChannels();
-      const nonFootballSportRe =
-        /\b(f1|formula\s*1|motogp|moto\s*2|moto\s*3|nba|cricket|ufc|boxing|nfl|tenis|tennis|golf|padel|baloncesto|basketball|euroliga|acb|nhl|mlb)\b/i;
-      const slugLower = String(league.slug || '').toLowerCase();
-      let addedRbtv = 0;
-      for (const rCh of curatedRbtv) {
-        if (addedRbtv >= 3) break;
-        const chText = `${rCh.name} ${rCh.network}`.toLowerCase();
-        if (nonFootballSportRe.test(chText)) continue;
-        if (slugLower === 'esp.1' && !/(laliga|movistar|dazn|espn|bein|tnt|sky|eurosport|vamos|gol)/i.test(chText)) {
-          continue;
-        }
-        const primaryTrack = (rCh.channels || []).find((tr) => !isDisallowedRbtvTrack(tr));
-        if (!primaryTrack) continue;
-        const cleanLabel = String(primaryTrack.label || rCh.name)
-          .replace(/^RBTV\+\s*·\s*/i, '')
-          .trim();
-        const inferredLang =
-          primaryTrack.lang ||
-          (/\b(uk|sky sports|tnt|espn\b|bein english|fox|cbs)\b/i.test(cleanLabel) ? 'EN' : 'ES');
-        const beforeLen = channels.length;
-        pushTrack({
-          ...primaryTrack,
-          id: `${matchId}-rbtv-${addedRbtv + 1}`,
-          label: `RBTV+ · ${cleanLabel}`,
-          lang: inferredLang,
-        });
-        if (channels.length > beforeLen) {
-          addedRbtv += 1;
+  if (!hasPrimaryIptvOrTdt) {
+    // 7. LIVE SCRAPED FEEDS FROM MATCH AGENDA (Only when no primary ES/EN IPTV/TDT feed exists)
+    let feedCounter = 1;
+    for (const sm of scrapedMatches) {
+      if (sm.is247Channel) continue;
+      if (doesScrapedEventMatchFixture(homeTeam, awayTeam, sm)) {
+        for (const ch of sm.channels || []) {
+          const cleanedLabel = sanitizeScrapedChannelLabel(ch.label, feedCounter++);
+          pushTrack({
+            id: `${matchId}-live-${channels.length + 1}`,
+            label: cleanedLabel,
+            lang: ch.lang || 'ES',
+            quality: ch.quality || '1080p',
+            sourceUrl: ch.sourceUrl,
+            resolverType: ch.resolverType || 'sports_channel',
+          });
         }
       }
-    } catch {
-      // Non-fatal: keep match channels intact
+    }
+
+    // 8. OPTIONAL RBTV+ CURATED BACKUP SERVERS (strictly backup when confirmed non-IPTV channels exist; never invent channels for TBA fixtures)
+    if (channels.length > 0) {
+      try {
+        const curatedRbtv = getCuratedRbtvChannels();
+        const nonFootballSportRe =
+          /\b(f1|formula\s*1|motogp|moto\s*2|moto\s*3|nba|cricket|ufc|boxing|nfl|tenis|tennis|golf|padel|baloncesto|basketball|euroliga|acb|nhl|mlb)\b/i;
+        const slugLower = String(league.slug || '').toLowerCase();
+        let addedRbtv = 0;
+        for (const rCh of curatedRbtv) {
+          if (addedRbtv >= 3) break;
+          const chText = `${rCh.name} ${rCh.network}`.toLowerCase();
+          if (nonFootballSportRe.test(chText)) continue;
+          if (slugLower === 'esp.1' && !/(laliga|movistar|dazn|espn|bein|tnt|sky|eurosport|vamos|gol)/i.test(chText)) {
+            continue;
+          }
+          const primaryTrack = (rCh.channels || []).find((tr) => !isDisallowedRbtvTrack(tr));
+          if (!primaryTrack) continue;
+          const cleanLabel = String(primaryTrack.label || rCh.name)
+            .replace(/^RBTV\+\s*·\s*/i, '')
+            .trim();
+          const inferredLang =
+            primaryTrack.lang ||
+            (/\b(uk|sky sports|tnt|espn\b|bein english|fox|cbs)\b/i.test(cleanLabel) ? 'EN' : 'ES');
+          const beforeLen = channels.length;
+          pushTrack({
+            ...primaryTrack,
+            id: `${matchId}-rbtv-${addedRbtv + 1}`,
+            label: `RBTV+ · ${cleanLabel}`,
+            lang: inferredLang,
+          });
+          if (channels.length > beforeLen) {
+            addedRbtv += 1;
+          }
+        }
+      } catch {
+        // Non-fatal: keep match channels intact
+      }
     }
   }
 

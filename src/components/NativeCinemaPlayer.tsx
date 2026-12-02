@@ -157,10 +157,9 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   const [clipFromGoalTrigger, setClipFromGoalTrigger] = useState<boolean>(false);
   const [autoGoalClipEnabled, setAutoGoalClipEnabled] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('riffan_auto_goal_clip_v1');
-      return saved === null ? true : saved === '1';
+      return localStorage.getItem('riffan_auto_goal_clip_v1') === '1';
     } catch {
-      return true;
+      return false;
     }
   });
   const [activeGoalSync, setActiveGoalSync] = useState<ActiveGoalSyncStatus | null>(null);
@@ -1318,16 +1317,41 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     return () => clearInterval(timer);
   }, [videoState.isLive, videoState.mode, videoState.url, liveDvrEnabled]);
 
-  // Manage fallback RollingClipBufferController ONLY when NOT backed by hls.js raw segment ring
+  const isBackgroundMonitoredMatch = Boolean(
+    matchContext &&
+      (() => {
+        const cleanTeams = `${matchContext.homeTeam} ${matchContext.awayTeam}`
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        const cleanFull = `${cleanTeams} ${(matchContext.competition || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')}`;
+        if (
+          /\b(?:ecuador|guayaquil|barcelona\s*sc|ligapro|atletic|barca\s*b|barcelona\s*b|castilla|real\s*madrid\s*[bc]|femenin|femeni|women|u19|juvenil|basket|baloncesto|futsal)\b/i.test(
+            cleanFull
+          )
+        ) {
+          return false;
+        }
+        return (
+          /\b(?:fc\s*barcelona|barcelona|fc\s*barca|barca)\b/i.test(cleanTeams) ||
+          /\breal\s+madrid\b/i.test(cleanTeams)
+        );
+      })()
+  );
+
+  // Isolate live <video> playback: only arm RollingClipBufferController when explicitly requested inside the clip modal
   useEffect(() => {
     const video = videoRef.current;
-    const isNativeLive =
+    const shouldArmFallbackRecorder =
+      instantClipOpen &&
+      autoGoalClipEnabled &&
+      !isBackgroundMonitoredMatch &&
       (videoState.mode === 'hls' || videoState.mode === 'direct') &&
       Boolean(videoState.isLive) &&
-      autoGoalClipEnabled &&
       !isMinimized;
 
-    if (!video || !isNativeLive) {
+    if (!video || !shouldArmFallbackRecorder) {
       if (rollingClipBufferRef.current) {
         rollingClipBufferRef.current.dispose();
         rollingClipBufferRef.current = null;
@@ -1335,11 +1359,10 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       return;
     }
 
-    // Give hls.js 2.2s to attach; only spin up MediaRecorder if HLS raw fragment buffer isn't active (e.g., direct streams or Safari Native HLS)
     const armFallbackTimer = setTimeout(() => {
       if (hlsDvrBufferRef.current) return;
       if (rollingClipBufferRef.current) return;
-      const ctrl = new RollingClipBufferController(video, 180);
+      const ctrl = new RollingClipBufferController(video, 120);
       rollingClipBufferRef.current = ctrl;
       if (localPlaying) {
         ctrl.start();
@@ -1353,7 +1376,15 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         rollingClipBufferRef.current = null;
       }
     };
-  }, [videoState.mode, videoState.url, videoState.isLive, autoGoalClipEnabled, isMinimized]);
+  }, [
+    instantClipOpen,
+    videoState.mode,
+    videoState.url,
+    videoState.isLive,
+    autoGoalClipEnabled,
+    isBackgroundMonitoredMatch,
+    isMinimized,
+  ]);
 
   useEffect(() => {
     const ctrl = rollingClipBufferRef.current;
@@ -1362,12 +1393,13 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     }
   }, [localPlaying]);
 
-  // Crowd & Narrator Audio Roar Spike Detector for exact IPTV stream sync (passive peaks always sampled for live sports)
+  // Isolate live <video>: never mount AudioContext createMediaElementSource during normal live viewing (attachIfMissing: false)
   useEffect(() => {
     const video = videoRef.current;
     const isLiveAudioTrackable =
       Boolean(videoState.isLive) &&
-      (autoGoalClipEnabled || Boolean(matchContext)) &&
+      autoGoalClipEnabled &&
+      !isBackgroundMonitoredMatch &&
       (videoState.mode === 'hls' || videoState.mode === 'direct') &&
       !isMinimized;
 
@@ -1398,7 +1430,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       (rms, ts, mediaTimeSec) => {
         syncCtrl.pushAudioSample(rms, ts, mediaTimeSec);
       },
-      { intervalMs: 280, attachIfMissing: true }
+      { intervalMs: 320, attachIfMissing: false }
     );
 
     return () => {
@@ -1413,33 +1445,10 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     videoState.mode,
     videoState.url,
     autoGoalClipEnabled,
-    Boolean(matchContext),
+    isBackgroundMonitoredMatch,
     isMinimized,
     captureGoalToGallery,
   ]);
-
-  const isBackgroundMonitoredMatch = Boolean(
-    matchContext &&
-      (() => {
-        const cleanTeams = `${matchContext.homeTeam} ${matchContext.awayTeam}`
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '');
-        const cleanFull = `${cleanTeams} ${(matchContext.competition || '')
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')}`;
-        if (
-          /\b(?:ecuador|guayaquil|barcelona\s*sc|ligapro|atletic|barca\s*b|barcelona\s*b|castilla|real\s*madrid\s*[bc]|femenin|femeni|women|u19|juvenil|basket|baloncesto|futsal)\b/i.test(
-            cleanFull
-          )
-        ) {
-          return false;
-        }
-        return (
-          /\b(?:fc\s*barcelona|barcelona|fc\s*barca|barca)\b/i.test(cleanTeams) ||
-          /\breal\s+madrid\b/i.test(cleanTeams)
-        );
-      })()
-  );
 
   // Hydrate persisted Goal Replays from IndexedDB + 24/7 Server Auto-Goal DVR (FCB & Real Madrid)
   useEffect(() => {
@@ -1478,7 +1487,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     }
   }, [matchContext?.homeTeam, matchContext?.awayTeam, videoState.isLive]);
 
-  // Sync 24/7 server-recorded goals (available even if user enters mid-match after app was closed)
+  // Sync 24/7 server-recorded goals once on mount + react to SSE push events (zero 15s polling & zero bulk MP4 pre-downloads)
   useEffect(() => {
     if (!matchContext || !isBackgroundMonitoredMatch) return;
     let cancelled = false;
@@ -1508,9 +1517,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         };
         if (cancelled || !Array.isArray(data?.clips) || data.clips.length === 0) return;
 
-        const matchKey = `${matchContext.homeTeam}__${matchContext.awayTeam}`;
-        const addedItems: GoalReplayItem[] = [];
-
         setGoalReplays((prev) => {
           const existingIds = new Set(prev.map((r) => r.id));
           const existingLocalScores = new Set(
@@ -1532,7 +1538,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
             if (existingIds.has(srv.id)) continue;
             if (!srv.isDisallowedVar && existingLocalScores.has(srv.scoreLabel)) continue;
             changed = true;
-            const item: GoalReplayItem = {
+            toAdd.push({
               id: srv.id,
               title: srv.title,
               minuteLabel: srv.minuteLabel,
@@ -1549,9 +1555,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
                 aspectRatio: srv.aspectRatio || '16:9',
                 isMp4: true,
               },
-            };
-            toAdd.push(item);
-            addedItems.push(item);
+            });
           }
 
           if (!changed) return prev;
@@ -1561,66 +1565,22 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           goalReplaysRef.current = merged;
           return merged;
         });
-
-        // Cache newly synced server MP4s offline into IndexedDB so share/download/playback survives restarts
-        for (const item of addedItems) {
-          void (async () => {
-            try {
-              const mp4Res = await fetch(item.clip.blobUrl);
-              if (!mp4Res.ok || cancelled) return;
-              const mp4Blob = await mp4Res.blob();
-              if (!mp4Blob || mp4Blob.size < 4096 || cancelled) return;
-              let posterBlob: Blob | undefined;
-              if (item.clip.posterUrl) {
-                const jpgRes = await fetch(item.clip.posterUrl).catch(() => null);
-                if (jpgRes?.ok) posterBlob = await jpgRes.blob();
-              }
-              const hydratedItem: GoalReplayItem = {
-                ...item,
-                clip: {
-                  ...item.clip,
-                  blob: mp4Blob,
-                  posterBlob,
-                },
-              };
-              await saveGoalReplayToDb(matchKey, hydratedItem);
-              const drive = useDriveStore.getState();
-              if (!item.isDisallowedVar && drive.autoSaveToDrive && drive.isConnected) {
-                void drive.uploadBlobToDrive({
-                  blob: mp4Blob,
-                  title: item.title,
-                  fileName: item.clip.fileName,
-                  folderKind: 'goals',
-                  riffanRefId: item.id,
-                  silent: true,
-                });
-              }
-              if (cancelled) return;
-              setGoalReplays((curr) =>
-                curr.map((r) =>
-                  r.id === item.id
-                    ? { ...r, clip: { ...r.clip, blob: mp4Blob, posterBlob: posterBlob ?? r.clip.posterBlob } }
-                    : r
-                )
-              );
-            } catch {
-              // ignore background offline caching failure
-            }
-          })();
-        }
       } catch {
         // ignore transient fetch errors
       }
     };
 
     void syncServerClips();
-    const timer = setInterval(() => {
-      void syncServerClips();
-    }, 15_000);
+    const onAutoGoalSaved = () => {
+      if (!cancelled) {
+        void syncServerClips();
+      }
+    };
+    window.addEventListener('riffan:auto-goal-saved', onAutoGoalSaved);
 
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      window.removeEventListener('riffan:auto-goal-saved', onAutoGoalSaved);
     };
   }, [matchContext?.homeTeam, matchContext?.awayTeam, isBackgroundMonitoredMatch]);
 
@@ -1703,7 +1663,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     const newGoalEvent = goalCount > prev.goalCount;
     lastGoalSnapshotRef.current = { matchKey, homeScore, awayScore, goalCount };
 
-    if ((isFreshSseGoal || scoreIncreased || newGoalEvent) && autoGoalClipEnabled) {
+    if (isFreshSseGoal || scoreIncreased || newGoalEvent) {
       const latestGoal = goalEvents[goalEvents.length - 1];
       const scoringTeam =
         (isFreshSseGoal && sseGoal?.teamName) ||
@@ -1729,7 +1689,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         'EN VIVO';
       const scoreSig = `${matchKey}_${homeScore}_${awayScore}`;
 
-      // If timeline goal event just caught up to the scoreboard score we ALREADY queued, refine metadata instead of duplicating
       if (!scoreIncreased && !isFreshSseGoal && lastGoalScoreSigRef.current === scoreSig) {
         if (scorerName || minuteLabel) {
           goalAudioSyncRef.current?.updatePendingGoalMetadata(scoreSig, {
@@ -1754,9 +1713,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       }
       lastGoalScoreSigRef.current = scoreSig;
 
-      const videoEl = videoRef.current;
-      const isAudible = Boolean(videoEl && !videoEl.muted && !videoEl.paused);
-
       if (activeGoalSyncTimerRef.current) {
         clearTimeout(activeGoalSyncTimerRef.current);
         activeGoalSyncTimerRef.current = null;
@@ -1772,6 +1728,16 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         stage: 'audio_sync',
         timestamp: Date.now(),
       });
+
+      // Keep live player path 0% blocked: 24/7 server DVR captures FCB/RMA goals in 3rd-plane background.
+      // Only run local client capture on non-monitored matches if the user explicitly enabled autoGoalClipEnabled.
+      if (isBackgroundMonitoredMatch || !autoGoalClipEnabled) {
+        scheduleClearGoalSync('audio_sync', 18_000);
+        return;
+      }
+
+      const videoEl = videoRef.current;
+      const isAudible = Boolean(videoEl && !videoEl.muted && !videoEl.paused);
 
       if (goalAudioSyncRef.current) {
         goalAudioSyncRef.current.queuePendingGoal(
@@ -1796,7 +1762,14 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         });
       }
     }
-  }, [matchContext, videoState.isLive, autoGoalClipEnabled, captureGoalToGallery, scheduleClearGoalSync]);
+  }, [
+    matchContext,
+    videoState.isLive,
+    autoGoalClipEnabled,
+    isBackgroundMonitoredMatch,
+    captureGoalToGallery,
+    scheduleClearGoalSync,
+  ]);
 
   useEffect(() => {
     return () => {

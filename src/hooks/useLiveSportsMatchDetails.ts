@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { subscribeMatchOnSharedSse, useLiveCatalogPush } from './useCatalogQueries';
 import type {
   FootballMatchDetails,
   LiveDisallowedGoalSseSignal,
@@ -118,7 +119,14 @@ export function useLiveSportsMatchDetails({
     [activeSportsMatch]
   );
 
-  // Initial fetch + Real-time SSE Push (4.5s server loop) + 18s HTTP fallback if SSE drops
+  const matchSseEnabled = Boolean(
+    activeSportsMatch &&
+      !(videoMode === 'idle' && !isExtracting) &&
+      activeMatchDetails?.statusState !== 'finished'
+  );
+  useLiveCatalogPush(matchSseEnabled);
+
+  // Initial fetch + shared multiplexed SSE Push (1 connection per tab) + 20s visibility fallback
   useEffect(() => {
     if (!activeSportsMatch) {
       activeMatchAbortRef.current?.abort();
@@ -132,86 +140,75 @@ export function useLiveSportsMatchDetails({
     if (videoMode === 'idle' && !isExtracting) return;
     if (activeMatchDetails?.statusState === 'finished') return;
 
-    let es: EventSource | null = null;
     let sseHealthy = false;
+    const todayMadrid = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Madrid',
+    })
+      .format(new Date())
+      .replace(/-/g, '');
 
-    if (typeof window !== 'undefined' && typeof window.EventSource !== 'undefined') {
-      try {
-        const params = buildMatchDetailsQueryParams(activeSportsMatch);
-        es = new EventSource(`/api/sports/match-events/stream?${params.toString()}`);
+    subscribeMatchOnSharedSse({
+      eventId: activeSportsMatch.eventId,
+      fotmobMatchId: activeSportsMatch.fotmobMatchId,
+      leagueSlug: activeSportsMatch.leagueSlug,
+      homeTeam: activeSportsMatch.homeTeam,
+      awayTeam: activeSportsMatch.awayTeam,
+      dateKey: todayMadrid,
+    });
 
-        es.addEventListener('snapshot', (ev) => {
-          sseHealthy = true;
-          try {
-            const parsed = JSON.parse((ev as MessageEvent).data) as {
-              details?: FootballMatchDetails;
-            };
-            if (parsed?.details) {
-              setActiveMatchDetails((prev) => ({
-                ...parsed.details!,
-                lastGoalSignal: prev?.lastGoalSignal,
-                lastDisallowedSignal: prev?.lastDisallowedSignal,
-              }));
-              setLoadingActiveMatchDetails(false);
+    const onMatchSnapshot = (ev: Event) => {
+      const parsed = (ev as CustomEvent<{ details?: FootballMatchDetails }>).detail;
+      if (!parsed?.details) return;
+      sseHealthy = true;
+      setActiveMatchDetails((prev) => ({
+        ...parsed.details!,
+        lastGoalSignal: prev?.lastGoalSignal,
+        lastDisallowedSignal: prev?.lastDisallowedSignal,
+      }));
+      setLoadingActiveMatchDetails(false);
+    };
+
+    const onMatchGoal = (ev: Event) => {
+      const goalSignal = (ev as CustomEvent<LiveGoalSseSignal>).detail;
+      if (!goalSignal) return;
+      sseHealthy = true;
+      setActiveMatchDetails((prev) =>
+        prev
+          ? {
+              ...prev,
+              homeScore: String(goalSignal.homeScore),
+              awayScore: String(goalSignal.awayScore),
+              lastGoalSignal: goalSignal,
             }
-          } catch {
-            // ignore malformed JSON
-          }
-        });
+          : prev
+      );
+    };
 
-        es.addEventListener('goal', (ev) => {
-          sseHealthy = true;
-          try {
-            const goalSignal = JSON.parse((ev as MessageEvent).data) as LiveGoalSseSignal;
-            setActiveMatchDetails((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    homeScore: String(goalSignal.homeScore),
-                    awayScore: String(goalSignal.awayScore),
-                    lastGoalSignal: goalSignal,
-                  }
-                : prev
-            );
-          } catch {
-            // ignore malformed goal event
-          }
-        });
+    const onMatchGoalDisallowed = (ev: Event) => {
+      const varSignal = (ev as CustomEvent<LiveDisallowedGoalSseSignal>).detail;
+      if (!varSignal) return;
+      sseHealthy = true;
+      setActiveMatchDetails((prev) =>
+        prev
+          ? {
+              ...prev,
+              homeScore: String(varSignal.homeScore),
+              awayScore: String(varSignal.awayScore),
+              lastDisallowedSignal: varSignal,
+            }
+          : prev
+      );
+    };
 
-        es.addEventListener('goal_disallowed', (ev) => {
-          sseHealthy = true;
-          try {
-            const varSignal = JSON.parse(
-              (ev as MessageEvent).data
-            ) as LiveDisallowedGoalSseSignal;
-            setActiveMatchDetails((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    homeScore: String(varSignal.homeScore),
-                    awayScore: String(varSignal.awayScore),
-                    lastDisallowedSignal: varSignal,
-                  }
-                : prev
-            );
-          } catch {
-            // ignore malformed VAR event
-          }
-        });
-
-        es.onerror = () => {
-          sseHealthy = false;
-        };
-      } catch {
-        sseHealthy = false;
-      }
-    }
+    window.addEventListener('riffan:match-snapshot', onMatchSnapshot);
+    window.addEventListener('riffan:match-goal', onMatchGoal);
+    window.addEventListener('riffan:match-goal-disallowed', onMatchGoalDisallowed);
 
     const fallbackTimer = setInterval(() => {
       if (!sseHealthy && document.visibilityState === 'visible') {
         refreshActiveMatchDetails(false);
       }
-    }, 18_000);
+    }, 20_000);
 
     const onVisChange = () => {
       if (document.visibilityState === 'visible' && !sseHealthy) {
@@ -221,7 +218,10 @@ export function useLiveSportsMatchDetails({
     document.addEventListener('visibilitychange', onVisChange);
 
     return () => {
-      es?.close();
+      subscribeMatchOnSharedSse(null);
+      window.removeEventListener('riffan:match-snapshot', onMatchSnapshot);
+      window.removeEventListener('riffan:match-goal', onMatchGoal);
+      window.removeEventListener('riffan:match-goal-disallowed', onMatchGoalDisallowed);
       clearInterval(fallbackTimer);
       document.removeEventListener('visibilitychange', onVisChange);
     };

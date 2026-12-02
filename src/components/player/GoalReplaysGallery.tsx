@@ -283,7 +283,7 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400 bg-emerald-950/40 border border-emerald-500/30 px-2.5 py-1 rounded-lg">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              {isBackgroundMonitoredMatch ? '24/7 FCB · RMA' : 'Auto-guardado activo'}
+              {isBackgroundMonitoredMatch ? 'DVR 24/7 FCB · RMA' : 'Captura manual'}
             </span>
 
             <button
