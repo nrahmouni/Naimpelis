@@ -11,6 +11,7 @@ import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import {
   buildClipFfmpegArgs,
+  buildDrawtextFilter,
   type ClipCropMode,
   type ClipInputFormat,
   compileHighlightsConcatTurbo,
@@ -20,9 +21,11 @@ import {
   extractClipPosterBase64,
   extractClipPosterBuffer,
   getClipRenderQueueStats,
+  type HighlightsResolution,
   LOGO_MARK_PATH,
   parseDemuxedAvPacket,
   probeClipDurationSec,
+  resolveHighlightsDimensions,
   runFfmpegClipRender,
   runFfmpegClipRenderWithTextFallback,
   runWithClipRenderQueue,
@@ -460,6 +463,7 @@ export function registerClipsRoutes(app: express.Application): void {
             sseofSec,
             startOffsetSec,
             durationSec: explicitDurationSec,
+            loudnorm: true,
           });
 
           try {
@@ -481,6 +485,7 @@ export function registerClipsRoutes(app: express.Application): void {
                 sseofSec: null,
                 startOffsetSec: null,
                 durationSec: explicitDurationSec,
+                loudnorm: true,
               });
               await runFfmpegClipRenderWithTextFallback(retryArgs);
             } else {
@@ -493,7 +498,7 @@ export function registerClipsRoutes(app: express.Application): void {
           fs.promises.readFile(outputPath),
           probeClipDurationSec(outputPath),
         ]);
-        const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration);
+        const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration, 18);
 
         res.setHeader('Content-Type', 'video/mp4');
         res.setHeader('Content-Length', String(mp4Bytes.length));
@@ -586,6 +591,7 @@ export function registerClipsRoutes(app: express.Application): void {
           sseofSec: startOffsetSec === null ? targetDuration : null,
           startOffsetSec,
           durationSec: targetDuration,
+          loudnorm: true,
         });
         await runFfmpegClipRenderWithTextFallback(ffArgs);
       });
@@ -594,7 +600,7 @@ export function registerClipsRoutes(app: express.Application): void {
         fs.promises.readFile(outputPath),
         probeClipDurationSec(outputPath),
       ]);
-      const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration);
+      const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration, 18);
       const published = await publishSharedGoalClip({
         mp4Buffer: mp4Bytes,
         posterBuffer: posterBuf,
@@ -815,12 +821,23 @@ export function registerClipsRoutes(app: express.Application): void {
       .slice(0, 12);
 
     const resolvedFiles: string[] = [];
-    for (const id of safeIds) {
-      const f = await resolveExistingClipPath(id);
-      if (f) resolvedFiles.push(f);
-    }
+    const resolvedChapterLabels: string[] = [];
+    const rawChapterLabels = Array.isArray(req.body?.chapterLabels)
+      ? req.body.chapterLabels.map((l: unknown) => sanitizeClipText(String(l || ''), 40)).slice(0, 12)
+      : [];
 
-    if (resolvedFiles.length < 2) {
+    for (let idx = 0; idx < safeIds.length; idx += 1) {
+      const f = await resolveExistingClipPath(safeIds[idx]);
+      if (f) {
+        resolvedFiles.push(f);
+        if (rawChapterLabels[idx]) {
+          resolvedChapterLabels.push(rawChapterLabels[idx]);
+        }
+      }
+    }
+    const missingClipsCount = Math.max(0, safeIds.length - resolvedFiles.length);
+
+    if (resolvedFiles.length === 0 || (resolvedFiles.length < 2 && safeIds.length < 2)) {
       res.status(400).json({ ok: false, error: 'Se necesitan al menos 2 clips sincronizados para compilar el resumen' });
       return;
     }
@@ -829,13 +846,14 @@ export function registerClipsRoutes(app: express.Application): void {
     const matchTitle = sanitizeClipText(String(req.body?.matchTitle || title), 64);
     const scoreLabel = sanitizeClipText(String(req.body?.scoreLabel || 'RESUMEN'), 24);
     const aspectRatio = String(req.body?.aspectRatio || '16:9') === '9:16' ? '9:16' : '16:9';
-    const chapterLabels = Array.isArray(req.body?.chapterLabels)
-      ? req.body.chapterLabels.map((l: unknown) => sanitizeClipText(String(l || ''), 40)).slice(0, 12)
-      : undefined;
+    const rawRes = String(req.body?.resolution || '720p');
+    const resolution: HighlightsResolution =
+      rawRes === '1080p' || rawRes === '576p' ? rawRes : '720p';
+    const chapterLabels = resolvedChapterLabels.length > 0 ? resolvedChapterLabels : undefined;
     const transitionSec =
       typeof req.body?.transitionSec === 'number' && Number.isFinite(req.body.transitionSec)
         ? Math.min(0.6, Math.max(0, req.body.transitionSec))
-        : 0.3;
+        : 0.5;
     const jobDir = path.join(os.tmpdir(), `riffan-reel-${crypto.randomUUID()}`);
     const outputPath = path.join(jobDir, 'highlights.mp4');
     const posterPath = path.join(jobDir, 'poster.jpg');
@@ -843,20 +861,67 @@ export function registerClipsRoutes(app: express.Application): void {
     try {
       await runWithClipRenderQueue(async () => {
         await fs.promises.mkdir(jobDir, { recursive: true });
-        await compileHighlightsConcatTurbo(resolvedFiles, outputPath, title, jobDir, {
-          aspectRatio,
-          chapterLabels,
-          loudnorm: false,
-          transitionSec,
-          threads: 1,
-        });
+        if (resolvedFiles.length >= 2) {
+          await compileHighlightsConcatTurbo(resolvedFiles, outputPath, title, jobDir, {
+            aspectRatio,
+            resolution,
+            chapterLabels,
+            insertTitleCards: true,
+            titleCardDurationSec: 1.5,
+            loudnorm: true,
+            transitionSec,
+            threads: 1,
+          });
+        } else {
+          const { width: outW, height: outH } = resolveHighlightsDimensions(aspectRatio, resolution);
+          const bannerDraw = buildDrawtextFilter({
+            text: title,
+            x: 18,
+            y: aspectRatio === '9:16' ? 'h-92' : 'h-40',
+            fontsize: outH >= 1080 ? 22 : outH >= 720 ? 18 : 15,
+            fontcolor: 'white@0.92',
+            bold: true,
+            box: true,
+            boxcolor: 'black@0.65',
+            boxborderw: 7,
+          });
+          await runFfmpegClipRenderWithTextFallback(
+            [
+              '-y',
+              '-threads',
+              '1',
+              '-i',
+              resolvedFiles[0],
+              '-vf',
+              `scale=${outW}:${outH}:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=#05060A,${bannerDraw}`,
+              '-c:v',
+              'libx264',
+              '-preset',
+              'ultrafast',
+              '-tune',
+              'zerolatency',
+              '-crf',
+              resolution === '1080p' ? '21' : '23',
+              '-pix_fmt',
+              'yuv420p',
+              '-c:a',
+              'aac',
+              '-b:a',
+              '128k',
+              '-movflags',
+              '+faststart',
+              outputPath,
+            ],
+            75_000
+          );
+        }
       });
 
       const [mp4Bytes, finalDuration] = await Promise.all([
         fs.promises.readFile(outputPath),
         probeClipDurationSec(outputPath),
       ]);
-      const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration);
+      const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration, 18);
       const published = await publishSharedGoalClip({
         mp4Buffer: mp4Bytes,
         posterBuffer: posterBuf,
@@ -876,7 +941,7 @@ export function registerClipsRoutes(app: express.Application): void {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader(
         'Access-Control-Expose-Headers',
-        'X-Clip-Poster-Base64, X-Clip-Duration-Sec, X-Clip-Shared-Id'
+        'X-Clip-Poster-Base64, X-Clip-Duration-Sec, X-Clip-Shared-Id, X-Missing-Clips-Count'
       );
       if (posterBase64) res.setHeader('X-Clip-Poster-Base64', posterBase64);
       if (finalDuration && finalDuration > 0) {
@@ -884,6 +949,9 @@ export function registerClipsRoutes(app: express.Application): void {
       }
       if (published?.id) {
         res.setHeader('X-Clip-Shared-Id', published.id);
+      }
+      if (missingClipsCount > 0) {
+        res.setHeader('X-Missing-Clips-Count', String(missingClipsCount));
       }
       res.status(200).send(mp4Bytes);
     } catch (err) {
@@ -1052,6 +1120,9 @@ export function registerClipsRoutes(app: express.Application): void {
     const scoreLabel = req.body?.scoreLabel ? String(req.body.scoreLabel).slice(0, 24) : undefined;
     const streamUrl = req.body?.streamUrl ? String(req.body.streamUrl).slice(0, 512) : undefined;
     const aspectRatio = String(req.body?.aspectRatio || '16:9') === '9:16' ? '9:16' : '16:9';
+    const rawRes = String(req.body?.resolution || '720p');
+    const resolution: HighlightsResolution =
+      rawRes === '1080p' || rawRes === '576p' ? rawRes : '720p';
     const recapKind: FootballRecapKind =
       req.body?.recapKind === 'full_match' ? 'full_match' : 'goals_reel';
     const targetDurationSecRaw = Number(req.body?.targetDurationSec || 0);
@@ -1072,6 +1143,7 @@ export function registerClipsRoutes(app: express.Application): void {
         clipIds,
         streamUrl,
         aspectRatio,
+        resolution,
         autoGenerated: false,
         recapKind,
         targetDurationSec,

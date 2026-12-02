@@ -64,6 +64,21 @@ export interface MovieRecapPartClient {
 }
 
 export type MovieRecapLayoutOption = '2_parts' | '3_parts' | '4_parts' | '5_parts';
+export type MovieRecapDurationOption = 3 | 4 | 5 | 6 | 10;
+export type MovieRecapStageKey =
+  | 'narrative_analysis'
+  | 'key_moments'
+  | 'subtitles'
+  | 'rendering_mp4'
+  | 'completed';
+
+export interface MovieRecapChapterMarker {
+  partKey: string;
+  actTitle: string;
+  startSec: number;
+  durationSec: number;
+  summary?: string;
+}
 
 export interface MovieRecapJobClient {
   id: string;
@@ -75,10 +90,12 @@ export interface MovieRecapJobClient {
   preferLang: string;
   layout: MovieRecapLayoutOption;
   speedMode?: 'turbo' | 'hd';
-  targetDurationMin?: 3 | 5 | 10;
+  targetDurationMin?: MovieRecapDurationOption;
   aspectRatio?: '16:9' | '9:16';
   spoilerFree?: boolean;
   narrationEnabled?: boolean;
+  stageKey?: MovieRecapStageKey;
+  chapters?: MovieRecapChapterMarker[];
   status: 'queued' | 'resolving' | 'rendering' | 'stitching' | 'completed' | 'failed' | 'cancelled';
   progressPct: number;
   statusMessage: string;
@@ -105,6 +122,8 @@ export interface ServerMatchRecapClient {
   title: string;
   scoreLabel: string;
   clipsCount: number;
+  missingGoalsCount?: number;
+  resolution?: '576p' | '720p' | '1080p';
   durationSec: number;
   createdAt: number;
   fileName: string;
@@ -182,7 +201,7 @@ interface DriveStoreState {
     preferLang?: string;
     layout?: MovieRecapLayoutOption;
     speedMode?: 'turbo' | 'hd';
-    targetDurationMin?: 3 | 5 | 10;
+    targetDurationMin?: MovieRecapDurationOption;
     aspectRatio?: '16:9' | '9:16';
     spoilerFree?: boolean;
     narrationEnabled?: boolean;
@@ -206,6 +225,7 @@ interface DriveStoreState {
     awayTeam: string;
     scoreLabel?: string;
     aspectRatio?: '16:9' | '9:16';
+    resolution?: '576p' | '720p' | '1080p';
     clipIds?: string[];
     streamUrl?: string;
     recapKind?: 'goals_reel' | 'full_match';

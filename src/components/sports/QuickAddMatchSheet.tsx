@@ -9,6 +9,7 @@ import type {
 import { BottomSheet } from '../ui/DesignSystem';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
+import { useSportsAntiSpoiler } from '../../utils/sportsAntiSpoiler';
 import {
   formatOffsetDateKey,
   hasValidScore,
@@ -43,6 +44,7 @@ export const QuickAddMatchSheet: React.FC<QuickAddMatchSheetProps> = ({
   onAddMatch,
   onFocusSlot,
 }) => {
+  const [antiSpoilerEnabled] = useSportsAntiSpoiler();
   const [matches, setMatches] = useState<FootballMatchboardItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
@@ -267,7 +269,7 @@ export const QuickAddMatchSheet: React.FC<QuickAddMatchSheetProps> = ({
               const slotIdx = getActiveSlotForItem(item);
               const isSelected = slotIdx !== null;
               const isAudioHere = isSelected && activeAudioSlot === slotIdx;
-              const showScore = hasValidScore(item.homeScore, item.awayScore);
+              const showScore = !antiSpoilerEnabled && hasValidScore(item.homeScore, item.awayScore);
 
               return (
                 <button
@@ -285,7 +287,7 @@ export const QuickAddMatchSheet: React.FC<QuickAddMatchSheetProps> = ({
                       {item.statusState === 'live' ? (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 uppercase">
                           <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                          {item.statusLabel || 'EN VIVO'}
+                          {antiSpoilerEnabled ? 'EN DIRECTO' : item.statusLabel || 'EN VIVO'}
                         </span>
                       ) : (
                         <span className="px-1.5 py-0.5 rounded bg-white/[0.08] text-zinc-300">

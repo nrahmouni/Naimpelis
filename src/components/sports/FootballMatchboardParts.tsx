@@ -241,6 +241,7 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
   >([]);
   const [recapLoading, setRecapLoading] = useState(false);
   const [generatingKind, setGeneratingKind] = useState<'goals_reel' | 'full_match' | null>(null);
+  const [recapResolution, setRecapResolution] = useState<'720p' | '1080p'>('720p');
   const [recapPreviewUrl, setRecapPreviewUrl] = useState<string | null>(null);
   const [recapPreviewTitle, setRecapPreviewTitle] = useState<string>('Resumen MP4');
   const [recapStatusMsg, setRecapStatusMsg] = useState<string | null>(null);
@@ -284,6 +285,7 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
         awayTeam: selectedMatchObj.awayTeam,
         scoreLabel: `${selectedMatchObj.homeScore || '0'}-${selectedMatchObj.awayScore || '0'}`,
         clipIds: matchGoalClips.map((c) => c.id),
+        resolution: recapResolution,
         recapKind,
         targetDurationSec: recapKind === 'full_match' ? 360 : undefined,
         streamUrl:
@@ -292,12 +294,35 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
       });
       setMatchRecapsList((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
       setRecapPreviewUrl(created.videoUrl);
-      setRecapPreviewTitle(created.fileName || `${created.homeTeam}_vs_${created.awayTeam}.mp4`);
-      setRecapStatusMsg(
+      const dlName = created.fileName || `${created.homeTeam}_vs_${created.awayTeam}.mp4`;
+      setRecapPreviewTitle(dlName);
+
+      const missingNote =
+        created.missingGoalsCount && created.missingGoalsCount > 0
+          ? ` (${created.missingGoalsCount} clips caducados omitidos)`
+          : '';
+      const baseMsg =
         recapKind === 'full_match'
-          ? '✓ Resumen completo del partido (~6 min) generado en MP4.'
-          : '✓ Compilado de goles juntos generado en MP4.'
-      );
+          ? `✓ Resumen completo del partido (~6 min · ${recapResolution}) generado en MP4${missingNote}.`
+          : `✓ Compilado de goles juntos (${recapResolution}) generado en MP4${missingNote}.`;
+
+      const driveState = useDriveStore.getState();
+      if (driveState.isConnected && driveState.autoSaveToDrive) {
+        setRecapStatusMsg(`${baseMsg} Subiendo a Google Drive...`);
+        const ok = await driveState.uploadUrlToDrive({
+          videoUrl: created.videoUrl,
+          title: dlName.replace(/\.mp4$/i, ''),
+          fileName: dlName,
+          folderKind: 'match_recaps',
+          riffanRefId: created.id,
+          silent: true,
+        });
+        setRecapStatusMsg(
+          ok ? `${baseMsg} Guardado automáticamente en Google Drive.` : baseMsg
+        );
+      } else {
+        setRecapStatusMsg(baseMsg);
+      }
     } catch {
       setRecapStatusMsg(
         'No hay goles guardados o señal DVR activa todavía para compilar el resumen de este partido.'
@@ -794,6 +819,23 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-xl bg-white/[0.04] border border-white/10 p-0.5">
+                    {(['720p', '1080p'] as const).map((resOpt) => (
+                      <button
+                        key={resOpt}
+                        type="button"
+                        disabled={generatingKind !== null}
+                        onClick={() => setRecapResolution(resOpt)}
+                        className={`h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                          recapResolution === resOpt
+                            ? 'bg-white text-black'
+                            : 'text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        {resOpt}
+                      </button>
+                    ))}
+                  </div>
                   <button
                     type="button"
                     disabled={generatingKind !== null}

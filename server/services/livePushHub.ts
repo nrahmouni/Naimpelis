@@ -10,6 +10,7 @@ export type PublicPushEventName =
   | 'channels:health'
   | 'feature-flags:update'
   | 'auto_goal:saved'
+  | 'auto_goal:var_cancelled'
   | 'match_recap:saved'
   | 'match:snapshot'
   | 'match:goal'

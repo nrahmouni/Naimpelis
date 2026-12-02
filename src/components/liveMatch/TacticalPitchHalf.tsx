@@ -201,7 +201,7 @@ export const TacticalPitchHalf: React.FC<{
                       <span className="text-zinc-400 font-mono mr-1">{sub.jersey}</span>
                       {sub.name}
                     </div>
-                    {sub.subInMinute && (
+                    {!hideMatchEvents && sub.subInMinute && (
                       <div className="text-[10px] text-emerald-400 font-mono">
                         ↑ {pickLang(lang, { es: 'Entró', ca: 'Entrà', en: 'Subbed in' })} {sub.subInMinute}
                       </div>

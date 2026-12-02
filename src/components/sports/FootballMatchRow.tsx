@@ -9,6 +9,7 @@ import type {
 import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
 import { buildChannelFavId } from '../../utils/storage';
+import { useSportsAntiSpoiler } from '../../utils/sportsAntiSpoiler';
 import {
   formatLocalKickoffDateLabel,
   formatLocalKickoffTime,
@@ -77,8 +78,11 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
   const isInMultiScreen = item.channels.some(
     (c) => c.sourceUrl && activeMultiUrls.includes(c.sourceUrl)
   );
+  const [antiSpoilerEnabled] = useSportsAntiSpoiler();
   const isExtracting = Boolean(loadingItemId?.startsWith(item.id));
   const showNumericScore = hasValidScore(item.homeScore, item.awayScore);
+  const maskMatchScore =
+    antiSpoilerEnabled && (item.statusState === 'live' || item.statusState === 'finished');
   const isFeaturedClub = isPrioritySpanishHighlightMatch(item.homeTeam, item.awayTeam);
   const hasZhChannel =
     recommendedSportsLang === 'ZH' &&
@@ -223,7 +227,9 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
               </span>
               <span>
                 {pickLang(lang, { es: 'EN VIVO', ca: 'EN DIRECTE', en: 'LIVE', zh: '直播中', rif: 'Srid' })}
-                {item.statusLabel && !/^en vivo$/i.test(item.statusLabel) ? ` · ${item.statusLabel}` : ''}
+                {!antiSpoilerEnabled && item.statusLabel && !/^en vivo$/i.test(item.statusLabel)
+                  ? ` · ${item.statusLabel}`
+                  : ''}
               </span>
             </span>
           ) : (
@@ -235,7 +241,9 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
           )}
 
           {showNonDefaultStatus && (
-            <span className="text-zinc-400 font-semibold">· {item.statusLabel}</span>
+            <span className="text-zinc-400 font-semibold">
+              · {antiSpoilerEnabled && item.statusState === 'finished' ? pickLang(lang, { es: 'Finalizado', ca: 'Finalitzat', en: 'Finished' }) : item.statusLabel}
+            </span>
           )}
 
           {showLeagueBadge && item.leagueName && (
@@ -300,7 +308,14 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
               </span>
             )}
           </div>
-          {isLiveScoreStale && item.statusState === 'live' ? (
+          {maskMatchScore ? (
+            <span
+              aria-label={pickLang(lang, { es: 'Marcador oculto (Sin spoilers)', ca: 'Marcador ocult', en: 'Score hidden (Spoiler-free)' })}
+              className="font-mono text-base font-extrabold tabular-nums text-zinc-500 shrink-0"
+            >
+              •
+            </span>
+          ) : isLiveScoreStale && item.statusState === 'live' ? (
             <span
               aria-label={pickLang(lang, { es: 'Actualizando marcador', ca: 'Actualitzant marcador', en: 'Updating score' })}
               className="font-mono text-base font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0"
@@ -325,7 +340,14 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
               {item.awayTeam}
             </span>
           </div>
-          {isLiveScoreStale && item.statusState === 'live' ? (
+          {maskMatchScore ? (
+            <span
+              aria-hidden="true"
+              className="font-mono text-base font-extrabold tabular-nums text-zinc-500 shrink-0"
+            >
+              •
+            </span>
+          ) : isLiveScoreStale && item.statusState === 'live' ? (
             <span
               aria-hidden="true"
               className="font-mono text-base font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0"

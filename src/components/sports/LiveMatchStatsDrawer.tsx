@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { X, Activity } from 'lucide-react';
+import { X, Activity, Shield } from 'lucide-react';
 import type { MatchLiveStats } from '../../../server/services/matchStatsService';
+import { useSportsAntiSpoiler } from '../../utils/sportsAntiSpoiler';
 
 interface LiveMatchStatsDrawerProps {
   isOpen: boolean;
@@ -23,6 +24,7 @@ export const LiveMatchStatsDrawer: React.FC<LiveMatchStatsDrawerProps> = ({
 }) => {
   const [stats, setStats] = useState<MatchLiveStats | null>(null);
   const [activeTab, setActiveTab] = useState<'stats' | 'lineups' | 'timeline'>('stats');
+  const [antiSpoilerEnabled] = useSportsAntiSpoiler();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -221,32 +223,42 @@ export const LiveMatchStatsDrawer: React.FC<LiveMatchStatsDrawerProps> = ({
           )}
 
           {activeTab === 'timeline' && stats && (
-            <div className="space-y-2">
-              {stats.timeline.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex items-start gap-2.5"
-                >
-                  <span className="font-mono font-bold text-emerald-400 text-xs shrink-0 w-8">
-                    {ev.minute}'
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs">
-                        {ev.type === 'goal' ? '⚽' : ev.type === 'red_card' ? '🟥' : '🟨'}
-                      </span>
-                      <span className="font-bold text-white truncate">{ev.player}</span>
-                      {ev.scoreText && (
-                        <span className="font-mono font-black text-emerald-300 ml-auto">
-                          {ev.scoreText}
+            antiSpoilerEnabled ? (
+              <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 text-center space-y-2">
+                <Shield className="w-5 h-5 text-emerald-400 mx-auto" />
+                <p className="text-xs font-bold text-white">Eventos ocultos (Modo Sin Spoilers)</p>
+                <p className="text-[11px] text-zinc-400">
+                  Los goles, tarjetas y minutos exactos están ocultos para no adelantarte el partido.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {stats.timeline.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex items-start gap-2.5"
+                  >
+                    <span className="font-mono font-bold text-emerald-400 text-xs shrink-0 w-8">
+                      {ev.minute}'
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs">
+                          {ev.type === 'goal' ? '⚽' : ev.type === 'red_card' ? '🟥' : '🟨'}
                         </span>
-                      )}
+                        <span className="font-bold text-white truncate">{ev.player}</span>
+                        {ev.scoreText && (
+                          <span className="font-mono font-black text-emerald-300 ml-auto">
+                            {ev.scoreText}
+                          </span>
+                        )}
+                      </div>
+                      {ev.detail && <p className="text-[10px] text-zinc-400 mt-0.5">{ev.detail}</p>}
                     </div>
-                    {ev.detail && <p className="text-[10px] text-zinc-400 mt-0.5">{ev.detail}</p>}
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )
           )}
         </div>
       </div>

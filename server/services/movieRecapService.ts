@@ -4,7 +4,7 @@ import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import { ENV } from '../config/env.ts';
 import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
 import { logger } from '../utils/logger.ts';
@@ -34,8 +34,22 @@ const MAX_JOB_AGE_MS = 48 * 60 * 60 * 1000;
 
 export type MovieRecapPartLayout = '2_parts' | '3_parts' | '4_parts' | '5_parts';
 export type MovieRecapSpeedMode = 'turbo' | 'hd';
-export type MovieRecapDurationMin = 3 | 5 | 10;
+export type MovieRecapDurationMin = 3 | 4 | 5 | 6 | 10;
 export type MovieRecapAspectRatio = '16:9' | '9:16';
+export type MovieRecapStageKey =
+  | 'narrative_analysis'
+  | 'key_moments'
+  | 'subtitles'
+  | 'rendering_mp4'
+  | 'completed';
+
+export interface MovieRecapChapterMarker {
+  partKey: string;
+  actTitle: string;
+  startSec: number;
+  durationSec: number;
+  summary?: string;
+}
 
 export interface MovieRecapPartStatus {
   partKey: 'part-1' | 'part-2' | 'part-3' | 'part-4' | 'part-5';
@@ -69,6 +83,7 @@ export interface MovieRecapJobRecord {
   vestUrl?: string;
   directUrl?: string;
   status: 'queued' | 'resolving' | 'rendering' | 'stitching' | 'completed' | 'failed' | 'cancelled';
+  stageKey?: MovieRecapStageKey;
   progressPct: number;
   statusMessage: string;
   error?: string;
@@ -79,6 +94,7 @@ export interface MovieRecapJobRecord {
   hasPoster: boolean;
   posterUrl?: string;
   parts: MovieRecapPartStatus[];
+  chapters?: MovieRecapChapterMarker[];
   masterStatus: 'pending' | 'rendering' | 'ready' | 'error';
   masterDurationSec: number;
   masterFileName: string;
@@ -116,10 +132,10 @@ const ACT_LABELS_3 = [
 ];
 
 const ACT_LABELS_4 = [
-  'Planteamiento e Inicio',
-  'Desarrollo de la Trama',
-  'Giro y Tensión',
-  'Clímax y Desenlace',
+  'Planteamiento',
+  'Detonante y Nudo',
+  'Giro Argumental',
+  'Clímax',
 ];
 
 const ACT_LABELS_5 = [
@@ -209,9 +225,12 @@ export function isValidMovieRecapPartKey(partKey: string): boolean {
 }
 
 export function normalizeDurationMin(raw: unknown): MovieRecapDurationMin {
+  if (raw === undefined || raw === null || raw === '') return 5;
   const n = Number(raw);
   if (n === 3) return 3;
+  if (n === 4) return 4;
   if (n === 5) return 5;
+  if (n === 6) return 6;
   return 10;
 }
 
@@ -874,9 +893,102 @@ export function computePartScenePlan(
   return plan;
 }
 
+export interface SubtitleCuePlan {
+  text: string;
+}
+
+export interface SceneSubtitleCue {
+  text: string;
+  startOffsetSec: number;
+  endOffsetSec: number;
+}
+
 interface IntelligentNarrativePlanResult {
   narrations: Record<string, string>;
+  subtitles: Record<string, SubtitleCuePlan[]>;
+  summaries: Record<string, string>;
   chapterWindows: Array<{ partKey: string; actTitle: string; startPct: number; endPct: number }>;
+}
+
+export function wrapSubtitleLines(rawText: string, maxCharsPerLine = 44): string[] {
+  const clean = sanitizeClipText(rawText, maxCharsPerLine * 2 + 12);
+  if (!clean) return [];
+  if (clean.length <= maxCharsPerLine) return [clean];
+  const words = clean.split(/\s+/);
+  let line1 = '';
+  let line2 = '';
+  for (const w of words) {
+    if (!line2 && (line1 ? `${line1} ${w}` : w).length <= maxCharsPerLine) {
+      line1 = line1 ? `${line1} ${w}` : w;
+    } else {
+      const candidate = line2 ? `${line2} ${w}` : w;
+      if (candidate.length <= maxCharsPerLine + 6) {
+        line2 = candidate;
+      } else {
+        break;
+      }
+    }
+  }
+  return line2 ? [line1, line2] : [line1];
+}
+
+function buildFallbackNarrativePlan(opts: {
+  title: string;
+  parts: Array<{ partKey: string; partNumber: number; actTitle: string }>;
+  spoilerFree: boolean;
+}): IntelligentNarrativePlanResult {
+  const subtitles: Record<string, SubtitleCuePlan[]> = {};
+  const summaries: Record<string, string> = {};
+  const defaultGuides = opts.spoilerFree
+    ? [
+        [
+          `${opts.title}: conocemos el mundo inicial y la motivación del protagonista.`,
+          'Se presenta la calma previa antes de que cambie el equilibrio de la historia.',
+        ],
+        [
+          'Surge el detonante principal que obliga a tomar una decisión difícil.',
+          'Los primeros obstáculos revelan las alianzas y tensiones entre personajes.',
+        ],
+        [
+          'El conflicto escala mientras se descubren pistas clave sin adelantar el final.',
+          'La tensión crece en el nudo central y prepara el desenlace de la película.',
+        ],
+        [
+          'Los protagonistas asumen el reto mayor de la trama (resumen sin spoilers).',
+          'Todo queda preparado para el desenlace final que descubrirás viendo la obra.',
+        ],
+      ]
+    : [
+        [
+          `${opts.title}: conocemos el escenario inicial y la meta del protagonista.`,
+          'Una situación inesperada rompe la rutina y da comienzo al viaje narrativo.',
+        ],
+        [
+          'El detonante impulsa la acción: nuevas alianzas, conflictos y decisiones clave.',
+          'El nudo complica la misión y eleva lo que está en juego para cada personaje.',
+        ],
+        [
+          'Giro argumental: una revelación inesperada cambia por completo el rumbo.',
+          'Las consecuencias del giro llevan a los protagonistas al límite emocional.',
+        ],
+        [
+          'Clímax decisivo: todo lo construido converge en el enfrentamiento final.',
+          'Resolución de los arcos principales y cierre de la historia.',
+        ],
+      ];
+
+  opts.parts.forEach((p, idx) => {
+    const cues = defaultGuides[Math.min(idx, defaultGuides.length - 1)] || defaultGuides[0];
+    summaries[p.partKey] = `${p.actTitle}: ${cues[0]}`;
+    subtitles[p.partKey] = cues.map((text) => ({ text }));
+  });
+
+  return {
+    narrations: {},
+    subtitles,
+    summaries,
+    chapterWindows: [],
+  };
 }
 
 async function planIntelligentMovieNarrativeWithGemini(opts: {
@@ -889,9 +1001,14 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
   targetDurationMin: MovieRecapDurationMin;
   signal?: AbortSignal;
 }): Promise<IntelligentNarrativePlanResult> {
+  const fallback = buildFallbackNarrativePlan({
+    title: opts.title,
+    parts: opts.parts,
+    spoilerFree: opts.spoilerFree,
+  });
   const apiKey = process.env.GEMINI_API_KEY || '';
   if (!apiKey || opts.signal?.aborted) {
-    return { narrations: {}, chapterWindows: [] };
+    return fallback;
   }
 
   try {
@@ -910,19 +1027,19 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
 
     const spoilerInstruction = opts.spoilerFree
       ? 'REGLA ESTRICTA: MODO SIN SPOILERS. No excedas startPct/endPct de 0.68 ni reveles el final.'
-      : 'Cubre toda la estructura dramática completa: planteamiento, punto de giro, clímax y desenlace en orden cronológico real.';
+      : 'Cubre los 4 actos dramáticos reales: Planteamiento, Detonante y Nudo, Giro Argumental y Clímax en orden cronológico real.';
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-neon',
+      model: 'gemini-2.5-flash',
       contents:
         `Película: "${opts.title}"${opts.origTitle ? ` (${opts.origTitle})` : ''}${opts.year ? ` [${opts.year}]` : ''}. ` +
-        `Duración del resumen: ${opts.targetDurationMin} minutos en ${opts.parts.length} partes (${partsPrompt}). ` +
-        `Diseña capítulos narrativos coherentes de principio a fin (con rangos porcentuales cronológicos startPct..endPct entre 0.04 y ${opts.spoilerFree ? '0.68' : '0.94'}) ` +
-        `y una narración en español directa (máximo 26 palabras por parte) que conecte la historia como un resumen real, no clips sueltos.`,
+        `Duración del resumen: ${opts.targetDurationMin} minutos en ${opts.parts.length} actos (${partsPrompt}). ` +
+        `Diseña capítulos narrativos coherentes (rangos porcentuales cronológicos startPct..endPct entre 0.04 y ${opts.spoilerFree ? '0.68' : '0.94'}), ` +
+        `un resumen breve (summary), y 3 subtítulos explicativos en español por acto (subtitles: máximo 82 caracteres por frase) que cuenten qué ocurre en pantalla, motivaciones y giros clave.` +
+        `${opts.narrationEnabled ? ' Incluye también una narración hablada breve (máximo 24 palabras).' : ''}`,
       config: {
         systemInstruction:
-          `Eres un guionista y editor profesional de resúmenes cinematográficos inteligentes en español neutro. ${spoilerInstruction}`,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.XHIGH },
+          `Eres un guionista y editor profesional de resúmenes cinematográficos guiados en español neutro. ${spoilerInstruction}`,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -936,6 +1053,16 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
                   actTitle: { type: Type.STRING },
                   startPct: { type: Type.NUMBER },
                   endPct: { type: Type.NUMBER },
+                  summary: { type: Type.STRING },
+                  subtitles: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        text: { type: Type.STRING },
+                      },
+                    },
+                  },
                   narration: { type: Type.STRING },
                 },
               },
@@ -952,15 +1079,31 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
         actTitle?: string;
         startPct?: number;
         endPct?: number;
+        summary?: string;
+        subtitles?: Array<{ text?: string }>;
         narration?: string;
       }>;
     };
     const narrations: Record<string, string> = {};
+    const subtitles: Record<string, SubtitleCuePlan[]> = { ...fallback.subtitles };
+    const summaries: Record<string, string> = { ...fallback.summaries };
     const chapterWindows: IntelligentNarrativePlanResult['chapterWindows'] = [];
     for (const item of parsed.chapters || []) {
       if (!item.partKey) continue;
       if (opts.narrationEnabled && item.narration) {
         narrations[item.partKey] = item.narration.trim();
+      }
+      if (item.summary && item.summary.trim()) {
+        summaries[item.partKey] = item.summary.trim();
+      }
+      if (Array.isArray(item.subtitles)) {
+        const cleanCues = item.subtitles
+          .map((s) => ({ text: sanitizeClipText(s?.text || '', 88) }))
+          .filter((s) => s.text.length >= 10)
+          .slice(0, 3);
+        if (cleanCues.length > 0) {
+          subtitles[item.partKey] = cleanCues;
+        }
       }
       if (typeof item.startPct === 'number' && typeof item.endPct === 'number') {
         chapterWindows.push({
@@ -971,11 +1114,122 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
         });
       }
     }
-    return { narrations, chapterWindows };
+    return { narrations, subtitles, summaries, chapterWindows };
   } catch (err) {
     logger.warn({ err: (err as Error)?.message }, 'movie_recap_ai_script_skipped');
-    return { narrations: {}, chapterWindows: [] };
+    return fallback;
   }
+}
+
+function buildSceneSubtitleCues(
+  partCues: SubtitleCuePlan[],
+  sceneIndex: number,
+  totalScenes: number,
+  sceneDurationSec: number
+): SceneSubtitleCue[] {
+  if (!partCues.length || sceneDurationSec < 5) return [];
+  const cue = partCues[sceneIndex % partCues.length];
+  const nextCue = partCues[(sceneIndex + 1) % partCues.length];
+  if (sceneDurationSec >= 16 && partCues.length >= 2 && nextCue && nextCue.text !== cue.text && totalScenes <= 3) {
+    const mid = Math.round(sceneDurationSec * 0.5);
+    return [
+      { text: cue.text, startOffsetSec: 0.8, endOffsetSec: Math.max(4, mid - 0.5) },
+      { text: nextCue.text, startOffsetSec: mid + 0.3, endOffsetSec: Math.max(mid + 3, sceneDurationSec - 0.8) },
+    ];
+  }
+  return [
+    {
+      text: cue.text,
+      startOffsetSec: 0.8,
+      endOffsetSec: Math.max(4, sceneDurationSec - 0.8),
+    },
+  ];
+}
+
+function probeRemoteKeyframesNear(
+  streamUrl: string,
+  headersArgs: string[],
+  targetStartSec: number
+): Promise<number[]> {
+  return new Promise((resolve) => {
+    const winStart = Math.max(0, Math.floor(targetStartSec - 4));
+    const args = [
+      '-v',
+      'error',
+      ...headersArgs,
+      '-read_intervals',
+      `${winStart}%+10`,
+      '-skip_frame',
+      'nokey',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'packet=pts_time',
+      '-of',
+      'csv=p=0',
+      streamUrl,
+    ];
+    execFile(FFPROBE_BIN, args, { timeout: 4500 }, (err, stdout) => {
+      if (err) {
+        resolve([]);
+        return;
+      }
+      const pts = String(stdout || '')
+        .split(/\r?\n/)
+        .map((l) => Number.parseFloat(l.trim()))
+        .filter((n) => Number.isFinite(n) && n >= 0);
+      resolve(pts);
+    });
+  });
+}
+
+async function snapStartToKeyframeAndSceneCut(opts: {
+  targetStartSec: number;
+  hlsTimeline: HlsMovieTimeline | null;
+  streamUrl: string;
+  headersArgs: string[];
+  minSec: number;
+  maxSec: number;
+}): Promise<number> {
+  const clampTarget = (val: number) =>
+    Math.round(Math.max(opts.minSec, Math.min(opts.maxSec, val)));
+
+  if (opts.hlsTimeline && opts.hlsTimeline.segments.length > 0) {
+    let bestStart = opts.targetStartSec;
+    let bestDist = Infinity;
+    for (const seg of opts.hlsTimeline.segments) {
+      const dist = Math.abs(seg.startSec - opts.targetStartSec);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestStart = seg.startSec;
+      }
+    }
+    if (bestDist <= 12) {
+      return clampTarget(bestStart);
+    }
+  }
+
+  const keyframes = await probeRemoteKeyframesNear(
+    opts.streamUrl,
+    opts.headersArgs,
+    opts.targetStartSec
+  ).catch(() => []);
+  if (keyframes.length > 0) {
+    let bestKf = opts.targetStartSec;
+    let bestDist = Infinity;
+    for (const kf of keyframes) {
+      const dist = Math.abs(kf - opts.targetStartSec);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestKf = kf;
+      }
+    }
+    if (bestDist <= 6) {
+      return clampTarget(bestKf);
+    }
+  }
+
+  return clampTarget(opts.targetStartSec);
 }
 
 async function synthesizeAndMixPartNarration(opts: {
@@ -1098,6 +1352,7 @@ async function renderSceneSegmentFast(opts: {
   outputPath: string;
   workDir: string;
   badgeText: string;
+  subtitleCues?: SceneSubtitleCue[];
   signal?: AbortSignal;
 }): Promise<void> {
   const {
@@ -1111,6 +1366,7 @@ async function renderSceneSegmentFast(opts: {
     outputPath,
     workDir,
     badgeText,
+    subtitleCues,
     signal,
   } = opts;
 
@@ -1118,7 +1374,8 @@ async function renderSceneSegmentFast(opts: {
     throw new Error('FFmpeg render cancelled');
   }
 
-  const allowStreamCopy = speedMode === 'turbo' && aspectRatio === '16:9';
+  const hasSubtitles = Boolean(subtitleCues && subtitleCues.length > 0);
+  const allowStreamCopy = speedMode === 'turbo' && aspectRatio === '16:9' && !hasSubtitles;
 
   // 1) ULTRA-FAST HLS SEGMENT SLICER: download only matching chunks directly in Node, remux with -c copy (<0.5s!)
   if (hlsTimeline && allowStreamCopy) {
@@ -1158,7 +1415,7 @@ async function renderSceneSegmentFast(opts: {
             const muxArgs = [
               '-y',
               '-threads',
-              '2',
+              '1',
               '-i',
               rawPath,
               '-t',
@@ -1204,7 +1461,7 @@ async function renderSceneSegmentFast(opts: {
         [
           '-y',
           '-threads',
-          '2',
+          '1',
           ...headersArgs,
           '-reconnect',
           '1',
@@ -1248,7 +1505,7 @@ async function renderSceneSegmentFast(opts: {
     }
   }
 
-  // 3) CLEAN HD FAST TRANSCODE (explicit fontfile via buildDrawtextFilter + zero-fail fallback + -threads 2)
+  // 3) CLEAN GUIDED CINEMA TRANSCODE (burned-in explanatory subtitles, attenuated balanced audio, -threads 1)
   const safeBadge = sanitizeClipText(badgeText, 46);
   const hasLogo = fs.existsSync(LOGO_MARK_PATH);
   const isVertical = aspectRatio === '9:16';
@@ -1256,7 +1513,7 @@ async function renderSceneSegmentFast(opts: {
   const args: string[] = [
     '-y',
     '-threads',
-    '2',
+    '1',
     ...headersArgs,
     '-reconnect',
     '1',
@@ -1279,7 +1536,7 @@ async function renderSceneSegmentFast(opts: {
       '[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=6:1,eq=brightness=-0.24,scale=576:1024:flags=fast_bilinear,setsar=1[bgblur];' +
       '[fg]scale=576:-2:force_original_aspect_ratio=decrease,fps=25,setsar=1[fgscaled];' +
       '[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,setsar=1[base]'
-    : '[0:v]scale=1024:576:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=1024:576:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=25,setsar=1[base]';
+    : '[0:v]scale=1280:720:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=25,setsar=1[base]';
 
   if (hasLogo) {
     const wmText = buildDrawtextFilter({
@@ -1311,16 +1568,72 @@ async function renderSceneSegmentFast(opts: {
     const badgeDraw = buildDrawtextFilter({
       text: safeBadge,
       x: 18,
-      y: isVertical ? 'h-92' : 'h-38',
-      fontsize: 14,
-      fontcolor: 'white@0.94',
+      y: isVertical ? 'h-54' : 'h-38',
+      fontsize: 15,
+      fontcolor: 'white@0.92',
       bold: true,
       box: true,
       boxcolor: 'black@0.72',
-      boxborderw: 7,
+      boxborderw: 6,
     });
     vf += `,${badgeDraw}`;
   }
+
+  if (subtitleCues && subtitleCues.length > 0) {
+    for (const cue of subtitleCues) {
+      const lines = wrapSubtitleLines(cue.text, isVertical ? 32 : 46);
+      if (lines.length === 0) continue;
+      const enableExpr = `between(t,${cue.startOffsetSec.toFixed(1)},${cue.endOffsetSec.toFixed(1)})`;
+      if (lines.length === 1) {
+        vf += `,${buildDrawtextFilter({
+          text: lines[0],
+          x: '(w-text_w)/2',
+          y: isVertical ? 'h-126' : 'h-92',
+          fontsize: isVertical ? 20 : 23,
+          fontcolor: 'white@0.98',
+          bold: true,
+          box: true,
+          boxcolor: 'black@0.80',
+          boxborderw: 8,
+          shadowcolor: 'black@0.9',
+          shadowx: 1,
+          shadowy: 1,
+          enableExpr,
+        })}`;
+      } else {
+        vf += `,${buildDrawtextFilter({
+          text: lines[0],
+          x: '(w-text_w)/2',
+          y: isVertical ? 'h-158' : 'h-124',
+          fontsize: isVertical ? 19 : 22,
+          fontcolor: 'white@0.98',
+          bold: true,
+          box: true,
+          boxcolor: 'black@0.80',
+          boxborderw: 8,
+          shadowcolor: 'black@0.9',
+          shadowx: 1,
+          shadowy: 1,
+          enableExpr,
+        })},${buildDrawtextFilter({
+          text: lines[1],
+          x: '(w-text_w)/2',
+          y: isVertical ? 'h-124' : 'h-90',
+          fontsize: isVertical ? 19 : 22,
+          fontcolor: 'white@0.98',
+          bold: true,
+          box: true,
+          boxcolor: 'black@0.80',
+          boxborderw: 8,
+          shadowcolor: 'black@0.9',
+          shadowx: 1,
+          shadowy: 1,
+          enableExpr,
+        })}`;
+      }
+    }
+  }
+
   vf += '[vout]';
 
   args.push(
@@ -1332,6 +1645,8 @@ async function renderSceneSegmentFast(opts: {
     '[vout]',
     '-map',
     '0:a?',
+    '-af',
+    'volume=0.82,loudnorm=I=-16:TP=-1.5:LRA=11',
     '-c:v',
     'libx264',
     '-preset',
@@ -1339,7 +1654,7 @@ async function renderSceneSegmentFast(opts: {
     '-tune',
     'zerolatency',
     '-crf',
-    '24',
+    '23',
     '-pix_fmt',
     'yuv420p',
     '-c:a',
@@ -1371,6 +1686,7 @@ async function renderSceneWithSourceFailover(opts: {
   outputPath: string;
   workDir: string;
   badgeText: string;
+  subtitleCues?: SceneSubtitleCue[];
   signal?: AbortSignal;
 }): Promise<void> {
   let lastErr: unknown = null;
@@ -1388,6 +1704,7 @@ async function renderSceneWithSourceFailover(opts: {
         outputPath: opts.outputPath,
         workDir: opts.workDir,
         badgeText: opts.badgeText,
+        subtitleCues: opts.subtitleCues,
         signal: opts.signal,
       });
       return;
@@ -1406,7 +1723,12 @@ async function concatMp4FilesSafe(
   fallbackTitle: string,
   opts?: {
     aspectRatio?: MovieRecapAspectRatio;
+    resolution?: '576p' | '720p' | '1080p';
     chapterLabels?: string[];
+    insertTitleCards?: boolean;
+    titleCardDurationSec?: number;
+    loudnorm?: boolean;
+    transitionSec?: number;
     fastCopy?: boolean;
     signal?: AbortSignal;
   }
@@ -1418,10 +1740,13 @@ async function concatMp4FilesSafe(
   const fastCopy = Boolean(opts?.fastCopy);
   await compileHighlightsConcatTurbo(inputFiles, outputPath, fallbackTitle, workDir, {
     aspectRatio: opts?.aspectRatio || '16:9',
+    resolution: opts?.resolution,
     chapterLabels: fastCopy ? undefined : opts?.chapterLabels,
-    loudnorm: !fastCopy,
-    transitionSec: fastCopy ? 0 : 0.35,
-    threads: 0,
+    insertTitleCards: fastCopy ? false : Boolean(opts?.insertTitleCards),
+    titleCardDurationSec: opts?.titleCardDurationSec ?? 1.5,
+    loudnorm: fastCopy ? false : (opts?.loudnorm ?? false),
+    transitionSec: fastCopy ? 0 : (opts?.transitionSec ?? 0.35),
+    threads: 1,
     signal: opts?.signal,
   });
 }
@@ -1455,6 +1780,7 @@ async function processMovieRecapJob(
 
     await updateJob((j) => {
       j.status = 'resolving';
+      j.stageKey = 'narrative_analysis';
       j.progressPct = 4;
       j.statusMessage = `Buscando señal HD de "${params.title}" (${params.preferLang || 'ES'})...`;
     });
@@ -1493,8 +1819,9 @@ async function processMovieRecapJob(
 
     await updateJob((j) => {
       j.preferLang = resolved.resolvedLang;
+      j.stageKey = 'narrative_analysis';
       j.progressPct = 8;
-      j.statusMessage = 'Diseñando estructura narrativa inteligente y capítulos de la película...';
+      j.statusMessage = '1. Análisis narrativo con Gemini 2.5 Flash...';
     });
 
     const speedMode: MovieRecapSpeedMode = params.speedMode === 'hd' ? 'hd' : 'turbo';
@@ -1520,11 +1847,42 @@ async function processMovieRecapJob(
       signal: ctrl.abortController.signal,
     });
 
+    await updateJob((j) => {
+      j.stageKey = 'key_moments';
+      j.progressPct = 13;
+      j.statusMessage = '2. Localizando momentos cumbre y cortes de plano (keyframes)...';
+    });
+
     const plan = computePartScenePlan(sourceDurationSec, layout, {
       targetDurationMin,
       spoilerFree,
       aiChapterWindows: aiPlan.chapterWindows,
     });
+
+    // Snap each planned cut to the closest IDR keyframe / HLS segment boundary so dialogue/action never cuts mid-frame
+    const primaryEntry = activeEntries[0];
+    const minBound = Math.max(12, Math.round(sourceDurationSec * 0.04));
+    const maxBound = Math.round(sourceDurationSec * (spoilerFree ? 0.68 : 0.94));
+    for (const partPlan of plan) {
+      for (const sc of partPlan.scenes) {
+        if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
+        sc.startSec = await snapStartToKeyframeAndSceneCut({
+          targetStartSec: sc.startSec,
+          hlsTimeline: primaryEntry.hlsTimeline,
+          streamUrl: primaryEntry.cand.streamUrl,
+          headersArgs: primaryEntry.cand.headersArgs,
+          minSec: minBound,
+          maxSec: Math.max(minBound + 5, maxBound - sc.durationSec),
+        });
+      }
+    }
+
+    await updateJob((j) => {
+      j.stageKey = 'subtitles';
+      j.progressPct = 17;
+      j.statusMessage = '3. Preparando subtítulos explicativos sincronizados por acto...';
+    });
+
     const totalScenes = plan.reduce((acc, p) => acc + p.scenes.length, 0);
     let completedScenes = 0;
 
@@ -1537,15 +1895,14 @@ async function processMovieRecapJob(
         return planned ? { ...p, actTitle: planned.actTitle } : p;
       });
       j.status = 'rendering';
-      j.progressPct = 10;
-      j.statusMessage =
-        speedMode === 'turbo'
-          ? `⚡ Modo Turbo activo · ${plan.length} partes (${targetDurationMin} min · ${aspectRatio})`
-          : `🎬 Modo Cine HD activo · ${plan.length} partes (${targetDurationMin} min · ${aspectRatio})`;
+      j.stageKey = 'rendering_mp4';
+      j.progressPct = 20;
+      j.statusMessage = `4. Renderizando MP4 guiado · ${plan.length} actos (${targetDurationMin} min · ${aspectRatio})`;
     });
 
     const narrationScripts = aiPlan.narrations;
     const readyPartFiles: string[] = [];
+    const partActualDurations: Record<string, number> = {};
 
     for (const partPlan of plan) {
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
@@ -1553,13 +1910,21 @@ async function processMovieRecapJob(
       await updateJob((j) => {
         const partRec = j.parts.find((p) => p.partNumber === partPlan.partNumber);
         if (partRec) partRec.status = 'rendering';
-        j.statusMessage = `Procesando Parte ${partPlan.partNumber}/${plan.length}: ${partPlan.actTitle}...`;
+        j.stageKey = 'rendering_mp4';
+        j.statusMessage = `Renderizando Acto ${partPlan.partNumber}/${plan.length}: ${partPlan.actTitle}...`;
       });
 
-      const badge = `Parte ${partPlan.partNumber}/${plan.length} · ${params.title}`;
+      const badge = `Acto ${partPlan.partNumber}/${plan.length} · ${partPlan.actTitle}`;
+      const partSubtitlePool = aiPlan.subtitles[partPlan.partKey] || [];
       const sceneFiles = await Promise.all(
         partPlan.scenes.map(async (sc, sIdx) => {
           const sceneOut = path.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+          const cues = buildSceneSubtitleCues(
+            partSubtitlePool,
+            sIdx,
+            partPlan.scenes.length,
+            sc.durationSec
+          );
           await renderSceneWithSourceFailover({
             candidates: activeEntries,
             speedMode,
@@ -1569,13 +1934,14 @@ async function processMovieRecapJob(
             outputPath: sceneOut,
             workDir,
             badgeText: badge,
+            subtitleCues: cues,
             signal: ctrl.abortController.signal,
           });
           completedScenes += 1;
-          const pct = Math.min(88, 10 + Math.round((completedScenes / Math.max(1, totalScenes)) * 78));
+          const pct = Math.min(89, 20 + Math.round((completedScenes / Math.max(1, totalScenes)) * 69));
           await updateJob((j) => {
             j.progressPct = pct;
-            j.statusMessage = `Parte ${partPlan.partNumber}/${plan.length} (${completedScenes}/${totalScenes} escenas listas)`;
+            j.statusMessage = `Acto ${partPlan.partNumber}/${plan.length} (${completedScenes}/${totalScenes} escenas con subtítulos)`;
           });
           return sceneOut;
         })
@@ -1588,10 +1954,12 @@ async function processMovieRecapJob(
         throw new Error('Ruta de archivo inválida');
       }
 
-      const useFastCopyConcat = speedMode === 'turbo' && aspectRatio === '16:9';
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
         aspectRatio,
-        fastCopy: useFastCopyConcat,
+        resolution: aspectRatio === '9:16' ? '576p' : '720p',
+        loudnorm: false,
+        transitionSec: 0.35,
+        fastCopy: false,
         signal: ctrl.abortController.signal,
       });
       for (const sf of sceneFiles) {
@@ -1612,6 +1980,8 @@ async function processMovieRecapJob(
         fs.promises.stat(partOutPath),
         probeClipDurationSec(partOutPath),
       ]);
+      const plannedDur = partPlan.scenes.reduce((sum, sc) => sum + sc.durationSec, 0);
+      partActualDurations[partPlan.partKey] = Math.round(partDur || plannedDur);
 
       let posterSaved = false;
       if (partPlan.partNumber === 1) {
@@ -1660,26 +2030,32 @@ async function processMovieRecapJob(
 
     await updateJob((j) => {
       j.status = 'stitching';
+      j.stageKey = 'rendering_mp4';
       j.masterStatus = 'rendering';
       j.progressPct = 92;
-      j.statusMessage = `Uniendo las partes en Resumen Completo de ${targetDurationMin} min...`;
+      j.statusMessage = `4. Uniendo actos en Resumen Completo Guiado (${targetDurationMin} min)...`;
     });
 
     const masterOutPath = path.resolve(jobDir, 'master.mp4');
     if (masterOutPath.startsWith(jobDir + path.sep) && readyPartFiles.length > 0) {
-      const useFastMasterCopy = speedMode === 'turbo' && aspectRatio === '16:9';
+      const cardDur = 1.5;
+      const xfadeDur = 0.4;
       await concatMp4FilesSafe(readyPartFiles, masterOutPath, workDir, `Resumen ${params.title}`, {
         aspectRatio,
-        fastCopy: useFastMasterCopy,
-        chapterLabels: useFastMasterCopy
-          ? undefined
-          : plan.map((p) => sanitizeClipText(`Parte ${p.partNumber} · ${p.actTitle}`, 40)),
+        resolution: aspectRatio === '9:16' ? '576p' : '720p',
+        fastCopy: false,
+        insertTitleCards: true,
+        titleCardDurationSec: cardDur,
+        loudnorm: false,
+        transitionSec: xfadeDur,
+        chapterLabels: plan.map((p) => sanitizeClipText(`Acto ${p.partNumber} · ${p.actTitle}`, 40)),
         signal: ctrl.abortController.signal,
       });
       const masterSpec = await probeClipVideoSpec(masterOutPath);
       if (!masterSpec || masterSpec.codec !== 'h264') {
         await concatMp4FilesSafe(readyPartFiles, masterOutPath, workDir, `Resumen ${params.title}`, {
           aspectRatio,
+          resolution: aspectRatio === '9:16' ? '576p' : '720p',
           fastCopy: false,
           signal: ctrl.abortController.signal,
         });
@@ -1689,14 +2065,34 @@ async function processMovieRecapJob(
         probeClipDurationSec(masterOutPath),
       ]);
 
+      // Build interactive chapter jump timestamps matching compiled master.mp4 timeline
+      const chapters: MovieRecapChapterMarker[] = [];
+      let cursorSec = 0;
+      for (let i = 0; i < plan.length; i += 1) {
+        const p = plan[i];
+        const plannedDur = p.scenes.reduce((sum, sc) => sum + sc.durationSec, 0);
+        const partDur = Math.max(4, partActualDurations[p.partKey] || plannedDur);
+        const chapterStart = i === 0 ? 0 : Math.max(0, Math.round(cursorSec));
+        chapters.push({
+          partKey: p.partKey,
+          actTitle: p.actTitle,
+          startSec: chapterStart,
+          durationSec: partDur,
+          summary: aiPlan.summaries[p.partKey],
+        });
+        cursorSec = chapterStart + cardDur - xfadeDur + partDur - xfadeDur;
+      }
+
       await updateJob((j) => {
         j.status = 'completed';
+        j.stageKey = 'completed';
         j.masterStatus = 'ready';
+        j.chapters = chapters;
         j.masterDurationSec = Math.round(masterDur || j.totalTargetSec);
         j.masterSizeBytes = masterStat.size;
         j.masterUrl = `/api/clips/movie-recap/${encodeURIComponent(jobId)}/video/master.mp4`;
         j.progressPct = 100;
-        j.statusMessage = `Resumen de ${targetDurationMin} min listo (${j.parts.length} partes + completo)`;
+        j.statusMessage = `Resumen guiado de ${targetDurationMin} min listo (${j.parts.length} actos + completo)`;
       });
     }
   } catch (err) {
@@ -1810,8 +2206,9 @@ export async function startMovieRecapJob(params: StartMovieRecapParams): Promise
     vestUrl: params.vestUrl,
     directUrl: params.directUrl,
     status: 'queued',
+    stageKey: 'narrative_analysis',
     progressPct: 1,
-    statusMessage: `En cola para procesar resumen de ${targetDurationMin} min (${labels.length} partes)...`,
+    statusMessage: `En cola para procesar resumen guiado de ${targetDurationMin} min (${labels.length} actos)...`,
     sourceDurationSec: (params.runtimeMin || 95) * 60,
     totalTargetSec,
     createdAt: Date.now(),
@@ -1944,21 +2341,44 @@ export async function retryMovieRecapPart(
       const partPlan = plan.find((p) => p.partKey === partKey);
       if (!partPlan) throw new Error('Capítulo no encontrado');
 
-      const badge = `Parte ${partPlan.partNumber}/${plan.length} · ${target.title}`;
+      const badge = `Acto ${partPlan.partNumber}/${plan.length} · ${partPlan.actTitle}`;
+      const fallbackPlan = buildFallbackNarrativePlan({
+        title: target.title,
+        parts: [{ partKey: partPlan.partKey, partNumber: partPlan.partNumber, actTitle: partPlan.actTitle }],
+        spoilerFree,
+      });
+      const partSubtitlePool = fallbackPlan.subtitles[partPlan.partKey] || [];
       const sceneFiles = await Promise.all(
         partPlan.scenes.map(async (sc, sIdx) => {
           const sceneOut = path.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+          const snappedStart = await snapStartToKeyframeAndSceneCut({
+            targetStartSec: sc.startSec,
+            hlsTimeline,
+            streamUrl: resolved.streamUrl,
+            headersArgs: resolved.headersArgs,
+            minSec: Math.max(12, Math.round(target.sourceDurationSec * 0.04)),
+            maxSec: Math.max(
+              24,
+              Math.round(target.sourceDurationSec * (spoilerFree ? 0.68 : 0.94)) - sc.durationSec
+            ),
+          });
           await renderSceneSegmentFast({
             streamUrl: resolved.streamUrl,
             headersArgs: resolved.headersArgs,
             hlsTimeline,
             speedMode,
             aspectRatio,
-            startSec: sc.startSec,
+            startSec: snappedStart,
             durationSec: sc.durationSec,
             outputPath: sceneOut,
             workDir,
             badgeText: badge,
+            subtitleCues: buildSceneSubtitleCues(
+              partSubtitlePool,
+              sIdx,
+              partPlan.scenes.length,
+              sc.durationSec
+            ),
             signal: sig,
           });
           return sceneOut;
@@ -1968,6 +2388,10 @@ export async function retryMovieRecapPart(
       const partOutPath = path.resolve(jobDir, `${partKey}.mp4`);
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
         aspectRatio,
+        resolution: aspectRatio === '9:16' ? '576p' : '720p',
+        loudnorm: false,
+        transitionSec: 0.35,
+        fastCopy: false,
         signal: sig,
       });
       for (const sf of sceneFiles) {
@@ -1996,14 +2420,22 @@ export async function retryMovieRecapPart(
         if (partPaths.every((p) => fs.existsSync(p))) {
           await updateJob((j) => {
             j.status = 'stitching';
+            j.stageKey = 'rendering_mp4';
             j.masterStatus = 'rendering';
-            j.statusMessage = 'Uniendo todas las partes...';
+            j.statusMessage = 'Uniendo todos los actos...';
           });
           const masterOutPath = path.resolve(jobDir, 'master.mp4');
+          const cardDur = 1.5;
+          const xfadeDur = 0.4;
           await concatMp4FilesSafe(partPaths, masterOutPath, workDir, `Resumen ${currentJob.title}`, {
             aspectRatio,
+            resolution: aspectRatio === '9:16' ? '576p' : '720p',
+            insertTitleCards: true,
+            titleCardDurationSec: cardDur,
+            loudnorm: false,
+            transitionSec: xfadeDur,
             chapterLabels: currentJob.parts.map((p) =>
-              sanitizeClipText(`Parte ${p.partNumber} · ${p.actTitle}`, 40)
+              sanitizeClipText(`Acto ${p.partNumber} · ${p.actTitle}`, 40)
             ),
             signal: sig,
           });
@@ -2011,14 +2443,30 @@ export async function retryMovieRecapPart(
             fs.promises.stat(masterOutPath),
             probeClipDurationSec(masterOutPath),
           ]);
+          const chapters: MovieRecapChapterMarker[] = [];
+          let cursorSec = 0;
+          for (let i = 0; i < currentJob.parts.length; i += 1) {
+            const p = currentJob.parts[i];
+            const dur = Math.max(4, p.actualDurationSec || p.targetDurationSec);
+            const chStart = i === 0 ? 0 : Math.max(0, Math.round(cursorSec));
+            chapters.push({
+              partKey: p.partKey,
+              actTitle: p.actTitle,
+              startSec: chStart,
+              durationSec: dur,
+            });
+            cursorSec = chStart + cardDur - xfadeDur + dur - xfadeDur;
+          }
           await updateJob((j) => {
             j.status = 'completed';
+            j.stageKey = 'completed';
             j.masterStatus = 'ready';
+            j.chapters = chapters;
             j.masterDurationSec = Math.round(mDur || j.totalTargetSec);
             j.masterSizeBytes = mStat.size;
             j.masterUrl = `/api/clips/movie-recap/${encodeURIComponent(jobId)}/video/master.mp4`;
             j.progressPct = 100;
-            j.statusMessage = `Resumen de ${targetDurationMin} min listo (${j.parts.length} partes + completo)`;
+            j.statusMessage = `Resumen guiado de ${targetDurationMin} min listo (${j.parts.length} actos + completo)`;
           });
           return;
         }

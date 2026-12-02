@@ -201,7 +201,6 @@ export function useHalftimeChiringuitoBreak(args: {
     }
     if (
       videoState.url !== snapshot.chiringuitoStreamKey &&
-      videoState.url !== snapshot.matchVideoState.url &&
       !videoState.rawSourceUrl?.startsWith('chiringuito://')
     ) {
       setSnapshot(null);
@@ -254,7 +253,7 @@ export function useHalftimeChiringuitoBreak(args: {
           }
         }
 
-        const tracks: StreamTrack[] = [
+        const chiringuitoTracks: StreamTrack[] = [
           ...ytCandidates.map((cand, idx) => ({
             id: `chiringuito-yt-${cand.videoId}`,
             label:
@@ -276,6 +275,10 @@ export function useHalftimeChiringuitoBreak(args: {
             resolverType: 'direct_hls',
           },
         ];
+        const preservedMatchTracks = (savedMatchVideo.tracks || []).filter(
+          (t) => !t.id.startsWith('chiringuito-')
+        );
+        const tracks: StreamTrack[] = [...chiringuitoTracks, ...preservedMatchTracks];
 
         let targetMode: VideoState['mode'] = 'youtube';
         let targetUrl = picked?.videoId || '';
@@ -311,7 +314,7 @@ export function useHalftimeChiringuitoBreak(args: {
           switchedAt: Date.now(),
         });
 
-        const activeIdx = targetMode === 'youtube' ? 0 : tracks.length - 1;
+        const activeIdx = targetMode === 'youtube' ? 0 : chiringuitoTracks.length - 1;
         onSyncAction('change_url', {
           mode: targetMode,
           url: targetUrl,

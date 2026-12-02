@@ -1072,11 +1072,36 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         ? `${matchContext.homeShort || matchContext.homeTeam} vs ${matchContext.awayShort || matchContext.awayTeam}`
         : videoState.title || 'RiffanTV';
 
-      const ordered = [...valid].reverse();
+      const parseSortMinute = (lbl?: string): number | null => {
+        const s = String(lbl || '').trim();
+        const m = s.match(/(\d{1,3})\s*(?:\+\s*(\d{1,2}))?/);
+        if (!m) return null;
+        return Number.parseInt(m[1], 10) + (m[2] ? Number.parseInt(m[2], 10) * 0.01 : 0);
+      };
+      const parseSortScoreSum = (lbl?: string): number | null => {
+        const m = String(lbl || '').match(/(\d+)\s*[-:]\s*(\d+)/);
+        if (!m) return null;
+        return Number.parseInt(m[1], 10) + Number.parseInt(m[2], 10);
+      };
+      const ordered = [...valid].sort((a, b) => {
+        const minA = parseSortMinute(a.minuteLabel);
+        const minB = parseSortMinute(b.minuteLabel);
+        if (minA !== null && minB !== null && minA !== minB) return minA - minB;
+        const sumA = parseSortScoreSum(a.scoreLabel);
+        const sumB = parseSortScoreSum(b.scoreLabel);
+        if (sumA !== null && sumB !== null && sumA !== sumB) return sumA - sumB;
+        return a.createdAt - b.createdAt;
+      });
       const clipIds: string[] = [];
+      const chapterLabels: string[] = [];
       for (const item of ordered) {
+        const chap = [item.minuteLabel, item.scoreLabel, item.title.replace(/^Gol\s*·\s*/i, '')]
+          .filter(Boolean)
+          .join(' · ')
+          .trim();
         if (item.clip.sharedId) {
           clipIds.push(item.clip.sharedId);
+          chapterLabels.push(chap);
         } else if (item.clip.blob && item.clip.blob.size > 1024) {
           const pub = await publishGoalClipToServer({
             clip: item.clip,
@@ -1088,28 +1113,27 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           });
           if (pub?.clipId) {
             clipIds.push(pub.clipId);
+            chapterLabels.push(chap);
           }
         }
       }
 
-      if (clipIds.length < 2) {
+      if (clipIds.length === 0 || (clipIds.length < 2 && valid.length < 2)) {
         showTransientToast('Sincroniza o espera unos segundos para compilar los goles');
         return;
       }
 
       const hScore = matchContext?.homeScore ?? '-';
       const aScore = matchContext?.awayScore ?? '-';
-      const chapterLabels = ordered.map(
-        (g) => `${g.minuteLabel ? `${g.minuteLabel} ` : ''}${g.title}`.trim()
-      );
       const compiled = await compileGoalHighlightsMp4({
         clipIds,
         title: `Resumen · ${matchName}`,
         matchTitle: matchName,
         scoreLabel: `${hScore}-${aScore}`,
         aspectRatio: preferredClipAspect,
+        resolution: '720p',
         chapterLabels,
-        transitionSec: 0.3,
+        transitionSec: 0.5,
       });
 
       addGoalReplayFromClip(compiled, {
@@ -1120,7 +1144,13 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       });
       URL.revokeObjectURL(compiled.blobUrl);
       if (compiled.posterUrl) URL.revokeObjectURL(compiled.posterUrl);
-      showTransientToast(`🎬 Resumen compilado (${clipIds.length} goles · ${preferredClipAspect})`);
+      const missingNotice =
+        compiled.missingClipsCount && compiled.missingClipsCount > 0
+          ? ` · ${compiled.missingClipsCount} caducados omitidos`
+          : '';
+      showTransientToast(
+        `🎬 Resumen compilado (${clipIds.length} goles · ${preferredClipAspect}${missingNotice})`
+      );
     } catch {
       showTransientToast('No se pudo compilar el resumen del partido');
     } finally {
@@ -1585,7 +1615,24 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         void syncServerClips();
       }
     };
+    const onAutoGoalVarCancelled = (ev: Event) => {
+      if (cancelled) return;
+      const detail = (ev as CustomEvent<{ clipId?: string | null; reason?: string }>).detail;
+      goalAudioSyncRef.current?.cancelPendingGoalByVar();
+      if (detail?.clipId) {
+        setGoalReplays((prev) => {
+          const updated = prev.map((r) =>
+            r.id === detail.clipId ? { ...r, isDisallowedVar: true } : r
+          );
+          goalReplaysRef.current = updated;
+          return updated;
+        });
+        void updateGoalReplayInDb(detail.clipId, { isDisallowedVar: true });
+      }
+      void syncServerClips();
+    };
     window.addEventListener('riffan:auto-goal-saved', onAutoGoalSaved);
+    window.addEventListener('riffan:auto-goal-var-cancelled', onAutoGoalVarCancelled);
 
     const pollTimer = setInterval(() => {
       if (cancelled || document.visibilityState !== 'visible') return;
@@ -1601,6 +1648,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       cancelled = true;
       clearInterval(pollTimer);
       window.removeEventListener('riffan:auto-goal-saved', onAutoGoalSaved);
+      window.removeEventListener('riffan:auto-goal-var-cancelled', onAutoGoalVarCancelled);
     };
   }, [matchContext?.homeTeam, matchContext?.awayTeam, matchContext?.homeScore, matchContext?.awayScore, isBackgroundMonitoredMatch]);
 

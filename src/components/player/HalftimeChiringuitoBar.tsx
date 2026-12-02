@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowLeft, Loader2, Radio, RotateCw, Tv, X } from 'lucide-react';
 import type { HalftimeChiringuitoState } from '../../hooks/useHalftimeChiringuitoBreak';
 import { triggerHaptic } from '../../utils/haptics';
+import { useSportsAntiSpoiler } from '../../utils/sportsAntiSpoiler';
 
 interface HalftimeChiringuitoBarProps {
   state: HalftimeChiringuitoState;
@@ -22,6 +23,7 @@ export const HalftimeChiringuitoBar: React.FC<HalftimeChiringuitoBarProps> = ({ 
     toggleAutoReturn,
     dismissPrompt,
   } = state;
+  const [antiSpoilerEnabled] = useSportsAntiSpoiler();
 
   if (!showPrompt && !isWatchingChiringuitoBreak && !statusNotice) {
     return null;
@@ -50,7 +52,10 @@ export const HalftimeChiringuitoBar: React.FC<HalftimeChiringuitoBarProps> = ({ 
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-[11px] font-black uppercase tracking-wider text-rose-400">
-                    DESCANSO · {matchSummary.homeTeam} {matchSummary.homeScore}-{matchSummary.awayScore}{' '}
+                    DESCANSO · {matchSummary.homeTeam}{' '}
+                    {antiSpoilerEnabled
+                      ? 'vs'
+                      : `${matchSummary.homeScore}-${matchSummary.awayScore}`}{' '}
                     {matchSummary.awayTeam}
                   </span>
                   {liveProbe?.isLiveNow && (
@@ -147,11 +152,14 @@ export const HalftimeChiringuitoBar: React.FC<HalftimeChiringuitoBarProps> = ({ 
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="inline-block w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
                 <span className="text-[11px] font-black uppercase tracking-wider text-white">
-                  Media parte: {snapshot.homeTeam} {matchSummary.homeScore}-{matchSummary.awayScore}{' '}
+                  Media parte: {snapshot.homeTeam}{' '}
+                  {antiSpoilerEnabled
+                    ? 'vs'
+                    : `${matchSummary.homeScore}-${matchSummary.awayScore}`}{' '}
                   {snapshot.awayTeam}
                 </span>
                 <span className="text-[11px] font-semibold text-zinc-400 tabular-nums">
-                  ({matchSummary.statusLabel})
+                  ({antiSpoilerEnabled ? 'En directo' : matchSummary.statusLabel})
                 </span>
               </div>
               <p className="text-[11px] text-zinc-300 mt-0.5 truncate">

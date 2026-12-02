@@ -229,6 +229,9 @@ export function useLiveCatalogPush(enabled: boolean) {
         es.addEventListener('auto_goal:saved', (ev) => {
           dispatchSseJson('riffan:auto-goal-saved', (ev as MessageEvent).data);
         });
+        es.addEventListener('auto_goal:var_cancelled', (ev) => {
+          dispatchSseJson('riffan:auto-goal-var-cancelled', (ev as MessageEvent).data);
+        });
         es.addEventListener('match_recap:saved', (ev) => {
           dispatchSseJson('riffan:match-recap-saved', (ev as MessageEvent).data);
         });

@@ -37,6 +37,7 @@ export interface GeneratedClipResult {
   posterUrl?: string;
   sharedId?: string;
   audioPeakSec?: number;
+  missingClipsCount?: number;
 }
 
 const CLIP_ASPECT_STORAGE_KEY = 'riffan_clip_aspect_v1';
@@ -581,6 +582,7 @@ export async function compileGoalHighlightsMp4(opts: {
   matchTitle: string;
   scoreLabel?: string;
   aspectRatio?: ClipAspectRatio;
+  resolution?: '576p' | '720p' | '1080p';
   chapterLabels?: string[];
   transitionSec?: number;
   signal?: AbortSignal;
@@ -595,8 +597,9 @@ export async function compileGoalHighlightsMp4(opts: {
       matchTitle: opts.matchTitle,
       scoreLabel: opts.scoreLabel || 'RESUMEN',
       aspectRatio,
+      resolution: opts.resolution || '720p',
       chapterLabels: opts.chapterLabels,
-      transitionSec: opts.transitionSec ?? 0.3,
+      transitionSec: opts.transitionSec ?? 0.5,
     }),
     signal: opts.signal,
   });
@@ -606,6 +609,7 @@ export async function compileGoalHighlightsMp4(opts: {
   const posterHeader = res.headers?.get?.('X-Clip-Poster-Base64') ?? null;
   const durHeader = Number(res.headers?.get?.('X-Clip-Duration-Sec') || 45);
   const sharedId = res.headers?.get?.('X-Clip-Shared-Id') || undefined;
+  const missingClipsRaw = Number(res.headers?.get?.('X-Missing-Clips-Count') || 0);
   const mp4Blob = await res.blob();
   const poster = base64JpegToBlobAndUrl(posterHeader);
   const safeTitle = opts.matchTitle.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
@@ -618,6 +622,7 @@ export async function compileGoalHighlightsMp4(opts: {
     cropMode: 'letterbox',
     isMp4: true,
     sharedId,
+    missingClipsCount: Number.isFinite(missingClipsRaw) && missingClipsRaw > 0 ? missingClipsRaw : undefined,
     ...poster,
   };
 }

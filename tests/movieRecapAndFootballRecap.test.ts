@@ -69,4 +69,42 @@ describe('Movie Recap & Football Recap Guarantees', () => {
     expect(isAllowedPublicOriginHostname('127.0.0.1')).toBe(true);
     expect(isAllowedPublicOriginHostname('evil.example.com')).toBe(false);
   });
+
+  it('supports 4-6 min guided movie recap durations, 4 dramatic acts, and subtitle wrapping', async () => {
+    const { wrapSubtitleLines } = await import('../server/services/movieRecapService');
+    const { resolveHighlightsDimensions } = await import('../server/services/clipFfmpegRenderer');
+    const { compareAutoGoalChronological } = await import('../server/services/teamAutoGoalDvrService');
+
+    expect(normalizeDurationMin(4)).toBe(4);
+    expect(normalizeDurationMin(6)).toBe(6);
+    expect(normalizeDurationMin(undefined)).toBe(5);
+    expect(resolveDefaultPartLayoutForDuration(4)).toBe('4_parts');
+    expect(resolveDefaultPartLayoutForDuration(6)).toBe('4_parts');
+
+    const fourActs = computePartScenePlan(6000, '4_parts', { targetDurationMin: 5 });
+    expect(fourActs.map((a) => a.actTitle)).toEqual([
+      'Planteamiento',
+      'Detonante y Nudo',
+      'Giro Argumental',
+      'Clímax',
+    ]);
+
+    const lines = wrapSubtitleLines(
+      'Una revelación inesperada cambia por completo el rumbo del protagonista en la historia.',
+      42
+    );
+    expect(lines).toHaveLength(2);
+    expect(lines[0].length).toBeLessThanOrEqual(42);
+
+    expect(resolveHighlightsDimensions('16:9', '720p')).toEqual({ width: 1280, height: 720 });
+    expect(resolveHighlightsDimensions('16:9', '1080p')).toEqual({ width: 1920, height: 1080 });
+    expect(resolveHighlightsDimensions('9:16', '720p')).toEqual({ width: 720, height: 1280 });
+
+    const ordered = [
+      { minuteLabel: "68'", homeScore: 2, awayScore: 1, createdAt: 300 },
+      { minuteLabel: "45+2'", homeScore: 1, awayScore: 1, createdAt: 200 },
+      { minuteLabel: "14'", homeScore: 1, awayScore: 0, createdAt: 100 },
+    ].sort(compareAutoGoalChronological);
+    expect(ordered.map((g) => g.minuteLabel)).toEqual(["14'", "45+2'", "68'"]);
+  });
 });

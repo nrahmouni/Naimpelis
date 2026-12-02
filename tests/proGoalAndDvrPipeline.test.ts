@@ -175,9 +175,9 @@ describe('Pillar 2B: Crowd & Narrator Audio Roar Spike Detector', () => {
     ctrl.pushAudioSample(0.16, 112_000);
     ctrl.pushAudioSample(0.21, 112_250);
     ctrl.pushAudioSample(0.24, 112_500);
-    expect(captured).toHaveLength(0); // waits 9.5s for celebration buffer
+    expect(captured).toHaveLength(0); // waits 10s for celebration buffer
 
-    vi.advanceTimersByTime(9_600);
+    vi.advanceTimersByTime(10_100);
     expect(captured).toHaveLength(1);
     expect(captured[0]).toEqual({ via: 'audio_roar', ts: 112_500 });
 
@@ -207,7 +207,7 @@ describe('Pillar 2B: Crowd & Narrator Audio Roar Spike Detector', () => {
       },
       false
     );
-    vi.advanceTimersByTime(18_500);
+    vi.advanceTimersByTime(22_500);
     expect(captured).toHaveLength(2);
     expect(captured[1].via).toBe('fallback_timeout');
     ctrl.dispose();
@@ -438,7 +438,7 @@ describe('Pillar 3: Clips Pipeline Queue, Demuxed RFAV, Scorebug & Format Filter
     expect(vfHoriz).toContain('1024:576');
     expect(vfHoriz).toContain('AME 1 - 0 MIL · 45’');
     expect(vfHoriz).toContain(',null[vout]');
-    expect(getClipRenderQueueStats().maxConcurrent).toBe(2);
+    expect(getClipRenderQueueStats().maxConcurrent).toBe(1);
   });
 });
 

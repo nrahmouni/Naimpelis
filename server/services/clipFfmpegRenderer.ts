@@ -697,13 +697,31 @@ export async function extractClipFilmstripAndPeaks(
   };
 }
 
+export type HighlightsResolution = '576p' | '720p' | '1080p';
+
 export interface CompileHighlightsOptions {
   aspectRatio?: '16:9' | '9:16';
+  resolution?: HighlightsResolution;
   chapterLabels?: string[];
+  insertTitleCards?: boolean;
+  titleCardDurationSec?: number;
   loudnorm?: boolean;
   transitionSec?: number;
   threads?: number;
   signal?: AbortSignal;
+}
+
+export function resolveHighlightsDimensions(
+  aspect: '16:9' | '9:16',
+  resolution?: HighlightsResolution
+): { width: number; height: number } {
+  if (resolution === '1080p') {
+    return aspect === '9:16' ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 };
+  }
+  if (resolution === '720p') {
+    return aspect === '9:16' ? { width: 720, height: 1280 } : { width: 1280, height: 720 };
+  }
+  return aspect === '9:16' ? { width: 576, height: 1024 } : { width: 1024, height: 576 };
 }
 
 export async function compileHighlightsConcat(
@@ -717,37 +735,65 @@ export async function compileHighlightsConcat(
   }
   const safeList = inputPaths.slice(0, 12);
   const aspect = options?.aspectRatio === '9:16' ? '9:16' : '16:9';
-  const outW = aspect === '9:16' ? 576 : 1024;
-  const outH = aspect === '9:16' ? 1024 : 576;
+  const { width: outW, height: outH } = resolveHighlightsDimensions(aspect, options?.resolution);
   const threads = options?.threads ?? 1;
   const specs = await Promise.all(safeList.map((p) => probeClipVideoSpec(p)));
   const durations = await Promise.all(safeList.map((p) => probeClipDurationSec(p)));
   const allHaveAudio = specs.every((s) => s !== null && s.hasAudio);
   const useLoudnorm = (options?.loudnorm ?? true) && allHaveAudio;
+  const useTitleCards = Boolean(options?.insertTitleCards && options?.chapterLabels?.some(Boolean));
+  const titleCardDur = Math.max(1.0, Math.min(2.5, Number(options?.titleCardDurationSec ?? 1.5)));
   const transitionSec =
     options?.transitionSec && options.transitionSec > 0 && durations.every((d) => (d ?? 0) >= 4)
       ? Math.min(0.6, options.transitionSec)
       : 0;
 
-  const buildArgsForGraph = (withLoudnorm: boolean, withXfade: boolean): string[] => {
+  const buildArgsForGraph = (withLoudnorm: boolean, withXfade: boolean, withCards: boolean): string[] => {
     const ffArgs: string[] = ['-y', '-threads', String(threads)];
     for (const p of safeList) {
       ffArgs.push('-i', p);
     }
 
     const segFilters: string[] = [];
-    const concatInputs: string[] = [];
+    const sequenceItems: Array<{ vNode: string; aNode: string | null; durSec: number }> = [];
 
     for (let i = 0; i < safeList.length; i += 1) {
       const chapRaw = options?.chapterLabels?.[i]
-        ? sanitizeClipText(options.chapterLabels[i], 42)
+        ? sanitizeClipText(options.chapterLabels[i], 44)
         : '';
+
+      if (withCards && chapRaw) {
+        const cardFs = outH >= 1080 ? 38 : outH >= 720 ? 28 : 22;
+        const cardDraw = buildDrawtextFilter({
+          text: chapRaw,
+          x: '(w-text_w)/2',
+          y: '(h-text_h)/2',
+          fontsize: cardFs,
+          fontcolor: 'white@0.98',
+          bold: true,
+          shadowcolor: 'black@0.85',
+          shadowx: 2,
+          shadowy: 2,
+        });
+        segFilters.push(
+          `color=c=#05060C:s=${outW}x${outH}:r=30:d=${titleCardDur.toFixed(2)},setsar=1,${cardDraw}[tcv${i}]`
+        );
+        if (allHaveAudio) {
+          segFilters.push(
+            `anullsrc=r=44100:cl=stereo:d=${titleCardDur.toFixed(2)}[tca${i}]`
+          );
+          sequenceItems.push({ vNode: `tcv${i}`, aNode: `tca${i}`, durSec: titleCardDur });
+        } else {
+          sequenceItems.push({ vNode: `tcv${i}`, aNode: null, durSec: titleCardDur });
+        }
+      }
+
       const chapDraw = chapRaw
         ? `,${buildDrawtextFilter({
             text: chapRaw,
             x: 18,
             y: 20,
-            fontsize: 15,
+            fontsize: outH >= 1080 ? 22 : outH >= 720 ? 18 : 15,
             fontcolor: 'white@0.96',
             bold: true,
             box: true,
@@ -766,32 +812,42 @@ export async function compileHighlightsConcat(
         segFilters.push(
           `[${i}:a]aformat=sample_rates=44100:channel_layouts=stereo${loudChain}[a${i}]`
         );
-        concatInputs.push(`[v${i}][a${i}]`);
+        sequenceItems.push({
+          vNode: `v${i}`,
+          aNode: `a${i}`,
+          durSec: Math.max(2, durations[i] || 20),
+        });
       } else {
-        concatInputs.push(`[v${i}]`);
+        sequenceItems.push({
+          vNode: `v${i}`,
+          aNode: null,
+          durSec: Math.max(2, durations[i] || 20),
+        });
       }
     }
 
     let filterComplex = `${segFilters.join(';')};`;
 
-    if (withXfade && allHaveAudio && safeList.length >= 2) {
-      let curV = 'v0';
-      let curA = 'a0';
-      let accDur = durations[0] || 10;
-      for (let i = 1; i < safeList.length; i += 1) {
-        const offset = Math.max(0.5, Number((accDur - transitionSec).toFixed(3)));
-        const nextV = i === safeList.length - 1 ? 'vc' : `xv${i}`;
-        const nextA = i === safeList.length - 1 ? 'ac' : `xa${i}`;
-        filterComplex += `[${curV}][v${i}]xfade=transition=fade:duration=${transitionSec.toFixed(2)}:offset=${offset}[${nextV}];`;
-        filterComplex += `[${curA}][a${i}]acrossfade=d=${transitionSec.toFixed(2)}[${nextA}];`;
+    if (withXfade && allHaveAudio && sequenceItems.length >= 2) {
+      let curV = sequenceItems[0].vNode;
+      let curA = sequenceItems[0].aNode!;
+      let accDur = sequenceItems[0].durSec;
+      for (let i = 1; i < sequenceItems.length; i += 1) {
+        const offset = Math.max(0.4, Number((accDur - transitionSec).toFixed(3)));
+        const nextV = i === sequenceItems.length - 1 ? 'vc' : `xv${i}`;
+        const nextA = i === sequenceItems.length - 1 ? 'ac' : `xa${i}`;
+        filterComplex += `[${curV}][${sequenceItems[i].vNode}]xfade=transition=fade:duration=${transitionSec.toFixed(2)}:offset=${offset}[${nextV}];`;
+        filterComplex += `[${curA}][${sequenceItems[i].aNode}]acrossfade=d=${transitionSec.toFixed(2)}[${nextA}];`;
         curV = nextV;
         curA = nextA;
-        accDur = offset + (durations[i] || 10);
+        accDur = offset + sequenceItems[i].durSec;
       }
     } else if (allHaveAudio) {
-      filterComplex += `${concatInputs.join('')}concat=n=${safeList.length}:v=1:a=1[vc][ac];`;
+      const concatInputs = sequenceItems.map((it) => `[${it.vNode}][${it.aNode}]`).join('');
+      filterComplex += `${concatInputs}concat=n=${sequenceItems.length}:v=1:a=1[vc][ac];`;
     } else {
-      filterComplex += `${concatInputs.join('')}concat=n=${safeList.length}:v=1:a=0[vc];`;
+      const concatInputs = sequenceItems.map((it) => `[${it.vNode}]`).join('');
+      filterComplex += `${concatInputs}concat=n=${sequenceItems.length}:v=1:a=0[vc];`;
     }
 
     const safeBanner = sanitizeClipText(clipTitle || 'Resumen de Goles · RiffanTV', 48);
@@ -799,7 +855,7 @@ export async function compileHighlightsConcat(
       text: safeBanner,
       x: 18,
       y: aspect === '9:16' ? 'h-92' : 'h-40',
-      fontsize: 15,
+      fontsize: outH >= 1080 ? 22 : outH >= 720 ? 18 : 15,
       fontcolor: 'white@0.92',
       bold: true,
       box: true,
@@ -820,7 +876,7 @@ export async function compileHighlightsConcat(
       '-tune',
       'zerolatency',
       '-crf',
-      '23',
+      options?.resolution === '1080p' ? '21' : '23',
       '-pix_fmt',
       'yuv420p'
     );
@@ -834,16 +890,18 @@ export async function compileHighlightsConcat(
   };
 
   const totalDurSec = durations.reduce<number>((sum, d) => sum + (d || 20), 0);
-  const renderTimeoutMs = Math.max(120_000, Math.min(360_000, Math.round(totalDurSec * 550)));
+  const renderTimeoutMs = Math.max(120_000, Math.min(360_000, Math.round(totalDurSec * 650)));
 
   try {
-    await runFfmpegClipRenderWithTextFallback(buildArgsForGraph(useLoudnorm, transitionSec > 0), renderTimeoutMs, {
-      signal: options?.signal,
-    });
+    await runFfmpegClipRenderWithTextFallback(
+      buildArgsForGraph(useLoudnorm, transitionSec > 0, useTitleCards),
+      renderTimeoutMs,
+      { signal: options?.signal }
+    );
   } catch (firstErr) {
     if (options?.signal?.aborted) throw firstErr;
-    // Retry clean concat without xfade / loudnorm if stream timestamps/audio filters conflict
-    await runFfmpegClipRenderWithTextFallback(buildArgsForGraph(false, false), renderTimeoutMs, {
+    // Retry clean concat without xfade / loudnorm / cards if stream timestamps/audio filters conflict
+    await runFfmpegClipRenderWithTextFallback(buildArgsForGraph(false, false, false), renderTimeoutMs, {
       signal: options?.signal,
     });
   }
@@ -851,7 +909,7 @@ export async function compileHighlightsConcat(
 
 /**
  * Ultra-fast sub-second highlight compiler using FFmpeg `-c copy` concat when all clips share H.264/AAC geometry,
- * transparently falling back to unified re-encode when aspect ratios, codecs, transitions, or chapter labels require it.
+ * transparently falling back to unified re-encode when aspect ratios, codecs, transitions, resolution, cards, or chapter labels require it.
  */
 export async function compileHighlightsConcatTurbo(
   inputPaths: string[],
@@ -865,6 +923,9 @@ export async function compileHighlightsConcatTurbo(
   }
   const safeList = inputPaths.slice(0, 12);
   const needsFilterPass =
+    Boolean(options?.insertTitleCards) ||
+    Boolean(options?.loudnorm) ||
+    Boolean(options?.resolution && options.resolution !== '576p') ||
     Boolean(options?.chapterLabels?.some(Boolean)) ||
     Boolean(options?.transitionSec && options.transitionSec > 0) ||
     Boolean(options?.aspectRatio === '9:16');
@@ -914,12 +975,21 @@ export async function compileHighlightsConcatTurbo(
 export async function extractClipPosterBuffer(
   outputPath: string,
   posterPath: string,
-  durationHintSec: number | null
+  durationHintSec: number | null,
+  preferredSeekSec?: number
 ): Promise<Buffer | null> {
-  const seekAt =
-    durationHintSec && durationHintSec > 2
-      ? Math.min(8, Math.max(0.5, Number((durationHintSec * 0.45).toFixed(2))))
-      : 0.6;
+  let seekAt = 0.6;
+  if (typeof preferredSeekSec === 'number' && Number.isFinite(preferredSeekSec) && preferredSeekSec > 0) {
+    if (durationHintSec && durationHintSec >= preferredSeekSec + 1.5) {
+      seekAt = Number(preferredSeekSec.toFixed(2));
+    } else if (durationHintSec && durationHintSec > 2) {
+      seekAt = Math.min(preferredSeekSec, Math.max(0.5, Number((durationHintSec * 0.65).toFixed(2))));
+    } else {
+      seekAt = Math.min(preferredSeekSec, 4);
+    }
+  } else if (durationHintSec && durationHintSec > 2) {
+    seekAt = Math.min(8, Math.max(0.5, Number((durationHintSec * 0.45).toFixed(2))));
+  }
   try {
     await runFfmpegClipRender(
       [
@@ -949,9 +1019,10 @@ export async function extractClipPosterBuffer(
 export async function extractClipPosterBase64(
   outputPath: string,
   posterPath: string,
-  durationHintSec: number | null
+  durationHintSec: number | null,
+  preferredSeekSec?: number
 ): Promise<string | null> {
-  const jpg = await extractClipPosterBuffer(outputPath, posterPath, durationHintSec);
+  const jpg = await extractClipPosterBuffer(outputPath, posterPath, durationHintSec, preferredSeekSec);
   if (!jpg) return null;
   const b64 = jpg.toString('base64');
   return b64.length <= 12_000 ? b64 : null;

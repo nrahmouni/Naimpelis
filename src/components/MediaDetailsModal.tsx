@@ -636,9 +636,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   <Clapperboard className="w-4 h-4 text-[#C4B5FD]" />
                   <span>
                     {pickLang(lang, {
-                      es: 'Resumen 10 min · Drive',
-                      ca: 'Resum 10 min · Drive',
-                      en: '10-Min Recap · Drive',
+                      es: 'Generar Resumen Guiado (4-6 min)',
+                      ca: 'Generar Resum Guiat (4-6 min)',
+                      en: 'Guided Recap (4-6 min)',
                     })}
                   </span>
                 </button>

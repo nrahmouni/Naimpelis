@@ -22,8 +22,10 @@ import type { CatalogMovie } from '../../types';
 import {
   buildMp4DownloadUrl,
   useDriveStore,
+  type MovieRecapDurationOption,
   type MovieRecapJobClient,
   type MovieRecapLayoutOption,
+  type MovieRecapStageKey,
 } from '../../store/useDriveStore';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { castMediaUrlToPairedTv } from '../../utils/tvCastHelper';
@@ -46,11 +48,44 @@ const AUDIO_OPTIONS = [
 ];
 
 const PART_LAYOUT_OPTIONS: Array<{ id: MovieRecapLayoutOption; label: string; count: number }> = [
-  { id: '2_parts', label: '2 Partes', count: 2 },
-  { id: '3_parts', label: '3 Partes', count: 3 },
-  { id: '4_parts', label: '4 Partes', count: 4 },
-  { id: '5_parts', label: '5 Partes', count: 5 },
+  { id: '2_parts', label: '2 Actos', count: 2 },
+  { id: '3_parts', label: '3 Actos', count: 3 },
+  { id: '4_parts', label: '4 Actos', count: 4 },
+  { id: '5_parts', label: '5 Actos', count: 5 },
 ];
+
+const RECAP_STAGE_STEPS: Array<{ key: Exclude<MovieRecapStageKey, 'completed'>; num: number; label: string }> = [
+  { key: 'narrative_analysis', num: 1, label: 'Análisis narrativo' },
+  { key: 'key_moments', num: 2, label: 'Momentos cumbre' },
+  { key: 'subtitles', num: 3, label: 'Subtítulos guía' },
+  { key: 'rendering_mp4', num: 4, label: 'Renderizado MP4' },
+];
+
+function resolveStageRank(job: MovieRecapJobClient): number {
+  if (job.status === 'completed' || job.stageKey === 'completed') return 5;
+  switch (job.stageKey) {
+    case 'key_moments':
+      return 2;
+    case 'subtitles':
+      return 3;
+    case 'rendering_mp4':
+      return 4;
+    case 'narrative_analysis':
+      return 1;
+    default:
+      if (job.progressPct >= 90 || job.status === 'rendering' || job.status === 'stitching') return 4;
+      if (job.progressPct >= 16) return 3;
+      if (job.progressPct >= 12) return 2;
+      return 1;
+  }
+}
+
+function formatChapterTimestamp(sec: number): string {
+  const clean = Math.max(0, Math.round(sec));
+  const m = Math.floor(clean / 60);
+  const s = clean % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
 function ensureMp4Filename(rawName?: string, fallbackName = 'resumen_riffantv.mp4'): string {
   const base = (rawName || fallbackName)
@@ -89,7 +124,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   const [audioLang, setAudioLang] = useState('ES');
   const [partLayout, setPartLayout] = useState<MovieRecapLayoutOption>('4_parts');
   const [speedMode, setSpeedMode] = useState<'turbo' | 'hd'>('turbo');
-  const [targetDurationMin, setTargetDurationMin] = useState<3 | 5 | 10>(10);
+  const [targetDurationMin, setTargetDurationMin] = useState<MovieRecapDurationOption>(5);
   const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16'>('16:9');
   const [spoilerFree, setSpoilerFree] = useState(false);
   const [narrationEnabled, setNarrationEnabled] = useState(false);
@@ -105,6 +140,8 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   const [uploadedKeys, setUploadedKeys] = useState<Record<string, boolean>>({});
   const searchTimeoutRef = useRef<number | null>(null);
   const autoUploadTriggeredRef = useRef<Set<string>>(new Set());
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const pendingSeekSecRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -325,7 +362,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       await handleUploadPartToDrive(
         job,
         'master',
-        'Resumen Completo 10min',
+        `Resumen Completo ${job.targetDurationMin || 5}min`,
         job.masterUrl
       );
     }
@@ -341,7 +378,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       }
     }
     if (onPlayVideo) {
-      onPlayVideo(url, { title, subtitle: 'Resumen 10 min · RiffanTV' });
+      onPlayVideo(url, { title, subtitle: 'Resumen Guiado · RiffanTV' });
       closeModal();
     } else {
       setPreviewVideoUrl(url);
@@ -349,12 +386,28 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
     }
   };
 
+  const handleSeekToChapter = (job: MovieRecapJobClient, startSec: number, actTitle: string) => {
+    if (!job.masterUrl) return;
+    triggerHaptic('light');
+    const masterTitle = `${job.title} · Resumen Guiado (${job.targetDurationMin || 5}:00)`;
+    if (previewVideoUrl === job.masterUrl && previewVideoRef.current) {
+      previewVideoRef.current.currentTime = Math.max(0, startSec);
+      void previewVideoRef.current.play().catch(() => {});
+      setStatusMessage(`▶ Capítulo "${actTitle}" (${formatChapterTimestamp(startSec)})`);
+      return;
+    }
+    pendingSeekSecRef.current = Math.max(0, startSec);
+    setPreviewVideoUrl(job.masterUrl);
+    setPreviewTitle(masterTitle);
+    setStatusMessage(`▶ Capítulo "${actTitle}" (${formatChapterTimestamp(startSec)})`);
+  };
+
   return (
     <div
       className="fixed inset-0 z-[140] flex items-end sm:items-center justify-center sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in"
       role="dialog"
       aria-modal="true"
-      aria-label="Estudio de Resumen de Películas 10 min"
+      aria-label="Estudio de Resumen Guiado de Películas"
     >
       <div className="w-full sm:max-w-3xl max-h-[92dvh] rounded-t-3xl sm:rounded-3xl bg-[#000000] border border-white/15 shadow-2xl flex flex-col overflow-hidden">
         <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
@@ -364,10 +417,10 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
             </span>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
-                Resumen de Película · {targetDurationMin} Minutos por Partes
+                Estudio de Resumen Guiado · {targetDurationMin} Minutos
               </h2>
               <p className="text-[11px] text-zinc-400 truncate">
-                Elige duración, formato ({aspectRatio}), modo sin spoilers y guárdalo en Google Drive
+                4 actos narrativos, subtítulos explicativos sincronizados ({aspectRatio}) y copia en Drive
               </p>
             </div>
           </div>
@@ -568,18 +621,15 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
           <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-zinc-300">
-                5. Duración total
+                5. Duración guiada (4-6 min)
               </label>
               <div className="grid grid-cols-3 gap-1.5">
-                {([3, 5, 10] as const).map((minVal) => (
+                {([4, 5, 6] as const).map((minVal) => (
                   <button
                     key={minVal}
                     type="button"
                     onClick={() => {
                       setTargetDurationMin(minVal);
-                      setPartLayout(
-                        minVal === 3 ? '2_parts' : minVal === 5 ? '3_parts' : '4_parts'
-                      );
                     }}
                     className={`h-10 rounded-xl border text-xs font-bold tabular-nums cursor-pointer transition-colors ${
                       targetDurationMin === minVal
@@ -672,8 +722,8 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
               )}
               <span>
                 {submitting
-                  ? 'Iniciando motor FFmpeg...'
-                  : `Crear Resumen ${targetDurationMin} Min (Por Partes)`}
+                  ? 'Analizando película...'
+                  : `Generar Resumen Guiado (${targetDurationMin} min)`}
               </span>
             </button>
 
@@ -708,7 +758,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                       onClick={() => {
                         onPlayVideo(previewVideoUrl, {
                           title: previewTitle,
-                          subtitle: 'Resumen 10 min · RiffanTV',
+                          subtitle: `Resumen Guiado (${currentJob?.targetDurationMin || targetDurationMin} min) · RiffanTV`,
                           poster: currentJob?.posterUrl,
                         });
                         closeModal();
@@ -745,14 +795,48 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                 </div>
               </div>
               <video
+                ref={previewVideoRef}
                 key={previewVideoUrl}
                 src={previewVideoUrl}
                 poster={currentJob?.posterUrl}
                 controls
                 playsInline
                 preload="metadata"
+                onLoadedMetadata={(e) => {
+                  const seekTo = pendingSeekSecRef.current;
+                  if (seekTo !== null) {
+                    pendingSeekSecRef.current = null;
+                    e.currentTarget.currentTime = seekTo;
+                    void e.currentTarget.play().catch(() => {});
+                  }
+                }}
                 className="w-full max-h-64 rounded-xl bg-black object-contain border border-white/10"
               />
+              {currentJob?.chapters && currentJob.chapters.length > 0 && currentJob.masterUrl && (
+                <div className="space-y-1.5 pt-1">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    Capítulos interactivos del resumen completo
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {currentJob.chapters.map((ch, idx) => (
+                      <button
+                        key={ch.partKey}
+                        type="button"
+                        onClick={() => handleSeekToChapter(currentJob, ch.startSec, ch.actTitle)}
+                        className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-[#9146FF]/25 border border-white/10 hover:border-[#A78BFA]/50 text-left cursor-pointer transition-colors"
+                        title={ch.summary || ch.actTitle}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-mono text-[#C4B5FD] tabular-nums">
+                            {idx + 1}. {formatChapterTimestamp(ch.startSec)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-bold text-white truncate">{ch.actTitle}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -822,6 +906,40 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                   }`}
                   style={{ width: `${Math.max(4, currentJob.progressPct)}%` }}
                 />
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {RECAP_STAGE_STEPS.map((st) => {
+                  const activeRank = resolveStageRank(currentJob);
+                  const isDone = activeRank > st.num;
+                  const isActive =
+                    activeRank === st.num &&
+                    currentJob.status !== 'failed' &&
+                    currentJob.status !== 'cancelled';
+                  return (
+                    <div
+                      key={st.key}
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 ${
+                        isDone
+                          ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                          : isActive
+                            ? 'bg-[#9146FF]/20 border-[#A78BFA]/60 text-white'
+                            : 'bg-white/[0.03] border-white/10 text-zinc-500'
+                      }`}
+                    >
+                      {isDone ? (
+                        <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+                      ) : isActive ? (
+                        <Loader2 className="w-3 h-3 animate-spin text-[#C4B5FD] shrink-0" />
+                      ) : (
+                        <span className="w-3 h-3 text-[10px] font-mono text-center shrink-0">
+                          {st.num}
+                        </span>
+                      )}
+                      <span className="truncate">{st.label}</span>
+                    </div>
+                  );
+                })}
               </div>
 
               {currentJob.error && (
@@ -964,87 +1082,108 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
               </div>
 
               {currentJob.masterUrl && (
-                <div className="rounded-xl bg-gradient-to-r from-[#9146FF]/15 to-emerald-500/15 border border-white/15 p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-white flex items-center gap-2">
-                      <span className="tabular-nums">
-                        Resumen Completo Unido ({currentJob.targetDurationMin || 10}:00 min)
-                      </span>
-                      {currentJob.masterSizeBytes && (
-                        <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
-                          · {Math.round(currentJob.masterSizeBytes / (1024 * 1024))} MB
+                <div className="rounded-xl bg-gradient-to-r from-[#9146FF]/15 to-emerald-500/15 border border-white/15 p-3.5 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-white flex items-center gap-2">
+                        <span className="tabular-nums">
+                          Resumen Completo Guiado ({currentJob.targetDurationMin || 5}:00 min)
                         </span>
-                      )}
-                    </p>
-                    <p className="text-[11px] text-zinc-300">
-                      Todas las partes unidas en un único MP4 continuo
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const mins = currentJob.targetDurationMin || 10;
-                        setPreviewVideoUrl(currentJob.masterUrl || null);
-                        setPreviewTitle(`${currentJob.title} · Resumen Completo ${mins}:00`);
-                      }}
-                      className="h-8 px-3 rounded-lg bg-white text-black hover:bg-zinc-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Play className="w-3 h-3 fill-current" />
-                      <span className="tabular-nums">Ver {currentJob.targetDurationMin || 10}:00</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const mins = currentJob.targetDurationMin || 10;
-                        if (currentJob.masterUrl) {
-                          void handleCastPartToTv(
-                            currentJob.masterUrl,
-                            `${currentJob.title} · Resumen Completo ${mins}:00`
-                          );
+                        {currentJob.masterSizeBytes && (
+                          <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
+                            · {Math.round(currentJob.masterSizeBytes / (1024 * 1024))} MB
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-[11px] text-zinc-300">
+                        {currentJob.parts.length} actos unidos con subtítulos explicativos y capítulos
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mins = currentJob.targetDurationMin || 5;
+                          setPreviewVideoUrl(currentJob.masterUrl || null);
+                          setPreviewTitle(`${currentJob.title} · Resumen Completo ${mins}:00`);
+                        }}
+                        className="h-8 px-3 rounded-lg bg-white text-black hover:bg-zinc-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                        <span className="tabular-nums">Ver {currentJob.targetDurationMin || 5}:00</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mins = currentJob.targetDurationMin || 5;
+                          if (currentJob.masterUrl) {
+                            void handleCastPartToTv(
+                              currentJob.masterUrl,
+                              `${currentJob.title} · Resumen Completo ${mins}:00`
+                            );
+                          }
+                        }}
+                        className="h-8 px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Tv className="w-3 h-3 text-sky-400" />
+                        <span>TV / App</span>
+                      </button>
+                      <a
+                        href={buildMp4DownloadUrl(currentJob.masterUrl)}
+                        download={ensureMp4Filename(
+                          currentJob.masterFileName,
+                          `${currentJob.title} - Resumen Completo ${currentJob.targetDurationMin || 5}min.mp4`
+                        )}
+                        className="h-8 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/15 text-zinc-100 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        title="Descargar el vídeo completo en MP4"
+                      >
+                        <Download className="w-3.5 h-3.5 text-sky-400" />
+                        <span>Descargar MP4</span>
+                      </a>
+                      <button
+                        type="button"
+                        disabled={Boolean(uploadingKeys[`${currentJob.id}:master`])}
+                        onClick={() =>
+                          currentJob.masterUrl &&
+                          void handleUploadPartToDrive(
+                            currentJob,
+                            'master',
+                            `Resumen Completo ${currentJob.targetDurationMin || 5}min`,
+                            currentJob.masterUrl
+                          )
                         }
-                      }}
-                      className="h-8 px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Tv className="w-3 h-3 text-sky-400" />
-                      <span>TV / App</span>
-                    </button>
-                    <a
-                      href={buildMp4DownloadUrl(currentJob.masterUrl)}
-                      download={ensureMp4Filename(
-                        currentJob.masterFileName,
-                        `${currentJob.title} - Resumen Completo ${currentJob.targetDurationMin || 10}min.mp4`
-                      )}
-                      className="h-8 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/15 text-zinc-100 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                      title="Descargar el vídeo completo en MP4"
-                    >
-                      <Download className="w-3.5 h-3.5 text-sky-400" />
-                      <span>Descargar MP4</span>
-                    </a>
-                    <button
-                      type="button"
-                      disabled={Boolean(uploadingKeys[`${currentJob.id}:master`])}
-                      onClick={() =>
-                        currentJob.masterUrl &&
-                        void handleUploadPartToDrive(
-                          currentJob,
-                          'master',
-                          `Resumen Completo ${currentJob.targetDurationMin || 10}min`,
-                          currentJob.masterUrl
-                        )
-                      }
-                      className="h-8 px-3 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      {uploadingKeys[`${currentJob.id}:master`] ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : uploadedKeys[`${currentJob.id}:master`] ? (
-                        <Check className="w-3 h-3" />
-                      ) : (
-                        <CloudUpload className="w-3 h-3" />
-                      )}
-                      <span>Subir a Drive</span>
-                    </button>
+                        className="h-8 px-3 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {uploadingKeys[`${currentJob.id}:master`] ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : uploadedKeys[`${currentJob.id}:master`] ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <CloudUpload className="w-3 h-3" />
+                        )}
+                        <span>Guardar en Google Drive</span>
+                      </button>
+                    </div>
                   </div>
+                  {currentJob.chapters && currentJob.chapters.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10">
+                      {currentJob.chapters.map((ch, idx) => (
+                        <button
+                          key={ch.partKey}
+                          type="button"
+                          onClick={() => handleSeekToChapter(currentJob, ch.startSec, ch.actTitle)}
+                          className="h-7 px-2.5 rounded-lg bg-black/45 hover:bg-[#9146FF]/30 border border-white/10 text-[10px] font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <span className="font-mono text-[#C4B5FD] tabular-nums">
+                            {formatChapterTimestamp(ch.startSec)}
+                          </span>
+                          <span>
+                            {idx + 1}. {ch.actTitle}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </section>
