@@ -451,6 +451,7 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           roomId={roomId}
           onClaimTvCode={onClaimTvCode}
           onLeaveRoom={onLeaveRoom}
+          onOpenNotifications={() => setShowNotificationCenter(true)}
           onPlayChannelById={playTdtChannelById}
         />
 

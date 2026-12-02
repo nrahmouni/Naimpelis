@@ -70,7 +70,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
   const probeMap = useMemo(() => {
     const map = new Map<string, RbtvProbeResult>();
     for (const st of overview?.coreStatuses || []) {
-      map.set(st.host.toLowerCase(), st);
+      map.set(String(st?.host || '').toLowerCase(), st);
     }
     return map;
   }, [overview]);
@@ -101,9 +101,9 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
     if (!q) return list;
     return list.filter(
       (m) =>
-        m.title.toLowerCase().includes(q) ||
-        (m.competition || '').toLowerCase().includes(q) ||
-        m.channels.some((c) => c.label.toLowerCase().includes(q))
+        String(m?.title || '').toLowerCase().includes(q) ||
+        String(m?.competition || '').toLowerCase().includes(q) ||
+        (m?.channels || []).some((c) => String(c?.label || '').toLowerCase().includes(q))
     );
   }, [overview, q]);
 
@@ -112,8 +112,8 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
     if (!q) return list;
     return list.filter(
       (m) =>
-        m.title.toLowerCase().includes(q) ||
-        m.channels.some((c) => c.label.toLowerCase().includes(q))
+        String(m?.title || '').toLowerCase().includes(q) ||
+        (m?.channels || []).some((c) => String(c?.label || '').toLowerCase().includes(q))
     );
   }, [overview, q]);
 
@@ -122,9 +122,9 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
     if (!q) return list;
     return list.filter(
       (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.network.toLowerCase().includes(q) ||
-        c.description.toLowerCase().includes(q)
+        String(c?.name || '').toLowerCase().includes(q) ||
+        String(c?.network || '').toLowerCase().includes(q) ||
+        String(c?.description || '').toLowerCase().includes(q)
     );
   }, [overview, q]);
 
@@ -352,7 +352,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {coreHosts.map((node) => {
-            const probe = probeMap.get(node.host.toLowerCase());
+            const probe = probeMap.get(String(node?.host || '').toLowerCase());
             const doh = dohByDomain[node.host];
             const firstUrl = node.urls[0] || `https://${node.host}`;
             return (

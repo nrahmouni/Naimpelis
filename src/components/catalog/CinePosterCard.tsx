@@ -46,7 +46,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = ({
   ].filter(Boolean);
 
   return (
-    <div className={`group relative flex flex-col gap-2 min-w-0 ${className}`}>
+    <div className={`group relative flex flex-col gap-2 min-w-0 rtv-cv-auto ${className}`}>
       <div className="relative">
         <button
           type="button"

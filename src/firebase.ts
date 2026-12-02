@@ -27,23 +27,17 @@ export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 async function testConnection() {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      await getDocFromServer(doc(db, 'test', 'connection'));
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    // If it's permission-denied or not-found, connection is established successfully
+    if (msg.includes('permission-denied') || msg.includes('not-found') || msg.includes('not found')) {
       return;
-    } catch (error) {
-      const offlineErr =
-        error instanceof Error &&
-        (error.message.includes('the client is offline') ||
-          error.message.includes('Could not reach Cloud Firestore backend'));
-      if (!offlineErr) return;
-      if (attempt === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        continue;
-      }
-      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-        console.error('Please check your Firebase configuration.');
-      }
+    }
+    const offlineErr = msg.includes('offline') || msg.includes('could not reach cloud firestore backend');
+    if (offlineErr && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      console.warn('Firebase network warning (will retry automatically when online).');
     }
   }
 }

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as clientDefaultProviders from '../src/config/defaultProviders';
+import { DEFAULT_PROVIDER_SUMMARIES } from '../src/config/defaultProviders';
 import {
   buildXtreamPlayerApiUrl,
   DEFAULT_PROVIDERS,
-  DEFAULT_PROVIDER_SUMMARIES,
-} from '../src/config/defaultProviders';
+} from '../server/config/defaultProviders';
 import {
   clearCachedProviderCatalogs,
   isCachedProviderFresh,
@@ -74,7 +75,8 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
     globalThis.fetch = realFetch;
   });
 
-  it('exports all 6 active verified servers and excludes removed 401/404 providers and colliding Belix account', () => {
+  it('exports all 6 active verified servers on server without exposing credentials to client', () => {
+    expect((clientDefaultProviders as Record<string, unknown>).DEFAULT_PROVIDERS).toBeUndefined();
     expect(DEFAULT_PROVIDERS).toHaveLength(6);
     expect(DEFAULT_PROVIDER_SUMMARIES).toHaveLength(6);
 

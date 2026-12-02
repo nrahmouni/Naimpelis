@@ -1,7 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import type express from 'express';
+import { z } from 'zod';
 import { ENV, ROOT_DIR } from '../config/env.ts';
+import { createSlidingWindowRateLimiter, validateBody } from '../middleware/errorHandler.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { logger } from '../utils/logger.ts';
 import { serviceMesh } from '../gateway/serviceMesh.ts';
@@ -19,6 +21,44 @@ import { getTelemetryStorageStatus, persistQoeSample } from '../services/telemet
 import { livePushHub } from '../services/livePushHub.ts';
 import { getMediaPlaneSnapshot } from '../services/mediaPlaneRouter.ts';
 import { getTvBuildSignature } from '../utils/tvBuildSignature.ts';
+
+export const clientErrorReportSchema = z.object({
+  message: z.string().trim().min(1).max(400),
+  stack: z.string().max(1200).optional(),
+  source: z.string().max(240).optional(),
+  platform: z.string().max(32).optional(),
+  vertical: z.string().max(32).optional(),
+  appVersion: z.string().max(32).optional(),
+});
+
+const qoeBodySchema = z.object({
+  platform: z.enum(['web', 'android-mobile', 'android-tv', 'smart-tv']).optional(),
+  startupMs: z.number().finite().min(0).max(60_000),
+  rebufferCount: z.number().finite().min(0).max(100).optional(),
+  rebufferMs: z.number().finite().min(0).max(600_000).optional(),
+  resolution: z.string().max(24).optional(),
+  stallFailoverUsed: z.boolean().optional(),
+  sourceUrl: z.string().max(600).optional(),
+  requestId: z.string().max(64).optional(),
+  failed: z.boolean().optional(),
+});
+
+const clientVitalsBodySchema = z.object({
+  platform: z.string().max(32).optional(),
+  vertical: z.string().max(32).optional(),
+  ttfbMs: z.number().finite().min(0).max(120_000).optional(),
+  fcpMs: z.number().finite().min(0).max(120_000).optional(),
+  lcpMs: z.number().finite().min(0).max(120_000).optional(),
+  cls: z.number().finite().min(0).max(10).optional(),
+  domInteractiveMs: z.number().finite().min(0).max(120_000).optional(),
+  effectiveNetworkType: z.string().max(16).optional(),
+  downlinkMbps: z.number().finite().min(0).max(1000).optional(),
+  rttMs: z.number().finite().min(0).max(30_000).optional(),
+  swActive: z.boolean().optional(),
+  standalonePwa: z.boolean().optional(),
+  jsHeapMb: z.number().finite().min(0).max(8192).optional(),
+  appVersion: z.string().max(32).optional(),
+});
 
 export interface QoeSample {
   id: string;
@@ -186,10 +226,18 @@ export function registerOperationalRoutes(
     const snap = runtimeMetrics.getSnapshot();
     const mediaPlane = getMediaPlaneSnapshot();
     const services = serviceMesh.getAllStatuses();
+    const channelSummary = channelHealthMonitor.getSummary();
+    const mem = process.memoryUsage();
     const lines = [
       '# HELP riffan_uptime_seconds Process uptime in seconds',
       '# TYPE riffan_uptime_seconds gauge',
       `riffan_uptime_seconds ${stats.uptimeSec}`,
+      '# HELP riffan_process_resident_memory_bytes Process RSS memory in bytes',
+      '# TYPE riffan_process_resident_memory_bytes gauge',
+      `riffan_process_resident_memory_bytes ${mem.rss}`,
+      '# HELP riffan_process_heap_used_bytes V8 heap used in bytes',
+      '# TYPE riffan_process_heap_used_bytes gauge',
+      `riffan_process_heap_used_bytes ${mem.heapUsed}`,
       '# HELP riffan_connected_clients Current WebSocket connected clients',
       '# TYPE riffan_connected_clients gauge',
       `riffan_connected_clients ${stats.connectedClientsCount}`,
@@ -199,12 +247,29 @@ export function registerOperationalRoutes(
       '# HELP riffan_event_loop_p95_ms Node.js event loop delay p95 in ms',
       '# TYPE riffan_event_loop_p95_ms gauge',
       `riffan_event_loop_p95_ms ${snap.eventLoop.p95Ms}`,
+      '# HELP riffan_http_requests_total Total API HTTP requests recorded',
+      '# TYPE riffan_http_requests_total counter',
+      `riffan_http_requests_total ${snap.http.totalRequests}`,
+      '# HELP riffan_http_errors_5xx_total Total API 5xx responses recorded',
+      '# TYPE riffan_http_errors_5xx_total counter',
+      `riffan_http_errors_5xx_total ${snap.http.errors5xx}`,
+      '# HELP riffan_http_rate_limited_429_total Total HTTP 429 rate-limited responses',
+      '# TYPE riffan_http_rate_limited_429_total counter',
+      `riffan_http_rate_limited_429_total ${snap.http.rateLimited429}`,
+      '# HELP riffan_http_avg_latency_ms Rolling average API latency in ms',
+      '# TYPE riffan_http_avg_latency_ms gauge',
+      `riffan_http_avg_latency_ms ${snap.http.avgLatencyMs}`,
       '# HELP riffan_active_dvb_sessions Active FFmpeg DVB transcoding sessions',
       '# TYPE riffan_active_dvb_sessions gauge',
       `riffan_active_dvb_sessions ${mediaPlane.activeDvbFfmpegSessions}`,
       '# HELP riffan_direct_play_eligible_pct Percentage of media streams eligible for direct play',
       '# TYPE riffan_direct_play_eligible_pct gauge',
       `riffan_direct_play_eligible_pct ${mediaPlane.directPlayEligiblePct}`,
+      '# HELP riffan_channel_health_tracks Channel track count grouped by health status',
+      '# TYPE riffan_channel_health_tracks gauge',
+      ...Object.entries(channelSummary.counts).map(
+        ([status, count]) => `riffan_channel_health_tracks{status="${status}"} ${count}`
+      ),
       '# HELP riffan_microservice_requests_total Requests processed per microservice node',
       '# TYPE riffan_microservice_requests_total counter',
       ...services.map(
@@ -360,7 +425,7 @@ export function registerOperationalRoutes(
   });
 
   // Playback Quality-of-Experience (QoE) Telemetry Ingestion (F8.7)
-  app.post('/api/metrics/qoe', (req, res) => {
+  app.post('/api/metrics/qoe', validateBody(qoeBodySchema), (req, res) => {
     const clientIp = getClientIp(req);
     const now = Date.now();
     const bucket = qoeRateByIp.get(clientIp);
@@ -374,27 +439,18 @@ export function registerOperationalRoutes(
         : { count: 1, resetAt: now + 60_000 }
     );
 
-    const body = req.body as Partial<QoeSample> | undefined;
-    if (!body || typeof body.startupMs !== 'number') {
-      return res.status(400).json({ success: false, error: 'Invalid QoE payload' });
-    }
-
+    const body = req.body as z.infer<typeof qoeBodySchema>;
     const sample: QoeSample = {
       id: `qoe-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ts: Date.now(),
-      platform:
-        body.platform === 'android-mobile' ||
-        body.platform === 'android-tv' ||
-        body.platform === 'smart-tv'
-          ? body.platform
-          : 'web',
-      startupMs: Math.max(0, Math.min(60_000, Math.round(body.startupMs))),
-      rebufferCount: Math.max(0, Math.min(100, Number(body.rebufferCount) || 0)),
-      rebufferMs: Math.max(0, Math.min(600_000, Number(body.rebufferMs) || 0)),
-      resolution: typeof body.resolution === 'string' ? body.resolution.slice(0, 24) : undefined,
+      platform: body.platform || 'web',
+      startupMs: Math.round(body.startupMs),
+      rebufferCount: Math.round(body.rebufferCount || 0),
+      rebufferMs: Math.round(body.rebufferMs || 0),
+      resolution: body.resolution,
       stallFailoverUsed: Boolean(body.stallFailoverUsed),
-      sourceUrl: typeof body.sourceUrl === 'string' ? body.sourceUrl.slice(0, 600) : undefined,
-      requestId: typeof body.requestId === 'string' ? body.requestId.slice(0, 64) : undefined,
+      sourceUrl: body.sourceUrl,
+      requestId: body.requestId,
       failed: Boolean(body.failed),
     };
 
@@ -414,7 +470,7 @@ export function registerOperationalRoutes(
     return res.json({ success: true, requestId: sample.requestId });
   });
 
-  app.post('/api/metrics/client-vitals', (req, res) => {
+  app.post('/api/metrics/client-vitals', validateBody(clientVitalsBodySchema), (req, res) => {
     const clientIp = getClientIp(req);
     const now = Date.now();
     const bucket = qoeRateByIp.get(clientIp);
@@ -428,38 +484,65 @@ export function registerOperationalRoutes(
         : { count: 1, resetAt: now + 60_000 }
     );
 
-    const body = (req.body || {}) as Record<string, unknown>;
+    const body = req.body as z.infer<typeof clientVitalsBodySchema>;
     const rawPlatform = String(body.platform || 'web') as AppPlatformVertical;
     const rawVertical = String(body.vertical || 'tv') as AppFeatureVertical;
-    const clampMs = (v: unknown, max = 120_000): number | undefined => {
-      const n = Number(v);
-      return Number.isFinite(n) && n >= 0 ? Math.min(max, Math.round(n)) : undefined;
-    };
+    const roundOpt = (n: number | undefined): number | undefined =>
+      typeof n === 'number' ? Math.round(n) : undefined;
 
     const recorded = runtimeMetrics.recordClientVitals({
       platform: VALID_CLIENT_PLATFORMS.has(rawPlatform) ? rawPlatform : 'web',
       vertical: VALID_CLIENT_VERTICALS.has(rawVertical) ? rawVertical : 'tv',
-      ttfbMs: clampMs(body.ttfbMs),
-      fcpMs: clampMs(body.fcpMs),
-      domInteractiveMs: clampMs(body.domInteractiveMs),
-      effectiveNetworkType:
-        typeof body.effectiveNetworkType === 'string'
-          ? body.effectiveNetworkType.slice(0, 16)
-          : undefined,
+      ttfbMs: roundOpt(body.ttfbMs),
+      fcpMs: roundOpt(body.fcpMs),
+      lcpMs: roundOpt(body.lcpMs),
+      cls: typeof body.cls === 'number' ? Number(body.cls.toFixed(4)) : undefined,
+      domInteractiveMs: roundOpt(body.domInteractiveMs),
+      effectiveNetworkType: body.effectiveNetworkType,
       downlinkMbps:
-        typeof body.downlinkMbps === 'number' && Number.isFinite(body.downlinkMbps)
-          ? Math.max(0, Math.min(1000, Number(body.downlinkMbps.toFixed(1))))
-          : undefined,
-      rttMs: clampMs(body.rttMs, 30_000),
+        typeof body.downlinkMbps === 'number' ? Number(body.downlinkMbps.toFixed(1)) : undefined,
+      rttMs: roundOpt(body.rttMs),
       swActive: Boolean(body.swActive),
       standalonePwa: Boolean(body.standalonePwa),
-      jsHeapMb: clampMs(body.jsHeapMb, 8192),
-      appVersion:
-        typeof body.appVersion === 'string' ? body.appVersion.slice(0, 32) : undefined,
+      jsHeapMb: roundOpt(body.jsHeapMb),
+      appVersion: body.appVersion,
     });
 
     return res.json({ success: true, id: recorded.id });
   });
+
+  const clientErrorRateLimit = createSlidingWindowRateLimiter({
+    maxRequests: 25,
+    windowMs: 60_000,
+    keyPrefix: 'client-errors',
+  });
+
+  app.post(
+    '/api/metrics/client-errors',
+    clientErrorRateLimit,
+    validateBody(clientErrorReportSchema),
+    (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const body = req.body as z.infer<typeof clientErrorReportSchema>;
+      const event = runtimeMetrics.pushAdminEvent({
+        severity: 'error',
+        category: 'system',
+        message: `[Client] ${body.message}`,
+        meta: {
+          source: body.source,
+          platform: body.platform || 'web',
+          vertical: body.vertical || 'tv',
+          appVersion: body.appVersion,
+          stack: body.stack,
+        },
+      });
+      logger.warn(
+        { eventId: event.id, platform: body.platform, source: body.source },
+        'client_runtime_error_reported'
+      );
+      return res.json({ success: true, id: event.id });
+    }
+  );
 
   app.get('/api/metrics/qoe/summary', (req, res) => {
     if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {

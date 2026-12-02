@@ -434,9 +434,9 @@ export function useAppController() {
     setSavedFriends,
   });
 
-  const normalizedRoomCode = roomId.trim().toLowerCase();
+  const normalizedRoomCode = String(roomId || '').trim().toLowerCase();
   const currentSavedRoom = savedRooms.find(
-    (r) => r.roomCode.toLowerCase() === normalizedRoomCode
+    (r) => String(r?.roomCode || '').toLowerCase() === normalizedRoomCode
   );
   const isCurrentRoomPermanent = Boolean(currentSavedRoom);
   const currentHostPin =

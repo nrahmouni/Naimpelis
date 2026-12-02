@@ -137,4 +137,87 @@ export function importProviderCircuitBuckets(buckets: ProviderCircuitBucket[]): 
 
 export function clearProviderCircuits(): void {
   circuitStore.clear();
+  historicalModeScores.clear();
+}
+
+export type ProviderStreamMode = 'live' | 'vod' | 'series';
+
+export interface ProviderTimeSlotBucket {
+  providerId: string;
+  mode: ProviderStreamMode;
+  hourSlot: number; // 0..7 (3-hour UTC windows)
+  successCount: number;
+  failureCount: number;
+  ewmaLatencyMs: number;
+  updatedAt: number;
+}
+
+const historicalModeScores = new Map<string, ProviderTimeSlotBucket>();
+
+export function getThreeHourSlot(now = Date.now()): number {
+  return Math.floor(new Date(now).getUTCHours() / 3);
+}
+
+export function recordProviderModeOutcome(
+  providerId: string,
+  mode: ProviderStreamMode,
+  success: boolean,
+  latencyMs = 150,
+  now = Date.now()
+): ProviderTimeSlotBucket {
+  const normId = String(providerId || 'default').trim().toLowerCase();
+  const hourSlot = getThreeHourSlot(now);
+  const key = `${normId}:${mode}:h${hourSlot}`;
+  let entry = historicalModeScores.get(key);
+  if (!entry) {
+    entry = {
+      providerId: normId,
+      mode,
+      hourSlot,
+      successCount: 0,
+      failureCount: 0,
+      ewmaLatencyMs: 180,
+      updatedAt: now,
+    };
+    historicalModeScores.set(key, entry);
+  }
+  entry.updatedAt = now;
+  if (success) {
+    entry.successCount += 1;
+    if (latencyMs > 0) {
+      entry.ewmaLatencyMs = Math.round(entry.ewmaLatencyMs * 0.75 + latencyMs * 0.25);
+    }
+  } else {
+    entry.failureCount += 1;
+  }
+  recordProviderOutcome(`${normId}:${mode}`, success, latencyMs, undefined, now);
+  return { ...entry };
+}
+
+export function getProviderHistoricalScore(
+  providerId: string,
+  mode: ProviderStreamMode,
+  now = Date.now()
+): number {
+  const normId = String(providerId || 'default').trim().toLowerCase();
+  if (isProviderCircuitOpen(`${normId}:${mode}`, now) || isProviderCircuitOpen(normId, now)) {
+    return 0;
+  }
+  const hourSlot = getThreeHourSlot(now);
+  const entry = historicalModeScores.get(`${normId}:${mode}:h${hourSlot}`);
+  if (!entry) return 75; // neutral baseline when cold
+  const total = entry.successCount + entry.failureCount;
+  if (total === 0) return 75;
+  const successRate = (entry.successCount + 1) / (total + 2); // Laplace smoothing
+  const latencyPenalty = Math.min(35, Math.max(0, (entry.ewmaLatencyMs - 250) / 80));
+  return Math.max(5, Math.min(100, Math.round(successRate * 100 - latencyPenalty)));
+}
+
+export function listProviderHistoricalScores(now = Date.now()): Array<
+  ProviderTimeSlotBucket & { score: number }
+> {
+  return Array.from(historicalModeScores.values()).map((entry) => ({
+    ...entry,
+    score: getProviderHistoricalScore(entry.providerId, entry.mode, now),
+  }));
 }

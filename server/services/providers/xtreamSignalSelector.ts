@@ -1,4 +1,4 @@
-import type { XtreamAccountCredential } from '../../../src/config/defaultProviders.ts';
+import type { XtreamAccountCredential } from '../../config/defaultProviders.ts';
 
 export interface AccountRuntimeMeta {
   activeCons?: number;

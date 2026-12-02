@@ -467,4 +467,70 @@ export function registerDetailsAndSubtitlesRoutes(
       res.status(502).send('');
     }
   });
+
+  const subtitleTranslationCache = new LruTtlCache<string, string[]>(600, 6 * 60 * 60 * 1000);
+
+  app.post('/api/subtitles/translate', async (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      lines?: unknown;
+      targetLang?: unknown;
+    };
+    const rawLines = Array.isArray(body.lines)
+      ? body.lines
+          .slice(0, 120)
+          .map((l) => String(l ?? '').trim().slice(0, 420))
+      : [];
+    const targetLangRaw = String(body.targetLang || 'es').trim().toLowerCase();
+    const tl = targetLangRaw === 'ca' ? 'ca' : targetLangRaw === 'en' ? 'en' : 'es';
+
+    if (rawLines.length === 0) {
+      return res.status(400).json({ success: false, error: 'lines required' });
+    }
+
+    const cacheKey = `${tl}:${rawLines.join('\u241e').slice(0, 1800)}`;
+    const cached = subtitleTranslationCache.get(cacheKey);
+    if (cached) {
+      return res.json({ success: true, translatedLines: cached, cached: true });
+    }
+
+    try {
+      const SEP = ' ||| ';
+      const chunks: string[][] = [];
+      for (let i = 0; i < rawLines.length; i += 20) {
+        chunks.push(rawLines.slice(i, i + 20));
+      }
+
+      const translatedAll: string[] = [];
+      for (const chunk of chunks) {
+        const joined = chunk.map((l) => l.replace(/\|\|\|/g, '/')).join(SEP);
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
+          tl
+        )}&dt=t&q=${encodeURIComponent(joined)}`;
+        const resp = await streamingFetch(url, {
+          headers: { 'User-Agent': CHROME_UA },
+          timeoutMs: 6500,
+        }).catch(() => null);
+
+        if (!resp || !resp.ok) {
+          translatedAll.push(...chunk);
+          continue;
+        }
+        const json = (await resp.json().catch(() => null)) as unknown;
+        const segments = Array.isArray(json) && Array.isArray(json[0]) ? (json[0] as unknown[]) : [];
+        const rebuilt = segments
+          .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+          .join('');
+        const split = rebuilt.split(/\s*\|\|\|\s*/);
+        for (let idx = 0; idx < chunk.length; idx++) {
+          translatedAll.push((split[idx] || chunk[idx]).trim());
+        }
+      }
+
+      subtitleTranslationCache.set(cacheKey, translatedAll);
+      return res.json({ success: true, translatedLines: translatedAll, cached: false });
+    } catch (err) {
+      logger.debug({ err }, 'subtitle_translate_error');
+      return res.json({ success: true, translatedLines: rawLines, fallback: true });
+    }
+  });
 }

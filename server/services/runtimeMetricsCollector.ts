@@ -26,6 +26,8 @@ export interface ClientVitalsSample {
   vertical: AppFeatureVertical;
   ttfbMs?: number;
   fcpMs?: number;
+  lcpMs?: number;
+  cls?: number;
   domInteractiveMs?: number;
   effectiveNetworkType?: string;
   downlinkMbps?: number;

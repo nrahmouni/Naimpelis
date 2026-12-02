@@ -32,6 +32,79 @@ import {
   prefetchSegmentToWarmCache,
 } from './liveManifestWarmCache.ts';
 
+type RawManifestFetchResult =
+  | { ok: true; baseUrl: string; manifestText: string }
+  | { ok: false; status: number; reason: string };
+
+const inFlightRawManifestMap = new Map<string, Promise<RawManifestFetchResult>>();
+
+async function fetchUpstreamHlsManifestWithFallback(
+  targetUrl: string,
+  headers: Record<string, string>
+): Promise<RawManifestFetchResult> {
+  let baseUrl = targetUrl;
+  let manifestText = '';
+
+  if (shouldBypassNodeFetch(targetUrl)) {
+    let fallback = await curlGetText(targetUrl, headers, 7);
+    if (!fallback.text || !fallback.text.includes('#EXTM3U')) {
+      const plainTxt = await curlPlainGetText(targetUrl, 7).catch(() => '');
+      if (plainTxt && plainTxt.includes('#EXTM3U')) {
+        fallback = { text: plainTxt, effectiveUrl: targetUrl };
+      } else {
+        return { ok: false, status: 502, reason: 'Upstream HLS error' };
+      }
+    }
+    baseUrl = fallback.effectiveUrl || targetUrl;
+    manifestText = fallback.text;
+    runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
+  } else {
+    const hdrCtrl = new AbortController();
+    const hdrTimer = setTimeout(() => hdrCtrl.abort(), 4800);
+    try {
+      const upstream = await streamingFetch(targetUrl, {
+        headers,
+        signal: hdrCtrl.signal,
+        timeoutMs: 4800,
+      });
+      clearTimeout(hdrTimer);
+      if (!upstream.ok) {
+        throw new Error(`HTTP ${upstream.status}`);
+      }
+      baseUrl = upstream.url || targetUrl;
+      manifestText = await upstream.text();
+      if (!manifestText.includes('#EXTM3U') || /nosignal/i.test(manifestText)) {
+        throw new Error('Not M3U8 or offline placeholder');
+      }
+      runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifestText));
+    } catch {
+      clearTimeout(hdrTimer);
+      markHostNeedsCurlFallback(targetUrl);
+      let fallback = await curlGetText(targetUrl, headers, 7);
+      if (
+        !fallback.text ||
+        !fallback.text.includes('#EXTM3U') ||
+        /nosignal/i.test(fallback.text)
+      ) {
+        const plainTxt = await curlPlainGetText(targetUrl, 7).catch(() => '');
+        if (plainTxt && plainTxt.includes('#EXTM3U') && !/nosignal/i.test(plainTxt)) {
+          fallback = { text: plainTxt, effectiveUrl: targetUrl };
+        } else {
+          return { ok: false, status: 502, reason: 'Upstream HLS error' };
+        }
+      }
+      baseUrl = fallback.effectiveUrl || targetUrl;
+      manifestText = fallback.text;
+      runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
+    }
+  }
+
+  if (/nosignal/i.test(manifestText)) {
+    return { ok: false, status: 502, reason: 'Upstream signal offline' };
+  }
+  return { ok: true, baseUrl, manifestText };
+}
+
 export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) => string) {
   return async (req: express.Request, res: express.Response): Promise<void> => {
     const reqId = getOrCreateRequestId(req);
@@ -121,64 +194,22 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       if (warmEntry) {
         baseUrl = warmEntry.baseUrl || targetUrl;
         manifestText = warmEntry.text;
-      } else if (shouldBypassNodeFetch(targetUrl)) {
-        let fallback = await curlGetText(targetUrl, headers, 7);
-        if (!fallback.text || !fallback.text.includes('#EXTM3U')) {
-          const plainTxt = await curlPlainGetText(targetUrl, 7).catch(() => '');
-          if (plainTxt && plainTxt.includes('#EXTM3U')) {
-            fallback = { text: plainTxt, effectiveUrl: targetUrl };
-          } else {
-            res.status(502).send('Upstream HLS error');
-            return;
-          }
-        }
-        baseUrl = fallback.effectiveUrl || targetUrl;
-        manifestText = fallback.text;
-        runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
       } else {
-        const hdrCtrl = new AbortController();
-        const hdrTimer = setTimeout(() => hdrCtrl.abort(), 4800);
-        try {
-          const upstream = await streamingFetch(targetUrl, {
-            headers,
-            signal: hdrCtrl.signal,
-            timeoutMs: 4800,
+        const flightKey = `${targetUrl}|${referer}`;
+        let pending = inFlightRawManifestMap.get(flightKey);
+        if (!pending) {
+          pending = fetchUpstreamHlsManifestWithFallback(targetUrl, headers).finally(() => {
+            inFlightRawManifestMap.delete(flightKey);
           });
-          clearTimeout(hdrTimer);
-          if (!upstream.ok) {
-            throw new Error(`HTTP ${upstream.status}`);
-          }
-          baseUrl = upstream.url || targetUrl;
-          manifestText = await upstream.text();
-          if (!manifestText.includes('#EXTM3U') || /nosignal/i.test(manifestText)) {
-            throw new Error('Not M3U8 or offline placeholder');
-          }
-          runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifestText));
-        } catch {
-          clearTimeout(hdrTimer);
-          markHostNeedsCurlFallback(targetUrl);
-          let fallback = await curlGetText(targetUrl, headers, 7);
-          if (
-            !fallback.text ||
-            !fallback.text.includes('#EXTM3U') ||
-            /nosignal/i.test(fallback.text)
-          ) {
-            const plainTxt = await curlPlainGetText(targetUrl, 7).catch(() => '');
-            if (plainTxt && plainTxt.includes('#EXTM3U') && !/nosignal/i.test(plainTxt)) {
-              fallback = { text: plainTxt, effectiveUrl: targetUrl };
-            } else {
-              res.status(502).send('Upstream HLS error');
-              return;
-            }
-          }
-          baseUrl = fallback.effectiveUrl || targetUrl;
-          manifestText = fallback.text;
-          runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
+          inFlightRawManifestMap.set(flightKey, pending);
         }
-      }
-      if (/nosignal/i.test(manifestText)) {
-        res.status(502).send('Upstream signal offline');
-        return;
+        const fetched = await pending;
+        if (!fetched.ok) {
+          res.status(fetched.status).send(fetched.reason);
+          return;
+        }
+        baseUrl = fetched.baseUrl;
+        manifestText = fetched.manifestText;
       }
 
       const effectiveReferer = referer || new URL(baseUrl).origin + '/';

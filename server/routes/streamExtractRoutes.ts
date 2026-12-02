@@ -81,6 +81,7 @@ export function registerStreamExtractRoute(
     const isSandboxedFrame = String(req.query.sandboxed || '').trim() === '1';
     const forceExtract = String(req.query.force || req.query.forceSpanish || '') === '1';
     const directOnly = String(req.query.directOnly || '').trim() === '1';
+    const skipSubtitlesWait = String(req.query.prefetch || '').trim() === '1';
 
     if (
       !rawInput &&
@@ -192,6 +193,7 @@ export function registerStreamExtractRoute(
           isSandboxedFrame,
           forceExtract,
           directOnly,
+          skipSubtitlesWait,
           cacheKey,
           rankCandidateTracks: deps.rankCandidateTracks,
           setCache,
@@ -284,6 +286,105 @@ export function registerStreamExtractRoute(
       if (!forceExtract && inFlightExtractMap.get(coalesceKey) === extractPromise) {
         inFlightExtractMap.delete(coalesceKey);
       }
+    }
+  });
+
+  app.post('/api/stream/diagnose', async (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      url?: unknown;
+      rawSourceUrl?: unknown;
+    };
+    const rawCandidate = String(body.rawSourceUrl || body.url || '').trim();
+    if (!rawCandidate) {
+      return res.status(400).json({ success: false, error: 'Missing url' });
+    }
+    if (rawCandidate.startsWith('/api/')) {
+      return res.json({
+        success: true,
+        reachable: true,
+        httpStatus: 200,
+        latencyMs: 12,
+        diagnosisCode: 'local_proxy',
+        recommendationEs: 'La señal pasa por el proxy local de RiffanTV. Si falla, cambia a otro servidor debajo del vídeo.',
+      });
+    }
+    const { assertSafeProxyUrl } = await import('../utils/ssrfGuard.ts');
+    try {
+      await assertSafeProxyUrl(rawCandidate);
+    } catch {
+      return res.status(400).json({
+        success: false,
+        diagnosisCode: 'blocked_origin',
+        recommendationEs: 'Origen bloqueado por seguridad de red.',
+      });
+    }
+    const started = Date.now();
+    try {
+      const { streamingFetch } = await import('../utils/tlsFetch.ts');
+      const probeRes = await streamingFetch(rawCandidate, {
+        method: 'GET',
+        headers: { Range: 'bytes=0-4095', 'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20' },
+        timeoutMs: 5500,
+      });
+      const latencyMs = Date.now() - started;
+      const contentType = String(probeRes.headers.get('content-type') || '').toLowerCase();
+      let hasVideoCodec = true;
+      let hasAudioCodec = true;
+      let sampleText = '';
+      if (contentType.includes('mpegurl') || /\.m3u8(\?|$)/i.test(rawCandidate)) {
+        sampleText = await probeRes.text().catch(() => '');
+        if (/CODECS=/i.test(sampleText) && !/avc1|hev1|hvc1|av01|vp09/i.test(sampleText)) {
+          hasVideoCodec = false;
+        }
+        if (/CODECS=/i.test(sampleText) && !/mp4a|ac-3|ec-3|opus|flac/i.test(sampleText)) {
+          hasAudioCodec = false;
+        }
+      } else {
+        void probeRes.body?.cancel().catch(() => {});
+      }
+
+      const httpStatus = probeRes.status;
+      let diagnosisCode = 'healthy';
+      let recommendationEs = `Señal operativa (${httpStatus} · ${latencyMs} ms).`;
+      if (httpStatus === 403 || httpStatus === 401) {
+        diagnosisCode = 'geo_or_token_denied';
+        recommendationEs = 'El servidor origen devolvió 403/401 (enlace caducado o bloqueo geográfico). Prueba otra fuente.';
+      } else if (httpStatus >= 500 || httpStatus === 404) {
+        diagnosisCode = 'upstream_offline';
+        recommendationEs = `El servidor remoto devolvió HTTP ${httpStatus}. Cambia al siguiente canal espejo.`;
+      } else if (!hasVideoCodec) {
+        diagnosisCode = 'audio_only_codec';
+        recommendationEs = 'El manifiesto no anuncia pista de vídeo (solo audio/HEVC no soportado). Cambia de señal.';
+      } else if (latencyMs > 3000) {
+        diagnosisCode = 'high_latency';
+        recommendationEs = `Respuesta lenta (${latencyMs} ms). Recomendado cambiar a un espejo más rápido.`;
+      }
+
+      return res.json({
+        success: true,
+        reachable: httpStatus >= 200 && httpStatus < 400,
+        httpStatus,
+        latencyMs,
+        contentType,
+        hasVideoCodec,
+        hasAudioCodec,
+        diagnosisCode,
+        recommendationEs,
+      });
+    } catch (err) {
+      const latencyMs = Date.now() - started;
+      const msg = String((err as Error)?.message || '');
+      const isTimeout = /timeout|abort/i.test(msg);
+      return res.json({
+        success: true,
+        reachable: false,
+        httpStatus: 0,
+        latencyMs,
+        diagnosisCode: isTimeout ? 'timeout' : 'network_unreachable',
+        recommendationEs: isTimeout
+          ? 'Tiempo de espera agotado (>5.5s). El servidor está saturado; conmutando a señal alternativa.'
+          : 'No se pudo conectar con el servidor de streaming. Selecciona otro canal.',
+      });
     }
   });
 }

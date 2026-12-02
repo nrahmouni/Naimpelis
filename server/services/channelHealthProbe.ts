@@ -1,6 +1,8 @@
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
+import { resolveProviderLiveManifest } from './providers/xtreamMultiProviderService.ts';
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
+import { isProviderCircuitOpen, recordProviderOutcome } from './providerCircuitBreaker.ts';
 
 export type ChannelHealthStatus = 'up' | 'degraded' | 'down' | 'unknown';
 
@@ -109,7 +111,7 @@ export const STATUS_RANK: Record<ChannelHealthStatus, number> = {
 };
 
 export const DEGRADED_LATENCY_MS = 1800;
-export const PROBE_TIMEOUT_MS = 3500;
+export const PROBE_TIMEOUT_MS = 1500;
 export const DEFAULT_STALE_MS = 150_000;
 
 export function normalizeTrackUrl(sourceUrl: string): string {
@@ -120,7 +122,7 @@ export function normalizeTrackUrl(sourceUrl: string): string {
 
 export function unwrapProxyTargetUrl(sourceUrl: string): string {
   const clean = normalizeTrackUrl(sourceUrl);
-  if (clean.startsWith('/api/hls-proxy')) {
+  if (clean.startsWith('/api/hls-proxy') || clean.startsWith('/api/dvb-live')) {
     try {
       const inner = new URL(clean, 'http://localhost').searchParams.get('url');
       if (inner) return normalizeTrackUrl(inner);
@@ -172,6 +174,80 @@ export async function probeChannelTrack(
     return belixReady
       ? { status: 'up', latencyMs: 650, checkedAt: now, failCount: 0 }
       : { status: 'down', statusCode: 503, latencyMs: 0, checkedAt: now, failCount: prevFails + 1 };
+  }
+
+  if (/^\/api\/(?:xtream\/stream\/|providers\/(?:stream|live)\/[^/]+\/|stream\b)/i.test(cleanUrl)) {
+    if (options?.previous?.checkedAt && now - options.previous.checkedAt < 5 * 60 * 1000 && typeof options.previous.latencyMs === 'number') {
+      return { ...options.previous, checkedAt: now };
+    }
+    const provMatch = cleanUrl.match(/^\/api\/providers\/(?:stream|live)\/([^/]+)\/(?:live\/)?([^.?/]+)/i);
+    if (provMatch) {
+      const t0 = Date.now();
+      const manifest = await Promise.race([
+        resolveProviderLiveManifest(decodeURIComponent(provMatch[1]), decodeURIComponent(provMatch[2]), ''),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), options?.timeoutMs ?? 2600)),
+      ]).catch(() => null);
+      const latencyMs = Math.max(1, Date.now() - t0);
+      if (manifest && manifest.includes('#EXTM3U')) {
+        return {
+          status: latencyMs <= DEGRADED_LATENCY_MS ? 'up' : 'degraded',
+          latencyMs,
+          statusCode: 200,
+          failCount: 0,
+          checkedAt: Date.now(),
+        };
+      }
+      return {
+        status: 'down',
+        latencyMs,
+        statusCode: 503,
+        failCount: prevFails + 1,
+        checkedAt: Date.now(),
+      };
+    }
+
+    let streamId = '';
+    let providerId = 'primary';
+    try {
+      const parsed = new URL(cleanUrl, 'http://localhost');
+      const mediaType = (parsed.searchParams.get('type') || 'live').toLowerCase();
+      if (mediaType !== 'live') {
+        return { status: 'unknown', checkedAt: now, failCount: prevFails };
+      }
+      if (cleanUrl.startsWith('/api/xtream/stream/')) {
+        streamId = parsed.pathname.split('/').pop()?.replace(/\.m3u8$/i, '') || '';
+      } else {
+        streamId = (parsed.searchParams.get('id') || '').replace(/\.m3u8$/i, '').trim();
+      }
+      providerId = parsed.searchParams.get('provider') || 'primary';
+    } catch {
+      streamId = '';
+    }
+    if (!streamId) {
+      return { status: 'unknown', checkedAt: now, failCount: prevFails };
+    }
+    const t0 = Date.now();
+    const manifest = await Promise.race([
+      resolveProviderLiveManifest(providerId, streamId, ''),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), options?.timeoutMs ?? 2500)),
+    ]).catch(() => null);
+    const latencyMs = Math.max(1, Date.now() - t0);
+    if (manifest && manifest.includes('#EXTM3U')) {
+      return {
+        status: latencyMs <= DEGRADED_LATENCY_MS ? 'up' : 'degraded',
+        latencyMs,
+        statusCode: 200,
+        failCount: 0,
+        checkedAt: Date.now(),
+      };
+    }
+    return {
+      status: 'down',
+      latencyMs,
+      statusCode: 503,
+      failCount: prevFails + 1,
+      checkedAt: Date.now(),
+    };
   }
 
   const effectiveTargetUrl = unwrapProxyTargetUrl(cleanUrl);
@@ -228,6 +304,24 @@ export async function probeChannelTrack(
     }
   }
 
+  let probeHostBucket = '';
+  if (!options?.fetchImpl) {
+    try {
+      probeHostBucket = `probe:${new URL(cleanUrl).hostname.toLowerCase()}`;
+    } catch {
+      probeHostBucket = '';
+    }
+    if (probeHostBucket && isProviderCircuitOpen(probeHostBucket)) {
+      return {
+        status: 'down',
+        statusCode: 503,
+        latencyMs: 0,
+        checkedAt: now,
+        failCount: prevFails + 1,
+      };
+    }
+  }
+
   const startedAt = Date.now();
   try {
     const res = await fetchFn(cleanUrl, {
@@ -236,6 +330,9 @@ export async function probeChannelTrack(
       signal: AbortSignal.timeout(timeoutMs),
     });
     const latencyMs = Math.max(1, Date.now() - startedAt);
+    if (probeHostBucket) {
+      recordProviderOutcome(probeHostBucket, res.ok || res.status === 416, latencyMs, res.ok ? undefined : `http_${res.status}`);
+    }
 
     if (isHlsManifest) {
       if (!res.ok) {
@@ -401,6 +498,9 @@ export async function probeChannelTrack(
     };
   } catch {
     const latencyMs = Math.max(1, Date.now() - startedAt);
+    if (probeHostBucket) {
+      recordProviderOutcome(probeHostBucket, false, latencyMs, 'probe_network_error');
+    }
     return {
       status: 'down',
       latencyMs,

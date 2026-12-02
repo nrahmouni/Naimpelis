@@ -59,6 +59,7 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
 export interface ShareDedicatedLinkOptions {
   target: CanonicalLinkInput;
   roomId?: string;
+  tSec?: number;
   title?: string;
   text?: string;
   toastLabel?: string;
@@ -68,6 +69,7 @@ export interface ShareDedicatedLinkOptions {
 export async function shareDedicatedLink({
   target,
   roomId,
+  tSec,
   title = 'RiffanTV',
   text,
   toastLabel,
@@ -75,6 +77,7 @@ export async function shareDedicatedLink({
 }: ShareDedicatedLinkOptions): Promise<{ url: string; copied: boolean }> {
   const url = buildCanonicalShareUrl(target, {
     roomId,
+    tSec,
     origin: resolvePublicLinkOrigin(),
   });
   triggerHaptic('medium');

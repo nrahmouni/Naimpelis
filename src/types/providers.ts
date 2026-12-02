@@ -123,11 +123,13 @@ export interface ProviderCatalogCounts {
 
 export interface ProviderCatalogSummary {
   id?: string;
-  providerId?: string;
+  providerId: string;
   name?: string;
-  providerName?: string;
-  syncedAt?: number | null;
-  counts?: ProviderCatalogCounts;
+  providerName: string;
+  accentColor?: string;
+  status?: 'loading' | 'ready' | 'error';
+  syncedAt: number | null;
+  counts: ProviderCatalogCounts;
   liveCount?: number;
   movieCount?: number;
   seriesCount?: number;

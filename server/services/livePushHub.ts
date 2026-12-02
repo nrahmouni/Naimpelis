@@ -54,6 +54,9 @@ class LivePushHub {
   }
 
   stop(): void {
+    import('./footballGoalPushService.ts')
+      .then((m) => m.stopFootballGoalPushWatcher())
+      .catch(() => {});
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;

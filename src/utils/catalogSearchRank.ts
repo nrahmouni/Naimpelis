@@ -14,6 +14,56 @@ export function compactSearchText(raw: string): string {
   return normalizeSearchText(raw).replace(/\s+/g, '');
 }
 
+export function levenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const row: number[] = [];
+  for (let i = 0; i <= b.length; i++) row[i] = i;
+  for (let i = 1; i <= a.length; i++) {
+    let prev = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const val = Math.min(prev + 1, row[j] + 1, row[j - 1] + cost);
+      row[j - 1] = prev;
+      prev = val;
+    }
+    row[b.length] = prev;
+  }
+  return row[b.length];
+}
+
+export const SEARCH_ALIASES: Record<string, string[]> = {
+  lqsa: ['la que se avecina'],
+  anhqv: ['aqui no hay quien viva'],
+  anqh: ['aqui no hay quien viva'],
+  rm: ['real madrid'],
+  rma: ['real madrid'],
+  fcb: ['barcelona', 'fc barcelona'],
+  atm: ['atletico de madrid', 'atletico madrid'],
+  atleti: ['atletico de madrid'],
+  mplus: ['movistar'],
+  'm+': ['movistar'],
+  a3: ['antena 3'],
+  t5: ['telecinco'],
+  f1: ['formula 1'],
+  motogp: ['moto gp'],
+  ucl: ['champions league'],
+  got: ['juego de tronos', 'game of thrones'],
+  bb: ['breaking bad'],
+  bcs: ['better call saul'],
+  lotr: ['el senor de los anillos'],
+  hp: ['harry potter'],
+  spm: ['south park'],
+};
+
+export function expandSearchQueryAliases(raw: string): string[] {
+  const norm = normalizeSearchText(raw);
+  const direct = SEARCH_ALIASES[norm];
+  if (direct) return direct;
+  return [];
+}
+
 const FEATURED_4K_IDS = new Set([
   693134, 872585, 157336, 361743, 414906, 335984, 569094, 76600, 558449, 155,
   27205, 299534, 533535,
@@ -90,6 +140,28 @@ export function scoreCatalogItemForQuery(
       const matchedCount = meaningfulTokens.filter((tok) => matchesToken(combinedWords, tok)).length;
       if (matchedCount >= Math.ceil(meaningfulTokens.length * 0.65)) {
         score = Math.round((matchedCount / meaningfulTokens.length) * 200);
+      }
+    }
+  }
+
+  if (score === 0) {
+    const aliases = expandSearchQueryAliases(rawQuery);
+    for (const alias of aliases) {
+      const aliasScore = scoreCatalogItemForQuery(item, alias, options);
+      if (aliasScore > 0) {
+        score = Math.max(score, Math.round(aliasScore * 0.92));
+      }
+    }
+  }
+
+  if (score === 0 && normQ.length >= 4) {
+    const words = [...title.split(' '), ...orig.split(' ')].filter((w) => w.length >= 4);
+    const maxAllowedDist = normQ.length >= 7 ? 2 : 1;
+    for (const w of words) {
+      const dist = levenshteinDistance(normQ, w);
+      if (dist <= maxAllowedDist) {
+        score = Math.max(score, 280 - dist * 50);
+        break;
       }
     }
   }

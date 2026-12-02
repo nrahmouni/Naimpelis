@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
-import { DEFAULT_PROVIDER_SUMMARIES } from '../../config/defaultProviders';
+import { DEFAULT_PROVIDER_SUMMARIES } from '../../config/publicProviderSummaries';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { NaimBrandLogo } from '../NaimBrandLogo';

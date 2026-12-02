@@ -9,6 +9,7 @@ import { useThemeStore } from './store/useThemeStore';
 import { installForceOfflineNetworkGuard } from './utils/offlineModeManager';
 import { canAttemptSilentChunkReload } from './utils/lazyWithRetry';
 import { clearStaleCachesAndReload } from './utils/versionSync';
+import { installGlobalClientErrorReporter } from './utils/clientTelemetry';
 import './index.css';
 
 // Clean temporary cache-buster param injected during post-deploy chunk recovery
@@ -32,6 +33,7 @@ window.addEventListener('vite:preloadError', (event) => {
 
 // Enforce persisted Force Offline mode & sync initial theme/layout DOM attributes immediately on boot
 try {
+  installGlobalClientErrorReporter();
   installForceOfflineNetworkGuard();
   localStorage.removeItem('naim_arcade_save_v1');
   useThemeStore.getState().syncDomAttributes();
@@ -54,7 +56,7 @@ try {
     });
   }
 
-  // Register Service Worker in production only; unregister any stale dev SW in dev mode
+  // Register Service Worker in prod and push-only SW in dev; unregister foreign SWs
   if ('serviceWorker' in navigator) {
     if (import.meta.env.PROD) {
       const isTizenOrTvMode =
@@ -120,12 +122,13 @@ try {
         .then((regs) => {
           for (const reg of regs) {
             const scriptUrl = reg.active?.scriptURL || reg.installing?.scriptURL || reg.waiting?.scriptURL || '';
-            if (!scriptUrl.includes('dev-sw.js')) {
+            if (!scriptUrl.includes('dev-sw.js') && !scriptUrl.endsWith('/sw.js')) {
               void reg.unregister();
             }
           }
         })
         .catch(() => {});
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
     }
   }
   // Case A Google Maps quota & auth circuit-breaker listener

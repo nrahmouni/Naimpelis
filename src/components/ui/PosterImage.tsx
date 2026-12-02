@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Film } from 'lucide-react';
+import { adaptTmdbImageUrl } from '../../utils/networkAdaptation';
 
 export interface PosterImageProps {
   src?: string | null;
@@ -33,7 +34,10 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
   fallbackTitle,
   fallbackIcon,
 }) => {
-  const cleanSrc = typeof src === 'string' ? src.trim() : '';
+  const rawSrc = typeof src === 'string' ? src.trim() : '';
+  const cleanSrc = rawSrc
+    ? adaptTmdbImageUrl(rawSrc, aspect === 'video' ? 'backdrop' : 'poster')
+    : '';
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>(
     cleanSrc ? 'loading' : 'error'
   );

@@ -241,7 +241,8 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
           </div>
           <div className="space-y-1.5 max-h-[168px] overflow-y-auto pr-1">
             {savedRooms.map((sr) => {
-              const isCurrent = sr.roomCode.toLowerCase() === roomId.toLowerCase();
+              const isCurrent =
+                String(sr?.roomCode || '').toLowerCase() === String(roomId || '').toLowerCase();
               return (
                 <div
                   key={sr.roomCode}
@@ -307,7 +308,7 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
         </div>
       )}
 
-      {recentRooms.filter((r) => r.id.toLowerCase() !== roomId.toLowerCase()).length > 0 && (
+      {recentRooms.filter((r) => String(r?.id || '').toLowerCase() !== String(roomId || '').toLowerCase()).length > 0 && (
         <div className="pt-2 border-t border-white/[0.06] space-y-2">
           <div className="text-[11px] font-medium text-zinc-400">
             {pickLang(lang, {
@@ -318,7 +319,7 @@ export const ProfileAccountRoomCard: React.FC<ProfileAccountRoomCardProps> = ({
           </div>
           <div className="flex flex-wrap gap-1.5">
             {recentRooms
-              .filter((r) => r.id.toLowerCase() !== roomId.toLowerCase())
+              .filter((r) => String(r?.id || '').toLowerCase() !== String(roomId || '').toLowerCase())
               .slice(0, 5)
               .map((r) => (
                 <button

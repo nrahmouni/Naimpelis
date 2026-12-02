@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import { RiffanLoaderR } from './components/ui/RiffanIcons';
 import { pickLang } from './utils/i18n';
@@ -8,9 +7,9 @@ import { triggerHaptic } from './utils/haptics';
 import { showAppShareToast } from './utils/shareDedicatedLink';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { PreviewAutoEscapeBanner } from './components/player/PreviewAutoEscapeBanner';
-import { FloatingRoomBubble } from './components/FloatingRoomBubble';
-import { AppGlobalModalsLayer } from './components/AppGlobalModalsLayer';
-import { AppEarlyRouteView } from './components/AppEarlyRouteView';
+import { AppWorkspaceModalsBridge } from './components/AppWorkspaceModalsBridge';
+import { AppStatusToasts } from './components/AppStatusToasts';
+import { AppEarlyRouteBridge } from './components/AppEarlyRouteBridge';
 import { AppWorldsContent } from './components/AppWorldsContent';
 import { PlayerStageContainer } from './components/PlayerStageContainer';
 import { useAppController } from './hooks/useAppController';
@@ -35,40 +34,31 @@ const PartySidebar = lazyWithRetry(() =>
 export function App() {
   const c = useAppController();
   const {
-    lang, setLang, profile, recentRooms, watchHistory, watchlist, favoriteChannels,
-    savedFriends, onlineUsers, friendsModalOpen, setFriendsModalOpen,
-    incomingInvite, setIncomingInvite, friendAddedNotice, setFriendAddedNotice,
+    lang, setLang, profile, savedFriends, onlineUsers, setFriendsModalOpen,
+    setIncomingInvite, setFriendAddedNotice,
     inviteSentFeedback, friendNoticeTimerRef,
     effectiveView, isDesktopLayout, isFramedMobileOnPc, toggleViewMode,
-    authUser, authLoading, profileHubOpen, setProfileHubOpen, profileHubTab, setProfileHubTab,
-    isTvMode, setIsTvMode, isTvPairLobby, setIsTvPairLobby, isAdsPageOpen, setIsAdsPageOpen,
-    isAdminPage, setIsAdminPage, isSamsungPage, setIsSamsungPage, isWebOsPage, setIsWebOsPage,
-    isControllerPage, setIsControllerPage, controllerPairCode,
-    isCastPage, setIsCastPage, castPairCode,
-    setTvAuthToken, savedRooms, pinPromptState, tvClaimStatus, smartTvModalOpen, setSmartTvModalOpen,
-    showIntro, setShowIntro, introWithSound, setIntroWithSound,
-    showVoiceAssistant, setShowVoiceAssistant,
-    quickPool, quickPoolLoading, nativeApkUpdate, setNativeApkUpdate,
-    reducedMotion, activeWorld,
-    cineTab, setCineTab, cineCastellano,
+    authUser, authLoading,
+    isTvMode, isTvPairLobby, isAdsPageOpen,
+    isAdminPage, isSamsungPage, isWebOsPage,
+    isControllerPage, isCastPage,
+    tvClaimStatus, setSmartTvModalOpen,
+    quickPool, reducedMotion, activeWorld,
+    cineTab, setCineTab,
     showWatchlistOnly, setShowWatchlistOnly,
-    isFloatingRoomOpen, setIsFloatingRoomOpen, showDesignSystem, setShowDesignSystem,
-    showLegalModal, setShowLegalModal, showNotificationCenter, setShowNotificationCenter,
-    showCommandSearch, setShowCommandSearch, showSurpriseModal, setShowSurpriseModal,
-    aiSearchLaunch, setAiSearchLaunch, typingUsers, swUpdate, applySwUpdateNow,
-    deferredAppUpdateVersion, unreadNotificationsCount,
-    roomId, setRoomId, roomName, setRoomName, inRoom, setInRoom,
-    worldSearchQuery, avatarMenuOpen, setAvatarMenuOpen,
-    settingsSheetOpen, setSettingsSheetOpen, isPlayerMinimized, setIsPlayerMinimized,
+    isFloatingRoomOpen, setIsFloatingRoomOpen, showDesignSystem,
+    setShowCommandSearch, typingUsers, unreadNotificationsCount,
+    roomId, roomName, inRoom,
+    setAvatarMenuOpen, setSettingsSheetOpen,
+    isPlayerMinimized, setIsPlayerMinimized,
     setPinFullPlayerOnChat, isPlayerClosedLocally, setIsPlayerClosedLocally,
-    isCinemaMode, setCinemaModePersist, showGuestPopup,
+    isCinemaMode, setCinemaModePersist,
     catalogScrollRef, mainScrollRef,
     roomState, visualViewportHeight, isMobileKeyboardOpen,
     activeSportsMatch, activeMatchDetails, loadingActiveMatchDetails,
     showLiveMatchDock, setShowLiveMatchDock, refreshActiveMatchDetails,
     currentUser, canChangeMedia, canControlRoom, voiceChat,
-    activePortalTransition, portalOriginRect, enterWorld,
-    showHostLockNotice, isCurrentRoomPermanent, currentHostPin, roomHasPin,
+    enterWorld, showHostLockNotice, isCurrentRoomPermanent, currentHostPin, roomHasPin,
     socialActions, isOnMobileSocialTab, effectiveVideoState,
     isPlayerActive, isDockedMini, miniDrag,
     handleToggleCinemaMode, playback, handleClaimTvCode, handleSendTvRemoteCommand,
@@ -84,9 +74,19 @@ export function App() {
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
 
   useEffect(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(() => ensureXtreamCatalogSyncStarted(false), {
+        timeout: 1200,
+      });
+      return () => win.cancelIdleCallback?.(idleId);
+    }
     const timer = window.setTimeout(() => {
       ensureXtreamCatalogSyncStarted(false);
-    }, 250);
+    }, 600);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -192,91 +192,7 @@ export function App() {
     enterWorld('music');
   }, [inRoom, hasEnteredApp, lifecycle, profile, enterWorld]);
 
-  const renderEarlyRoute = () => (
-    <AppEarlyRouteView
-      showDesignSystem={showDesignSystem}
-      isAdsPageOpen={isAdsPageOpen}
-      isAdminPage={isAdminPage}
-      isSamsungPage={isSamsungPage}
-      isWebOsPage={isWebOsPage}
-      isControllerPage={isControllerPage}
-      controllerPairCode={controllerPairCode}
-      isCastPage={isCastPage}
-      castPairCode={castPairCode}
-      isTvPairLobby={isTvPairLobby}
-      inRoom={inRoom}
-      hasEnteredApp={hasEnteredApp}
-      isTvMode={isTvMode}
-      reducedMotion={reducedMotion}
-      lang={lang}
-      roomId={roomId}
-      roomName={roomName}
-      profile={profile}
-      recentRooms={recentRooms}
-      effectiveView={effectiveView}
-      isFramedMobileOnPc={isFramedMobileOnPc}
-      authUser={authUser}
-      authLoading={authLoading}
-      showIntro={showIntro}
-      introWithSound={introWithSound}
-      incomingInvite={incomingInvite}
-      friendAddedNotice={friendAddedNotice}
-      savedFriends={savedFriends}
-      pinPromptState={pinPromptState}
-      videoState={roomState.videoState}
-      currentUser={currentUser}
-      isExtracting={roomState.isExtracting}
-      extractionLabel={playback.extractionLabel}
-      extractionError={playback.extractionError}
-      languageNotice={playback.languageNotice}
-      cloudFrame={roomState.cloudFrame}
-      cloudState={roomState.cloudState}
-      floatingReactions={roomState.floatingReactions}
-      participantCount={roomState.participants.length}
-      setShowDesignSystem={setShowDesignSystem}
-      setIsAdsPageOpen={setIsAdsPageOpen}
-      setIsAdminPage={setIsAdminPage}
-      setIsSamsungPage={setIsSamsungPage}
-      setIsWebOsPage={setIsWebOsPage}
-      setIsControllerPage={setIsControllerPage}
-      setIsCastPage={setIsCastPage}
-      setIsTvPairLobby={setIsTvPairLobby}
-      setIsTvMode={setIsTvMode}
-      setTvAuthToken={setTvAuthToken}
-      setRoomId={setRoomId}
-      setRoomName={setRoomName}
-      setInRoom={setInRoom}
-      setShowIntro={setShowIntro}
-      setIntroWithSound={setIntroWithSound}
-      setIncomingInvite={setIncomingInvite}
-      setFriendAddedNotice={setFriendAddedNotice}
-      setLanguageNotice={playback.setLanguageNotice}
-      clearManualLobbyStay={() => {
-        roomState.manualLobbyStayRef.current = false;
-      }}
-      clearFriendNoticeTimer={() => {
-        if (friendNoticeTimerRef.current) clearTimeout(friendNoticeTimerRef.current);
-      }}
-      toggleViewMode={toggleViewMode}
-      onGoogleSignIn={socialActions.handleGoogleSignIn}
-      onGoogleSignOut={socialActions.handleGoogleSignOut}
-      onChangeLang={setLang}
-      onEnterRoom={lifecycle.handleEnterRoom}
-      onEnterSolo={lifecycle.handleEnterSolo}
-      onAcceptIncomingRoomInvite={lifecycle.handleAcceptIncomingRoomInvite}
-      onAddFriend={socialActions.handleAddFriend}
-      onSubmitGuestPin={socialActions.handleSubmitGuestPin}
-      onLeaveRoom={lifecycle.handleLeaveRoom}
-      onCancelMediaExtraction={playback.handleCancelMediaExtraction}
-      onSyncPlayerAction={playback.handleSyncPlayerAction}
-      onSelectTrack={(idx, sec) => {
-        void playback.handleSelectTrack(idx, sec || 0);
-      }}
-      onPromoteCloudStreamToNative={playback.handlePromoteCloudStreamToNative}
-      onPrevEpisode={playback.handlePrevEpisode}
-      onNextEpisode={playback.handleNextEpisode}
-    />
-  );
+  const renderEarlyRoute = () => <AppEarlyRouteBridge controller={c} />;
 
   const renderPartySidebar = () => (
     <React.Suspense
@@ -642,169 +558,14 @@ export function App() {
             </div>
           </div>
 
-          <FloatingRoomBubble
-            lang={lang}
-            visible={
-              inRoom &&
-              sessionMode !== 'solo' &&
-              activeWorld !== 'sala' &&
-              !isTvMode &&
-              !showCommandSearch &&
-              !showSurpriseModal &&
-              !showVoiceAssistant &&
-              !showLegalModal &&
-              !showNotificationCenter &&
-              !showDesignSystem &&
-              !isAdminPage &&
-              !profileHubOpen &&
-              !settingsSheetOpen &&
-              !smartTvModalOpen &&
-              !aiSearchLaunch
-            }
-            participantsCount={roomState.participants.length}
-            voiceActive={voiceChat.isJoined}
-            unreadCount={roomState.unreadChatCount}
-            isSheetOpen={isFloatingRoomOpen}
-            dockedBelowPlayer={isPlayerActive && !isDockedMini && !isPlayerClosedLocally}
-            onOpenSheet={() => {
-              setIsFloatingRoomOpen(true);
-              roomState.setUnreadChatCount(0);
-            }}
-            onCloseSheet={() => setIsFloatingRoomOpen(false)}
-            onOpenFullSala={() => enterWorld('sala')}
-          >
-            {renderPartySidebar()}
-          </FloatingRoomBubble>
-
-          <SectionErrorBoundary compact sectionName="Modales" lang={lang} fallback={null}>
-            <AppGlobalModalsLayer
-            lang={lang}
-            onChangeLang={setLang}
-            inRoom={inRoom}
-            sessionMode={sessionMode}
-            onUpgradeSoloToParty={() =>
-              void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-            }
-            roomId={roomId}
-            roomName={roomName}
-            profile={profile}
-            currentUser={currentUser}
-            participants={roomState.participants}
-            authUser={authUser}
-            authLoading={authLoading}
-            onSignIn={socialActions.handleGoogleSignIn}
-            onSignOut={socialActions.handleGoogleSignOut}
-            effectiveView={effectiveView}
-            onToggleViewMode={toggleViewMode}
-            videoState={roomState.videoState}
-            activeSportsMatch={activeSportsMatch}
-            activeMovieContext={roomState.activeMovieContext}
-            watchHistory={watchHistory}
-            watchlist={watchlist}
-            favoriteChannels={favoriteChannels}
-            recentRooms={recentRooms}
-            savedRooms={savedRooms}
-            isCurrentRoomPermanent={isCurrentRoomPermanent}
-            savedFriends={savedFriends}
-            onlineUsers={onlineUsers}
-            incomingInvite={incomingInvite}
-            friendAddedNotice={friendAddedNotice}
-            inviteSentFeedback={inviteSentFeedback}
-            friendsModalOpen={friendsModalOpen}
-            setFriendsModalOpen={setFriendsModalOpen}
-            showIntro={showIntro}
-            introWithSound={introWithSound}
-            setShowIntro={setShowIntro}
-            pinPromptState={pinPromptState}
-            smartTvModalOpen={smartTvModalOpen}
-            setSmartTvModalOpen={setSmartTvModalOpen}
-            hasConnectedSmartTv={hasConnectedSmartTv}
-            tvClaimStatus={tvClaimStatus}
-            profileHubOpen={profileHubOpen}
-            setProfileHubOpen={setProfileHubOpen}
-            profileHubTab={profileHubTab}
-            setProfileHubTab={setProfileHubTab}
-            avatarMenuOpen={avatarMenuOpen}
-            setAvatarMenuOpen={setAvatarMenuOpen}
-            settingsSheetOpen={settingsSheetOpen}
-            setSettingsSheetOpen={setSettingsSheetOpen}
-            unreadNotificationsCount={unreadNotificationsCount}
-            showGuestPopup={showGuestPopup}
-            showNotificationCenter={showNotificationCenter}
-            setShowNotificationCenter={setShowNotificationCenter}
-            showCommandSearch={showCommandSearch}
-            setShowCommandSearch={setShowCommandSearch}
-            showSurpriseModal={showSurpriseModal}
-            setShowSurpriseModal={setShowSurpriseModal}
-            aiSearchLaunch={aiSearchLaunch}
-            setAiSearchLaunch={setAiSearchLaunch}
-            showVoiceAssistant={showVoiceAssistant}
-            setShowVoiceAssistant={setShowVoiceAssistant}
-            showLegalModal={showLegalModal}
-            setShowLegalModal={setShowLegalModal}
-            setShowDesignSystem={setShowDesignSystem}
-            onOpenAdminConsole={() => {
-              setIsAdminPage(true);
-              if (typeof window !== 'undefined') window.history.pushState({}, '', '/admin');
-            }}
-            quickPool={quickPool}
-            quickPoolLoading={quickPoolLoading}
-            loadQuickPool={socialActions.loadQuickPool}
-            cineCastellano={cineCastellano}
-            swUpdate={Boolean(swUpdate)}
-            applySwUpdateNow={applySwUpdateNow}
-            deferredAppUpdateVersion={deferredAppUpdateVersion}
-            nativeApkUpdate={nativeApkUpdate}
-            setNativeApkUpdate={setNativeApkUpdate}
-            activePortalTransition={activePortalTransition}
-            portalOriginRect={portalOriginRect}
-            incomingGameInvite={roomState.incomingGameInvite}
+          <AppWorkspaceModalsBridge
+            controller={c}
+            renderPartySidebar={renderPartySidebar}
             onAcceptGameInvite={handleAcceptGameInvite}
             onDismissGameInvite={handleDismissGameInvite}
-            onAcceptIncomingInvite={lifecycle.handleAcceptIncomingRoomInvite}
             onDismissIncomingInvite={handleDismissIncomingInvite}
-            onAddFriend={socialActions.handleAddFriend}
-            onRemoveFriend={socialActions.handleRemoveFriend}
             onDismissFriendNotice={handleDismissFriendNotice}
-            onSendDirectRoomInvite={socialActions.handleSendDirectRoomInvite}
-            onSubmitGuestPin={socialActions.handleSubmitGuestPin}
-            onLeaveRoom={lifecycle.handleLeaveRoom}
-            onClaimTvCode={handleClaimTvCode}
-            onRemoteTogglePlay={lifecycle.handleRemoteTogglePlay}
-            onRemoteSeekDelta={lifecycle.handleRemoteSeekDelta}
-            onSendTvRemoteCommand={handleSendTvRemoteCommand}
-            onSwitchThisDeviceToTvLobby={lifecycle.handleSwitchThisDeviceToTvLobby}
-            onUpdateProfile={socialActions.handleUpdateProfile}
-            onDismissGuestPopup={socialActions.handleDismissGuestPopup}
-            onReplayHistoryItem={playback.handleReplayHistoryItem}
-            onRemoveHistoryItem={socialActions.handleRemoveHistoryItem}
-            onClearHistory={socialActions.handleClearAllHistory}
-            onPlayFromProfileCatalog={playback.handlePlayFromProfileCatalog}
-            onToggleCatalogFavorite={socialActions.handleToggleCatalogFavorite}
-            onPlayFavoriteChannel={playback.handlePlayFavoriteChannel}
-            onToggleChannelFavorite={socialActions.handleToggleChannelFavorite}
-            onCreateNewRoom={lifecycle.handleCreateFreshRoom}
-            onSwitchRoom={lifecycle.handleSwitchActiveRoom}
-            onTogglePermanentRoom={socialActions.handleTogglePermanentRoom}
-            onDeleteSavedRoom={socialActions.handleDeleteSavedRoom}
-            onPlayMovie={playback.handlePlayMovie}
-            onPlaySeriesEpisode={playback.handlePlaySeriesEpisode}
-            loadingItemId={playback.loadingItemId}
-            worldSearchQuery={worldSearchQuery}
-            onAddToQueue={lifecycle.handleAddToQueue}
-            onPlayChannel={(ch) => {
-              void playback.handlePlayTdtChannel(ch, 0);
-            }}
-            onPlayCustomUrl={playback.handlePlayCustomUrl}
-            onPlayMatch={(m) => {
-              void playback.handlePlaySportsMatch(m, 0);
-            }}
-            onSyncPlayerAction={playback.handleSyncPlayerAction}
-            onNextEpisode={playback.handleNextEpisode}
-            setCatalogSection={roomState.setCatalogSection}
-            enterWorld={enterWorld}
-            />
-          </SectionErrorBoundary>
+          />
 
           <ClipboxDrawer
             open={clipboxDrawerOpen}
@@ -833,49 +594,12 @@ export function App() {
               />
             )}
 
-          {deepLinkResolving && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="fixed top-16 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-2xl bg-[#0D0D12]/96 backdrop-blur-xl border border-[#9146FF]/50 text-xs font-semibold text-white shadow-[0_14px_40px_rgba(0,0,0,0.85)] flex items-center gap-2.5 pointer-events-none animate-fade-in"
-            >
-              <RiffanLoaderR size={20} />
-              <span>
-                {pickLang(lang, {
-                  es: 'Abriendo enlace directo...',
-                  ca: 'Obrint enllaç directe...',
-                  en: 'Opening direct link...',
-                })}
-              </span>
-            </div>
-          )}
-
-          {(exitToastVisible || shareToast) && (
-            <div
-              role="status"
-              aria-live="polite"
-              className={`fixed bottom-16 left-1/2 -translate-x-1/2 z-[135] w-auto max-w-[calc(100%-2rem)] px-4 py-2.5 rounded-2xl bg-[#0D0D12]/96 backdrop-blur-xl text-xs font-semibold text-white shadow-[0_20px_50px_rgba(0,0,0,0.9)] flex items-center gap-2 pointer-events-none animate-fade-in border ${
-                exitToastVisible ? 'border-white/20' : 'border-[#9146FF]/55'
-              }`}
-            >
-              {exitToastVisible ? (
-                <span>
-                  {pickLang(lang, {
-                    es: 'Pulsa atrás de nuevo para salir',
-                    ca: 'Prem enrere de nou per sortir',
-                    en: 'Press back again to exit',
-                  })}
-                </span>
-              ) : (
-                <>
-                  <span className="w-5 h-5 rounded-full bg-[#9146FF]/25 border border-[#9146FF]/45 flex items-center justify-center text-[#A78BFA] shrink-0">
-                    <Check className="w-3 h-3" />
-                  </span>
-                  <span className="leading-snug">{shareToast}</span>
-                </>
-              )}
-            </div>
-          )}
+          <AppStatusToasts
+            lang={lang}
+            deepLinkResolving={deepLinkResolving}
+            exitToastVisible={exitToastVisible}
+            shareToast={shareToast}
+          />
         </div>
       </div>
       )}

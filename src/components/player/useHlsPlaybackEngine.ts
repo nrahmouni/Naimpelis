@@ -2,10 +2,13 @@ import { useEffect, useRef, type MutableRefObject } from 'react';
 import Hls from 'hls.js';
 import { pickLang } from '../../utils/i18n';
 import { isAppleSafariEngine } from '../../utils/appleSafari';
+import { computeNetworkAdaptationProfile } from '../../utils/networkAdaptation';
 import type { AppLanguage, VideoState } from '../../types';
 import { formatTimecode, type StreamRefreshPhase } from './playerTypes';
+import { useAppStore } from '../../store/useAppStore';
 import {
   createLivePlaybackHealthMonitor,
+  createVodPlaybackHealthMonitor,
   isAndroidChromeBrowser,
 } from './hlsHealthWatchdog';
 
@@ -153,10 +156,19 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     let liveAudioGuardTriggered = false;
     const isAndroidChrome = isAndroidChromeBrowser();
     const liveHealthMonitor = createLivePlaybackHealthMonitor();
-    const targetResumeSec =
+    const vodHealthMonitor = createVodPlaybackHealthMonitor();
+    const liveDvrEnabled = useAppStore.getState().liveDvrEnabled;
+    const pendingDeepLinkSec = useAppStore.getState().pendingDeepLinkStartSec || 0;
+    const rawResumeTarget =
       !videoState.isLive && Number.isFinite(videoState.currentTime) && videoState.currentTime > 3
         ? Math.floor(videoState.currentTime)
         : 0;
+    const targetResumeSec = !videoState.isLive
+      ? Math.max(rawResumeTarget, pendingDeepLinkSec)
+      : 0;
+    if (pendingDeepLinkSec > 0) {
+      useAppStore.getState().setPendingDeepLinkStartSec(null);
+    }
 
     const readSavedAbrBw = (): number => {
       try {
@@ -354,17 +366,24 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         /Tizen|SMART-TV|Web0S|webOS|BRAVIA|VIDAA|NetCast|AFT[A-Z]/i.test(
           navigator.userAgent || ''
         );
+      const netProfile = computeNetworkAdaptationProfile();
+      const savedAbr = readSavedAbrBw();
+      const adaptiveAbrEstimate =
+        netProfile.tier === 'saver' || netProfile.tier === 'congested'
+          ? Math.min(savedAbr, netProfile.defaultAbrEstimate)
+          : savedAbr;
       const hls = new Hls({
         enableWorker: !isSmartTvUa,
         lowLatencyMode: false,
-        startFragPrefetch: true,
+        startFragPrefetch: netProfile.allowPrefetch,
+        capLevelToPlayerSize: netProfile.capLevelToPlayerSize,
         startPosition: targetResumeSec > 3 ? targetResumeSec : -1,
         liveSyncDurationCount: videoState.isLive ? 3 : 3,
         liveMaxLatencyDurationCount: isDvbLiveUrl ? 8 : 8,
         maxLiveSyncPlaybackRate: 1.05,
-        backBufferLength: 30,
-        maxBufferLength: 45,
-        maxMaxBufferLength: 90,
+        backBufferLength: videoState.isLive && liveDvrEnabled ? 600 : netProfile.tier === 'saver' ? 15 : 30,
+        maxBufferLength: netProfile.maxBufferLength,
+        maxMaxBufferLength: netProfile.maxMaxBufferLength,
         maxBufferHole: 0.5,
         maxFragLookUpTolerance: 0.3,
         highBufferWatchdogPeriod: 2,
@@ -372,7 +391,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         nudgeMaxRetry: 10,
         stretchShortVideoTrack: !videoState.isLive,
         maxAudioFramesDrift: videoState.isLive ? 3 : 4,
-        abrEwmaDefaultEstimate: readSavedAbrBw(),
+        abrEwmaDefaultEstimate: adaptiveAbrEstimate,
         manifestLoadingTimeOut: isDvbLiveUrl ? 9000 : 12000,
         manifestLoadingMaxRetry: isDvbLiveUrl ? 4 : 6,
         manifestLoadingRetryDelay: 200,
@@ -564,6 +583,16 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               }
             }
           }, 3_000);
+        } else {
+          if (frameHealthInterval) clearInterval(frameHealthInterval);
+          vodHealthMonitor.reset();
+          frameHealthInterval = setInterval(() => {
+            if (cancelled || !video || video.paused || hlsRef.current !== hls) return;
+            if (vodHealthMonitor.checkDroppedFrames(video)) {
+              reportQoeLiveFailover('vod_dropped_frames');
+              triggerBackupSwitch('vod_dropped_frames');
+            }
+          }, 10_000);
         }
       });
 
@@ -635,6 +664,18 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               }
             }
             return;
+          }
+          if (
+            !videoState.isLive &&
+            (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
+              data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT)
+          ) {
+            if (vodHealthMonitor.recordBufferStall(Date.now()) && (videoState.tracks?.length || 0) > 1) {
+              reportQoeLiveFailover(`vod_${data.details}`);
+              if (triggerBackupSwitch(`vod_${data.details}`)) {
+                return;
+              }
+            }
           }
           if (
             data.type === Hls.ErrorTypes.MEDIA_ERROR &&

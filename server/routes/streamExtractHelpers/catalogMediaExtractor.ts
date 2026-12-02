@@ -60,6 +60,7 @@ export interface CatalogMediaExtractParams {
   isSandboxedFrame: boolean;
   forceExtract: boolean;
   directOnly?: boolean;
+  skipSubtitlesWait?: boolean;
   cacheKey: string;
   rankCandidateTracks: RankCandidateTracksFn;
   setCache: (key: string, val: ExtractedStreamResult) => void;
@@ -92,6 +93,7 @@ export async function handleCatalogMediaExtract(
     isSandboxedFrame,
     forceExtract,
     directOnly = false,
+    skipSubtitlesWait = false,
     cacheKey,
     rankCandidateTracks,
     setCache,
@@ -200,7 +202,7 @@ export async function handleCatalogMediaExtract(
     ]);
 
   const subtitlesPromise =
-    resolvedTmdbId || titleHint
+    !skipSubtitlesWait && (resolvedTmdbId || titleHint)
       ? fetchAndCacheSubtitles(
           String(resolvedTmdbId || ''),
           effectiveMediaType === 'tv' ? effectiveSeason : 0,

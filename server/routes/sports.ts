@@ -3,6 +3,7 @@
  * @description Live sports agenda feeds (24/7 multiplexes, StreamXHD, RojaDirecta), ESPN + FotMob scoreboards, football matchboard, and live match telemetry.
  */
 import type { Express } from 'express';
+import { applyEdgeCacheHeaders } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
 import {
   getRegionLabelFromCcode as getFotmobRegionLabel,
@@ -11,6 +12,10 @@ import {
   fetchRealFootballMatchDetails,
 } from '../services/footballLiveService.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
+import {
+  dispatchFootballBoardAlerts,
+  startFootballGoalPushWatcher,
+} from '../services/footballGoalPushService.ts';
 import {
   getPermanent247SportsMatches,
   SOCCER_BOARD_LEAGUES,
@@ -49,6 +54,7 @@ import { extractLiveSportsHlsDirect } from '../extractors/sportsExtractor.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { getHydratedHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
 import { findWarmSportsChannelTracks } from '../services/providers/xtreamMultiProviderService.ts';
+import { getOrGenerateMatchStats } from '../services/matchStatsService.ts';
 
 const championsHubCache = new Map<string, { payload: any; ts: number }>();
 
@@ -751,6 +757,9 @@ async function fetchAndCacheFootballBoard(opts: {
       count: cleanItems.length,
       ts: boardEntry.ts,
     });
+    if (isToday) {
+      void dispatchFootballBoardAlerts(cleanItems).catch(() => {});
+    }
     const prioritizedItems = cleanItems.map((m) => ({
       ...m,
       channels: orderBoardChannels(m.channels || [], m.leagueSlug, preferredLang),
@@ -769,6 +778,7 @@ async function fetchAndCacheFootballBoard(opts: {
 
 export function registerSportsRoutes(app: Express): void {
   registerChiringuitoRoutes(app);
+  startFootballGoalPushWatcher(() => cachedFootballBoard?.matches || [], 60_000);
   channelHealthMonitor.onHealthChange(() => {
     championsHubCache.clear();
     footballBoardByTzDateCache.clear();
@@ -932,6 +942,12 @@ export function registerSportsRoutes(app: Express): void {
   });
 
   app.get('/api/sports/football-board', async (req, res) => {
+    const forceRefresh = req.query.refresh === '1';
+    if (forceRefresh) {
+      res.setHeader('Cache-Control', 'no-store');
+    } else {
+      applyEdgeCacheHeaders(res, 15, 5, 30);
+    }
     const result = await getFootballBoardMatches({
       date: typeof req.query.date === 'string' ? req.query.date : undefined,
       calendar: typeof req.query.calendar === 'string' ? req.query.calendar : undefined,
@@ -939,7 +955,7 @@ export function registerSportsRoutes(app: Express): void {
       team: typeof req.query.team === 'string' ? req.query.team : undefined,
       lang: typeof req.query.lang === 'string' ? req.query.lang : undefined,
       tz: typeof req.query.tz === 'string' ? req.query.tz : undefined,
-      forceRefresh: req.query.refresh === '1',
+      forceRefresh,
     });
     return res.json({ success: true, ...result });
   });
@@ -948,6 +964,11 @@ export function registerSportsRoutes(app: Express): void {
     const rawLang = typeof req.query.lang === 'string' ? req.query.lang.trim().toUpperCase() : 'ES';
     const langKey = rawLang === 'EN' || rawLang === 'ZH' ? rawLang : 'ES';
     const forceRefresh = req.query.refresh === '1';
+    if (forceRefresh) {
+      res.setHeader('Cache-Control', 'no-store');
+    } else {
+      applyEdgeCacheHeaders(res, 20, 10, 45);
+    }
 
     const cached = championsHubCache.get(langKey);
     if (!forceRefresh && cached && Date.now() - cached.ts < 20 * 1000) {
@@ -1045,10 +1066,23 @@ export function registerSportsRoutes(app: Express): void {
       const details = await fetchRealFootballMatchDetails({
         eventId, fotmobMatchId, leagueSlug, homeTeam, awayTeam, dateKey: dateKey || undefined,
       });
+      applyEdgeCacheHeaders(res, 20, 8, 40);
       res.json({ success: true, details });
     } catch (err) {
       logger.warn({ err, eventId, fotmobMatchId }, 'match_details_fetch_error');
       res.json({ success: true, details: { eventId: eventId || fotmobMatchId, stats: [], events: [], commentary: [], shotsMap: [] } });
     }
+  });
+
+  app.get('/api/sports/match-stats', (req, res) => {
+    const matchId = String(req.query.matchId || req.query.id || 'default').trim();
+    const homeTeam = String(req.query.homeTeam || 'Local').trim();
+    const awayTeam = String(req.query.awayTeam || 'Visitante').trim();
+    const homeScore = Number(req.query.homeScore || 0);
+    const awayScore = Number(req.query.awayScore || 0);
+
+    const stats = getOrGenerateMatchStats(matchId, homeTeam, awayTeam, homeScore, awayScore);
+    applyEdgeCacheHeaders(res, 30, 15, 60);
+    res.json({ success: true, stats });
   });
 }

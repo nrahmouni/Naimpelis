@@ -3,6 +3,7 @@ import {
   buildCanonicalRoute,
   FOOTBALL_SCOPE_MAP,
   parseAppRoute,
+  parseTimestampParam,
   resolveActiveTvPackSlug,
   slugify,
   type AppRouteTarget,
@@ -113,6 +114,10 @@ export function useDeepLinkRouter({
       lastResolvedRouteKeyRef.current = routeKey;
 
       const target: AppRouteTarget = parseAppRoute(pathname, search);
+      const tSec = parseTimestampParam(search);
+      if (tSec) {
+        useAppStore.getState().setPendingDeepLinkStartSec(tSec);
+      }
       if (target.kind === 'system' && target.systemType === 'admin') {
         setIsAdminPageRef.current?.(true);
         setIsSamsungPageRef.current?.(false);

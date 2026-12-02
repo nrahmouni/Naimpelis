@@ -360,7 +360,7 @@ describe('Stateful Back navigation preservation across worlds', () => {
     store.setCineTab('movies');
     store.setCineMovieGenre('');
     store.setCineMovieSort('trending');
-    store.setTvInlineQuery('');
+    store.setWorldSearchQuery('tv', '');
     store.clearWorldHistory();
     store.setActiveWorld('entry');
   });
@@ -372,7 +372,7 @@ describe('Stateful Back navigation preservation across worlds', () => {
     store.setFutbolTab('channels');
     store.setCineMovieGenre('28');
     store.setCineMovieSort('4k');
-    store.setTvInlineQuery('Antena 3');
+    store.setWorldSearchQuery('tv', 'Antena 3');
 
     store.pushWorldHistory('entry');
     store.setActiveWorld('futbol');
@@ -392,7 +392,7 @@ describe('Stateful Back navigation preservation across worlds', () => {
     expect(s1.futbolTab).toBe('channels');
     expect(s1.cineMovieGenre).toBe('28');
     expect(s1.cineMovieSort).toBe('4k');
-    expect(s1.tvInlineQuery).toBe('Antena 3');
+    expect(s1.worldSearchQueries.tv).toBe('Antena 3');
 
     const popped2 = useAppStore.getState().popWorldHistory();
     expect(popped2).toBe('entry');

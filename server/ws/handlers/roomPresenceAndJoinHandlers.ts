@@ -16,6 +16,7 @@ import {
   wsJoinRoomSchema,
   wsRegisterPresenceSchema,
 } from '../wsSchemas.ts';
+import { sendPushToUser } from '../../services/pushNotificationService.ts';
 import type { WsMessageHandler } from './types.ts';
 
 export const handlePresenceAndJoinMessage: WsMessageHandler = async (
@@ -549,6 +550,21 @@ export const handlePresenceAndJoinMessage: WsMessageHandler = async (
       }
     }
 
+    // Dispatch native Android / iOS PWA Web Push even if recipient backgrounded or closed the browser
+    void sendPushToUser({
+      targetUserId: toUserId,
+      targetFriendCode: toFriendCode,
+      payload: {
+        category: 'invite',
+        title: `Invitación de ${fromUserName}`,
+        body: `Únete a ${inviteObj.roomName}${mediaTitle ? ` · Viendo ${String(mediaTitle)}` : ''}`,
+        roomId: targetRoomId,
+        url: `/?room=${encodeURIComponent(targetRoomId)}`,
+        tag: `riffan-invite-${targetRoomId}`,
+        actions: [{ action: 'open', title: 'Entrar a sala' }],
+      },
+    }).catch(() => {});
+
     ws.send(
       JSON.stringify({
         type: 'ROOM_INVITE_SENT_ACK',
@@ -602,6 +618,19 @@ export const handlePresenceAndJoinMessage: WsMessageHandler = async (
         }
       }
     });
+
+    void sendPushToUser({
+      targetUserId: toUserId,
+      targetFriendCode: toFriendCode,
+      payload: {
+        category: 'invite',
+        title: `${fromUserName} te añadió a sus amigos`,
+        body: 'Ya podéis invitaros con 1 toque a cualquier sala de RiffanTV.',
+        url: '/',
+        tag: `riffan-friend-${fromUserId}`,
+      },
+    }).catch(() => {});
+
     return true;
   }
 

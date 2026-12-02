@@ -24,10 +24,10 @@ var ENV = {
   appUrl: (process.env.APP_URL || "").replace(/\/+$/, ""),
   spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
   spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
-  appVersionName: process.env.NAIM_APP_VERSION || "3.3.4",
-  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 306,
-  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 306,
-  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 306,
+  appVersionName: process.env.NAIM_APP_VERSION || "5.0.0",
+  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 500,
+  appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 500,
+  appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 500,
   androidMobilePkg: process.env.ANDROID_MOBILE_PKG || "com.naimcine.mobile",
   androidTvPkg: process.env.ANDROID_TV_PKG || "com.naimcine.tv",
   androidMusicPkg: process.env.ANDROID_MUSIC_PKG || "com.riffan.music",
@@ -39,7 +39,10 @@ var ENV = {
   spainProxyUrl: (process.env.RIFFAN_SPAIN_PROXY_URL || process.env.SPAIN_VPN_PROXY_URL || "").trim(),
   spainProxyScope: resolvedProxyScope,
   urbanVpnApiUser: String(process.env.URBAN_VPN_API_USER || "").trim(),
-  urbanVpnApiPass: String(process.env.URBAN_VPN_API_PASS || "").trim()
+  urbanVpnApiPass: String(process.env.URBAN_VPN_API_PASS || "").trim(),
+  vapidPublicKey: String(process.env.VAPID_PUBLIC_KEY || "").trim(),
+  vapidPrivateKey: String(process.env.VAPID_PRIVATE_KEY || "").trim(),
+  vapidSubject: String(process.env.VAPID_SUBJECT || "mailto:soporte@riffan.ai.studio").trim()
 };
 
 // server/utils/logger.ts
@@ -103,7 +106,7 @@ var logger = pino({
     }
   },
   base: {
-    service: "naim-cine-engine"
+    service: "riffantv-engine"
   }
 });
 
@@ -111,7 +114,7 @@ var logger = pino({
 function securityHeadersMiddleware(req, res, next) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(), microphone=*, geolocation=()");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=*, geolocation=()");
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
   res.setHeader("X-DNS-Prefetch-Control", "on");
@@ -189,9 +192,8 @@ function findDisguisedTsOffset(buf) {
 }
 
 // server/routes/proxies/dvbTranscoder.ts
-import crypto2 from "crypto";
-import fs2 from "fs";
-import path2 from "path";
+import fs3 from "fs";
+import path3 from "path";
 import { spawn as spawn3 } from "child_process";
 
 // src/shared/lruCache.ts
@@ -199,17 +201,24 @@ var LruTtlCache = class {
   cache = /* @__PURE__ */ new Map();
   maxSize;
   defaultTtlMs;
+  hits = 0;
+  misses = 0;
   constructor(maxSize = 250, defaultTtlMs = 5 * 60 * 1e3) {
     this.maxSize = Math.max(1, maxSize);
     this.defaultTtlMs = Math.max(1e3, defaultTtlMs);
   }
   get(key) {
     const entry = this.cache.get(key);
-    if (!entry) return void 0;
-    if (Date.now() > entry.expiresAt) {
-      this.cache.delete(key);
+    if (!entry) {
+      this.misses += 1;
       return void 0;
     }
+    if (Date.now() > entry.expiresAt) {
+      this.cache.delete(key);
+      this.misses += 1;
+      return void 0;
+    }
+    this.hits += 1;
     this.cache.delete(key);
     this.cache.set(key, entry);
     return entry.value;
@@ -218,15 +227,28 @@ var LruTtlCache = class {
     if (this.cache.has(key)) {
       this.cache.delete(key);
     } else if (this.cache.size >= this.maxSize) {
-      const oldestKey = this.cache.keys().next().value;
-      if (oldestKey !== void 0) {
-        this.cache.delete(oldestKey);
+      const pruned = this.pruneExpired();
+      if (pruned === 0) {
+        const oldestKey = this.cache.keys().next().value;
+        if (oldestKey !== void 0) {
+          this.cache.delete(oldestKey);
+        }
       }
     }
     this.cache.set(key, {
       value,
       expiresAt: Date.now() + (ttlMs ?? this.defaultTtlMs)
     });
+  }
+  pruneExpired(now = Date.now()) {
+    let removed = 0;
+    for (const [k, entry] of this.cache.entries()) {
+      if (now > entry.expiresAt) {
+        this.cache.delete(k);
+        removed += 1;
+      }
+    }
+    return removed;
   }
   has(key) {
     return this.get(key) !== void 0;
@@ -236,6 +258,8 @@ var LruTtlCache = class {
   }
   clear() {
     this.cache.clear();
+    this.hits = 0;
+    this.misses = 0;
   }
   *entries() {
     const now = Date.now();
@@ -247,10 +271,29 @@ var LruTtlCache = class {
       yield [k, entry.value];
     }
   }
+  getStats() {
+    const total = this.hits + this.misses;
+    return {
+      size: this.cache.size,
+      maxSize: this.maxSize,
+      hits: this.hits,
+      misses: this.misses,
+      hitRate: total > 0 ? Number((this.hits / total).toFixed(3)) : 0
+    };
+  }
   get size() {
     return this.cache.size;
   }
 };
+
+// server/routes/proxies/dvbCodecProbe.ts
+import { spawn } from "child_process";
+import { fetch as undiciFetch3 } from "undici";
+
+// server/extractors/httpHelperParts/curlAndH2Client.ts
+import { execFile } from "child_process";
+import http2 from "http2";
+import zlib2 from "zlib";
 
 // server/utils/tlsFetch.ts
 import dns2 from "dns";
@@ -1229,9 +1272,6 @@ async function streamingFetch(rawUrl, init = {}) {
 }
 
 // server/extractors/httpHelperParts/curlAndH2Client.ts
-import { execFile } from "child_process";
-import http2 from "http2";
-import zlib2 from "zlib";
 var CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 var TDT_DVB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
 var CN_IPTV_UA = "okhttp/4.12.0";
@@ -1673,22 +1713,22 @@ function isAllowedSafePlayerLibraryUrl(absUrl) {
   try {
     const u = new URL(absUrl);
     const host = u.hostname.toLowerCase();
-    const path3 = u.pathname.toLowerCase();
+    const path4 = u.pathname.toLowerCase();
     if (host === "ajax.googleapis.com") {
-      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path3);
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path4);
     }
     if (host === "cdnjs.cloudflare.com") {
       return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr|font-awesome|clappr|shaka-player|dashjs)\//i.test(
-        path3
+        path4
       );
     }
     if (host === "cdn.jsdelivr.net" || host === "unpkg.com") {
       return /\/(jquery|hls\.js|video\.js|plyr|clappr|artplayer|shaka-player|dashjs)(?:@|\/)/i.test(
-        path3
+        path4
       );
     }
     if (host === "code.jquery.com") {
-      return /^\/jquery-/i.test(path3);
+      return /^\/jquery-/i.test(path4);
     }
   } catch {
     return false;
@@ -2091,8 +2131,6 @@ function rewriteVidsrcBuzzM3u8(manifestText, baseUrl, embedOrigin) {
 }
 
 // server/routes/proxies/dvbCodecProbe.ts
-import { spawn } from "child_process";
-import { fetch as undiciFetch3 } from "undici";
 var probedStreamCache = new LruTtlCache(
   160,
   15 * 60 * 1e3
@@ -2167,7 +2205,7 @@ async function probeDvbStreamFromBuffer(preamble, cacheKeyUrl = "") {
       "-f",
       "mpegts",
       "-analyzeduration",
-      "900000",
+      "2200000",
       "-probesize",
       String(preamble.length),
       "-show_streams",
@@ -2187,12 +2225,15 @@ async function probeDvbStreamFromBuffer(preamble, cacheKeyUrl = "") {
       } catch {
       }
       finish(null);
-    }, 1500);
+    }, 2200);
     proc.stdout?.on("data", (chunk) => stdoutChunks.push(chunk));
     proc.on("error", () => finish(null));
     proc.on("close", () => {
       const info = parseFfprobeStreamJson(Buffer.concat(stdoutChunks).toString("utf8"));
-      if (info && cacheKeyUrl) {
+      const incompleteAudioProbe = Boolean(
+        info?.hasAudio && ((info.audioSampleRate ?? 0) <= 0 || (info.audioChannels ?? 0) <= 0)
+      );
+      if (info && cacheKeyUrl && !incompleteAudioProbe) {
         probedStreamCache.set(cacheKeyUrl, info);
       }
       finish(info);
@@ -2955,6 +2996,114 @@ function remuxDvbTsToAacWithHealth(options) {
   return jobPromise;
 }
 
+// server/routes/proxies/dvbUpstreamHelpers.ts
+import crypto2 from "crypto";
+import fs2 from "fs";
+import path2 from "path";
+var dvbRollingPlaylistMap = new LruTtlCache(45, 9e4);
+var dvbHostDownCache = new LruTtlCache(64, 45e3);
+var dvbHostUpCache = new LruTtlCache(64, 15e3);
+function isXtreamLiveStreamUrl(rawUrl) {
+  return /\/live\/[^/]+\/[^/]+\//i.test(String(rawUrl || ""));
+}
+function normalizeDvbUpstream(rawUpstreamUrl) {
+  return String(rawUpstreamUrl || "").trim().replace(/[?&]profile=(hd|fast|iptv)\b/gi, "");
+}
+function getDvbHostKey(rawUrl) {
+  try {
+    return new URL(rawUrl).host.toLowerCase();
+  } catch {
+    return rawUrl.slice(0, 80);
+  }
+}
+function getDvbCooldownKey(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    return `${u.host.toLowerCase()}${u.pathname}`;
+  } catch {
+    return rawUrl.slice(0, 120);
+  }
+}
+function getXtreamSlotKey(urlStr) {
+  const host = getDvbHostKey(urlStr);
+  const m = urlStr.match(/\/live\/([^/]+)\//i);
+  return m ? `${host}:${m[1].toLowerCase()}` : host;
+}
+function buildDvbSessionKey(rawUpstreamUrl, profile = "hd") {
+  const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
+  const hash = crypto2.createHash("sha1").update(`${cleanUpstream}|${profile}`).digest("hex").slice(0, 14);
+  return `dvb_${hash}`;
+}
+function isDvbUpstreamCoolingDown(rawUrl) {
+  const key = getDvbCooldownKey(rawUrl);
+  const entry = dvbHostDownCache.get(key);
+  if (!entry) return false;
+  if (Date.now() < entry.until) return true;
+  dvbHostDownCache.delete(key);
+  return false;
+}
+function markDvbUpstreamDown(rawUrl, reason, ttlMs = 45e3) {
+  const key = getDvbCooldownKey(rawUrl);
+  const effectiveTtl = isXtreamLiveStreamUrl(rawUrl) ? Math.min(ttlMs, 12e3) : ttlMs;
+  dvbHostDownCache.set(key, { until: Date.now() + effectiveTtl, reason });
+  dvbHostUpCache.delete(key);
+}
+async function probeDvbUpstreamReachable(cleanUpstream, referer, timeoutMs = 2600) {
+  const streamKey = getDvbCooldownKey(cleanUpstream);
+  if (isDvbUpstreamCoolingDown(cleanUpstream)) return false;
+  if (dvbHostUpCache.get(streamKey)) return true;
+  const headers = {
+    "User-Agent": getPreferredUpstreamUa(cleanUpstream),
+    Accept: "*/*"
+  };
+  if (referer && /^https?:\/\//i.test(referer)) {
+    headers["Referer"] = referer;
+  }
+  try {
+    const resp = await streamingFetch(cleanUpstream, {
+      method: "GET",
+      headers,
+      timeoutMs
+    });
+    try {
+      await resp.body?.cancel?.();
+    } catch {
+    }
+    if (resp.ok || resp.status === 206) {
+      dvbHostUpCache.set(streamKey, true);
+      return true;
+    }
+    if (resp.status === 401 || resp.status === 403 || resp.status === 404 || resp.status === 407 || resp.status === 429 || resp.status >= 500) {
+      markDvbUpstreamDown(cleanUpstream, `HTTP ${resp.status}`, 25e3);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    markDvbUpstreamDown(cleanUpstream, msg, 45e3);
+    return false;
+  }
+}
+function rewriteLiveDvbPlaylistFromDisk(sessionKey, sessionDir, publicOrigin = "") {
+  const playlistPath = path2.join(sessionDir, "index.m3u8");
+  if (!fs2.existsSync(playlistPath)) return null;
+  try {
+    const raw = fs2.readFileSync(playlistPath, "utf8");
+    if (!raw.includes("#EXTM3U")) return null;
+    const prefix = publicOrigin ? publicOrigin.replace(/\/+$/, "") : "";
+    return raw.split(/\r?\n/).map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return "";
+      if (/^seg_\d+\.ts$/i.test(trimmed)) {
+        return `${prefix}/api/dvb-live/${sessionKey}/${trimmed}`;
+      }
+      return trimmed;
+    }).filter((line) => line.length > 0).join("\n") + "\n";
+  } catch {
+    return null;
+  }
+}
+
 // server/services/videoTranscodeGuard.ts
 var DEFAULT_MAX_SLOTS = 4;
 var STALE_SLOT_TTL_MS = 95e3;
@@ -3031,74 +3180,6 @@ var VideoTranscodeGuard = class {
 var videoTranscodeGuard = new VideoTranscodeGuard(DEFAULT_MAX_SLOTS);
 
 // server/routes/proxies/dvbTranscoder.ts
-var dvbRollingPlaylistMap = new LruTtlCache(45, 9e4);
-var dvbHostDownCache = new LruTtlCache(64, 45e3);
-var dvbHostUpCache = new LruTtlCache(64, 15e3);
-function getDvbHostKey(rawUrl) {
-  try {
-    return new URL(rawUrl).host.toLowerCase();
-  } catch {
-    return rawUrl.slice(0, 80);
-  }
-}
-function getDvbCooldownKey(rawUrl) {
-  try {
-    const u = new URL(rawUrl);
-    return `${u.host.toLowerCase()}${u.pathname}`;
-  } catch {
-    return rawUrl.slice(0, 120);
-  }
-}
-function isDvbUpstreamCoolingDown(rawUrl) {
-  const key = getDvbCooldownKey(rawUrl);
-  const entry = dvbHostDownCache.get(key);
-  if (!entry) return false;
-  if (Date.now() < entry.until) return true;
-  dvbHostDownCache.delete(key);
-  return false;
-}
-function markDvbUpstreamDown(rawUrl, reason, ttlMs = 45e3) {
-  const key = getDvbCooldownKey(rawUrl);
-  const effectiveTtl = isXtreamLiveStreamUrl(rawUrl) ? Math.min(ttlMs, 12e3) : ttlMs;
-  dvbHostDownCache.set(key, { until: Date.now() + effectiveTtl, reason });
-  dvbHostUpCache.delete(key);
-}
-async function probeDvbUpstreamReachable(cleanUpstream, referer, timeoutMs = 2600) {
-  const streamKey = getDvbCooldownKey(cleanUpstream);
-  if (isDvbUpstreamCoolingDown(cleanUpstream)) return false;
-  if (dvbHostUpCache.get(streamKey)) return true;
-  const headers = {
-    "User-Agent": getPreferredUpstreamUa(cleanUpstream),
-    Accept: "*/*"
-  };
-  if (referer && /^https?:\/\//i.test(referer)) {
-    headers["Referer"] = referer;
-  }
-  try {
-    const resp = await streamingFetch(cleanUpstream, {
-      method: "GET",
-      headers,
-      timeoutMs
-    });
-    try {
-      await resp.body?.cancel?.();
-    } catch {
-    }
-    if (resp.ok || resp.status === 206) {
-      dvbHostUpCache.set(streamKey, true);
-      return true;
-    }
-    if (resp.status === 401 || resp.status === 403 || resp.status === 404 || resp.status === 407 || resp.status === 429 || resp.status >= 500) {
-      markDvbUpstreamDown(cleanUpstream, `HTTP ${resp.status}`, 25e3);
-      return false;
-    }
-    return true;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    markDvbUpstreamDown(cleanUpstream, msg, 45e3);
-    return false;
-  }
-}
 function remuxDvbTsToAac(segmentUrl, referer, highPriority = false) {
   return remuxDvbTsToAacWithHealth({
     segmentUrl,
@@ -3110,8 +3191,8 @@ function remuxDvbTsToAac(segmentUrl, referer, highPriority = false) {
 }
 var DVB_LIVE_ROOT = "/tmp/naim-dvb-live";
 try {
-  if (fs2.existsSync(DVB_LIVE_ROOT)) {
-    fs2.rmSync(DVB_LIVE_ROOT, { recursive: true, force: true });
+  if (fs3.existsSync(DVB_LIVE_ROOT)) {
+    fs3.rmSync(DVB_LIVE_ROOT, { recursive: true, force: true });
   }
 } catch {
 }
@@ -3120,17 +3201,6 @@ var DVB_SESSION_IDLE_MS = 12e4;
 var liveDvbSessions = /* @__PURE__ */ new Map();
 var inflightDvbSessionStarts = /* @__PURE__ */ new Map();
 var dvbSessionUpstreamMeta = new LruTtlCache(200, 24 * 60 * 60 * 1e3);
-function isXtreamLiveStreamUrl(rawUrl) {
-  return /\/live\/[^/]+\/[^/]+\//i.test(String(rawUrl || ""));
-}
-function normalizeDvbUpstream(rawUpstreamUrl) {
-  return String(rawUpstreamUrl || "").trim().replace(/[?&]profile=(hd|fast|iptv)\b/gi, "");
-}
-function buildDvbSessionKey(rawUpstreamUrl, profile = "hd") {
-  const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
-  const hash = crypto2.createHash("sha1").update(`${cleanUpstream}|${profile}`).digest("hex").slice(0, 14);
-  return `dvb_${hash}`;
-}
 function destroyLiveDvbSession(key) {
   const sess = liveDvbSessions.get(key);
   videoTranscodeGuard.releaseSlot(`dvb:${key}`);
@@ -3145,7 +3215,7 @@ function destroyLiveDvbSession(key) {
     sess.proc.kill("SIGKILL");
   } catch {
   }
-  void fs2.promises.rm(sess.dir, { recursive: true, force: true }).catch(() => {
+  void fs3.promises.rm(sess.dir, { recursive: true, force: true }).catch(() => {
   });
 }
 function destroyAllLiveDvbSessions() {
@@ -3168,8 +3238,8 @@ setInterval(() => {
     }
     if (now - sess.startedAt > 15e3) {
       try {
-        const plFile = path2.join(sess.dir, "index.m3u8");
-        const st = fs2.statSync(plFile);
+        const plFile = path3.join(sess.dir, "index.m3u8");
+        const st = fs3.statSync(plFile);
         if (now - st.mtimeMs > 35e3) {
           markDvbUpstreamDown(sess.upstreamUrl, "Live HLS playlist stalled", 2e4);
           destroyLiveDvbSession(key);
@@ -3207,11 +3277,11 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   if (existing && !existing.dead) {
     existing.lastAccessAt = Date.now();
     const ok = await existing.readyPromise;
-    const plFile = path2.join(existing.dir, "index.m3u8");
+    const plFile = path3.join(existing.dir, "index.m3u8");
     let fresh = false;
-    if (ok && fs2.existsSync(plFile)) {
+    if (ok && fs3.existsSync(plFile)) {
       try {
-        const st = fs2.statSync(plFile);
+        const st = fs3.statSync(plFile);
         fresh = Date.now() - st.mtimeMs < 1e4;
       } catch {
         fresh = false;
@@ -3230,11 +3300,6 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   const isM3u8Input = /\.m3u8(\?|$)/i.test(cleanUpstream);
   let probe = probedStreamCache.get(cleanUpstream) || null;
   if (isXtreamLive) {
-    const getXtreamSlotKey = (urlStr) => {
-      const host = getDvbHostKey(urlStr);
-      const m = urlStr.match(/\/live\/([^/]+)\//i);
-      return m ? `${host}:${m[1].toLowerCase()}` : host;
-    };
     const targetSlotKey = getXtreamSlotKey(cleanUpstream);
     let evicted = false;
     for (const [k, s] of liveDvbSessions.entries()) {
@@ -3264,15 +3329,15 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     if (!oldestKey) break;
     destroyLiveDvbSession(oldestKey);
   }
-  const sessionDir = path2.join(DVB_LIVE_ROOT, sessionKey);
+  const sessionDir = path3.join(DVB_LIVE_ROOT, sessionKey);
   try {
-    await fs2.promises.rm(sessionDir, { recursive: true, force: true });
-    await fs2.promises.mkdir(sessionDir, { recursive: true });
+    await fs3.promises.rm(sessionDir, { recursive: true, force: true });
+    await fs3.promises.mkdir(sessionDir, { recursive: true });
   } catch {
     return null;
   }
-  const playlistPath = path2.join(sessionDir, "index.m3u8");
-  const segmentPattern = path2.join(sessionDir, "seg_%05d.ts");
+  const playlistPath = path3.join(sessionDir, "index.m3u8");
+  const segmentPattern = path3.join(sessionDir, "seg_%05d.ts");
   const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
   let mpegTsPipe = null;
   if (!isTestEnv && !isM3u8Input) {
@@ -3417,11 +3482,11 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       if (inTick) return;
       inTick = true;
       try {
-        const content = await fs2.promises.readFile(playlistPath, "utf8");
+        const content = await fs3.promises.readFile(playlistPath, "utf8");
         const segMatches = content.match(/seg_\d+\.ts/g);
         if (segMatches && segMatches.length >= 1) {
-          const firstSegPath = path2.join(sessionDir, segMatches[0]);
-          const st = await fs2.promises.stat(firstSegPath);
+          const firstSegPath = path3.join(sessionDir, segMatches[0]);
+          const st = await fs3.promises.stat(firstSegPath);
           if (st.size > 512) {
             clearInterval(poll);
             resolve(true);
@@ -3476,23 +3541,7 @@ function readLiveDvbPlaylistForIptv(sessionPath, publicOrigin = "") {
   const sess = liveDvbSessions.get(sessionKey);
   if (!sess || sess.dead) return null;
   sess.lastAccessAt = Date.now();
-  const playlistPath = path2.join(sess.dir, "index.m3u8");
-  if (!fs2.existsSync(playlistPath)) return null;
-  try {
-    const raw = fs2.readFileSync(playlistPath, "utf8");
-    if (!raw.includes("#EXTM3U")) return null;
-    const prefix = publicOrigin ? publicOrigin.replace(/\/+$/, "") : "";
-    return raw.split(/\r?\n/).map((line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return "";
-      if (/^seg_\d+\.ts$/i.test(trimmed)) {
-        return `${prefix}/api/dvb-live/${sessionKey}/${trimmed}`;
-      }
-      return trimmed;
-    }).filter((line) => line.length > 0).join("\n") + "\n";
-  } catch {
-    return null;
-  }
+  return rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, publicOrigin);
 }
 var handleDvbLive = async (req, res) => {
   runtimeMetrics.recordMediaRequest("dvb");
@@ -3521,11 +3570,11 @@ var handleDvbLive = async (req, res) => {
   }
   sess.lastAccessAt = Date.now();
   videoTranscodeGuard.touchSlot(`dvb:${sessionKey}`, sess.lastAccessAt);
-  const filePath = path2.join(sess.dir, filename);
-  let fileStat = await fs2.promises.stat(filePath).catch(() => null);
+  const filePath = path3.join(sess.dir, filename);
+  let fileStat = await fs3.promises.stat(filePath).catch(() => null);
   if (!fileStat && filename === "index.m3u8") {
     await sess.readyPromise.catch(() => false);
-    fileStat = await fs2.promises.stat(filePath).catch(() => null);
+    fileStat = await fs3.promises.stat(filePath).catch(() => null);
   }
   if (!fileStat) {
     res.status(404).send("Segment not ready");
@@ -3629,15 +3678,47 @@ function registerEmbedProxyRoutes(app2) {
         "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
         Referer: explicitReferer || defaultReferer
       };
+      const isBinaryBuffer = (buf) => {
+        if (!buf || buf.length === 0) return false;
+        if (buf.length >= 8 && buf.subarray(4, 8).toString("ascii") === "ftyp") return true;
+        if (buf.length >= 4 && buf[0] === 26 && buf[1] === 69 && buf[2] === 223 && buf[3] === 163) {
+          return true;
+        }
+        const probeLen = Math.min(buf.length, 512);
+        return buf.subarray(0, probeLen).includes(0);
+      };
+      const isNonHtmlContentType = (ct) => {
+        const low = ct.toLowerCase();
+        if (!low) return false;
+        return low.startsWith("video/") || low.startsWith("audio/") || low.startsWith("image/") || low.includes("application/octet-stream") || low.includes("application/mp4") || low.includes("mpegurl") || low.includes("application/pdf") || low.includes("application/zip");
+      };
       let html = "";
       let effectiveUrl = targetUrl;
+      let rejectedAsBinary = false;
       try {
         const up = await streamingFetch(targetUrl, { headers, timeoutMs: 7e3 });
         if (up.ok) {
           effectiveUrl = up.url || targetUrl;
-          html = await up.text();
+          const upCt = String(up.headers.get("content-type") || "");
+          if (isNonHtmlContentType(upCt) || /\.(mp4|m4v|mkv|webm|avi|ts|m3u8)(\?|$)/i.test(effectiveUrl)) {
+            rejectedAsBinary = true;
+            try {
+              await up.body?.cancel?.();
+            } catch {
+            }
+          } else {
+            const rawBuf = Buffer.from(await up.arrayBuffer());
+            if (isBinaryBuffer(rawBuf)) {
+              rejectedAsBinary = true;
+            } else {
+              html = rawBuf.toString("utf8");
+            }
+          }
         }
       } catch {
+      }
+      if (rejectedAsBinary) {
+        return res.status(415).send("Upstream returned binary media instead of HTML embed");
       }
       if (!html) {
         const fb = await curlGetText(targetUrl, headers, 8, true).catch(() => ({
@@ -3649,6 +3730,10 @@ function registerEmbedProxyRoutes(app2) {
       }
       if (!html) {
         return res.status(502).send("Upstream embed unavailable");
+      }
+      const headSample = html.slice(0, 512);
+      if (/ftyp(?:isom|iso2|mp4|avc1)|[\x00-\x08\x0E-\x1F]/i.test(headSample) || !html.includes("<") && html.length > 0) {
+        return res.status(415).send("Upstream returned non-HTML payload");
       }
       const cleanHtml = sanitizeEmbedHtml(html, effectiveUrl);
       applyProxyCorsHeaders(res, reqId);
@@ -4267,6 +4352,64 @@ async function prefetchSegmentToWarmCache(targetUrl, referer) {
 }
 
 // server/routes/proxies/hlsProxyHandler.ts
+var inFlightRawManifestMap = /* @__PURE__ */ new Map();
+async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers) {
+  let baseUrl = targetUrl;
+  let manifestText = "";
+  if (shouldBypassNodeFetch(targetUrl)) {
+    let fallback = await curlGetText(targetUrl, headers, 7);
+    if (!fallback.text || !fallback.text.includes("#EXTM3U")) {
+      const plainTxt = await curlPlainGetText(targetUrl, 7).catch(() => "");
+      if (plainTxt && plainTxt.includes("#EXTM3U")) {
+        fallback = { text: plainTxt, effectiveUrl: targetUrl };
+      } else {
+        return { ok: false, status: 502, reason: "Upstream HLS error" };
+      }
+    }
+    baseUrl = fallback.effectiveUrl || targetUrl;
+    manifestText = fallback.text;
+    runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
+  } else {
+    const hdrCtrl = new AbortController();
+    const hdrTimer = setTimeout(() => hdrCtrl.abort(), 4800);
+    try {
+      const upstream = await streamingFetch(targetUrl, {
+        headers,
+        signal: hdrCtrl.signal,
+        timeoutMs: 4800
+      });
+      clearTimeout(hdrTimer);
+      if (!upstream.ok) {
+        throw new Error(`HTTP ${upstream.status}`);
+      }
+      baseUrl = upstream.url || targetUrl;
+      manifestText = await upstream.text();
+      if (!manifestText.includes("#EXTM3U") || /nosignal/i.test(manifestText)) {
+        throw new Error("Not M3U8 or offline placeholder");
+      }
+      runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifestText));
+    } catch {
+      clearTimeout(hdrTimer);
+      markHostNeedsCurlFallback(targetUrl);
+      let fallback = await curlGetText(targetUrl, headers, 7);
+      if (!fallback.text || !fallback.text.includes("#EXTM3U") || /nosignal/i.test(fallback.text)) {
+        const plainTxt = await curlPlainGetText(targetUrl, 7).catch(() => "");
+        if (plainTxt && plainTxt.includes("#EXTM3U") && !/nosignal/i.test(plainTxt)) {
+          fallback = { text: plainTxt, effectiveUrl: targetUrl };
+        } else {
+          return { ok: false, status: 502, reason: "Upstream HLS error" };
+        }
+      }
+      baseUrl = fallback.effectiveUrl || targetUrl;
+      manifestText = fallback.text;
+      runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
+    }
+  }
+  if (/nosignal/i.test(manifestText)) {
+    return { ok: false, status: 502, reason: "Upstream signal offline" };
+  }
+  return { ok: true, baseUrl, manifestText };
+}
 function createHlsProxyHandler(getPublicOrigin2) {
   return async (req, res) => {
     const reqId = getOrCreateRequestId(req);
@@ -4342,60 +4485,22 @@ function createHlsProxyHandler(getPublicOrigin2) {
       if (warmEntry) {
         baseUrl = warmEntry.baseUrl || targetUrl;
         manifestText = warmEntry.text;
-      } else if (shouldBypassNodeFetch(targetUrl)) {
-        let fallback = await curlGetText(targetUrl, headers, 7);
-        if (!fallback.text || !fallback.text.includes("#EXTM3U")) {
-          const plainTxt = await curlPlainGetText(targetUrl, 7).catch(() => "");
-          if (plainTxt && plainTxt.includes("#EXTM3U")) {
-            fallback = { text: plainTxt, effectiveUrl: targetUrl };
-          } else {
-            res.status(502).send("Upstream HLS error");
-            return;
-          }
-        }
-        baseUrl = fallback.effectiveUrl || targetUrl;
-        manifestText = fallback.text;
-        runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
       } else {
-        const hdrCtrl = new AbortController();
-        const hdrTimer = setTimeout(() => hdrCtrl.abort(), 4800);
-        try {
-          const upstream = await streamingFetch(targetUrl, {
-            headers,
-            signal: hdrCtrl.signal,
-            timeoutMs: 4800
+        const flightKey = `${targetUrl}|${referer}`;
+        let pending = inFlightRawManifestMap.get(flightKey);
+        if (!pending) {
+          pending = fetchUpstreamHlsManifestWithFallback(targetUrl, headers).finally(() => {
+            inFlightRawManifestMap.delete(flightKey);
           });
-          clearTimeout(hdrTimer);
-          if (!upstream.ok) {
-            throw new Error(`HTTP ${upstream.status}`);
-          }
-          baseUrl = upstream.url || targetUrl;
-          manifestText = await upstream.text();
-          if (!manifestText.includes("#EXTM3U") || /nosignal/i.test(manifestText)) {
-            throw new Error("Not M3U8 or offline placeholder");
-          }
-          runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifestText));
-        } catch {
-          clearTimeout(hdrTimer);
-          markHostNeedsCurlFallback(targetUrl);
-          let fallback = await curlGetText(targetUrl, headers, 7);
-          if (!fallback.text || !fallback.text.includes("#EXTM3U") || /nosignal/i.test(fallback.text)) {
-            const plainTxt = await curlPlainGetText(targetUrl, 7).catch(() => "");
-            if (plainTxt && plainTxt.includes("#EXTM3U") && !/nosignal/i.test(plainTxt)) {
-              fallback = { text: plainTxt, effectiveUrl: targetUrl };
-            } else {
-              res.status(502).send("Upstream HLS error");
-              return;
-            }
-          }
-          baseUrl = fallback.effectiveUrl || targetUrl;
-          manifestText = fallback.text;
-          runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
+          inFlightRawManifestMap.set(flightKey, pending);
         }
-      }
-      if (/nosignal/i.test(manifestText)) {
-        res.status(502).send("Upstream signal offline");
-        return;
+        const fetched = await pending;
+        if (!fetched.ok) {
+          res.status(fetched.status).send(fetched.reason);
+          return;
+        }
+        baseUrl = fetched.baseUrl;
+        manifestText = fetched.manifestText;
       }
       const effectiveReferer = referer || new URL(baseUrl).origin + "/";
       let easyBroadcastTokenQs = "";
@@ -4572,7 +4677,7 @@ async function handleTsProxy(req, res) {
   }
   runtimeMetrics.recordMediaRequest("ts");
   const isUrlSubtitle = /\.(vtt|webvtt|srt)(\?|$)/i.test(targetUrl);
-  const isUrlMp4 = /\.(m4s|mp4|cmfv|cmfa)(\?|$)/i.test(targetUrl) || /\/segs\/[^/]+\/init\./i.test(targetUrl) || /bcdn\.hakunaymatata\.com/i.test(targetUrl) || /[?&](?:mime|type)=video(?:%2F|\/)mp4/i.test(targetUrl);
+  const isUrlMp4 = /\.mp4$/i.test(req.path) || /\.(m4s|mp4|cmfv|cmfa)(\?|$)/i.test(targetUrl) || /\/segs\/[^/]+\/init\./i.test(targetUrl) || /bcdn\.hakunaymatata\.com/i.test(targetUrl) || /[?&](?:mime|type)=video(?:%2F|\/)mp4/i.test(targetUrl);
   const effectiveForceAac = !isUrlSubtitle && !isUrlMp4 && forceAac;
   if (req.method === "HEAD") {
     if (effectiveForceAac) {
@@ -4632,10 +4737,25 @@ async function handleTsProxy(req, res) {
         res.status(502).end();
         return;
       }
-      res.status(200);
       applyProxyCorsHeaders(res, reqId);
       res.setHeader("Content-Type", "video/mp2t");
+      res.setHeader("Accept-Ranges", "bytes");
       res.setHeader("Cache-Control", "public, max-age=20");
+      const aacRange = String(req.headers.range || "").match(/^bytes=(\d+)-(\d*)$/i);
+      if (aacRange) {
+        const start = parseInt(aacRange[1], 10);
+        const rawEnd = aacRange[2] ? parseInt(aacRange[2], 10) : remuxedBuf.length - 1;
+        if (start >= 0 && start < remuxedBuf.length) {
+          const end = Math.min(remuxedBuf.length - 1, Math.max(start, rawEnd));
+          const slice = remuxedBuf.subarray(start, end + 1);
+          res.status(206);
+          res.setHeader("Content-Range", `bytes ${start}-${end}/${remuxedBuf.length}`);
+          res.setHeader("Content-Length", String(slice.length));
+          res.end(slice);
+          return;
+        }
+      }
+      res.status(200);
       res.setHeader("Content-Length", String(remuxedBuf.length));
       res.end(remuxedBuf);
       return;

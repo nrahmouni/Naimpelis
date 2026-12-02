@@ -57,10 +57,11 @@ import { registerMusicRoutes } from './server/routes/musicRoutes.ts';
 import { registerVpnGatewayRoutes } from './server/routes/vpnGatewayRoutes.ts';
 import { registerEleccionesRoutes } from './server/routes/eleccionesRoutes.ts';
 import { registerCastRoutes } from './server/routes/castRoutes.ts';
+import { registerPushRoutes } from './server/routes/pushRoutes.ts';
 import { getMovistarDaznHome } from './server/services/movistarDaznCatalogService.ts';
 import { initBelixFromEnv } from './server/services/belix/belixXtreamClient.ts';
 import {
-  hydrateWarmProviderCachesFromDiskSync,
+  hydrateWarmProviderCachesFromDiskAsync,
   prewarmAllDefaultProviders,
 } from './server/services/providers/xtreamMultiProviderService.ts';
 import { SPANISH_TDT_CHANNELS } from './server/data/tdtChannels.ts';
@@ -304,6 +305,7 @@ registerMovistarDaznRoutes(app);
 registerMusicRoutes(app);
 registerVpnGatewayRoutes(app);
 registerEleccionesRoutes(app);
+registerPushRoutes(app);
 registerVoiceAssistantRoutes(app, {
   getChannels: getLiveVoiceChannels,
   resolveLogoUrl: resolveOfficialChannelLogoUrl,
@@ -522,8 +524,20 @@ app.get('/api/gyro/active-room', (_req, res) => {
 });
 
 // ============================================================================
-// PWA SERVICE WORKER: SERVE PRODUCTION DIST SW.JS OR CLEAN NOOP IN DEV
+// PWA SERVICE WORKER: SERVE PRODUCTION DIST SW.JS OR PUSH-CAPABLE SW IN DEV
 // ============================================================================
+app.get('/sw-push.js', (_req, res) => {
+  const publicPushSw = path.resolve(__dirname, 'public', 'sw-push.js');
+  const distPushSw = path.resolve(__dirname, 'dist', 'sw-push.js');
+  const target = fs.existsSync(publicPushSw) ? publicPushSw : distPushSw;
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+  if (fs.existsSync(target)) {
+    return res.sendFile(target);
+  }
+  return res.status(404).type('text/plain').send('// sw-push.js not found');
+});
+
 app.get(['/sw.js', '/service-worker.js'], (_req, res) => {
   const distSw = path.resolve(__dirname, 'dist', 'sw.js');
   if (ENV.isProd && fs.existsSync(distSw)) {
@@ -533,7 +547,14 @@ app.get(['/sw.js', '/service-worker.js'], (_req, res) => {
   }
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-  res.send(`self.addEventListener('message', (e) => { if (e.data?.type === 'SKIP_WAITING') self.skipWaiting(); });`);
+  res.send(
+    [
+      "importScripts('/sw-push.js');",
+      "self.addEventListener('install', () => { self.skipWaiting(); });",
+      "self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });",
+      "self.addEventListener('message', (e) => { if (e.data?.type === 'SKIP_WAITING') self.skipWaiting(); });",
+    ].join('\n')
+  );
 });
 
 // ============================================================================
@@ -566,24 +587,34 @@ async function startServer() {
     logger.error({ err, port: PORT }, 'http_server_listen_error');
   });
 
-  if (ENV.nodeEnv !== 'test') {
-    const hydratedProviders = hydrateWarmProviderCachesFromDiskSync();
-    if (hydratedProviders > 0) {
-      logger.info({ hydratedProviders }, 'xtream_disk_cache_hydrated');
-    }
-  }
-
   httpServer.listen(PORT, '0.0.0.0', () => {
     logger.info({ port: PORT, env: ENV.nodeEnv }, 'naim_cine_engine_started');
     if (ENV.nodeEnv !== 'test') {
-      setImmediate(() => {
+      setTimeout(() => {
         try {
           void initializeTelemetryStore().then(() => pruneOldTelemetryRecords(14)).catch(() => {});
           livePushHub.start();
           workerBridge.start();
           roomPubSubBridge.startSyncLoop();
-          // Stagger cold-start prewarm jobs to prevent simultaneous network/DNS congestion
-          void resolveActiveGnulaMirrors().catch((err) => logger.warn({ err }, 'prewarm_gnula_failed'));
+          void hydrateWarmProviderCachesFromDiskAsync()
+            .then((hydratedProviders) => {
+              if (hydratedProviders > 0) {
+                logger.info({ hydratedProviders }, 'xtream_disk_cache_hydrated');
+              }
+            })
+            .catch((err) => logger.warn({ err }, 'xtream_disk_cache_hydrate_failed'))
+            .finally(() => {
+              setTimeout(() => {
+                void prewarmAllDefaultProviders().catch((err) =>
+                  logger.warn({ err }, 'prewarm_xtream_providers_failed')
+                );
+              }, 800).unref?.();
+            });
+
+          // Stagger cold-start prewarm jobs after HTTP + Vite readiness to avoid blocking boot probes
+          setTimeout(() => {
+            void resolveActiveGnulaMirrors().catch((err) => logger.warn({ err }, 'prewarm_gnula_failed'));
+          }, 400).unref?.();
           setTimeout(() => {
             void refreshLiveIptvRegistry(false)
               .then(() =>
@@ -596,37 +627,34 @@ async function startServer() {
                 )
               )
               .catch((err) => logger.warn({ err }, 'prewarm_iptv_failed'));
-          }, 250).unref?.();
+          }, 1000).unref?.();
           setTimeout(() => {
             void refreshFamelackAndWorldCatalog(false).catch((err) => logger.warn({ err }, 'prewarm_world_failed'));
-          }, 600).unref?.();
+          }, 1400).unref?.();
           setTimeout(() => {
             void prewarmTodayFootballBoard().catch((err) => logger.warn({ err }, 'prewarm_football_failed'));
-          }, 950).unref?.();
+          }, 1800).unref?.();
           setTimeout(() => {
             void getMovistarDaznHome().catch((err) => logger.warn({ err }, 'prewarm_dazn_failed'));
             void initBelixFromEnv().catch((err) => logger.warn({ err }, 'prewarm_belix_failed'));
-          }, 1350).unref?.();
+          }, 2200).unref?.();
           setTimeout(() => {
-            void prewarmAllDefaultProviders().catch((err) =>
-              logger.warn({ err }, 'prewarm_xtream_providers_failed')
+            channelHealthMonitor.startScheduler(
+              () => [
+                ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
+                ...CATALA_LIVE_CHANNELS,
+                ...getPermanent247SportsMatches(),
+                ...getCachedSportsMatches(),
+              ],
+              2 * 60 * 1000,
+              1_500
             );
-          }, 1750).unref?.();
-          channelHealthMonitor.startScheduler(
-            () => [
-              ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS),
-              ...CATALA_LIVE_CHANNELS,
-              ...getPermanent247SportsMatches(),
-              ...getCachedSportsMatches(),
-            ],
-            2 * 60 * 1000,
-            1_500
-          );
+          }, 3000).unref?.();
           startCatalogRefreshScheduler(15 * 60 * 1000);
         } catch (err) {
           logger.error({ err }, 'background_scheduler_init_error');
         }
-      });
+      }, 200).unref?.();
     }
   });
 }

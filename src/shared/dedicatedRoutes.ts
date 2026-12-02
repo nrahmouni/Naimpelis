@@ -1278,12 +1278,50 @@ export function resolveConfiguredPublicOrigin(): string {
   return PUBLIC_PRODUCTION_ORIGIN;
 }
 
+export function parseTimestampParam(search: string): number | null {
+  if (!search) return null;
+  try {
+    const sp = new URLSearchParams(search.startsWith('?') ? search : `?${search}`);
+    const raw = sp.get('t')?.trim().toLowerCase();
+    if (!raw) return null;
+
+    if (/[hms]/.test(raw)) {
+      let total = 0;
+      const hMatch = raw.match(/(\d+)\s*h/);
+      const mMatch = raw.match(/(\d+)\s*m/);
+      const sMatch = raw.match(/(\d+)\s*s/);
+      if (hMatch) total += Number.parseInt(hMatch[1], 10) * 3600;
+      if (mMatch) total += Number.parseInt(mMatch[1], 10) * 60;
+      if (sMatch) total += Number.parseInt(sMatch[1], 10);
+      if (total > 0) return total;
+    }
+
+    if (raw.includes(':')) {
+      const parts = raw.split(':').map((p) => Number.parseInt(p, 10));
+      if (parts.every((p) => Number.isFinite(p))) {
+        if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+        if (parts.length === 2) return parts[0] * 60 + parts[1];
+      }
+    }
+
+    const sec = Number.parseInt(raw.replace(/s$/i, '').trim(), 10);
+    return Number.isFinite(sec) && sec > 0 ? sec : null;
+  } catch {
+    return null;
+  }
+}
+
 export function buildCanonicalShareUrl(
   input: CanonicalLinkInput,
-  opts?: { roomId?: string; origin?: string }
+  opts?: { roomId?: string; origin?: string; tSec?: number }
 ): string {
   const origin = (opts?.origin || resolveConfiguredPublicOrigin()).replace(/\/+$/, '');
   const path = buildCanonicalRoute(input, { roomId: opts?.roomId });
+  const tVal = typeof opts?.tSec === 'number' && Number.isFinite(opts.tSec) && opts.tSec >= 5 ? Math.floor(opts.tSec) : 0;
+  if (tVal > 0) {
+    const sep = path.includes('?') ? '&' : '?';
+    return `${origin}${path}${sep}t=${tVal}`;
+  }
   return `${origin}${path}`;
 }
 

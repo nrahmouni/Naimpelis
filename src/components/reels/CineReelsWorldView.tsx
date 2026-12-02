@@ -240,7 +240,9 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
         utter.pitch = 1.0;
         const voices = window.speechSynthesis.getVoices();
         const preferredVoice = voices.find((v) =>
-          v.lang.toLowerCase().startsWith(lang === 'ca' ? 'ca' : lang === 'en' ? 'en' : 'es')
+          String(v?.lang || '')
+            .toLowerCase()
+            .startsWith(lang === 'ca' ? 'ca' : lang === 'en' ? 'en' : 'es')
         );
         if (preferredVoice) utter.voice = preferredVoice;
         window.speechSynthesis.speak(utter);

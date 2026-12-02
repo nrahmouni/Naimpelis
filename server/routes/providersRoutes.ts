@@ -1,5 +1,7 @@
 import type express from 'express';
-import { getDefaultProviderById } from '../../src/config/defaultProviders.ts';
+import { z } from 'zod';
+import { getDefaultProviderById } from '../config/defaultProviders.ts';
+import { validateBody, validateQuery } from '../middleware/errorHandler.ts';
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxies/proxyUtils.ts';
@@ -25,6 +27,10 @@ import {
   getUnifiedChinaSportChannels,
 } from '../services/providers/asianSportsBroadcasters.ts';
 import { getHydratedChinaLiveChannels } from '../extractors/chineseSports.ts';
+import {
+  listProviderHistoricalScores,
+  recordProviderModeOutcome,
+} from '../services/providerCircuitBreaker.ts';
 
 const ALLOWED_PROXY_ACTIONS = new Set([
   'get_live_categories',
@@ -36,13 +42,49 @@ const ALLOWED_PROXY_ACTIONS = new Set([
   'get_series_info',
 ]);
 
+const providerSyncSchema = z.object({
+  providerId: z.string().trim().min(1).max(64),
+  forceRefresh: z.boolean().optional(),
+  lite: z.boolean().optional(),
+});
+
+const providerBrowseQuerySchema = z.object({
+  scope: z.string().max(64).optional(),
+  tab: z.string().max(24).optional(),
+  q: z.string().max(120).optional(),
+  category: z.string().max(120).optional(),
+  lang: z.string().max(16).optional(),
+  sort: z.string().max(24).optional(),
+  offset: z.string().max(12).optional(),
+  limit: z.string().max(12).optional(),
+  grouped: z.string().max(8).optional(),
+});
+
+const providerProxyBodySchema = z.object({
+  providerId: z.string().trim().min(1).max(64),
+  action: z.enum([
+    'get_live_categories',
+    'get_live_streams',
+    'get_vod_categories',
+    'get_vod_streams',
+    'get_series_categories',
+    'get_series',
+    'get_series_info',
+  ]),
+  seriesId: z.union([z.string().max(64), z.number()]).optional(),
+});
+
+const artworkQuerySchema = z.object({
+  k: z.string().trim().min(1).max(4096),
+});
+
 export function registerProvidersRoutes(
   app: express.Application,
   opts: { getPublicOrigin: (req: express.Request) => string }
 ): void {
   const { getPublicOrigin } = opts;
 
-  app.post('/api/providers/xtream/sync', async (req, res) => {
+  app.post('/api/providers/xtream/sync', validateBody(providerSyncSchema), async (req, res) => {
     const reqId = getOrCreateRequestId(req);
     applyProxyCorsHeaders(res, reqId);
     res.setHeader('Cache-Control', 'no-store');
@@ -152,7 +194,7 @@ export function registerProvidersRoutes(
     });
   });
 
-  app.get('/api/providers/browse', async (req, res) => {
+  app.get('/api/providers/browse', validateQuery(providerBrowseQuerySchema), async (req, res) => {
     const reqId = getOrCreateRequestId(req);
     applyProxyCorsHeaders(res, reqId);
     res.setHeader('Cache-Control', 'private, max-age=60');
@@ -225,7 +267,7 @@ export function registerProvidersRoutes(
     });
   });
 
-  app.post('/api/providers/xtream/proxy', async (req, res) => {
+  app.post('/api/providers/xtream/proxy', validateBody(providerProxyBodySchema), async (req, res) => {
     const reqId = getOrCreateRequestId(req);
     applyProxyCorsHeaders(res, reqId);
     res.setHeader('Cache-Control', 'no-store');
@@ -290,7 +332,9 @@ export function registerProvidersRoutes(
       return;
     }
 
+    const probeStarted = Date.now();
     const manifest = await resolveProviderLiveManifest(providerId, streamId, absOrigin);
+    recordProviderModeOutcome(providerId, 'live', Boolean(manifest), Date.now() - probeStarted);
     if (!manifest) {
       res.status(502).json({ success: false, error: 'Canal no disponible temporalmente' });
       return;
@@ -300,6 +344,14 @@ export function registerProvidersRoutes(
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.status(200).send(manifest);
+  });
+
+  app.get('/api/providers/health-scores', (_req, res) => {
+    res.json({
+      success: true,
+      scores: listProviderHistoricalScores(),
+      ts: Date.now(),
+    });
   });
 
   app.all('/api/providers/sub/:token', async (req, res) => {
@@ -368,7 +420,7 @@ export function registerProvidersRoutes(
     await streamProviderVodOrSeries(req, res, 'series', providerId, episodeIdExt, absOrigin);
   });
 
-  app.get('/api/providers/artwork', async (req, res) => {
+  app.get('/api/providers/artwork', validateQuery(artworkQuerySchema), async (req, res) => {
     const token = String(req.query.k || '').trim();
     const rawUrl = decryptOpaqueArtworkToken(token);
     if (!rawUrl) {

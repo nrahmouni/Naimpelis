@@ -326,7 +326,14 @@ export type TvRemoteCommandType =
   | 'toggle_ambilight'
   | 'cycle_subtitles'
   | 'cycle_audio'
-  | 'disconnect_tv';
+  | 'disconnect_tv'
+  | 'dpad_up'
+  | 'dpad_down'
+  | 'dpad_left'
+  | 'dpad_right'
+  | 'dpad_ok'
+  | 'dpad_back'
+  | 'toggle_play';
 
 export interface LanguageNoticePopup {
   id: string;
@@ -429,6 +436,7 @@ export interface NotificationPreferences {
   quietHoursEnabled: boolean;
   quietStart: string;
   quietEnd: string;
+  osPushEnabled?: boolean;
 }
 
 export interface SubtitleStyleSettings {

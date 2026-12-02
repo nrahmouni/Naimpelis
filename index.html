@@ -61,8 +61,18 @@
           window.dispatchEvent(new Event('naim-cast-api-ready'));
         }
       };
+      (function () {
+        var ua = (navigator && navigator.userAgent) || '';
+        var isAppleMobile =
+          /iPad|iPhone|iPod/i.test(ua) ||
+          (navigator && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        if (isAppleMobile) return;
+        var s = document.createElement('script');
+        s.defer = true;
+        s.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+        document.head.appendChild(s);
+      })();
     </script>
-    <script defer src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

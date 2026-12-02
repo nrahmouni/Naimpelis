@@ -171,10 +171,10 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
       if (activeCategory !== 'all' && item.category !== activeCategory) return false;
       if (!q) return true;
       return (
-        item.title.toLowerCase().includes(q) ||
-        item.channelName.toLowerCase().includes(q) ||
-        item.genre.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q)
+        String(item.title || '').toLowerCase().includes(q) ||
+        String(item.channelName || '').toLowerCase().includes(q) ||
+        String(item.genre || '').toLowerCase().includes(q) ||
+        String(item.description || '').toLowerCase().includes(q)
       );
     });
   }, [catalog, activeCategory, externalSearchQuery]);

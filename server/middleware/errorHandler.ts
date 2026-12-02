@@ -1,4 +1,5 @@
 import type express from 'express';
+import type { ZodType } from 'zod';
 import { logger } from '../utils/logger.ts';
 
 export function securityHeadersMiddleware(
@@ -60,11 +61,12 @@ export interface SlidingRateLimiterOptions {
   maxRequests: number;
   windowMs: number;
   keyPrefix?: string;
+  skip?: (req: express.Request) => boolean;
 }
 
 export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOptions) {
   const buckets = new Map<string, RateBucket>();
-  const { maxRequests, windowMs, keyPrefix = 'api' } = options;
+  const { maxRequests, windowMs, keyPrefix = 'api', skip } = options;
   const maxRequestsHeader = String(maxRequests);
   let lastPrunedAt = 0;
 
@@ -81,15 +83,23 @@ export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOption
     res: express.Response,
     next: express.NextFunction
   ): void {
+    if (skip && skip(req)) {
+      next();
+      return;
+    }
     const now = Date.now();
     pruneExpired(now);
 
-    const xff = req.headers['x-forwarded-for'];
-    let clientIp = req.ip || 'unknown';
-    if (typeof xff === 'string' && xff.length > 0) {
-      const commaIdx = xff.indexOf(',');
-      clientIp = (commaIdx === -1 ? xff : xff.slice(0, commaIdx)).trim() || clientIp;
+    let clientIp = req.ip || '';
+    if (!clientIp || clientIp === 'unknown') {
+      const xff = req.headers['x-forwarded-for'];
+      if (typeof xff === 'string' && xff.length > 0) {
+        const commaIdx = xff.indexOf(',');
+        clientIp = (commaIdx === -1 ? xff : xff.slice(0, commaIdx)).trim();
+      }
     }
+    if (!clientIp) clientIp = 'unknown';
+
     const key = `${keyPrefix}:${clientIp}`;
     let bucket = buckets.get(key);
 
@@ -115,6 +125,52 @@ export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOption
       });
       return;
     }
+    next();
+  };
+}
+
+export function validateBody<T>(schema: ZodType<T>) {
+  return function zodBodyMiddleware(
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ): void {
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: 'Invalid request body',
+        issues: parsed.error.issues.slice(0, 5).map((i) => ({
+          path: i.path.join('.'),
+          message: i.message,
+        })),
+      });
+      return;
+    }
+    req.body = parsed.data;
+    next();
+  };
+}
+
+export function validateQuery<T>(schema: ZodType<T>) {
+  return function zodQueryMiddleware(
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ): void {
+    const parsed = schema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: 'Invalid query parameters',
+        issues: parsed.error.issues.slice(0, 5).map((i) => ({
+          path: i.path.join('.'),
+          message: i.message,
+        })),
+      });
+      return;
+    }
+    req.query = parsed.data as express.Request['query'];
     next();
   };
 }

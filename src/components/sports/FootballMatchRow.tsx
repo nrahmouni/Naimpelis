@@ -92,7 +92,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
 
   const showMatchday =
     Boolean(item.matchdayLabel) &&
-    item.matchdayLabel!.toLowerCase() !== String(item.leagueName || '').toLowerCase();
+    String(item.matchdayLabel || '').toLowerCase() !== String(item.leagueName || '').toLowerCase();
 
   const broadcasterHint = React.useMemo(() => {
     const hkTwGuide = [

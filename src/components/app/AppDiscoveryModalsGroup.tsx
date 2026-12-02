@@ -2,11 +2,13 @@ import React from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import type { WorldId } from '../../store/useAppStore';
 import type { CatalogSection } from '../MediaCatalogHub';
-import type { StoredProfile } from '../../utils/storage';
+import { deriveFriendCode, type StoredProfile } from '../../utils/storage';
 import type { NativeApkUpdateAvailable } from '../../utils/versionSync';
 import { triggerApkDownload } from '../../utils/apkDownload';
 import { clearStaleCachesAndReload } from '../../utils/versionSync';
 import { pickLang } from '../../utils/i18n';
+import { syncPushSubscriptionIdentity } from '../../utils/webPushClient';
+import { useNotificationStore } from '../../store/useNotificationStore';
 import type {
   AppLanguage,
   CatalogMovie,
@@ -134,7 +136,52 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
   onNextEpisode,
   setCatalogSection,
   enterWorld,
-}) => (
+}) => {
+  const pushPreferences = useNotificationStore((s) => s.preferences);
+
+  React.useEffect(() => {
+    if (!profile?.id) return;
+    void syncPushSubscriptionIdentity({
+      userId: profile.id,
+      friendCode: deriveFriendCode(profile.id),
+      lang,
+      preferences: pushPreferences,
+    });
+  }, [profile?.id, lang, pushPreferences]);
+
+  React.useEffect(() => {
+    const handleClickPayload = (data: { roomId?: string; category?: string } | null | undefined) => {
+      if (!data) return;
+      if (data.roomId && data.roomId !== roomId) {
+        onSwitchRoom(data.roomId);
+      } else if (data.category === 'football') {
+        enterWorld('futbol');
+      }
+    };
+
+    const onCustomClick = (ev: Event) => {
+      handleClickPayload((ev as CustomEvent<{ roomId?: string; category?: string }>)?.detail);
+    };
+
+    const onSwMessage = (ev: MessageEvent) => {
+      if (ev.data?.type === 'RIFFAN_NOTIFICATION_CLICK') {
+        handleClickPayload(ev.data);
+      }
+    };
+
+    window.addEventListener('riffan:notification-click', onCustomClick);
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    return () => {
+      window.removeEventListener('riffan:notification-click', onCustomClick);
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [roomId, onSwitchRoom, enterWorld]);
+
+  return (
   <>
     {(swUpdate || nativeApkUpdate || deferredAppUpdateVersion) && (
       <div className="fixed bottom-20 sm:bottom-6 right-4 z-[70] max-w-xs px-4 py-3 rounded-lg bg-[var(--bg-elevated)]/95 border border-[var(--brand-primary)]/40 shadow-2xl flex items-center justify-between gap-3">
@@ -193,6 +240,8 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
         isOpen={showNotificationCenter}
         onClose={() => setShowNotificationCenter(false)}
         lang={lang}
+        userId={profile.id}
+        friendCode={deriveFriendCode(profile.id)}
         onActionNotification={(item) => {
           setShowNotificationCenter(false);
           if (item.roomId && item.roomId !== roomId) {
@@ -369,4 +418,5 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
       />
     </React.Suspense>
   </>
-);
+  );
+};

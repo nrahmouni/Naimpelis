@@ -198,6 +198,18 @@ interface AppShellState {
   typingUsers: TypingUserPayload[];
   subtitleStyle: SubtitleStyleSettings;
   syncOffsetMs: number;
+  audioDelaySec: number;
+  vocalPreset: 'off' | 'vocal' | 'night' | 'stadium';
+  videoFilterPreset: 'none' | 'oled' | 'technicolor' | 'cyberpunk' | 'vivid';
+  xrayEnabled: boolean;
+  ultraLowLatencyEnabled: boolean;
+  airMouseActive: boolean;
+  kidsModeEnabled: boolean;
+  kidsPin: string;
+  ambientScreensaverEnabled: boolean;
+  liveDvrEnabled: boolean;
+  pinnedMatchIds: string[];
+  pendingDeepLinkStartSec: number | null;
   tacticalVisionEnabled: boolean;
   miniPlayerDismissed: boolean;
   scheduledRooms: ScheduledRoomItem[];
@@ -277,6 +289,19 @@ interface AppShellState {
   updateSubtitleStyle: (patch: Partial<SubtitleStyleSettings>) => void;
   setSubtitleStyle: (patch: Partial<SubtitleStyleSettings>) => void;
   setSyncOffsetMs: (offsetMs: number) => void;
+  setAudioDelaySec: (delaySec: number) => void;
+  setVocalPreset: (preset: 'off' | 'vocal' | 'night' | 'stadium') => void;
+  setVideoFilterPreset: (preset: 'none' | 'oled' | 'technicolor' | 'cyberpunk' | 'vivid') => void;
+  setXrayEnabled: (enabled: boolean) => void;
+  toggleXray: () => void;
+  setUltraLowLatencyEnabled: (enabled: boolean) => void;
+  setAirMouseActive: (active: boolean) => void;
+  setKidsModeEnabled: (enabled: boolean) => void;
+  setKidsPin: (pin: string) => void;
+  setAmbientScreensaverEnabled: (enabled: boolean) => void;
+  setLiveDvrEnabled: (enabled: boolean) => void;
+  togglePinMatch: (matchId: string) => void;
+  setPendingDeepLinkStartSec: (sec: number | null) => void;
   setTacticalVisionEnabled: (enabled: boolean) => void;
   toggleTacticalVision: () => void;
   setMiniPlayerDismissed: (dismissed: boolean) => void;
@@ -389,6 +414,18 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   typingUsers: [],
   subtitleStyle: loadSubtitleStyle(),
   syncOffsetMs: 0,
+  audioDelaySec: 0,
+  vocalPreset: 'off',
+  videoFilterPreset: 'none',
+  xrayEnabled: true,
+  ultraLowLatencyEnabled: false,
+  airMouseActive: false,
+  kidsModeEnabled: false,
+  kidsPin: '0000',
+  ambientScreensaverEnabled: true,
+  liveDvrEnabled: false,
+  pinnedMatchIds: [],
+  pendingDeepLinkStartSec: null,
   tacticalVisionEnabled: false,
   miniPlayerDismissed: false,
   scheduledRooms: loadScheduledRooms(),
@@ -768,6 +805,69 @@ export const useAppStore = create<AppShellState>((set, get) => ({
     const clamped = Math.max(-1000, Math.min(1000, offsetMs));
     if (get().syncOffsetMs === clamped) return;
     set({ syncOffsetMs: clamped });
+  },
+  setAudioDelaySec: (delaySec) => {
+    const clamped = Math.max(0, Math.min(45, Math.round(delaySec * 2) / 2));
+    if (get().audioDelaySec === clamped) return;
+    set({ audioDelaySec: clamped });
+  },
+  setVocalPreset: (vocalPreset) => {
+    if (get().vocalPreset === vocalPreset) return;
+    set({ vocalPreset });
+  },
+  setVideoFilterPreset: (videoFilterPreset) => {
+    if (get().videoFilterPreset === videoFilterPreset) return;
+    set({ videoFilterPreset });
+  },
+  setXrayEnabled: (xrayEnabled) => {
+    if (get().xrayEnabled === xrayEnabled) return;
+    set({ xrayEnabled });
+  },
+  toggleXray: () => {
+    set((s) => ({ xrayEnabled: !s.xrayEnabled }));
+  },
+  setUltraLowLatencyEnabled: (ultraLowLatencyEnabled) => {
+    if (get().ultraLowLatencyEnabled === ultraLowLatencyEnabled) return;
+    set({ ultraLowLatencyEnabled });
+  },
+  setAirMouseActive: (airMouseActive) => {
+    if (get().airMouseActive === airMouseActive) return;
+    set({ airMouseActive });
+  },
+  setKidsModeEnabled: (kidsModeEnabled) => {
+    if (get().kidsModeEnabled === kidsModeEnabled) return;
+    set({ kidsModeEnabled });
+  },
+  setKidsPin: (kidsPin) => {
+    if (get().kidsPin === kidsPin) return;
+    set({ kidsPin });
+  },
+  setAmbientScreensaverEnabled: (ambientScreensaverEnabled) => {
+    if (get().ambientScreensaverEnabled === ambientScreensaverEnabled) return;
+    set({ ambientScreensaverEnabled });
+  },
+  setLiveDvrEnabled: (liveDvrEnabled) => {
+    if (get().liveDvrEnabled === liveDvrEnabled) return;
+    set({ liveDvrEnabled });
+  },
+  togglePinMatch: (matchId) => {
+    const clean = String(matchId || '').trim();
+    if (!clean) return;
+    set((s) => {
+      const exists = s.pinnedMatchIds.includes(clean);
+      if (exists) {
+        return { pinnedMatchIds: s.pinnedMatchIds.filter((id) => id !== clean) };
+      }
+      return { pinnedMatchIds: [...s.pinnedMatchIds.slice(-1), clean] };
+    });
+  },
+  setPendingDeepLinkStartSec: (pendingDeepLinkStartSec) => {
+    const val =
+      typeof pendingDeepLinkStartSec === 'number' && Number.isFinite(pendingDeepLinkStartSec) && pendingDeepLinkStartSec > 0
+        ? Math.floor(pendingDeepLinkStartSec)
+        : null;
+    if (get().pendingDeepLinkStartSec === val) return;
+    set({ pendingDeepLinkStartSec: val });
   },
 
   setTacticalVisionEnabled: (tacticalVisionEnabled) => {

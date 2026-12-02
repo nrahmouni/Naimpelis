@@ -292,9 +292,9 @@ export function useRoomSocketEvents(opts: UseRoomSocketEventsOptions) {
   useEffect(() => {
     if (!inRoom || !roomId || sessionMode === 'solo') return;
 
-    const cleanCode = roomId.trim().toLowerCase();
+    const cleanCode = String(roomId || '').trim().toLowerCase();
     const matchedSaved = savedRoomsRef.current.find(
-      (r) => r.roomCode.toLowerCase() === cleanCode
+      (r) => String(r?.roomCode || '').toLowerCase() === cleanCode
     );
     const knownPin =
       sessionPinMapRef.current[cleanCode] ||

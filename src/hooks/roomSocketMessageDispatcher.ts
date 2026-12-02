@@ -203,7 +203,7 @@ export function dispatchRoomSocketEvent(event: SocketEvent, ctx: RoomSocketDispa
           if (seenIds.has(m.id)) continue;
           seenIds.add(m.id);
           if (m.isSystem && m.systemType === 'join') {
-            const key = (m.systemUserId || m.text.trim()).toLowerCase();
+            const key = String(m.systemUserId || (m.text || '').trim()).toLowerCase();
             const prevTs = recentJoins.get(key);
             if (prevTs !== undefined && Math.abs(m.timestamp - prevTs) < 180_000) continue;
             recentJoins.set(key, m.timestamp);
@@ -319,12 +319,12 @@ export function dispatchRoomSocketEvent(event: SocketEvent, ctx: RoomSocketDispa
       setMessages((prev) => {
         if (prev.some((m) => m.id === joinMsg.id)) return prev;
         if (joinMsg.isSystem && joinMsg.systemType === 'join') {
-          const key = (joinMsg.systemUserId || joinMsg.text.trim()).toLowerCase();
+          const key = String(joinMsg.systemUserId || (joinMsg.text || '').trim()).toLowerCase();
           const isDupJoin = prev.slice(-20).some(
             (m) =>
               m.isSystem &&
               m.systemType === 'join' &&
-              (m.systemUserId || m.text.trim()).toLowerCase() === key &&
+              String(m.systemUserId || (m.text || '').trim()).toLowerCase() === key &&
               Math.abs(joinMsg.timestamp - m.timestamp) < 180_000
           );
           if (isDupJoin) return prev;

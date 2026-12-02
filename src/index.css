@@ -12,7 +12,7 @@
   --color-bg-subtle: #1c1c24;
   --color-text-primary: #f4f5f8;
   --color-text-secondary: #a1a6b8;
-  --color-text-muted: #71768a;
+  --color-text-muted: #8d93a8;
   --color-accent: #9146ff;
   --color-accent-hover: #7c3aed;
   --color-live: #9146ff;
@@ -64,7 +64,7 @@
 
     --text-primary: #f4f5f8;
     --text-secondary: #a1a6b8;
-    --text-muted: #71768a;
+    --text-muted: #8d93a8;
 
     --semantic-live: #ef4444;
     --semantic-win: #10b981;
@@ -869,5 +869,29 @@ html:is(.is-google-tv, .tv-dpad-active) :is(button, a, [role="button"]) { scroll
   user-select: none !important;
   -webkit-user-drag: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* iOS Safari / WebKit: prevent ancestor scroll/overflow/transform containers from clipping fixed stage fullscreen */
+:root[data-stage-fullscreen="true"] .smooth-scroll-area {
+  -webkit-overflow-scrolling: auto !important;
+  overflow: visible !important;
+  transform: none !important;
+}
+:root[data-stage-fullscreen="true"] :is(.rtv-app-shell, .rtv-app-main, .rtv-player-section) {
+  overflow: visible !important;
+  transform: none !important;
+  contain: none !important;
+}
+
+/* Offscreen grid layout virtualization & safe-area ergonomics across iOS/Android */
+.rtv-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
+}
+.rtv-safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+.rtv-safe-top {
+  padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
 }
 

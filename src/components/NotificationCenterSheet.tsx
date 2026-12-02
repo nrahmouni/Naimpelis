@@ -11,6 +11,7 @@ import { useNotificationStore } from '../store/useNotificationStore';
 import type { AppLanguage, AppNotificationItem, NotificationCategory } from '../types';
 import { pickLang } from '../utils/i18n';
 import { BottomSheet, SecondaryButton } from './ui/DesignSystem';
+import { DevicePushStatusCard } from './notifications/DevicePushStatusCard';
 import {
   RiffanBellIcon,
   RiffanMoviesIcon,
@@ -23,6 +24,8 @@ interface NotificationCenterSheetProps {
   isOpen: boolean;
   onClose: () => void;
   lang?: AppLanguage;
+  userId?: string;
+  friendCode?: string;
   onActionNotification?: (item: AppNotificationItem) => void;
 }
 
@@ -43,12 +46,15 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
   isOpen,
   onClose,
   lang = 'es',
+  userId,
+  friendCode,
   onActionNotification,
 }) => {
   const notifications = useNotificationStore((s) => s.notifications);
   const activeFilter = useNotificationStore((s) => s.activeFilter);
   const preferences = useNotificationStore((s) => s.preferences);
   const setActiveFilter = useNotificationStore((s) => s.setActiveFilter);
+  const pushNotification = useNotificationStore((s) => s.pushNotification);
   const markRead = useNotificationStore((s) => s.markRead);
   const markAllRead = useNotificationStore((s) => s.markAllRead);
   const dismissNotification = useNotificationStore((s) => s.dismissNotification);
@@ -92,9 +98,19 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
       icon={<RiffanBellIcon size={20} animate={notifications.some((n) => !n.read) ? 'always' : 'hover'} />}
       maxWidth="sm:max-w-xl"
     >
-      {/* Top Toolbar: hidden until > 5 notifications */}
-      {showAdvancedControls ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Android & iOS Device Push Status Card */}
+      <DevicePushStatusCard
+        lang={lang}
+        userId={userId}
+        friendCode={friendCode}
+        preferences={preferences}
+        onUpdatePreferences={updatePreferences}
+        onPushLocalItem={(item) => pushNotification(item)}
+      />
+
+      {/* Top Toolbar: category filters when > 5, preferences & mark read always accessible */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {showAdvancedControls ? (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
             {CATEGORY_TABS.map((tab) => {
               const active = activeFilter === tab.id;
@@ -114,53 +130,57 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
               );
             })}
           </div>
+        ) : (
+          <span className="text-xs font-semibold text-zinc-400">
+            {pickLang(lang, {
+              es: 'Bandeja y alertas',
+              ca: 'Safata i alertes',
+              en: 'Inbox & alerts',
+            })}
+          </span>
+        )}
 
-          <div className="flex items-center gap-1.5">
-            {notifications.some((n) => !n.read) && (
-              <button
-                type="button"
-                onClick={markAllRead}
-                className="min-h-10 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-zinc-200 flex items-center gap-1.5 cursor-pointer"
-              >
-                <CheckCheck className="w-4 h-4 text-zinc-200" />
-                <span>{pickLang(lang, { es: 'Leídas', ca: 'Llegides', en: 'Mark read' })}</span>
-              </button>
-            )}
+        <div className="flex items-center gap-1.5 ml-auto">
+          {notifications.some((n) => !n.read) && (
             <button
               type="button"
-              onClick={() => setShowSettings((prev) => !prev)}
-              className={`min-h-10 min-w-10 px-3 rounded-full text-xs font-medium flex items-center justify-center cursor-pointer transition-colors ${
-                showSettings
-                  ? 'bg-white/[0.14] text-white border border-white/25'
-                  : 'bg-white/[0.045] border border-white/[0.08] text-[var(--text-primary)] hover:bg-white/[0.1]'
-              }`}
-              aria-label={pickLang(lang, {
+              onClick={markAllRead}
+              className="min-h-10 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-zinc-200 flex items-center gap-1.5 cursor-pointer"
+            >
+              <CheckCheck className="w-4 h-4 text-zinc-200" />
+              <span>{pickLang(lang, { es: 'Leídas', ca: 'Llegides', en: 'Mark read' })}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="notif-preferences-toggle"
+            onClick={() => setShowSettings((prev) => !prev)}
+            className={`min-h-10 px-3 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+              showSettings
+                ? 'bg-white/[0.14] text-white border border-white/25'
+                : 'bg-white/[0.045] border border-white/[0.08] text-[var(--text-primary)] hover:bg-white/[0.1]'
+            }`}
+            aria-expanded={showSettings}
+            aria-label={pickLang(lang, {
+              es: 'Preferencias de notificaciones',
+              ca: 'Preferències de notificacions',
+              en: 'Notification preferences',
+            })}
+          >
+            <RiffanSettingsGearIcon size={16} animate="hover" />
+            <span>
+              {pickLang(lang, {
                 es: 'Preferencias',
                 ca: 'Preferències',
                 en: 'Preferences',
               })}
-            >
-              <RiffanSettingsGearIcon size={16} animate="hover" />
-            </button>
-          </div>
+            </span>
+          </button>
         </div>
-      ) : (
-        notifications.some((n) => !n.read) && (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={markAllRead}
-              className="min-h-10 px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 cursor-pointer"
-            >
-              <CheckCheck className="w-4 h-4 text-zinc-200" />
-              <span>{pickLang(lang, { es: 'Marcar leídas', ca: 'Marcar llegides', en: 'Mark read' })}</span>
-            </button>
-          </div>
-        )
-      )}
+      </div>
 
-      {/* Preferences Drawer (only when > 5 alerts) */}
-      {showAdvancedControls && showSettings && (
+      {/* Preferences Drawer (always accessible) */}
+      {showSettings && (
         <div className="p-4 rounded-lg bg-white/[0.04] border border-white/[0.08] space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-bold text-white">

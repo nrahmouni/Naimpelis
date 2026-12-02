@@ -1,12 +1,9 @@
-import crypto from 'crypto';
 import type express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { logger } from '../../utils/logger.ts';
-import { streamingFetch } from '../../utils/tlsFetch.ts';
-import { getPreferredUpstreamUa } from '../../extractors/httpHelpers.ts';
 import {
   applyProxyCorsHeaders,
   FFMPEG_BIN,
@@ -26,111 +23,31 @@ import {
   remuxDvbTsToAacWithHealth,
   scheduleDvbTranscode,
 } from './dvbSegmentRemuxer.ts';
+import {
+  buildDvbSessionKey,
+  dvbRollingPlaylistMap,
+  getXtreamSlotKey,
+  isDvbUpstreamCoolingDown,
+  isXtreamLiveStreamUrl,
+  markDvbUpstreamDown,
+  normalizeDvbUpstream,
+  probeDvbUpstreamReachable,
+  rewriteLiveDvbPlaylistFromDisk,
+  type RollingDvbSeg,
+} from './dvbUpstreamHelpers.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { videoTranscodeGuard } from '../../services/videoTranscodeGuard.ts';
 
 export {
   buildDvbLiveFfmpegArgs,
+  buildDvbSessionKey,
   dvbAacSegmentCache,
+  dvbRollingPlaylistMap,
+  isDvbUpstreamCoolingDown,
   scheduleDvbTranscode,
   type ProbedStreamCodecInfo,
+  type RollingDvbSeg,
 };
-
-export interface RollingDvbSeg {
-  seq: number;
-  extinf: string;
-  absUrl: string;
-  proxiedUrl: string;
-  ts: number;
-}
-export const dvbRollingPlaylistMap = new LruTtlCache<string, RollingDvbSeg[]>(45, 90_000);
-
-const dvbHostDownCache = new LruTtlCache<string, { until: number; reason: string }>(64, 45_000);
-const dvbHostUpCache = new LruTtlCache<string, boolean>(64, 15_000);
-
-function getDvbHostKey(rawUrl: string): string {
-  try {
-    return new URL(rawUrl).host.toLowerCase();
-  } catch {
-    return rawUrl.slice(0, 80);
-  }
-}
-
-function getDvbCooldownKey(rawUrl: string): string {
-  try {
-    const u = new URL(rawUrl);
-    return `${u.host.toLowerCase()}${u.pathname}`;
-  } catch {
-    return rawUrl.slice(0, 120);
-  }
-}
-
-export function isDvbUpstreamCoolingDown(rawUrl: string): boolean {
-  const key = getDvbCooldownKey(rawUrl);
-  const entry = dvbHostDownCache.get(key);
-  if (!entry) return false;
-  if (Date.now() < entry.until) return true;
-  dvbHostDownCache.delete(key);
-  return false;
-}
-
-function markDvbUpstreamDown(rawUrl: string, reason: string, ttlMs = 45_000): void {
-  const key = getDvbCooldownKey(rawUrl);
-  const effectiveTtl = isXtreamLiveStreamUrl(rawUrl) ? Math.min(ttlMs, 12_000) : ttlMs;
-  dvbHostDownCache.set(key, { until: Date.now() + effectiveTtl, reason });
-  dvbHostUpCache.delete(key);
-}
-
-async function probeDvbUpstreamReachable(
-  cleanUpstream: string,
-  referer: string,
-  timeoutMs = 2600
-): Promise<boolean> {
-  const streamKey = getDvbCooldownKey(cleanUpstream);
-  if (isDvbUpstreamCoolingDown(cleanUpstream)) return false;
-  if (dvbHostUpCache.get(streamKey)) return true;
-
-  const headers: Record<string, string> = {
-    'User-Agent': getPreferredUpstreamUa(cleanUpstream),
-    Accept: '*/*',
-  };
-  if (referer && /^https?:\/\//i.test(referer)) {
-    headers['Referer'] = referer;
-  }
-
-  try {
-    const resp = await streamingFetch(cleanUpstream, {
-      method: 'GET',
-      headers,
-      timeoutMs,
-    });
-    try {
-      await resp.body?.cancel?.();
-    } catch {
-      // ignore
-    }
-    if (resp.ok || resp.status === 206) {
-      dvbHostUpCache.set(streamKey, true);
-      return true;
-    }
-    if (
-      resp.status === 401 ||
-      resp.status === 403 ||
-      resp.status === 404 ||
-      resp.status === 407 ||
-      resp.status === 429 ||
-      resp.status >= 500
-    ) {
-      markDvbUpstreamDown(cleanUpstream, `HTTP ${resp.status}`, 25_000);
-      return false;
-    }
-    return true;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    markDvbUpstreamDown(cleanUpstream, msg, 45_000);
-    return false;
-  }
-}
 
 export function remuxDvbTsToAac(
   segmentUrl: string,
@@ -176,35 +93,6 @@ const dvbSessionUpstreamMeta = new LruTtlCache<
   string,
   { upstreamUrl: string; profile: 'hd' | 'fast' | 'iptv'; referer: string }
 >(200, 24 * 60 * 60 * 1000);
-
-function isXtreamLiveStreamUrl(rawUrl: string): boolean {
-  return /\/live\/[^/]+\/[^/]+\//i.test(String(rawUrl || ''));
-}
-
-function normalizeDvbUpstream(rawUpstreamUrl: string): string {
-  return String(rawUpstreamUrl || '')
-    .trim()
-    .replace(/[?&]profile=(hd|fast|iptv)\b/gi, '');
-}
-
-export function buildDvbSessionKey(
-  rawUpstreamUrl: string,
-  profile: 'hd' | 'fast' | 'iptv' = 'hd'
-): string {
-  const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
-  const hash = crypto
-    .createHash('sha1')
-    .update(`${cleanUpstream}|${profile}`)
-    .digest('hex')
-    .slice(0, 14);
-  return `dvb_${hash}`;
-}
-
-function getXtreamSlotKey(urlStr: string): string {
-  const host = getDvbHostKey(urlStr);
-  const m = urlStr.match(/\/live\/([^/]+)\//i);
-  return m ? `${host}:${m[1].toLowerCase()}` : host;
-}
 
 export function hasActiveDvbSessionForAccount(rawUpstreamUrl: string): boolean {
   const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
@@ -380,11 +268,6 @@ async function startOrReuseLiveDvbCleanHlsSession(
   // 1) Evict previous active Xtream FFmpeg relay only when BOTH host and username match.
   // 2) Skip duplicate pre-probe GET so only 1 upstream socket is opened.
   if (isXtreamLive) {
-    const getXtreamSlotKey = (urlStr: string): string => {
-      const host = getDvbHostKey(urlStr);
-      const m = urlStr.match(/\/live\/([^/]+)\//i);
-      return m ? `${host}:${m[1].toLowerCase()}` : host;
-    };
     const targetSlotKey = getXtreamSlotKey(cleanUpstream);
     let evicted = false;
     for (const [k, s] of liveDvbSessions.entries()) {
@@ -669,29 +552,7 @@ export function readLiveDvbPlaylistForIptv(
   const sess = liveDvbSessions.get(sessionKey);
   if (!sess || sess.dead) return null;
   sess.lastAccessAt = Date.now();
-  const playlistPath = path.join(sess.dir, 'index.m3u8');
-  if (!fs.existsSync(playlistPath)) return null;
-  try {
-    const raw = fs.readFileSync(playlistPath, 'utf8');
-    if (!raw.includes('#EXTM3U')) return null;
-    const prefix = publicOrigin ? publicOrigin.replace(/\/+$/, '') : '';
-    return (
-      raw
-        .split(/\r?\n/)
-        .map((line) => {
-          const trimmed = line.trim();
-          if (!trimmed) return '';
-          if (/^seg_\d+\.ts$/i.test(trimmed)) {
-            return `${prefix}/api/dvb-live/${sessionKey}/${trimmed}`;
-          }
-          return trimmed;
-        })
-        .filter((line) => line.length > 0)
-        .join('\n') + '\n'
-    );
-  } catch {
-    return null;
-  }
+  return rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, publicOrigin);
 }
 
 export const handleDvbLive = async (

@@ -17,6 +17,7 @@ import {
   Disc3,
   Globe,
   Radio,
+  Bell,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { AppLanguage } from '../types';
@@ -30,6 +31,8 @@ import { PWAInstallOptionsSheet } from './PWAInstallPrompt';
 import { useAppStore } from '../store/useAppStore';
 import { useMusicStore } from '../store/useMusicStore';
 import { ForceOfflineSettingsControl } from './settings/ForceOfflineSettingsControl';
+import { getNotificationPermissionState } from '../utils/webPushClient';
+import { detectPushPlatform } from '../utils/webPushHelpers';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 
 const SamsungTizenExportModal = lazyWithRetry(() =>
@@ -61,6 +64,7 @@ interface SettingsBottomSheetProps {
   onLeaveRoom?: () => void;
   onOpenDesignSystem?: () => void;
   onOpenLinkDevice?: () => void;
+  onOpenNotifications?: () => void;
   onPlayChannelById?: (channelId: 'tdt-antena3' | 'tdt-lasexta') => void | Promise<void>;
 }
 
@@ -83,8 +87,11 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
   onLeaveRoom,
   onOpenDesignSystem,
   onOpenLinkDevice,
+  onOpenNotifications,
   onPlayChannelById,
 }) => {
+  const pushCaps = detectPushPlatform();
+  const pushPerm = getNotificationPermissionState();
   const isVerifiedAccount = Boolean(authUser && !authUser.isAnonymous);
   const { isIOS, isAndroid } = usePWAInstall();
   const [installSheetOpen, setInstallSheetOpen] = useState(false);
@@ -565,6 +572,64 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               )}
             </div>
           </section>
+
+          {onOpenNotifications && (
+            <section className="space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
+                {pickLang(lang, {
+                  es: 'Notificaciones Push (Android & iOS)',
+                  ca: 'Notificacions Push (Android & iOS)',
+                  en: 'Push Notifications (Android & iOS)',
+                })}
+              </h4>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onClose();
+                  onOpenNotifications();
+                }}
+                className={`${rowClass} cursor-pointer active:scale-95`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <Bell
+                    className={`w-5 h-5 shrink-0 ${
+                      pushPerm === 'granted' ? 'text-emerald-400' : 'text-[var(--brand-glow)]'
+                    }`}
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-bold text-white">
+                      {pickLang(lang, {
+                        es: 'Alertas en Android e iPhone / iPad',
+                        ca: 'Alertes a Android i iPhone / iPad',
+                        en: 'Alerts on Android & iPhone / iPad',
+                      })}
+                    </span>
+                    <span className="block text-xs text-zinc-400">
+                      {pushPerm === 'granted'
+                        ? pickLang(lang, {
+                            es: 'Activas en este dispositivo · Toca para probar o ajustar',
+                            ca: 'Actives en aquest dispositiu',
+                            en: 'Active on this device · Tap to test or configure',
+                          })
+                        : pushCaps.requiresHomeScreenInstall
+                          ? pickLang(lang, {
+                              es: 'iOS Safari: añade la app a tu pantalla de inicio para activarlas',
+                              ca: 'iOS Safari: afegeix l’app a la pantalla d’inici',
+                              en: 'iOS Safari: add app to Home Screen to enable',
+                            })
+                          : pickLang(lang, {
+                              es: 'Activar invitaciones de sala, goles y avisos en segundo plano',
+                              ca: 'Activar invitacions, gols i avisos',
+                              en: 'Enable room invites, match goals & background alerts',
+                            })}
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
+              </button>
+            </section>
+          )}
 
           {/* Instalar la app */}
           <section className="space-y-2">

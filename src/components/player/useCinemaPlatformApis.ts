@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import type { AppLanguage, VideoState } from '../../types';
 import { pickLang } from '../../utils/i18n';
+import { useAppStore } from '../../store/useAppStore';
 import type { WakeLockSentinelLike, WebKitVideoElement } from './playerTypes';
 
 interface UseCinemaPlatformApisParams {
@@ -54,10 +55,14 @@ export function useCinemaPlatformApis({
   const audioGraphRef = useRef<{
     ctx: AudioContext;
     source: MediaElementAudioSourceNode;
+    delayNode: DelayNode;
     speechFilter: BiquadFilterNode;
     compressor: DynamicsCompressorNode;
     makeupGain: GainNode;
   } | null>(null);
+  const audioDelaySec = useAppStore((s) => s.audioDelaySec);
+  const vocalPreset = useAppStore((s) => s.vocalPreset);
+  const setVocalPreset = useAppStore((s) => s.setVocalPreset);
 
   // Real-time Ambilight Halo Sampler (desktop Cinema/TV/Fullscreen only)
   useEffect(() => {
@@ -145,83 +150,129 @@ export function useCinemaPlatformApis({
     isCinemaMode,
   ]);
 
+  const syncAudioGraph = useCallback(
+    (preset: 'off' | 'vocal' | 'night' | 'stadium', delaySec: number) => {
+      const video = videoRef.current;
+      if (!video) return;
+      const needsGraph = preset !== 'off' || delaySec > 0.05;
+      if (!needsGraph && !audioGraphRef.current) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+
+        if (!audioGraphRef.current) {
+          const ctx = new AudioCtx();
+          const source = ctx.createMediaElementSource(video);
+          const delayNode = ctx.createDelay(45);
+          const speechFilter = ctx.createBiquadFilter();
+          speechFilter.type = 'peaking';
+          speechFilter.frequency.value = 2400;
+          speechFilter.Q.value = 1.0;
+
+          const compressor = ctx.createDynamicsCompressor();
+          const makeupGain = ctx.createGain();
+          audioGraphRef.current = {
+            ctx,
+            source,
+            delayNode,
+            speechFilter,
+            compressor,
+            makeupGain,
+          };
+        }
+
+        const g = audioGraphRef.current;
+        if (g.ctx.state === 'suspended') {
+          g.ctx.resume().catch(() => {});
+        }
+        g.delayNode.delayTime.setTargetAtTime(
+          Math.max(0, Math.min(45, delaySec)),
+          g.ctx.currentTime,
+          0.04
+        );
+
+        if (preset === 'stadium') {
+          // Notch speech frequency ~1.5kHz to mute commentators, boost ambient
+          g.speechFilter.type = 'notch';
+          g.speechFilter.frequency.value = 1500;
+          g.speechFilter.Q.value = 2.0;
+          g.compressor.threshold.value = -22;
+          g.compressor.knee.value = 18;
+          g.compressor.ratio.value = 4;
+          g.compressor.attack.value = 0.005;
+          g.compressor.release.value = 0.2;
+          g.makeupGain.gain.value = 1.35;
+        } else {
+          g.speechFilter.type = 'peaking';
+          g.speechFilter.frequency.value = 2400;
+          g.speechFilter.Q.value = 1.0;
+          g.speechFilter.gain.value = preset === 'vocal' ? 5.2 : preset === 'night' ? 3.5 : 0;
+          g.compressor.threshold.value = preset === 'night' ? -36 : -26;
+          g.compressor.knee.value = preset === 'night' ? 28 : 22;
+          g.compressor.ratio.value = preset === 'night' ? 10 : 5;
+          g.compressor.attack.value = 0.004;
+          g.compressor.release.value = preset === 'night' ? 0.28 : 0.2;
+          g.makeupGain.gain.value = preset === 'night' ? 1.55 : preset === 'vocal' ? 1.35 : 1.0;
+        }
+
+        g.source.disconnect();
+        g.delayNode.disconnect();
+        g.speechFilter.disconnect();
+        g.compressor.disconnect();
+        g.makeupGain.disconnect();
+
+        if (needsGraph) {
+          g.source.connect(g.delayNode);
+          if (preset !== 'off') {
+            g.delayNode.connect(g.speechFilter);
+            g.speechFilter.connect(g.compressor);
+            g.compressor.connect(g.makeupGain);
+            g.makeupGain.connect(g.ctx.destination);
+          } else {
+            g.delayNode.connect(g.ctx.destination);
+          }
+        } else {
+          g.source.connect(g.ctx.destination);
+        }
+      } catch {
+        // ignore audio graph errors on cross-origin restricted elements
+      }
+    },
+    [videoRef]
+  );
+
+  useEffect(() => {
+    const activePreset: 'off' | 'vocal' | 'night' | 'stadium' =
+      vocalPreset !== 'off' ? vocalPreset : vocalBoostEnabled ? 'vocal' : 'off';
+    syncAudioGraph(activePreset, audioDelaySec);
+  }, [audioDelaySec, vocalPreset, vocalBoostEnabled, syncAudioGraph]);
+
   // Web Audio Vocal Boost / Night Compressor
   const toggleVocalBoost = useCallback(() => {
-    const video = videoRef.current;
-    if (!video) return;
     const next = !vocalBoostEnabled;
+    const nextPreset: 'off' | 'vocal' = next ? 'vocal' : 'off';
+    setVocalPreset(nextPreset);
+    setVocalBoostEnabled(next);
+    syncAudioGraph(nextPreset, audioDelaySec);
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-
-      if (!audioGraphRef.current) {
-        const ctx = new AudioCtx();
-        const source = ctx.createMediaElementSource(video);
-        const speechFilter = ctx.createBiquadFilter();
-        speechFilter.type = 'peaking';
-        speechFilter.frequency.value = 2400;
-        speechFilter.Q.value = 1.0;
-        speechFilter.gain.value = 4.5;
-
-        const compressor = ctx.createDynamicsCompressor();
-        compressor.threshold.value = -28;
-        compressor.knee.value = 24;
-        compressor.ratio.value = 6;
-        compressor.attack.value = 0.005;
-        compressor.release.value = 0.22;
-
-        const makeupGain = ctx.createGain();
-        makeupGain.gain.value = 1.45;
-
-        audioGraphRef.current = { ctx, source, speechFilter, compressor, makeupGain };
-      }
-
-      const g = audioGraphRef.current;
-      if (g.ctx.state === 'suspended') {
-        g.ctx.resume().catch(() => {});
-      }
-      g.source.disconnect();
-      g.speechFilter.disconnect();
-      g.compressor.disconnect();
-      g.makeupGain.disconnect();
-
-      if (next) {
-        g.source.connect(g.speechFilter);
-        g.speechFilter.connect(g.compressor);
-        g.compressor.connect(g.makeupGain);
-        g.makeupGain.connect(g.ctx.destination);
-      } else {
-        g.source.connect(g.ctx.destination);
-      }
-
-      setVocalBoostEnabled(next);
-      try {
-        localStorage.setItem('naim_vocal_boost_v1', String(next));
-      } catch {
-        // ignore
-      }
-      showTransientToast(
-        next
-          ? pickLang(lang, {
-              es: 'Realce de Voces y Modo Noche activado',
-              ca: 'Realç de Veus i Mode Nit activat',
-              en: 'Vocal Boost & Night Mode enabled',
-            })
-          : pickLang(lang, {
-              es: 'Audio original restaurado',
-              ca: 'Àudio original restaurat',
-              en: 'Original audio restored',
-            })
-      );
+      localStorage.setItem('naim_vocal_boost_v1', String(next));
     } catch {
-      setVocalBoostEnabled(false);
-      try {
-        localStorage.setItem('naim_vocal_boost_v1', 'false');
-      } catch {
-        // ignore
-      }
+      // ignore
     }
-  }, [vocalBoostEnabled, lang, showTransientToast]);
+    showTransientToast(
+      next
+        ? pickLang(lang, {
+            es: 'Realce de Voces y Modo Noche activado',
+            ca: 'Realç de Veus i Mode Nit activat',
+            en: 'Vocal Boost & Night Mode enabled',
+          })
+        : pickLang(lang, {
+            es: 'Audio original restaurado',
+            ca: 'Àudio original restaurat',
+            en: 'Original audio restored',
+          })
+    );
+  }, [vocalBoostEnabled, audioDelaySec, lang, showTransientToast, setVocalBoostEnabled, setVocalPreset, syncAudioGraph]);
 
   // Screen Wake Lock while actively playing
   useEffect(() => {

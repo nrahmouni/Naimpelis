@@ -391,7 +391,7 @@ export const MediaCard: React.FC<{
     <button
       type="button"
       onClick={onClick}
-      className={`w-full ${aspectClass} relative overflow-hidden rounded-xl bg-gradient-to-br from-[#161724] to-[#09090D] border border-white/[0.1] hover:border-white/30 text-left flex flex-col justify-between p-3 cursor-pointer transition-all`}
+      className={`w-full ${aspectClass} rtv-cv-auto relative overflow-hidden rounded-xl bg-gradient-to-br from-[#161724] to-[#09090D] border border-white/[0.1] hover:border-white/30 text-left flex flex-col justify-between p-3 cursor-pointer transition-all`}
     >
       <div className="flex justify-end">{badge}</div>
       <div className="space-y-1">

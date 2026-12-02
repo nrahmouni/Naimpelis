@@ -1,0 +1,122 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DEFAULT_PROVIDERS } from '../../config/defaultProviders.ts';
+import type { ProviderCatalogData } from '../../../src/types/providers.ts';
+
+export const XTREAM_DISK_CACHE_DIR = '/tmp/riffan-xtream-cache';
+export const XTREAM_DISK_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
+export type WarmCatalogMap = Map<string, { data: ProviderCatalogData; expiresAt: number }>;
+
+export function hydrateWarmProviderCachesFromDiskSync(
+  serverCatalogCache: WarmCatalogMap,
+  syncTtlMs: number
+): number {
+  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return 0;
+  let hydrated = 0;
+  try {
+    if (!fs.existsSync(XTREAM_DISK_CACHE_DIR)) return 0;
+    const validProviderIds = new Set(DEFAULT_PROVIDERS.map((p) => p.id));
+    for (const fileName of fs.readdirSync(XTREAM_DISK_CACHE_DIR)) {
+      if (!fileName.endsWith('.json')) continue;
+      const diskId = fileName.slice(0, -5);
+      if (!validProviderIds.has(diskId)) {
+        try {
+          fs.unlinkSync(path.join(XTREAM_DISK_CACHE_DIR, fileName));
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+    const now = Date.now();
+    for (const provider of DEFAULT_PROVIDERS) {
+      const filePath = path.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
+      if (!fs.existsSync(filePath)) continue;
+      try {
+        const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as ProviderCatalogData;
+        if (
+          !raw ||
+          raw.providerId !== provider.id ||
+          raw.status !== 'ready' ||
+          now - Number(raw.syncedAt || 0) > XTREAM_DISK_CACHE_MAX_AGE_MS
+        ) {
+          continue;
+        }
+        serverCatalogCache.set(provider.id, {
+          data: raw,
+          expiresAt: Math.min(now + syncTtlMs, Number(raw.syncedAt || now) + syncTtlMs),
+        });
+        hydrated += 1;
+      } catch {
+        // ignore corrupt cache file
+      }
+    }
+  } catch {
+    // ignore fs errors
+  }
+  return hydrated;
+}
+
+export async function hydrateWarmProviderCachesFromDiskAsync(
+  serverCatalogCache: WarmCatalogMap,
+  syncTtlMs: number
+): Promise<number> {
+  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return 0;
+  let hydrated = 0;
+  try {
+    if (!fs.existsSync(XTREAM_DISK_CACHE_DIR)) return 0;
+    const validProviderIds = new Set(DEFAULT_PROVIDERS.map((p) => p.id));
+    const entries = await fs.promises.readdir(XTREAM_DISK_CACHE_DIR);
+    for (const fileName of entries) {
+      if (!fileName.endsWith('.json')) continue;
+      const diskId = fileName.slice(0, -5);
+      if (!validProviderIds.has(diskId)) {
+        await fs.promises.unlink(path.join(XTREAM_DISK_CACHE_DIR, fileName)).catch(() => {});
+      }
+    }
+    const now = Date.now();
+    for (const provider of DEFAULT_PROVIDERS) {
+      if (serverCatalogCache.has(provider.id)) continue;
+      const filePath = path.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
+      try {
+        const rawText = await fs.promises.readFile(filePath, 'utf8');
+        const raw = JSON.parse(rawText) as ProviderCatalogData;
+        if (
+          !raw ||
+          raw.providerId !== provider.id ||
+          raw.status !== 'ready' ||
+          now - Number(raw.syncedAt || 0) > XTREAM_DISK_CACHE_MAX_AGE_MS
+        ) {
+          continue;
+        }
+        serverCatalogCache.set(provider.id, {
+          data: raw,
+          expiresAt: Math.min(now + syncTtlMs, Number(raw.syncedAt || now) + syncTtlMs),
+        });
+        hydrated += 1;
+      } catch {
+        // ignore missing or corrupt cache file
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  } catch {
+    // ignore fs errors
+  }
+  return hydrated;
+}
+
+export function persistWarmProviderCatalogToDisk(catalog: ProviderCatalogData): void {
+  if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return;
+  if (catalog.status !== 'ready') return;
+  void (async () => {
+    try {
+      await fs.promises.mkdir(XTREAM_DISK_CACHE_DIR, { recursive: true });
+      const targetPath = path.join(XTREAM_DISK_CACHE_DIR, `${catalog.providerId}.json`);
+      const tmpPath = `${targetPath}.${process.pid}.tmp`;
+      await fs.promises.writeFile(tmpPath, JSON.stringify(catalog), 'utf8');
+      await fs.promises.rename(tmpPath, targetPath);
+    } catch {
+      // non-fatal disk persistence
+    }
+  })();
+}

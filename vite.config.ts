@@ -29,6 +29,7 @@ export default defineConfig(() => {
           'music-pwa-512x512.png',
           'music-pwa-maskable-512x512.png',
           'music-manifest.webmanifest',
+          'sw-push.js',
         ],
         manifest: {
           id: '/',
@@ -96,6 +97,7 @@ export default defineConfig(() => {
         },
         workbox: {
           cacheId: 'riffantv-studio-v2',
+          importScripts: ['/sw-push.js'],
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
@@ -244,6 +246,15 @@ export default defineConfig(() => {
       reportCompressedSize: false,
       assetsInlineLimit: 4096,
       chunkSizeWarningLimit: 900,
+      modulePreload: {
+        resolveDependencies: (_filename, deps) =>
+          deps.filter(
+            (dep) =>
+              !/(vendor-pixi|vendor-three|threeProHelpers|draco_decoder|feature-games|feature-admin)/i.test(
+                dep
+              )
+          ),
+      },
       rollupOptions: {
         treeshake: true,
         output: {
@@ -268,6 +279,9 @@ export default defineConfig(() => {
             }
             if (id.includes('node_modules/gsap/')) {
               return 'vendor-gsap';
+            }
+            if (id.includes('node_modules/three/') || id.includes('node_modules/postprocessing/')) {
+              return 'vendor-three';
             }
             if (id.includes('node_modules/pixi.js/') || id.includes('node_modules/@pixi/')) {
               return 'vendor-pixi';

@@ -116,13 +116,13 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
 
   const findOnlineStateForFriend = (friend: SavedFriend): OnlineAppUser | undefined => {
     const codeUpper = (friend.friendCode || '').toUpperCase();
-    const nameLower = friend.name.trim().toLowerCase();
+    const nameLower = String(friend?.name || '').trim().toLowerCase();
     return onlineUsers.find(
       (u) =>
         u.userId !== currentUser.id &&
         (u.userId === friend.friendId ||
-          (codeUpper && u.friendCode.toUpperCase() === codeUpper) ||
-          u.name.trim().toLowerCase() === nameLower)
+          (codeUpper && String(u.friendCode || '').toUpperCase() === codeUpper) ||
+          (nameLower && String(u.name || '').trim().toLowerCase() === nameLower))
     );
   };
 
@@ -244,8 +244,8 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
 
     const matchedOnline = onlineUsers.find(
       (u) =>
-        (rawCode && u.friendCode.toUpperCase() === rawCode) ||
-        (rawName && u.name.trim().toLowerCase() === rawName.toLowerCase())
+        (rawCode && String(u.friendCode || '').toUpperCase() === rawCode) ||
+        (rawName && String(u.name || '').trim().toLowerCase() === rawName.toLowerCase())
     );
 
     if (matchedOnline) {
@@ -383,7 +383,8 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
                   participants.some(
                     (p) =>
                       p.id === friend.friendId ||
-                      p.name.trim().toLowerCase() === friend.name.trim().toLowerCase()
+                      String(p.name || '').trim().toLowerCase() ===
+                        String(friend.name || '').trim().toLowerCase()
                   );
                 const justInvited = Boolean(invitedIds[friend.friendId]);
 

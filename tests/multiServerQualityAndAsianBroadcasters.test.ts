@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_PROVIDERS } from '../src/config/defaultProviders';
+import { DEFAULT_PROVIDERS } from '../server/config/defaultProviders.ts';
 import type { ProviderCatalogData } from '../src/types/providers';
 import {
   clearProviderRuntimeStateForTest,

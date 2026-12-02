@@ -158,3 +158,69 @@ export async function clearAllOfflineTracks(): Promise<void> {
     }
   });
 }
+
+export const MAX_OFFLINE_STORAGE_BYTES = 500 * 1024 * 1024; // 500MB safety ceiling
+
+export async function getOfflineStorageUsage(): Promise<{
+  usedBytes: number;
+  quotaBytes: number;
+  percentUsed: number;
+  trackCount: number;
+}> {
+  const items = await listOfflineTrackMeta();
+  const usedBytes = items.reduce((acc, it) => acc + (it.sizeBytes || 0), 0);
+  const percentUsed = Math.min(100, Math.round((usedBytes / MAX_OFFLINE_STORAGE_BYTES) * 100));
+  return {
+    usedBytes,
+    quotaBytes: MAX_OFFLINE_STORAGE_BYTES,
+    percentUsed,
+    trackCount: items.length,
+  };
+}
+
+export async function enforceOfflineStorageQuota(neededBytes = 0): Promise<number> {
+  const items = await listOfflineTrackMeta();
+  let total = items.reduce((acc, it) => acc + (it.sizeBytes || 0), 0);
+  if (total + neededBytes <= MAX_OFFLINE_STORAGE_BYTES) return 0;
+
+  // Sort oldest first
+  const sorted = [...items].sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0));
+  let evicted = 0;
+
+  for (const track of sorted) {
+    if (total + neededBytes <= MAX_OFFLINE_STORAGE_BYTES) break;
+    await deleteOfflineTrackAudio(track.trackId);
+    total -= track.sizeBytes || 0;
+    evicted += 1;
+  }
+
+  return evicted;
+}
+
+export async function batchDownloadPlaylist(
+  tracks: Array<{ id: string; url: string }>,
+  onProgress?: (done: number, total: number) => void
+): Promise<{ success: number; failed: number }> {
+  let success = 0;
+  let failed = 0;
+  const total = tracks.length;
+
+  for (let i = 0; i < total; i++) {
+    const item = tracks[i];
+    try {
+      const res = await fetch(item.url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      await enforceOfflineStorageQuota(blob.size);
+      const saved = await saveOfflineTrackAudio(item.id, blob);
+      if (saved) success++;
+      else failed++;
+    } catch {
+      failed++;
+    }
+    if (onProgress) onProgress(i + 1, total);
+  }
+
+  return { success, failed };
+}
+

@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import type express from 'express';
 import { getCastReceiverSnapshot } from '../ws/handlers/castHandlers.ts';
+import { registerMixesRoutes } from './mixesRoutes.ts';
 
 interface CastUploadedMedia {
   id: string;
@@ -75,6 +76,7 @@ function pruneExpiredCastMedia(): void {
 }
 
 export function registerCastRoutes(app: express.Express): void {
+  registerMixesRoutes(app);
   ensureCastDir();
 
   // Periodic cleanup of expired temporary media files

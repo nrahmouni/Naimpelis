@@ -32,6 +32,9 @@ export interface AppEnvironmentConfig {
   spainProxyScope: 'auto_spanish' | 'all_streaming' | 'off';
   urbanVpnApiUser: string;
   urbanVpnApiPass: string;
+  vapidPublicKey: string;
+  vapidPrivateKey: string;
+  vapidSubject: string;
 }
 
 const isProdEnv = process.env.NODE_ENV === 'production';
@@ -84,4 +87,7 @@ export const ENV: AppEnvironmentConfig = {
   spainProxyScope: resolvedProxyScope,
   urbanVpnApiUser: String(process.env.URBAN_VPN_API_USER || '').trim(),
   urbanVpnApiPass: String(process.env.URBAN_VPN_API_PASS || '').trim(),
+  vapidPublicKey: String(process.env.VAPID_PUBLIC_KEY || '').trim(),
+  vapidPrivateKey: String(process.env.VAPID_PRIVATE_KEY || '').trim(),
+  vapidSubject: String(process.env.VAPID_SUBJECT || 'mailto:soporte@riffan.ai.studio').trim(),
 };

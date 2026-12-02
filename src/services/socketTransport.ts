@@ -47,6 +47,16 @@ export class SocketTransport {
           this.resumeFromForceOffline();
         }
       });
+      window.addEventListener('online', () => {
+        this.forceImmediateReconnect();
+      });
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            this.forceImmediateReconnect();
+          }
+        });
+      }
     }
     try {
       const maybeAuth = auth as { onAuthStateChanged?: (cb: (u: { uid: string; getIdToken: () => Promise<string> } | null) => void) => void } | null;
@@ -67,6 +77,33 @@ export class SocketTransport {
     } catch {
       // ignore in environments without Firebase auth initialized
     }
+  }
+
+  public forceImmediateReconnect(): void {
+    if (this.intentionalClose || this.pausedByOfflineMode || isForceOfflineEnabled()) return;
+    if (!this.user) return;
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.reconnectAttempts = 0;
+    if (this.roomId) {
+      this.connect(this.roomId, this.user, this.roomName, this.connectOptions);
+    } else {
+      this.connectPresenceOnly(this.user);
+    }
+  }
+
+  public getDiagnostics() {
+    return {
+      connected: Boolean(this.ws && this.ws.readyState === WebSocket.OPEN),
+      latencyMs: this.latencyMs,
+      queuedCount: this.pendingMessages.length,
+      reconnectAttempts: this.reconnectAttempts,
+    };
   }
 
   private pauseForForceOffline() {

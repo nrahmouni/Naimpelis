@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 import { pickLang } from '../../utils/i18n';
-import { ParsedSubtitleCue, parseSubtitleText } from '../../utils/subtitles';
+import {
+  ParsedSubtitleCue,
+  parseSubtitleText,
+  translateSubtitleCues,
+} from '../../utils/subtitles';
 
 interface UsePlayerSubtitlesParams {
   videoState: VideoState;
@@ -21,6 +25,7 @@ export function usePlayerSubtitles({
   const [parsedCues, setParsedCues] = useState<ParsedSubtitleCue[]>([]);
   const [subtitleOffsetSec, setSubtitleOffsetSec] = useState<number>(0);
   const [subtitleSize, setSubtitleSize] = useState<'sm' | 'md' | 'lg'>('sm');
+  const [isTranslatingSubtitles, setIsTranslatingSubtitles] = useState<boolean>(false);
   const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
   const autoLoadedKeyRef = useRef<string>('');
   const manualSelectionRef = useRef<boolean>(false);
@@ -381,6 +386,25 @@ export function usePlayerSubtitles({
     e.target.value = '';
   };
 
+  const handleTranslateActiveSubtitles = async () => {
+    if (parsedCues.length === 0 || isTranslatingSubtitles) return;
+    setIsTranslatingSubtitles(true);
+    try {
+      const target: 'es' | 'ca' | 'en' = lang === 'ca' ? 'ca' : lang === 'en' ? 'en' : 'es';
+      const translated = await translateSubtitleCues(parsedCues, target);
+      setParsedCues(translated);
+      showTransientToast(
+        pickLang(lang, {
+          es: `Subtítulos traducidos (${translated.length} líneas)`,
+          ca: `Subtítols traduïts (${translated.length} línies)`,
+          en: `Subtitles translated (${translated.length} cues)`,
+        })
+      );
+    } finally {
+      setIsTranslatingSubtitles(false);
+    }
+  };
+
   return {
     subtitleTracks,
     activeSubId,
@@ -389,6 +413,8 @@ export function usePlayerSubtitles({
     setSubtitleOffsetSec,
     subtitleSize,
     setSubtitleSize,
+    isTranslatingSubtitles,
+    handleTranslateActiveSubtitles,
     subtitleFileInputRef,
     handleSelectSubtitleTrack,
     handleUploadLocalSubtitle,

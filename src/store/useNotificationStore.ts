@@ -4,6 +4,12 @@ import type {
   NotificationCategory,
   NotificationPreferences,
 } from '../types';
+import { shouldDispatchOsNotification } from '../utils/webPushHelpers';
+import {
+  getActivePushEndpoint,
+  getNotificationPermissionState,
+  showLocalOsNotification,
+} from '../utils/webPushClient';
 
 const NOTIF_STORAGE_KEY = 'naimcine_notifications_v1';
 
@@ -13,7 +19,10 @@ interface NotificationState {
   preferences: NotificationPreferences;
   setActiveFilter: (filter: NotificationCategory) => void;
   pushNotification: (
-    item: Omit<AppNotificationItem, 'id' | 'createdAt' | 'read'> & { id?: string }
+    item: Omit<AppNotificationItem, 'id' | 'createdAt' | 'read'> & {
+      id?: string;
+      forceOs?: boolean;
+    }
   ) => void;
   markRead: (id: string) => void;
   markAllRead: () => void;
@@ -32,6 +41,7 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
   quietHoursEnabled: false,
   quietStart: '23:00',
   quietEnd: '08:00',
+  osPushEnabled: true,
 };
 
 function loadInitialNotifications(): {
@@ -105,11 +115,13 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     if (item.category === 'update' && !prefs.updates) return;
 
     const now = Date.now();
-    // Deduplicate identical titles within 2 minutes
-    const duplicate = state.notifications.find(
-      (n) => n.title === item.title && n.category === item.category && now - n.createdAt < 120_000
-    );
-    if (duplicate) return;
+    // Deduplicate identical titles within 2 minutes (unless forced test)
+    if (!item.forceOs) {
+      const duplicate = state.notifications.find(
+        (n) => n.title === item.title && n.category === item.category && now - n.createdAt < 120_000
+      );
+      if (duplicate) return;
+    }
 
     const nextItem: AppNotificationItem = {
       id: item.id || `notif-${now}-${Math.random().toString(36).slice(2, 6)}`,
@@ -127,6 +139,27 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     const nextList = [nextItem, ...state.notifications].slice(0, 60);
     set({ notifications: nextList });
     saveNotifications({ notifications: nextList, preferences: state.preferences });
+
+    if (typeof document !== 'undefined') {
+      const shouldOs = shouldDispatchOsNotification({
+        category: nextItem.category,
+        preferences: prefs,
+        permission: getNotificationPermissionState(),
+        isQuietHours: checkQuietHours(prefs),
+        visibilityState: document.visibilityState,
+        forceOs: item.forceOs,
+      });
+      if (shouldOs) {
+        void showLocalOsNotification({
+          title: nextItem.title,
+          body: nextItem.body,
+          category: nextItem.category,
+          roomId: nextItem.roomId,
+          actionLabel: nextItem.actionLabel,
+          tag: item.id || `riffan-${nextItem.category}`,
+        });
+      }
+    }
   },
 
   markRead: (id) => {
@@ -161,6 +194,23 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     const nextPrefs = { ...state.preferences, ...patch };
     set({ preferences: nextPrefs });
     saveNotifications({ notifications: state.notifications, preferences: nextPrefs });
+
+    void getActivePushEndpoint().then((endpoint) => {
+      if (!endpoint) return;
+      void fetch('/api/push/preferences', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          endpoint,
+          prefs: {
+            invites: nextPrefs.invites,
+            football: nextPrefs.football,
+            series: nextPrefs.series,
+            updates: nextPrefs.updates,
+          },
+        }),
+      }).catch(() => {});
+    });
   },
 
   isWithinQuietHours: () => checkQuietHours(get().preferences),

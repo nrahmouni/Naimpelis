@@ -226,7 +226,7 @@ export function createLivePlaybackHealthMonitor() {
           prevTotalFrames = total;
           prevDroppedFrames = dropped;
 
-          if (deltaTotal >= 18 && deltaDropped / deltaTotal >= 0.45) {
+          if (deltaTotal >= 18 && deltaDropped / deltaTotal >= 0.22) {
             consecutiveDropSpikes += 1;
           } else {
             consecutiveDropSpikes = 0;
@@ -253,6 +253,55 @@ export function createLivePlaybackHealthMonitor() {
         return { action: 'recover_media', reason, isStalled: true };
       }
       return { action: 'switch_backup', reason, isStalled: true };
+    },
+  };
+}
+
+export function createVodPlaybackHealthMonitor() {
+  const shortStallTimestamps: number[] = [];
+  let prevTotalFrames = 0;
+  let prevDroppedFrames = 0;
+  let highDropWindows = 0;
+
+  return {
+    reset() {
+      shortStallTimestamps.length = 0;
+      prevTotalFrames = 0;
+      prevDroppedFrames = 0;
+      highDropWindows = 0;
+    },
+    recordBufferStall(nowMs = Date.now()): boolean {
+      shortStallTimestamps.push(nowMs);
+      while (shortStallTimestamps.length > 0 && nowMs - shortStallTimestamps[0] > 20_000) {
+        shortStallTimestamps.shift();
+      }
+      return shortStallTimestamps.length >= 2;
+    },
+    checkDroppedFrames(video: HTMLVideoElement): boolean {
+      if (!video || video.paused || video.readyState < 2) return false;
+      const quality =
+        typeof video.getVideoPlaybackQuality === 'function'
+          ? video.getVideoPlaybackQuality()
+          : null;
+      if (!quality) return false;
+      const total = Number(quality.totalVideoFrames || 0);
+      const dropped = Number(quality.droppedVideoFrames || 0);
+      if (total < prevTotalFrames || dropped < prevDroppedFrames) {
+        prevTotalFrames = total;
+        prevDroppedFrames = dropped;
+        highDropWindows = 0;
+        return false;
+      }
+      const deltaTotal = total - prevTotalFrames;
+      const deltaDropped = dropped - prevDroppedFrames;
+      prevTotalFrames = total;
+      prevDroppedFrames = dropped;
+      if (deltaTotal >= 25 && deltaDropped / deltaTotal >= 0.15) {
+        highDropWindows += 1;
+      } else {
+        highDropWindows = 0;
+      }
+      return highDropWindows >= 2;
     },
   };
 }

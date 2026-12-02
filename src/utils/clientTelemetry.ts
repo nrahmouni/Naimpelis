@@ -42,8 +42,52 @@ export function reportClientVitalsOnce(vertical: ClientVerticalKind = 'tv'): voi
   if (vitalsReported || typeof window === 'undefined') return;
   vitalsReported = true;
 
+  let latestLcpMs: number | undefined;
+  let cumulativeCls = 0;
+  let hasClsSample = false;
+
+  const observers: PerformanceObserver[] = [];
+  if (typeof PerformanceObserver !== 'undefined') {
+    try {
+      const lcpObs = new PerformanceObserver((list) => {
+        const entries = list.getEntries();
+        const last = entries[entries.length - 1];
+        if (last && typeof last.startTime === 'number') {
+          latestLcpMs = Math.max(0, Math.round(last.startTime));
+        }
+      });
+      lcpObs.observe({ type: 'largest-contentful-paint', buffered: true });
+      observers.push(lcpObs);
+    } catch {
+      // LCP observer unsupported
+    }
+    try {
+      const clsObs = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries() as Array<
+          PerformanceEntry & { value?: number; hadRecentInput?: boolean }
+        >) {
+          if (!entry.hadRecentInput && typeof entry.value === 'number') {
+            cumulativeCls += entry.value;
+            hasClsSample = true;
+          }
+        }
+      });
+      clsObs.observe({ type: 'layout-shift', buffered: true });
+      observers.push(clsObs);
+    } catch {
+      // CLS observer unsupported
+    }
+  }
+
   const sendBeacon = () => {
     try {
+      for (const obs of observers) {
+        try {
+          obs.disconnect();
+        } catch {
+          // ignore
+        }
+      }
       const navEntry = performance.getEntriesByType('navigation')[0] as
         | PerformanceNavigationTiming
         | undefined;
@@ -62,6 +106,8 @@ export function reportClientVitalsOnce(vertical: ClientVerticalKind = 'tv'): voi
         vertical,
         ttfbMs: navEntry ? Math.max(0, Math.round(navEntry.responseStart - navEntry.requestStart)) : undefined,
         fcpMs: fcp ? Math.max(0, Math.round(fcp.startTime)) : undefined,
+        lcpMs: latestLcpMs,
+        cls: hasClsSample ? Number(cumulativeCls.toFixed(4)) : undefined,
         domInteractiveMs: navEntry ? Math.max(0, Math.round(navEntry.domInteractive)) : undefined,
         effectiveNetworkType: conn?.effectiveType,
         downlinkMbps: typeof conn?.downlink === 'number' ? conn.downlink : undefined,
@@ -84,8 +130,75 @@ export function reportClientVitalsOnce(vertical: ClientVerticalKind = 'tv'): voi
   };
 
   if (document.readyState === 'complete') {
-    setTimeout(sendBeacon, 900);
+    setTimeout(sendBeacon, 1500);
   } else {
-    window.addEventListener('load', () => setTimeout(sendBeacon, 900), { once: true });
+    window.addEventListener('load', () => setTimeout(sendBeacon, 1500), { once: true });
   }
+}
+
+const MAX_CLIENT_ERROR_REPORTS = 6;
+let errorReporterInstalled = false;
+
+export function buildClientErrorFingerprint(message: string, source = ''): string {
+  return `${String(message || '').trim().slice(0, 120)}|${String(source || '').trim().slice(0, 80)}`;
+}
+
+export function shouldReportClientError(
+  seenFingerprints: Set<string>,
+  message: string,
+  source = '',
+  maxReports = MAX_CLIENT_ERROR_REPORTS
+): boolean {
+  const cleanMsg = String(message || '').trim();
+  if (!cleanMsg) return false;
+  if (/ResizeObserver loop|Script error\.?$/i.test(cleanMsg)) return false;
+  if (seenFingerprints.size >= maxReports) return false;
+  const fp = buildClientErrorFingerprint(cleanMsg, source);
+  if (seenFingerprints.has(fp)) return false;
+  seenFingerprints.add(fp);
+  return true;
+}
+
+export function installGlobalClientErrorReporter(): void {
+  if (errorReporterInstalled || typeof window === 'undefined') return;
+  errorReporterInstalled = true;
+  const seen = new Set<string>();
+
+  const postError = (message: string, source?: string, stack?: string) => {
+    if (!shouldReportClientError(seen, message, source)) return;
+    try {
+      void fetch('/api/metrics/client-errors', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: String(message).slice(0, 380),
+          source: source ? String(source).slice(0, 220) : undefined,
+          stack: stack ? String(stack).slice(0, 1100) : undefined,
+          platform: detectClientPlatformKind(),
+          appVersion: CLIENT_APP_VERSION,
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {
+      // non-fatal telemetry
+    }
+  };
+
+  window.addEventListener('error', (event: ErrorEvent) => {
+    const errObj = event.error as { stack?: string } | undefined;
+    const src = event.filename ? `${event.filename}:${event.lineno || 0}` : undefined;
+    postError(event.message || 'Unhandled window error', src, errObj?.stack);
+  });
+
+  window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
+    const reason = event.reason;
+    const msg =
+      reason instanceof Error
+        ? reason.message
+        : typeof reason === 'string'
+        ? reason
+        : 'Unhandled promise rejection';
+    const stack = reason instanceof Error ? reason.stack : undefined;
+    postError(msg, 'unhandledrejection', stack);
+  });
 }

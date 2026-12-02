@@ -270,7 +270,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
           (effectiveVideoState.rawSourceUrl &&
             ch.channels.some((tr) => tr.sourceUrl === effectiveVideoState.rawSourceUrl)) ||
           (effectiveVideoState.title &&
-            ch.name.toLowerCase() === effectiveVideoState.title.toLowerCase())
+            (ch.name || '').toLowerCase() === String(effectiveVideoState.title || '').toLowerCase())
       );
       if (matchedTdt) {
         target = { kind: 'channel', id: matchedTdt.id, name: matchedTdt.name };
