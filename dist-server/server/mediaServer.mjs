@@ -7907,7 +7907,7 @@ function registerProxyRoutes(app2, deps) {
 init_env();
 import crypto6 from "crypto";
 import fs9 from "fs";
-import os9 from "os";
+import os10 from "os";
 import path9 from "path";
 import express3 from "express";
 init_logger();
@@ -8816,7 +8816,6 @@ import { spawn as spawn7 } from "child_process";
 import fs6 from "fs";
 import os7 from "os";
 import path6 from "path";
-import { fileURLToPath as fileURLToPath3 } from "url";
 
 // server/services/streamSnifferService.ts
 init_logger();
@@ -9769,10 +9768,7 @@ init_distributedStore();
 init_footballLiveService();
 init_liveGoalStreamService();
 init_livePushHub();
-var __filename3 = fileURLToPath3(import.meta.url);
-var __dirname3 = path6.dirname(__filename3);
-var ROOT_DIR3 = path6.resolve(__dirname3, "../..");
-var STORAGE_ROOT = process.env.AUTO_GOAL_STORAGE_DIR ? path6.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path6.resolve(ROOT_DIR3, ".cache", "auto-goals");
+var STORAGE_ROOT = process.env.AUTO_GOAL_STORAGE_DIR ? path6.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path6.join(os7.tmpdir(), "riffantv-auto-goals");
 var CLIPS_DIR = path6.resolve(STORAGE_ROOT, "clips");
 var RECAPS_DIR = path6.resolve(STORAGE_ROOT, "recaps");
 var INDEX_FILE = path6.resolve(STORAGE_ROOT, "index.json");
@@ -11348,13 +11344,9 @@ import { execFile as execFile4 } from "child_process";
 import fs7 from "fs";
 import os8 from "os";
 import path7 from "path";
-import { fileURLToPath as fileURLToPath4 } from "url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 init_logger();
-var __filename4 = fileURLToPath4(import.meta.url);
-var __dirname4 = path7.dirname(__filename4);
-var ROOT_DIR4 = path7.resolve(__dirname4, "../..");
-var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path7.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path7.resolve(ROOT_DIR4, ".cache", "movie-recaps");
+var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path7.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path7.join(os8.tmpdir(), "riffantv-movie-recaps");
 var INDEX_FILE2 = path7.resolve(STORAGE_ROOT2, "index.json");
 var JOB_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
 var PART_KEY_RE = /^(?:part-[1-5]|master)(?:\.mp4)?$/i;
@@ -12963,12 +12955,9 @@ async function deleteMovieRecapJob(jobId) {
 init_logger();
 import crypto5 from "crypto";
 import fs8 from "fs";
+import os9 from "os";
 import path8 from "path";
-import { fileURLToPath as fileURLToPath5 } from "url";
-var __filename5 = fileURLToPath5(import.meta.url);
-var __dirname5 = path8.dirname(__filename5);
-var ROOT_DIR5 = path8.resolve(__dirname5, "../..");
-var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path8.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : path8.resolve(ROOT_DIR5, ".cache", "shared-goals");
+var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path8.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : path8.join(os9.tmpdir(), "riffantv-shared-goals");
 var CLIPS_DIR2 = path8.resolve(SHARED_ROOT, "clips");
 var INDEX_FILE3 = path8.resolve(SHARED_ROOT, "index.json");
 var CLIP_ID_RE2 = /^[a-zA-Z0-9_-]{4,80}$/;
@@ -13349,7 +13338,7 @@ function registerClipsRoutes(app2) {
       const rawInputFormat = String(req.query.inputFormat || "").toLowerCase();
       const inputFormat = rawInputFormat === "ts" || contentType.includes("mp2t") ? "ts" : rawInputFormat === "fmp4" ? "fmp4" : rawInputFormat === "mp4" || contentType.includes("mp4") ? "mp4" : "webm";
       const { videoBuffer, audioBuffer } = parseDemuxedAvPacket(rawBuffer);
-      const jobDir = path9.join(os9.tmpdir(), `riffan-clip-${crypto6.randomUUID()}`);
+      const jobDir = path9.join(os10.tmpdir(), `riffan-clip-${crypto6.randomUUID()}`);
       const ext = inputFormat === "ts" ? "ts" : inputFormat === "fmp4" || inputFormat === "mp4" ? "mp4" : "webm";
       const inputPath = path9.join(jobDir, `input.${ext}`);
       const audioInputPath = audioBuffer ? path9.join(jobDir, `audio.${ext}`) : null;
@@ -13481,7 +13470,7 @@ function registerClipsRoutes(app2) {
       res.status(422).json({ ok: false, error: "No hay segmentos HLS descargables en el servidor para esta se\xF1al" });
       return;
     }
-    const jobDir = path9.join(os9.tmpdir(), `riffan-livecap-${crypto6.randomUUID()}`);
+    const jobDir = path9.join(os10.tmpdir(), `riffan-livecap-${crypto6.randomUUID()}`);
     const inputPath = path9.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
     const outputPath = path9.join(jobDir, "output.mp4");
     const posterPath = path9.join(jobDir, "poster.jpg");
@@ -13563,7 +13552,7 @@ function registerClipsRoutes(app2) {
         res.status(400).json({ ok: false, error: "MP4 body required" });
         return;
       }
-      const jobDir = path9.join(os9.tmpdir(), `riffan-pub-${crypto6.randomUUID()}`);
+      const jobDir = path9.join(os10.tmpdir(), `riffan-pub-${crypto6.randomUUID()}`);
       const mp4Temp = path9.join(jobDir, "clip.mp4");
       const posterTemp = path9.join(jobDir, "poster.jpg");
       try {
@@ -13606,7 +13595,7 @@ function registerClipsRoutes(app2) {
     express3.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path9.join(os9.tmpdir(), `riffan-thumbs-${crypto6.randomUUID()}`);
+      const jobDir = path9.join(os10.tmpdir(), `riffan-thumbs-${crypto6.randomUUID()}`);
       try {
         await fs9.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
@@ -13640,7 +13629,7 @@ function registerClipsRoutes(app2) {
       const endSec = Math.max(startSec + 3, Number(req.query.endSec ?? 28));
       const durSec = Math.min(180, Math.max(3, Number((endSec - startSec).toFixed(2))));
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path9.join(os9.tmpdir(), `riffan-trim-${crypto6.randomUUID()}`);
+      const jobDir = path9.join(os10.tmpdir(), `riffan-trim-${crypto6.randomUUID()}`);
       const outputPath = path9.join(jobDir, "trimmed.mp4");
       const posterPath = path9.join(jobDir, "poster.jpg");
       try {
@@ -13729,7 +13718,7 @@ function registerClipsRoutes(app2) {
     const aspectRatio = String(req.body?.aspectRatio || "16:9") === "9:16" ? "9:16" : "16:9";
     const chapterLabels = Array.isArray(req.body?.chapterLabels) ? req.body.chapterLabels.map((l) => sanitizeClipText(String(l || ""), 40)).slice(0, 12) : void 0;
     const transitionSec = typeof req.body?.transitionSec === "number" && Number.isFinite(req.body.transitionSec) ? Math.min(0.6, Math.max(0, req.body.transitionSec)) : 0.3;
-    const jobDir = path9.join(os9.tmpdir(), `riffan-reel-${crypto6.randomUUID()}`);
+    const jobDir = path9.join(os10.tmpdir(), `riffan-reel-${crypto6.randomUUID()}`);
     const outputPath = path9.join(jobDir, "highlights.mp4");
     const posterPath = path9.join(jobDir, "poster.jpg");
     try {

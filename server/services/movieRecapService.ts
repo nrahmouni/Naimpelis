@@ -4,7 +4,6 @@ import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { ENV } from '../config/env.ts';
 import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
@@ -23,12 +22,9 @@ import {
   sanitizeClipText,
 } from './clipFfmpegRenderer.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '../..');
 const STORAGE_ROOT = process.env.MOVIE_RECAP_STORAGE_DIR
   ? path.resolve(process.env.MOVIE_RECAP_STORAGE_DIR)
-  : path.resolve(ROOT_DIR, '.cache', 'movie-recaps');
+  : path.join(os.tmpdir(), 'riffantv-movie-recaps');
 const INDEX_FILE = path.resolve(STORAGE_ROOT, 'index.json');
 
 const JOB_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;

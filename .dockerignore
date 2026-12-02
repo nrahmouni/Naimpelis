@@ -15,3 +15,10 @@ tests
 .env.*
 !.env.example
 public/assets/aistudio
+.cache
+tmp
+logs
+.vitest
+.aistudio
+audit
+docs

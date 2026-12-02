@@ -3,7 +3,6 @@ import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { ENV } from '../config/env.ts';
 import { extractLiveSportsHlsDirect } from '../extractors/sportsExtractor.ts';
 import { CHROME_UA } from '../extractors/httpHelpers.ts';
@@ -37,12 +36,9 @@ import { livePushHub } from './livePushHub.ts';
 import { probeVisualStreamHealth } from './visualStreamVerifier.ts';
 import type { FootballMatchDetails } from '../../src/types.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '../..');
 const STORAGE_ROOT = process.env.AUTO_GOAL_STORAGE_DIR
   ? path.resolve(process.env.AUTO_GOAL_STORAGE_DIR)
-  : path.resolve(ROOT_DIR, '.cache', 'auto-goals');
+  : path.join(os.tmpdir(), 'riffantv-auto-goals');
 const CLIPS_DIR = path.resolve(STORAGE_ROOT, 'clips');
 const RECAPS_DIR = path.resolve(STORAGE_ROOT, 'recaps');
 const INDEX_FILE = path.resolve(STORAGE_ROOT, 'index.json');

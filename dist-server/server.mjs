@@ -5796,7 +5796,7 @@ import compression from "compression";
 import { createServer } from "http";
 import { WebSocketServer as WebSocketServer3 } from "ws";
 import path28 from "path";
-import { fileURLToPath as fileURLToPath7 } from "url";
+import { fileURLToPath as fileURLToPath4 } from "url";
 
 // src/shared/channelLogos.ts
 var TV_LOGOS_BASE = "https://raw.githubusercontent.com/tv-logo/tv-logos/main/";
@@ -41571,7 +41571,6 @@ import { spawn as spawn8 } from "child_process";
 import fs15 from "fs";
 import os7 from "os";
 import path13 from "path";
-import { fileURLToPath as fileURLToPath3 } from "url";
 init_tlsFetch();
 init_ssrfGuard();
 init_logger();
@@ -42478,10 +42477,7 @@ function buildClipFfmpegArgs(opts) {
 
 // server/services/teamAutoGoalDvrService.ts
 init_livePushHub();
-var __filename3 = fileURLToPath3(import.meta.url);
-var __dirname3 = path13.dirname(__filename3);
-var ROOT_DIR3 = path13.resolve(__dirname3, "../..");
-var STORAGE_ROOT = process.env.AUTO_GOAL_STORAGE_DIR ? path13.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path13.resolve(ROOT_DIR3, ".cache", "auto-goals");
+var STORAGE_ROOT = process.env.AUTO_GOAL_STORAGE_DIR ? path13.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path13.join(os7.tmpdir(), "riffantv-auto-goals");
 var CLIPS_DIR = path13.resolve(STORAGE_ROOT, "clips");
 var RECAPS_DIR = path13.resolve(STORAGE_ROOT, "recaps");
 var INDEX_FILE = path13.resolve(STORAGE_ROOT, "index.json");
@@ -44056,12 +44052,9 @@ async function deleteMatchRecap(recapId) {
 init_logger();
 import crypto12 from "crypto";
 import fs16 from "fs";
+import os8 from "os";
 import path14 from "path";
-import { fileURLToPath as fileURLToPath4 } from "url";
-var __filename4 = fileURLToPath4(import.meta.url);
-var __dirname4 = path14.dirname(__filename4);
-var ROOT_DIR4 = path14.resolve(__dirname4, "../..");
-var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path14.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : path14.resolve(ROOT_DIR4, ".cache", "shared-goals");
+var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path14.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : path14.join(os8.tmpdir(), "riffantv-shared-goals");
 var CLIPS_DIR2 = path14.resolve(SHARED_ROOT, "clips");
 var INDEX_FILE2 = path14.resolve(SHARED_ROOT, "index.json");
 var CLIP_ID_RE2 = /^[a-zA-Z0-9_-]{4,80}$/;
@@ -66824,7 +66817,7 @@ function registerMovistarDaznRoutes(app2) {
 import { Readable as Readable4 } from "node:stream";
 import { spawn as spawn9, spawnSync } from "node:child_process";
 import fs21 from "node:fs/promises";
-import os8 from "node:os";
+import os9 from "node:os";
 import path19 from "node:path";
 import ffmpegInstaller from "@ffmpeg-installer/ffmpeg";
 
@@ -68195,7 +68188,7 @@ function registerMusicRoutes(app2) {
             if (buf.length === 0 || buf.length > 3 * 1024 * 1024) return null;
             const ext = ct.includes("png") ? "png" : "jpg";
             const tmpFile = path19.join(
-              os8.tmpdir(),
+              os9.tmpdir(),
               `riffan-cov-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
             );
             await fs21.writeFile(tmpFile, buf);
@@ -68670,7 +68663,7 @@ function registerEleccionesRoutes(app2) {
 // server/routes/castRoutes.ts
 import crypto21 from "crypto";
 import fs22 from "fs";
-import os9 from "os";
+import os10 from "os";
 import path20 from "path";
 
 // server/ws/handlers/castHandlers.ts
@@ -69744,7 +69737,7 @@ function registerMixesRoutes(app2) {
 }
 
 // server/routes/castRoutes.ts
-var CAST_MEDIA_DIR = path20.join(os9.tmpdir(), "riffan-cast-media");
+var CAST_MEDIA_DIR = path20.join(os10.tmpdir(), "riffan-cast-media");
 var CAST_MEDIA_TTL_MS = 45 * 60 * 1e3;
 var MAX_UPLOAD_BYTES = 350 * 1024 * 1024;
 var MAX_TRACKED_FILES = 160;
@@ -70072,7 +70065,7 @@ function registerPushRoutes(app2) {
 init_env();
 import crypto23 from "crypto";
 import fs24 from "fs";
-import os11 from "os";
+import os12 from "os";
 import path22 from "path";
 import express3 from "express";
 init_logger();
@@ -70085,17 +70078,13 @@ import crypto22 from "crypto";
 import { EventEmitter } from "events";
 import { execFile as execFile5 } from "child_process";
 import fs23 from "fs";
-import os10 from "os";
+import os11 from "os";
 import path21 from "path";
-import { fileURLToPath as fileURLToPath5 } from "url";
 import { GoogleGenAI as GoogleGenAI4, ThinkingLevel as ThinkingLevel3, Type as Type4 } from "@google/genai";
 init_logger();
 init_ssrfGuard();
 init_tlsFetch();
-var __filename5 = fileURLToPath5(import.meta.url);
-var __dirname5 = path21.dirname(__filename5);
-var ROOT_DIR5 = path21.resolve(__dirname5, "../..");
-var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path21.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path21.resolve(ROOT_DIR5, ".cache", "movie-recaps");
+var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path21.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path21.join(os11.tmpdir(), "riffantv-movie-recaps");
 var INDEX_FILE3 = path21.resolve(STORAGE_ROOT2, "index.json");
 var JOB_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
 var PART_KEY_RE = /^(?:part-[1-5]|master)(?:\.mp4)?$/i;
@@ -71128,7 +71117,7 @@ async function processMovieRecapJob(jobId, params) {
     await persistJobsAndPrune().catch(() => {
     });
   };
-  const workDir = path21.join(os10.tmpdir(), `riffan-recap-${jobId}`);
+  const workDir = path21.join(os11.tmpdir(), `riffan-recap-${jobId}`);
   const targetDurationMin = normalizeDurationMin(params.targetDurationMin);
   const aspectRatio = normalizeAspectRatio(params.aspectRatio);
   const spoilerFree = Boolean(params.spoilerFree);
@@ -71515,7 +71504,7 @@ async function retryMovieRecapPart(jobId, partKey) {
     j.statusMessage = `Reintentando Parte ${partRec.partNumber}...`;
   });
   enqueueRecapTask(async () => {
-    const workDir = path21.join(os10.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
+    const workDir = path21.join(os11.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
     const ctrl = activeControllers.get(jobId);
     const sig = ctrl?.abortController.signal;
     try {
@@ -71964,7 +71953,7 @@ function registerClipsRoutes(app2) {
       const rawInputFormat = String(req.query.inputFormat || "").toLowerCase();
       const inputFormat = rawInputFormat === "ts" || contentType.includes("mp2t") ? "ts" : rawInputFormat === "fmp4" ? "fmp4" : rawInputFormat === "mp4" || contentType.includes("mp4") ? "mp4" : "webm";
       const { videoBuffer, audioBuffer } = parseDemuxedAvPacket(rawBuffer);
-      const jobDir = path22.join(os11.tmpdir(), `riffan-clip-${crypto23.randomUUID()}`);
+      const jobDir = path22.join(os12.tmpdir(), `riffan-clip-${crypto23.randomUUID()}`);
       const ext = inputFormat === "ts" ? "ts" : inputFormat === "fmp4" || inputFormat === "mp4" ? "mp4" : "webm";
       const inputPath = path22.join(jobDir, `input.${ext}`);
       const audioInputPath = audioBuffer ? path22.join(jobDir, `audio.${ext}`) : null;
@@ -72096,7 +72085,7 @@ function registerClipsRoutes(app2) {
       res.status(422).json({ ok: false, error: "No hay segmentos HLS descargables en el servidor para esta se\xF1al" });
       return;
     }
-    const jobDir = path22.join(os11.tmpdir(), `riffan-livecap-${crypto23.randomUUID()}`);
+    const jobDir = path22.join(os12.tmpdir(), `riffan-livecap-${crypto23.randomUUID()}`);
     const inputPath = path22.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
     const outputPath = path22.join(jobDir, "output.mp4");
     const posterPath = path22.join(jobDir, "poster.jpg");
@@ -72178,7 +72167,7 @@ function registerClipsRoutes(app2) {
         res.status(400).json({ ok: false, error: "MP4 body required" });
         return;
       }
-      const jobDir = path22.join(os11.tmpdir(), `riffan-pub-${crypto23.randomUUID()}`);
+      const jobDir = path22.join(os12.tmpdir(), `riffan-pub-${crypto23.randomUUID()}`);
       const mp4Temp = path22.join(jobDir, "clip.mp4");
       const posterTemp = path22.join(jobDir, "poster.jpg");
       try {
@@ -72221,7 +72210,7 @@ function registerClipsRoutes(app2) {
     express3.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path22.join(os11.tmpdir(), `riffan-thumbs-${crypto23.randomUUID()}`);
+      const jobDir = path22.join(os12.tmpdir(), `riffan-thumbs-${crypto23.randomUUID()}`);
       try {
         await fs24.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
@@ -72255,7 +72244,7 @@ function registerClipsRoutes(app2) {
       const endSec = Math.max(startSec + 3, Number(req.query.endSec ?? 28));
       const durSec = Math.min(180, Math.max(3, Number((endSec - startSec).toFixed(2))));
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path22.join(os11.tmpdir(), `riffan-trim-${crypto23.randomUUID()}`);
+      const jobDir = path22.join(os12.tmpdir(), `riffan-trim-${crypto23.randomUUID()}`);
       const outputPath = path22.join(jobDir, "trimmed.mp4");
       const posterPath = path22.join(jobDir, "poster.jpg");
       try {
@@ -72344,7 +72333,7 @@ function registerClipsRoutes(app2) {
     const aspectRatio = String(req.body?.aspectRatio || "16:9") === "9:16" ? "9:16" : "16:9";
     const chapterLabels = Array.isArray(req.body?.chapterLabels) ? req.body.chapterLabels.map((l) => sanitizeClipText(String(l || ""), 40)).slice(0, 12) : void 0;
     const transitionSec = typeof req.body?.transitionSec === "number" && Number.isFinite(req.body.transitionSec) ? Math.min(0.6, Math.max(0, req.body.transitionSec)) : 0.3;
-    const jobDir = path22.join(os11.tmpdir(), `riffan-reel-${crypto23.randomUUID()}`);
+    const jobDir = path22.join(os12.tmpdir(), `riffan-reel-${crypto23.randomUUID()}`);
     const outputPath = path22.join(jobDir, "highlights.mp4");
     const posterPath = path22.join(jobDir, "poster.jpg");
     try {
@@ -85366,17 +85355,17 @@ init_logger();
 init_runtimeMetricsCollector();
 import fs27 from "fs";
 import path25 from "path";
-import { fileURLToPath as fileURLToPath6 } from "url";
+import { fileURLToPath as fileURLToPath3 } from "url";
 import { Worker } from "worker_threads";
-var __filename6 = fileURLToPath6(import.meta.url);
-var __dirname6 = path25.dirname(__filename6);
+var __filename3 = fileURLToPath3(import.meta.url);
+var __dirname3 = path25.dirname(__filename3);
 var BackgroundWorkerBridge = class {
   worker = null;
   heartbeatTimer = null;
   lastPongAt = 0;
   start() {
     if (process.env.NODE_ENV === "test" || this.worker) return;
-    const tsPath = path25.resolve(__dirname6, "../workers/backgroundWorker.ts");
+    const tsPath = path25.resolve(__dirname3, "../workers/backgroundWorker.ts");
     if (!fs27.existsSync(tsPath)) {
       runtimeMetrics.updateWorkerStatus({ mode: "in-process", healthy: true });
       return;
@@ -87235,8 +87224,8 @@ function registerWebOsRoutes(app2, rootDir) {
 // server.ts
 init_liveGoalStreamService();
 dns4.setDefaultResultOrder("ipv4first");
-var __filename7 = fileURLToPath7(import.meta.url);
-var __dirname7 = path28.dirname(__filename7);
+var __filename4 = fileURLToPath4(import.meta.url);
+var __dirname4 = path28.dirname(__filename4);
 function getPublicOrigin(req) {
   return resolveSafePublicOrigin(
     {
@@ -87329,7 +87318,7 @@ app.use((req, res, next) => {
 });
 app.use("/api", serviceMeshGatewayMiddleware);
 app.get("/vendor/hls.min.js", (_req, res) => {
-  const hlsPath = path28.resolve(__dirname7, "node_modules", "hls.js", "dist", "hls.min.js");
+  const hlsPath = path28.resolve(__dirname4, "node_modules", "hls.js", "dist", "hls.min.js");
   res.setHeader("Content-Type", "application/javascript; charset=utf-8");
   applyPublicCacheHeaders(res, 86400, 86400);
   res.sendFile(hlsPath);
@@ -87424,7 +87413,7 @@ geminiLiveBridge = setupGeminiLiveWebSocket(httpServer, {
 app.get(
   ["/RIFFAN-TV-TV.apk", "/riffantv-tv.apk", "/NAIM-CINE-TV.apk", "/tv.apk", "/googletv.apk", "/api/download/apk-tv"],
   (req, res) => sendApkPackageResponse(req, res, {
-    rootDir: __dirname7,
+    rootDir: __dirname4,
     variant: "tv",
     filename: "RIFFAN-TV-TV.apk",
     candidateFilenames: ["RIFFAN-TV-TV.apk", "NAIM-CINE-TV.apk"],
@@ -87436,7 +87425,7 @@ app.get(
 app.get(
   ["/RIFFAN-TV.apk", "/riffantv.apk", "/NAIM-CINE.apk", "/naimcine.apk", "/movil.apk", "/api/download/apk"],
   (req, res) => sendApkPackageResponse(req, res, {
-    rootDir: __dirname7,
+    rootDir: __dirname4,
     variant: "mobile",
     filename: "RIFFAN-TV.apk",
     candidateFilenames: ["RIFFAN-TV.apk", "NAIM-CINE.apk"],
@@ -87448,7 +87437,7 @@ app.get(
 app.get(
   ["/RIFFAN-MUSIC.apk", "/riffan-music.apk", "/riffanmusic.apk", "/music.apk", "/api/download/apk-music"],
   (req, res) => sendApkPackageResponse(req, res, {
-    rootDir: __dirname7,
+    rootDir: __dirname4,
     variant: "music",
     filename: "RIFFAN-MUSIC.apk",
     candidateFilenames: ["RIFFAN-MUSIC.apk"],
@@ -87460,8 +87449,8 @@ app.get(
 app.get("/music-manifest.webmanifest", (_req, res) => {
   res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, must-revalidate");
-  const publicPath = path28.resolve(__dirname7, "public", "music-manifest.webmanifest");
-  const distPath = path28.resolve(__dirname7, "dist", "music-manifest.webmanifest");
+  const publicPath = path28.resolve(__dirname4, "public", "music-manifest.webmanifest");
+  const distPath = path28.resolve(__dirname4, "dist", "music-manifest.webmanifest");
   const target = fs31.existsSync(publicPath) ? publicPath : distPath;
   if (fs31.existsSync(target)) {
     return res.sendFile(target);
@@ -87475,15 +87464,15 @@ function sendSmartTvReceiverHtml(res) {
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   res.setHeader("Surrogate-Control", "no-store");
-  const publicPath = path28.resolve(__dirname7, "public", "tv-receiver.html");
-  const distPath = path28.resolve(__dirname7, "dist", "tv-receiver.html");
+  const publicPath = path28.resolve(__dirname4, "public", "tv-receiver.html");
+  const distPath = path28.resolve(__dirname4, "dist", "tv-receiver.html");
   const target = fs31.existsSync(publicPath) ? publicPath : distPath;
   if (!fs31.existsSync(target)) {
     res.status(404).type("text/plain").send("TV receiver not found");
     return;
   }
   try {
-    const sig = getTvBuildSignature(__dirname7);
+    const sig = getTvBuildSignature(__dirname4);
     if (!cachedTvHtmlBody || cachedTvHtmlSig !== sig) {
       const raw = fs31.readFileSync(target, "utf8");
       const buildMetaTag = `<script>window.__RIFFAN_TV_BUILD__=${JSON.stringify(sig)};window.__RIFFAN_TV_AUTO_UPDATE__=true;</script>`;
@@ -87560,11 +87549,11 @@ registerDetailsAndSubtitlesRoutes(app, {
   resolveTmdbIdByTitle,
   extractLocalizedTmdbTitleHints
 });
-registerTizenRoutes(app, __dirname7);
-registerWebOsRoutes(app, __dirname7);
+registerTizenRoutes(app, __dirname4);
+registerWebOsRoutes(app, __dirname4);
 registerCastRoutes(app);
 app.get("/api/audit/100-points", (_req, res) => {
-  const auditPath = path28.resolve(__dirname7, "auditoria-riffantv-100-puntos.md");
+  const auditPath = path28.resolve(__dirname4, "auditoria-riffantv-100-puntos.md");
   if (!fs31.existsSync(auditPath)) {
     return res.status(404).json({ error: "Audit report not found" });
   }
@@ -87574,7 +87563,7 @@ app.get("/api/audit/100-points", (_req, res) => {
   return res.sendFile(auditPath);
 });
 app.get("/api/audit/100-improvements", (_req, res) => {
-  const auditPath = path28.resolve(__dirname7, "auditoria-100-mejoras-f1-f11.md");
+  const auditPath = path28.resolve(__dirname4, "auditoria-100-mejoras-f1-f11.md");
   if (!fs31.existsSync(auditPath)) {
     return res.status(404).json({ error: "100 improvements report not found" });
   }
@@ -87592,8 +87581,8 @@ app.get("/api/gyro/active-room", (_req, res) => {
   return res.json({ ok: true, active: getLatestActiveGyroRoom() });
 });
 app.get("/sw-push.js", (_req, res) => {
-  const publicPushSw = path28.resolve(__dirname7, "public", "sw-push.js");
-  const distPushSw = path28.resolve(__dirname7, "dist", "sw-push.js");
+  const publicPushSw = path28.resolve(__dirname4, "public", "sw-push.js");
+  const distPushSw = path28.resolve(__dirname4, "dist", "sw-push.js");
   const target = fs31.existsSync(publicPushSw) ? publicPushSw : distPushSw;
   res.setHeader("Content-Type", "application/javascript; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, must-revalidate");
@@ -87603,7 +87592,7 @@ app.get("/sw-push.js", (_req, res) => {
   return res.status(404).type("text/plain").send("// sw-push.js not found");
 });
 app.get(["/sw.js", "/service-worker.js"], (_req, res) => {
-  const distSw = path28.resolve(__dirname7, "dist", "sw.js");
+  const distSw = path28.resolve(__dirname4, "dist", "sw.js");
   if (ENV.isProd && fs31.existsSync(distSw)) {
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
@@ -87634,7 +87623,7 @@ async function startServer() {
   });
   app.use(expressErrorHandler);
   mountSpaFrontend(app, {
-    rootDir: __dirname7,
+    rootDir: __dirname4,
     isProd,
     httpServer,
     getPublicOrigin,

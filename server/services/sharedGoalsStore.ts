@@ -1,15 +1,12 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { logger } from '../utils/logger.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '../..');
 const SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR
   ? path.resolve(process.env.SHARED_GOALS_STORAGE_DIR)
-  : path.resolve(ROOT_DIR, '.cache', 'shared-goals');
+  : path.join(os.tmpdir(), 'riffantv-shared-goals');
 const CLIPS_DIR = path.resolve(SHARED_ROOT, 'clips');
 const INDEX_FILE = path.resolve(SHARED_ROOT, 'index.json');
 
