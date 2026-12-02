@@ -64,6 +64,10 @@ export interface ShareDedicatedLinkOptions {
   text?: string;
   toastLabel?: string;
   preferClipboardOnly?: boolean;
+  channelId?: string;
+  channel?: string;
+  signal?: string;
+  trackIndex?: number;
 }
 
 export async function shareDedicatedLink({
@@ -74,11 +78,19 @@ export async function shareDedicatedLink({
   text,
   toastLabel,
   preferClipboardOnly = false,
+  channelId,
+  channel,
+  signal,
+  trackIndex,
 }: ShareDedicatedLinkOptions): Promise<{ url: string; copied: boolean }> {
   const url = buildCanonicalShareUrl(target, {
     roomId,
     tSec,
     origin: resolvePublicLinkOrigin(),
+    channelId,
+    channel,
+    signal,
+    trackIndex,
   });
   triggerHaptic('medium');
 

@@ -1347,14 +1347,39 @@ export function parseTimestampParam(search: string): number | null {
 
 export function buildCanonicalShareUrl(
   input: CanonicalLinkInput,
-  opts?: { roomId?: string; origin?: string; tSec?: number }
+  opts?: {
+    roomId?: string;
+    origin?: string;
+    tSec?: number;
+    channelId?: string;
+    channel?: string;
+    signal?: string;
+    trackIndex?: number;
+  }
 ): string {
   const origin = (opts?.origin || resolveConfiguredPublicOrigin()).replace(/\/+$/, '');
-  const path = buildCanonicalRoute(input, { roomId: opts?.roomId });
+  let path = buildCanonicalRoute(input, { roomId: opts?.roomId });
+  const q = new URLSearchParams();
+
   const tVal = typeof opts?.tSec === 'number' && Number.isFinite(opts.tSec) && opts.tSec >= 5 ? Math.floor(opts.tSec) : 0;
   if (tVal > 0) {
+    q.set('t', String(tVal));
+  }
+
+  const chParam = opts?.channelId || opts?.channel || opts?.signal;
+  if (chParam && chParam.trim()) {
+    q.set('channel', chParam.trim());
+  }
+
+  const trackIdx = opts?.trackIndex;
+  if (typeof trackIdx === 'number' && Number.isFinite(trackIdx) && trackIdx >= 0) {
+    q.set('track', String(trackIdx));
+  }
+
+  const qs = q.toString();
+  if (qs) {
     const sep = path.includes('?') ? '&' : '?';
-    return `${origin}${path}${sep}t=${tVal}`;
+    path = `${path}${sep}${qs}`;
   }
   return `${origin}${path}`;
 }

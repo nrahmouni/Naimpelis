@@ -1215,6 +1215,15 @@ export function buildFootballMatchChannels(params: {
 
   if (channels.length === 0) return [];
 
+  const hasDaznLaLigaSchedule = allEsNames.some((n) => /dazn\s*la\s*liga/i.test(n));
+  const hasMovistarLaLigaSchedule = allEsNames.some((n) => /movistar\s*la\s*liga|m\+\s*la\s*liga/i.test(n));
+  let finalChannels = channels;
+  if (hasDaznLaLigaSchedule && !hasMovistarLaLigaSchedule) {
+    finalChannels = channels.filter((tr) => !/movistar\s*la\s*liga|m\+\s*la\s*liga/i.test(tr.label || ''));
+  } else if (hasMovistarLaLigaSchedule && !hasDaznLaLigaSchedule) {
+    finalChannels = channels.filter((tr) => !/dazn\s*la\s*liga/i.test(tr.label || ''));
+  }
+
   // Order by preferred language and broadcaster priority without discarding any verified feed,
   // keeping RBTV+ backup multiplexes strictly after primary & live-scraped match feeds.
   const isRbtvBackupTrack = (c: TrackRecord) => {
@@ -1222,7 +1231,7 @@ export function buildFootballMatchChannels(params: {
     const lblLow = String(c.label || '').toLowerCase();
     return idLow.includes('-rbtv-') || lblLow.startsWith('rbtv+');
   };
-  const sorted = sortTracksWithDaznPriority(channels, league.slug, preferredLang);
+  const sorted = sortTracksWithDaznPriority(finalChannels, league.slug, preferredLang);
   const primaryTracks = sorted.filter((c) => !isRbtvBackupTrack(c));
   const rbtvBackups = sorted.filter((c) => isRbtvBackupTrack(c)).slice(0, 3);
   const esTracks = primaryTracks.filter((c) => c.lang === 'ES').slice(0, 16);
