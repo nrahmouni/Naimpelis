@@ -123,22 +123,53 @@ export function matchPrioritySpanishChannelKey(
   }
 
   // Atresmedia & Spanish TDT Generalistas
-  if (/\bantena\s*3\b(?!.*(?:internacional|int\b))/.test(name)) return 'tdt-antena3';
-  if (/\bla\s*sexta\b|\blasexta\b/.test(name)) return 'tdt-lasexta';
+  if (/\bantena\s*3\b(?!.*(?:internacional|int\b))|\ba3\b(?!\s*series)/.test(name)) return 'tdt-antena3';
+  if (/\bla\s*sexta\b|\blasexta\b|\bla\s*6\b/.test(name)) return 'tdt-lasexta';
   if (/(?:^|\W)(?:la\s*1|tve\s*1|tve1)(?:\W|$)/.test(name)) return 'tdt-la1';
   if (/(?:^|\W)(?:la\s*2|tve\s*2|tve2)(?:\W|$)/.test(name)) return 'tdt-la2';
   if (/\bcuatro\b/.test(name) && /\b(?:es|esp|tdt|spain|españa|espana|hd|fhd)\b/.test(hay)) {
     return 'tdt-cuatro';
   }
-  if (/\btelecinco\b|\btele\s*5\b/.test(name)) return 'tdt-telecinco';
+  if (/\btelecinco\b|\btele\s*5\b|\bt5\b/.test(name)) return 'tdt-telecinco';
+
+  // Temáticas TDT
+  if (/\bneox\b/.test(name)) return 'tdt-neox';
+  if (/\bnova\b/.test(name) && /\b(?:es|esp|tdt|spain|españa|espana|hd|fhd)\b/.test(hay)) return 'tdt-nova';
+  if (/\bmega\b/.test(name) && /\b(?:es|esp|tdt|spain|españa|espana|hd|fhd)\b/.test(hay)) return 'tdt-mega';
+  if (/\batreseries\b|\ba3series\b|\batres\s*series\b/.test(name)) return 'tdt-atreseries';
+  if (/\bfdf\b|\bfactoria\s*de\s*ficcion\b/.test(name)) return 'tdt-fdf';
+  if (/\benergy\b/.test(name) && /\b(?:es|esp|tdt|spain|españa|espana|hd|fhd)\b/.test(hay)) return 'tdt-energy';
+  if (/\bdivinity\b/.test(name)) return 'tdt-divinity';
+  if (/\bboing\b/.test(name)) return 'tdt-boing';
+  if (/\bbe\s*mad\b|\bbemad\b/.test(name)) return 'tdt-bemad';
+  if (/\btrece\b|\b13\s*tv\b|\b13tv\b/.test(name)) return 'tdt-trece';
+  if (/\bdmax\b|\bdiscovery\s*max\b/.test(name)) return 'tdt-dmax';
+  if (/\bdkiss\b/.test(name)) return 'tdt-dkiss';
+  if (/\bgol\s*(?:play|tv)?\b|\bgolplay\b/.test(name)) return 'tdt-gol';
+  if (/\bparamount\b/.test(name)) return 'tdt-paramount';
+  if (/\bten\b/.test(name) && /\b(?:es|esp|tdt|spain|españa|espana|hd|fhd)\b/.test(hay)) return 'tdt-ten';
+  if (/\breal\s*madrid\s*tv\b|\brmtv\b/.test(name)) return 'tdt-rmtv';
+  if (/\bteledeporte\b|\btdeporte\b|\btdp\b/.test(name)) return 'tdt-teledeporte';
+  if (/\b24\s*horas\b|\b24h\b|\bcanal\s*24h\b/.test(name) && /\b(?:es|esp|tdt|spain|españa|rtve)\b/.test(hay)) return 'tdt-24h';
+  if (/\bclan\b/.test(name) && /\b(?:es|esp|tdt|spain|españa|rtve)\b/.test(hay)) return 'tdt-clan';
+  if (/\bbom\s*cine\b|\bbomcine\b/.test(name)) return 'tdt-bomcine';
+
+  // Autonómicas
+  if (/\bcanal\s*sur\b|\bcanalsur\b/.test(name)) return 'tdt-canalsur';
+  if (/\btv3\b|\b3cat\b|\btv3\s*cat\b/.test(name)) return 'tdt-3cat';
+  if (/\betb\s*1\b|\betb1\b/.test(name)) return 'tdt-etb1';
+  if (/\betb\s*2\b|\betb2\b/.test(name)) return 'tdt-etb2';
+  if (/\btv\s*canaria\b|\btelevision\s*canaria\b/.test(name)) return 'tdt-tvcanaria';
+  if (/\btvg\b|\btelevision\s*de\s*galicia\b|\btv\s*galicia\b/.test(name)) return 'tdt-tvg';
 
   // DAZN España
-  if (/\bdazn\s*la\s*liga\b/.test(name)) return 'dazn-laliga';
+  if (/\bdazn\s*la\s*liga\b|\bdazn\s*laliga\b/.test(name)) return 'dazn-laliga';
   if (/\bdazn\s*f1\b/.test(name)) return 'dazn-f1';
   if (/\bdazn\s*1\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-1';
   if (/\bdazn\s*2\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-2';
   if (/\bdazn\s*3\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-3';
   if (/\bdazn\s*4\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-4';
+  if (/\bdazn\s*combat\b/.test(name)) return 'dazn-combat';
 
   // Movistar+
   if (/\bm\.\s*la\s*liga\b|\bmovistar\s*(?:\+\s*)?la\s*liga\b|\bm\+\s*la\s*liga\b/.test(name)) {
@@ -157,7 +188,10 @@ export function matchPrioritySpanishChannelKey(
   if (/\b(?:movistar|m\+|m\.)\s*vamos\b|\b#vamos\b/.test(name)) return 'mplus-vamos';
   if (/\b(?:movistar|m\+|m\.)\s*deportes\s*2\b/.test(name)) return 'mplus-deportes2';
   if (/\b(?:movistar|m\+|m\.)\s*deportes\b(?!\s*[2-9])/.test(name)) return 'mplus-deportes';
-  if (/\bmovistar\s*plus\+?\b|\bm\+\s*estrenos?\b|\bm\.\s*plus\b/.test(name)) {
+  if (/\b(?:movistar|m\+|m\.)\s*golf\b/.test(name)) return 'mplus-golf';
+  if (/\beurosport\s*1\b/.test(name)) return 'mplus-eurosport1';
+  if (/\beurosport\s*2\b/.test(name)) return 'mplus-eurosport2';
+  if (/\bmovistar\s*plus\+?\b|\bm\+\s*estrenos?\b|\bm\.\s*plus\b|\bm\+\s*cine\b/.test(name)) {
     return 'mplus-canal';
   }
 

@@ -2135,28 +2135,13 @@ export function injectPriorityXtreamTracksIntoChannels(
       if (uniqueExtras.length >= 6) break;
     }
     if (uniqueExtras.length === 0) return ch;
-    const isPriorityDirect =
-      ch.id.startsWith('dazn-') ||
-      ch.id.startsWith('mplus-') ||
-      ch.id === 'tdt-antena3' ||
-      ch.id === 'tdt-lasexta' ||
-      ch.id === 'tdt-telecinco' ||
-      ch.id === 'tdt-cuatro';
-    if (!isPriorityDirect) {
-      return {
-        ...ch,
-        channels: [...ch.channels, ...uniqueExtras],
-      };
-    }
-    const fastNativeExisting = ch.channels.filter(
-      (tr) => tr.resolverType !== 'web_embed' && tr.resolverType !== 'sports_channel'
-    );
-    const webEmbedExisting = ch.channels.filter(
-      (tr) => tr.resolverType === 'web_embed' || tr.resolverType === 'sports_channel'
-    );
+    // PREFERENCIA ABSOLUTA A LOS 6 SERVIDORES IPTV EN TODOS LOS CANALES (MÓVIL Y TV):
+    // Las señales de nuestros 6 servidores (VOD 4K, Shark Pro, Sult-Vo, Octopus TV, Ultra VIP, 24TV)
+    // van siempre primero (posiciones 0, 1, 2, 3...). Las fuentes públicas/DVB van al final como fallback.
+    const fallbackExisting = ch.channels.filter((tr) => !existingUrls.has(tr.sourceUrl));
     return {
       ...ch,
-      channels: [...fastNativeExisting, ...uniqueExtras, ...webEmbedExisting],
+      channels: [...uniqueExtras, ...fallbackExisting],
     };
   });
 }
