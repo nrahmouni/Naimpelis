@@ -614,11 +614,11 @@ export const DIAGNOSTIC_QUIZ_10: DiagnosticQuizQuestion[] = [
     question: 'Recibes JSON sin validar desde `postMessage`. ¿Cuál es la frontera más segura en TypeScript?',
     options: [
       'Parsear como `any` y comprobar `.type` con `if`',
-      'Tipar como `unknown` y aplicar un type predicate (`val is Payload`)',
       'Usar `// @ts-ignore` sobre la línea de lectura',
+      'Tipar como `unknown` y aplicar un type predicate (`val is Payload`)',
       'Castear con `as Payload` para evitar ruido en el build',
     ],
-    correctIndex: 1,
+    correctIndex: 2,
     explanation: '`unknown` obliga a verificar la forma real en runtime antes de acceder a cualquier propiedad.',
   },
   {
@@ -626,12 +626,12 @@ export const DIAGNOSTIC_QUIZ_10: DiagnosticQuizQuestion[] = [
     competency: 'tsEstricto',
     question: 'Tu máquina de estados combina `isLoading`, `hasError` y `data`. ¿Cómo eliminas estados imposibles?',
     options: [
-      'Añadiendo un booleano `isIdle` extra',
       'Modelando una Unión Discriminada cerrada por `status` + `assertNever`',
+      'Añadiendo un booleano `isIdle` extra',
       'Reseteando los 3 booleanos dentro de un `useEffect`',
       'Usando `Partial<State>` para todas las claves',
     ],
-    correctIndex: 1,
+    correctIndex: 0,
     explanation: 'Una unión discriminada hace imposible estar en `loading` y `passed` simultáneamente.',
   },
   {
@@ -639,12 +639,12 @@ export const DIAGNOSTIC_QUIZ_10: DiagnosticQuizQuestion[] = [
     competency: 'cleanArchitecture',
     question: '¿Qué import está estrictamente prohibido dentro de `domain/` según Clean Architecture frontend?',
     options: [
-      '`import type { Student } from "../types"`',
-      '`import { useState } from "react"`',
       'Helpers matemáticos puros entre módulos `domain/`',
+      '`import type { Student } from "../types"`',
       'Unidades testeadas con `deepFreeze`',
+      '`import { useState } from "react"`',
     ],
-    correctIndex: 1,
+    correctIndex: 3,
     explanation: '`domain/` debe ser TypeScript puro independiente de React y del DOM para ejecutarse en Workers y Node.',
   },
   {
@@ -653,11 +653,11 @@ export const DIAGNOSTIC_QUIZ_10: DiagnosticQuizQuestion[] = [
     question: 'Tienes `items` en estado y quieres mostrar `totalItems`. ¿Dónde lo calculas?',
     options: [
       'En otro `useState` sincronizado con `useEffect`',
-      'Directamente durante el render (`const totalItems = items.length`)',
       'En un `setInterval` cada 100ms',
+      'Directamente durante el render (`const totalItems = items.length`)',
       'En `localStorage` antes de renderizar',
     ],
-    correctIndex: 1,
+    correctIndex: 2,
     explanation: 'El estado derivado trivial nunca debe duplicarse en `useState` ni sincronizarse en `useEffect`.',
   },
   {
@@ -679,11 +679,11 @@ export const DIAGNOSTIC_QUIZ_10: DiagnosticQuizQuestion[] = [
     question: 'Un botón ejecuta dos veces `setScore(score + 5)` en un evento y solo suma 5. ¿Por qué?',
     options: [
       'Bug de React 19 en batching',
-      'Stale closure sobre `score`; debe usar updater funcional `setScore(prev => prev + 5)`',
       'Falta `useCallback` en el componente',
       'Hay que envolver la suma en `useEffect`',
+      'Stale closure sobre `score`; debe usar updater funcional `setScore(prev => prev + 5)`',
     ],
-    correctIndex: 1,
+    correctIndex: 3,
     explanation: 'Ambos llamados leen el mismo `score` del render actual; el updater funcional lee siempre el último valor en cola.',
   },
   {
@@ -691,12 +691,12 @@ export const DIAGNOSTIC_QUIZ_10: DiagnosticQuizQuestion[] = [
     competency: 'testing',
     question: '¿Cómo demuestras en un test unitario que una función no muta props o arrays de entrada?',
     options: [
-      'Usando `console.log` antes y después',
       'Congelando el fixture con `deepFreeze` (`Object.freeze` recursivo) en modo estricto',
+      'Usando `console.log` antes y después',
       'Haciendo una copia con `JSON.stringify` dentro del test sin pasar el original',
       'Comprobando `result.length > 0`',
     ],
-    correctIndex: 1,
+    correctIndex: 0,
     explanation: '`deepFreeze` provoca un `TypeError` inmediato ante cualquier mutación `.push`, `.sort` o reasignación in-place.',
   },
   {
@@ -705,11 +705,11 @@ export const DIAGNOSTIC_QUIZ_10: DiagnosticQuizQuestion[] = [
     question: 'Un evaluador matemático creado por un alumno permite `2+2` y también `window.alert(1)`. ¿Cómo refactorizas?',
     options: [
       'Bloqueando la palabra `"alert"` con regex sobre `eval()`',
-      'Reemplazando `eval()`/`new Function()` por un tokenizer + parser Shunting-Yard con whitelist estricta',
       'Ejecutando `eval()` dentro de `try/catch`',
+      'Reemplazando `eval()`/`new Function()` por un tokenizer + parser Shunting-Yard con whitelist estricta',
       'Limpiando comillas simples únicamente',
     ],
-    correctIndex: 1,
+    correctIndex: 2,
     explanation: 'Las blacklists regex son triviales de eludir (`constructor.constructor(...)`). Solo un parser formal whitelist es seguro.',
   },
   {
@@ -730,13 +730,14 @@ export const DIAGNOSTIC_QUIZ_10: DiagnosticQuizQuestion[] = [
     competency: 'auditoriaIa',
     question: 'Tienes límite de tokens para pedir ayuda a un agente IA sobre un bug de un módulo. ¿Qué envías?',
     options: [
-      'Todos los CSS y archivos del proyecto completo',
       '`types.ts` + el módulo afectado + el test que reproduce el fallo',
+      'Todos los CSS y archivos del proyecto completo',
       'Solo un resumen en prosa sin código',
       'Un `@ts-ignore` pidiendo que compile',
     ],
-    correctIndex: 1,
+    correctIndex: 0,
     explanation: 'Aportar contratos (`types.ts`), módulo bajo revisión y test fallido maximiza precisión y evita alucinaciones.',
   },
 ];
+
 

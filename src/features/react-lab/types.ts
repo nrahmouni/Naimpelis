@@ -6,7 +6,7 @@ import type {
 
 export type { CompetencyAxis, LabLevel, LabMode };
 
-export type LabTabId = 'learn' | 'lab' | 'simulacro' | 'progress';
+export type LabTabId = 'lab' | 'drills' | 'quiz' | 'interviewer' | 'simulacro' | 'learn' | 'progress';
 export type NetworkSimulationMode = 'fast' | 'slow3g' | 'offline' | 'error500';
 export type RightPanelTab = 'preview' | 'tests' | 'console' | 'ast';
 

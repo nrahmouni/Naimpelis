@@ -1,10 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeVisualFramePair } from '../server/services/visualStreamVerifier';
+import {
+  analyzeVisualFramePair,
+  markUrlAsSlateWaiting,
+} from '../server/services/visualStreamVerifier';
 import { rankVerifiedSignals } from '../server/services/signalQualityEngine';
 import { buildClipFfmpegArgs } from '../server/services/clipFfmpegRenderer';
 import { normalizeSafeClipId } from '../server/services/sharedGoalsStore';
 import { GoalAudioSyncController } from '../src/utils/goalAudioSpikeDetector';
+import { getPrioritizedChannels } from '../server/services/teamAutoGoalDvrService';
+import { diffFootballMatchSnapshots } from '../server/services/liveGoalStreamService';
 
 const W = 160;
 const H = 90;
@@ -177,5 +182,50 @@ describe('Zero-Cost Visual Signal Verifier & Goal Clips Suite', () => {
     assert.equal(normalizeSafeClipId('goal_12345_abc'), 'goal_12345_abc');
     assert.equal(normalizeSafeClipId('../secret'), null);
     assert.equal(normalizeSafeClipId('ab'), null);
+  });
+
+  it('8. 24/7 Auto Goal DVR strips footunder/streamxhd scrapers & waiting-slate URLs when warm IPTV servers exist', () => {
+    const waitingWarmUrl = '/api/providers/live/ultra-vip/999001.m3u8';
+    markUrlAsSlateWaiting(waitingWarmUrl);
+
+    const ordered = getPrioritizedChannels({
+      id: 'm-1',
+      homeTeam: 'R Sociedad',
+      awayTeam: 'Real Madrid',
+      channels: [
+        { id: 'c1', label: 'DAZN LaLiga HD', lang: 'ES', sourceUrl: 'https://pig.footunder.online/stream/84' },
+        { id: 'c2', label: 'StreamX', lang: 'ES', sourceUrl: 'https://streamxhd.sbs/live1.php?stream=daznlaliga' },
+        { id: 'c3', label: 'Slate Warm', lang: 'ES', sourceUrl: waitingWarmUrl },
+        { id: 'c4', label: 'Vod 4K', lang: 'ES', sourceUrl: '/api/providers/live/vod-4k/397519.m3u8' },
+      ],
+    });
+    assert.equal(ordered.length, 1);
+    assert.equal(ordered[0].sourceUrl, '/api/providers/live/vod-4k/397519.m3u8');
+  });
+
+  it('9. diffFootballMatchSnapshots never emits bogus 0-0 goal event before scoreboard increments', () => {
+    const prev: any = {
+      id: 'm1',
+      homeTeam: 'R Sociedad',
+      awayTeam: 'Real Madrid',
+      homeScore: '0',
+      awayScore: '0',
+      statusState: 'live',
+      statusLabel: "50'",
+      events: [],
+      stats: [],
+    };
+    const laggyNext: any = {
+      ...prev,
+      statusLabel: "51'",
+      events: [{ id: 'g1', clock: "51'", type: 'goal', typeLabel: 'Gol', playerName: 'Eduardo Camavinga', side: 'away' }],
+    };
+    const diffLag = diffFootballMatchSnapshots('espn:401882698', prev, laggyNext, 1000);
+    assert.equal(diffLag.goalEvents.length, 0);
+
+    const realNext: any = { ...laggyNext, awayScore: '1' };
+    const diffReal = diffFootballMatchSnapshots('espn:401882698', prev, realNext, 5000);
+    assert.equal(diffReal.goalEvents.length, 1);
+    assert.equal(diffReal.goalEvents[0].awayScore, 1);
   });
 });

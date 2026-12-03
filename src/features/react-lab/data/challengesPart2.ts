@@ -1,5 +1,7 @@
 import type { ChallengeScenario } from '../types';
 import { CHALLENGES_PART_1 } from './challengesPart1';
+import { CHALLENGES_PART_3 } from './challengesPart3';
+import { CHALLENGES_PART_4 } from './challengesPart4';
 
 export const CHALLENGES_PART_2: ChallengeScenario[] = [
   // =========================================================================
@@ -1460,4 +1462,6 @@ describe('Hidden suite: Genéricos vacíos, NaN y assertNever', () => {
 export const CHALLENGES_CATALOG: ChallengeScenario[] = [
   ...CHALLENGES_PART_1,
   ...CHALLENGES_PART_2,
+  ...CHALLENGES_PART_3,
+  ...CHALLENGES_PART_4,
 ];

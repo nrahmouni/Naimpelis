@@ -12,7 +12,7 @@ import {
 } from '../src/shared/reactLabMerge';
 
 describe('React & TS Architecture Lab Engine', () => {
-  it('validates entire curriculum integrity (6 playbooks, 30 flashcards, 20 smells, 10 diagnostic, 10 challenges with rubrics & hiddenTests)', () => {
+  it('validates entire curriculum integrity (6 playbooks, 30 flashcards, 20 smells, 10 diagnostic, 30 challenges with rubrics & hiddenTests)', () => {
     const result = validateReactLabContent();
     expect(result.errors).toEqual([]);
     expect(result.ok).toBe(true);
@@ -23,12 +23,12 @@ describe('React & TS Architecture Lab Engine', () => {
       decisionTrees: 2,
       glossary: result.counts.glossary,
       diagnosticQuiz: 10,
-      challenges: 10,
+      challenges: 30,
     });
   });
 
-  it('all 10 challenge reference solutions + hiddenTests pass TS compiler diagnostics AND AST architecture audit', () => {
-    expect(CHALLENGES_CATALOG).toHaveLength(10);
+  it('all 30 challenge reference solutions + hiddenTests pass TS compiler diagnostics AND AST architecture audit', () => {
+    expect(CHALLENGES_CATALOG).toHaveLength(30);
     for (const challenge of CHALLENGES_CATALOG) {
       const compileResult = compileVirtualProjectSync(challenge.id, {
         ...challenge.referenceSolutionFiles,

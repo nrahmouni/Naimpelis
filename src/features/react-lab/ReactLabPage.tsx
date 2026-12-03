@@ -10,6 +10,9 @@ import { LearnTabView } from './views/LearnTabView';
 import { ProgressSyncView } from './views/ProgressSyncView';
 import { ReactLabSelfCheckView } from './views/ReactLabSelfCheckView';
 import { Simulacro3hView } from './views/Simulacro3hView';
+import { ShortExercisesView } from './views/ShortExercisesView';
+import { InterviewerModeView } from './views/InterviewerModeView';
+import { AdaptiveAutoLearningQuizView } from './views/AdaptiveAutoLearningQuizView';
 import { CommandPaletteModal, type CommandPaletteItem } from './components/CommandPaletteModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { recordLabCompileTiming } from './utils/perfTelemetry';
@@ -58,14 +61,20 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
   const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<LabTabId>(() => {
-    if (typeof window === 'undefined') return 'learn';
+    if (typeof window === 'undefined') return 'lab';
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
-    if (tabParam === 'learn' || tabParam === 'lab' || tabParam === 'simulacro' || tabParam === 'progress') {
+    if (
+      tabParam === 'lab' ||
+      tabParam === 'drills' ||
+      tabParam === 'interviewer' ||
+      tabParam === 'simulacro' ||
+      tabParam === 'learn' ||
+      tabParam === 'progress'
+    ) {
       return tabParam;
     }
-    const hasChallenge = params.has('challenge');
-    return hasChallenge ? 'lab' : 'learn';
+    return 'lab';
   });
   const [subRoute, setSubRoute] = useState<'lab' | 'selfcheck'>(initialSubRoute);
   useEffect(() => {
@@ -223,18 +232,6 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
     });
   }, [activeChallenge, updateLabState]);
 
-  const handleLoadReferenceSolution = useCallback(() => {
-    const firstEditable =
-      Object.keys(activeChallenge.referenceSolutionFiles).find((k) => k.startsWith('domain/')) ||
-      Object.keys(activeChallenge.referenceSolutionFiles)[0] ||
-      'App.tsx';
-    dispatch({
-      type: 'LOAD_CHALLENGE',
-      challengeId: activeChallenge.id,
-      files: activeChallenge.referenceSolutionFiles,
-      activeFile: firstEditable,
-    });
-  }, [activeChallenge]);
 
   const handleCommitSnapshot = useCallback(
     (message: string) => {
@@ -297,11 +294,14 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
     [activeChallenge.id]
   );
 
-  const handleRunAndAudit = useCallback(async () => {
+  const handleRunAndAudit = useCallback(async (overrideFiles?: Record<string, string>) => {
     const controller = controllerRef.current;
     if (!controller) return;
     flushLocalSyncNow();
     const current = execStateRef.current;
+    const targetFiles = overrideFiles
+      ? new Map(Object.entries(overrideFiles))
+      : current.files;
     const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const startedAt = Date.now();
     dispatch({ type: 'START_COMPILE', runId, startedAt });
@@ -310,7 +310,7 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
       dispatch({ type: 'ENTER_AST_AUDIT', runId });
       const outcome = await controller.execute({
         runId,
-        files: current.files,
+        files: targetFiles,
         entryFile: activeChallenge.entryFile,
         testFile: activeChallenge.testFile,
         hiddenTestCode: activeChallenge.hiddenTests,
@@ -438,6 +438,21 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
       });
     }
   }, [activeChallenge, flushLocalSyncNow, networkMode, updateLabState]);
+
+  const handleLoadReferenceSolution = useCallback(async () => {
+    const firstEditable =
+      Object.keys(activeChallenge.referenceSolutionFiles).find((k) => k.startsWith('domain/')) ||
+      Object.keys(activeChallenge.referenceSolutionFiles)[0] ||
+      'App.tsx';
+    dispatch({
+      type: 'LOAD_CHALLENGE',
+      challengeId: activeChallenge.id,
+      files: activeChallenge.referenceSolutionFiles,
+      activeFile: firstEditable,
+    });
+    // Immediately execute & audit the reference solution files to verify zero errors
+    await handleRunAndAudit(activeChallenge.referenceSolutionFiles);
+  }, [activeChallenge, handleRunAndAudit]);
 
   // Global IDE shortcuts (Ctrl/Cmd+K, ?, Ctrl/Cmd+Enter & Ctrl/Cmd+S)
   useEffect(() => {
@@ -585,37 +600,52 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
 
           <nav
             aria-label="Navegación principal del laboratorio"
-            className="flex items-center gap-5 overflow-x-auto no-scrollbar"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar"
           >
             {(
               [
-                { id: 'learn', label: 'Aprender' },
-                { id: 'lab', label: 'Laboratorio' },
-                { id: 'simulacro', label: 'Simulacro 3h' },
-                { id: 'progress', label: 'Progreso y Sync' },
+                { id: 'lab', label: '30 Retos', count: '30' },
+                { id: 'quiz', label: 'Quiz Autoaprendizaje', count: '12' },
+                { id: 'drills', label: 'Ejercicios Cortos', count: '370' },
+                { id: 'interviewer', label: 'Interviewer Mode', count: '4 roles' },
+                { id: 'simulacro', label: 'Simulador 180m', count: '3h' },
+                { id: 'learn', label: 'Playbooks', count: '6' },
+                { id: 'progress', label: 'Sync y Estado', count: undefined },
               ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setSubRoute('lab');
-                  setActiveTab(tab.id);
-                  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/react')) {
-                    const params = new URLSearchParams(window.location.search);
-                    params.set('tab', tab.id);
-                    window.history.replaceState({}, '', `/react?${params.toString()}`);
-                  }
-                }}
-                className={`whitespace-nowrap shrink-0 border-b-2 py-1 text-sm font-medium transition-colors ${
-                  subRoute === 'lab' && activeTab === tab.id
-                    ? 'border-[#F5F5F5] text-[#F5F5F5]'
-                    : 'border-transparent text-[#A3A3A3] hover:text-[#F5F5F5]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            ).map((tab) => {
+              const active = subRoute === 'lab' && activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setSubRoute('lab');
+                    setActiveTab(tab.id);
+                    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/react')) {
+                      const params = new URLSearchParams(window.location.search);
+                      params.set('tab', tab.id);
+                      window.history.replaceState({}, '', `/react?${params.toString()}`);
+                    }
+                  }}
+                  className={`flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
+                    active
+                      ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-sm'
+                      : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/60'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.count && (
+                    <span
+                      className={`rounded px-1.5 py-0.2 text-[10px] font-mono ${
+                        active ? 'bg-zinc-900 text-zinc-100' : 'bg-zinc-850 text-zinc-400'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
             <button
               type="button"
               onClick={() => {
@@ -624,10 +654,10 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
                   window.history.replaceState({}, '', '/react/selfcheck');
                 }
               }}
-              className={`whitespace-nowrap shrink-0 border-b-2 py-1 text-sm font-medium transition-colors ${
+              className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
                 subRoute === 'selfcheck'
-                  ? 'border-[#10B981] text-[#10B981]'
-                  : 'border-transparent text-[#A3A3A3] hover:text-[#F5F5F5]'
+                  ? 'bg-emerald-950 text-emerald-400 border border-emerald-800/60 font-semibold shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/60'
               }`}
             >
               Auto-verificación
@@ -768,6 +798,18 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
             onOpenShortcuts={() => setShortcutsOpen(true)}
             iframeContainerRef={iframeContainerRef}
           />
+        )}
+
+        {activeTab === 'drills' && (
+          <ShortExercisesView executionController={controllerRef.current} />
+        )}
+
+        {activeTab === 'quiz' && (
+          <AdaptiveAutoLearningQuizView />
+        )}
+
+        {activeTab === 'interviewer' && (
+          <InterviewerModeView />
         )}
 
         {activeTab === 'simulacro' && (

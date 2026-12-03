@@ -38,7 +38,7 @@ interface LabWorkspaceViewProps {
 }
 
 const LEVEL_LABELS: Record<'all' | LabLevel, string> = {
-  all: 'Todos (10)',
+  all: 'Todos (30)',
   basico: 'Básico',
   medium: 'Medium',
   senior: 'Senior',
@@ -80,6 +80,7 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
   iframeContainerRef,
 }) => {
   const [levelFilter, setLevelFilter] = useState<'all' | LabLevel>('all');
+  const [trackFilter, setTrackFilter] = useState<'all' | 'core' | 'advanced'>('all');
   const [leftTab, setLeftTab] = useState<LeftPanelTab>('brief');
   const [rightTab, setRightTab] = useState<RightPanelTab>('preview');
   const [mobilePanel, setMobilePanel] = useState<MobilePanelKey>('editor');
@@ -123,10 +124,13 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
 
   const filteredChallenges = useMemo(
     () =>
-      levelFilter === 'all'
-        ? challenges
-        : challenges.filter((c) => c.level === levelFilter),
-    [challenges, levelFilter]
+      challenges.filter((c) => {
+        if (levelFilter !== 'all' && c.level !== levelFilter) return false;
+        if (trackFilter === 'core' && c.number > 15) return false;
+        if (trackFilter === 'advanced' && c.number <= 15) return false;
+        return true;
+      }),
+    [challenges, levelFilter, trackFilter]
   );
 
   const fileList = useMemo(() => Array.from(execState.files.keys()), [execState.files]);
@@ -289,7 +293,28 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
                     : 'border border-[#1F1F1F] bg-[#000000] text-[#A3A3A3] hover:text-[#F5F5F5]'
                 }`}
               >
-                {LEVEL_LABELS[lvl]}
+                {lvl === 'all' ? `Todos (${challenges.length})` : LEVEL_LABELS[lvl]}
+              </button>
+            ))}
+            <span className="mx-1 text-[#2A2A2A]">|</span>
+            {(
+              [
+                { id: 'all', label: '1–30' },
+                { id: 'core', label: '1–15 Core + ZIP' },
+                { id: 'advanced', label: '16–30 Avanzados' },
+              ] as const
+            ).map((tr) => (
+              <button
+                key={tr.id}
+                type="button"
+                onClick={() => setTrackFilter(tr.id)}
+                className={`whitespace-nowrap rounded px-2 py-1 text-[11px] font-mono ${
+                  trackFilter === tr.id
+                    ? 'border border-[#10B981]/60 bg-[#10B981]/10 text-[#10B981]'
+                    : 'border border-[#1F1F1F] bg-[#000000] text-[#A3A3A3] hover:text-[#F5F5F5]'
+                }`}
+              >
+                {tr.label}
               </button>
             ))}
           </div>
@@ -825,9 +850,10 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
               <button
                 type="button"
                 onClick={onLoadReferenceSolution}
-                className="rounded border border-[#1F1F1F] bg-[#000000] px-2.5 py-1.5 text-xs text-[#A3A3A3] hover:text-[#F5F5F5]"
+                className="rounded border border-amber-800/40 bg-amber-950/30 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-900/40 transition-colors"
+                title="Carga la solución de referencia probada y ejecuta los tests inmediatamente"
               >
-                Cargar Solución Ref.
+                💡 Cargar Solución Probada
               </button>
               <button
                 type="button"
@@ -952,10 +978,82 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
             )}
 
             {rightTab === 'tests' && (
-              <div className="space-y-2">
+              <div className="space-y-3">
+                {/* Prominent Action Bar in Tests Panel */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#1F1F1F] bg-[#0A0A0A] p-3">
+                  <div>
+                    <div className="text-xs font-semibold text-[#F5F5F5]">
+                      Pruebas ({activeChallenge.testFile})
+                    </div>
+                    <div className="text-[11px] text-[#A3A3A3]">
+                      Ejecución real con auditoría de tipos y arquitectura.
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={onLoadReferenceSolution}
+                      className="rounded border border-amber-800/40 bg-amber-950/40 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-900/40 transition-colors"
+                      title="Carga la solución probada y ejecuta los tests automáticamente"
+                    >
+                      💡 Cargar Solución Probada
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={onRunAndAudit}
+                      className="rounded bg-[#F5F5F5] px-3.5 py-1.5 text-xs font-semibold text-[#000000] hover:bg-white disabled:opacity-50 transition-colors"
+                    >
+                      {isBusy ? 'Ejecutando...' : '▶ Ejecutar Tests'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Sencilla Explicación de la Solución (cuando pasa o se carga solución) */}
+                {execState.status === 'passed' && (
+                  <div className="rounded-lg border border-[#10B981]/40 bg-[#061811] p-3.5 text-xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-[#6EE7B7]">
+                        ✓ Explicación Sencilla de la Solución
+                      </span>
+                      <span className="font-mono text-[10px] text-[#10B981]">100% FUNCIONANDO</span>
+                    </div>
+                    <p className="text-[#D4D4D4] leading-relaxed">
+                      {activeChallenge.summary || activeChallenge.brief}
+                    </p>
+                    <div className="pt-1">
+                      <span className="font-medium text-[#A3A3A3] text-[11px]">Criterios Clave Cumplidos:</span>
+                      <ul className="mt-1 space-y-1 text-[11px] text-[#D4D4D4]">
+                        {activeChallenge.acceptanceCriteria.map((crit, idx) => (
+                          <li key={idx} className="flex items-center gap-1.5">
+                            <span className="text-[#10B981]">✓</span>
+                            <span>{crit}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
+
+                {execState.status !== 'passed' && testResults.some((t) => !t.passed) && (
+                  <div className="rounded-lg border border-[#1F1F1F] bg-[#0A0A0A] p-3 text-xs flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[#A3A3A3]">
+                      ¿Te has atascado en este reto? Puedes cargar la solución probada para estudiarla y ver los tests pasando.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onLoadReferenceSolution}
+                      className="whitespace-nowrap font-medium text-amber-400 hover:text-amber-300 underline"
+                    >
+                      Cargar solución funcionando →
+                    </button>
+                  </div>
+                )}
+
                 {testResults.length === 0 ? (
                   <div className="text-xs text-[#A3A3A3]">
-                    Ejecuta el laboratorio para ver resultados de `suite.test.ts`.
+                    Pulsa <strong className="text-[#F5F5F5]">▶ Ejecutar Tests</strong> o <strong className="text-amber-300">💡 Cargar Solución Probada</strong> para ver resultados.
                   </div>
                 ) : (
                   testResults.map((tc) => (

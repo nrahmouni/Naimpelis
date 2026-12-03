@@ -525,6 +525,10 @@ interface HTMLElement extends Element {
   value?: string;
   checked?: boolean;
   disabled?: boolean;
+  scrollTop: number;
+  scrollLeft: number;
+  scrollHeight: number;
+  clientHeight: number;
   focus(): void;
   click(): void;
 }
@@ -538,6 +542,7 @@ interface HTMLDivElement extends HTMLElement {}
 interface Document extends Node {
   body: HTMLElement;
   head: HTMLElement;
+  activeElement: Element | null;
   getElementById(id: string): HTMLElement | null;
   querySelector(selectors: string): HTMLElement | null;
   querySelectorAll(selectors: string): HTMLElement[];
@@ -545,12 +550,50 @@ interface Document extends Node {
 }
 declare var document: Document;
 
+interface MessageEvent<T = any> extends Event {
+  readonly data: T;
+  readonly origin: string;
+}
+
+interface IntersectionObserverEntry {
+  readonly isIntersecting: boolean;
+  readonly target: Element;
+  readonly intersectionRatio: number;
+}
+
+interface IntersectionObserverInit {
+  root?: Element | Document | null;
+  rootMargin?: string;
+  threshold?: number | number[];
+}
+
+type IntersectionObserverCallback = (
+  entries: IntersectionObserverEntry[],
+  observer: IntersectionObserver
+) => void;
+
+interface IntersectionObserver {
+  observe(target: Element): void;
+  unobserve(target: Element): void;
+  disconnect(): void;
+}
+declare var IntersectionObserver: {
+  new (callback: IntersectionObserverCallback, options?: IntersectionObserverInit): IntersectionObserver;
+};
+
 interface Window extends EventTarget {
   localStorage: Storage;
   document: Document;
   innerWidth: number;
   innerHeight: number;
+  location: { href: string; pathname: string; search: string; hash: string; origin: string };
   trackEvent?: (eventName: string, payload?: Record<string, unknown>) => void;
+  matchMedia?(query: string): {
+    matches: boolean;
+    addEventListener?(t: string, cb: () => void): void;
+    removeEventListener?(t: string, cb: () => void): void;
+  };
+  postMessage(message: any, targetOrigin: string): void;
 }
 declare var window: Window;
 declare var globalThis: Record<string, any>;
@@ -583,6 +626,7 @@ declare namespace React {
   export type FormEvent<T = HTMLElement> = { preventDefault(): void; currentTarget: T };
   export type MouseEvent<T = HTMLElement> = { preventDefault(): void; stopPropagation(): void; currentTarget: T };
   export type FocusEvent<T = HTMLElement> = { currentTarget: T };
+  export type UIEvent<T = HTMLElement> = { target: T; currentTarget: T };
   export type Context<T> = { Provider: FC<{ value: T }>; Consumer: any };
 }
 
@@ -608,6 +652,7 @@ interface __LabDomElementProps<T = HTMLElement> {
   onSubmit?: (e: React.FormEvent<T>) => void;
   onFocus?: (e: React.FocusEvent<T>) => void;
   onBlur?: (e: React.FocusEvent<T>) => void;
+  onScroll?: (e: React.UIEvent<T>) => void;
   [propName: string]: any;
 }
 
@@ -650,6 +695,7 @@ declare module 'react' {
   export type FormEvent<T = HTMLElement> = React.FormEvent<T>;
   export type MouseEvent<T = HTMLElement> = React.MouseEvent<T>;
   export type FocusEvent<T = HTMLElement> = React.FocusEvent<T>;
+  export type UIEvent<T = HTMLElement> = React.UIEvent<T>;
   export type Context<T> = React.Context<T>;
 
   export function useState<S>(initialState: S | (() => S)): [S, Dispatch<SetStateAction<S>>];

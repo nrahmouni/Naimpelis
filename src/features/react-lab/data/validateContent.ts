@@ -44,7 +44,12 @@ export function validateReactLabContent(): ContentValidationResult {
   if (CODE_SMELLS_20.length !== 20) errors.push(`CODE_SMELLS_20 debe tener 20 elementos, tiene ${CODE_SMELLS_20.length}`);
   if (DECISION_TREES.length < 2) errors.push(`DECISION_TREES debe tener >=2 árboles, tiene ${DECISION_TREES.length}`);
   if (DIAGNOSTIC_QUIZ_10.length !== 10) errors.push(`DIAGNOSTIC_QUIZ_10 debe tener 10 preguntas, tiene ${DIAGNOSTIC_QUIZ_10.length}`);
-  if (CHALLENGES_CATALOG.length !== 10) errors.push(`CHALLENGES_CATALOG debe tener 10 retos, tiene ${CHALLENGES_CATALOG.length}`);
+  if (CHALLENGES_CATALOG.length !== 30) errors.push(`CHALLENGES_CATALOG debe tener 30 retos, tiene ${CHALLENGES_CATALOG.length}`);
+  CHALLENGES_CATALOG.forEach((ch, idx) => {
+    if (ch.number !== idx + 1) {
+      errors.push(`Reto ${ch.id}: number=${ch.number} esperado=${idx + 1}`);
+    }
+  });
 
   checkUniqueIds(PLAYBOOKS, 'PLAYBOOKS', errors);
   checkUniqueIds(FLASHCARDS_30, 'FLASHCARDS_30', errors);

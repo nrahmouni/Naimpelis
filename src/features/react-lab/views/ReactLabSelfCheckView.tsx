@@ -27,7 +27,7 @@ interface ReactLabSelfCheckViewProps {
 }
 
 const INITIAL_CHECKS: SelfCheckItemResult[] = [
-  { id: 'SC-01', title: '10 Retos + 6 Playbooks compilan y pasan en Sandbox real', status: 'pending', durationMs: 0, detail: 'Pendiente' },
+  { id: 'SC-01', title: `${CHALLENGES_CATALOG.length} Retos + ${PLAYBOOKS.length} Playbooks compilan y pasan en Sandbox real`, status: 'pending', durationMs: 0, detail: 'Pendiente' },
   { id: 'SC-02', title: 'HiddenTests fallan en starterFiles y pasan en soluciones ref.', status: 'pending', durationMs: 0, detail: 'Pendiente' },
   { id: 'SC-03', title: 'Auditor AST captura 8 reglas y evita falsos positivos', status: 'pending', durationMs: 0, detail: 'Pendiente' },
   { id: 'SC-04', title: 'Watchdog / LoopGuard corta while(true) <2s y se recupera', status: 'pending', durationMs: 0, detail: 'Pendiente' },
@@ -111,7 +111,7 @@ export const ReactLabSelfCheckView: React.FC<ReactLabSelfCheckViewProps> = ({
           }
           totalTests += out.tests.length;
         }
-        return `10 retos + 6 playbooks OK (${totalTests} tests ejecutados en sandbox)`;
+        return `${CHALLENGES_CATALOG.length} retos + ${PLAYBOOKS.length} playbooks OK (${totalTests} tests ejecutados en sandbox)`;
       });
 
       // SC-02: hiddenTests fail on starterFiles & pass on referenceSolutionFiles
@@ -142,7 +142,7 @@ export const ReactLabSelfCheckView: React.FC<ReactLabSelfCheckViewProps> = ({
             throw new Error(`referenceSolution de ${ch.id} falló hiddenTests: ${refOut.errorMessage}`);
           }
         }
-        return '10/10 hiddenTests discriminan starterFiles vs soluciones reales';
+        return `${CHALLENGES_CATALOG.length}/${CHALLENGES_CATALOG.length} hiddenTests discriminan starterFiles vs soluciones reales`;
       });
 
       // SC-03: AST Auditor 8 rules + zero false positives

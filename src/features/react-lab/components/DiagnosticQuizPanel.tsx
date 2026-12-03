@@ -97,6 +97,19 @@ export const DiagnosticQuizPanel: React.FC<DiagnosticQuizPanelProps> = ({
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-800/40 bg-emerald-950/20 p-3 text-xs">
+        <div>
+          <span className="font-semibold text-emerald-300">🎯 Nuevo: Quiz con Autoaprendizaje y Selección Múltiple</span>
+          <span className="text-zinc-400 block mt-0.5">Practica con 1 o varias respuestas correctas, racha 🔥 y repetición adaptativa de fallos.</span>
+        </div>
+        <a
+          href="/react?tab=quiz"
+          className="rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3 py-1.5 font-semibold text-zinc-950 text-xs transition-colors shrink-0"
+        >
+          Abrir Quiz con Autoaprendizaje →
+        </a>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#1F1F1F] bg-[#0A0A0A] p-4">
         <div>
           <h2 className="text-base font-semibold text-[#F5F5F5]">
