@@ -476,10 +476,14 @@ async function probeRecapStreamCandidateHealth(
     }
   }
   const dur = await probeRemoteStreamDurationSec(cand.streamUrl, cand.headersArgs);
-  if (dur && dur > 120) {
+  if (dur && dur >= 300) {
     return { healthy: true, hlsTimeline: null, durationSec: dur };
   }
-  // Quick HTTP byte-range check for direct MP4/MKV streams when ffprobe times out
+  if (dur !== null && dur < 300) {
+    // Definitively reject stub/sample clips (< 5 min)
+    return { healthy: false, hlsTimeline: null, durationSec: null };
+  }
+  // Fallback byte-range check for huge direct MP4/MKV streams where ffprobe timed out
   try {
     const r = await fetch(cand.streamUrl, {
       headers: { Range: 'bytes=0-2047', 'User-Agent': CHROME_UA },
@@ -487,7 +491,11 @@ async function probeRecapStreamCandidateHealth(
     });
     if (r.ok || r.status === 206) {
       const ct = (r.headers.get('content-type') || '').toLowerCase();
-      if (!ct.includes('text/html')) {
+      const cr = r.headers.get('content-range') || '';
+      const cl = Number(r.headers.get('content-length') || 0);
+      const totalMatch = cr.match(/\/(\d+)$/);
+      const totalBytes = totalMatch ? Number(totalMatch[1]) : cl;
+      if (!ct.includes('text/html') && totalBytes > 50 * 1024 * 1024) {
         return { healthy: true, hlsTimeline: null, durationSec: null };
       }
     }
@@ -556,18 +564,55 @@ async function resolveMovieStreamCandidatesForRecap(
     qs.delete('directOnly');
     extracted = await tryExtract(qs).catch(() => null);
   }
-  if (extracted?.streamUrl) {
-    pushCandidate(
-      buildStreamCandidateFromUrl(
-        extracted.streamUrl,
-        extracted.resolvedLang || params.preferLang || 'ES',
-        extracted.headers
-      )
-    );
-  }
-  if (Array.isArray(extracted?.tracks)) {
-    for (const tr of extracted.tracks.slice(0, 6)) {
-      const trUrl = tr.url || tr.streamUrl;
+
+  // Verify and prioritize playable tracks with /api/verify/preplay
+  if (Array.isArray(extracted?.tracks) && extracted.tracks.length > 0) {
+    try {
+      const preplayRes = await fetch(`${getLocalOrigin()}/api/verify/preplay`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channelName: params.title,
+          preferLang: params.preferLang || 'ES',
+          tracks: extracted.tracks.map((t: { id?: string; label?: string; lang?: string; sourceUrl?: string; streamUrl?: string; url?: string; resolverType?: string }, idx: number) => ({
+            id: t.id || `track_${idx}`,
+            label: t.label || params.title,
+            lang: t.lang || params.preferLang || 'ES',
+            sourceUrl: t.sourceUrl || t.streamUrl || t.url || '',
+            resolverType: t.resolverType || 'direct_mp4',
+          })),
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const preData = (await preplayRes.json().catch(() => null)) as {
+        success?: boolean;
+        resolvedStreamUrl?: string;
+        backupStreamUrl?: string | null;
+        healthyBackupUrls?: string[];
+      } | null;
+      if (preplayRes.ok && preData?.success) {
+        if (preData.resolvedStreamUrl) {
+          pushCandidate(
+            buildStreamCandidateFromUrl(preData.resolvedStreamUrl, params.preferLang || 'ES')
+          );
+        }
+        if (preData.backupStreamUrl) {
+          pushCandidate(
+            buildStreamCandidateFromUrl(preData.backupStreamUrl, params.preferLang || 'ES')
+          );
+        }
+        if (Array.isArray(preData.healthyBackupUrls)) {
+          for (const u of preData.healthyBackupUrls) {
+            pushCandidate(buildStreamCandidateFromUrl(u, params.preferLang || 'ES'));
+          }
+        }
+      }
+    } catch {
+      // ignore preplay error, fall through to track URLs
+    }
+
+    for (const tr of extracted.tracks) {
+      const trUrl = (tr as { sourceUrl?: string }).sourceUrl || tr.streamUrl || tr.url;
       if (trUrl) {
         pushCandidate(
           buildStreamCandidateFromUrl(
@@ -578,6 +623,16 @@ async function resolveMovieStreamCandidatesForRecap(
         );
       }
     }
+  }
+
+  if (extracted?.streamUrl) {
+    pushCandidate(
+      buildStreamCandidateFromUrl(
+        extracted.streamUrl,
+        extracted.resolvedLang || params.preferLang || 'ES',
+        extracted.headers
+      )
+    );
   }
   return candidates;
 }
@@ -1730,9 +1785,10 @@ async function renderSceneSegmentFast(opts: {
   }
 
   // 3) CLEAN GUIDED CINEMA TRANSCODE (burned-in explanatory subtitles, attenuated balanced audio, -threads 1)
+  const isLocal = isLocalLoopbackApiUrl(streamUrl) || streamUrl.startsWith(getLocalOrigin());
   await runSceneTranscodeFfmpeg({
     inputPath: streamUrl,
-    isLocalInput: false,
+    isLocalInput: isLocal,
     headersArgs,
     startSec,
     durationSec,
@@ -1867,7 +1923,7 @@ async function processMovieRecapJob(
       hlsTimeline: HlsMovieTimeline | null;
       durationSec: number | null;
     }> = [];
-    for (const cand of allCandidates.slice(0, 4)) {
+    for (const cand of allCandidates.slice(0, 8)) {
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
       const health = await probeRecapStreamCandidateHealth(cand, ctrl.abortController.signal);
       if (health.healthy) {
@@ -1876,13 +1932,15 @@ async function processMovieRecapJob(
           hlsTimeline: health.hlsTimeline,
           durationSec: health.durationSec,
         });
-        if (healthyEntries.length >= 2) break;
+        if (healthyEntries.length >= 3) break;
       }
     }
-    const activeEntries =
-      healthyEntries.length > 0
-        ? healthyEntries
-        : allCandidates.slice(0, 2).map((cand) => ({ cand, hlsTimeline: null, durationSec: null }));
+    if (healthyEntries.length === 0) {
+      throw new Error(
+        `No se encontró una señal de vídeo reproducible y completa para "${params.title}". Prueba a seleccionarla desde la pestaña Cine/Series o ingresa un enlace directo.`
+      );
+    }
+    const activeEntries = healthyEntries;
     const resolved = activeEntries[0].cand;
 
     if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
