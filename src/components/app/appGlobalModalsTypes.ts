@@ -105,6 +105,7 @@ export interface AppGlobalModalsLayerProps {
   setShowLegalModal: (open: boolean) => void;
   setShowDesignSystem: (open: boolean) => void;
   onOpenAdminConsole?: () => void;
+  onOpenCreatorStudio?: () => void;
   quickPool: {
     movies: CatalogMovie[];
     series: CatalogMovie[];

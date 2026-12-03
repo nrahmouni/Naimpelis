@@ -65,6 +65,7 @@ import { registerCastRoutes } from './server/routes/castRoutes.ts';
 import { registerPushRoutes } from './server/routes/pushRoutes.ts';
 import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
 import { registerDriveStreamRoutes } from './server/routes/driveStreamRoutes.ts';
+import { registerCreatorStudioRoutes } from './server/routes/creatorStudioRoutes.ts';
 import { getMovistarDaznHome } from './server/services/movistarDaznCatalogService.ts';
 import { initBelixFromEnv } from './server/services/belix/belixXtreamClient.ts';
 import {
@@ -123,6 +124,11 @@ import {
   startTeamAutoGoalDvrService,
   stopTeamAutoGoalDvrService,
 } from './server/services/teamAutoGoalDvrService.ts';
+import {
+  initServerGoogleDriveSync,
+  stopServerGoogleDriveSync,
+} from './server/services/serverGoogleDriveSync.ts';
+import { shutdownAllStudioRecordings } from './server/services/creatorStudioService.ts';
 
 // Prefer IPv4 to avoid transient container IPv6 socket resets with upstream CDNs
 dns.setDefaultResultOrder('ipv4first');
@@ -207,6 +213,7 @@ app.use(
         p.startsWith('/api/cast/media') ||
         p.startsWith('/api/drive/media/') ||
         p.startsWith('/api/clips/') ||
+        p.startsWith('/api/studio/') ||
         p.startsWith('/api/sports/match-events/stream')
       ) {
         return false;
@@ -350,6 +357,7 @@ registerEleccionesRoutes(app);
 registerPushRoutes(app);
 registerClipsRoutes(app);
 registerDriveStreamRoutes(app);
+registerCreatorStudioRoutes(app);
 registerVoiceAssistantRoutes(app, {
   getChannels: getLiveVoiceChannels,
   resolveLogoUrl: resolveOfficialChannelLogoUrl,
@@ -681,6 +689,7 @@ async function startServer() {
             setTimeout(() => {
               void prewarmTodayFootballBoard().catch((err) => logger.warn({ err }, 'prewarm_football_failed'));
               startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
+              void initServerGoogleDriveSync().catch((err) => logger.warn({ err }, 'init_drive_sync_failed'));
             }, 1800).unref?.();
             setTimeout(() => {
               void getMovistarDaznHome().catch((err) => logger.warn({ err }, 'prewarm_dazn_failed'));
@@ -767,6 +776,8 @@ const shutdownHandler = createGracefulShutdownHandler({
       destroyAllLiveDvbSessions();
       shutdownAllMatchEventWatchers();
       stopTeamAutoGoalDvrService();
+      stopServerGoogleDriveSync();
+      shutdownAllStudioRecordings();
     },
     () => closeTelemetryStore(),
   ],

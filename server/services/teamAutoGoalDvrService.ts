@@ -34,6 +34,7 @@ import {
   type HighlightsResolution,
 } from './clipFfmpegRenderer.ts';
 import { livePushHub } from './livePushHub.ts';
+import { enqueueServerDriveUpload } from './serverGoogleDriveSync.ts';
 import { probeVisualStreamHealth } from './visualStreamVerifier.ts';
 import type { FootballMatchDetails } from '../../src/types.ts';
 
@@ -1250,6 +1251,19 @@ async function renderAndPersistGoalFromWorker(
         ? `/api/clips/auto-goals/${encodeURIComponent(record.id)}/poster.jpg`
         : null,
     });
+    void enqueueServerDriveUpload({
+      riffanRefId: record.id,
+      filePath: finalMp4Path,
+      fileName: record.fileName,
+      title: `${record.title} (${record.scoreLabel})`,
+      folderKind: 'goals',
+      mimeType: 'video/mp4',
+      appProperties: {
+        homeTeam: record.homeTeam,
+        awayTeam: record.awayTeam,
+        scoreLabel: record.scoreLabel,
+      },
+    });
     logger.info(
       {
         clipId,
@@ -2170,6 +2184,19 @@ export async function compileMatchRecapFromClipsOrWorker(opts: {
       posterUrl: record.hasPoster
         ? `/api/clips/match-recaps/${encodeURIComponent(record.id)}/poster.jpg`
         : null,
+    });
+    void enqueueServerDriveUpload({
+      riffanRefId: record.id,
+      filePath: finalMp4,
+      fileName: record.fileName,
+      title: record.title,
+      folderKind: 'match_recaps',
+      mimeType: 'video/mp4',
+      appProperties: {
+        homeTeam: record.homeTeam,
+        awayTeam: record.awayTeam,
+        scoreLabel: record.scoreLabel,
+      },
     });
     logger.info({ recapId, homeTeam, awayTeam, clipsCount: clipPaths.length }, 'match_recap_saved');
     return record;

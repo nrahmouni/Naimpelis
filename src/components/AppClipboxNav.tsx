@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import {
   Bookmark,
   ChevronLeft,
+  Clapperboard,
   Film,
   Gamepad2,
   HardDrive,
@@ -288,6 +289,7 @@ interface ClipboxDrawerProps {
   onSelectWorld: (world: PrimaryWorldId) => void;
   onChangeLang: (lang: AppLanguage) => void;
   onOpenSettings: () => void;
+  onOpenCreatorStudio?: () => void;
 }
 
 export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
@@ -300,6 +302,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
   onSelectWorld,
   onChangeLang,
   onOpenSettings,
+  onOpenCreatorStudio,
 }) => {
   useBackInterceptor(open, 'clipbox-nav-drawer', onClose, { priority: 25 });
 
@@ -418,6 +421,25 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
                 </button>
               );
             })}
+            {onOpenCreatorStudio && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('medium');
+                  onClose();
+                  onOpenCreatorStudio();
+                }}
+                className="w-full min-h-11 px-3.5 rounded-xl flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-violet-100 bg-violet-600/20 hover:bg-violet-600/30 border border-violet-400/35 cursor-pointer transition-colors"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <Clapperboard className="w-4 h-4 shrink-0 text-violet-300" />
+                  <span className="truncate">
+                    {pickLang(lang, { es: 'Estudio de Vídeo Pro', ca: 'Estudi de Vídeo Pro', en: 'Pro Video Studio' })}
+                  </span>
+                </span>
+                <span className="text-[10px] font-mono text-violet-300 shrink-0">PRO</span>
+              </button>
+            )}
           </div>
         </div>
 

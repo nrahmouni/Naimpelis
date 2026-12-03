@@ -102,6 +102,7 @@ export function useAppController() {
   const [isTvPairLobby, setIsTvPairLobby] = useState<boolean>(initialRoute.isTvPairLobby);
   const [isAdsPageOpen, setIsAdsPageOpen] = useState<boolean>(Boolean(initialRoute.isAdsPage));
   const [isAdminPage, setIsAdminPage] = useState<boolean>(Boolean(initialRoute.isAdminPage));
+  const [isStudioPage, setIsStudioPage] = useState<boolean>(Boolean(initialRoute.isStudioPage));
   const [isSamsungPage, setIsSamsungPage] = useState<boolean>(Boolean(initialRoute.isSamsungPage));
   const [isWebOsPage, setIsWebOsPage] = useState<boolean>(Boolean(initialRoute.isWebOsPage));
   const [isControllerPage, setIsControllerPage] = useState<boolean>(
@@ -115,6 +116,7 @@ export function useAppController() {
     !initialRoute.isTvPairLobby &&
     !initialRoute.isAdsPage &&
     !initialRoute.isAdminPage &&
+    !initialRoute.isStudioPage &&
     !initialRoute.isSamsungPage &&
     !initialRoute.isWebOsPage &&
     !initialRoute.isControllerPage &&
@@ -207,6 +209,7 @@ export function useAppController() {
     !initialRoute.isTvPairLobby &&
     !initialRoute.isAdsPage &&
     !initialRoute.isAdminPage &&
+    !initialRoute.isStudioPage &&
     !initialRoute.isSamsungPage &&
     !initialRoute.isWebOsPage &&
     !initialRoute.isControllerPage &&
@@ -836,6 +839,8 @@ export function useAppController() {
     isAdsPageOpen,
     isAdminPage,
     setIsAdminPage,
+    isStudioPage,
+    setIsStudioPage,
     isSamsungPage,
     setIsSamsungPage,
     isWebOsPage,
@@ -1011,6 +1016,7 @@ export function useAppController() {
       !isTvPairLobby &&
       !isAdsPageOpen &&
       !isAdminPage &&
+      !isStudioPage &&
       !isSamsungPage &&
       !isWebOsPage &&
       !isControllerPage &&
@@ -1055,6 +1061,7 @@ export function useAppController() {
     effectiveView, isDesktopLayout, isFramedMobileOnPc, toggleViewMode, authUser, authLoading,
     profileHubOpen, setProfileHubOpen, profileHubTab, setProfileHubTab, isTvMode, setIsTvMode,
     isTvPairLobby, setIsTvPairLobby, isAdsPageOpen, setIsAdsPageOpen, isAdminPage, setIsAdminPage,
+    isStudioPage, setIsStudioPage,
     isSamsungPage, setIsSamsungPage, isWebOsPage, setIsWebOsPage, isControllerPage, setIsControllerPage, controllerPairCode,
     isCastPage, setIsCastPage, castPairCode,
     setTvAuthToken, savedRooms,

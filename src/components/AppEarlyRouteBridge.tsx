@@ -9,6 +9,7 @@ export const AppEarlyRouteBridge: React.FC<{
     showDesignSystem,
     isAdsPageOpen,
     isAdminPage,
+    isStudioPage,
     isSamsungPage,
     isWebOsPage,
     isControllerPage,
@@ -41,6 +42,7 @@ export const AppEarlyRouteBridge: React.FC<{
     setShowDesignSystem,
     setIsAdsPageOpen,
     setIsAdminPage,
+    setIsStudioPage,
     setIsSamsungPage,
     setIsWebOsPage,
     setIsControllerPage,
@@ -67,6 +69,7 @@ export const AppEarlyRouteBridge: React.FC<{
       showDesignSystem={showDesignSystem}
       isAdsPageOpen={isAdsPageOpen}
       isAdminPage={isAdminPage}
+      isStudioPage={isStudioPage}
       isSamsungPage={isSamsungPage}
       isWebOsPage={isWebOsPage}
       isControllerPage={isControllerPage}
@@ -106,6 +109,7 @@ export const AppEarlyRouteBridge: React.FC<{
       setShowDesignSystem={setShowDesignSystem}
       setIsAdsPageOpen={setIsAdsPageOpen}
       setIsAdminPage={setIsAdminPage}
+      setIsStudioPage={setIsStudioPage}
       setIsSamsungPage={setIsSamsungPage}
       setIsWebOsPage={setIsWebOsPage}
       setIsControllerPage={setIsControllerPage}

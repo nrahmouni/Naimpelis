@@ -42,6 +42,9 @@ const NativeCinemaPlayer = lazyWithRetry(() =>
 const AdminConsolePage = lazyWithRetry(() =>
   import('./admin/AdminConsolePage').then((m) => ({ default: m.AdminConsolePage }))
 );
+const CreatorStudioPage = lazyWithRetry(() =>
+  import('./studio/CreatorStudioPage').then((m) => ({ default: m.CreatorStudioPage }))
+);
 const SamsungTvGuidePage = lazyWithRetry(() =>
   import('./samsung/SamsungTvGuidePage').then((m) => ({ default: m.SamsungTvGuidePage }))
 );
@@ -59,6 +62,7 @@ interface AppEarlyRouteViewProps {
   showDesignSystem: boolean;
   isAdsPageOpen: boolean;
   isAdminPage: boolean;
+  isStudioPage: boolean;
   isSamsungPage: boolean;
   isWebOsPage: boolean;
   isControllerPage: boolean;
@@ -98,6 +102,7 @@ interface AppEarlyRouteViewProps {
   setShowDesignSystem: (open: boolean) => void;
   setIsAdsPageOpen: (open: boolean) => void;
   setIsAdminPage: (open: boolean) => void;
+  setIsStudioPage: (open: boolean) => void;
   setIsSamsungPage: (open: boolean) => void;
   setIsWebOsPage: (open: boolean) => void;
   setIsControllerPage: (open: boolean) => void;
@@ -146,6 +151,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   showDesignSystem,
   isAdsPageOpen,
   isAdminPage,
+  isStudioPage,
   isSamsungPage,
   isWebOsPage,
   isControllerPage,
@@ -185,6 +191,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   setShowDesignSystem,
   setIsAdsPageOpen,
   setIsAdminPage,
+  setIsStudioPage,
   setIsSamsungPage,
   setIsWebOsPage,
   setIsControllerPage,
@@ -351,6 +358,28 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
     );
   }
 
+  if (isStudioPage) {
+    return (
+      <React.Suspense fallback={null}>
+        <CreatorStudioPage
+          authUser={authUser}
+          authLoading={authLoading}
+          onGoogleSignIn={onGoogleSignIn}
+          onGoogleSignOut={onGoogleSignOut}
+          onExitStudio={() => {
+            setIsStudioPage(false);
+            if (
+              typeof window !== 'undefined' &&
+              window.location.pathname.toLowerCase().startsWith('/studio')
+            ) {
+              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
+            }
+          }}
+        />
+      </React.Suspense>
+    );
+  }
+
   if (showDesignSystem) {
     return (
       <React.Suspense fallback={null}>
@@ -467,6 +496,10 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
           onOpenAdsPage={() => {
             setIsAdsPageOpen(true);
             if (typeof window !== 'undefined') window.history.pushState({}, '', '/ads');
+          }}
+          onOpenCreatorStudio={() => {
+            setIsStudioPage(true);
+            if (typeof window !== 'undefined') window.history.pushState({}, '', '/studio');
           }}
         />
       </MotionConfig>

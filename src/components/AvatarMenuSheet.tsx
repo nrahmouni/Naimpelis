@@ -4,8 +4,8 @@ import type { AppLanguage } from '../types';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { BottomSheet } from './ui/DesignSystem';
-import { HardDrive, ShieldCheck } from 'lucide-react';
-import { isDefaultAdminEmail } from '../shared/adminAccess';
+import { Clapperboard, HardDrive, ShieldCheck } from 'lucide-react';
+import { isCreatorStudioOwner, isDefaultAdminEmail } from '../shared/adminAccess';
 import {
   RiffanBellIcon,
   RiffanBookmarkIcon,
@@ -41,6 +41,7 @@ interface AvatarMenuSheetProps {
   onOpenSettings: () => void;
   onOpenInstallApp?: () => void;
   onOpenAdminConsole?: () => void;
+  onOpenCreatorStudio?: () => void;
   inRoom?: boolean;
   sessionMode?: 'solo' | 'party';
   roomName?: string;
@@ -70,6 +71,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
   onOpenSettings,
   onOpenInstallApp,
   onOpenAdminConsole,
+  onOpenCreatorStudio,
   inRoom = false,
   sessionMode = 'party',
   roomName,
@@ -226,6 +228,26 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
       onClick: onOpenSettings,
       badge: null as React.ReactNode,
     },
+    ...(onOpenCreatorStudio &&
+    isCreatorStudioOwner(authUser?.email)
+      ? [
+          {
+            id: 'creator-studio',
+            iconEl: <Clapperboard className="w-5 h-5 text-violet-300 shrink-0" />,
+            label: pickLang(lang, {
+              es: 'Estudio de Vídeo Pro',
+              ca: 'Estudi de Vídeo Pro',
+              en: 'Pro Video Studio',
+            }),
+            onClick: onOpenCreatorStudio,
+            badge: (
+              <span className="px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 text-[10px] font-mono font-bold">
+                STUDIO
+              </span>
+            ) as React.ReactNode,
+          },
+        ]
+      : []),
     ...(onOpenAdminConsole &&
     isDefaultAdminEmail(authUser?.email)
       ? [

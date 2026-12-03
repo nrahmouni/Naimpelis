@@ -4,10 +4,12 @@ import { motion } from 'motion/react';
 import {
   Check,
   ChevronDown,
+  Clapperboard,
   Download,
   Settings,
   Shuffle,
 } from 'lucide-react';
+import { isCreatorStudioOwner } from '../shared/adminAccess';
 import { AppLanguage } from '../types';
 import { pickLang, formatRoomTitle } from '../utils/i18n';
 import {
@@ -57,6 +59,7 @@ interface LobbyScreenProps {
   onOpenTvPairLobby?: () => void;
   onOpenAdsPage?: () => void;
   onOpenLinkDevice?: () => void;
+  onOpenCreatorStudio?: () => void;
 }
 
 const LANG_OPTIONS: Array<{
@@ -109,6 +112,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onEnterRoom,
   onOpenTvPairLobby,
   onOpenLinkDevice,
+  onOpenCreatorStudio,
 }) => {
   const [name, setName] = useState(
     authUser?.displayName?.trim() ||
@@ -707,18 +711,40 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       </span>
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      data-tv-focusable="true"
-                      onClick={() => {
-                        triggerHaptic('light');
-                        onOpenLinkDevice?.();
-                      }}
-                      className={`w-full min-h-[44px] px-4 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-400/35 text-xs font-semibold text-emerald-200 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all ${TV_FOCUS_CLASS}`}
-                    >
-                      <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span>{authUser.displayName || 'Google'}</span>
-                    </button>
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        data-tv-focusable="true"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          onOpenLinkDevice?.();
+                        }}
+                        className={`w-full min-h-[44px] px-4 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-400/35 text-xs font-semibold text-emerald-200 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all ${TV_FOCUS_CLASS}`}
+                      >
+                        <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>{authUser.displayName || 'Google'}</span>
+                      </button>
+                      {onOpenCreatorStudio && isCreatorStudioOwner(authUser.email) && (
+                        <button
+                          type="button"
+                          data-tv-focusable="true"
+                          onClick={() => {
+                            triggerHaptic('medium');
+                            onOpenCreatorStudio();
+                          }}
+                          className={`w-full min-h-[44px] px-4 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-400/45 text-xs font-display font-bold text-violet-100 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all ${TV_FOCUS_CLASS}`}
+                        >
+                          <Clapperboard className="w-4 h-4 text-violet-300 shrink-0" />
+                          <span>
+                            {pickLang(lang, {
+                              es: 'Abrir Estudio de Vídeo Pro',
+                              ca: 'Obrir Estudi de Vídeo Pro',
+                              en: 'Open Pro Video Studio',
+                            })}
+                          </span>
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 

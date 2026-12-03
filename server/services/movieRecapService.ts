@@ -21,6 +21,7 @@ import {
   runFfmpegClipRenderWithTextFallback,
   sanitizeClipText,
 } from './clipFfmpegRenderer.ts';
+import { enqueueServerDriveUpload } from './serverGoogleDriveSync.ts';
 
 const STORAGE_ROOT = process.env.MOVIE_RECAP_STORAGE_DIR
   ? path.resolve(process.env.MOVIE_RECAP_STORAGE_DIR)
@@ -2094,6 +2095,16 @@ async function processMovieRecapJob(
           partRec.videoUrl = `/api/clips/movie-recap/${encodeURIComponent(jobId)}/video/${partPlan.partKey}.mp4`;
         }
       });
+      const safeMovieName = params.title.replace(/[^\w\s-]/g, '').trim() || 'Pelicula';
+      void enqueueServerDriveUpload({
+        riffanRefId: `${jobId}:${partPlan.partKey}`,
+        filePath: partOutPath,
+        fileName: `${safeMovieName} - Parte ${partPlan.partNumber} - ${partPlan.actTitle}.mp4`,
+        title: `${params.title} · Parte ${partPlan.partNumber}`,
+        folderKind: 'movie_recaps',
+        subfolderName: params.title,
+        mimeType: 'video/mp4',
+      });
     }
 
     if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
@@ -2163,6 +2174,15 @@ async function processMovieRecapJob(
         j.masterUrl = `/api/clips/movie-recap/${encodeURIComponent(jobId)}/video/master.mp4`;
         j.progressPct = 100;
         j.statusMessage = `Resumen guiado de ${targetDurationMin} min listo (${j.parts.length} actos + completo)`;
+      });
+      void enqueueServerDriveUpload({
+        riffanRefId: `${jobId}:master`,
+        filePath: masterOutPath,
+        fileName: `${params.title.replace(/[^\w\s-]/g, '').trim() || 'Pelicula'} - Resumen Completo ${targetDurationMin}min.mp4`,
+        title: `${params.title} · Resumen Completo ${targetDurationMin}min`,
+        folderKind: 'movie_recaps',
+        subfolderName: params.title,
+        mimeType: 'video/mp4',
       });
     }
   } catch (err) {
@@ -2538,6 +2558,15 @@ export async function retryMovieRecapPart(
             j.masterUrl = `/api/clips/movie-recap/${encodeURIComponent(jobId)}/video/master.mp4`;
             j.progressPct = 100;
             j.statusMessage = `Resumen guiado de ${targetDurationMin} min listo (${j.parts.length} actos + completo)`;
+          });
+          void enqueueServerDriveUpload({
+            riffanRefId: `${jobId}:master`,
+            filePath: masterOutPath,
+            fileName: `${currentJob.title.replace(/[^\w\s-]/g, '').trim() || 'Pelicula'} - Resumen Completo ${targetDurationMin}min.mp4`,
+            title: `${currentJob.title} · Resumen Completo ${targetDurationMin}min`,
+            folderKind: 'movie_recaps',
+            subfolderName: currentJob.title,
+            mimeType: 'video/mp4',
           });
           return;
         }

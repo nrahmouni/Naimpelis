@@ -133,6 +133,7 @@ export default defineConfig(() => {
             '**/*threeProHelpers*',
             '**/*feature-games*',
             '**/*feature-admin*',
+            '**/*feature-studio*',
           ],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
@@ -294,7 +295,7 @@ export default defineConfig(() => {
         resolveDependencies: (_filename, deps) =>
           deps.filter(
             (dep) =>
-              !/(vendor-pixi|vendor-three|threeProHelpers|draco_decoder|feature-games|feature-admin)/i.test(
+              !/(vendor-pixi|vendor-three|threeProHelpers|draco_decoder|feature-games|feature-admin|feature-studio)/i.test(
                 dep
               )
           ),
@@ -367,6 +368,9 @@ export default defineConfig(() => {
             }
             if (id.includes('/src/components/admin/')) {
               return 'feature-admin';
+            }
+            if (id.includes('/src/components/studio/')) {
+              return 'feature-studio';
             }
           },
         },

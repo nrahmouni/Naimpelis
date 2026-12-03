@@ -26,6 +26,7 @@ import {
 } from './components/AppClipboxNav';
 import { SectionErrorBoundary } from './components/ui/SectionErrorBoundary';
 import { ensureXtreamCatalogSyncStarted } from './hooks/useXtreamProvidersCatalog';
+import { isCreatorStudioOwner } from './shared/adminAccess';
 
 const PartySidebar = lazyWithRetry(() =>
   import('./components/PartySidebar').then((m) => ({ default: m.PartySidebar }))
@@ -40,7 +41,7 @@ export function App() {
     effectiveView, isDesktopLayout, isFramedMobileOnPc, toggleViewMode,
     authUser, authLoading,
     isTvMode, isTvPairLobby, isAdsPageOpen,
-    isAdminPage, isSamsungPage, isWebOsPage,
+    isAdminPage, isStudioPage, setIsStudioPage, isSamsungPage, isWebOsPage,
     isControllerPage, isCastPage,
     tvClaimStatus, setSmartTvModalOpen,
     quickPool, reducedMotion, activeWorld,
@@ -183,7 +184,7 @@ export function App() {
   }, [friendNoticeTimerRef, setFriendAddedNotice]);
 
   const isEarlyRoute =
-    isCastPage || isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
+    isCastPage || isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || isStudioPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
 
   const handleOpenMusicWorldFromBar = useCallback(() => {
     if (!inRoom && !hasEnteredApp) {
@@ -580,6 +581,14 @@ export function App() {
             }}
             onChangeLang={setLang}
             onOpenSettings={() => setSettingsSheetOpen(true)}
+            onOpenCreatorStudio={
+              isCreatorStudioOwner(authUser?.email)
+                ? () => {
+                    setIsStudioPage(true);
+                    if (typeof window !== 'undefined') window.history.pushState({}, '', '/studio');
+                  }
+                : undefined
+            }
           />
 
           {!isMobileChatWithKeyboard &&

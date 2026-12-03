@@ -689,6 +689,7 @@ export const SYSTEM_RESERVED_SLUGS = new Set([
   'auth-bridge',
   'design-system',
   'admin',
+  'studio',
   'samsung',
   'webos',
   'lg',
@@ -727,7 +728,7 @@ export const ALL_RESERVED_SLUGS = new Set<string>([
 
 export type AppRouteTarget =
   | { kind: 'home'; roomId?: string }
-  | { kind: 'system'; systemType: 'tv' | 'ads' | 'auth-bridge' | 'design-system' | 'admin' | 'samsung' | 'webos' | 'controller' | 'cast'; roomId?: string; pairCode?: string; castCode?: string }
+  | { kind: 'system'; systemType: 'tv' | 'ads' | 'auth-bridge' | 'design-system' | 'admin' | 'studio' | 'samsung' | 'webos' | 'controller' | 'cast'; roomId?: string; pairCode?: string; castCode?: string }
   | { kind: 'room'; roomId: string; gameType?: string; isTvMode?: boolean }
   | {
       kind: 'world';
@@ -837,6 +838,9 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
   }
   if (seg0 === 'admin') {
     return { kind: 'system', systemType: 'admin', roomId: queryRoomId };
+  }
+  if (seg0 === 'studio') {
+    return { kind: 'system', systemType: 'studio', roomId: queryRoomId };
   }
   if (seg0 === 'samsung' || params.get('samsung') === '1') {
     return { kind: 'system', systemType: 'samsung', roomId: queryRoomId };

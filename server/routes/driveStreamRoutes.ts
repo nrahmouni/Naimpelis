@@ -3,6 +3,16 @@ import { Readable } from 'stream';
 import express from 'express';
 import { createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
+import {
+  requireCreatorStudioOwner,
+  type StudioSessionClaims,
+} from '../services/creatorStudioAuth.ts';
+import {
+  clearLiveOwnerDriveSession,
+  flushServerDriveOutbox,
+  getServerDriveSyncStatus,
+  setLiveOwnerDriveSession,
+} from '../services/serverGoogleDriveSync.ts';
 
 const DRIVE_FILE_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
 const TICKET_ID_RE = /^[a-f0-9-]{20,64}$/i;
@@ -167,5 +177,64 @@ export function registerDriveStreamRoutes(app: express.Application): void {
   });
   app.head('/api/drive/media/:ticketId', (req, res) => {
     void handleDriveMedia(req, res);
+  });
+
+  // Owner-authenticated 24/7 Server Google Drive Sync Bridge & Persistent Outbox
+  app.get('/api/drive/server-sync/status', ticketRateLimit, requireCreatorStudioOwner, async (_req, res) => {
+    try {
+      const status = await getServerDriveSyncStatus();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, status });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: (err as Error)?.message || 'Error consultando sync de Drive.' });
+    }
+  });
+
+  app.post(
+    '/api/drive/server-sync/session',
+    ticketRateLimit,
+    express.json({ limit: '16kb' }),
+    requireCreatorStudioOwner,
+    async (req, res) => {
+      try {
+        const claims = (req as express.Request & { studioClaims?: StudioSessionClaims }).studioClaims;
+        const accessToken = String(req.body?.accessToken || '').trim();
+        const expiresInSecRaw = Number(req.body?.expiresInSec || 3300);
+        if (!accessToken || accessToken.length < 20 || accessToken.length > 4096) {
+          res.status(400).json({ ok: false, error: 'Token OAuth de Google Drive inválido.' });
+          return;
+        }
+        const status = await setLiveOwnerDriveSession({
+          accessToken,
+          email: claims?.email || String(req.body?.email || ''),
+          expiresInSec: Number.isFinite(expiresInSecRaw) ? expiresInSecRaw : 3300,
+        });
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true, status });
+      } catch (err) {
+        res.status(400).json({ ok: false, error: (err as Error)?.message || 'No se pudo sincronizar sesión Drive.' });
+      }
+    }
+  );
+
+  app.delete('/api/drive/server-sync/session', ticketRateLimit, requireCreatorStudioOwner, async (_req, res) => {
+    try {
+      const status = await clearLiveOwnerDriveSession();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, status });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: (err as Error)?.message || 'Error desconectando sync.' });
+    }
+  });
+
+  app.post('/api/drive/server-sync/flush', ticketRateLimit, requireCreatorStudioOwner, async (_req, res) => {
+    try {
+      const result = await flushServerDriveOutbox();
+      const status = await getServerDriveSyncStatus();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, result, status });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: (err as Error)?.message || 'Error sincronizando cola de Drive.' });
+    }
   });
 }

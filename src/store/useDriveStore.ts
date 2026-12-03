@@ -5,6 +5,8 @@ import {
   deleteFileFromGoogleDrive,
   disconnectGoogleDrive,
   DriveAuthRequiredError,
+  fetchServerDriveSyncStatus,
+  flushServerDriveSync,
   getInMemoryDriveToken,
   initDriveAuthCleanup,
   listRiffanDriveLibrary,
@@ -13,6 +15,7 @@ import {
   signInWithGoogleDrive,
   uploadBlobResumableToDrive,
   uploadUrlResourceToDrive,
+  type ClientServerDriveSyncStatus,
   type DriveLibraryItem,
   type RiffanDriveFolderKind,
   type RiffanDriveFolders,
@@ -152,6 +155,8 @@ interface DriveStoreState {
   matchRecaps: ServerMatchRecapClient[];
   movieRecapModalOpen: boolean;
   movieRecapSeed: CatalogMovie | null;
+  serverSyncStatus: ClientServerDriveSyncStatus | null;
+  syncingOutbox: boolean;
 
   openMovieRecapModal: (seed?: CatalogMovie | null) => void;
   closeMovieRecapModal: () => void;
@@ -159,6 +164,8 @@ interface DriveStoreState {
   connectDrive: () => Promise<boolean>;
   disconnectDrive: () => Promise<void>;
   refreshDriveLibrary: () => Promise<void>;
+  refreshServerSyncStatus: () => Promise<void>;
+  flushServerOutbox: () => Promise<{ flushed: number; pendingCount: number } | null>;
   requestUserConfirmation: (opts: {
     action: 'delete' | 'overwrite';
     title: string;
@@ -338,17 +345,23 @@ async function fetchClipApiJson<T>(
 }
 
 export const useDriveStore = create<DriveStoreState>((set, get) => {
-  initDriveAuthCleanup(() => {
-    set({
-      isConnected: false,
-      needsAuth: true,
-      userEmail: '',
-      userName: '',
-      userPhoto: null,
-      folderIds: null,
-      libraryItems: [],
-    });
-  });
+  initDriveAuthCleanup(
+    () => {
+      set({
+        isConnected: false,
+        needsAuth: true,
+        userEmail: '',
+        userName: '',
+        userPhoto: null,
+        folderIds: null,
+        libraryItems: [],
+        serverSyncStatus: null,
+      });
+    },
+    () => {
+      void get().refreshServerSyncStatus();
+    }
+  );
 
   const handleDriveAuthFailure = (err: unknown): boolean => {
     if (err instanceof DriveAuthRequiredError) {
@@ -381,6 +394,8 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
     matchRecaps: [],
     movieRecapModalOpen: false,
     movieRecapSeed: null,
+    serverSyncStatus: null,
+    syncingOutbox: false,
 
     openMovieRecapModal: (seed = null) => {
       set({ movieRecapModalOpen: true, movieRecapSeed: seed });
@@ -412,8 +427,12 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
           userName: user.displayName,
           userPhoto: user.photoURL,
           authError: null,
+          serverSyncStatus: user.serverSyncStatus ?? get().serverSyncStatus,
         });
-        await get().refreshDriveLibrary();
+        await Promise.all([
+          get().refreshDriveLibrary(),
+          get().refreshServerSyncStatus(),
+        ]);
         return true;
       } catch (err) {
         set({
@@ -438,6 +457,32 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
         libraryItems: [],
         authError: null,
       });
+      void get().refreshServerSyncStatus();
+    },
+
+    refreshServerSyncStatus: async () => {
+      const status = await fetchServerDriveSyncStatus();
+      if (status) {
+        set({ serverSyncStatus: status });
+      }
+    },
+
+    flushServerOutbox: async () => {
+      set({ syncingOutbox: true });
+      try {
+        const res = await flushServerDriveSync();
+        if (res?.status) {
+          set({ serverSyncStatus: res.status });
+        } else {
+          await get().refreshServerSyncStatus();
+        }
+        if (res && res.flushed > 0 && getInMemoryDriveToken()) {
+          void get().refreshDriveLibrary();
+        }
+        return res ? { flushed: res.flushed, pendingCount: res.pendingCount } : null;
+      } finally {
+        set({ syncingOutbox: false });
+      }
     },
 
     refreshDriveLibrary: async () => {

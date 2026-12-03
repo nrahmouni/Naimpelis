@@ -57,6 +57,7 @@ export function parseRoomFromWindow(): {
   isTvPairLobby: boolean;
   isAdsPage?: boolean;
   isAdminPage?: boolean;
+  isStudioPage?: boolean;
   isSamsungPage?: boolean;
   isWebOsPage?: boolean;
   isControllerPage?: boolean;
@@ -76,6 +77,7 @@ export function parseRoomFromWindow(): {
       isTvPairLobby: false,
       isAdsPage: false,
       isAdminPage: false,
+      isStudioPage: false,
       isSamsungPage: false,
       isWebOsPage: false,
       isControllerPage: false,
@@ -134,6 +136,20 @@ export function parseRoomFromWindow(): {
         isTvPairLobby: false,
         isAdsPage: false,
         isAdminPage: true,
+        isStudioPage: false,
+        isSamsungPage: false,
+        routeTarget: target,
+        isDedicatedEntry: false,
+      };
+    }
+    if (target.systemType === 'studio') {
+      return {
+        roomId: '',
+        isTvMode: false,
+        isTvPairLobby: false,
+        isAdsPage: false,
+        isAdminPage: false,
+        isStudioPage: true,
         isSamsungPage: false,
         routeTarget: target,
         isDedicatedEntry: false,
