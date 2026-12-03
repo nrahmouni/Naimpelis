@@ -212,3 +212,21 @@ export function parseTrackQualityScore(quality?: string, label?: string): number
   return fromLabel ?? 160;
 }
 
+export function formatSportsAudioTrackName(name: string, lang = '', idx = 0): string {
+  const clean = String(name || '').toLowerCase().trim();
+  const rawLang = String(lang || '').toUpperCase();
+  if (/cadena\s*ser|\bser\b/i.test(clean)) return 'Cadena SER';
+  if (/cadena\s*cope|\bcope\b/i.test(clean)) return 'Cadena COPE';
+  if (/onda\s*cero|ondacero/i.test(clean)) return 'Onda Cero';
+  if (/radio\s*marca|\bmarca\b/i.test(clean)) return 'Radio Marca';
+  if (/rac\s*1|catalunya\s*r/i.test(clean)) return 'RAC1 / Cat Ràdio';
+  if (/ambiente|ambient|estadio|crowd|efx|stadium/i.test(clean)) return 'Sonido Ambiente';
+  if (/espanol|español|castellano|spanish/i.test(clean)) {
+    return idx === 0 ? 'TV Principal (Castellano)' : 'Comentarios Español';
+  }
+  if (idx === 0) return 'TV Principal';
+  if (idx === 1) return 'Radio 1 / Comentarios';
+  if (idx === 2) return 'Sonido Ambiente / Pista 3';
+  return name || (rawLang ? `${rawLang} ${idx + 1}` : `Audio ${idx + 1}`);
+}
+

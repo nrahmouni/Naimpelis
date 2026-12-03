@@ -880,9 +880,75 @@ function buildSortedCategoryList<T extends { categoryName: string }>(
     .map(([id, val]) => ({ id, name: val.name, count: val.count }));
 }
 
+function getProviderFreeSlotsFast(providerId: string): number {
+  const cfg = getDefaultProviderById(providerId);
+  const rankedAcc = cfg ? getRotatedAccountOrder(cfg)[0] : undefined;
+  const accMeta = rankedAcc
+    ? accountMetaMap.get(buildAccountMetaKey(providerId, rankedAcc.account))
+    : undefined;
+  return accMeta
+    ? Math.max(0, (accMeta.maxConnections || 1) - (accMeta.activeCons || 0))
+    : 1;
+}
+
+function computeLiveBrowserRankScore(opts: {
+  providerId: string;
+  streamId: string;
+  name: string;
+  categoryName: string;
+  playbackUrl: string;
+  lang: ProviderTrackLang;
+  qualityTag: string;
+  qScore: number;
+  tier?: '4k' | 'fhd' | 'hd' | 'sd';
+}): {
+  effectiveQScore: number;
+  healthBonus: number;
+  freeSlotsBonus: number;
+} {
+  const hay = `${opts.name} ${opts.categoryName}`.toLowerCase();
+  const isHevcOrRaw = /\b(?:hevc|h\.?265|x265|raw)\b/i.test(hay);
+  const is4k = opts.tier === '4k' || opts.qScore >= 390 || /\b(?:4k|uhd|2160)\b/i.test(opts.qualityTag);
+  let effectiveQScore = 240;
+  if (isHevcOrRaw) {
+    effectiveQScore = 90;
+  } else if (opts.tier === 'fhd' || opts.qScore >= 280) {
+    effectiveQScore = 360;
+  } else if (opts.tier === 'hd' && /720/i.test(opts.qualityTag)) {
+    effectiveQScore = 310;
+  } else if (is4k) {
+    effectiveQScore = 150;
+  } else if (opts.qScore <= 110) {
+    effectiveQScore = 110;
+  }
+
+  const streamKey = `${opts.providerId}:${opts.streamId}`;
+  const isBroken = Boolean(brokenLiveStreamCache.get(streamKey));
+  const probe = liveHealthProbeCache.get(streamKey);
+  const chHealth = channelHealthMonitor.getTrackHealth(opts.playbackUrl);
+
+  let healthBonus = 0;
+  if (isBroken || (probe && !probe.ok) || chHealth?.status === 'down') {
+    healthBonus -= 500_000;
+  } else if (chHealth?.status === 'degraded') {
+    healthBonus -= 10_000;
+  } else if (probe?.ok) {
+    healthBonus += probe.mseIncompatible ? -40_000 : 80_000;
+    if ((probe.fps || 0) >= 45) healthBonus += 15_000;
+    if ((probe.height || 0) >= 1000) healthBonus += 10_000;
+  }
+
+  const freeSlots = getProviderFreeSlotsFast(opts.providerId);
+  const isSingleSlotStrict = opts.providerId === 'sult-vo';
+  const freeSlotsBonus = freeSlots > 0 ? (isSingleSlotStrict ? 25 : 150) : -250;
+
+  return { effectiveQScore, healthBonus, freeSlotsBonus };
+}
+
 function buildBrowseGroupKey(
   tab: 'live' | 'movies' | 'series',
-  item: ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem
+  item: ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem,
+  lang?: ProviderTrackLang
 ): string {
   const parsed = extractStrictNormalizedVariants(item.name);
   let base = parsed.variants[0] || normalizeProviderSearchText(item.name);
@@ -891,7 +957,14 @@ function buildBrowseGroupKey(
     .replace(/\b(?:50fps|60fps|25fps|hdr10?\+?|dolby\s*vision|h264|h265|hevc|raw|backup|alt|option\s*\d+)\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (tab !== 'live' && 'year' in item && item.year) {
+  if (tab === 'live') {
+    const resolvedLang =
+      lang || (item.langTag as ProviderTrackLang | undefined) || inferProviderTrackLang(item.categoryName, item.name);
+    const langScope =
+      resolvedLang === 'CAT' || resolvedLang === 'VOSE' ? 'ES' : resolvedLang || 'OTHER';
+    return `${langScope}::${base || item.id}`;
+  }
+  if ('year' in item && item.year) {
     return `${base}::${item.year}`;
   }
   return base || item.id;
@@ -1017,6 +1090,12 @@ export function browseWarmProviderCatalog(opts: BrowseWarmProviderCatalogOptions
 
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
+      if (tab === 'live') {
+        const liveItem = item as ProviderLiveItem;
+        if (DEAD_XTREAM_STREAM_IDS.has(`${liveItem.providerId}:${liveItem.streamId}`)) {
+          continue;
+        }
+      }
       fullListForCategories.push(item);
       if (categoryFilter !== 'all' && item.categoryName.trim().toLowerCase() !== categoryFilter) {
         continue;
@@ -1046,10 +1125,30 @@ export function browseWarmProviderCatalog(opts: BrowseWarmProviderCatalogOptions
       const qualityTag = item.qualityTag || qualityMeta.qualityLabel;
       const langPrio = getBrowseLangPriority(lang);
       const relScore = getProviderReliabilityScore(item.providerId);
-      const rank =
-        sortMode === 'castellano'
-          ? langPrio * 100_000 + qScore * 100 + relScore
-          : qScore * 1_000 + langPrio * 300 + relScore;
+      let rank: number;
+      if (tab === 'live') {
+        const liveItem = item as ProviderLiveItem;
+        const { effectiveQScore, healthBonus, freeSlotsBonus } = computeLiveBrowserRankScore({
+          providerId: liveItem.providerId,
+          streamId: liveItem.streamId,
+          name: liveItem.name,
+          categoryName: liveItem.categoryName,
+          playbackUrl: liveItem.playbackUrl,
+          lang,
+          qualityTag,
+          qScore,
+          tier: qualityMeta.tier,
+        });
+        rank =
+          sortMode === 'castellano'
+            ? langPrio * 100_000 + effectiveQScore * 100 + relScore + freeSlotsBonus + healthBonus
+            : effectiveQScore * 1_000 + langPrio * 300 + relScore + freeSlotsBonus + healthBonus;
+      } else {
+        rank =
+          sortMode === 'castellano'
+            ? langPrio * 100_000 + qScore * 100 + relScore
+            : qScore * 1_000 + langPrio * 300 + relScore;
+      }
 
       matched.push({ item, rank, lang, qualityTag, qualityScore: qScore });
     }
@@ -1070,7 +1169,7 @@ export function browseWarmProviderCatalog(opts: BrowseWarmProviderCatalogOptions
       }>
     >();
     for (const entry of matched) {
-      const key = buildBrowseGroupKey(tab, entry.item);
+      const key = buildBrowseGroupKey(tab, entry.item, entry.lang);
       const bucket = groups.get(key);
       if (bucket) {
         bucket.push(entry);
@@ -1406,7 +1505,14 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
   for (const cat of catalogs) {
     for (const item of cat.liveStreams) {
       const streamKey = `${cat.providerId}:${item.streamId}`;
-      if (DEAD_XTREAM_STREAM_IDS.has(streamKey) || brokenLiveStreamCache.get(streamKey)) {
+      const probe = liveHealthProbeCache.get(streamKey);
+      const chHealth = channelHealthMonitor.getTrackHealth(item.playbackUrl);
+      if (
+        DEAD_XTREAM_STREAM_IDS.has(streamKey) ||
+        brokenLiveStreamCache.get(streamKey) ||
+        (probe && !probe.ok) ||
+        chHealth?.status === 'down'
+      ) {
         continue;
       }
       if (/\b(?:adult|xxx|18\+|porn|erotic)\b/i.test(`${item.categoryName} ${item.name}`)) continue;
@@ -1432,9 +1538,13 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
           `${item.categoryName} ${item.name}`
         );
       const effectiveQualityScore = isHevcOr4k ? 140 : quality.score;
+      const freeSlotsBonus = getProviderFreeSlotsFast(cat.providerId) > 0 && cat.providerId !== 'sult-vo' ? 120 : 0;
+      const probeBonus = probe?.ok ? (probe.mseIncompatible ? -200 : 160) : 0;
       const rank =
         (lang === 'ES' ? 650 : lang === 'HK' || lang === 'TW' || lang === 'ZH' ? 420 : isSportsOrEs ? 300 : 0) +
         effectiveQualityScore +
+        freeSlotsBonus +
+        probeBonus +
         getProviderReliabilityScore(cat.providerId);
       const bucketKey = `${lang}:${normName}`;
 
@@ -2080,7 +2190,7 @@ export function injectPriorityXtreamTracksIntoChannels(
 
     for (const item of cat.liveStreams) {
       const streamKey = `${cat.providerId}:${item.streamId}`;
-      if (DEAD_XTREAM_STREAM_IDS.has(streamKey) || brokenLiveStreamCache.get(streamKey)) {
+      if (DEAD_XTREAM_STREAM_IDS.has(streamKey)) {
         continue;
       }
       const targetId = matchPrioritySpanishChannelKey(item.name, item.categoryName);
@@ -2092,19 +2202,25 @@ export function injectPriorityXtreamTracksIntoChannels(
       }
       const qMeta = inferProviderQualityMeta(item.name, item.categoryName);
       const knownHealth = channelHealthMonitor.getTrackHealth(item.playbackUrl);
-      if (knownHealth?.status === 'down') continue;
+      const isTempBroken = Boolean(brokenLiveStreamCache.get(streamKey) || knownHealth?.status === 'down');
+      const knownProbe = liveHealthProbeCache.get(streamKey);
       const isKnownHevc =
         /\/live\/ultra-vip\/(?:738727|738728|738729|720483)\b/i.test(item.playbackUrl) ||
         /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(`${item.name} ${item.categoryName}`);
-      const score = scorePriorityLiveTrack({
+      let score = scorePriorityLiveTrack({
         name: isKnownHevc && !/\bhevc\b/i.test(item.name) ? `${item.name} HEVC` : item.name,
         categoryName: item.categoryName,
         langTag: lang,
         qualityLabel: qMeta.qualityLabel,
         providerScore: getProviderReliabilityScore(cat.providerId),
-        freeSlots,
+        freeSlots: cat.providerId === 'sult-vo' && freeSlots <= 1 ? 0 : freeSlots,
         latencyMs: knownHealth?.latencyMs,
       });
+      if (isTempBroken || (knownProbe && !knownProbe.ok)) {
+        score -= 1_200;
+      } else if (knownProbe?.ok && !knownProbe.mseIncompatible) {
+        score += 180;
+      }
 
       const list = byChannelId.get(targetId) || [];
       list.push({
@@ -2666,10 +2782,10 @@ export async function resolveProviderLiveManifest(
         const baseTimeout = isTestEnv
           ? 1800
           : accountIsCooling
-          ? 1200
+          ? 1400
           : attemptIdx === 0
-          ? 1900
-          : 1300;
+          ? 2900
+          : 1700;
         const m3u8Timeout = Math.min(baseTimeout, remainingMs);
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,

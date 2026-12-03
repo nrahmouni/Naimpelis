@@ -76,16 +76,29 @@ export function isRenderedFrameGreenOrCorrupt(
 export function scoreBackupSatelliteTrack(track: StreamTrack): number {
   const url = String(track.sourceUrl || '').toLowerCase();
   const label = String(track.label || '').toLowerCase();
+  const quality = String(track.quality || '').toLowerCase();
+  const hay = `${quality} ${label} ${url}`;
+  const isHevcOr4k = /\b(?:4k|uhd|2160|hevc|h\.?265|x265|raw)\b/i.test(hay);
   let score = 0;
 
-  if (/\bdazn\b/.test(label)) score += 60;
-  if (/1080p/.test(String(track.quality || '')) || /1080p/.test(label)) score += 35;
-  if (/sat[eé]lite|\bsat\b|pig\.footunder\.online\/stream\//.test(`${label} ${url}`)) {
-    score += 30;
+  if (/\bdazn\b/.test(label)) score += 45;
+  if (/\/api\/providers\/live\/(?:ultra-vip|vod-4k|shark-pro|octopus-tv)\//.test(url)) {
+    score += 110;
+  } else if (/\/api\/providers\/live\/sult-vo\//.test(url)) {
+    score += 25;
+  } else if (/^\/api\/(?:providers\/live|iptv\/live)\//.test(url)) {
+    score += 55;
+  }
+  if (isHevcOr4k) {
+    score -= 80;
+  } else if (/1080p|fhd/.test(`${quality} ${label}`)) {
+    score += 40;
+  } else if (/720p|\bhd\b/.test(`${quality} ${label}`)) {
+    score += 28;
   }
   if (/\.m3u8(\?|$)/.test(url)) score += 28;
   if (track.lang === 'ES') score += 20;
-  if (/streamxhd|rojadirectv/.test(url)) score -= 25;
+  if (/streamxhd|rojadirectv|footunder|tilinhd/.test(url)) score -= 35;
 
   return score;
 }
@@ -164,8 +177,8 @@ export function createLivePlaybackHealthMonitor() {
         const stallDurationMs = Math.max(0, nowMs - stalledSinceMs);
         const isBlackScreen = video.videoWidth === 0 || curTime === 0;
 
-        // If video has zero dimensions or zero progress (black screen), failover immediately at 5s
-        if (isBlackScreen && stallDurationMs >= 5000 && lastStallActionTier < 3) {
+        // Allow soft_reconnect first at 6.5s and only trigger backup failover after >=10.5s stalled
+        if (isBlackScreen && stallDurationMs >= 10_500 && lastStallActionTier < 3) {
           lastStallActionTier = 3;
           return {
             action: 'switch_backup',
@@ -174,7 +187,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 8500 && lastStallActionTier < 3) {
+        if (stallDurationMs >= 11_500 && lastStallActionTier < 3) {
           lastStallActionTier = 3;
           return {
             action: 'switch_backup',
@@ -183,16 +196,16 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 5000 && lastStallActionTier < 2) {
+        if (stallDurationMs >= 6_500 && lastStallActionTier < 2) {
           lastStallActionTier = 2;
           return {
-            action: isBlackScreen ? 'switch_backup' : 'soft_reconnect',
-            reason: isBlackScreen ? 'live_stream_black_screen_failover' : 'live_stream_frozen_reconnect',
+            action: 'soft_reconnect',
+            reason: isBlackScreen ? 'live_stream_black_screen_reconnect' : 'live_stream_frozen_reconnect',
             isStalled: true,
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 2500 && lastStallActionTier < 1) {
+        if (stallDurationMs >= 2_500 && lastStallActionTier < 1) {
           lastStallActionTier = 1;
           return {
             action: 'recover_signal',

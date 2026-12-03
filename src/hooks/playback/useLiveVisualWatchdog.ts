@@ -249,8 +249,8 @@ export function useLiveVisualWatchdog({
       }
     };
 
-    // Wait 2.6s so initial buffering completes while quickly catching "Comenzará pronto" slates
-    scheduleNext(2_600);
+    // Wait 4.5s so initial buffering completes while catching "Comenzará pronto" slates reliably
+    scheduleNext(4_500);
 
     return () => {
       cancelled = true;

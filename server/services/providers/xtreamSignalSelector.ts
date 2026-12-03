@@ -206,41 +206,45 @@ export function matchPrioritySpanishChannelKey(
   if (/\bdazn\s*combat\b/.test(name)) return 'dazn-combat';
 
   // Movistar+ (strictly separate channel #1 from #2, #3, #4, #5 multiplex feeds)
-  if (/\b(?:m\.\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*2\b/.test(name)) {
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*2\b/.test(name)) {
     return 'mplus-laliga2';
   }
-  if (/\b(?:m\.\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*3\b/.test(name)) {
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*3\b/.test(name)) {
     return 'mplus-laliga3';
   }
-  if (/\b(?:m\.\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\b(?!\s*(?:[2-9]|1\d))/.test(name)) {
+  if (
+    (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\b(?!\s*(?:[2-9]|1\d))/.test(name) ||
+      /(?:^|\W)la\s*liga\s*(?:tv\b|uhd\b|fhd\b|hd\b|\W*$)/i.test(name)) &&
+    !/\bdazn\b|\bhypermotion\b|\bsmart\s*bank\b|\bsmartbank\b/i.test(name)
+  ) {
     return 'mplus-laliga';
   }
-  if (/\b(?:m\.\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:liga\s*de\s*)?campeones\s*2\b/.test(name)) {
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:liga\s*de\s*)?campeones\s*2\b/.test(name)) {
     return 'mplus-champions2';
   }
-  if (/\b(?:m\.\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:liga\s*de\s*)?campeones\s*3\b/.test(name)) {
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:liga\s*de\s*)?campeones\s*3\b/.test(name)) {
     return 'mplus-champions3';
   }
   if (
-    /\b(?:m\.\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:liga\s*de\s*)?campeones\b(?!\s*(?:[2-9]|1\d))/.test(
+    /\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:liga\s*de\s*)?campeones\b(?!\s*(?:[2-9]|1\d))/.test(
       name
     )
   ) {
     return 'mplus-champions';
   }
-  if (/\b(?:m\.\s*|la\s*liga\s*(?:tv\s*)?)hypermotion\s*2\b/.test(name)) {
+  if (/\b(?:m\.?\s*|la\s*liga\s*(?:tv\s*)?)?(?:hypermotion|smart\s*bank|smartbank)\s*2\b/.test(name)) {
     return 'mplus-hypermotion2';
   }
-  if (/\b(?:m\.\s*|la\s*liga\s*(?:tv\s*)?)hypermotion\b(?!\s*[2-9])/.test(name)) {
+  if (/\b(?:m\.?\s*|la\s*liga\s*(?:tv\s*)?)?(?:hypermotion|smart\s*bank|smartbank)\b(?!\s*[2-9])/.test(name)) {
     return 'mplus-hypermotion';
   }
-  if (/\b(?:movistar|m\+|m\.)\s*vamos\s*2\b|\b#vamos\s*2\b/.test(name)) return 'mplus-vamos2';
-  if (/\b(?:movistar|m\+|m\.)\s*vamos\b(?!\s*[2-9])|\b#vamos\b(?!\s*[2-9])/.test(name)) return 'mplus-vamos';
-  if (/\b(?:movistar|m\+|m\.)\s*deportes\s*2\b/.test(name)) return 'mplus-deportes2';
-  if (/\b(?:movistar|m\+|m\.)\s*deportes\s*3\b/.test(name)) return 'mplus-deportes3';
-  if (/\b(?:movistar|m\+|m\.)\s*deportes\s*4\b/.test(name)) return 'mplus-deportes4';
-  if (/\b(?:movistar|m\+|m\.)\s*deportes\b(?!\s*[2-9])/.test(name)) return 'mplus-deportes';
-  if (/\b(?:movistar|m\+|m\.)\s*golf\b/.test(name)) return 'mplus-golf';
+  if (/(?:^|\W)(?:movistar\s*|m\+\s*|m\.\s*)?#?\s*vamos\s*2\b/.test(name)) return 'mplus-vamos2';
+  if (/(?:^|\W)(?:movistar\s*|m\+\s*|m\.\s*)?#?\s*vamos\b(?!\s*[2-9])/.test(name)) return 'mplus-vamos';
+  if (/\b(?:movistar|m\+|m\.?)\s*deportes\s*2\b/.test(name)) return 'mplus-deportes2';
+  if (/\b(?:movistar|m\+|m\.?)\s*deportes\s*3\b/.test(name)) return 'mplus-deportes3';
+  if (/\b(?:movistar|m\+|m\.?)\s*deportes\s*4\b/.test(name)) return 'mplus-deportes4';
+  if (/\b(?:movistar|m\+|m\.?)\s*deportes\b(?!\s*[2-9])/.test(name)) return 'mplus-deportes';
+  if (/\b(?:movistar|m\+|m\.?)\s*golf\b/.test(name)) return 'mplus-golf';
   if (/\beurosport\s*1\b/.test(name)) return 'mplus-eurosport1';
   if (/\beurosport\s*2\b/.test(name)) return 'mplus-eurosport2';
   if (/\bmovistar\s*plus\+?\b|\bm\+\s*estrenos?\b|\bm\.\s*plus\b|\bm\+\s*cine\b/.test(name)) {
@@ -253,10 +257,10 @@ export function matchPrioritySpanishChannelKey(
 export const PROVIDER_RELIABILITY_SCORE: Record<string, number> = {
   'vod-4k': 200,
   'shark-pro': 195,
-  'sult-vo': 185,
-  'octopus-tv': 175,
-  'ultra-vip': 170,
-  '24tv': 115,
+  'octopus-tv': 185,
+  'ultra-vip': 180,
+  'sult-vo': 140,
+  '24tv': 110,
 };
 
 export function getProviderReliabilityScore(providerId: string): number {
@@ -281,22 +285,23 @@ export function scorePriorityLiveTrack(opts: {
   if (lang === 'ES') score += 500;
   else if (lang === 'CAT' || lang === 'VOSE') score += 260;
 
-  // Quality + codec stability weight: progressive H.264 prioritized strictly ahead of HEVC/RAW (which often fail MSE or carry E-AC3)
+  // Quality + codec stability weight: clean progressive H.264 1080p/720p beats fragile live 4K/HEVC/RAW in browser players
   const isHevcOrRaw = /\b(?:hevc|h\.?265|x265|raw)\b/i.test(hay);
   const q = String(opts.qualityLabel || '').toUpperCase();
   if (isHevcOrRaw) {
     score -= 120;
-  } else if (q.includes('4K') || q.includes('UHD')) {
-    score += 295;
   } else if (q.includes('1080') || q.includes('FHD')) {
-    score += 290;
+    score += 320;
   } else if (q.includes('720') || q.includes('HD')) {
-    score += 245;
+    score += 260;
+  } else if (q.includes('4K') || q.includes('UHD')) {
+    score += 140;
   } else {
-    score += 160;
+    score += 175;
   }
 
   if ((opts.freeSlots ?? 1) > 0) score += 120;
+  else score -= 160;
   score += Math.max(0, Math.min(200, opts.providerScore ?? 100));
 
   if (typeof opts.latencyMs === 'number' && opts.latencyMs > 0) {

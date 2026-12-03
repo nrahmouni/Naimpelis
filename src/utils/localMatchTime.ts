@@ -107,3 +107,20 @@ export function formatLocalKickoffDateLabel(
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+export function formatMinutesUntilKickoff(
+  kickoffInput?: Date | number | string | null,
+  nowMs = Date.now()
+): string | null {
+  const d = toValidDate(kickoffInput);
+  if (!d) return null;
+  const diffMs = d.getTime() - nowMs;
+  if (diffMs <= 0 || diffMs > 24 * 60 * 60 * 1000) return null;
+  const diffMins = Math.round(diffMs / 60000);
+  if (diffMins < 60) {
+    return `Empieza en ${diffMins} min`;
+  }
+  const hours = Math.floor(diffMins / 60);
+  const remainingMins = diffMins % 60;
+  return remainingMins === 0 ? `Empieza en ${hours}h` : `Empieza en ${hours}h ${remainingMins}m`;
+}

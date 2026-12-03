@@ -40,13 +40,19 @@ interface UseLiveTvAndSportsCatalogArgs {
 
 let cachedLiveTvChannels: SpanishTdtChannel[] = [];
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 7000): Promise<{ channels?: SpanishTdtChannel[] } | null> {
+async function fetchJsonWithTimeout(
+  url: string,
+  timeoutMs = 7000
+): Promise<{ iptvMeta?: { warmProviderCount?: number }; channels?: SpanishTdtChannel[] } | null> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
     if (!res.ok) return null;
-    return (await res.json()) as { channels?: SpanishTdtChannel[] };
+    return (await res.json()) as {
+      iptvMeta?: { warmProviderCount?: number };
+      channels?: SpanishTdtChannel[];
+    };
   } catch {
     return null;
   } finally {
@@ -134,6 +140,8 @@ export function useLiveTvAndSportsCatalog({
 
   const tdtRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tdtRetryCountRef = useRef(0);
+  const warmReloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const warmReloadAttemptRef = useRef(0);
   const fetchTdtInFlightRef = useRef<Promise<void> | null>(null);
   const needsTdtCatalog =
     worldMode === 'tv' ||
@@ -148,6 +156,10 @@ export function useLiveTvAndSportsCatalog({
     if (tdtRetryTimerRef.current) {
       clearTimeout(tdtRetryTimerRef.current);
       tdtRetryTimerRef.current = null;
+    }
+    if (warmReloadTimerRef.current) {
+      clearTimeout(warmReloadTimerRef.current);
+      warmReloadTimerRef.current = null;
     }
     if (fetchTdtInFlightRef.current) {
       return fetchTdtInFlightRef.current;
@@ -193,6 +205,20 @@ export function useLiveTvAndSportsCatalog({
             if (Array.isArray(json?.channels) && json.channels.length > 0) {
               buckets[key] = json.channels;
               emitMerged();
+            }
+            if (key === 'base' && json?.iptvMeta) {
+              const warmCount = Number(json.iptvMeta.warmProviderCount || 0);
+              if (warmCount > 0) {
+                warmReloadAttemptRef.current = 0;
+              } else if (needsTdtRef.current && warmReloadAttemptRef.current < 2) {
+                warmReloadAttemptRef.current += 1;
+                warmReloadTimerRef.current = setTimeout(() => {
+                  warmReloadTimerRef.current = null;
+                  if (needsTdtRef.current) {
+                    void fetchTdtCatalog();
+                  }
+                }, 3_500);
+              }
             }
           });
 
@@ -243,6 +269,10 @@ export function useLiveTvAndSportsCatalog({
       if (tdtRetryTimerRef.current) {
         clearTimeout(tdtRetryTimerRef.current);
         tdtRetryTimerRef.current = null;
+      }
+      if (warmReloadTimerRef.current) {
+        clearTimeout(warmReloadTimerRef.current);
+        warmReloadTimerRef.current = null;
       }
     };
   }, []);

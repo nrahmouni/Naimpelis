@@ -43,6 +43,59 @@ function formatSignalDisplayTitle(track: StreamTrack, idx: number, lang: AppLang
   return raw.replace(/\s*\(\s*via[^)]*\)/gi, '').trim();
 }
 
+function getSignalHealthBadge(
+  track: StreamTrack,
+  idx: number,
+  resLabel: string,
+  lang: AppLanguage
+): { label: string; badgeClass: string } {
+  const url = String(track.sourceUrl || '').toLowerCase();
+  const rawLbl = String(track.label || '').toLowerCase();
+  const is50fps =
+    /50fps|60fps/i.test(rawLbl) ||
+    /\/ultra-vip\/(?:646401|646400|646399)\b/.test(url) ||
+    (resLabel === '1080p' && /ultra-vip/i.test(url));
+  const isSultVo = /\/sult-vo\//i.test(url) || /sult[\s-]*vo/i.test(rawLbl);
+  const isVod4k = /\/vod-4k\//i.test(url) || /vod\s*4k/i.test(rawLbl);
+
+  if (idx === 0) {
+    return {
+      label: is50fps
+        ? pickLang(lang, { es: 'Principal · 50 fps', ca: 'Principal · 50 fps', en: 'Top · 50 fps' })
+        : pickLang(lang, { es: 'Recomendada #1', ca: 'Recomanada #1', en: 'Recommended #1' }),
+      badgeClass: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300',
+    };
+  }
+  if (is50fps) {
+    return {
+      label: pickLang(lang, { es: '50 fps Fluido', ca: '50 fps Fluid', en: '50 fps Smooth' }),
+      badgeClass: 'bg-[#9146FF]/20 border-[#A78BFA]/40 text-[#C4B5FD]',
+    };
+  }
+  if (isSultVo) {
+    return {
+      label: pickLang(lang, { es: '1 Conexión máx', ca: '1 Connexió màx', en: '1 Conn max' }),
+      badgeClass: 'bg-amber-500/15 border-amber-500/40 text-amber-300',
+    };
+  }
+  if (isVod4k) {
+    return {
+      label: pickLang(lang, { es: 'Respaldo HD', ca: 'Còpia HD', en: 'HD Backup' }),
+      badgeClass: 'bg-blue-500/15 border-blue-500/40 text-blue-300',
+    };
+  }
+  if (/pig\.footunder|streamxhd|footunder|tilinhd/i.test(url)) {
+    return {
+      label: pickLang(lang, { es: 'Sat / Web', ca: 'Sat / Web', en: 'Sat / Web' }),
+      badgeClass: 'bg-zinc-800/60 border-zinc-700/60 text-zinc-300',
+    };
+  }
+  return {
+    label: `${pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} #${idx + 1}`,
+    badgeClass: 'bg-white/[0.06] border-white/10 text-zinc-300',
+  };
+}
+
 export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
   lang,
   tracks,
@@ -88,7 +141,8 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         const resLabel = getResolutionBadge(tr);
         const displayTitle = formatSignalDisplayTitle(tr, idx, lang);
         const visualEntry = lookupVisualStatus(tr.sourceUrl, visualStatusByUrl);
-        return { tr, idx, langCode, qualityScore, resLabel, displayTitle, visualEntry };
+        const healthBadge = getSignalHealthBadge(tr, idx, resLabel, lang);
+        return { tr, idx, langCode, qualityScore, resLabel, displayTitle, visualEntry, healthBadge };
       })
       .sort((a, b) => {
         if (a.idx === activeTrackIndex) return -1;
@@ -262,6 +316,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                 {filteredSignals.map(({ tr, idx, langCode, resLabel, displayTitle, visualEntry }) => {
                   const active = idx === activeTrackIndex;
                   const info = LANGUAGE_LABELS[langCode] || LANGUAGE_LABELS.ES;
+                  const healthBadge = getSignalHealthBadge(tr, idx, resLabel, lang);
                   return (
                     <button
                       key={`${tr.id || 'sig'}-${idx}`}
@@ -280,8 +335,15 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                       <div className="flex items-center gap-2.5 min-w-0">
                         <FlagBadgeSvg code={info.flag} className="w-4 h-3 shrink-0" />
                         <div className="min-w-0">
-                          <div className="text-xs font-bold leading-snug text-white break-words">
-                            {displayTitle}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-bold leading-snug text-white break-words">
+                              {displayTitle}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded-md text-[9px] font-mono font-semibold border ${healthBadge.badgeClass}`}
+                            >
+                              {healthBadge.label}
+                            </span>
                           </div>
                           <div className="text-[11px] text-zinc-400 font-mono tabular-nums flex flex-wrap items-center gap-1.5">
                             <span>{info.short}</span>

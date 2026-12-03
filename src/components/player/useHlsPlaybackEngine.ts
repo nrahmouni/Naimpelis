@@ -27,6 +27,7 @@ import {
 } from '../../utils/videoPlaybackStateMachine';
 import { HlsSegmentDvrBuffer } from '../../utils/hlsSegmentDvrBuffer';
 import { saveTvGoodTrackIndex } from '../../utils/tvTrackPreferences';
+import { formatSportsAudioTrackName } from './trackLabelUtils';
 
 interface UseHlsPlaybackEngineOptions {
   lang: AppLanguage;
@@ -560,7 +561,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
         const initialAudio = (hls.audioTracks || []).map((tr, idx) => ({
           id: typeof tr.id === 'number' ? tr.id : idx,
-          name: tr.name || tr.lang || `Audio ${idx + 1}`,
+          name: formatSportsAudioTrackName(tr.name || tr.lang || `Audio ${idx + 1}`, tr.lang, idx),
           lang: (tr.lang || '').toUpperCase(),
           default: Boolean(tr.default),
         }));
@@ -574,17 +575,20 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
         videoWatchdogTimer = setTimeout(() => {
           if (cancelled || !video) return;
-          if (!video.paused && video.readyState >= 2 && video.currentTime > 1.5 && video.videoWidth === 0) {
-            if (triggerBackupSwitch('black_screen_video_width_zero')) {
-              return;
-            }
+          if (!video.paused && video.readyState >= 2 && video.currentTime > 2.5 && video.videoWidth === 0) {
             try {
               hls.recoverMediaError();
             } catch {
               // ignore
             }
+            videoWatchdogTimer = setTimeout(() => {
+              if (cancelled || !video) return;
+              if (!video.paused && video.readyState >= 2 && video.currentTime > 3.5 && video.videoWidth === 0) {
+                triggerBackupSwitch('black_screen_video_width_zero');
+              }
+            }, 3500);
           }
-        }, 5500);
+        }, 8500);
 
         if (videoState.isLive) {
           if (frameHealthInterval) clearInterval(frameHealthInterval);
@@ -658,13 +662,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 // ignore
               }
             } else if (res.action === 'soft_reconnect') {
-              const isBlackScreen = video.videoWidth === 0 || (video.currentTime || 0) < 0.1;
-              if (isBlackScreen && (videoState.tracks?.length || 0) > 1) {
-                reportQoeLiveFailover('live_black_screen_soft_reconnect');
-                if (triggerBackupSwitch('live_black_screen_soft_reconnect')) {
-                  return;
-                }
-              }
               setStreamRefreshPhase('reconnecting');
               setIsBuffering(true);
               try {
@@ -773,7 +770,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_evt, data) => {
         const mapped = (data.audioTracks || []).map((tr, idx) => ({
           id: typeof tr.id === 'number' ? tr.id : idx,
-          name: tr.name || tr.lang || `Audio ${idx + 1}`,
+          name: formatSportsAudioTrackName(tr.name || tr.lang || `Audio ${idx + 1}`, tr.lang, idx),
           lang: (tr.lang || '').toUpperCase(),
           default: Boolean(tr.default),
         }));
@@ -937,8 +934,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             setStreamRefreshPhase(liveNetworkStallBurst >= 2 ? 'reconnecting' : 'recovering');
             setIsBuffering(true);
             const isZeroFrame = video.videoWidth === 0 || (video.currentTime || 0) < 0.1;
-            const threshold = isZeroFrame ? 2 : 4;
-            if (liveNetworkStallBurst >= threshold && Date.now() - lastNonFatalRecoverAt > 2_500) {
+            const threshold = isZeroFrame ? 4 : 6;
+            if (liveNetworkStallBurst >= threshold && Date.now() - lastNonFatalRecoverAt > 5_500) {
               lastNonFatalRecoverAt = Date.now();
               if (!triggerBackupSwitch(`live_${data.details}`)) {
                 try {
@@ -946,6 +943,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 } catch {
                   // ignore
                 }
+              }
+            } else {
+              try {
+                hls.startLoad(-1);
+              } catch {
+                // ignore
               }
             }
             return;

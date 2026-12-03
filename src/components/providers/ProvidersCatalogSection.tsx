@@ -435,8 +435,9 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
     const channels: SpanishTdtChannel['channels'] = [
       {
         id: `${item.id}-hls`,
-        label: `${item.providerName} · ${item.categoryName}`,
+        label: `${item.providerName} · ${item.qualityTag || item.categoryName || 'HD'}`,
         lang: item.langTag || 'ES',
+        quality: item.qualityTag || undefined,
         sourceUrl: item.playbackUrl,
         resolverType: 'tdt_hls',
       },
@@ -448,6 +449,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         id: alt.id || `${item.id}-alt-${channels.length}`,
         label: `${alt.providerName} · ${alt.qualityTag || alt.categoryName || 'HD'}`,
         lang: alt.langTag || item.langTag || 'ES',
+        quality: alt.qualityTag || item.qualityTag || undefined,
         sourceUrl: alt.playbackUrl,
         resolverType: 'tdt_hls',
       });

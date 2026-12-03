@@ -200,8 +200,10 @@ export function mapKeyboardEventToTvAction(e: {
     case 'MediaRewind':
       return 'RW';
     case 'ChannelUp':
+    case 'PageUp':
       return 'CH_UP';
     case 'ChannelDown':
+    case 'PageDown':
       return 'CH_DOWN';
     default:
       break;
@@ -229,10 +231,10 @@ export function mapKeyboardEventToTvAction(e: {
   if (code === 417) {
     return 'FF';
   }
-  if (code === 427 || code === 166) {
+  if (code === 427 || code === 166 || code === 33) {
     return 'CH_UP';
   }
-  if (code === 428 || code === 167) {
+  if (code === 428 || code === 167 || code === 34) {
     return 'CH_DOWN';
   }
   if (code === 23 || code === 66 || code === 13) {

@@ -1319,7 +1319,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const preVisTargets = preVisPool.slice(0, isTvClient ? 3 : 4);
         const firstRoundBudgetMs = Math.max(
           2_600,
-          Math.min(4_000, 10_600 - (Date.now() - routeStartedAt))
+          Math.min(5_200, 10_800 - (Date.now() - routeStartedAt))
         );
 
         const firstRound = await Promise.race([
@@ -1415,10 +1415,6 @@ export function registerPrePlaybackRoutes(app: Express): void {
       const slateRejected = rankedAlive.filter((m) => m.visualStatus === 'slate_waiting');
       for (const slateTrack of slateRejected) {
         discardedSet.add(slateTrack.tr.sourceUrl);
-        channelHealthMonitor.recordPlaybackFeedback(slateTrack.tr.sourceUrl, {
-          startupMs: slateTrack.verification.signalLatencyMs,
-          failed: true,
-        });
       }
       const discardedTrackUrls = Array.from(discardedSet);
       const playableAlive = rankedAlive.filter((m) => m.visualStatus !== 'slate_waiting');

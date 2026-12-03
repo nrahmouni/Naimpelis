@@ -915,11 +915,33 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
         const curIdx = Math.max(0, subOptions.indexOf(activeSubId));
         const nextSub = subOptions[(curIdx + 1) % subOptions.length];
         handleSelectSubtitleTrack(nextSub);
+      } else if (
+        (key === 'pageup' || key === 'channelup') &&
+        videoState.isLive &&
+        videoState.tracks.length > 1
+      ) {
+        e.preventDefault();
+        const len = videoState.tracks.length;
+        const nextIdx = (videoState.activeTrackIndex + 1) % len;
+        onSelectTrack(nextIdx, 0);
+        const nextTrack = videoState.tracks[nextIdx];
+        showTransientToast(`📡 Señal ${nextIdx + 1}/${len}: ${nextTrack?.label || 'Alternativa'}`);
+      } else if (
+        (key === 'pagedown' || key === 'channeldown') &&
+        videoState.isLive &&
+        videoState.tracks.length > 1
+      ) {
+        e.preventDefault();
+        const len = videoState.tracks.length;
+        const nextIdx = (videoState.activeTrackIndex - 1 + len) % len;
+        onSelectTrack(nextIdx, 0);
+        const nextTrack = videoState.tracks[nextIdx];
+        showTransientToast(`📡 Señal ${nextIdx + 1}/${len}: ${nextTrack?.label || 'Alternativa'}`);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [videoState.mode, videoState.isLive, subtitleTracks, activeSubId]);
+  }, [videoState.mode, videoState.isLive, videoState.tracks, videoState.activeTrackIndex, subtitleTracks, activeSubId, onSelectTrack, showTransientToast]);
 
   return {
     handleSelectSpeed,

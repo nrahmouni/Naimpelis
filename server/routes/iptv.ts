@@ -35,10 +35,13 @@ import {
 } from '../services/belix/belixXtreamClient.ts';
 import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
 import {
+  getAllWarmProviderCatalogs,
   getUnifiedBestQualityLiveChannels,
   inferProviderQualityMeta,
   injectPriorityXtreamTracksIntoChannels,
   normalizeAsianChannelGroupingKey,
+  onWarmCatalogUpdated,
+  waitForWarmCatalogs,
 } from '../services/providers/xtreamMultiProviderService.ts';
 import {
   EXCLUDED_NON_ASIAN_NOW_RE,
@@ -181,20 +184,34 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       const metaScore = inferProviderQualityMeta(cleanQ || strippedLbl).score;
       const isBelix = src.startsWith('/api/belix/');
       if (isBelix && !belixActive) return -50_000;
+      const healthStatus = tr.health?.status || channelHealthMonitor.getTrackHealth(src)?.status;
+      if (healthStatus === 'down') return -20_000;
+      const degradedPenalty = healthStatus === 'degraded' ? -800 : 0;
       const isHevcTrack =
         /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) ||
         /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
       if (isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })) return 100_000;
       const isEs = String(tr.lang || '').toUpperCase() === 'ES' ? 10_000 : 0;
-      if (isHevcTrack) return isTvClient ? isEs - 2_000 : isEs + 150;
+      const isProviderFeed = src.startsWith('/api/providers/');
       const isNativeTdt =
         isBelix ||
         src.includes('90.163.85.113:8093') ||
+        src.startsWith('/api/dvb-live') ||
         (tr.resolverType === 'tdt_hls' &&
           /(?:rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net|atresmedia|mediaset|dvb-live)/i.test(
             src
           ));
-      return isEs + metaScore + (isNativeTdt ? 80 : 0);
+      const isScraper =
+        tr.resolverType === 'sports_channel' ||
+        /streamxhd|footunder|rojadirectv|tilinhd/i.test(src);
+      const trustBonus = !isScraper && (isProviderFeed || isNativeTdt) ? 5_000 : 0;
+      if (isHevcTrack) return isTvClient ? isEs - 2_000 : isEs + trustBonus + 150 + degradedPenalty;
+      const isSultVo =
+        /\/api\/providers\/live\/sult-vo\//i.test(src) || /sult[\s-]*vo/i.test(tr.label || '');
+      const isPrimaryReliable =
+        /\/api\/providers\/live\/(?:ultra-vip|vod-4k|shark-pro|octopus-tv)\//i.test(src);
+      const providerStabilityBonus = isPrimaryReliable ? 220 : isSultVo ? -180 : 0;
+      return isEs + trustBonus + metaScore + (isNativeTdt ? 80 : 0) + providerStabilityBonus + degradedPenalty;
     };
     return score(b) - score(a);
   });
@@ -280,6 +297,12 @@ export function registerIptvAndTdtRoutes(
     livePushHub.broadcastPublic('channels:health', { updatedAt: Date.now() });
   });
 
+  onWarmCatalogUpdated(() => {
+    invalidateIptvChannelCache();
+    tdtCatalogResponseCache.clear();
+    livePushHub.broadcastPublic('channels:health', { updatedAt: Date.now() });
+  });
+
   app.get(['/api/catalog/tdt', '/api/tdt/channels'], async (req, res) => {
     const forceRefresh = req.query.refresh === '1';
     if (forceRefresh) {
@@ -300,10 +323,16 @@ export function registerIptvAndTdtRoutes(
     const cacheKey = `${isTvClient ? 'tv' : 'std'}::${belixActive ? belixSessionKey : 'anon'}::${searchQuery.toLowerCase()}`;
     if (!forceRefresh) {
       const cachedPayload = tdtCatalogResponseCache.get(cacheKey);
-      if (cachedPayload) {
+      const cachedWarmCount = Number(
+        (cachedPayload?.iptvMeta as { warmProviderCount?: number } | undefined)?.warmProviderCount || 0
+      );
+      if (cachedPayload && cachedWarmCount > 0) {
         res.setHeader('Cache-Control', 'public, max-age=60');
         return res.json(cachedPayload);
       }
+    }
+    if (getAllWarmProviderCatalogs().length === 0) {
+      await waitForWarmCatalogs(3_500).catch(() => []);
     }
     const baseMerged: SpanishTdtChannel[] = [
       ...applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS, belixActive),
@@ -404,9 +433,13 @@ export function registerIptvAndTdtRoutes(
         }),
       }));
 
+    const warmProviderCount = getAllWarmProviderCatalogs().length;
     const payload = {
       success: true,
-      iptvMeta: getIptvSyncMeta(),
+      iptvMeta: {
+        ...getIptvSyncMeta(),
+        warmProviderCount,
+      },
       channels: channelHealthMonitor.prioritizeChannels(withPriorityXtream).map((ch) => {
         let nextChannels = sortTdtTracksForProfile(ch.channels || [], ch.id, {
           isTvClient,
@@ -433,8 +466,12 @@ export function registerIptvAndTdtRoutes(
         };
       }),
     };
-    tdtCatalogResponseCache.set(cacheKey, payload);
-    res.setHeader('Cache-Control', 'public, max-age=60');
+    if (warmProviderCount > 0) {
+      tdtCatalogResponseCache.set(cacheKey, payload);
+      res.setHeader('Cache-Control', 'public, max-age=60');
+    } else {
+      res.setHeader('Cache-Control', 'no-store');
+    }
     res.json(payload);
   });
 

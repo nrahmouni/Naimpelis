@@ -79,6 +79,10 @@ export function rankVerifiedSignals<T extends RankableVerifiedSignal>(
     const bTrust = serverTrustRank(b);
     if (aTrust !== bTrust) return aTrust - bTrust;
 
+    const aHeavy = isTvHeavyCodecOr4k(a);
+    const bHeavy = isTvHeavyCodecOr4k(b);
+    if (aHeavy !== bHeavy) return aHeavy ? 1 : -1;
+
     const aScore = typeof a.qualityScore === 'number' ? a.qualityScore : (a.height || 0);
     const bScore = typeof b.qualityScore === 'number' ? b.qualityScore : (b.height || 0);
     if (aScore !== bScore) return bScore - aScore;

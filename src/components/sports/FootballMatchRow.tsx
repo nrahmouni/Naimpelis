@@ -13,7 +13,9 @@ import { useSportsAntiSpoiler } from '../../utils/sportsAntiSpoiler';
 import {
   formatLocalKickoffDateLabel,
   formatLocalKickoffTime,
+  formatMinutesUntilKickoff,
 } from '../../utils/localMatchTime';
+import { prewarmStreamHead } from '../../utils/streamPrewarm';
 import { TeamCrestImg, hasValidScore } from './FootballMatchboardParts';
 import {
   getTrackLanguageBucket,
@@ -198,9 +200,12 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
   const kickoffSource = item.kickoffMs || item.kickoffIso;
   const localKickoffTime = formatLocalKickoffTime(kickoffSource, item.kickoffTime);
   const localKickoffDateLabel = formatLocalKickoffDateLabel(kickoffSource, item.kickoffDateLabel);
+  const countdownLabel = formatMinutesUntilKickoff(kickoffSource);
 
   return (
     <article
+      onMouseEnter={() => prewarmStreamHead(primaryCh?.sourceUrl)}
+      onTouchStart={() => prewarmStreamHead(primaryCh?.sourceUrl)}
       className={`cv-row-auto relative rounded-lg p-4 space-y-3 border transition-colors ${
         isPlayingThisMatch
           ? 'bg-white/[0.08] border-white/50 shadow-[0_8px_28px_rgba(255,255,255,0.1)]'
@@ -233,10 +238,17 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
               </span>
             </span>
           ) : (
-            <span className="font-bold tabular-nums text-[var(--brand-glow)]">
-              {localKickoffDateLabel && localKickoffDateLabel !== 'Hoy'
-                ? `${localKickoffDateLabel} · ${localKickoffTime}`
-                : `${pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Assa' })} · ${localKickoffTime}`}
+            <span className="font-bold tabular-nums text-[var(--brand-glow)] inline-flex items-center gap-1.5 flex-wrap">
+              <span>
+                {localKickoffDateLabel && localKickoffDateLabel !== 'Hoy'
+                  ? `${localKickoffDateLabel} · ${localKickoffTime}`
+                  : `${pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天', rif: 'Assa' })} · ${localKickoffTime}`}
+              </span>
+              {countdownLabel && (
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--brand-glow)]/15 text-[var(--brand-glow)] border border-[var(--brand-glow)]/30">
+                  {countdownLabel}
+                </span>
+              )}
             </span>
           )}
 
@@ -371,6 +383,8 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 type="button"
                 data-tv-focusable="true"
                 disabled={Boolean(loadingItemId)}
+                onMouseEnter={() => prewarmStreamHead(primaryEntry.ch?.sourceUrl)}
+                onTouchStart={() => prewarmStreamHead(primaryEntry.ch?.sourceUrl)}
                 onClick={(e) => onQuickWatch(e, item, primaryEntry.idx)}
                 className={`min-h-[44px] w-full sm:flex-1 min-w-0 px-3.5 py-2 rounded-xl text-xs sm:text-[13px] font-semibold inline-flex items-center justify-between gap-2.5 cursor-pointer transition-colors active:scale-[0.99] border ${
                   activeVideoRawUrl && primaryEntry.ch.sourceUrl === activeVideoRawUrl
@@ -547,6 +561,8 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                         key={`${item.id}-dd-${entry.ch.id || entry.idx}-${entry.idx}`}
                         type="button"
                         disabled={Boolean(loadingItemId)}
+                        onMouseEnter={() => prewarmStreamHead(entry.ch.sourceUrl)}
+                        onTouchStart={() => prewarmStreamHead(entry.ch.sourceUrl)}
                         onClick={(e) => {
                           setSignalsOpen(false);
                           onQuickWatch(e, item, entry.idx);

@@ -92,6 +92,8 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
 }) => {
   const futbolFavOnly = useAppStore((s) => s.futbolFavOnly);
   const setFutbolFavOnly = useAppStore((s) => s.setFutbolFavOnly);
+  const futbolStatusTab = useAppStore((s) => s.futbolStatusTab);
+  const setFutbolStatusTab = useAppStore((s) => s.setFutbolStatusTab);
 
   const activeFilterCount =
     (futbolLeagueFilter ? 1 : 0) +
@@ -247,24 +249,54 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
           ]}
         />
 
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('light');
-            setFutbolFiltersOpen(true);
-          }}
-          className={`min-h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
-            activeFilterCount > 0
-              ? 'bg-[#9146FF] border-[#9146FF] text-white'
-              : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
-          }`}
-        >
-          <SlidersHorizontal
-            className={`w-3.5 h-3.5 ${activeFilterCount > 0 ? 'text-white' : 'text-[#A78BFA]'}`}
-          />
-          <span>{pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}</span>
-          {activeFilterCount > 0 && <span className="opacity-90">· {activeFilterCount}</span>}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {effectiveFutbolTab === 'matches' && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setFutbolStatusTab(futbolStatusTab === 'live' ? 'all' : 'live');
+              }}
+              aria-pressed={futbolStatusTab === 'live'}
+              className={`min-h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
+                futbolStatusTab === 'live'
+                  ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 font-bold shadow-sm'
+                  : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-300'
+              }`}
+            >
+              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                {futbolStatusTab === 'live' && (
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                )}
+                <span
+                  className={`relative inline-flex rounded-full h-2 w-2 ${
+                    futbolStatusTab === 'live' ? 'bg-rose-500' : 'bg-zinc-500'
+                  }`}
+                />
+              </span>
+              <span>{pickLang(lang, { es: 'En juego', ca: 'En joc', en: 'Live' })}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setFutbolFiltersOpen(true);
+            }}
+            className={`min-h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
+              activeFilterCount > 0
+                ? 'bg-[#9146FF] border-[#9146FF] text-white'
+                : 'bg-[#0D0D12] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
+            }`}
+          >
+            <SlidersHorizontal
+              className={`w-3.5 h-3.5 ${activeFilterCount > 0 ? 'text-white' : 'text-[#A78BFA]'}`}
+            />
+            <span>{pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}</span>
+            {activeFilterCount > 0 && <span className="opacity-90">· {activeFilterCount}</span>}
+          </button>
+        </div>
       </div>
 
       {effectiveFutbolTab === 'matches' ? (
