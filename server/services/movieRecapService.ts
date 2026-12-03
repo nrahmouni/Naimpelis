@@ -458,7 +458,13 @@ async function probeRecapStreamCandidateHealth(
         fetchBinarySafe(firstSeg.url, timeline.headers, firstSeg.url.startsWith(getLocalOrigin())),
         fetchBinarySafe(midSeg.url, timeline.headers, midSeg.url.startsWith(getLocalOrigin())),
       ]);
-      if ((b1 && b1.length > 512) || (b2 && b2.length > 512)) {
+      const isRealMediaSegment = (b: Buffer | null): boolean => {
+        if (!b || b.length < 2048) return false;
+        const head = b.subarray(0, 256).toString('utf8');
+        if (/<!doctype|<html|<head|<title|502 bad gateway|404 not found/i.test(head)) return false;
+        return true;
+      };
+      if (isRealMediaSegment(b1) || isRealMediaSegment(b2)) {
         return {
           healthy: true,
           hlsTimeline: timeline,
@@ -1341,171 +1347,31 @@ async function synthesizeAndMixPartNarration(opts: {
   }
 }
 
-async function renderSceneSegmentFast(opts: {
-  streamUrl: string;
+async function runSceneTranscodeFfmpeg(opts: {
+  inputPath: string;
+  isLocalInput: boolean;
   headersArgs: string[];
-  hlsTimeline: HlsMovieTimeline | null;
-  speedMode: MovieRecapSpeedMode;
-  aspectRatio: MovieRecapAspectRatio;
   startSec: number;
   durationSec: number;
-  outputPath: string;
-  workDir: string;
+  aspectRatio: MovieRecapAspectRatio;
   badgeText: string;
   subtitleCues?: SceneSubtitleCue[];
+  outputPath: string;
   signal?: AbortSignal;
 }): Promise<void> {
   const {
-    streamUrl,
+    inputPath,
+    isLocalInput,
     headersArgs,
-    hlsTimeline,
-    speedMode,
-    aspectRatio,
     startSec,
     durationSec,
-    outputPath,
-    workDir,
+    aspectRatio,
     badgeText,
     subtitleCues,
+    outputPath,
     signal,
   } = opts;
 
-  if (signal?.aborted) {
-    throw new Error('FFmpeg render cancelled');
-  }
-
-  const hasSubtitles = Boolean(subtitleCues && subtitleCues.length > 0);
-  const allowStreamCopy = speedMode === 'turbo' && aspectRatio === '16:9' && !hasSubtitles;
-
-  // 1) ULTRA-FAST HLS SEGMENT SLICER: download only matching chunks directly in Node, remux with -c copy (<0.5s!)
-  if (hlsTimeline && allowStreamCopy) {
-    const endSec = startSec + durationSec;
-    const chosen = hlsTimeline.segments.filter(
-      (seg) => seg.startSec + seg.durationSec > startSec && seg.startSec < endSec + 2
-    );
-    if (chosen.length > 0) {
-      try {
-        const initPromise = hlsTimeline.initUrl
-          ? fetchBinarySafe(
-              hlsTimeline.initUrl,
-              hlsTimeline.headers,
-              hlsTimeline.headers.Referer === undefined
-                ? hlsTimeline.isLocal
-                : hlsTimeline.initUrl.startsWith(getLocalOrigin())
-            )
-          : Promise.resolve(null);
-        const segPromises = chosen.map((s) =>
-          fetchBinarySafe(s.url, hlsTimeline.headers, s.url.startsWith(getLocalOrigin()))
-        );
-        const [initBuf, ...segBufs] = await Promise.all([initPromise, ...segPromises]);
-        const bufs: Buffer[] = [];
-        if (initBuf && initBuf.length > 0) bufs.push(initBuf);
-        for (const b of segBufs) {
-          if (b && b.length > 512) bufs.push(b);
-        }
-        if (bufs.length > 0) {
-          const joined = Buffer.concat(bufs);
-          const isTsRaw = !initBuf && joined.length > 4 && joined[0] === 0x47;
-          const rawPath = path.join(
-            workDir,
-            `hls_raw_${crypto.randomUUID().slice(0, 6)}.${isTsRaw ? 'ts' : 'mp4'}`
-          );
-          await fs.promises.writeFile(rawPath, joined);
-          try {
-            const muxArgs = [
-              '-y',
-              '-threads',
-              '1',
-              '-i',
-              rawPath,
-              '-t',
-              String(durationSec),
-              '-map',
-              '0:v:0',
-              '-map',
-              '0:a:0?',
-              '-c',
-              'copy',
-              ...(isTsRaw ? ['-bsf:a', 'aac_adtstoasc'] : []),
-              '-avoid_negative_ts',
-              'make_zero',
-              '-movflags',
-              '+faststart',
-              outputPath,
-            ];
-            await runFfmpegClipRender(muxArgs, 25_000, { signal });
-            const spec = await probeClipVideoSpec(outputPath);
-            if (
-              fs.existsSync(outputPath) &&
-              fs.statSync(outputPath).size > 16_384 &&
-              spec &&
-              spec.codec === 'h264'
-            ) {
-              return;
-            }
-          } finally {
-            await fs.promises.rm(rawPath, { force: true }).catch(() => {});
-          }
-        }
-      } catch (err) {
-        if (signal?.aborted) throw err;
-        // Fall through to input-seek stream copy / transcode below
-      }
-    }
-  }
-
-  // 2) TURBO DIRECT STREAM COPY: input seeking (-ss before -i) + zero re-encode (~1-3s per scene)
-  if (allowStreamCopy) {
-    try {
-      await runFfmpegClipRender(
-        [
-          '-y',
-          '-threads',
-          '1',
-          ...headersArgs,
-          '-reconnect',
-          '1',
-          '-reconnect_streamed',
-          '1',
-          '-reconnect_delay_max',
-          '3',
-          '-ss',
-          String(startSec),
-          '-i',
-          streamUrl,
-          '-t',
-          String(durationSec),
-          '-map',
-          '0:v:0',
-          '-map',
-          '0:a:0?',
-          '-c',
-          'copy',
-          '-avoid_negative_ts',
-          'make_zero',
-          '-movflags',
-          '+faststart',
-          outputPath,
-        ],
-        45_000,
-        { signal }
-      );
-      const spec = await probeClipVideoSpec(outputPath);
-      if (
-        fs.existsSync(outputPath) &&
-        fs.statSync(outputPath).size > 16_384 &&
-        spec &&
-        spec.codec === 'h264'
-      ) {
-        return;
-      }
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      // Fallback to fast transcode below if remote container rejects -c copy
-    }
-  }
-
-  // 3) CLEAN GUIDED CINEMA TRANSCODE (burned-in explanatory subtitles, attenuated balanced audio, -threads 1)
   const safeBadge = sanitizeClipText(badgeText, 46);
   const hasLogo = fs.existsSync(LOGO_MARK_PATH);
   const isVertical = aspectRatio === '9:16';
@@ -1514,17 +1380,21 @@ async function renderSceneSegmentFast(opts: {
     '-y',
     '-threads',
     '1',
-    ...headersArgs,
-    '-reconnect',
-    '1',
-    '-reconnect_streamed',
-    '1',
-    '-reconnect_delay_max',
-    '3',
+    ...(isLocalInput
+      ? []
+      : [
+          ...headersArgs,
+          '-reconnect',
+          '1',
+          '-reconnect_streamed',
+          '1',
+          '-reconnect_delay_max',
+          '3',
+        ]),
     '-ss',
     String(startSec),
     '-i',
-    streamUrl,
+    inputPath,
   ];
 
   if (hasLogo) {
@@ -1671,7 +1541,206 @@ async function renderSceneSegmentFast(opts: {
     outputPath
   );
 
-  await runFfmpegClipRenderWithTextFallback(args, 120_000, { signal });
+  await runFfmpegClipRenderWithTextFallback(args, isLocalInput ? 45_000 : 120_000, { signal });
+}
+
+async function renderSceneSegmentFast(opts: {
+  streamUrl: string;
+  headersArgs: string[];
+  hlsTimeline: HlsMovieTimeline | null;
+  speedMode: MovieRecapSpeedMode;
+  aspectRatio: MovieRecapAspectRatio;
+  startSec: number;
+  durationSec: number;
+  outputPath: string;
+  workDir: string;
+  badgeText: string;
+  subtitleCues?: SceneSubtitleCue[];
+  signal?: AbortSignal;
+}): Promise<void> {
+  const {
+    streamUrl,
+    headersArgs,
+    hlsTimeline,
+    speedMode,
+    aspectRatio,
+    startSec,
+    durationSec,
+    outputPath,
+    workDir,
+    badgeText,
+    subtitleCues,
+    signal,
+  } = opts;
+
+  if (signal?.aborted) {
+    throw new Error('FFmpeg render cancelled');
+  }
+
+  const hasSubtitles = Boolean(subtitleCues && subtitleCues.length > 0);
+  const allowStreamCopy = speedMode === 'turbo' && aspectRatio === '16:9' && !hasSubtitles;
+
+  // 1) ULTRA-FAST HLS SEGMENT SLICER: download matching chunks directly in Node
+  if (hlsTimeline) {
+    const endSec = startSec + durationSec;
+    const chosen = hlsTimeline.segments.filter(
+      (seg) => seg.startSec + seg.durationSec > startSec && seg.startSec < endSec + 2
+    );
+    if (chosen.length > 0) {
+      try {
+        const initPromise = hlsTimeline.initUrl
+          ? fetchBinarySafe(
+              hlsTimeline.initUrl,
+              hlsTimeline.headers,
+              hlsTimeline.headers.Referer === undefined
+                ? hlsTimeline.isLocal
+                : hlsTimeline.initUrl.startsWith(getLocalOrigin())
+            )
+          : Promise.resolve(null);
+        const segPromises = chosen.map((s) =>
+          fetchBinarySafe(s.url, hlsTimeline.headers, s.url.startsWith(getLocalOrigin()))
+        );
+        const [initBuf, ...segBufs] = await Promise.all([initPromise, ...segPromises]);
+        const bufs: Buffer[] = [];
+        if (initBuf && initBuf.length > 0) bufs.push(initBuf);
+        for (const b of segBufs) {
+          if (b && b.length > 512) bufs.push(b);
+        }
+        if (bufs.length > 0) {
+          const joined = Buffer.concat(bufs);
+          const isTsRaw = !initBuf && joined.length > 4 && joined[0] === 0x47;
+          const rawPath = path.join(
+            workDir,
+            `hls_raw_${crypto.randomUUID().slice(0, 6)}.${isTsRaw ? 'ts' : 'mp4'}`
+          );
+          await fs.promises.writeFile(rawPath, joined);
+          try {
+            if (allowStreamCopy) {
+              const muxArgs = [
+                '-y',
+                '-threads',
+                '1',
+                '-i',
+                rawPath,
+                '-t',
+                String(durationSec),
+                '-map',
+                '0:v:0',
+                '-map',
+                '0:a:0?',
+                '-c',
+                'copy',
+                ...(isTsRaw ? ['-bsf:a', 'aac_adtstoasc'] : []),
+                '-avoid_negative_ts',
+                'make_zero',
+                '-movflags',
+                '+faststart',
+                outputPath,
+              ];
+              await runFfmpegClipRender(muxArgs, 25_000, { signal });
+              const spec = await probeClipVideoSpec(outputPath);
+              if (
+                fs.existsSync(outputPath) &&
+                fs.statSync(outputPath).size > 16_384 &&
+                spec &&
+                spec.codec === 'h264'
+              ) {
+                return;
+              }
+            } else {
+              // Local chunk-assisted cinema transcode with burned-in subtitles (avoids remote HTTP seek timeouts)
+              const localStart = Math.max(0, startSec - chosen[0].startSec);
+              await runSceneTranscodeFfmpeg({
+                inputPath: rawPath,
+                isLocalInput: true,
+                headersArgs: [],
+                startSec: localStart,
+                durationSec,
+                aspectRatio,
+                badgeText,
+                subtitleCues,
+                outputPath,
+                signal,
+              });
+              if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 16_384) {
+                return;
+              }
+            }
+          } finally {
+            await fs.promises.rm(rawPath, { force: true }).catch(() => {});
+          }
+        }
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        // Fall through to input-seek stream copy / transcode below
+      }
+    }
+  }
+
+  // 2) TURBO DIRECT STREAM COPY: input seeking (-ss before -i) + zero re-encode (~1-3s per scene)
+  if (allowStreamCopy) {
+    try {
+      await runFfmpegClipRender(
+        [
+          '-y',
+          '-threads',
+          '1',
+          ...headersArgs,
+          '-reconnect',
+          '1',
+          '-reconnect_streamed',
+          '1',
+          '-reconnect_delay_max',
+          '3',
+          '-ss',
+          String(startSec),
+          '-i',
+          streamUrl,
+          '-t',
+          String(durationSec),
+          '-map',
+          '0:v:0',
+          '-map',
+          '0:a:0?',
+          '-c',
+          'copy',
+          '-avoid_negative_ts',
+          'make_zero',
+          '-movflags',
+          '+faststart',
+          outputPath,
+        ],
+        45_000,
+        { signal }
+      );
+      const spec = await probeClipVideoSpec(outputPath);
+      if (
+        fs.existsSync(outputPath) &&
+        fs.statSync(outputPath).size > 16_384 &&
+        spec &&
+        spec.codec === 'h264'
+      ) {
+        return;
+      }
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      // Fallback to fast transcode below if remote container rejects -c copy
+    }
+  }
+
+  // 3) CLEAN GUIDED CINEMA TRANSCODE (burned-in explanatory subtitles, attenuated balanced audio, -threads 1)
+  await runSceneTranscodeFfmpeg({
+    inputPath: streamUrl,
+    isLocalInput: false,
+    headersArgs,
+    startSec,
+    durationSec,
+    aspectRatio,
+    badgeText,
+    subtitleCues,
+    outputPath,
+    signal,
+  });
 }
 
 async function renderSceneWithSourceFailover(opts: {
@@ -1916,36 +1985,37 @@ async function processMovieRecapJob(
 
       const badge = `Acto ${partPlan.partNumber}/${plan.length} · ${partPlan.actTitle}`;
       const partSubtitlePool = aiPlan.subtitles[partPlan.partKey] || [];
-      const sceneFiles = await Promise.all(
-        partPlan.scenes.map(async (sc, sIdx) => {
-          const sceneOut = path.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
-          const cues = buildSceneSubtitleCues(
-            partSubtitlePool,
-            sIdx,
-            partPlan.scenes.length,
-            sc.durationSec
-          );
-          await renderSceneWithSourceFailover({
-            candidates: activeEntries,
-            speedMode,
-            aspectRatio,
-            startSec: sc.startSec,
-            durationSec: sc.durationSec,
-            outputPath: sceneOut,
-            workDir,
-            badgeText: badge,
-            subtitleCues: cues,
-            signal: ctrl.abortController.signal,
-          });
-          completedScenes += 1;
-          const pct = Math.min(89, 20 + Math.round((completedScenes / Math.max(1, totalScenes)) * 69));
-          await updateJob((j) => {
-            j.progressPct = pct;
-            j.statusMessage = `Acto ${partPlan.partNumber}/${plan.length} (${completedScenes}/${totalScenes} escenas con subtítulos)`;
-          });
-          return sceneOut;
-        })
-      );
+      const sceneFiles: string[] = [];
+      for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
+        if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
+        const sc = partPlan.scenes[sIdx];
+        const sceneOut = path.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+        const cues = buildSceneSubtitleCues(
+          partSubtitlePool,
+          sIdx,
+          partPlan.scenes.length,
+          sc.durationSec
+        );
+        await renderSceneWithSourceFailover({
+          candidates: activeEntries,
+          speedMode,
+          aspectRatio,
+          startSec: sc.startSec,
+          durationSec: sc.durationSec,
+          outputPath: sceneOut,
+          workDir,
+          badgeText: badge,
+          subtitleCues: cues,
+          signal: ctrl.abortController.signal,
+        });
+        sceneFiles.push(sceneOut);
+        completedScenes += 1;
+        const pct = Math.min(89, 20 + Math.round((completedScenes / Math.max(1, totalScenes)) * 69));
+        await updateJob((j) => {
+          j.progressPct = pct;
+          j.statusMessage = `Acto ${partPlan.partNumber}/${plan.length} (${completedScenes}/${totalScenes} escenas con subtítulos)`;
+        });
+      }
 
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
 
@@ -2348,42 +2418,43 @@ export async function retryMovieRecapPart(
         spoilerFree,
       });
       const partSubtitlePool = fallbackPlan.subtitles[partPlan.partKey] || [];
-      const sceneFiles = await Promise.all(
-        partPlan.scenes.map(async (sc, sIdx) => {
-          const sceneOut = path.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
-          const snappedStart = await snapStartToKeyframeAndSceneCut({
-            targetStartSec: sc.startSec,
-            hlsTimeline,
-            streamUrl: resolved.streamUrl,
-            headersArgs: resolved.headersArgs,
-            minSec: Math.max(12, Math.round(target.sourceDurationSec * 0.04)),
-            maxSec: Math.max(
-              24,
-              Math.round(target.sourceDurationSec * (spoilerFree ? 0.68 : 0.94)) - sc.durationSec
-            ),
-          });
-          await renderSceneSegmentFast({
-            streamUrl: resolved.streamUrl,
-            headersArgs: resolved.headersArgs,
-            hlsTimeline,
-            speedMode,
-            aspectRatio,
-            startSec: snappedStart,
-            durationSec: sc.durationSec,
-            outputPath: sceneOut,
-            workDir,
-            badgeText: badge,
-            subtitleCues: buildSceneSubtitleCues(
-              partSubtitlePool,
-              sIdx,
-              partPlan.scenes.length,
-              sc.durationSec
-            ),
-            signal: sig,
-          });
-          return sceneOut;
-        })
-      );
+      const sceneFiles: string[] = [];
+      for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
+        if (sig?.aborted) throw new Error('Operación cancelada');
+        const sc = partPlan.scenes[sIdx];
+        const sceneOut = path.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+        const snappedStart = await snapStartToKeyframeAndSceneCut({
+          targetStartSec: sc.startSec,
+          hlsTimeline,
+          streamUrl: resolved.streamUrl,
+          headersArgs: resolved.headersArgs,
+          minSec: Math.max(12, Math.round(target.sourceDurationSec * 0.04)),
+          maxSec: Math.max(
+            24,
+            Math.round(target.sourceDurationSec * (spoilerFree ? 0.68 : 0.94)) - sc.durationSec
+          ),
+        });
+        await renderSceneSegmentFast({
+          streamUrl: resolved.streamUrl,
+          headersArgs: resolved.headersArgs,
+          hlsTimeline,
+          speedMode,
+          aspectRatio,
+          startSec: snappedStart,
+          durationSec: sc.durationSec,
+          outputPath: sceneOut,
+          workDir,
+          badgeText: badge,
+          subtitleCues: buildSceneSubtitleCues(
+            partSubtitlePool,
+            sIdx,
+            partPlan.scenes.length,
+            sc.durationSec
+          ),
+          signal: sig,
+        });
+        sceneFiles.push(sceneOut);
+      }
 
       const partOutPath = path.resolve(jobDir, `${partKey}.mp4`);
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {

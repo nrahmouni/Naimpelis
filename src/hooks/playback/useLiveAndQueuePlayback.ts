@@ -146,7 +146,7 @@ async function verifyChannelPreplay(opts: {
 
 function isInstantDirectTdtStream(sourceUrl: string, resolverType: string): boolean {
   if (!sourceUrl) return false;
-  if (/^\/api\/(?:hls-proxy|iptv\/live|dvb-live|vod-manifest|providers\/live)/i.test(sourceUrl)) {
+  if (/^\/api\/(?:hls-proxy|iptv\/live|dvb-live|vod-manifest)/i.test(sourceUrl)) {
     return true;
   }
   if (

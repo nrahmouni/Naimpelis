@@ -162,7 +162,19 @@ export function createLivePlaybackHealthMonitor() {
           stalledSinceMs = nowMs;
         }
         const stallDurationMs = Math.max(0, nowMs - stalledSinceMs);
-        if (stallDurationMs >= 13000 && lastStallActionTier < 3) {
+        const isBlackScreen = video.videoWidth === 0 || curTime === 0;
+
+        // If video has zero dimensions or zero progress (black screen), failover immediately at 5s
+        if (isBlackScreen && stallDurationMs >= 5000 && lastStallActionTier < 3) {
+          lastStallActionTier = 3;
+          return {
+            action: 'switch_backup',
+            reason: 'live_stream_black_screen_timeout',
+            isStalled: true,
+            stallDurationMs,
+          };
+        }
+        if (stallDurationMs >= 8500 && lastStallActionTier < 3) {
           lastStallActionTier = 3;
           return {
             action: 'switch_backup',
@@ -171,16 +183,16 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 7500 && lastStallActionTier < 2) {
+        if (stallDurationMs >= 5000 && lastStallActionTier < 2) {
           lastStallActionTier = 2;
           return {
-            action: 'soft_reconnect',
-            reason: 'live_stream_frozen_reconnect',
+            action: isBlackScreen ? 'switch_backup' : 'soft_reconnect',
+            reason: isBlackScreen ? 'live_stream_black_screen_failover' : 'live_stream_frozen_reconnect',
             isStalled: true,
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 3500 && lastStallActionTier < 1) {
+        if (stallDurationMs >= 2500 && lastStallActionTier < 1) {
           lastStallActionTier = 1;
           return {
             action: 'recover_signal',
@@ -189,7 +201,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 1800) {
+        if (stallDurationMs >= 1500) {
           return {
             action: 'healthy',
             isStalled: true,

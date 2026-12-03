@@ -986,8 +986,10 @@ export function registerPrePlaybackRoutes(app: Express): void {
         if (isOfficialTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr)) p += 0;
         else if (isScraperTrack(entry.tr)) p += 30;
         else p += 15;
+        if (!belixConnectedNow && src.startsWith('/api/belix/')) {
+          p += 2500;
+        }
         if (isTvClient) {
-          if (!belixConnectedNow && src.startsWith('/api/belix/')) p += 100;
           if (
             /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(lbl) ||
             /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src)
@@ -1347,7 +1349,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         }
       }
 
-      await Promise.race([epgPromise, new Promise<void>((r) => setTimeout(r, 150))]);
+      await Promise.race([epgPromise, new Promise<void>((r) => setTimeout(r, 500))]);
       const finalEpgRes = verifyEpgProgramMatch({
         channelId,
         channelName,

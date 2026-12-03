@@ -334,9 +334,17 @@ export function registerProvidersRoutes(
 
     const isProbeReq =
       req.query.probe === '1' || req.headers['x-riffan-probe'] === '1';
+    const ua = String(req.headers['user-agent'] || '');
+    const isStrictClientUa =
+      /\b(?:Tizen|SMART-TV|Web0S|webOS|iPhone|iPad|iPod|Android)\b/i.test(ua) ||
+      (/Safari/i.test(ua) && !/Chrome|Chromium|Edg/i.test(ua));
+    const preferAac = req.query.aac === '1' || isStrictClientUa;
+    const forceTranscode = req.query.transcode === '1' || req.query.aac === '1';
     const probeStarted = Date.now();
     const manifest = await resolveProviderLiveManifest(providerId, streamId, absOrigin, {
       allowDvbTranscode: !isProbeReq,
+      preferAac,
+      forceTranscode,
     });
     recordProviderModeOutcome(providerId, 'live', Boolean(manifest), Date.now() - probeStarted);
     if (!manifest) {
@@ -394,6 +402,11 @@ export function registerProvidersRoutes(
     }
     applyProxyCorsHeaders(res, reqId);
     res.setHeader('Content-Type', seg.contentType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    if (rangeHeader && seg.status === 200 && req.headers.range) {
+      // keep consistent headers for Safari/WebKit segment probes
+      res.setHeader('Content-Length', String(seg.buffer.length));
+    }
     res.setHeader('Cache-Control', 'public, max-age=120');
     res.status(seg.status).send(seg.buffer);
   });

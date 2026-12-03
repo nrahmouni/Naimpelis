@@ -2557,15 +2557,17 @@ export async function resolveProviderLiveManifest(
   providerId: string,
   streamId: string,
   originPrefix = '',
-  options?: { allowDvbTranscode?: boolean }
+  options?: { allowDvbTranscode?: boolean; preferAac?: boolean; forceTranscode?: boolean }
 ): Promise<string | null> {
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
+  const forceTranscode = Boolean(options?.forceTranscode);
+  const preferAac = Boolean(options?.preferAac);
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
   if (DEAD_XTREAM_STREAM_IDS.has(`${provider.id}:${cleanId}`)) return null;
 
-  const cacheKey = `${providerId}:${cleanId}:${originPrefix}:${allowDvbTranscode ? 'dvb' : 'nodvb'}`;
+  const cacheKey = `${providerId}:${cleanId}:${originPrefix}:${allowDvbTranscode ? 'dvb' : 'nodvb'}:${forceTranscode ? 'trans' : preferAac ? 'aac' : 'raw'}`;
   const cachedManifest = liveManifestResponseCache.get(cacheKey);
   if (cachedManifest) return cachedManifest;
 
@@ -2580,10 +2582,12 @@ export async function resolveProviderLiveManifest(
     const referer = `${cleanOrigin}/`;
     const idEnc = encodeURIComponent(cleanId);
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-    const preferredProto = chooseLiveStreamProtocol(
-      provider.id,
-      providerLiveProtoPreference.get(provider.id)
-    );
+    const preferredProto = forceTranscode
+      ? 'ts'
+      : chooseLiveStreamProtocol(
+          provider.id,
+          providerLiveProtoPreference.get(provider.id)
+        );
 
     const recordSuccess = (manifest: string) => {
       if (!isTestEnv) {
@@ -2628,6 +2632,20 @@ export async function resolveProviderLiveManifest(
       const accountIsCooling = Boolean(accMeta?.cooldownUntil && accMeta.cooldownUntil > Date.now());
       const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
       let m3u8AttemptedAndFailed = false;
+
+      // When forceTranscode is active (e.g. strict TV or mobile profile), try clean DVB transcode first
+      if (forceTranscode && allowDvbTranscode && !isTestEnv) {
+        const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
+        if (dvbPath) {
+          const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
+          if (tsManifest) {
+            activeAccountIndexMap.set(provider.id, index);
+            recordAccountSuccessMeta(provider.id, account);
+            providerLiveProtoPreference.set(provider.id, 'ts');
+            return recordSuccess(tsManifest);
+          }
+        }
+      }
 
       if (preferredProto === 'm3u8' || accountIsCooling) {
         const m3u8Timeout = isTestEnv
@@ -3384,27 +3402,13 @@ export async function probeProviderLiveHealth(
         ),
       ]);
       if (!seg || !seg.buffer || seg.buffer.length < 564) {
-        if (segTimedOut) {
-          const softScore = Math.max(400, (height || 720) - 180);
-          return {
-            ok: true,
-            latencyMs: Date.now() - startedAt,
-            width,
-            height,
-            fps,
-            bitrateKbps,
-            qualityScore: softScore,
-            macroblockErrors: 0,
-            mseIncompatible: false,
-            videoCodec,
-            audioCodec,
-          };
-        }
         brokenLiveStreamCache.set(streamKey, true);
         const deadSegRes: LiveHealthProbeResult = {
           ok: false,
           latencyMs: Date.now() - startedAt,
-          reason: 'Segmento de vídeo inaccesible o error 502 en origen',
+          reason: segTimedOut
+            ? 'Tiempo de espera agotado al descargar segmento de vídeo'
+            : 'Segmento de vídeo inaccesible o error 502 en origen',
         };
         liveHealthProbeCache.set(streamKey, deadSegRes);
         return deadSegRes;

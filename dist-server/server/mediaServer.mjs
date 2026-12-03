@@ -11795,7 +11795,13 @@ async function probeRecapStreamCandidateHealth(cand, signal) {
         fetchBinarySafe(firstSeg.url, timeline.headers, firstSeg.url.startsWith(getLocalOrigin())),
         fetchBinarySafe(midSeg.url, timeline.headers, midSeg.url.startsWith(getLocalOrigin()))
       ]);
-      if (b1 && b1.length > 512 || b2 && b2.length > 512) {
+      const isRealMediaSegment = (b) => {
+        if (!b || b.length < 2048) return false;
+        const head = b.subarray(0, 256).toString("utf8");
+        if (/<!doctype|<html|<head|<title|502 bad gateway|404 not found/i.test(head)) return false;
+        return true;
+      };
+      if (isRealMediaSegment(b1) || isRealMediaSegment(b2)) {
         return {
           healthy: true,
           hlsTimeline: timeline,
@@ -12473,135 +12479,19 @@ async function synthesizeAndMixPartNarration(opts) {
     });
   }
 }
-async function renderSceneSegmentFast(opts) {
+async function runSceneTranscodeFfmpeg(opts) {
   const {
-    streamUrl,
+    inputPath,
+    isLocalInput,
     headersArgs,
-    hlsTimeline,
-    speedMode,
-    aspectRatio,
     startSec,
     durationSec,
-    outputPath,
-    workDir,
+    aspectRatio,
     badgeText,
     subtitleCues,
+    outputPath,
     signal
   } = opts;
-  if (signal?.aborted) {
-    throw new Error("FFmpeg render cancelled");
-  }
-  const hasSubtitles = Boolean(subtitleCues && subtitleCues.length > 0);
-  const allowStreamCopy = speedMode === "turbo" && aspectRatio === "16:9" && !hasSubtitles;
-  if (hlsTimeline && allowStreamCopy) {
-    const endSec = startSec + durationSec;
-    const chosen = hlsTimeline.segments.filter(
-      (seg) => seg.startSec + seg.durationSec > startSec && seg.startSec < endSec + 2
-    );
-    if (chosen.length > 0) {
-      try {
-        const initPromise = hlsTimeline.initUrl ? fetchBinarySafe(
-          hlsTimeline.initUrl,
-          hlsTimeline.headers,
-          hlsTimeline.headers.Referer === void 0 ? hlsTimeline.isLocal : hlsTimeline.initUrl.startsWith(getLocalOrigin())
-        ) : Promise.resolve(null);
-        const segPromises = chosen.map(
-          (s) => fetchBinarySafe(s.url, hlsTimeline.headers, s.url.startsWith(getLocalOrigin()))
-        );
-        const [initBuf, ...segBufs] = await Promise.all([initPromise, ...segPromises]);
-        const bufs = [];
-        if (initBuf && initBuf.length > 0) bufs.push(initBuf);
-        for (const b of segBufs) {
-          if (b && b.length > 512) bufs.push(b);
-        }
-        if (bufs.length > 0) {
-          const joined = Buffer.concat(bufs);
-          const isTsRaw = !initBuf && joined.length > 4 && joined[0] === 71;
-          const rawPath = path7.join(
-            workDir,
-            `hls_raw_${crypto4.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
-          );
-          await fs7.promises.writeFile(rawPath, joined);
-          try {
-            const muxArgs = [
-              "-y",
-              "-threads",
-              "1",
-              "-i",
-              rawPath,
-              "-t",
-              String(durationSec),
-              "-map",
-              "0:v:0",
-              "-map",
-              "0:a:0?",
-              "-c",
-              "copy",
-              ...isTsRaw ? ["-bsf:a", "aac_adtstoasc"] : [],
-              "-avoid_negative_ts",
-              "make_zero",
-              "-movflags",
-              "+faststart",
-              outputPath
-            ];
-            await runFfmpegClipRender(muxArgs, 25e3, { signal });
-            const spec = await probeClipVideoSpec(outputPath);
-            if (fs7.existsSync(outputPath) && fs7.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
-              return;
-            }
-          } finally {
-            await fs7.promises.rm(rawPath, { force: true }).catch(() => {
-            });
-          }
-        }
-      } catch (err) {
-        if (signal?.aborted) throw err;
-      }
-    }
-  }
-  if (allowStreamCopy) {
-    try {
-      await runFfmpegClipRender(
-        [
-          "-y",
-          "-threads",
-          "1",
-          ...headersArgs,
-          "-reconnect",
-          "1",
-          "-reconnect_streamed",
-          "1",
-          "-reconnect_delay_max",
-          "3",
-          "-ss",
-          String(startSec),
-          "-i",
-          streamUrl,
-          "-t",
-          String(durationSec),
-          "-map",
-          "0:v:0",
-          "-map",
-          "0:a:0?",
-          "-c",
-          "copy",
-          "-avoid_negative_ts",
-          "make_zero",
-          "-movflags",
-          "+faststart",
-          outputPath
-        ],
-        45e3,
-        { signal }
-      );
-      const spec = await probeClipVideoSpec(outputPath);
-      if (fs7.existsSync(outputPath) && fs7.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
-        return;
-      }
-    } catch (err) {
-      if (signal?.aborted) throw err;
-    }
-  }
   const safeBadge = sanitizeClipText(badgeText, 46);
   const hasLogo = fs7.existsSync(LOGO_MARK_PATH);
   const isVertical = aspectRatio === "9:16";
@@ -12609,17 +12499,19 @@ async function renderSceneSegmentFast(opts) {
     "-y",
     "-threads",
     "1",
-    ...headersArgs,
-    "-reconnect",
-    "1",
-    "-reconnect_streamed",
-    "1",
-    "-reconnect_delay_max",
-    "3",
+    ...isLocalInput ? [] : [
+      ...headersArgs,
+      "-reconnect",
+      "1",
+      "-reconnect_streamed",
+      "1",
+      "-reconnect_delay_max",
+      "3"
+    ],
     "-ss",
     String(startSec),
     "-i",
-    streamUrl
+    inputPath
   ];
   if (hasLogo) {
     args.push("-i", LOGO_MARK_PATH);
@@ -12749,7 +12641,168 @@ async function renderSceneSegmentFast(opts) {
     "-shortest",
     outputPath
   );
-  await runFfmpegClipRenderWithTextFallback(args, 12e4, { signal });
+  await runFfmpegClipRenderWithTextFallback(args, isLocalInput ? 45e3 : 12e4, { signal });
+}
+async function renderSceneSegmentFast(opts) {
+  const {
+    streamUrl,
+    headersArgs,
+    hlsTimeline,
+    speedMode,
+    aspectRatio,
+    startSec,
+    durationSec,
+    outputPath,
+    workDir,
+    badgeText,
+    subtitleCues,
+    signal
+  } = opts;
+  if (signal?.aborted) {
+    throw new Error("FFmpeg render cancelled");
+  }
+  const hasSubtitles = Boolean(subtitleCues && subtitleCues.length > 0);
+  const allowStreamCopy = speedMode === "turbo" && aspectRatio === "16:9" && !hasSubtitles;
+  if (hlsTimeline) {
+    const endSec = startSec + durationSec;
+    const chosen = hlsTimeline.segments.filter(
+      (seg) => seg.startSec + seg.durationSec > startSec && seg.startSec < endSec + 2
+    );
+    if (chosen.length > 0) {
+      try {
+        const initPromise = hlsTimeline.initUrl ? fetchBinarySafe(
+          hlsTimeline.initUrl,
+          hlsTimeline.headers,
+          hlsTimeline.headers.Referer === void 0 ? hlsTimeline.isLocal : hlsTimeline.initUrl.startsWith(getLocalOrigin())
+        ) : Promise.resolve(null);
+        const segPromises = chosen.map(
+          (s) => fetchBinarySafe(s.url, hlsTimeline.headers, s.url.startsWith(getLocalOrigin()))
+        );
+        const [initBuf, ...segBufs] = await Promise.all([initPromise, ...segPromises]);
+        const bufs = [];
+        if (initBuf && initBuf.length > 0) bufs.push(initBuf);
+        for (const b of segBufs) {
+          if (b && b.length > 512) bufs.push(b);
+        }
+        if (bufs.length > 0) {
+          const joined = Buffer.concat(bufs);
+          const isTsRaw = !initBuf && joined.length > 4 && joined[0] === 71;
+          const rawPath = path7.join(
+            workDir,
+            `hls_raw_${crypto4.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
+          );
+          await fs7.promises.writeFile(rawPath, joined);
+          try {
+            if (allowStreamCopy) {
+              const muxArgs = [
+                "-y",
+                "-threads",
+                "1",
+                "-i",
+                rawPath,
+                "-t",
+                String(durationSec),
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0?",
+                "-c",
+                "copy",
+                ...isTsRaw ? ["-bsf:a", "aac_adtstoasc"] : [],
+                "-avoid_negative_ts",
+                "make_zero",
+                "-movflags",
+                "+faststart",
+                outputPath
+              ];
+              await runFfmpegClipRender(muxArgs, 25e3, { signal });
+              const spec = await probeClipVideoSpec(outputPath);
+              if (fs7.existsSync(outputPath) && fs7.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
+                return;
+              }
+            } else {
+              const localStart = Math.max(0, startSec - chosen[0].startSec);
+              await runSceneTranscodeFfmpeg({
+                inputPath: rawPath,
+                isLocalInput: true,
+                headersArgs: [],
+                startSec: localStart,
+                durationSec,
+                aspectRatio,
+                badgeText,
+                subtitleCues,
+                outputPath,
+                signal
+              });
+              if (fs7.existsSync(outputPath) && fs7.statSync(outputPath).size > 16384) {
+                return;
+              }
+            }
+          } finally {
+            await fs7.promises.rm(rawPath, { force: true }).catch(() => {
+            });
+          }
+        }
+      } catch (err) {
+        if (signal?.aborted) throw err;
+      }
+    }
+  }
+  if (allowStreamCopy) {
+    try {
+      await runFfmpegClipRender(
+        [
+          "-y",
+          "-threads",
+          "1",
+          ...headersArgs,
+          "-reconnect",
+          "1",
+          "-reconnect_streamed",
+          "1",
+          "-reconnect_delay_max",
+          "3",
+          "-ss",
+          String(startSec),
+          "-i",
+          streamUrl,
+          "-t",
+          String(durationSec),
+          "-map",
+          "0:v:0",
+          "-map",
+          "0:a:0?",
+          "-c",
+          "copy",
+          "-avoid_negative_ts",
+          "make_zero",
+          "-movflags",
+          "+faststart",
+          outputPath
+        ],
+        45e3,
+        { signal }
+      );
+      const spec = await probeClipVideoSpec(outputPath);
+      if (fs7.existsSync(outputPath) && fs7.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
+        return;
+      }
+    } catch (err) {
+      if (signal?.aborted) throw err;
+    }
+  }
+  await runSceneTranscodeFfmpeg({
+    inputPath: streamUrl,
+    isLocalInput: false,
+    headersArgs,
+    startSec,
+    durationSec,
+    aspectRatio,
+    badgeText,
+    subtitleCues,
+    outputPath,
+    signal
+  });
 }
 async function renderSceneWithSourceFailover(opts) {
   let lastErr = null;
@@ -12929,36 +12982,37 @@ async function processMovieRecapJob(jobId, params) {
       });
       const badge = `Acto ${partPlan.partNumber}/${plan.length} \xB7 ${partPlan.actTitle}`;
       const partSubtitlePool = aiPlan.subtitles[partPlan.partKey] || [];
-      const sceneFiles = await Promise.all(
-        partPlan.scenes.map(async (sc, sIdx) => {
-          const sceneOut = path7.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
-          const cues = buildSceneSubtitleCues(
-            partSubtitlePool,
-            sIdx,
-            partPlan.scenes.length,
-            sc.durationSec
-          );
-          await renderSceneWithSourceFailover({
-            candidates: activeEntries,
-            speedMode,
-            aspectRatio,
-            startSec: sc.startSec,
-            durationSec: sc.durationSec,
-            outputPath: sceneOut,
-            workDir,
-            badgeText: badge,
-            subtitleCues: cues,
-            signal: ctrl.abortController.signal
-          });
-          completedScenes += 1;
-          const pct = Math.min(89, 20 + Math.round(completedScenes / Math.max(1, totalScenes) * 69));
-          await updateJob((j) => {
-            j.progressPct = pct;
-            j.statusMessage = `Acto ${partPlan.partNumber}/${plan.length} (${completedScenes}/${totalScenes} escenas con subt\xEDtulos)`;
-          });
-          return sceneOut;
-        })
-      );
+      const sceneFiles = [];
+      for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
+        if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
+        const sc = partPlan.scenes[sIdx];
+        const sceneOut = path7.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+        const cues = buildSceneSubtitleCues(
+          partSubtitlePool,
+          sIdx,
+          partPlan.scenes.length,
+          sc.durationSec
+        );
+        await renderSceneWithSourceFailover({
+          candidates: activeEntries,
+          speedMode,
+          aspectRatio,
+          startSec: sc.startSec,
+          durationSec: sc.durationSec,
+          outputPath: sceneOut,
+          workDir,
+          badgeText: badge,
+          subtitleCues: cues,
+          signal: ctrl.abortController.signal
+        });
+        sceneFiles.push(sceneOut);
+        completedScenes += 1;
+        const pct = Math.min(89, 20 + Math.round(completedScenes / Math.max(1, totalScenes) * 69));
+        await updateJob((j) => {
+          j.progressPct = pct;
+          j.statusMessage = `Acto ${partPlan.partNumber}/${plan.length} (${completedScenes}/${totalScenes} escenas con subt\xEDtulos)`;
+        });
+      }
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
       const partOutPath = path7.resolve(jobDir, `${partPlan.partKey}.mp4`);
       if (!partOutPath.startsWith(jobDir + path7.sep)) {
@@ -13307,42 +13361,43 @@ async function retryMovieRecapPart(jobId, partKey) {
         spoilerFree
       });
       const partSubtitlePool = fallbackPlan.subtitles[partPlan.partKey] || [];
-      const sceneFiles = await Promise.all(
-        partPlan.scenes.map(async (sc, sIdx) => {
-          const sceneOut = path7.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
-          const snappedStart = await snapStartToKeyframeAndSceneCut({
-            targetStartSec: sc.startSec,
-            hlsTimeline,
-            streamUrl: resolved.streamUrl,
-            headersArgs: resolved.headersArgs,
-            minSec: Math.max(12, Math.round(target.sourceDurationSec * 0.04)),
-            maxSec: Math.max(
-              24,
-              Math.round(target.sourceDurationSec * (spoilerFree ? 0.68 : 0.94)) - sc.durationSec
-            )
-          });
-          await renderSceneSegmentFast({
-            streamUrl: resolved.streamUrl,
-            headersArgs: resolved.headersArgs,
-            hlsTimeline,
-            speedMode,
-            aspectRatio,
-            startSec: snappedStart,
-            durationSec: sc.durationSec,
-            outputPath: sceneOut,
-            workDir,
-            badgeText: badge,
-            subtitleCues: buildSceneSubtitleCues(
-              partSubtitlePool,
-              sIdx,
-              partPlan.scenes.length,
-              sc.durationSec
-            ),
-            signal: sig
-          });
-          return sceneOut;
-        })
-      );
+      const sceneFiles = [];
+      for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
+        if (sig?.aborted) throw new Error("Operaci\xF3n cancelada");
+        const sc = partPlan.scenes[sIdx];
+        const sceneOut = path7.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+        const snappedStart = await snapStartToKeyframeAndSceneCut({
+          targetStartSec: sc.startSec,
+          hlsTimeline,
+          streamUrl: resolved.streamUrl,
+          headersArgs: resolved.headersArgs,
+          minSec: Math.max(12, Math.round(target.sourceDurationSec * 0.04)),
+          maxSec: Math.max(
+            24,
+            Math.round(target.sourceDurationSec * (spoilerFree ? 0.68 : 0.94)) - sc.durationSec
+          )
+        });
+        await renderSceneSegmentFast({
+          streamUrl: resolved.streamUrl,
+          headersArgs: resolved.headersArgs,
+          hlsTimeline,
+          speedMode,
+          aspectRatio,
+          startSec: snappedStart,
+          durationSec: sc.durationSec,
+          outputPath: sceneOut,
+          workDir,
+          badgeText: badge,
+          subtitleCues: buildSceneSubtitleCues(
+            partSubtitlePool,
+            sIdx,
+            partPlan.scenes.length,
+            sc.durationSec
+          ),
+          signal: sig
+        });
+        sceneFiles.push(sceneOut);
+      }
       const partOutPath = path7.resolve(jobDir, `${partKey}.mp4`);
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
         aspectRatio,
@@ -15501,11 +15556,13 @@ async function fetchProviderPlaylistText(targetUrl, referer, timeoutMs = 2400) {
 }
 async function resolveProviderLiveManifest(providerId, streamId, originPrefix = "", options) {
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
+  const forceTranscode = Boolean(options?.forceTranscode);
+  const preferAac = Boolean(options?.preferAac);
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || "").replace(/\.m3u8$/i, "").trim();
   if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
   if (DEAD_XTREAM_STREAM_IDS.has(`${provider.id}:${cleanId}`)) return null;
-  const cacheKey = `${providerId}:${cleanId}:${originPrefix}:${allowDvbTranscode ? "dvb" : "nodvb"}`;
+  const cacheKey = `${providerId}:${cleanId}:${originPrefix}:${allowDvbTranscode ? "dvb" : "nodvb"}:${forceTranscode ? "trans" : preferAac ? "aac" : "raw"}`;
   const cachedManifest = liveManifestResponseCache.get(cacheKey);
   if (cachedManifest) return cachedManifest;
   const existingInFlight = inFlightLiveManifestMap.get(cacheKey);
@@ -15518,7 +15575,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
     const referer = `${cleanOrigin}/`;
     const idEnc = encodeURIComponent(cleanId);
     const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-    const preferredProto = chooseLiveStreamProtocol(
+    const preferredProto = forceTranscode ? "ts" : chooseLiveStreamProtocol(
       provider.id,
       providerLiveProtoPreference.get(provider.id)
     );
@@ -15561,6 +15618,18 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       const accountIsCooling = Boolean(accMeta?.cooldownUntil && accMeta.cooldownUntil > Date.now());
       const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
       let m3u8AttemptedAndFailed = false;
+      if (forceTranscode && allowDvbTranscode && !isTestEnv) {
+        const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer).catch(() => null);
+        if (dvbPath) {
+          const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
+          if (tsManifest) {
+            activeAccountIndexMap.set(provider.id, index);
+            recordAccountSuccessMeta(provider.id, account);
+            providerLiveProtoPreference.set(provider.id, "ts");
+            return recordSuccess(tsManifest);
+          }
+        }
+      }
       if (preferredProto === "m3u8" || accountIsCooling) {
         const m3u8Timeout = isTestEnv ? 1800 : accountIsCooling ? 1400 : attemptIdx === 0 ? 2200 : 1600;
         const loaded = await fetchProviderPlaylistText(
@@ -17244,6 +17313,18 @@ var EPG_CHANNEL_STREAM_INFO = {
     sourceUrl: "https://streamxhd.sbs/live1.php?stream=mlaliga",
     resolverType: "sports_channel"
   },
+  "mplus-laliga2": {
+    label: "M+ LaLiga 2 HD",
+    lang: "ES",
+    sourceUrl: "https://streamxhd.sbs/live1.php?stream=mlaliga2",
+    resolverType: "sports_channel"
+  },
+  "mplus-laliga3": {
+    label: "M+ LaLiga 3 HD",
+    lang: "ES",
+    sourceUrl: "https://streamxhd.sbs/live1.php?stream=mlaliga3",
+    resolverType: "sports_channel"
+  },
   "mplus-canal": {
     label: "Movistar Plus+ HD",
     lang: "ES",
@@ -17256,10 +17337,28 @@ var EPG_CHANNEL_STREAM_INFO = {
     sourceUrl: "https://pig.footunder.online/stream/84",
     resolverType: "sports_channel"
   },
+  "dazn-laliga2": {
+    label: "DAZN LaLiga 2 HD",
+    lang: "ES",
+    sourceUrl: "https://pig.footunder.online/stream/85",
+    resolverType: "sports_channel"
+  },
   "mplus-champions": {
     label: "M+ Liga de Campeones HD",
     lang: "ES",
     sourceUrl: "https://streamxhd.sbs/live1.php?stream=mligacampeones",
+    resolverType: "sports_channel"
+  },
+  "mplus-champions2": {
+    label: "M+ Liga de Campeones 2 HD",
+    lang: "ES",
+    sourceUrl: "https://streamxhd.sbs/live1.php?stream=mligacampeones2",
+    resolverType: "sports_channel"
+  },
+  "mplus-champions3": {
+    label: "M+ Liga de Campeones 3 HD",
+    lang: "ES",
+    sourceUrl: "https://streamxhd.sbs/live1.php?stream=mligacampeones3",
     resolverType: "sports_channel"
   },
   "dazn-1": {
@@ -17316,10 +17415,22 @@ var EPG_CHANNEL_STREAM_INFO = {
     sourceUrl: "https://pig.footunder.online/stream/526",
     resolverType: "sports_channel"
   },
+  "mplus-vamos2": {
+    label: "Movistar Vamos 2 HD",
+    lang: "ES",
+    sourceUrl: "https://pig.footunder.online/stream/527",
+    resolverType: "sports_channel"
+  },
   "mplus-hypermotion": {
     label: "LaLiga Hypermotion HD",
     lang: "ES",
     sourceUrl: "https://footunder.online/tvtodo/laliga2.php",
+    resolverType: "sports_channel"
+  },
+  "mplus-hypermotion2": {
+    label: "LaLiga Hypermotion 2 HD",
+    lang: "ES",
+    sourceUrl: "https://footunder.online/tvtodo/laligahypermotion2.php",
     resolverType: "sports_channel"
   },
   "mplus-deportes": {
@@ -17327,6 +17438,36 @@ var EPG_CHANNEL_STREAM_INFO = {
     lang: "ES",
     sourceUrl: "https://pig.footunder.online/stream/438",
     resolverType: "sports_channel"
+  },
+  "mplus-deportes2": {
+    label: "M+ Deportes 2 HD",
+    lang: "ES",
+    sourceUrl: "https://pig.footunder.online/stream/439",
+    resolverType: "sports_channel"
+  },
+  "mplus-deportes3": {
+    label: "M+ Deportes 3 HD",
+    lang: "ES",
+    sourceUrl: "https://pig.footunder.online/stream/440",
+    resolverType: "sports_channel"
+  },
+  "tdt-cuatro": {
+    label: "Cuatro HD",
+    lang: "ES",
+    sourceUrl: "http://90.163.85.113:8093/stream/4/index.m3u8",
+    resolverType: "tdt_hls"
+  },
+  "tdt-telecinco": {
+    label: "Telecinco HD",
+    lang: "ES",
+    sourceUrl: "http://90.163.85.113:8093/stream/5/index.m3u8",
+    resolverType: "tdt_hls"
+  },
+  "tdt-gol": {
+    label: "GOL PLAY HD",
+    lang: "ES",
+    sourceUrl: "http://90.163.85.113:8093/stream/16/index.m3u8",
+    resolverType: "tdt_hls"
   },
   "tdt-rmtv": {
     label: "Real Madrid TV HD",
@@ -17506,19 +17647,33 @@ function findEpgVerifiedBroadcastersForFixture(homeTeam, awayTeam, kickoffMs, ep
   const minStopMs = targetTime + 35 * 60 * 1e3;
   const channelsToCheck = [
     "dazn-laliga",
+    "dazn-laliga2",
     "mplus-laliga",
+    "mplus-laliga2",
+    "mplus-laliga3",
     "mplus-canal",
+    "mplus-champions",
+    "mplus-champions2",
+    "mplus-champions3",
+    "mplus-hypermotion",
+    "mplus-hypermotion2",
+    "mplus-vamos",
+    "mplus-vamos2",
+    "mplus-deportes",
+    "mplus-deportes2",
+    "mplus-deportes3",
     "dazn-1",
     "dazn-2",
-    "mplus-champions",
     "dazn-3",
     "dazn-4",
-    "tdt-teledeporte",
+    "dazn-f1",
     "tdt-la1",
-    "cat-esport3-live",
-    "mplus-vamos",
-    "mplus-hypermotion",
+    "tdt-teledeporte",
+    "tdt-cuatro",
+    "tdt-telecinco",
+    "tdt-gol",
     "tdt-rmtv",
+    "cat-esport3-live",
     "uk-sky-premier",
     "uk-sky-sports-1",
     "uk-sky-sports-2",
