@@ -1,39 +1,66 @@
-/* Scoped CSS for RiffanTV React & TS Architecture Lab (/react) */
-/* Guarantees pure OLED #000000 contrast independent of host light/obsidian themes */
+/* Scoped Design System for RiffanTV React Lab & Interview Bootcamp (/react) */
+/* Deep graphite/navy layered workspace isolated from host light/dark themes */
 
 .rtv-react-lab-root {
-  background-color: #000000 !important;
-  color: #f5f5f5 !important;
+  --rl-bg-canvas: #090c12;
+  --rl-bg-surface: #0f141d;
+  --rl-bg-elevated: #151c28;
+  --rl-border: #232d3f;
+  --rl-text-primary: #f1f5f9;
+  --rl-text-secondary: #94a3b8;
+  --rl-accent-violet: #7c3aed;
+  --rl-accent-cyan: #06b6d4;
+  background-color: var(--rl-bg-canvas) !important;
+  color: var(--rl-text-primary) !important;
   color-scheme: dark;
-  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
   isolation: isolate;
+}
+
+.rtv-react-lab-root .rl-card {
+  background-color: var(--rl-bg-surface);
+  border: 1px solid var(--rl-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
 :root[data-theme='light'] .rtv-react-lab-root,
 :root[data-theme='light'] .rtv-react-lab-root .bg-\[\#000000\] {
-  background-color: #000000 !important;
-  color: #f5f5f5 !important;
+  background-color: var(--rl-bg-canvas) !important;
+  color: var(--rl-text-primary) !important;
 }
 
 :root[data-theme='light'] .rtv-react-lab-root .bg-\[\#0A0A0A\],
 :root[data-theme='light'] .rtv-react-lab-root .bg-\[\#050505\] {
-  background-color: #0a0a0a !important;
+  background-color: var(--rl-bg-surface) !important;
 }
 
 :root[data-theme='light'] .rtv-react-lab-root .border-\[\#1F1F1F\] {
-  border-color: #1f1f1f !important;
+  border-color: var(--rl-border) !important;
 }
 
 .rtv-react-lab-root .font-mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+.rtv-react-lab-root :focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 2px;
+}
+
+/* Clean custom subtle scrollbar inside navigation/lists */
+.rtv-react-lab-root .no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.rtv-react-lab-root .no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 /* Minimum 44px touch targets on coarse/mobile viewports */
 @media (pointer: coarse), (max-width: 768px) {
   .rtv-react-lab-root button,
   .rtv-react-lab-root a[href],
-  .rtv-react-lab-root select,
-  .rtv-react-lab-root input[type='checkbox'] {
+  .rtv-react-lab-root select {
     min-height: 44px;
   }
   .rtv-react-lab-root input[type='checkbox'] {
@@ -66,10 +93,12 @@
     display: none !important;
   }
   .rtv-react-lab-root section,
-  .rtv-react-lab-root article {
+  .rtv-react-lab-root article,
+  .rtv-react-lab-root .rl-card {
     background: #ffffff !important;
     color: #111827 !important;
     border-color: #d1d5db !important;
+    box-shadow: none !important;
     break-inside: avoid;
   }
 }

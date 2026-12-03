@@ -2,17 +2,22 @@ import { expect, test } from '@playwright/test';
 import axe from 'axe-core';
 
 test.describe('React & TS Architecture Lab E2E + A11y', () => {
-  test('loads /react in OLED isolation without console errors or horizontal overflow', async ({ page }) => {
+  test('loads /react Dashboard & Bootcamp without console errors or horizontal overflow', async ({ page }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     await page.goto('/react', { waitUntil: 'networkidle' });
     await expect(page.getByText('RiffanTV React Lab')).toBeVisible();
+    await expect(page.getByTestId('dashboard-view')).toBeVisible();
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 1
     );
     expect(overflow).toBe(false);
+
+    // Navigate to Bootcamp 6D and enroll
+    await page.getByRole('button', { name: /Bootcamp 6D/i }).click();
+    await expect(page.getByTestId('bootcamp-view')).toBeVisible();
 
     // Run axe-core accessibility audit inside root Lab container
     await page.addScriptTag({ content: axe.source });
@@ -27,7 +32,7 @@ test.describe('React & TS Architecture Lab E2E + A11y', () => {
   });
 
   test('executes reference solution & passes AST + hidden tests in real browser sandbox', async ({ page }) => {
-    await page.goto('/react', { waitUntil: 'networkidle' });
+    await page.goto('/react?tab=lab', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Cargar Solución Ref.' }).click();
     await page.getByTestId('run-audit-btn').click();
     await expect(page.getByTestId('lab-passed-banner')).toBeVisible({ timeout: 20_000 });

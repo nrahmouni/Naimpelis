@@ -338,3 +338,299 @@ export function evaluateCandidateTurn(
 
   return { session: updatedSession, evaluation, nextInterviewerMessage: interviewerResponse };
 }
+
+export type MockInterviewTrackId =
+  | 'frontend'
+  | 'react'
+  | 'js-ts'
+  | 'state-management'
+  | 'backend'
+  | 'system-design'
+  | 'software-architecture'
+  | 'mixed-senior';
+
+export interface MockInterviewQuestionSpec {
+  id: string;
+  title: string;
+  category: string;
+  prompt: string;
+  requiresCode: boolean;
+  expectedSignals: string[];
+  rubricDimensions: Array<{ name: string; weight: number; signals: string[] }>;
+}
+
+export interface MockInterviewTrackSpec {
+  id: MockInterviewTrackId;
+  label: string;
+  description: string;
+  questions: MockInterviewQuestionSpec[];
+}
+
+export const MOCK_INTERVIEW_TRACKS: MockInterviewTrackSpec[] = [
+  {
+    id: 'frontend',
+    label: 'Frontend Engineer',
+    description: 'DOM, rendering, accesibilidad, rendimiento web y separación UI/dominio.',
+    questions: [
+      {
+        id: 'fe-1',
+        title: 'Optimización de Tabla con 5.000 Filas y Filtros en Vivo',
+        category: 'Frontend Performance',
+        prompt: 'Una tabla de auditoría laggea al teclear en el buscador y cada fila re-renderiza aunque no cambie. Diagnostica causas y propón arquitectura + código de solución.',
+        requiresCode: true,
+        expectedSignals: ['virtual', 'debounce', 'colocation', 'memo', 'derived'],
+        rubricDimensions: [
+          { name: 'Diagnóstico de Render', weight: 35, signals: ['render', 'colocation', 'derived'] },
+          { name: 'Solución Escala UI', weight: 35, signals: ['virtual', 'debounce', 'pagin'] },
+          { name: 'Accesibilidad y Edge Cases', weight: 30, signals: ['teclado', 'aria', 'vacio'] },
+        ],
+      },
+      {
+        id: 'fe-2',
+        title: 'Arquitectura de Formularios Complejos y Accesibilidad',
+        category: 'UI Architecture & A11y',
+        prompt: 'Diseña validación accesible, anuncios para lectores de pantalla y prevención de envíos duplicados en un checkout multi-paso.',
+        requiresCode: false,
+        expectedSignals: ['aria', 'focus', 'submitting', 'error', 'teclado'],
+        rubricDimensions: [
+          { name: 'Accesibilidad WCAG', weight: 40, signals: ['aria', 'focus', 'teclado'] },
+          { name: 'Máquina de Estados UI', weight: 35, signals: ['submitting', 'error', 'valid'] },
+          { name: 'Trade-offs', weight: 25, signals: ['trade', 'complejidad'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'react',
+    label: 'React Specialist',
+    description: 'Reconciliación, hooks concurrentes, closures, Error Boundaries y custom hooks.',
+    questions: [
+      {
+        id: 're-1',
+        title: 'Custom Hook `useAbortableFetch` sin Race Conditions',
+        category: 'React Hooks & Async',
+        prompt: 'Implementa y defiende un hook que gestione cancelación con AbortController, estados discriminados y limpieza al desmontar.',
+        requiresCode: true,
+        expectedSignals: ['abortcontroller', 'cleanup', 'signal', 'status', 'error'],
+        rubricDimensions: [
+          { name: 'Cancelación y Cleanup', weight: 40, signals: ['abort', 'cleanup', 'signal'] },
+          { name: 'Estados Discriminados', weight: 35, signals: ['idle', 'loading', 'error'] },
+          { name: 'Testing y Explicación', weight: 25, signals: ['test', 'porque'] },
+        ],
+      },
+      {
+        id: 're-2',
+        title: 'Eliminar Cascada de useEffect y Estado Derivado',
+        category: 'React Render Model',
+        prompt: 'Te entregan un componente con 4 useEffect sincronizando props y totales. Explica paso a paso cómo eliminas los efectos innecesarios.',
+        requiresCode: false,
+        expectedSignals: ['deriv', 'render', 'key', 'puro'],
+        rubricDimensions: [
+          { name: 'Modelo de Render Puro', weight: 50, signals: ['deriv', 'render', 'useeffect'] },
+          { name: 'Identidad y Keys', weight: 50, signals: ['key', 'inmutab'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'js-ts',
+    label: 'JavaScript / TypeScript',
+    description: 'Event Loop, closures, prototipos, narrowing, generics y validación runtime.',
+    questions: [
+      {
+        id: 'jt-1',
+        title: 'Event Loop, Microtasks y Type Guards en Fronteras',
+        category: 'JS Runtime & TS Strict',
+        prompt: 'Explica por qué `as MyType` es peligroso en JSON.parse/fetch e implementa un type guard seguro con narrowing sobre `unknown`.',
+        requiresCode: true,
+        expectedSignals: ['unknown', 'runtime', 'guard', 'microtask', 'narrow'],
+        rubricDimensions: [
+          { name: 'Type Safety Runtime', weight: 45, signals: ['unknown', 'guard', 'runtime'] },
+          { name: 'Event Loop & Closures', weight: 30, signals: ['microtask', 'closure'] },
+          { name: 'Generics sin any', weight: 25, signals: ['generic', 'inmutab'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'state-management',
+    label: 'State Management',
+    description: 'Ownership, server vs client cache, URL state, normalización y optimistic rollback.',
+    questions: [
+      {
+        id: 'sm-1',
+        title: 'Diseño Completo: Tablero Colaborativo + Optimistic Rollback + URL Sync',
+        category: 'State Architecture',
+        prompt: 'Clasifica cada dato (local, compartido, URL, server cache), diseña estructura normalizada byId y explica cómo manejas fallos concurrentes sin romper cambios vecinos.',
+        requiresCode: true,
+        expectedSignals: ['byid', 'url', 'server', 'optimist', 'rollback'],
+        rubricDimensions: [
+          { name: 'Clasificación y Ownership', weight: 35, signals: ['local', 'url', 'server'] },
+          { name: 'Normalización y Derivación', weight: 35, signals: ['byid', 'deriv', 'selector'] },
+          { name: 'Rollback y Race Control', weight: 30, signals: ['rollback', 'concurr', 'error'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'backend',
+    label: 'Backend Engineer',
+    description: 'Contratos API, idempotencia, índices SQL, transacciones, rate limit y AuthZ.',
+    questions: [
+      {
+        id: 'be-1',
+        title: 'Endpoint de Pagos/Envíos con Idempotency-Key e Índices',
+        category: 'Backend & Databases',
+        prompt: 'Diseña endpoint HTTP, tabla relacional e índices, protección AuthZ por propietario y manejo de reintentos de clientes móviles.',
+        requiresCode: true,
+        expectedSignals: ['idempoten', 'indice', 'transaccion', 'autoriz', 'rate'],
+        rubricDimensions: [
+          { name: 'Idempotencia y Transacciones', weight: 40, signals: ['idempoten', 'transac', 'atomic'] },
+          { name: 'Índices y Cursor Pagination', weight: 30, signals: ['indice', 'cursor'] },
+          { name: 'Seguridad y Validación', weight: 30, signals: ['autoriz', 'valid', 'rate'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'system-design',
+    label: 'System Design',
+    description: 'Supuestos cuantitativos, FR/NFR, colas, caching, fallos y escalabilidad.',
+    questions: [
+      {
+        id: 'sd-1',
+        title: 'Sistema de Ejecución de Evaluaciones Técnicas a Escala',
+        category: 'System Design',
+        prompt: 'Diseña supuestos, FR/NFR, ingesta, cola de workers, almacenamiento de resultados, prevención de bucles infinitos y fallos.',
+        requiresCode: false,
+        expectedSignals: ['supuesto', 'nfr', 'cola', 'worker', 'timeout'],
+        rubricDimensions: [
+          { name: 'Supuestos y FR/NFR', weight: 25, signals: ['supuesto', 'fr', 'nfr'] },
+          { name: 'Topología y Colas', weight: 40, signals: ['cola', 'worker', 'cache'] },
+          { name: 'Fallos y Trade-offs', weight: 35, signals: ['timeout', 'reintento', 'trade'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'software-architecture',
+    label: 'Software Architecture',
+    description: 'Clean/Hexagonal, DDD, Monolito Modular vs Microservicios, ADRs y evolución.',
+    questions: [
+      {
+        id: 'sa-1',
+        title: 'Desacoplamiento de Monolito y Estrategia ADR',
+        category: 'Software Architecture',
+        prompt: 'Define fronteras con Ports & Adapters, propiedad de datos, justifica por qué evitar microservicios prematuros y redacta un ADR.',
+        requiresCode: false,
+        expectedSignals: ['puerto', 'adaptador', 'monolito', 'adr', 'trade'],
+        rubricDimensions: [
+          { name: 'Fronteras y DIP', weight: 40, signals: ['puerto', 'adaptador', 'dominio'] },
+          { name: 'Monolito Modular vs Microservicios', weight: 35, signals: ['monolito', 'trade'] },
+          { name: 'ADRs y Evolución', weight: 25, signals: ['adr', 'contrato'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'mixed-senior',
+    label: 'Mixed Senior Interview',
+    description: 'Ronda completa combinando Coding, React/State, System Design, Arquitectura y Code Review.',
+    questions: [
+      {
+        id: 'mx-1',
+        title: 'Ronda 1 · Algoritmo Puro / Concurrencia TypeScript',
+        category: 'Coding & Algorithms',
+        prompt: 'Implementa una caché o limitador de tasa con invariantes claros, sin mutar entradas y explicando complejidad Big O.',
+        requiresCode: true,
+        expectedSignals: ['map', 'o(1)', 'o(n)', 'inmutab', 'edge'],
+        rubricDimensions: [
+          { name: 'Algoritmo y Complejidad', weight: 50, signals: ['map', 'o(', 'inmutab'] },
+          { name: 'Casos Borde y Tests', weight: 50, signals: ['vacio', 'test', 'limite'] },
+        ],
+      },
+      {
+        id: 'mx-2',
+        title: 'Ronda 2 · Arquitectura End-to-End (Frontend State + Backend/DB)',
+        category: 'System Design & State',
+        prompt: 'Diseña estado cliente/servidor, fronteras arquitectónicas, fallos ante caídas y revisión de seguridad para una plataforma de evaluación real.',
+        requiresCode: false,
+        expectedSignals: ['estado', 'puerto', 'indice', 'autoriz', 'trade'],
+        rubricDimensions: [
+          { name: 'Estado Cliente/Servidor', weight: 35, signals: ['estado', 'cache', 'rollback'] },
+          { name: 'Arquitectura y BD', weight: 35, signals: ['indice', 'cola', 'frontera'] },
+          { name: 'Seguridad y Trade-offs', weight: 30, signals: ['autoriz', 'trade', 'fallo'] },
+        ],
+      },
+    ],
+  },
+];
+
+export function evaluateMockInterviewAttempt(
+  track: MockInterviewTrackSpec,
+  persona: InterviewerPersona,
+  answers: Record<string, { text: string; code: string }>
+): {
+  overallScore: number;
+  dimensions: Record<string, number>;
+  strengths: string[];
+  gaps: string[];
+  answersSummary: Array<{ questionId: string; title: string; score: number; answerText: string; hasCode: boolean }>;
+} {
+  const dimensionsAccum: Record<string, number[]> = {};
+  const answersSummary: Array<{ questionId: string; title: string; score: number; answerText: string; hasCode: boolean }> = [];
+  const strengths: string[] = [];
+  const gaps: string[] = [];
+
+  for (const q of track.questions) {
+    const ans = answers[q.id] || { text: '', code: '' };
+    const full = `${ans.text} ${ans.code}`
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const wordCount = ans.text.trim() ? ans.text.trim().split(/\s+/).length : 0;
+    const hasCode = ans.code.trim().length >= 20;
+
+    let qScoreAcc = 0;
+    let totalWeight = 0;
+    for (const dim of q.rubricDimensions) {
+      totalWeight += dim.weight;
+      const hits = dim.signals.filter((s) => full.includes(s)).length;
+      const ratio = dim.signals.length > 0 ? hits / dim.signals.length : 1;
+      let dScore = Math.round(ratio * 70) + Math.min(20, Math.round((wordCount / 35) * 20));
+      if (q.requiresCode && hasCode) dScore += 10;
+      if (wordCount === 0 && !hasCode) dScore = 0;
+      dScore = Math.max(0, Math.min(100, dScore - Math.max(0, persona.strictness - 3) * 3));
+      qScoreAcc += dScore * dim.weight;
+      dimensionsAccum[dim.name] = [...(dimensionsAccum[dim.name] || []), dScore];
+      if (dScore >= 70) strengths.push(`${dim.name}: cobertura sólida en "${q.title}"`);
+      else gaps.push(`${dim.name}: profundiza en ${dim.signals.join(', ')} (${q.title})`);
+    }
+    const qScore = totalWeight > 0 ? Math.round(qScoreAcc / totalWeight) : 0;
+    answersSummary.push({
+      questionId: q.id,
+      title: q.title,
+      score: qScore,
+      answerText: ans.text,
+      hasCode,
+    });
+  }
+
+  const dimensions: Record<string, number> = {};
+  for (const [k, list] of Object.entries(dimensionsAccum)) {
+    dimensions[k] = Math.round(list.reduce((a, b) => a + b, 0) / Math.max(1, list.length));
+  }
+  const overallScore =
+    answersSummary.length > 0
+      ? Math.round(answersSummary.reduce((a, x) => a + x.score, 0) / answersSummary.length)
+      : 0;
+
+  return {
+    overallScore,
+    dimensions,
+    strengths: Array.from(new Set(strengths)).slice(0, 5),
+    gaps: Array.from(new Set(gaps)).slice(0, 5),
+    answersSummary,
+  };
+}
+

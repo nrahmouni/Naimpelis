@@ -3,7 +3,11 @@ import type { LabCommitSnapshot } from '../../shared/reactLabMerge';
 import { CHALLENGES_CATALOG } from './data/challengesPart2';
 import { createInitialLabState, labExecutionReducer } from './engine/labReducer';
 import { LabExecutionController } from './engine/sandboxRunner';
-import { useReactLabSync } from './hooks/useReactLabSync';
+import {
+  useReactLabSync,
+  withLearningActivity,
+  withStudyTimeAdded,
+} from './hooks/useReactLabSync';
 import type { ChallengeScenario, LabTabId, NetworkSimulationMode } from './types';
 import { LabWorkspaceView } from './views/LabWorkspaceView';
 import { LearnTabView } from './views/LearnTabView';
@@ -13,6 +17,13 @@ import { Simulacro3hView } from './views/Simulacro3hView';
 import { ShortExercisesView } from './views/ShortExercisesView';
 import { InterviewerModeView } from './views/InterviewerModeView';
 import { AdaptiveAutoLearningQuizView } from './views/AdaptiveAutoLearningQuizView';
+import { DashboardView } from './views/DashboardView';
+import { ChallengeLibraryView } from './views/ChallengeLibraryView';
+import { BootcampView } from './views/BootcampView';
+import { StateManagementLabView } from './views/StateManagementLabView';
+import { ArchitectureLabView } from './views/ArchitectureLabView';
+import { AnalyticsAndHistoryView } from './views/AnalyticsAndHistoryView';
+import { SettingsView } from './views/SettingsView';
 import { CommandPaletteModal, type CommandPaletteItem } from './components/CommandPaletteModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { recordLabCompileTiming } from './utils/perfTelemetry';
@@ -24,6 +35,24 @@ export interface ReactLabPageProps {
   initialSubRoute?: 'lab' | 'selfcheck';
   onExitLab?: () => void;
 }
+
+const VALID_TABS: Set<LabTabId> = new Set([
+  'dashboard',
+  'challenges',
+  'bootcamp',
+  'lab',
+  'state-lab',
+  'architecture-lab',
+  'interviewer',
+  'analytics',
+  'history',
+  'settings',
+  'drills',
+  'quiz',
+  'simulacro',
+  'learn',
+  'progress',
+]);
 
 function resolveChallenge(id?: string): ChallengeScenario {
   if (id) {
@@ -61,20 +90,16 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
   const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<LabTabId>(() => {
-    if (typeof window === 'undefined') return 'lab';
+    if (typeof window === 'undefined') return 'dashboard';
     const params = new URLSearchParams(window.location.search);
-    const tabParam = params.get('tab');
-    if (
-      tabParam === 'lab' ||
-      tabParam === 'drills' ||
-      tabParam === 'interviewer' ||
-      tabParam === 'simulacro' ||
-      tabParam === 'learn' ||
-      tabParam === 'progress'
-    ) {
+    const tabParam = params.get('tab') as LabTabId | null;
+    if (tabParam && VALID_TABS.has(tabParam)) {
       return tabParam;
     }
-    return 'lab';
+    if (params.get('challenge') || initialChallengeId) {
+      return 'lab';
+    }
+    return 'dashboard';
   });
   const [subRoute, setSubRoute] = useState<'lab' | 'selfcheck'>(initialSubRoute);
   useEffect(() => {
@@ -130,6 +155,7 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
     if (!shared) return;
     const target = resolveChallenge(shared.challengeId);
     setActiveChallengeId(target.id);
+    setActiveTab('lab');
     const mergedFiles = { ...target.starterFiles, ...shared.files };
     const firstEditable =
       Object.keys(mergedFiles).find((k) => k.startsWith('domain/')) ||
@@ -142,6 +168,17 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
       activeFile: firstEditable,
     });
   }, []);
+
+  // Track active study time while practicing challenges inside Workspace
+  useEffect(() => {
+    if (subRoute !== 'lab' || activeTab !== 'lab') return undefined;
+    const id = setInterval(() => {
+      updateLabState((prev) => withStudyTimeAdded(prev, 15, activeChallengeId), {
+        syncCloud: false,
+      });
+    }, 15_000);
+    return () => clearInterval(id);
+  }, [activeChallengeId, activeTab, subRoute, updateLabState]);
 
   // Auto-save working files into persisted state (debounced inside updateLabState)
   const lastSavedSignatureRef = useRef<string>('');
@@ -179,6 +216,17 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
     });
   }, [execState, updateLabState]);
 
+  const navigateToTab = useCallback((tab: LabTabId) => {
+    setSubRoute('lab');
+    setActiveTab(tab);
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/react')) {
+      const params = new URLSearchParams(window.location.search);
+      params.set('tab', tab);
+      if (tab !== 'lab') params.delete('challenge');
+      window.history.replaceState({}, '', `/react?${params.toString()}`);
+    }
+  }, []);
+
   const handleSelectChallenge = useCallback(
     (challengeId: string) => {
       const target = resolveChallenge(challengeId);
@@ -197,7 +245,7 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
         activeFile: firstEditable,
       });
       if (typeof window !== 'undefined' && window.location.pathname.startsWith('/react')) {
-        const nextUrl = `/react?challenge=${encodeURIComponent(target.id)}`;
+        const nextUrl = `/react?tab=lab&challenge=${encodeURIComponent(target.id)}`;
         window.history.replaceState({}, '', nextUrl);
       }
     },
@@ -215,23 +263,25 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
       files: activeChallenge.starterFiles,
       activeFile: firstEditable,
     });
-    updateLabState((prev) => {
-      const existing = prev.challengeProgress[activeChallenge.id];
-      if (!existing) return prev;
-      return {
-        ...prev,
-        challengeProgress: {
-          ...prev.challengeProgress,
-          [activeChallenge.id]: {
-            ...existing,
-            lastFiles: { ...activeChallenge.starterFiles },
-            updatedAt: Date.now(),
+    updateLabState(
+      (prev) => {
+        const existing = prev.challengeProgress[activeChallenge.id];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          challengeProgress: {
+            ...prev.challengeProgress,
+            [activeChallenge.id]: {
+              ...existing,
+              lastFiles: { ...activeChallenge.starterFiles },
+              updatedAt: Date.now(),
+            },
           },
-        },
-      };
-    });
+        };
+      },
+      { immediate: true }
+    );
   }, [activeChallenge, updateLabState]);
-
 
   const handleCommitSnapshot = useCallback(
     (message: string) => {
@@ -248,32 +298,35 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
         score,
         files: filesRecord,
       };
-      updateLabState((prev) => {
-        const existing = prev.challengeProgress[current.challengeId] || {
-          challengeId: current.challengeId,
-          passed: false,
-          bestScore: 0,
-          bestTimeMs: null,
-          attempts: 0,
-          astWarnings: 0,
-          astBlockers: 0,
-          lastFiles: filesRecord,
-          commits: [],
-          updatedAt: Date.now(),
-        };
-        return {
-          ...prev,
-          challengeProgress: {
-            ...prev.challengeProgress,
-            [current.challengeId]: {
-              ...existing,
-              lastFiles: filesRecord,
-              commits: [snapshot, ...existing.commits].slice(0, 30),
-              updatedAt: Date.now(),
+      updateLabState(
+        (prev) => {
+          const existing = prev.challengeProgress[current.challengeId] || {
+            challengeId: current.challengeId,
+            passed: false,
+            bestScore: 0,
+            bestTimeMs: null,
+            attempts: 0,
+            astWarnings: 0,
+            astBlockers: 0,
+            lastFiles: filesRecord,
+            commits: [],
+            updatedAt: Date.now(),
+          };
+          return {
+            ...prev,
+            challengeProgress: {
+              ...prev.challengeProgress,
+              [current.challengeId]: {
+                ...existing,
+                lastFiles: filesRecord,
+                commits: [snapshot, ...existing.commits].slice(0, 30),
+                updatedAt: Date.now(),
+              },
             },
-          },
-        };
-      });
+          };
+        },
+        { immediate: true }
+      );
     },
     [updateLabState]
   );
@@ -294,150 +347,179 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
     [activeChallenge.id]
   );
 
-  const handleRunAndAudit = useCallback(async (overrideFiles?: Record<string, string>) => {
-    const controller = controllerRef.current;
-    if (!controller) return;
-    flushLocalSyncNow();
-    const current = execStateRef.current;
-    const targetFiles = overrideFiles
-      ? new Map(Object.entries(overrideFiles))
-      : current.files;
-    const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const startedAt = Date.now();
-    dispatch({ type: 'START_COMPILE', runId, startedAt });
+  const handleRunAndAudit = useCallback(
+    async (overrideFiles?: Record<string, string>) => {
+      const controller = controllerRef.current;
+      if (!controller) return;
+      flushLocalSyncNow();
+      const current = execStateRef.current;
+      const targetFiles = overrideFiles
+        ? new Map(Object.entries(overrideFiles))
+        : current.files;
+      const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const startedAt = Date.now();
+      dispatch({ type: 'START_COMPILE', runId, startedAt });
 
-    try {
-      dispatch({ type: 'ENTER_AST_AUDIT', runId });
-      const outcome = await controller.execute({
-        runId,
-        files: targetFiles,
-        entryFile: activeChallenge.entryFile,
-        testFile: activeChallenge.testFile,
-        hiddenTestCode: activeChallenge.hiddenTests,
-        networkMode,
-        iframeContainer: iframeContainerRef.current,
-        onAstReady: (audit, diagnostics) => {
-          dispatch({ type: 'START_TESTING', runId, audit, diagnostics });
-        },
-      });
-      recordLabCompileTiming(outcome.telemetry.compileMs);
-
-      if (outcome.ok) {
-        const score = Math.max(
-          75,
-          100 - outcome.audit.warnings.length * 5
-        );
-        dispatch({
-          type: 'FINISH_PASSED',
+      try {
+        dispatch({ type: 'ENTER_AST_AUDIT', runId });
+        const outcome = await controller.execute({
           runId,
-          audit: outcome.audit,
-          diagnostics: outcome.diagnostics,
-          tests: outcome.tests,
-          logs: outcome.logs,
-          telemetry: outcome.telemetry,
-          score,
+          files: targetFiles,
+          entryFile: activeChallenge.entryFile,
+          testFile: activeChallenge.testFile,
+          hiddenTestCode: activeChallenge.hiddenTests,
+          networkMode,
+          iframeContainer: iframeContainerRef.current,
+          onAstReady: (audit, diagnostics) => {
+            dispatch({ type: 'START_TESTING', runId, audit, diagnostics });
+          },
         });
+        recordLabCompileTiming(outcome.telemetry.compileMs);
 
-        const filesRecord = Object.fromEntries(current.files.entries());
-        updateLabState((prev) => {
-          const existing = prev.challengeProgress[activeChallenge.id] || {
-            challengeId: activeChallenge.id,
-            passed: false,
-            bestScore: 0,
-            bestTimeMs: null,
-            attempts: 0,
-            astWarnings: 0,
-            astBlockers: 0,
-            lastFiles: filesRecord,
-            commits: [],
-            updatedAt: Date.now(),
-          };
-          const bestTime =
-            existing.bestTimeMs === null
-              ? outcome.telemetry.totalMs
-              : Math.min(existing.bestTimeMs, outcome.telemetry.totalMs);
-          return {
-            ...prev,
-            challengeProgress: {
-              ...prev.challengeProgress,
-              [activeChallenge.id]: {
-                ...existing,
-                passed: true,
-                bestScore: Math.max(existing.bestScore, score),
-                bestTimeMs: bestTime,
-                attempts: existing.attempts + 1,
-                astWarnings: outcome.audit.warnings.length,
+        if (outcome.ok) {
+          const score = Math.max(75, 100 - outcome.audit.warnings.length * 5);
+          dispatch({
+            type: 'FINISH_PASSED',
+            runId,
+            audit: outcome.audit,
+            diagnostics: outcome.diagnostics,
+            tests: outcome.tests,
+            logs: outcome.logs,
+            telemetry: outcome.telemetry,
+            score,
+          });
+
+          const filesRecord = Object.fromEntries(targetFiles.entries());
+          updateLabState(
+            (prev) => {
+              const existing = prev.challengeProgress[activeChallenge.id] || {
+                challengeId: activeChallenge.id,
+                passed: false,
+                bestScore: 0,
+                bestTimeMs: null,
+                attempts: 0,
+                astWarnings: 0,
                 astBlockers: 0,
                 lastFiles: filesRecord,
+                commits: [],
                 updatedAt: Date.now(),
-              },
+              };
+              const bestTime =
+                existing.bestTimeMs === null
+                  ? outcome.telemetry.totalMs
+                  : Math.min(existing.bestTimeMs, outcome.telemetry.totalMs);
+              const withEvent = withLearningActivity(prev, {
+                kind: 'challenge',
+                targetId: activeChallenge.id,
+                title: `#${String(activeChallenge.number).padStart(2, '0')} ${activeChallenge.title}`,
+                score,
+                durationSec: Math.max(10, Math.round(outcome.telemetry.totalMs / 1000)),
+                passed: true,
+                detail: `${outcome.tests.length} tests OK · ${outcome.audit.warnings.length} advertencias AST`,
+              });
+              return {
+                ...withEvent,
+                challengeProgress: {
+                  ...withEvent.challengeProgress,
+                  [activeChallenge.id]: {
+                    ...existing,
+                    passed: true,
+                    bestScore: Math.max(existing.bestScore, score),
+                    bestTimeMs: bestTime,
+                    attempts: existing.attempts + 1,
+                    astWarnings: outcome.audit.warnings.length,
+                    astBlockers: 0,
+                    lastFiles: filesRecord,
+                    updatedAt: Date.now(),
+                  },
+                },
+              };
             },
-          };
-        });
-      } else {
+            { immediate: true }
+          );
+        } else {
+          dispatch({
+            type: 'FINISH_ERROR',
+            runId,
+            reason: outcome.reason || 'runtime_error',
+            errorMessage: outcome.errorMessage || 'Error de ejecución',
+            diagnostics: outcome.diagnostics,
+            audit: outcome.audit,
+            tests: outcome.tests,
+            logs: outcome.logs,
+            telemetry: outcome.telemetry,
+          });
+
+          const filesRecord = Object.fromEntries(targetFiles.entries());
+          const passedTests = outcome.tests.filter((t) => t.passed).length;
+          const partialScore =
+            outcome.tests.length > 0
+              ? Math.round((passedTests / outcome.tests.length) * 60)
+              : 0;
+          updateLabState(
+            (prev) => {
+              const existing = prev.challengeProgress[activeChallenge.id] || {
+                challengeId: activeChallenge.id,
+                passed: false,
+                bestScore: 0,
+                bestTimeMs: null,
+                attempts: 0,
+                astWarnings: 0,
+                astBlockers: 0,
+                lastFiles: filesRecord,
+                commits: [],
+                updatedAt: Date.now(),
+              };
+              const withEvent = withLearningActivity(prev, {
+                kind: 'challenge',
+                targetId: activeChallenge.id,
+                title: `#${String(activeChallenge.number).padStart(2, '0')} ${activeChallenge.title}`,
+                score: partialScore,
+                durationSec: Math.max(5, Math.round(outcome.telemetry.totalMs / 1000)),
+                passed: false,
+                detail: outcome.errorMessage || 'Tests o auditoría AST pendientes',
+              });
+              return {
+                ...withEvent,
+                challengeProgress: {
+                  ...withEvent.challengeProgress,
+                  [activeChallenge.id]: {
+                    ...existing,
+                    attempts: existing.attempts + 1,
+                    astWarnings: outcome.audit?.warnings.length || 0,
+                    astBlockers: outcome.audit?.blockers.length || 0,
+                    lastFiles: filesRecord,
+                    updatedAt: Date.now(),
+                  },
+                },
+              };
+            },
+            { immediate: true }
+          );
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message === 'Cancelled') return;
         dispatch({
           type: 'FINISH_ERROR',
           runId,
-          reason: outcome.reason || 'runtime_error',
-          errorMessage: outcome.errorMessage || 'Error de ejecución',
-          diagnostics: outcome.diagnostics,
-          audit: outcome.audit,
-          tests: outcome.tests,
-          logs: outcome.logs,
-          telemetry: outcome.telemetry,
-        });
-
-        const filesRecord = Object.fromEntries(current.files.entries());
-        updateLabState((prev) => {
-          const existing = prev.challengeProgress[activeChallenge.id] || {
-            challengeId: activeChallenge.id,
-            passed: false,
-            bestScore: 0,
-            bestTimeMs: null,
-            attempts: 0,
-            astWarnings: 0,
-            astBlockers: 0,
-            lastFiles: filesRecord,
-            commits: [],
-            updatedAt: Date.now(),
-          };
-          return {
-            ...prev,
-            challengeProgress: {
-              ...prev.challengeProgress,
-              [activeChallenge.id]: {
-                ...existing,
-                attempts: existing.attempts + 1,
-                astWarnings: outcome.audit.warnings.length,
-                astBlockers: outcome.audit.blockers.length,
-                lastFiles: filesRecord,
-                updatedAt: Date.now(),
-              },
-            },
-          };
+          reason: 'runtime_error',
+          errorMessage: err instanceof Error ? err.message : 'Fallo interno del ejecutor',
+          diagnostics: [],
+          audit: null,
+          tests: [],
+          logs: [],
+          telemetry: {
+            compileMs: 0,
+            testMs: 0,
+            totalMs: Date.now() - startedAt,
+            renderCounts: {},
+            networkMode,
+          },
         });
       }
-    } catch (err) {
-      if (err instanceof Error && err.message === 'Cancelled') return;
-      dispatch({
-        type: 'FINISH_ERROR',
-        runId,
-        reason: 'runtime_error',
-        errorMessage: err instanceof Error ? err.message : 'Fallo interno del ejecutor',
-        diagnostics: [],
-        audit: null,
-        tests: [],
-        logs: [],
-        telemetry: {
-          compileMs: 0,
-          testMs: 0,
-          totalMs: Date.now() - startedAt,
-          renderCounts: {},
-          networkMode,
-        },
-      });
-    }
-  }, [activeChallenge, flushLocalSyncNow, networkMode, updateLabState]);
+    },
+    [activeChallenge, flushLocalSyncNow, networkMode, updateLabState]
+  );
 
   const handleLoadReferenceSolution = useCallback(async () => {
     const firstEditable =
@@ -450,11 +532,10 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
       files: activeChallenge.referenceSolutionFiles,
       activeFile: firstEditable,
     });
-    // Immediately execute & audit the reference solution files to verify zero errors
     await handleRunAndAudit(activeChallenge.referenceSolutionFiles);
   }, [activeChallenge, handleRunAndAudit]);
 
-  // Global IDE shortcuts (Ctrl/Cmd+K, ?, Ctrl/Cmd+Enter & Ctrl/Cmd+S)
+  // Global IDE shortcuts
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       const targetTag = (ev.target as HTMLElement | null)?.tagName;
@@ -487,12 +568,54 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
   const commandItems: CommandPaletteItem[] = useMemo(() => {
     const items: CommandPaletteItem[] = [
       {
+        id: 'nav-dashboard',
+        group: 'Sección',
+        label: 'Ir a Dashboard Principal',
+        onSelect: () => navigateToTab('dashboard'),
+      },
+      {
+        id: 'nav-bootcamp',
+        group: 'Sección',
+        label: 'Ir a Bootcamp 6 Días',
+        onSelect: () => navigateToTab('bootcamp'),
+      },
+      {
+        id: 'nav-challenges',
+        group: 'Sección',
+        label: 'Ir a Biblioteca de 30 Retos',
+        onSelect: () => navigateToTab('challenges'),
+      },
+      {
+        id: 'nav-state-lab',
+        group: 'Sección',
+        label: 'Ir a State Management Lab',
+        onSelect: () => navigateToTab('state-lab'),
+      },
+      {
+        id: 'nav-arch-lab',
+        group: 'Sección',
+        label: 'Ir a Architecture & System Design Lab',
+        onSelect: () => navigateToTab('architecture-lab'),
+      },
+      {
+        id: 'nav-mock',
+        group: 'Sección',
+        label: 'Ir a Mock Interviews (30/45/60m)',
+        onSelect: () => navigateToTab('interviewer'),
+      },
+      {
+        id: 'nav-analytics',
+        group: 'Sección',
+        label: 'Ir a Analítica Real de Rendimiento',
+        onSelect: () => navigateToTab('analytics'),
+      },
+      {
         id: 'act-run',
         group: 'Acción',
         label: 'Ejecutar & Auditar proyecto actual',
         shortcut: '⌘Enter',
         onSelect: () => {
-          setActiveTab('lab');
+          navigateToTab('lab');
           void handleRunAndAudit();
         },
       },
@@ -511,33 +634,6 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
         onSelect: () => setShortcutsOpen(true),
       },
       {
-        id: 'nav-learn',
-        group: 'Sección',
-        label: 'Ir a Aprender (Diagnóstico, Playbooks, Flashcards, Smells)',
-        onSelect: () => {
-          setSubRoute('lab');
-          setActiveTab('learn');
-        },
-      },
-      {
-        id: 'nav-simulacro',
-        group: 'Sección',
-        label: 'Ir a Simulacro Cronometrado 3h',
-        onSelect: () => {
-          setSubRoute('lab');
-          setActiveTab('simulacro');
-        },
-      },
-      {
-        id: 'nav-progress',
-        group: 'Sección',
-        label: 'Ir a Progreso, Radar & Sync',
-        onSelect: () => {
-          setSubRoute('lab');
-          setActiveTab('progress');
-        },
-      },
-      {
         id: 'nav-selfcheck',
         group: 'QA',
         label: 'Abrir Auto-verificación del Lab (/react/selfcheck)',
@@ -551,8 +647,7 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
         group: 'Archivo',
         label: `Abrir ${fileName}`,
         onSelect: () => {
-          setSubRoute('lab');
-          setActiveTab('lab');
+          navigateToTab('lab');
           dispatch({ type: 'SELECT_FILE', file: fileName });
         },
       });
@@ -564,80 +659,136 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
         group: 'Reto',
         label: `#${String(ch.number).padStart(2, '0')} ${ch.title}`,
         onSelect: () => {
-          setSubRoute('lab');
           handleSelectChallenge(ch.id);
-          setActiveTab('lab');
+          navigateToTab('lab');
         },
       });
     }
     return items;
-  }, [execState.files, handleCommitSnapshot, handleRunAndAudit, handleSelectChallenge]);
+  }, [execState.files, handleCommitSnapshot, handleRunAndAudit, handleSelectChallenge, navigateToTab]);
 
   const solvedChallengesCount = useMemo(
     () => CHALLENGES_CATALOG.filter((c) => labState.challengeProgress[c.id]?.passed).length,
     [labState.challengeProgress]
   );
 
+  const primaryNav: Array<{ id: LabTabId; label: string; count?: string }> = [
+    { id: 'dashboard', label: 'Dashboard' },
+    { id: 'challenges', label: 'Retos', count: '30' },
+    { id: 'bootcamp', label: 'Bootcamp 6D', count: '6D' },
+    { id: 'lab', label: 'Workspace' },
+    { id: 'state-lab', label: 'State Lab', count: '15+10' },
+    { id: 'architecture-lab', label: 'Arquitectura', count: '18+10' },
+    { id: 'interviewer', label: 'Mock Interview' },
+    { id: 'analytics', label: 'Analítica' },
+    { id: 'history', label: 'Historial' },
+    { id: 'settings', label: 'Ajustes' },
+  ];
+
+  const secondaryNav: Array<{ id: LabTabId; label: string }> = [
+    { id: 'quiz', label: 'Quiz Adaptativo (12)' },
+    { id: 'drills', label: 'Ejercicios Cortos (370)' },
+    { id: 'simulacro', label: 'Simulador 3h' },
+    { id: 'learn', label: 'Playbooks & Flashcards' },
+  ];
+
+  const syncToneClass =
+    syncStatus.mode === 'saved' || syncStatus.mode === 'cloud'
+      ? 'text-emerald-400 border-emerald-800/50 bg-emerald-950/30'
+      : syncStatus.mode === 'saving' || syncStatus.mode === 'syncing'
+        ? 'text-cyan-300 border-cyan-800/50 bg-cyan-950/30'
+        : syncStatus.mode === 'offline' || syncStatus.mode === 'conflict'
+          ? 'text-amber-300 border-amber-800/50 bg-amber-950/30'
+          : syncStatus.mode === 'error'
+            ? 'text-red-300 border-red-800/60 bg-red-950/40'
+            : 'text-slate-300 border-slate-700 bg-slate-900';
+
   return (
     <div
       data-subroute={subRoute}
-      className="rtv-react-lab-root min-h-screen w-full bg-[#000000] text-[#F5F5F5]"
+      className="rtv-react-lab-root min-h-screen w-full"
     >
-      {/* Strict 3-Zone Top Navigation Contract */}
-      <header className="sticky top-0 z-30 border-b border-[#1F1F1F] bg-[#000000]/95 px-4 py-3 backdrop-blur sm:px-6">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-8">
-          <a
-            href="/react"
-            onClick={(e) => {
-              e.preventDefault();
-              setSubRoute('lab');
-              setActiveTab('lab');
-            }}
-            className="whitespace-nowrap shrink-0 text-base font-bold tracking-tight text-[#F5F5F5]"
-          >
-            RiffanTV React Lab
-          </a>
+      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#090C12]/95 px-4 py-2.5 backdrop-blur sm:px-6">
+        <div className="mx-auto max-w-[1440px] space-y-2">
+          {/* Top Row: Brand, Sync Pill, Quick Actions, Exit */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <a
+                href="/react"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateToTab('dashboard');
+                }}
+                className="whitespace-nowrap shrink-0 text-base font-bold tracking-tight text-slate-50"
+              >
+                RiffanTV React Lab
+              </a>
+              <span className="hidden sm:inline font-mono text-[11px] text-slate-400">
+                {solvedChallengesCount}/{CHALLENGES_CATALOG.length} retos · {labState.userCode}
+              </span>
+            </div>
 
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                data-testid="lab-sync-status"
+                className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 font-mono text-[11px] ${syncToneClass}`}
+              >
+                <span>{syncStatus.label}</span>
+                {syncStatus.mode === 'error' && (
+                  <button
+                    type="button"
+                    onClick={() => void syncToCloudNow(labState)}
+                    className="underline font-semibold text-red-200 hover:text-white"
+                  >
+                    Reintentar
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="hidden md:inline-flex rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1 font-mono text-[11px] text-slate-300 hover:border-slate-500"
+              >
+                ⌘K Buscar
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (onExitLab) onExitLab();
+                  else if (typeof window !== 'undefined') window.location.href = '/';
+                }}
+                className="whitespace-nowrap shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-100 hover:border-slate-500"
+              >
+                Volver a RiffanTV
+              </button>
+            </div>
+          </div>
+
+          {/* Primary & Secondary Navigation Row */}
           <nav
             aria-label="Navegación principal del laboratorio"
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+            className="flex flex-wrap items-center gap-1.5"
           >
-            {(
-              [
-                { id: 'lab', label: '30 Retos', count: '30' },
-                { id: 'quiz', label: 'Quiz Autoaprendizaje', count: '12' },
-                { id: 'drills', label: 'Ejercicios Cortos', count: '370' },
-                { id: 'interviewer', label: 'Interviewer Mode', count: '4 roles' },
-                { id: 'simulacro', label: 'Simulador 180m', count: '3h' },
-                { id: 'learn', label: 'Playbooks', count: '6' },
-                { id: 'progress', label: 'Sync y Estado', count: undefined },
-              ] as const
-            ).map((tab) => {
+            {primaryNav.map((tab) => {
               const active = subRoute === 'lab' && activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => {
-                    setSubRoute('lab');
-                    setActiveTab(tab.id);
-                    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/react')) {
-                      const params = new URLSearchParams(window.location.search);
-                      params.set('tab', tab.id);
-                      window.history.replaceState({}, '', `/react?${params.toString()}`);
-                    }
-                  }}
-                  className={`flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
+                  onClick={() => navigateToTab(tab.id)}
+                  className={`flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                     active
-                      ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-sm'
-                      : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/60'
+                      ? 'bg-slate-100 text-slate-950 font-semibold shadow-sm'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
                   }`}
                 >
                   <span>{tab.label}</span>
                   {tab.count && (
                     <span
                       className={`rounded px-1.5 py-0.2 text-[10px] font-mono ${
-                        active ? 'bg-zinc-900 text-zinc-100' : 'bg-zinc-850 text-zinc-400'
+                        active ? 'bg-slate-900 text-slate-100' : 'bg-slate-800 text-slate-300'
                       }`}
                     >
                       {tab.count}
@@ -646,6 +797,27 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
                 </button>
               );
             })}
+
+            <span className="mx-1 hidden sm:inline text-slate-700">|</span>
+
+            {secondaryNav.map((tab) => {
+              const active = subRoute === 'lab' && activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => navigateToTab(tab.id)}
+                  className={`whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                    active
+                      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/50'
+                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+
             <button
               type="button"
               onClick={() => {
@@ -654,28 +826,15 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
                   window.history.replaceState({}, '', '/react/selfcheck');
                 }
               }}
-              className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
+              className={`whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
                 subRoute === 'selfcheck'
-                  ? 'bg-emerald-950 text-emerald-400 border border-emerald-800/60 font-semibold shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/60'
+                  ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/60 font-semibold'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
               }`}
             >
               Auto-verificación
             </button>
           </nav>
-
-          <div className="shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                if (onExitLab) onExitLab();
-                else if (typeof window !== 'undefined') window.location.href = '/';
-              }}
-              className="whitespace-nowrap shrink-0 rounded-md border border-[#1F1F1F] bg-[#0A0A0A] px-3.5 py-1.5 text-xs font-medium text-[#F5F5F5] hover:border-[#404040]"
-            >
-              Volver a RiffanTV
-            </button>
-          </div>
         </div>
       </header>
 
@@ -692,157 +851,213 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
           />
         ) : (
           <>
-        {/* Quiet Workspace Metadata & Sync Strip */}
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#A3A3A3]">
-          <div className="flex flex-wrap items-center gap-2">
-            <span>Entorno de Entrevista Técnica 3h</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-[#F5F5F5]">
-              {solvedChallengesCount}/{CHALLENGES_CATALOG.length} retos aprobados
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[#F5F5F5]">{labState.userCode}</span>
-            <span aria-hidden="true">·</span>
-            <span
-              data-testid="lab-sync-status"
-              className={
-                syncStatus.mode === 'cloud'
-                  ? 'text-[#10B981]'
-                  : syncStatus.mode === 'conflict'
-                    ? 'text-[#F59E0B]'
-                    : syncStatus.mode === 'offline'
-                      ? 'text-[#EF4444]'
-                      : 'text-[#A3A3A3]'
-              }
-            >
-              Sync: {syncStatus.label}
-            </span>
-          </div>
-        </div>
+            {isSafeMode && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-700/60 bg-amber-950/25 px-4 py-2.5 text-xs">
+                <span className="text-slate-100">
+                  Modo Seguro (?safe=1): compilación automática desactivada para recuperación sin bloqueos.
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleResetStarter}
+                    className="rounded border border-slate-700 bg-slate-900 px-3 py-1 text-slate-100"
+                  >
+                    Restablecer reto actual
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsSafeMode(false);
+                      if (typeof window !== 'undefined') {
+                        const url = new URL(window.location.href);
+                        url.searchParams.delete('safe');
+                        window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+                      }
+                    }}
+                    className="rounded bg-slate-100 px-3 py-1 font-semibold text-slate-950"
+                  >
+                    Salir de Modo Seguro
+                  </button>
+                </div>
+              </div>
+            )}
 
-        {isSafeMode && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#F59E0B]/50 bg-[#0A0A0A] px-4 py-2.5 text-xs">
-            <span className="text-[#F5F5F5]">
-              Modo Seguro (?safe=1): compilación automática desactivada para recuperación sin bloqueos.
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleResetStarter}
-                className="rounded border border-[#1F1F1F] bg-[#000000] px-3 py-1 text-[#F5F5F5] hover:border-[#404040]"
-              >
-                Restablecer reto actual
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSafeMode(false);
-                  if (typeof window !== 'undefined') {
-                    const url = new URL(window.location.href);
-                    url.searchParams.delete('safe');
-                    window.history.replaceState({}, '', `${url.pathname}${url.search}`);
-                  }
+            {crossTabConflict && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-600/60 bg-amber-950/30 px-4 py-2.5 text-xs">
+                <span className="text-slate-100">
+                  Conflicto detectado: otra pestaña guardó progreso más reciente sin perder tests aprobados.
+                </span>
+                <button
+                  type="button"
+                  onClick={resolveCrossTabConflict}
+                  className="rounded bg-amber-500 px-3 py-1 font-semibold text-slate-950"
+                >
+                  Fusionar progreso sin pérdidas
+                </button>
+              </div>
+            )}
+
+            {activeTab === 'dashboard' && (
+              <DashboardView
+                labState={labState}
+                challenges={CHALLENGES_CATALOG}
+                onNavigateTab={navigateToTab}
+                onOpenChallenge={(cid) => {
+                  handleSelectChallenge(cid);
+                  navigateToTab('lab');
                 }}
-                className="rounded bg-[#F5F5F5] px-3 py-1 font-semibold text-[#000000]"
-              >
-                Salir de Modo Seguro
-              </button>
-            </div>
-          </div>
-        )}
+              />
+            )}
 
-        {crossTabConflict && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#F59E0B]/50 bg-[#0A0A0A] px-4 py-2.5 text-xs">
-            <span className="text-[#F5F5F5]">
-              Conflicto detectado: otra pestaña guardó progreso más reciente sin perder tests aprobados.
-            </span>
-            <button
-              type="button"
-              onClick={resolveCrossTabConflict}
-              className="rounded bg-[#F59E0B] px-3 py-1 font-semibold text-[#000000]"
-            >
-              Fusionar progreso sin pérdidas
-            </button>
-          </div>
-        )}
+            {activeTab === 'challenges' && (
+              <ChallengeLibraryView
+                challenges={CHALLENGES_CATALOG}
+                labState={labState}
+                onOpenChallenge={(cid) => {
+                  handleSelectChallenge(cid);
+                  navigateToTab('lab');
+                }}
+              />
+            )}
 
-        {activeTab === 'learn' && (
-          <LearnTabView
-            labState={labState}
-            updateLabState={updateLabState}
-            executionController={controllerRef.current}
-            onOpenLabChallenge={(cid) => {
-              handleSelectChallenge(cid);
-              setActiveTab('lab');
-            }}
-          />
-        )}
+            {activeTab === 'bootcamp' && (
+              <BootcampView
+                labState={labState}
+                updateLabState={updateLabState}
+                executionController={controllerRef.current}
+              />
+            )}
 
-        {activeTab === 'lab' && (
-          <LabWorkspaceView
-            challenges={CHALLENGES_CATALOG}
-            activeChallenge={activeChallenge}
-            execState={execState}
-            dispatch={dispatch}
-            labState={labState}
-            networkMode={networkMode}
-            onNetworkModeChange={setNetworkMode}
-            onSelectChallenge={handleSelectChallenge}
-            onRunAndAudit={() => void handleRunAndAudit()}
-            onCommitSnapshot={handleCommitSnapshot}
-            onRestoreSnapshot={handleRestoreSnapshot}
-            onResetStarter={handleResetStarter}
-            onLoadReferenceSolution={handleLoadReferenceSolution}
-            onOpenCommandPalette={() => setPaletteOpen(true)}
-            onOpenShortcuts={() => setShortcutsOpen(true)}
-            iframeContainerRef={iframeContainerRef}
-          />
-        )}
+            {activeTab === 'state-lab' && (
+              <StateManagementLabView
+                labState={labState}
+                updateLabState={updateLabState}
+                executionController={controllerRef.current}
+              />
+            )}
 
-        {activeTab === 'drills' && (
-          <ShortExercisesView executionController={controllerRef.current} />
-        )}
+            {activeTab === 'architecture-lab' && (
+              <ArchitectureLabView
+                labState={labState}
+                updateLabState={updateLabState}
+              />
+            )}
 
-        {activeTab === 'quiz' && (
-          <AdaptiveAutoLearningQuizView />
-        )}
+            {(activeTab === 'analytics' || activeTab === 'history') && (
+              <AnalyticsAndHistoryView
+                mode={activeTab}
+                labState={labState}
+                challenges={CHALLENGES_CATALOG}
+                onNavigateTab={(t) => navigateToTab(t)}
+              />
+            )}
 
-        {activeTab === 'interviewer' && (
-          <InterviewerModeView />
-        )}
+            {activeTab === 'settings' && (
+              <SettingsView
+                challenges={CHALLENGES_CATALOG}
+                labState={labState}
+                syncStatus={syncStatus}
+                cloudError={cloudError}
+                storageWarning={storageWarning}
+                activeWriteSecret={activeWriteSecret}
+                updateLabState={updateLabState}
+                onSyncNow={syncToCloudNow}
+                onLinkUserCode={linkUserCode}
+                onGoogleCredential={authenticateWithGoogleCredential}
+                onImportJson={importJsonState}
+                onOpenChallenge={(cid) => {
+                  handleSelectChallenge(cid);
+                  navigateToTab('lab');
+                }}
+              />
+            )}
 
-        {activeTab === 'simulacro' && (
-          <Simulacro3hView
-            challenges={CHALLENGES_CATALOG}
-            labState={labState}
-            updateLabState={updateLabState}
-            onJumpToChallenge={(cid) => {
-              handleSelectChallenge(cid);
-              setActiveTab('lab');
-            }}
-          />
-        )}
+            {activeTab === 'learn' && (
+              <LearnTabView
+                labState={labState}
+                updateLabState={updateLabState}
+                executionController={controllerRef.current}
+                onOpenLabChallenge={(cid) => {
+                  handleSelectChallenge(cid);
+                  navigateToTab('lab');
+                }}
+              />
+            )}
 
-        {activeTab === 'progress' && (
-          <ProgressSyncView
-            challenges={CHALLENGES_CATALOG}
-            labState={labState}
-            syncStatus={syncStatus}
-            cloudError={cloudError}
-            storageWarning={storageWarning}
-            activeWriteSecret={activeWriteSecret}
-            updateLabState={updateLabState}
-            onSyncNow={syncToCloudNow}
-            onLinkUserCode={linkUserCode}
-            onGoogleCredential={authenticateWithGoogleCredential}
-            onImportJson={importJsonState}
-            onOpenChallenge={(cid) => {
-              handleSelectChallenge(cid);
-              setActiveTab('lab');
-            }}
-          />
-        )}
+            {activeTab === 'lab' && (
+              <LabWorkspaceView
+                challenges={CHALLENGES_CATALOG}
+                activeChallenge={activeChallenge}
+                execState={execState}
+                dispatch={dispatch}
+                labState={labState}
+                networkMode={networkMode}
+                onNetworkModeChange={setNetworkMode}
+                onSelectChallenge={handleSelectChallenge}
+                onRunAndAudit={() => void handleRunAndAudit()}
+                onCommitSnapshot={handleCommitSnapshot}
+                onRestoreSnapshot={handleRestoreSnapshot}
+                onResetStarter={handleResetStarter}
+                onLoadReferenceSolution={handleLoadReferenceSolution}
+                onOpenCommandPalette={() => setPaletteOpen(true)}
+                onOpenShortcuts={() => setShortcutsOpen(true)}
+                iframeContainerRef={iframeContainerRef}
+              />
+            )}
+
+            {activeTab === 'drills' && (
+              <ShortExercisesView
+                executionController={controllerRef.current}
+                labState={labState}
+                updateLabState={updateLabState}
+              />
+            )}
+
+            {activeTab === 'quiz' && (
+              <AdaptiveAutoLearningQuizView
+                labState={labState}
+                updateLabState={updateLabState}
+              />
+            )}
+
+            {activeTab === 'interviewer' && (
+              <InterviewerModeView
+                labState={labState}
+                updateLabState={updateLabState}
+              />
+            )}
+
+            {activeTab === 'simulacro' && (
+              <Simulacro3hView
+                challenges={CHALLENGES_CATALOG}
+                labState={labState}
+                updateLabState={updateLabState}
+                onJumpToChallenge={(cid) => {
+                  handleSelectChallenge(cid);
+                  navigateToTab('lab');
+                }}
+              />
+            )}
+
+            {activeTab === 'progress' && (
+              <ProgressSyncView
+                challenges={CHALLENGES_CATALOG}
+                labState={labState}
+                syncStatus={syncStatus}
+                cloudError={cloudError}
+                storageWarning={storageWarning}
+                activeWriteSecret={activeWriteSecret}
+                updateLabState={updateLabState}
+                onSyncNow={syncToCloudNow}
+                onLinkUserCode={linkUserCode}
+                onGoogleCredential={authenticateWithGoogleCredential}
+                onImportJson={importJsonState}
+                onOpenChallenge={(cid) => {
+                  handleSelectChallenge(cid);
+                  navigateToTab('lab');
+                }}
+              />
+            )}
           </>
         )}
       </main>

@@ -6,7 +6,22 @@ import type {
 
 export type { CompetencyAxis, LabLevel, LabMode };
 
-export type LabTabId = 'lab' | 'drills' | 'quiz' | 'interviewer' | 'simulacro' | 'learn' | 'progress';
+export type LabTabId =
+  | 'dashboard'
+  | 'challenges'
+  | 'bootcamp'
+  | 'lab'
+  | 'drills'
+  | 'quiz'
+  | 'interviewer'
+  | 'simulacro'
+  | 'state-lab'
+  | 'architecture-lab'
+  | 'analytics'
+  | 'history'
+  | 'learn'
+  | 'progress'
+  | 'settings';
 export type NetworkSimulationMode = 'fast' | 'slow3g' | 'offline' | 'error500';
 export type RightPanelTab = 'preview' | 'tests' | 'console' | 'ast';
 
@@ -358,7 +373,9 @@ export interface DecisionTreeSpec {
 }
 
 export interface SyncStatusBadge {
-  mode: 'local' | 'cloud' | 'offline' | 'syncing' | 'conflict';
+  mode: 'saving' | 'saved' | 'error' | 'offline' | 'local' | 'cloud' | 'syncing' | 'conflict';
   label: string;
   lastSyncedAt: number | null;
+  pendingCloudSync?: boolean;
+  detail?: string;
 }

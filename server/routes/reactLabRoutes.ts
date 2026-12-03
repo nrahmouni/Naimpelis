@@ -15,10 +15,10 @@ import {
   saveAndMergeReactLabWorkspace,
 } from '../services/reactLabSyncService.ts';
 
-const MAX_SYNC_PAYLOAD_BYTES = 512 * 1024;
+const MAX_SYNC_PAYLOAD_BYTES = 1536 * 1024;
 
 const LabStateSchema = z.object({
-  version: z.number().int().min(1).max(10).default(2),
+  version: z.number().int().min(1).max(10).default(3),
   userCode: z.string().min(4).max(32),
   deviceId: z.string().max(64).optional(),
   revision: z.number().int().min(0).default(1),
@@ -48,6 +48,18 @@ const LabStateSchema = z.object({
       updatedAt: z.number().nonnegative().default(0),
     })
     .default({ horizonDays: 14, completedTaskIds: [], updatedAt: 0 }),
+  bootcamp: z.record(z.string(), z.unknown()).optional(),
+  stateLab: z.record(z.string(), z.unknown()).optional(),
+  architectureLab: z.record(z.string(), z.unknown()).optional(),
+  mockInterviews: z.array(z.unknown()).optional(),
+  activeMockInterview: z.record(z.string(), z.unknown()).nullable().optional(),
+  adaptiveQuiz: z.record(z.string(), z.unknown()).optional(),
+  drillProgress: z.record(z.string(), z.unknown()).optional(),
+  learningHistory: z.array(z.unknown()).optional(),
+  studyTimeByDay: z.record(z.string(), z.number()).optional(),
+  challengeStudyTimeSec: z.record(z.string(), z.number()).optional(),
+  achievements: z.record(z.string(), z.number()).optional(),
+  settings: z.record(z.string(), z.unknown()).optional(),
   tombstones: z.record(z.string(), z.number()).optional(),
 });
 
@@ -198,7 +210,7 @@ export function registerReactLabRoutes(app: express.Express): void {
     if (rawSize > MAX_SYNC_PAYLOAD_BYTES) {
       return res.status(413).json({
         success: false,
-        error: 'El estado sincronizado supera el límite de 512 KB.',
+        error: 'El estado sincronizado supera el límite de 1.5 MB.',
       });
     }
 

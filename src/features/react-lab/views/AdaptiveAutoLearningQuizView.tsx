@@ -6,6 +6,9 @@ import {
   type QuizQuestion,
 } from '../data/quizBank';
 
+import type { ReactLabPersistedState } from '../../../shared/reactLabMerge';
+import { withLearningActivity } from '../hooks/useReactLabSync';
+
 interface UserQuizState {
   answeredQuestions: Record<string, { selectedOptionIds: string[]; isCorrect: boolean; timestamp: number }>;
   failedQueue: string[]; // IDs of questions failed for auto-learning repeat
@@ -14,8 +17,28 @@ interface UserQuizState {
   totalScore: number;
 }
 
-export const AdaptiveAutoLearningQuizView: React.FC = () => {
+interface AdaptiveQuizProps {
+  labState?: ReactLabPersistedState;
+  updateLabState?: (
+    updater: (prev: ReactLabPersistedState) => ReactLabPersistedState,
+    opts?: { syncCloud?: boolean; immediate?: boolean }
+  ) => void;
+}
+
+export const AdaptiveAutoLearningQuizView: React.FC<AdaptiveQuizProps> = ({
+  labState,
+  updateLabState,
+}) => {
   const [quizState, setQuizState] = useState<UserQuizState>(() => {
+    if (labState?.adaptiveQuiz) {
+      return {
+        answeredQuestions: labState.adaptiveQuiz.answeredQuestions || {},
+        failedQueue: labState.adaptiveQuiz.failedQueue || [],
+        streak: labState.adaptiveQuiz.streak || 0,
+        bestStreak: labState.adaptiveQuiz.bestStreak || 0,
+        totalScore: labState.adaptiveQuiz.totalScore || 0,
+      };
+    }
     if (typeof window === 'undefined') {
       return { answeredQuestions: {}, failedQueue: [], streak: 0, bestStreak: 0, totalScore: 0 };
     }
@@ -55,12 +78,38 @@ export const AdaptiveAutoLearningQuizView: React.FC = () => {
 
   const currentQuestion: QuizQuestion | undefined = activeQuestions[currentIndex] || activeQuestions[0];
 
-  const persistState = (next: UserQuizState) => {
+  const persistState = (next: UserQuizState, historyTitle?: { qId: string; title: string; ok: boolean }) => {
     setQuizState(next);
     try {
       localStorage.setItem('rtv_quiz_adaptive_state', JSON.stringify(next));
     } catch {
       // ignore
+    }
+    if (updateLabState) {
+      const now = Date.now();
+      updateLabState(
+        (prev) => {
+          const base = historyTitle
+            ? withLearningActivity(prev, {
+                kind: 'quiz',
+                targetId: historyTitle.qId,
+                title: `Quiz Adaptativo · ${historyTitle.title}`,
+                score: historyTitle.ok ? 100 : 0,
+                durationSec: 60,
+                passed: historyTitle.ok,
+                detail: historyTitle.ok ? 'Respuesta correcta' : 'Agregada a cola de repaso',
+              })
+            : prev;
+          return {
+            ...base,
+            adaptiveQuiz: {
+              ...next,
+              updatedAt: now,
+            },
+          };
+        },
+        { immediate: Boolean(historyTitle) }
+      );
     }
   };
 
@@ -107,7 +156,11 @@ export const AdaptiveAutoLearningQuizView: React.FC = () => {
       totalScore: quizState.totalScore + pointsGained,
     };
 
-    persistState(nextState);
+    persistState(nextState, {
+      qId: currentQuestion.id,
+      title: currentQuestion.title.slice(0, 60),
+      ok: isSuccess,
+    });
   };
 
   const handleNext = () => {

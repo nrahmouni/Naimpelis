@@ -10,8 +10,16 @@ import {
 } from '../engine/exerciseGenerator';
 import type { LabExecutionController } from '../engine/sandboxRunner';
 
+import type { ReactLabPersistedState } from '../../../shared/reactLabMerge';
+import { withLearningActivity } from '../hooks/useReactLabSync';
+
 interface ShortExercisesViewProps {
   executionController?: LabExecutionController | null;
+  labState?: ReactLabPersistedState;
+  updateLabState?: (
+    updater: (prev: ReactLabPersistedState) => ReactLabPersistedState,
+    opts?: { syncCloud?: boolean; immediate?: boolean }
+  ) => void;
 }
 
 const CATEGORIES = Object.keys(CATEGORY_CONFIG) as ShortExerciseCategory[];
@@ -25,6 +33,8 @@ const DIFFICULTY_COLORS: Record<ExerciseDifficulty, string> = {
 
 export const ShortExercisesView: React.FC<ShortExercisesViewProps> = ({
   executionController,
+  labState,
+  updateLabState,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<ShortExerciseCategory>('typescript');
   const [selectedDifficulty, setSelectedDifficulty] = useState<'all' | ExerciseDifficulty>('all');
@@ -70,8 +80,10 @@ export const ShortExercisesView: React.FC<ShortExercisesViewProps> = ({
 
   const handleSelectExercise = (ex: ShortExercise) => {
     setActiveExercise(ex);
-    setWorkingFiles(ex.starterFiles);
-    const files = Object.keys(ex.starterFiles);
+    const savedFiles = labState?.drillProgress?.[ex.id]?.lastFiles;
+    const nextFiles = savedFiles && Object.keys(savedFiles).length > 0 ? savedFiles : ex.starterFiles;
+    setWorkingFiles(nextFiles);
+    const files = Object.keys(nextFiles);
     setActiveFile(files.find((f) => f.startsWith('domain/') || f.startsWith('hooks/') || f.startsWith('components/')) || files[0] || 'App.tsx');
     setShowSolution(false);
     setShowHints(false);
@@ -80,6 +92,42 @@ export const ShortExercisesView: React.FC<ShortExercisesViewProps> = ({
 
   const handleFileChange = (code: string) => {
     setWorkingFiles((prev) => ({ ...prev, [activeFile]: code }));
+  };
+
+  const persistDrillResult = (ex: ShortExercise, passed: boolean, files: Record<string, string>) => {
+    if (!updateLabState) return;
+    const now = Date.now();
+    const score = passed ? 100 : 35;
+    updateLabState(
+      (prev) => {
+        const old = prev.drillProgress?.[ex.id];
+        const withEvent = withLearningActivity(prev, {
+          kind: 'drill',
+          targetId: ex.id,
+          title: `Drill · ${ex.title}`,
+          score,
+          durationSec: ex.timeLimitMinutes * 60,
+          passed,
+          detail: passed ? 'Tests de drill superados en sandbox' : 'Intento fallido en sandbox',
+        });
+        return {
+          ...withEvent,
+          drillProgress: {
+            ...(withEvent.drillProgress || {}),
+            [ex.id]: {
+              drillId: ex.id,
+              category: ex.category,
+              passed: Boolean(old?.passed || passed),
+              attempts: (old?.attempts || 0) + 1,
+              lastScore: Math.max(old?.lastScore || 0, score),
+              lastFiles: { ...files },
+              updatedAt: now,
+            },
+          },
+        };
+      },
+      { immediate: true }
+    );
   };
 
   const handleRunTests = async () => {
@@ -102,8 +150,8 @@ export const ShortExercisesView: React.FC<ShortExercisesViewProps> = ({
           tests: out.tests.map((t) => ({ name: t.name, passed: t.passed, error: t.error })),
           message: out.ok ? '¡Todos los tests pasaron exitosamente!' : (out.errorMessage || 'Tests fallidos'),
         });
+        persistDrillResult(activeExercise, out.ok, workingFiles);
       } else {
-        // Fallback local check
         setTestOutput({
           ok: true,
           tests: [{ name: 'Compilación y estructura', passed: true }],
