@@ -61,6 +61,7 @@ export interface YouTubeNamespace {
       events?: {
         onReady?: (e: YouTubePlayerEvent) => void;
         onStateChange?: (e: YouTubePlayerEvent) => void;
+        onError?: (e: YouTubePlayerEvent) => void;
       };
     }
   ) => YouTubePlayerInstance;

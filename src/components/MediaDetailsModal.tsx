@@ -15,6 +15,14 @@ import { extractSafeAmbientColor } from '../utils/imageUrl';
 import { shareDedicatedLink } from '../utils/shareDedicatedLink';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { useSuppressFloatingBubble } from '../utils/useSuppressFloatingBubble';
+import {
+  acquireSingleHardwareDecoder,
+  formatYouTubeEmbedErrorMessage,
+  normalizeAndValidateVideoSource,
+  releaseHardwareDecoder,
+  releaseIframeElement,
+  type VideoModuleState,
+} from '../utils/videoPlaybackStateMachine';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import { FlagBadgeSvg, MediaLanguageSelector } from './ui/LanguageBadge';
 import {
@@ -62,15 +70,27 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [playTrailer, setPlayTrailer] = useState(false);
   const [trailerMuted, setTrailerMuted] = useState(false);
+  const [trailerState, setTrailerState] = useState<VideoModuleState>({ status: 'idle' });
+  const [trailerRetryNonce, setTrailerRetryNonce] = useState(0);
   const [queuedFeedback, setQueuedFeedback] = useState(false);
   const [forcingSpanish, setForcingSpanish] = useState(false);
   const [forceSpanishStatus, setForceSpanishStatus] = useState<'idle' | 'found' | 'launched'>('idle');
   const [selectedAudioLang, setSelectedAudioLang] =
     useState<MovieAudioLangPreference>(defaultAudioLang);
   const trailerIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const unmuteTimersRef = useRef<number[]>([]);
+  const forceSpanishCtrlRef = useRef<AbortController | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  useFocusTrap(Boolean(item), onClose, dialogRef);
+  const handleEscapeTarget = useCallback(() => {
+    if (playTrailer) {
+      setPlayTrailer(false);
+    } else {
+      onClose();
+    }
+  }, [playTrailer, onClose]);
+
+  useFocusTrap(Boolean(item), handleEscapeTarget, dialogRef);
   useSuppressFloatingBubble(Boolean(item));
   useBackInterceptor(Boolean(item && playTrailer), 'media-details-trailer', () => setPlayTrailer(false), {
     priority: 17,
@@ -79,6 +99,13 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     priority: 15,
     lockScroll: true,
   });
+
+  const clearTrailerTimers = useCallback(() => {
+    for (const timerId of unmuteTimersRef.current) {
+      window.clearTimeout(timerId);
+    }
+    unmuteTimersRef.current = [];
+  }, []);
 
   const sendTrailerCommand = useCallback((func: string, args: unknown[] = []) => {
     const win = trailerIframeRef.current?.contentWindow;
@@ -107,16 +134,111 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     }
   }, [trailerMuted, unmuteAndPlayTrailer, sendTrailerCommand]);
 
+  const validatedTrailer = details?.trailerKey
+    ? normalizeAndValidateVideoSource(details.trailerKey, 'youtube')
+    : null;
+  const trailerEmbedUrl =
+    playTrailer && validatedTrailer?.valid && validatedTrailer.normalizedUrl
+      ? `https://www.youtube.com/embed/${validatedTrailer.normalizedUrl}?enablejsapi=1&autoplay=1&mute=0&rel=0&modestbranding=1&playsinline=1&origin=${encodeURIComponent(
+          typeof window !== 'undefined' ? window.location.origin : ''
+        )}`
+      : null;
+
+  const handleTrailerIframeLoad = useCallback(() => {
+    clearTrailerTimers();
+    setTrailerState({ status: 'playing' });
+    try {
+      trailerIframeRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ event: 'listening' }),
+        '*'
+      );
+    } catch {
+      // ignore cross-origin restrictions
+    }
+    unmuteAndPlayTrailer();
+    unmuteTimersRef.current.push(
+      window.setTimeout(unmuteAndPlayTrailer, 350),
+      window.setTimeout(unmuteAndPlayTrailer, 950)
+    );
+  }, [clearTrailerTimers, unmuteAndPlayTrailer]);
+
+  const handleRetryTrailer = useCallback(() => {
+    triggerHaptic('light');
+    setTrailerState({ status: 'loading', label: 'Cargando tráiler...' });
+    setTrailerRetryNonce((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    const iframeEl = trailerIframeRef.current;
+    if (!playTrailer || !details?.trailerKey) {
+      clearTrailerTimers();
+      setTrailerState({ status: 'idle' });
+      releaseHardwareDecoder('media-details-trailer');
+      if (iframeEl) releaseIframeElement(iframeEl);
+      return;
+    }
+
+    const validation = normalizeAndValidateVideoSource(details.trailerKey, 'youtube');
+    if (!validation.valid) {
+      releaseHardwareDecoder('media-details-trailer');
+      setTrailerState({
+        status: 'error',
+        kind: 'codec_unsupported',
+        message: 'La clave del tráiler no es válida.',
+        retryable: true,
+      });
+      return;
+    }
+
+    const releaseDecoderSlot = acquireSingleHardwareDecoder('media-details-trailer', () => {
+      clearTrailerTimers();
+      if (trailerIframeRef.current) releaseIframeElement(trailerIframeRef.current);
+    });
+
+    setTrailerState({ status: 'loading', label: 'Cargando tráiler...' });
+
+    const onMessage = (event: MessageEvent) => {
+      if (!event.origin.includes('youtube.com')) return;
+      try {
+        const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (!data || typeof data !== 'object') return;
+        if (data.event === 'onError' && typeof data.info === 'number') {
+          clearTrailerTimers();
+          setTrailerState({
+            status: 'error',
+            kind: 'embed_blocked',
+            message: formatYouTubeEmbedErrorMessage(data.info),
+            retryable: true,
+          });
+        } else if (data.event === 'onReady' || data.event === 'onStateChange') {
+          setTrailerState((prev) => (prev.status === 'error' ? prev : { status: 'playing' }));
+        }
+      } catch {
+        // ignore non-JSON messages
+      }
+    };
+    window.addEventListener('message', onMessage);
+
+    return () => {
+      window.removeEventListener('message', onMessage);
+      clearTrailerTimers();
+      releaseDecoderSlot();
+      if (iframeEl) releaseIframeElement(iframeEl);
+    };
+  }, [playTrailer, details?.trailerKey, trailerRetryNonce, clearTrailerTimers]);
+
   useEffect(() => {
     setSelectedAudioLang(defaultAudioLang);
   }, [defaultAudioLang, item?.id]);
 
   useEffect(() => {
+    forceSpanishCtrlRef.current?.abort();
+    forceSpanishCtrlRef.current = null;
     if (!item) {
       setDetails(null);
       return;
     }
-    let cancelled = false;
+    const ctrl = new AbortController();
     setDetails(null);
     setLoading(true);
     setPlayTrailer(false);
@@ -128,7 +250,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     const idSegment = item.tmdbId || 0;
     if (!idSegment && item.directPlaybackUrl) {
       setLoading(false);
-      return;
+      return () => ctrl.abort();
     }
     const movidyParam = item.movidyUrl ? `&movidyUrl=${encodeURIComponent(item.movidyUrl)}` : '';
     const gnulaParam = item.gnulaUrl ? `&gnulaUrl=${encodeURIComponent(item.gnulaUrl)}` : '';
@@ -136,10 +258,11 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     safeFetchJson<{ success?: boolean; details?: MediaRichDetails }>(
       `/api/catalog/details/${mediaType}/${idSegment}?lang=${lang}&title=${encodeURIComponent(
         item.title || ''
-      )}${movidyParam}${gnulaParam}${vestParam}`
+      )}${movidyParam}${gnulaParam}${vestParam}`,
+      { signal: ctrl.signal }
     )
       .then(({ data }) => {
-        if (!cancelled && data?.success && data?.details) {
+        if (!ctrl.signal.aborted && data?.success && data?.details) {
           const nextDetails: MediaRichDetails = data.details;
           setDetails(nextDetails);
           const avail = nextDetails.availableLanguages;
@@ -156,13 +279,14 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       })
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!ctrl.signal.aborted) setLoading(false);
       });
 
     return () => {
-      cancelled = true;
+      ctrl.abort();
+      forceSpanishCtrlRef.current?.abort();
     };
-  }, [item?.id, item?.tmdbId, item?.mediaType, item?.title, item?.movidyUrl, item?.gnulaUrl, item?.vestUrl, lang]);
+  }, [item?.id, item?.tmdbId, item?.mediaType, item?.title, item?.movidyUrl, item?.gnulaUrl, item?.vestUrl, lang, defaultAudioLang]);
 
   // Pre-warm movie extraction in background after opening detail modal (300ms debounce, deduped)
   useEffect(() => {
@@ -224,6 +348,10 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       return;
     }
 
+    forceSpanishCtrlRef.current?.abort();
+    const ctrl = new AbortController();
+    forceSpanishCtrlRef.current = ctrl;
+
     setForcingSpanish(true);
     setForceSpanishStatus('idle');
     const idSegment = resolvedId || 0;
@@ -235,17 +363,24 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       const { data } = await safeFetchJson<{ success?: boolean; details?: MediaRichDetails }>(
         `/api/catalog/details/movie/${idSegment}?lang=${lang}&title=${encodeURIComponent(
           item.title || ''
-        )}${movidyParam}${gnulaParam}${vestParam}&force=1&forceSpanish=1`
+        )}${movidyParam}${gnulaParam}${vestParam}&force=1&forceSpanish=1`,
+        { signal: ctrl.signal }
       );
+      if (ctrl.signal.aborted) return;
       if (data?.success && data?.details) {
         latestDetails = data.details as MediaRichDetails;
         setDetails(latestDetails);
       }
-    } catch {
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError' || ctrl.signal.aborted) return;
       // fall through to forced stream extraction
     } finally {
-      setForcingSpanish(false);
+      if (!ctrl.signal.aborted) {
+        setForcingSpanish(false);
+      }
     }
+
+    if (ctrl.signal.aborted) return;
 
     const avail = latestDetails?.availableLanguages;
     if (Array.isArray(avail) && avail.includes('ES')) {
@@ -332,8 +467,12 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
           details={details}
           playTrailer={playTrailer}
           trailerMuted={trailerMuted}
+          trailerState={trailerState}
+          trailerRetryNonce={trailerRetryNonce}
+          trailerEmbedUrl={trailerEmbedUrl}
           trailerIframeRef={trailerIframeRef}
-          unmuteAndPlayTrailer={unmuteAndPlayTrailer}
+          onTrailerIframeLoad={handleTrailerIframeLoad}
+          onRetryTrailer={handleRetryTrailer}
           onToggleTrailerMute={handleToggleTrailerMute}
           setPlayTrailer={setPlayTrailer}
           setTrailerMuted={setTrailerMuted}

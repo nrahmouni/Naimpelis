@@ -20,6 +20,7 @@ interface UseLiveVisualWatchdogOptions {
   matchContext: PlayerMatchContext | null;
   isMinimized: boolean;
   onSelectTrack: (trackIndex: number, currentTimeSec: number) => void;
+  onSlateStuck?: (reason: string) => void;
   showTransientToast: (msg: string) => void;
 }
 
@@ -42,6 +43,7 @@ export function useLiveVisualWatchdog({
   matchContext,
   isMinimized,
   onSelectTrack,
+  onSlateStuck,
   showTransientToast,
 }: UseLiveVisualWatchdogOptions) {
   const [visualStatusByUrl, setVisualStatusByUrl] = useState<Record<string, VisualStatusEntry>>({});
@@ -51,15 +53,23 @@ export function useLiveVisualWatchdog({
   const trackStartedAtRef = useRef<number>(Date.now());
   const onSelectTrackRef = useRef(onSelectTrack);
   onSelectTrackRef.current = onSelectTrack;
+  const onSlateStuckRef = useRef(onSlateStuck);
+  onSlateStuckRef.current = onSlateStuck;
   const showToastRef = useRef(showTransientToast);
   showToastRef.current = showTransientToast;
   const videoStateRef = useRef(videoState);
   videoStateRef.current = videoState;
 
   useEffect(() => {
+    const isSportsChannelLabel =
+      /\b(laliga|dazn|movistar|m\+\s*(?:liga|deportes|campeones|vamos|plus)|espn|dsports|tnt\s*sports|sky\s*sports|bein|eurosport|rbtv|hypermotion|nhl|nba|nfl|mlb|gol\s*play|teledeporte|vamos|sport\s*tv|f1|motogp|ufc|combat)\b/i.test(
+        `${videoState.title || ''} ${videoState.subtitle || ''} ${
+          videoState.tracks?.[videoState.activeTrackIndex]?.label || ''
+        }`
+      );
     const canInspect =
       Boolean(videoState.isLive) &&
-      Boolean(matchContext) &&
+      (Boolean(matchContext) || isSportsChannelLabel) &&
       !isMinimized &&
       (videoState.mode === 'hls' || videoState.mode === 'direct') &&
       Boolean(videoState.url);
@@ -192,12 +202,12 @@ export function useLiveVisualWatchdog({
           consecutiveSlateCountRef.current = { url: vs.url, count: curCount };
 
           if (curCount < 2) {
-            // Confirm once more 3s later before interrupting playback
-            scheduleNext(3_000);
+            // Confirm quickly 1.8s later before switching away from a waiting slate
+            scheduleNext(1_800);
             return;
           }
 
-          nextIntervalMs = 26_000;
+          nextIntervalMs = 24_000;
           const targetIdx = data.recommendedSwitchIndex;
           const targetUrl = data.recommendedSwitchUrl;
           const now = Date.now();
@@ -221,9 +231,13 @@ export function useLiveVisualWatchdog({
               return;
             }
           }
+          onSlateStuckRef.current?.(
+            'Esta señal muestra el cartel de espera («La transmisión comenzará pronto») sin emisión en directo.'
+          );
+          return;
         } else {
           consecutiveSlateCountRef.current = { url: vs.url, count: 0 };
-          nextIntervalMs = 30_000;
+          nextIntervalMs = activeStatus === 'unknown' ? 5_000 : 14_000;
         }
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') return;

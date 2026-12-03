@@ -8,6 +8,11 @@ import {
 import { upsertCloudWatchHistory } from '../../services/userCloudSync';
 import { isAbortError } from '../../utils/appSessionHelpers';
 import { safeFetchJson } from '../../utils/safeFetchJson';
+import {
+  normalizeAndValidateVideoSource,
+  resolvePlaybackModeFromTrack,
+  selectNextAlternativeTrackIndex,
+} from '../../utils/videoPlaybackStateMachine';
 import { sanitizeSavedResumeSec } from '../../components/player/playerAutoNextGuard';
 import type { ActiveMovieContext } from '../../components/MoviePlaybackDock';
 import type {
@@ -170,10 +175,30 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       }
 
       const tracks: StreamTrack[] = data.tracks || [];
-      const activeIdx = Math.max(
+      const targetMode = data.mode || 'hls';
+      let resolvedUrl = data.streamUrl;
+      let activeIdx = Math.max(
         0,
         tracks.findIndex((tr) => tr.resolvedStreamUrl === data.streamUrl)
       );
+      const primaryCheck = normalizeAndValidateVideoSource(resolvedUrl, targetMode);
+      if (!primaryCheck.valid) {
+        const failed = new Set<string>([resolvedUrl]);
+        const fallbackIdx = selectNextAlternativeTrackIndex(tracks, activeIdx, failed);
+        const fallbackTrack = fallbackIdx !== null ? tracks[fallbackIdx] : undefined;
+        const fallbackCheck = normalizeAndValidateVideoSource(
+          fallbackTrack?.resolvedStreamUrl || fallbackTrack?.sourceUrl,
+          resolvePlaybackModeFromTrack(fallbackTrack, targetMode)
+        );
+        if (!fallbackCheck.valid || fallbackIdx === null) {
+          setExtractionError('La señal obtenida tiene una URL no válida. Prueba otro servidor.');
+          return;
+        }
+        resolvedUrl = fallbackCheck.normalizedUrl;
+        activeIdx = fallbackIdx;
+      } else {
+        resolvedUrl = primaryCheck.normalizedUrl;
+      }
       const activeTrack = tracks[activeIdx];
       const activeLabel = activeTrack?.label || data.resolvedLabel || requestedLangName;
 
@@ -197,8 +222,8 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       activeHistoryIdRef.current = histId;
 
       const nextState: VideoState = {
-        mode: data.mode || 'hls',
-        url: data.streamUrl,
+        mode: resolvePlaybackModeFromTrack(activeTrack, targetMode),
+        url: resolvedUrl,
         rawSourceUrl:
           movie.bingetrixUrl || movie.movidyUrl || movie.gnulaUrl || movie.vestUrl || movie.id,
         title: movie.title,
@@ -382,10 +407,30 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       }
 
       const tracks: StreamTrack[] = data.tracks || [];
-      const activeIdx = Math.max(
+      const targetMode = data.mode || 'hls';
+      let resolvedUrl = data.streamUrl;
+      let activeIdx = Math.max(
         0,
         tracks.findIndex((tr) => tr.resolvedStreamUrl === data.streamUrl)
       );
+      const primaryCheck = normalizeAndValidateVideoSource(resolvedUrl, targetMode);
+      if (!primaryCheck.valid) {
+        const failed = new Set<string>([resolvedUrl]);
+        const fallbackIdx = selectNextAlternativeTrackIndex(tracks, activeIdx, failed);
+        const fallbackTrack = fallbackIdx !== null ? tracks[fallbackIdx] : undefined;
+        const fallbackCheck = normalizeAndValidateVideoSource(
+          fallbackTrack?.resolvedStreamUrl || fallbackTrack?.sourceUrl,
+          resolvePlaybackModeFromTrack(fallbackTrack, targetMode)
+        );
+        if (!fallbackCheck.valid || fallbackIdx === null) {
+          setExtractionError('La señal obtenida tiene una URL no válida. Prueba otro servidor.');
+          return;
+        }
+        resolvedUrl = fallbackCheck.normalizedUrl;
+        activeIdx = fallbackIdx;
+      } else {
+        resolvedUrl = primaryCheck.normalizedUrl;
+      }
       const activeEpLabel = tracks[activeIdx]?.label || data.resolvedLabel || preferLang;
 
       if (data.languageFallbackUsed) {
@@ -415,8 +460,8 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       activeHistoryIdRef.current = epLoadId;
 
       const nextState: VideoState = {
-        mode: data.mode || 'hls',
-        url: data.streamUrl,
+        mode: resolvePlaybackModeFromTrack(tracks[activeIdx], targetMode),
+        url: resolvedUrl,
         rawSourceUrl: epLoadId,
         title: `${series.title} · ${episode.seasonNumber}x${String(episode.episodeNumber).padStart(
           2,
@@ -542,16 +587,36 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         }
 
         const tracks: StreamTrack[] = data.tracks || [];
-        const activeIdx = Math.max(
+        const targetMode = data.mode || 'hls';
+        let resolvedUrl = data.streamUrl;
+        let activeIdx = Math.max(
           0,
           tracks.findIndex((tr) => tr.resolvedStreamUrl === data.streamUrl)
         );
+        const primaryCheck = normalizeAndValidateVideoSource(resolvedUrl, targetMode);
+        if (!primaryCheck.valid) {
+          const failed = new Set<string>([resolvedUrl]);
+          const fallbackIdx = selectNextAlternativeTrackIndex(tracks, activeIdx, failed);
+          const fallbackTrack = fallbackIdx !== null ? tracks[fallbackIdx] : undefined;
+          const fallbackCheck = normalizeAndValidateVideoSource(
+            fallbackTrack?.resolvedStreamUrl || fallbackTrack?.sourceUrl,
+            resolvePlaybackModeFromTrack(fallbackTrack, targetMode)
+          );
+          if (!fallbackCheck.valid || fallbackIdx === null) {
+            setExtractionError('La señal obtenida tiene una URL no válida.');
+            return;
+          }
+          resolvedUrl = fallbackCheck.normalizedUrl;
+          activeIdx = fallbackIdx;
+        } else {
+          resolvedUrl = primaryCheck.normalizedUrl;
+        }
 
         activeHistoryIdRef.current = epLoadId;
 
         const nextState: VideoState = {
-          mode: data.mode || 'hls',
-          url: data.streamUrl,
+          mode: resolvePlaybackModeFromTrack(tracks[activeIdx], targetMode),
+          url: resolvedUrl,
           rawSourceUrl: epLoadId,
           title: `${item.title} · ${item.season}x${String(item.episode).padStart(2, '0')}`,
           subtitle: item.episodeTitle || tracks[activeIdx]?.label || item.preferLang,

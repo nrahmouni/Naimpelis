@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Bookmark,
   ChevronDown,
   ChevronUp,
   Film,
   Heart,
   ListPlus,
+  Loader2,
   MessageCircle,
   Mic,
   MicOff,
@@ -24,6 +26,13 @@ import type { AppLanguage, CatalogMovie, WatchHistoryItem } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { shareDedicatedLink } from '../../utils/shareDedicatedLink';
+import {
+  acquireSingleHardwareDecoder,
+  formatYouTubeEmbedErrorMessage,
+  normalizeAndValidateVideoSource,
+  releaseIframeElement,
+  type VideoModuleState,
+} from '../../utils/videoPlaybackStateMachine';
 import type {
   MovieReelClip,
   MovieReelItem,
@@ -97,6 +106,9 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
   const [aiHostActive, setAiHostActive] = useState(false);
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
   const [mobileInsightOpen, setMobileInsightOpen] = useState(false);
+  const [clipStatus, setClipStatus] = useState<VideoModuleState>({ status: 'idle' });
+  const [failedClipIds, setFailedClipIds] = useState<Record<string, true>>({});
+  const [clipRetryNonce, setClipRetryNonce] = useState(0);
 
   // Interactive Host Deep-Dive state
   const [questionInput, setQuestionInput] = useState('');
@@ -105,7 +117,8 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
 
   const feedContainerRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const fetchInFlightRef = useRef(false);
+  const batchAbortRef = useRef<AbortController | null>(null);
+  const insightAbortRef = useRef<AbortController | null>(null);
   const tasteRef = useRef(taste);
   tasteRef.current = taste;
   const activeReelStartRef = useRef<number>(Date.now());
@@ -133,8 +146,10 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
       nextContentMode?: ReelsContentMode;
       overrideTaste?: ReelsTasteProfile;
     }) => {
-      if (fetchInFlightRef.current) return;
-      fetchInFlightRef.current = true;
+      batchAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      batchAbortRef.current = ctrl;
+
       if (opts.mode === 'replace') {
         setLoading(true);
         setErrorMsg(null);
@@ -149,6 +164,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
         const res = await fetch('/api/reels/feed', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
           body: JSON.stringify({
             likedIds: activeTaste.likedIds,
             dislikedIds: activeTaste.dislikedIds,
@@ -163,7 +179,9 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
             limit: opts.mode === 'replace' ? 4 : 5,
           }),
         });
+        if (ctrl.signal.aborted) return;
         const data = await res.json().catch(() => null);
+        if (ctrl.signal.aborted) return;
         if (!res.ok || !data?.success || !Array.isArray(data.reels)) {
           throw new Error(data?.error || 'Feed error');
         }
@@ -174,6 +192,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
         if (opts.mode === 'replace') {
           setReels(incoming);
           setActiveIndex(0);
+          setFailedClipIds({});
           if (feedContainerRef.current) {
             feedContainerRef.current.scrollTo({ top: 0, behavior: 'auto' });
           }
@@ -185,6 +204,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
           });
         }
       } catch (err) {
+        if ((err as Error)?.name === 'AbortError' || ctrl.signal.aborted) return;
         if (opts.mode === 'replace') {
           setErrorMsg(
             err instanceof Error
@@ -197,17 +217,23 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
           );
         }
       } finally {
-        fetchInFlightRef.current = false;
-        setLoading(false);
-        setLoadingMore(false);
+        if (batchAbortRef.current === ctrl) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [mood, contentMode, lang]
   );
 
-  // Initial load
+  // Initial load + unmount cancellation
   useEffect(() => {
     void fetchBatch({ mode: 'replace' });
+    return () => {
+      batchAbortRef.current?.abort();
+      insightAbortRef.current?.abort();
+      if (iframeRef.current) releaseIframeElement(iframeRef.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -284,19 +310,97 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
     [reels.length]
   );
 
-  // Listen for YouTube iframe end-of-video to auto-advance seamlessly
+  // Release active reel iframe resource & validate selected clip on change
+  const activeClipForCurrentReel = currentReel
+    ? currentReel.clips[clipSelections[currentReel.id] ?? currentReel.defaultClipIndex] ||
+      currentReel.clips[0]
+    : null;
+
+  useEffect(() => {
+    const iframeEl = iframeRef.current;
+    if (!currentReel || !activeClipForCurrentReel) {
+      setClipStatus({ status: 'idle' });
+      return () => {
+        if (iframeEl) releaseIframeElement(iframeEl);
+      };
+    }
+
+    const validation = normalizeAndValidateVideoSource(activeClipForCurrentReel.videoId, 'youtube');
+    if (!validation.valid) {
+      setClipStatus({
+        status: 'error',
+        kind: 'codec_unsupported',
+        message: 'El identificador de este clip de vídeo no es válido.',
+        retryable: true,
+      });
+      return () => {
+        if (iframeEl) releaseIframeElement(iframeEl);
+      };
+    }
+    if (failedClipIds[activeClipForCurrentReel.id]) {
+      setClipStatus({
+        status: 'error',
+        kind: 'embed_blocked',
+        message: 'Este vídeo restringe la reproducción embebida en este dispositivo.',
+        retryable: true,
+      });
+      return () => {
+        if (iframeEl) releaseIframeElement(iframeEl);
+      };
+    }
+
+    const releaseDecoderSlot = acquireSingleHardwareDecoder('cine-reels-trailer', () => {
+      if (iframeRef.current) releaseIframeElement(iframeRef.current);
+    });
+    setClipStatus({ status: 'loading', label: 'Cargando clip...' });
+
+    return () => {
+      releaseDecoderSlot();
+      if (iframeEl) releaseIframeElement(iframeEl);
+    };
+  }, [currentReel?.id, activeClipForCurrentReel?.id, failedClipIds, clipRetryNonce]);
+
+  // Listen for YouTube iframe end-of-video & embed errors
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!event.origin.includes('youtube.com')) return;
       try {
         const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
         if (!data || typeof data !== 'object') return;
+        if (data.event === 'onError' && typeof data.info === 'number' && currentReel && activeClipForCurrentReel) {
+          const clipId = activeClipForCurrentReel.id;
+          setFailedClipIds((prev) => ({ ...prev, [clipId]: true }));
+          const altIdx = currentReel.clips.findIndex(
+            (c) =>
+              c.id !== clipId &&
+              !failedClipIds[c.id] &&
+              normalizeAndValidateVideoSource(c.videoId, 'youtube').valid
+          );
+          if (altIdx !== -1) {
+            setClipSelections((prev) => ({ ...prev, [currentReel.id]: altIdx }));
+            showToast('Cambiando a clip alternativo...');
+          } else {
+            setClipStatus({
+              status: 'error',
+              kind: 'embed_blocked',
+              message: formatYouTubeEmbedErrorMessage(data.info),
+              retryable: true,
+            });
+          }
+          return;
+        }
+        if (data.event === 'onReady') {
+          setClipStatus((prev) => (prev.status === 'error' ? prev : { status: 'playing' }));
+        }
         const playerState =
           data.event === 'onStateChange'
             ? data.info
             : data.info && typeof data.info === 'object'
             ? data.info.playerState
             : undefined;
+        if (typeof playerState === 'number' && playerState > 0) {
+          setClipStatus((prev) => (prev.status === 'error' ? prev : { status: 'playing' }));
+        }
         if (playerState === 0 && tasteRef.current.autoAdvance && activeIndex < reels.length - 1) {
           scrollToIndex(activeIndex + 1);
         }
@@ -306,24 +410,43 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [activeIndex, reels.length, scrollToIndex]);
+  }, [activeIndex, reels.length, scrollToIndex, currentReel, activeClipForCurrentReel, failedClipIds, showToast]);
 
-  // Keyboard / TV D-Pad Up-Down Navigation
+  // Keyboard / TV D-Pad Navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Escape' && mobileInsightOpen) {
+        e.preventDefault();
+        setMobileInsightOpen(false);
+        return;
+      }
       if (e.key === 'ArrowDown' || e.key === 'j') {
         e.preventDefault();
         scrollToIndex(activeIndex + 1);
       } else if (e.key === 'ArrowUp' || e.key === 'k') {
         e.preventDefault();
         scrollToIndex(activeIndex - 1);
+      } else if (
+        e.key === 'Enter' &&
+        tag !== 'BUTTON' &&
+        tag !== 'A' &&
+        currentReel
+      ) {
+        e.preventDefault();
+        const catItem = toCatalogMovieFromReel(currentReel);
+        if (currentReel.mediaType === 'tv') {
+          onOpenSeriesPage(catItem);
+        } else {
+          onOpenMovieModal(catItem);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, scrollToIndex]);
+  }, [activeIndex, scrollToIndex, mobileInsightOpen, currentReel, onOpenMovieModal, onOpenSeriesPage]);
 
   const handleFeedScroll = useCallback(() => {
     const container = feedContainerRef.current;
@@ -401,12 +524,16 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
 
   const handleAskHost = async (reel: MovieReelItem, customPrompt?: string) => {
     const question = (customPrompt ?? questionInput).trim();
-    if (!question || askingHost) return;
+    if (!question) return;
+    insightAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    insightAbortRef.current = ctrl;
     setAskingHost(true);
     try {
       const res = await fetch('/api/reels/insight', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
         body: JSON.stringify({
           title: reel.title,
           mediaType: reel.mediaType,
@@ -417,7 +544,9 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
           likedTitles: taste.likedTitles,
         }),
       });
+      if (ctrl.signal.aborted) return;
       const data = await res.json().catch(() => null);
+      if (ctrl.signal.aborted) return;
       if (data?.reply) {
         setHostReplies((prev) => ({ ...prev, [reel.id]: String(data.reply) }));
         if (!customPrompt) setQuestionInput('');
@@ -428,10 +557,12 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
           window.speechSynthesis.speak(u);
         }
       }
-    } catch {
-      // ignore transient error
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError' || ctrl.signal.aborted) return;
     } finally {
-      setAskingHost(false);
+      if (insightAbortRef.current === ctrl) {
+        setAskingHost(false);
+      }
     }
   };
 
@@ -560,9 +691,9 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
       {/* MAIN STAGE: RESPONSIVE VERTICAL SNAP FEED + DESKTOP HOST PANEL */}
       <div className="flex-1 min-h-0 grid grid-cols-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_390px] overflow-hidden">
         {/* LEFT / MAIN: VERTICAL TIKTOK SNAP PLAYER */}
-        <div className="relative min-h-0 h-full bg-[#07080F] overflow-hidden">
+        <div className="relative min-h-0 h-full bg-[#000000] overflow-hidden">
           {loading && reels.length === 0 ? (
-            <div className="h-full w-full flex flex-col items-center justify-center gap-4 px-6 text-center bg-gradient-to-b from-[#130816] via-[#07080F] to-[#05060A]">
+            <div className="h-full w-full flex flex-col items-center justify-center gap-4 px-6 text-center bg-[#000000]">
               <div className="w-12 h-12 rounded-full border-2 border-[#FF2E63] border-t-transparent animate-spin" />
               <div className="space-y-1 max-w-xs">
                 <p className="font-display font-bold text-base sm:text-lg text-white">
@@ -574,21 +705,39 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
               </div>
             </div>
           ) : errorMsg && reels.length === 0 ? (
-            <div className="h-full w-full flex flex-col items-center justify-center gap-4 px-6 text-center">
-              <p className="text-sm text-rose-300">{errorMsg}</p>
+            <div
+              role="alert"
+              className="h-full w-full bg-[#000000] flex flex-col items-center justify-center gap-4 px-6 text-center"
+            >
+              <AlertTriangle className="w-8 h-8 text-amber-400" />
+              <p className="text-sm font-semibold text-white max-w-md">{errorMsg}</p>
               <button
                 type="button"
                 onClick={() => void fetchBatch({ mode: 'replace' })}
-                className="min-h-11 px-5 rounded-xl bg-[#FF2E63] text-white text-sm font-semibold cursor-pointer"
+                className="min-h-11 px-5 rounded-xl bg-white text-black hover:bg-zinc-200 text-sm font-bold cursor-pointer"
               >
                 Reintentar
+              </button>
+            </div>
+          ) : reels.length === 0 ? (
+            <div className="h-full w-full bg-[#000000] flex flex-col items-center justify-center gap-4 px-6 text-center">
+              <Film className="w-9 h-9 text-zinc-500" />
+              <p className="text-sm font-semibold text-zinc-200 max-w-sm">
+                No hay clips disponibles en este filtro ahora mismo.
+              </p>
+              <button
+                type="button"
+                onClick={() => void fetchBatch({ mode: 'replace' })}
+                className="min-h-11 px-5 rounded-xl bg-white text-black hover:bg-zinc-200 text-sm font-bold cursor-pointer"
+              >
+                Recargar reels
               </button>
             </div>
           ) : (
             <div
               ref={feedContainerRef}
               onScroll={handleFeedScroll}
-              className="h-full w-full overflow-y-auto snap-y snap-mandatory scroll-smooth no-scrollbar"
+              className="h-full w-full overflow-y-auto snap-y snap-mandatory scroll-smooth no-scrollbar bg-[#000000]"
             >
               {reels.map((reel, idx) => {
                 const isActive = idx === activeIndex;
@@ -596,9 +745,12 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
                 const isSaved = watchlistIds.has(String(reel.id));
                 const selClipIdx = clipSelections[reel.id] ?? reel.defaultClipIndex;
                 const selClip = reel.clips[selClipIdx] || reel.clips[0];
+                const clipValidation = selClip
+                  ? normalizeAndValidateVideoSource(selClip.videoId, 'youtube')
+                  : null;
                 const embedUrl =
-                  isActive && selClip
-                    ? `https://www.youtube.com/embed/${selClip.videoId}?enablejsapi=1&autoplay=1&mute=${
+                  isActive && clipValidation?.valid && clipValidation.normalizedUrl
+                    ? `https://www.youtube.com/embed/${clipValidation.normalizedUrl}?enablejsapi=1&autoplay=1&mute=${
                         taste.muted ? 1 : 0
                       }&start=${selClip.startSec || 0}&rel=0&modestbranding=1&playsinline=1&origin=${iframeOrigin}`
                     : '';
@@ -606,12 +758,14 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
                 return (
                   <section
                     key={reel.id}
-                    className="relative h-full w-full snap-start snap-always shrink-0 overflow-hidden flex items-center justify-center bg-[#05060A]"
+                    className="relative h-full w-full snap-start snap-always shrink-0 overflow-hidden flex items-center justify-center bg-[#000000]"
                   >
                     {/* AMBIENT BACKDROP */}
                     <img
                       src={reel.poster || reel.backdrop}
                       alt={reel.title}
+                      loading="lazy"
+                      decoding="async"
                       className="absolute inset-0 w-full h-full object-cover opacity-45 blur-xl scale-105 pointer-events-none select-none"
                     />
                     <div
@@ -621,32 +775,87 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
 
                     {/* VIDEO PLAYER CONTAINER */}
                     <div className="relative z-10 w-full h-full flex flex-col items-center justify-start sm:justify-center pt-5 sm:pt-4 px-2 sm:px-14 lg:px-8 pb-56 sm:pb-36">
-                      <div className="relative w-full max-w-4xl aspect-video rounded-xl sm:rounded-2xl overflow-hidden bg-black shadow-[0_24px_70px_rgba(0,0,0,0.85)] border border-white/[0.14]">
+                      <div className="relative w-full max-w-4xl aspect-video rounded-xl sm:rounded-2xl overflow-hidden bg-[#000000] shadow-[0_24px_70px_rgba(0,0,0,0.85)] border border-white/[0.14]">
                         {isActive && selClip ? (
-                          <iframe
-                            ref={isActive ? iframeRef : undefined}
-                            key={`${reel.id}-${selClip.id}-${taste.muted ? 'm' : 'u'}`}
-                            src={embedUrl}
-                            title={`${reel.title} - ${selClip.label}`}
-                            onLoad={() => {
-                              try {
-                                iframeRef.current?.contentWindow?.postMessage(
-                                  JSON.stringify({ event: 'listening' }),
-                                  '*'
-                                );
-                              } catch {
-                                // ignore
-                              }
-                            }}
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                            allowFullScreen
-                            className="w-full h-full border-0"
-                          />
+                          clipStatus.status === 'error' || !clipValidation?.valid || failedClipIds[selClip.id] ? (
+                            <div
+                              role="alert"
+                              className="w-full h-full bg-[#000000] flex flex-col items-center justify-center gap-3 p-5 text-center"
+                            >
+                              <AlertTriangle className="w-7 h-7 text-amber-400" />
+                              <p className="text-xs sm:text-sm font-semibold text-white max-w-md">
+                                {clipStatus.status === 'error'
+                                  ? clipStatus.message
+                                  : 'No se pudo cargar este clip en YouTube.'}
+                              </p>
+                              <div className="flex flex-wrap items-center justify-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    triggerHaptic('light');
+                                    setFailedClipIds((prev) => {
+                                      const next = { ...prev };
+                                      delete next[selClip.id];
+                                      return next;
+                                    });
+                                    setClipStatus({ status: 'loading', label: 'Reintentando clip...' });
+                                    setClipRetryNonce((n) => n + 1);
+                                  }}
+                                  className="min-h-10 px-4 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold cursor-pointer"
+                                >
+                                  Reintentar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handlePlayDirectNow(reel)}
+                                  className="min-h-10 px-4 rounded-xl bg-[#000000] border border-white/25 text-white hover:bg-white/10 text-xs font-bold cursor-pointer"
+                                >
+                                  {reel.mediaType === 'tv' ? 'Ver episodios' : 'Reproducir película'}
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <iframe
+                                ref={isActive ? iframeRef : undefined}
+                                key={`${reel.id}-${selClip.id}-${taste.muted ? 'm' : 'u'}-${clipRetryNonce}`}
+                                src={embedUrl}
+                                title={`${reel.title} - ${selClip.label}`}
+                                onLoad={() => {
+                                  setClipStatus((prev) =>
+                                    prev.status === 'error' ? prev : { status: 'playing' }
+                                  );
+                                  try {
+                                    iframeRef.current?.contentWindow?.postMessage(
+                                      JSON.stringify({ event: 'listening' }),
+                                      '*'
+                                    );
+                                  } catch {
+                                    // ignore
+                                  }
+                                }}
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                allowFullScreen
+                                className="w-full h-full border-0 bg-[#000000]"
+                              />
+                              {clipStatus.status === 'loading' && (
+                                <div
+                                  role="status"
+                                  className="pointer-events-none absolute top-3 left-3 px-3 py-1 rounded-full bg-[#000000] border border-white/20 text-[11px] font-semibold text-white inline-flex items-center gap-1.5"
+                                >
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FF2E63]" />
+                                  <span>{clipStatus.label}</span>
+                                </div>
+                              )}
+                            </>
+                          )
                         ) : (
                           <div className="relative w-full h-full">
                             <img
                               src={reel.backdrop || reel.poster}
                               alt={reel.title}
+                              loading="lazy"
+                              decoding="async"
                               className="w-full h-full object-cover"
                             />
                             <div className="absolute inset-0 bg-black/35 flex items-center justify-center">

@@ -935,14 +935,26 @@ export function registerSportsRoutes(app: Express): void {
       });
     }
     const permanentChannels = getPermanent247SportsMatches().map((m) => {
-      const kws = m.id.includes('laliga')
-        ? ['laliga', 'movistar laliga', 'dazn laliga']
-        : m.id.includes('champions')
-        ? ['liga de campeones', 'bein sports', 'elta sports']
-        : m.id.includes('f1')
-        ? ['dazn f1', 'sky sports f1', 'movistar f1']
-        : ['dazn', 'movistar', 'sky sports', 'espn'];
-      const extraTracks = findWarmSportsChannelTracks(kws, ['ES', 'HK', 'TW'], 8);
+      let kws: string[] = [];
+      let langs: string[] = ['ES'];
+      if (m.id.includes('laliga')) {
+        kws = ['m+ laliga', 'movistar laliga', 'dazn laliga', 'hypermotion'];
+        langs = ['ES'];
+      } else if (m.id.includes('champions')) {
+        kws = ['liga de campeones', 'm+ campeones', 'movistar liga de campeones'];
+        langs = ['ES'];
+      } else if (m.id.includes('f1')) {
+        kws = ['dazn f1', 'movistar f1', 'sky sports f1'];
+        langs = ['ES', 'EN'];
+      } else if (m.id.includes('nba') || m.id.includes('tennis')) {
+        kws = ['movistar deportes', 'm+ deportes', 'vamos', 'eurosport 1', 'eurosport 2', 'teledeporte'];
+        langs = ['ES'];
+      } else if (m.id.includes('uk')) {
+        kws = ['sky sports main event', 'sky sports premier league', 'sky sports football', 'tnt sports 1'];
+        langs = ['EN'];
+      }
+      if (kws.length === 0) return m;
+      const extraTracks = findWarmSportsChannelTracks(kws, langs, 8, true);
       if (extraTracks.length === 0) return m;
       const seenU = new Set((m.channels || []).map((c: any) => c.sourceUrl));
       return {

@@ -31,11 +31,28 @@ export function usePlayerSubtitles({
   const manualSelectionRef = useRef<boolean>(false);
   const prevMediaKeyRef = useRef<string>('');
   const selectReqIdRef = useRef<number>(0);
+  const selectAbortRef = useRef<AbortController | null>(null);
+  const translateAbortRef = useRef<AbortController | null>(null);
+  const fileReaderRef = useRef<FileReader | null>(null);
   const activeSubIdRef = useRef<string>(activeSubId);
   activeSubIdRef.current = activeSubId;
 
   const onResetMenusRef = useRef(onResetMenus);
   onResetMenusRef.current = onResetMenus;
+
+  useEffect(() => {
+    return () => {
+      selectAbortRef.current?.abort();
+      translateAbortRef.current?.abort();
+      if (fileReaderRef.current && fileReaderRef.current.readyState === FileReader.LOADING) {
+        try {
+          fileReaderRef.current.abort();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
 
   const normalizeSubCode = (rawLang?: string, rawLabel?: string): string => {
     const code = String(rawLang || '').trim().toUpperCase();
@@ -64,6 +81,8 @@ export function usePlayerSubtitles({
 
     if (!isSameMedia) {
       selectReqIdRef.current += 1;
+      selectAbortRef.current?.abort();
+      translateAbortRef.current?.abort();
       setActiveSubId('off');
       setParsedCues([]);
       setSubtitleOffsetSec(0);
@@ -118,7 +137,7 @@ export function usePlayerSubtitles({
       return;
     }
 
-    let cancelled = false;
+    const searchCtrl = new AbortController();
     const qs = new URLSearchParams();
     if (detectedTmdbId) qs.set('tmdbId', String(detectedTmdbId));
     if (cleanTitle) qs.set('title', cleanTitle);
@@ -144,7 +163,7 @@ export function usePlayerSubtitles({
 
     const applyBestDefaultIfForeign = async (tracks: SubtitleTrackItem[]) => {
       if (
-        cancelled ||
+        searchCtrl.signal.aborted ||
         tracks.length === 0 ||
         manualSelectionRef.current ||
         activeSubIdRef.current !== 'off'
@@ -172,10 +191,10 @@ export function usePlayerSubtitles({
 
       const candidates = getOrderedCandidates(tracks).slice(0, 5);
       for (const candidate of candidates) {
-        if (cancelled || manualSelectionRef.current) return;
+        if (searchCtrl.signal.aborted || manualSelectionRef.current) return;
         if (candidate.rawContent) {
           const cues = parseSubtitleText(candidate.rawContent);
-          if (cues.length > 0 && !cancelled && !manualSelectionRef.current) {
+          if (cues.length > 0 && !searchCtrl.signal.aborted && !manualSelectionRef.current) {
             autoLoadedKeyRef.current = streamIdentity;
             setActiveSubId(candidate.id);
             setParsedCues(cues);
@@ -183,18 +202,18 @@ export function usePlayerSubtitles({
           }
         } else if (candidate.url) {
           try {
-            const r = await fetch(candidate.url);
+            const r = await fetch(candidate.url, { signal: searchCtrl.signal });
             if (!r.ok) continue;
             const text = await r.text();
             const cues = parseSubtitleText(text);
-            if (cues.length > 0 && !cancelled && !manualSelectionRef.current) {
+            if (cues.length > 0 && !searchCtrl.signal.aborted && !manualSelectionRef.current) {
               autoLoadedKeyRef.current = streamIdentity;
               setActiveSubId(candidate.id);
               setParsedCues(cues);
               return;
             }
           } catch {
-            // try next candidate
+            if (searchCtrl.signal.aborted) return;
           }
         }
       }
@@ -204,10 +223,10 @@ export function usePlayerSubtitles({
       void applyBestDefaultIfForeign(builtInSubs);
     }
 
-    fetch(`/api/subtitles/search?${qs.toString()}`)
-      .then((r) => r.json())
+    fetch(`/api/subtitles/search?${qs.toString()}`, { signal: searchCtrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (!cancelled && Array.isArray(data?.tracks)) {
+        if (!searchCtrl.signal.aborted && Array.isArray(data?.tracks)) {
           const incoming = data.tracks as SubtitleTrackItem[];
           const merged = [...builtInSubs];
           const seenKeys = new Set(merged.map((s) => s.url || s.id));
@@ -227,7 +246,7 @@ export function usePlayerSubtitles({
       .catch(() => {});
 
     return () => {
-      cancelled = true;
+      searchCtrl.abort();
     };
   }, [
     videoState.url,
@@ -248,6 +267,9 @@ export function usePlayerSubtitles({
   const handleSelectSubtitleTrack = async (trackId: string) => {
     manualSelectionRef.current = true;
     const reqId = ++selectReqIdRef.current;
+    selectAbortRef.current?.abort();
+    const trackCtrl = new AbortController();
+    selectAbortRef.current = trackCtrl;
 
     if (trackId === 'off') {
       setActiveSubId('off');
@@ -267,7 +289,7 @@ export function usePlayerSubtitles({
 
     if (found.rawContent) {
       const cues = parseSubtitleText(found.rawContent);
-      if (reqId !== selectReqIdRef.current) return;
+      if (reqId !== selectReqIdRef.current || trackCtrl.signal.aborted) return;
       if (cues.length > 0) {
         setParsedCues(cues);
         showTransientToast(
@@ -302,18 +324,18 @@ export function usePlayerSubtitles({
     ];
 
     for (const candidate of attemptOrder) {
-      if (reqId !== selectReqIdRef.current) return;
+      if (reqId !== selectReqIdRef.current || trackCtrl.signal.aborted) return;
       try {
         let cues: ParsedSubtitleCue[] = [];
         if (candidate.rawContent) {
           cues = parseSubtitleText(candidate.rawContent);
         } else if (candidate.url) {
-          const res = await fetch(candidate.url);
+          const res = await fetch(candidate.url, { signal: trackCtrl.signal });
           if (!res.ok) continue;
           const text = await res.text();
           cues = parseSubtitleText(text);
         }
-        if (reqId !== selectReqIdRef.current) return;
+        if (reqId !== selectReqIdRef.current || trackCtrl.signal.aborted) return;
         if (cues.length > 0) {
           setActiveSubId(candidate.id);
           setParsedCues(cues);
@@ -327,11 +349,11 @@ export function usePlayerSubtitles({
           return;
         }
       } catch {
-        // try next backup candidate in the same language
+        if (trackCtrl.signal.aborted) return;
       }
     }
 
-    if (reqId !== selectReqIdRef.current) return;
+    if (reqId !== selectReqIdRef.current || trackCtrl.signal.aborted) return;
     setActiveSubId('off');
     setParsedCues([]);
     showTransientToast(
@@ -346,7 +368,15 @@ export function usePlayerSubtitles({
   const handleUploadLocalSubtitle = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (fileReaderRef.current && fileReaderRef.current.readyState === FileReader.LOADING) {
+      try {
+        fileReaderRef.current.abort();
+      } catch {
+        // ignore
+      }
+    }
     const reader = new FileReader();
+    fileReaderRef.current = reader;
     reader.onload = () => {
       const content = String(reader.result || '');
       const cues = parseSubtitleText(content);
@@ -359,6 +389,7 @@ export function usePlayerSubtitles({
       };
       manualSelectionRef.current = true;
       selectReqIdRef.current += 1;
+      selectAbortRef.current?.abort();
       setSubtitleTracks((prev) => [newTrack, ...prev]);
       if (cues.length > 0) {
         setActiveSubId(customId);
@@ -388,10 +419,14 @@ export function usePlayerSubtitles({
 
   const handleTranslateActiveSubtitles = async () => {
     if (parsedCues.length === 0 || isTranslatingSubtitles) return;
+    translateAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    translateAbortRef.current = ctrl;
     setIsTranslatingSubtitles(true);
     try {
       const target: 'es' | 'ca' | 'en' = lang === 'ca' ? 'ca' : lang === 'en' ? 'en' : 'es';
-      const translated = await translateSubtitleCues(parsedCues, target);
+      const translated = await translateSubtitleCues(parsedCues, target, ctrl.signal);
+      if (ctrl.signal.aborted) return;
       setParsedCues(translated);
       showTransientToast(
         pickLang(lang, {
@@ -401,7 +436,9 @@ export function usePlayerSubtitles({
         })
       );
     } finally {
-      setIsTranslatingSubtitles(false);
+      if (!ctrl.signal.aborted) {
+        setIsTranslatingSubtitles(false);
+      }
     }
   };
 

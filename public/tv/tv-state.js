@@ -455,8 +455,10 @@ function xhrJson(method, url, bodyObj, cb) {
     xhr.ontimeout = function () { cb(new Error('Timeout'), null); };
     xhr.onerror = function () { cb(new Error('Network error'), null); };
     xhr.send(bodyObj ? JSON.stringify(bodyObj) : null);
+    return xhr;
   } catch (err) {
     cb(err, null);
+    return null;
   }
 }
 

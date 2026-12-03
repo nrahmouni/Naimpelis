@@ -10,14 +10,15 @@ import {
   scorePriorityLiveTrack,
   type AccountRuntimeMeta,
 } from './xtreamSignalSelector.ts';
+import { inferProviderTrackLang } from './xtreamMetadataHelpers.ts';
 
-test('chooseLiveStreamProtocol defaults to fast m3u8-first and honors learned protocol fallback', () => {
+test('chooseLiveStreamProtocol defaults to m3u8-first except TS-first providers and honors learned fallback', () => {
   assert.equal(chooseLiveStreamProtocol('shark-pro'), 'm3u8');
-  assert.equal(chooseLiveStreamProtocol('octopus-tv'), 'm3u8');
+  assert.equal(chooseLiveStreamProtocol('octopus-tv'), 'ts');
   assert.equal(chooseLiveStreamProtocol('vod-4k'), 'm3u8');
   assert.equal(chooseLiveStreamProtocol('crystal-pro'), 'm3u8');
   assert.equal(chooseLiveStreamProtocol('shark-pro', 'ts'), 'ts');
-  assert.equal(chooseLiveStreamProtocol('shark-pro', 'm3u8'), 'm3u8');
+  assert.equal(chooseLiveStreamProtocol('octopus-tv', 'm3u8'), 'm3u8');
 });
 
 test('rankProviderAccounts prioritizes non-cooling accounts with free slots', () => {
@@ -85,6 +86,78 @@ test('matchPrioritySpanishChannelKey maps Antena 3, laSexta, La 1, DAZN and Movi
   assert.equal(matchPrioritySpanishChannelKey('DE: DAZN 1 HD', 'GERMANY'), null);
 });
 
+test('matchPrioritySpanishChannelKey & inferProviderTrackLang reject foreign leaks and keep real Spanish TDT feeds', () => {
+  const foreignLeaks: Array<[string, string]> = [
+    ['CH| RSI LA 2 (I)', 'CH| SUNRISE ITALIANO'],
+    ['SW: RSI LA 1 FHD', 'SWITZERLAND'],
+    ['VE| ANTENA 3 HD', 'AM| 360NET'],
+    ['|ARG| Antena 3', 'ARGENTINE | OTT'],
+    ['[US] Antena 3 Spain HD [SP]', 'US| LATINO'],
+    ['|AT| TELE 5', 'AT| AUSTRIA'],
+    ['CH| Tele 5 FHD (D)', 'CH| SUNRISE DEUTSCH'],
+    ['CAR: NBC Miami LA 6', 'CARIBBEAN'],
+    ['BG: NOVA NEWS FHD', 'BULGARIA'],
+    ['CZ| Nova Sport 2 HD', 'CZECH'],
+    ['|BR| Mega Pix HD', 'BRAZIL'],
+    ['SP| Go3 Sport 1 FHD', 'BALTIC'],
+    ['AU| LaLiga TV FHD', 'AU| AUSTRALIA'],
+    ['AU| LaLiga TV FHD', 'ESPAÑA | LALIGA'],
+    ['Af | DSTV: ESPN 2', 'AFRICA SPORTS'],
+    ['DAZN JP 24|  Spain U17 v Republic of Ireland U17', 'PPV EVENTS'],
+    ['DAZN CA 06|  Brazil U17 vs. Morocco U17', 'PPV EVENTS'],
+    ['ME| Elta 1', 'EX-YU | MONTENEGRO'],
+    ['ME| Elta 2', 'BALKAN'],
+  ];
+
+  for (const [name, cat] of foreignLeaks) {
+    assert.equal(
+      matchPrioritySpanishChannelKey(name, cat),
+      null,
+      `Expected foreign leak "${cat} || ${name}" NOT to match any Spanish TDT key`
+    );
+    const lang = inferProviderTrackLang(cat, name);
+    assert.notEqual(
+      lang,
+      'ES',
+      `Expected foreign leak "${cat} || ${name}" NOT to infer ES (got ${lang})`
+    );
+    assert.notEqual(
+      lang,
+      'TW',
+      `Expected foreign leak "${cat} || ${name}" NOT to infer TW (got ${lang})`
+    );
+    assert.notEqual(
+      lang,
+      'HK',
+      `Expected foreign leak "${cat} || ${name}" NOT to infer HK (got ${lang})`
+    );
+  }
+
+  const validSpanishTdt: Array<[string, string, string]> = [
+    ['ES: LA 1 HD', '|ES| ESPAGNE', 'tdt-la1'],
+    ['P-ES| La2 FHD', 'SPAIN - أسبانيا', 'tdt-la2'],
+    ['ES-Z| Antena 3 FHD', 'ES| GENERAL', 'tdt-antena3'],
+    ['|4K| ES| LA 1 UHD', 'TV 4K UHD | OTT', 'tdt-la1'],
+    ['ES| LA SEXTA FHD', 'ESPANA | OTT', 'tdt-lasexta'],
+    ['ES: NOVA HD', 'ESPANA | OTT', 'tdt-nova'],
+    ['ES: mega', '|ES| ESPAGNE', 'tdt-mega'],
+    ['ES: Telecinco FHD', 'SPAIN - أسبانيا', 'tdt-telecinco'],
+  ];
+
+  for (const [name, cat, expectedKey] of validSpanishTdt) {
+    assert.equal(
+      matchPrioritySpanishChannelKey(name, cat),
+      expectedKey,
+      `Expected "${cat} || ${name}" to match ${expectedKey}`
+    );
+    assert.equal(
+      inferProviderTrackLang(cat, name),
+      'ES',
+      `Expected "${cat} || ${name}" to infer ES`
+    );
+  }
+});
+
 test('scorePriorityLiveTrack prefers low-latency ES H.264 FHD on reliable portals over ultra-vip or HEVC', () => {
   const octopusFhd = scorePriorityLiveTrack({
     name: 'ES| ANTENA 3 FHD',
@@ -122,8 +195,8 @@ test('scorePriorityLiveTrack prefers low-latency ES H.264 FHD on reliable portal
     freeSlots: 0,
     latencyMs: 1200,
   });
-  assert.ok(octopusFhd > sharkFhd);
-  assert.ok(sharkFhd > ultraVip4k);
+  assert.ok(sharkFhd > octopusFhd);
+  assert.ok(octopusFhd > ultraVip4k);
   assert.ok(ultraVip4k > slowHevc);
 });
 

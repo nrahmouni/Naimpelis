@@ -97,6 +97,7 @@ async function verifyChannelPreplay(opts: {
   signal: AbortSignal;
 }): Promise<{
   ok: boolean;
+  code?: string;
   selectedTrackIndex: number;
   resolvedStreamUrl?: string;
   backupStreamUrl?: string | null;
@@ -125,6 +126,7 @@ async function verifyChannelPreplay(opts: {
     if (!res.ok || !json?.success) {
       return {
         ok: false,
+        code: typeof json?.code === 'string' ? json.code : undefined,
         selectedTrackIndex: 0,
         discardedTrackUrls: Array.isArray(json?.discardedTrackUrls) ? json.discardedTrackUrls : undefined,
         verification: json?.verification,
@@ -139,8 +141,15 @@ async function verifyChannelPreplay(opts: {
       discardedTrackUrls: Array.isArray(json.discardedTrackUrls) ? json.discardedTrackUrls : undefined,
       verification: json.verification,
     };
-  } catch {
-    return { ok: true, selectedTrackIndex: 0 };
+  } catch (err: unknown) {
+    if (isAbortError(err) || opts.signal.aborted) {
+      throw err;
+    }
+    return {
+      ok: false,
+      selectedTrackIndex: 0,
+      error: 'No se pudo completar la verificación previa de la señal.',
+    };
   }
 }
 
@@ -653,7 +662,25 @@ export function useLiveAndQueuePlayback(
           signal,
         })
           .then((preflight) => {
-            if (signal.aborted || reqSeq !== extractionReqSeqRef.current || !preflight.ok) {
+            if (signal.aborted || reqSeq !== extractionReqSeqRef.current) {
+              return;
+            }
+            if (!preflight.ok) {
+              if (
+                preflight.code === 'slate_waiting' ||
+                /^(?:dazn|mplus)-/i.test(effectiveTdtCh.id)
+              ) {
+                videoStateUrlRef.current = '';
+                setVideoState((prev) =>
+                  prev.url === optimisticUrl
+                    ? { ...prev, isPlaying: false, url: '', mode: 'idle' }
+                    : prev
+                );
+                setExtractionError(
+                  preflight.error ||
+                    `Ninguna señal activa con emisión en directo disponible para ${effectiveTdtCh.name}.`
+                );
+              }
               return;
             }
             const picked = orderedCandidates[preflight.selectedTrackIndex] || orderedCandidates[0];
@@ -661,6 +688,7 @@ export function useLiveAndQueuePlayback(
             const bestUrl = preflight.resolvedStreamUrl || bestSignal.sourceUrl;
             const vInfo = preflight.verification;
             const discardedBg = new Set(preflight.discardedTrackUrls || []);
+            const optimisticWasDiscarded = discardedBg.has(resolvedSignal.sourceUrl);
             const activeVideoEl =
               typeof document !== 'undefined'
                 ? (document.querySelector('video') as HTMLVideoElement | null)
@@ -672,7 +700,7 @@ export function useLiveAndQueuePlayback(
                 videoStateUrlRef.current === optimisticUrl
             );
 
-            if (!alreadyRendering && bestUrl && bestUrl !== optimisticUrl) {
+            if ((!alreadyRendering || optimisticWasDiscarded) && bestUrl && bestUrl !== optimisticUrl) {
               const swappedTracks: StreamTrack[] = effectiveTdtCh.channels
                 .map((sig, idx) => ({
                   id: sig.id,
@@ -781,8 +809,6 @@ export function useLiveAndQueuePlayback(
           const retryPool =
             remainingCandidates.length > 0 && remainingCandidates.length < orderedCandidates.length
               ? remainingCandidates.slice(0, 4)
-              : /espera|agotado|timeout/i.test(preflight.error || '')
-              ? orderedCandidates.slice(0, 4)
               : [];
 
           if (retryPool.length > 0) {

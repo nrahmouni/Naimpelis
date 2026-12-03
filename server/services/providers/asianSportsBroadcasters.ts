@@ -226,7 +226,9 @@ export function findWarmAsianBroadcasterTracks(
     ? matchedDef.keywords
     : [broadcasterName.trim()].filter((k) => k.length >= 2);
   const region = matchedDef?.region || regionHint || 'HK';
-  const rawTracks = findWarmSportsChannelTracks(keywords, [region, 'HK', 'TW'], 6);
+  const rawTracks = findWarmSportsChannelTracks(keywords, [region, 'HK', 'TW'], 6, true).filter(
+    (tr) => !NON_HK_TW_PREFIX_RE.test(String(tr.label || ''))
+  );
 
   return rawTracks.map((tr, idx) => ({
     ...tr,
@@ -266,7 +268,7 @@ const DIVIDER_BANNER_RE = /[▼●★◆■►]{2}|---.*---|\*{3,}|={3,}/;
 const PPV_EVENT_OR_FOREIGN_CHANNEL_RE =
   /\bsky\s*cinema\b|\bsky\s*sports\b|\b(?:gb|uk|ie)\s*[:|]\s*now\s*tv\b|\btv4\s*play\b|\bprime\s*us\b|\bdazn\s*(?:ca|us|be)\b|\bp\+\s*aus\b|\btod\s*ev\b|\(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\)|\b(?:vs\.?|@)\b.*\b(?:am|pm|202\d)\b|\buk:\s*now\s*tv\b/i;
 const NON_HK_TW_PREFIX_RE =
-  /^\s*(?:\[[A-Z]{2,3}\]|\|?(?:CA|PL|FR|DE|IT|ES|UK|GB|IE|US|USA|PT|BR|AR|RU|RUS|GR|TR|NL|BE|RO|BG|TH|AF|EG|IN|PK|MX|CO|CL|CH|BH|BD|CZ|CAR|SW|DK|NO|SE|FI|AU|NZ|ZA|AE|SA|QA|KW|UA|HU|SK|RS|HR|AL|MK|BA|SI|BEIN\s*(?:AR|FR|TR|US|ES|EN))\|?[\s:|\-])|\b(?:CANADA|GREECE|RUSSIA|POLAND|THAILAND|ARABIC|TURKISH|NETHERLAND|FRANCE|SPAIN|ESPANA|GERMANY|ITALY|PORTUGAL|DSTV|BRASIL|SWITZERLAND|CARIBBEAN|BANGLADESH|CZECH)\b/i;
+  /^\s*(?:\[[A-Z]{2,3}\]|\|?(?:CA|PL|FR|DE|IT|ES|UK|GB|IE|US|USA|PT|BR|AR|RU|RUS|GR|TR|NL|BE|RO|BG|TH|AF|EG|IN|PK|MX|CO|CL|CH|BH|BD|CZ|CAR|SW|DK|NO|SE|FI|AU|NZ|ZA|AE|SA|QA|KW|UA|HU|SK|RS|HR|AL|MK|BA|SI|ME|MNE|BIH|BEIN\s*(?:AR|FR|TR|US|ES|EN))\|?[\s:|\-])|\b(?:CANADA|GREECE|RUSSIA|POLAND|THAILAND|ARABIC|TURKISH|NETHERLAND|FRANCE|SPAIN|ESPANA|GERMANY|ITALY|PORTUGAL|DSTV|BRASIL|SWITZERLAND|CARIBBEAN|BANGLADESH|CZECH|MONTENEGRO|BOSNIA)\b/i;
 const EXPLICIT_HK_TW_NAME_RE =
   /(?:^|[\s|\[:(])(?:hk|tw|hkg|twn)\s*[|:\-\])]/i;
 const EXPLICIT_HK_TW_BRAND_RE =

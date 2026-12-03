@@ -630,6 +630,15 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     matchContext,
     isMinimized,
     onSelectTrack,
+    onSlateStuck: (reason) => {
+      try {
+        videoRef.current?.pause();
+      } catch {
+        // ignore
+      }
+      setLocalPlaying(false);
+      setStreamError(reason);
+    },
     showTransientToast,
   });
 
@@ -1525,15 +1534,21 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   useEffect(() => {
     if (!matchContext || !isBackgroundMonitoredMatch) return;
     let cancelled = false;
+    let activeSyncCtrl: AbortController | null = null;
 
     const syncServerClips = async () => {
+      activeSyncCtrl?.abort();
+      const ctrl = new AbortController();
+      activeSyncCtrl = ctrl;
       try {
         const params = new URLSearchParams({
           homeTeam: matchContext.homeTeam,
           awayTeam: matchContext.awayTeam,
         });
-        const res = await fetch(`/api/clips/auto-goals?${params.toString()}`);
-        if (!res.ok || cancelled) return;
+        const res = await fetch(`/api/clips/auto-goals?${params.toString()}`, {
+          signal: ctrl.signal,
+        });
+        if (!res.ok || cancelled || ctrl.signal.aborted) return;
         const data = (await res.json()) as {
           clips?: Array<{
             id: string;
@@ -1646,6 +1661,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
 
     return () => {
       cancelled = true;
+      activeSyncCtrl?.abort();
       clearInterval(pollTimer);
       window.removeEventListener('riffan:auto-goal-saved', onAutoGoalSaved);
       window.removeEventListener('riffan:auto-goal-var-cancelled', onAutoGoalVarCancelled);

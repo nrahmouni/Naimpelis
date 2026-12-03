@@ -1,0 +1,112 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { analyzeVisualFramePair } from './visualStreamVerifier.ts';
+
+const W = 160;
+const H = 90;
+
+function makeDualFrameBuffer(
+  paintPixel: (frameIdx: 0 | 1, x: number, y: number) => [number, number, number]
+): Buffer {
+  const frameBytes = W * H * 3;
+  const buf = Buffer.alloc(frameBytes * 2);
+  for (const frameIdx of [0, 1] as const) {
+    const offset = frameIdx * frameBytes;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const [r, g, b] = paintPixel(frameIdx, x, y);
+        const i = offset + (y * W + x) * 3;
+        buf[i] = r;
+        buf[i + 1] = g;
+        buf[i + 2] = b;
+      }
+    }
+  }
+  return buf;
+}
+
+describe('visualStreamVerifier analyzeVisualFramePair', () => {
+  it('detects animated dark + blue "ESPERE POR FAVOR / LA TRANSMISION COMENZARA PRONTO" waiting slates even when background dots move', () => {
+    const buf = makeDualFrameBuffer((frameIdx, x, y) => {
+      // Top-left blue "ESPERE POR FAVOR" pill (~5% pixels vivid blue)
+      if (x >= 12 && x <= 44 && y >= 12 && y <= 24) {
+        return [8, 88, 240];
+      }
+      // Center white + blue banner text
+      if (x >= 16 && x <= 78 && y >= 42 && y <= 50) {
+        return x < 42 ? [242, 244, 248] : [14, 96, 248];
+      }
+      // Animated shimmering left-side radial dot wave between frames 0 and 1
+      if (x < 60 && ((x + y + frameIdx * 7) % 13 === 0)) {
+        return [90, 96, 110];
+      }
+      // Dark textured background (~87% pixels)
+      return [6, 8, 12];
+    });
+
+    const res = analyzeVisualFramePair(buf, W, H);
+    assert.equal(res.status, 'slate_waiting');
+    assert.ok(res.confidence >= 0.9);
+  });
+
+  it('classifies live stadium football broadcast with pitch green and motion as live_match', () => {
+    const buf = makeDualFrameBuffer((frameIdx, x, y) => {
+      // Scorebug top-left
+      if (y >= 6 && y <= 14 && x >= 10 && x <= 55) {
+        return x % 6 < 3 ? [235, 235, 235] : [25, 45, 95];
+      }
+      // Crowd top band
+      if (y < 20) {
+        return ((x + frameIdx * 4) % 5 === 0) ? [190, 60, 50] : [70, 65, 60];
+      }
+      // Moving players on pitch
+      if (y >= 35 && y <= 65 && Math.abs(x - (50 + frameIdx * 12)) < 4) {
+        return [240, 240, 240];
+      }
+      // Natural turf green
+      return [48 + ((x + frameIdx) % 10), 128 + ((y + frameIdx) % 14), 42];
+    });
+
+    const res = analyzeVisualFramePair(buf, W, H);
+    assert.equal(res.status, 'live_match');
+  });
+
+  it('does not falsely mark bright studio or NHL hockey broadcast as slate_waiting', () => {
+    const buf = makeDualFrameBuffer((frameIdx, x, y) => {
+      // Arena ice / bright studio + dark boards + colored jerseys moving
+      if (y >= 24 && y <= 76) {
+        if (Math.abs(x - (60 + frameIdx * 10)) < 6) {
+          return [210, 35, 40];
+        }
+        return [218, 224, 232];
+      }
+      return [40, 48, 62];
+    });
+
+    const res = analyzeVisualFramePair(buf, W, H);
+    assert.notEqual(res.status, 'slate_waiting');
+  });
+
+  it('detects neon-green on dark-striped "ESPERE POR FAVOR / LA TRANSMISION COMENZARA PRONTO" waiting slates as slate_waiting', () => {
+    const buf = makeDualFrameBuffer((frameIdx, x, y) => {
+      // Top-left bright green "ESPERE POR FAVOR" pill
+      if (x >= 10 && x <= 58 && y >= 4 && y <= 14) {
+        return [82, 198, 78];
+      }
+      // Center white "LA TRANSMISION" / neon green "COMENZARA" text & green diagonal slashes
+      if (x >= 28 && x <= 132 && y >= 32 && y <= 41) {
+        return [238, 240, 242];
+      }
+      if ((x >= 24 && x <= 136 && y >= 43 && y <= 55) || (x >= 12 && x <= 20 && y >= 35 && y <= 60)) {
+        return [88, 206, 84];
+      }
+      // Subtle animated dark diagonal background stripes
+      const stripe = ((x + y + frameIdx * 2) % 9) === 0;
+      return stripe ? [22, 24, 24] : [10, 12, 12];
+    });
+
+    const res = analyzeVisualFramePair(buf, W, H);
+    assert.equal(res.status, 'slate_waiting');
+    assert.ok(res.confidence >= 0.9);
+  });
+});

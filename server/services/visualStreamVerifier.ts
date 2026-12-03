@@ -7,6 +7,7 @@ import { LruTtlCache } from '../utils/lruCache.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
+import { extractLiveSportsHlsDirect } from '../extractors/sportsExtractor.ts';
 
 export type VisualFeedStatus =
   | 'live_match'
@@ -21,6 +22,9 @@ export interface VisualFrameMetrics {
   pitchGreenRatio: number;
   scoreboardHudScore: number;
   colorBarScore: number;
+  vividBlueRatio?: number;
+  vividGreenRatio?: number;
+  otherChromaticRatio?: number;
 }
 
 export interface VisualVerifyResult {
@@ -36,7 +40,7 @@ const FRAME_W = 160;
 const FRAME_H = 90;
 const SINGLE_FRAME_BYTES = FRAME_W * FRAME_H * 3;
 const MAX_CONCURRENT_VISUAL_PROBES = 4;
-const VISUAL_PROBE_TIMEOUT_MS = 3_100;
+const VISUAL_PROBE_TIMEOUT_MS = 3_600;
 
 const visualHealthCache = new LruTtlCache<string, VisualVerifyResult>(400, 45_000);
 let activeVisualProbes = 0;
@@ -135,6 +139,9 @@ export function analyzeVisualFramePair(
 
   let darkPixels = 0;
   let pitchGreenPixels = 0;
+  let vividBluePixels = 0;
+  let vividGreenPixels = 0;
+  let otherChromaticPixels = 0;
   let diffSum = 0;
   let hudEdgeHits = 0;
   let hudSamples = 0;
@@ -154,20 +161,31 @@ export function analyzeVisualFramePair(
 
       // Perceived luminance (BT.601)
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      if (lum < 26) {
+      const chromaDiff = Math.max(r, g, b) - Math.min(r, g, b);
+      // Detect synthetic lime/mint waiting-slate green graphics (e.g. "ESPERE POR FAVOR / COMENZARÁ")
+      const isSyntheticNeonGreen =
+        (g >= 188 && r < 110 && b < 110) ||
+        (g >= 155 && g - Math.max(r, b) >= 52 && Math.abs(r - b) <= 45) ||
+        (g - Math.max(r, b) > 95 && b < 85);
+
+      if (lum < 32) {
         darkPixels += 1;
+      } else if (b >= 145 && b > r + 65 && r < 85) {
+        vividBluePixels += 1;
+      } else if (isSyntheticNeonGreen) {
+        vividGreenPixels += 1;
+      } else if (!(lum >= 190 && chromaDiff <= 42)) {
+        otherChromaticPixels += 1;
       }
 
       // Natural turf green heuristic (excludes pure dark #005200 artifacts and synthetic neon lime waiting slates)
       if (inPitchZone) {
-        const isSyntheticNeonGreen =
-          (g >= 188 && r < 95 && b < 75) || (g - Math.max(r, b) > 95 && b < 60);
         const isNaturalTurfGreen =
           !isSyntheticNeonGreen &&
           g > r + 9 &&
           g > b + 12 &&
           g >= 54 &&
-          g <= 202 &&
+          g <= 198 &&
           r >= 24 &&
           r <= 158 &&
           b >= 18 &&
@@ -217,6 +235,9 @@ export function analyzeVisualFramePair(
   const frameDiffRatio = hasSecondFrame ? diffSum / totalPixels : 0.05;
   const darkRatio = darkPixels / totalPixels;
   const pitchGreenRatio = pitchGreenPixels / pitchTotalPixels;
+  const vividBlueRatio = vividBluePixels / totalPixels;
+  const vividGreenRatio = vividGreenPixels / totalPixels;
+  const otherChromaticRatio = otherChromaticPixels / totalPixels;
   const scoreboardHudScore = hudSamples > 0 ? Math.min(1, (hudEdgeHits / hudSamples) * 4.5) : 0;
 
   let uniformCols = 0;
@@ -234,15 +255,52 @@ export function analyzeVisualFramePair(
     pitchGreenRatio: Number(pitchGreenRatio.toFixed(4)),
     scoreboardHudScore: Number(scoreboardHudScore.toFixed(4)),
     colorBarScore: Number(colorBarScore.toFixed(4)),
+    vividBlueRatio: Number(vividBlueRatio.toFixed(4)),
+    vividGreenRatio: Number(vividGreenRatio.toFixed(4)),
+    otherChromaticRatio: Number(otherChromaticRatio.toFixed(4)),
   };
 
-  // 1. Static or lightly-animated waiting slate ("La transmision comenzara pronto", black screen, color bars, frozen feed)
+  // 1. Static or lightly-animated waiting slate ("La transmision comenzara pronto", dark+blue or dark+neon-green card, black screen, color bars, frozen feed)
   const isStatic = hasSecondFrame && frameDiffRatio < 0.015;
   if (colorBarScore >= 0.45) {
     return {
       status: 'slate_waiting',
       confidence: 0.94,
       reason: 'Cartel de ajuste / barras de color detectadas',
+      metrics,
+    };
+  }
+  if (
+    darkRatio >= 0.75 &&
+    pitchGreenRatio < 0.03 &&
+    vividBlueRatio >= 0.012 &&
+    otherChromaticRatio < 0.14
+  ) {
+    return {
+      status: 'slate_waiting',
+      confidence: 0.95,
+      reason: 'Cartel de espera detectado («La transmisión comenzará pronto»)',
+      metrics,
+    };
+  }
+  if (
+    darkRatio >= 0.65 &&
+    pitchGreenRatio < 0.06 &&
+    vividGreenRatio >= 0.012 &&
+    otherChromaticRatio < 0.16
+  ) {
+    return {
+      status: 'slate_waiting',
+      confidence: 0.96,
+      reason: 'Cartel verde de espera detectado («Espere por favor · La transmisión comenzará pronto»)',
+      metrics,
+    };
+  }
+  if (darkRatio >= 0.84 && pitchGreenRatio < 0.03 && otherChromaticRatio < 0.10) {
+    return {
+      status: 'slate_waiting',
+      confidence: 0.92,
+      reason: 'Cartel oscuro o pantalla sin emisión deportiva activa',
       metrics,
     };
   }
@@ -456,9 +514,9 @@ function decodeTwoSmallRgbFrames(
       '-i',
       inputUrl,
       '-t',
-      '2.2',
+      '1.7',
       '-vf',
-      `fps=0.9,scale=${FRAME_W}:${FRAME_H}:flags=fast_bilinear`,
+      `fps=1.1,scale=${FRAME_W}:${FRAME_H}:flags=fast_bilinear`,
       '-vframes',
       '2',
       '-f',
@@ -577,6 +635,54 @@ export async function probeVisualStreamHealth(opts: {
     }
 
     const isLocal = target.probeUrl.startsWith(getTrustedLocalOrigin());
+    const looksLikeSportsPortal =
+      !isLocal &&
+      !/\.m3u8(\?|$)/i.test(target.probeUrl) &&
+      (opts.resolverType === 'sports_channel' ||
+        /\.(php|html?)(\?|$)/i.test(target.probeUrl) ||
+        /(?:streamxhd|footunder|tilinhd|rojadirect)/i.test(target.probeUrl));
+
+    if (looksLikeSportsPortal) {
+      const extracted = await extractLiveSportsHlsDirect(
+        target.probeUrl,
+        AbortSignal.timeout(2_500)
+      ).catch(() => null);
+      if (extracted?.isBrokenGreenFeed) {
+        const res: VisualVerifyResult = {
+          status: 'slate_waiting',
+          confidence: 0.96,
+          reason: 'Señal rota o pantalla de espera sin vídeo activo',
+          checkedAt: Date.now(),
+          latencyMs: Date.now() - startedAt,
+        };
+        setCachedVisualStatus(cacheKey, res);
+        return res;
+      }
+      if (!extracted?.streamUrl) {
+        return {
+          status: 'unknown',
+          confidence: 0,
+          reason: 'No se pudo resolver flujo HLS directo desde el portal deportivo',
+          checkedAt: Date.now(),
+          latencyMs: Date.now() - startedAt,
+        };
+      }
+      const extractedCheck = await validateSafeOutboundUrl(extracted.streamUrl);
+      if (!extractedCheck.safe) {
+        return {
+          status: 'unknown',
+          confidence: 0,
+          reason: 'Flujo resuelto fuera de ruta segura',
+          checkedAt: Date.now(),
+          latencyMs: Date.now() - startedAt,
+        };
+      }
+      target.probeUrl = extractedCheck.url.href;
+      if (extracted.referer) {
+        target.headers.Referer = extracted.referer;
+      }
+    }
+
     let ffmpegInputUrl = target.probeUrl;
 
     if (/\.m3u8(\?|$)/i.test(target.probeUrl) || isLocal) {

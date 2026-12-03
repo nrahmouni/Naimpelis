@@ -190,7 +190,10 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       const isNativeTdt =
         isBelix ||
         src.includes('90.163.85.113:8093') ||
-        (tr.resolverType === 'tdt_hls' && !src.startsWith('/api/providers/'));
+        (tr.resolverType === 'tdt_hls' &&
+          /(?:rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net|atresmedia|mediaset|dvb-live)/i.test(
+            src
+          ));
       return isEs + metaScore + (isNativeTdt ? 80 : 0);
     };
     return score(b) - score(a);
@@ -328,16 +331,39 @@ export function registerIptvAndTdtRoutes(
       }),
     ];
 
+    const getChannelLangGroup = (ch: SpanishTdtChannel): string => {
+      const firstLang = String(ch.channels?.[0]?.lang || '').trim().toUpperCase();
+      const cc = String(ch.countryCode || '').trim().toUpperCase();
+      if (
+        /^(?:tdt|cat|mplus|dazn)-/.test(ch.id) ||
+        cc === 'ES' ||
+        firstLang === 'ES' ||
+        firstLang === 'CAT' ||
+        firstLang === 'VOSE'
+      ) {
+        return 'ES';
+      }
+      if (cc === 'HK' || cc === 'TW' || firstLang === 'HK' || firstLang === 'TW') return 'HK_TW';
+      if (cc === 'CN' || firstLang === 'ZH') return 'ZH';
+      return cc || firstLang || 'INT';
+    };
+
     const mergedByNormName = new Map<string, number>();
     const merged: SpanishTdtChannel[] = baseMerged.map((ch, idx) => {
       const norm = normalizeAsianChannelGroupingKey(ch.name);
-      if (norm && !mergedByNormName.has(norm)) mergedByNormName.set(norm, idx);
+      const grp = getChannelLangGroup(ch);
+      if (norm) {
+        const scopedKey = `${grp}::${norm}`;
+        if (!mergedByNormName.has(scopedKey)) mergedByNormName.set(scopedKey, idx);
+      }
       return { ...ch, channels: [...ch.channels] };
     });
 
     for (const pCh of unifiedProviderChannels) {
       const norm = normalizeAsianChannelGroupingKey(pCh.name);
-      const matchIdx = norm ? mergedByNormName.get(norm) : undefined;
+      const pGrp = getChannelLangGroup(pCh);
+      const scopedKey = norm ? `${pGrp}::${norm}` : '';
+      const matchIdx = scopedKey ? mergedByNormName.get(scopedKey) : undefined;
       if (matchIdx !== undefined) {
         const target = merged[matchIdx];
         const existingUrls = new Set(target.channels.map((tr) => tr.sourceUrl));
@@ -364,7 +390,7 @@ export function registerIptvAndTdtRoutes(
         }
         continue;
       }
-      if (norm) mergedByNormName.set(norm, merged.length);
+      if (scopedKey) mergedByNormName.set(scopedKey, merged.length);
       merged.push(pCh);
     }
 

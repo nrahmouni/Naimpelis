@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   Clapperboard,
   CloudUpload,
@@ -30,6 +31,13 @@ import {
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { castMediaUrlToPairedTv } from '../../utils/tvCastHelper';
 import { triggerHaptic } from '../../utils/haptics';
+import {
+  acquireSingleHardwareDecoder,
+  classifyHttpOrMediaFailure,
+  normalizeAndValidateVideoSource,
+  releaseHtmlVideoElement,
+  type VideoModuleState,
+} from '../../utils/videoPlaybackStateMachine';
 
 interface MovieRecapStudioModalProps {
   roomId?: string;
@@ -120,6 +128,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<CatalogMovie[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [selectedMovie, setSelectedMovie] = useState<CatalogMovie | null>(null);
   const [audioLang, setAudioLang] = useState('ES');
   const [partLayout, setPartLayout] = useState<MovieRecapLayoutOption>('4_parts');
@@ -135,16 +144,26 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   const [activeJobSnapshot, setActiveJobSnapshot] = useState<MovieRecapJobClient | null>(null);
   const [previewVideoUrl, setPreviewVideoUrl] = useState<string | null>(null);
   const [previewTitle, setPreviewTitle] = useState<string>('');
+  const [previewVideoState, setPreviewVideoState] = useState<VideoModuleState>({ status: 'idle' });
+  const [previewRetryNonce, setPreviewRetryNonce] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [uploadingKeys, setUploadingKeys] = useState<Record<string, boolean>>({});
   const [uploadedKeys, setUploadedKeys] = useState<Record<string, boolean>>({});
   const searchTimeoutRef = useRef<number | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
   const autoUploadTriggeredRef = useRef<Set<string>>(new Set());
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const pendingSeekSecRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = null;
+      if (previewVideoRef.current) releaseHtmlVideoElement(previewVideoRef.current);
+      setPreviewVideoUrl(null);
+      setPreviewVideoState({ status: 'idle' });
+      return;
+    }
     void refreshMovieRecapJobs();
     if (seedMovie) {
       setSelectedMovie(seedMovie);
@@ -156,41 +175,98 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       }
     }
     setStatusMessage(null);
+    setSearchError(null);
   }, [isOpen, seedMovie, refreshMovieRecapJobs]);
+
+  useEffect(() => {
+    const videoEl = previewVideoRef.current;
+    if (!previewVideoUrl) {
+      setPreviewVideoState({ status: 'idle' });
+      return () => {
+        if (videoEl) releaseHtmlVideoElement(videoEl);
+      };
+    }
+    const validation = normalizeAndValidateVideoSource(previewVideoUrl, 'direct');
+    if (!validation.valid) {
+      setPreviewVideoState({
+        status: 'error',
+        kind: 'codec_unsupported',
+        message: 'La fuente de vídeo del resumen no es válida.',
+        retryable: true,
+      });
+      return () => {
+        if (videoEl) releaseHtmlVideoElement(videoEl);
+      };
+    }
+    const releaseDecoderSlot = acquireSingleHardwareDecoder('recap-preview', () => {
+      if (previewVideoRef.current) releaseHtmlVideoElement(previewVideoRef.current);
+    });
+    setPreviewVideoState({ status: 'loading', label: 'Cargando resumen MP4...' });
+    return () => {
+      releaseDecoderSlot();
+      if (videoEl) releaseHtmlVideoElement(videoEl);
+    };
+  }, [previewVideoUrl, previewRetryNonce]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeModal();
+      if (e.key === 'Escape') {
+        if (previewVideoUrl) {
+          setPreviewVideoUrl(null);
+        } else {
+          closeModal();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, closeModal]);
+  }, [isOpen, previewVideoUrl, closeModal]);
 
   const runMovieSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
+    searchAbortRef.current?.abort();
     if (trimmed.length < 2) {
       setSearchResults([]);
+      setSearchError(null);
+      setSearching(false);
       return;
     }
+    const ctrl = new AbortController();
+    searchAbortRef.current = ctrl;
     setSearching(true);
+    setSearchError(null);
     try {
       const res = await fetch(
-        `/api/catalog/search?query=${encodeURIComponent(trimmed)}&mediaType=movie&lang=es`
+        `/api/catalog/movies?provider=all&category=trending&page=1&query=${encodeURIComponent(trimmed)}`,
+        { signal: ctrl.signal }
       );
-      if (res.ok) {
-        const data = (await res.json()) as { results?: CatalogMovie[]; items?: CatalogMovie[] };
-        const items = Array.isArray(data.results)
+      if (ctrl.signal.aborted) return;
+      if (!res.ok) {
+        setSearchError('No se pudo buscar en el catálogo. Inténtalo de nuevo.');
+        return;
+      }
+      const data = (await res.json()) as {
+        movies?: CatalogMovie[];
+        results?: CatalogMovie[];
+        items?: CatalogMovie[];
+      };
+      if (ctrl.signal.aborted) return;
+      const items = Array.isArray(data.movies)
+        ? data.movies
+        : Array.isArray(data.results)
           ? data.results
           : Array.isArray(data.items)
             ? data.items
             : [];
-        setSearchResults(items.filter((m) => m.mediaType !== 'tv').slice(0, 12));
-      }
-    } catch {
-      // ignore transient errors
+      setSearchResults(items.filter((m) => m.mediaType !== 'tv').slice(0, 12));
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError' || ctrl.signal.aborted) return;
+      setSearchError('Error de red al buscar películas.');
     } finally {
-      setSearching(false);
+      if (!ctrl.signal.aborted) {
+        setSearching(false);
+      }
     }
   }, []);
 
@@ -205,6 +281,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
     }, 320);
     return () => {
       if (searchTimeoutRef.current) window.clearTimeout(searchTimeoutRef.current);
+      searchAbortRef.current?.abort();
     };
   }, [isOpen, searchQuery, selectedMovie, runMovieSearch]);
 
@@ -457,6 +534,22 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                 <Loader2 className="w-4 h-4 animate-spin text-[#A78BFA] absolute right-3.5 top-1/2 -translate-y-1/2" />
               )}
             </div>
+
+            {searchError && (
+              <div
+                role="alert"
+                className="px-3 py-2 rounded-xl bg-[#000000] border border-amber-400/40 text-xs text-amber-200 flex items-center justify-between gap-2"
+              >
+                <span>{searchError}</span>
+                <button
+                  type="button"
+                  onClick={() => void runMovieSearch(searchQuery)}
+                  className="px-2.5 py-1 rounded-lg bg-white text-black text-[11px] font-bold cursor-pointer shrink-0"
+                >
+                  Reintentar
+                </button>
+              </div>
+            )}
 
             {!selectedMovie && searchResults.length > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto custom-scrollbar pr-1">
@@ -748,7 +841,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
           )}
 
           {previewVideoUrl && (
-            <div className="rounded-2xl bg-black border border-white/15 p-3 space-y-2.5">
+            <div className="rounded-2xl bg-[#000000] border border-white/15 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-white truncate">{previewTitle}</span>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -794,24 +887,102 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                   </button>
                 </div>
               </div>
-              <video
-                ref={previewVideoRef}
-                key={previewVideoUrl}
-                src={previewVideoUrl}
-                poster={currentJob?.posterUrl}
-                controls
-                playsInline
-                preload="metadata"
-                onLoadedMetadata={(e) => {
-                  const seekTo = pendingSeekSecRef.current;
-                  if (seekTo !== null) {
-                    pendingSeekSecRef.current = null;
-                    e.currentTarget.currentTime = seekTo;
-                    void e.currentTarget.play().catch(() => {});
+              <div className="relative w-full bg-[#000000] rounded-xl overflow-hidden border border-white/10">
+                {(() => {
+                  const validated = normalizeAndValidateVideoSource(previewVideoUrl, 'direct');
+                  if (!validated.valid || previewVideoState.status === 'error') {
+                    return (
+                      <div
+                        role="alert"
+                        className="w-full min-h-[190px] bg-[#000000] flex flex-col items-center justify-center gap-3 p-5 text-center"
+                      >
+                        <AlertTriangle className="w-6 h-6 text-amber-400" />
+                        <p className="text-xs font-semibold text-white max-w-sm">
+                          {previewVideoState.status === 'error'
+                            ? previewVideoState.message
+                            : 'No se pudo cargar el archivo MP4 del resumen.'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setPreviewVideoState({ status: 'loading', label: 'Reintentando...' });
+                            setPreviewRetryNonce((n) => n + 1);
+                          }}
+                          className="min-h-9 px-3.5 rounded-lg bg-white text-black hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Reintentar</span>
+                        </button>
+                      </div>
+                    );
                   }
-                }}
-                className="w-full max-h-64 rounded-xl bg-black object-contain border border-white/10"
-              />
+                  return (
+                    <video
+                      ref={previewVideoRef}
+                      key={`${validated.normalizedUrl}-${previewRetryNonce}`}
+                      src={validated.normalizedUrl}
+                      poster={currentJob?.posterUrl}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      onLoadStart={() =>
+                        setPreviewVideoState({ status: 'loading', label: 'Cargando resumen MP4...' })
+                      }
+                      onWaiting={() => setPreviewVideoState({ status: 'buffering' })}
+                      onStalled={() => setPreviewVideoState({ status: 'buffering' })}
+                      onCanPlay={() => setPreviewVideoState({ status: 'playing' })}
+                      onPlaying={() => setPreviewVideoState({ status: 'playing' })}
+                      onError={(e) => {
+                        const mediaCode = e.currentTarget.error?.code;
+                        const mediaMsg = e.currentTarget.error?.message;
+                        const isCrossOrigin =
+                          typeof window !== 'undefined' &&
+                          /^https?:\/\//i.test(validated.normalizedUrl) &&
+                          !validated.normalizedUrl.startsWith(window.location.origin);
+                        const classified = classifyHttpOrMediaFailure({
+                          mediaErrorCode: mediaCode,
+                          mediaErrorMessage: mediaMsg,
+                          isCrossOrigin,
+                        });
+                        setPreviewVideoState({
+                          status: 'error',
+                          kind: classified.kind,
+                          message:
+                            classified.kind === 'network'
+                              ? 'No se pudo reproducir el archivo MP4 del resumen. Puede haber caducado o fallado la conexión.'
+                              : classified.message,
+                          retryable: classified.retryable,
+                        });
+                      }}
+                      onLoadedMetadata={(e) => {
+                        setPreviewVideoState({ status: 'playing' });
+                        const seekTo = pendingSeekSecRef.current;
+                        if (seekTo !== null) {
+                          pendingSeekSecRef.current = null;
+                          e.currentTarget.currentTime = seekTo;
+                          void e.currentTarget.play().catch(() => {});
+                        }
+                      }}
+                      className="w-full max-h-64 rounded-xl bg-[#000000] object-contain"
+                    />
+                  );
+                })()}
+                {(previewVideoState.status === 'loading' ||
+                  previewVideoState.status === 'buffering') && (
+                  <div
+                    role="status"
+                    className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[#000000] border border-white/20 text-[11px] font-semibold text-white inline-flex items-center gap-1.5"
+                  >
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A78BFA]" />
+                    <span>
+                      {previewVideoState.status === 'loading'
+                        ? previewVideoState.label
+                        : 'Almacenando búfer...'}
+                    </span>
+                  </div>
+                )}
+              </div>
               {currentJob?.chapters && currentJob.chapters.length > 0 && currentJob.masterUrl && (
                 <div className="space-y-1.5 pt-1">
                   <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">

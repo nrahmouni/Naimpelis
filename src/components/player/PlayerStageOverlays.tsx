@@ -485,7 +485,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         )}
 
       {isExtracting && (
-        <div className="pointer-events-auto absolute inset-0 z-25 bg-black/72 backdrop-blur-[3px] flex flex-col items-center justify-center p-4 text-center">
+        <div className="pointer-events-auto absolute inset-0 z-25 bg-[#000000]/95 flex flex-col items-center justify-center p-4 text-center">
           <RiffanLoaderR size={isMinimized ? 36 : 56} className="mb-2" />
           {!isMinimized && (
             <>
@@ -548,7 +548,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className={`pointer-events-none absolute z-25 flex items-center gap-2.5 bg-[#0B0E17]/82 backdrop-blur-md border border-white/15 shadow-[0_10px_28px_rgba(0,0,0,0.65)] ${
+              className={`pointer-events-none absolute z-25 flex items-center gap-2.5 bg-[#000000] border border-white/20 shadow-[0_10px_28px_rgba(0,0,0,0.85)] ${
                 isMinimized
                   ? 'top-2 left-2 p-1.5 rounded-lg'
                   : 'bottom-14 sm:bottom-5 left-3 sm:left-4 px-3 py-2 rounded-xl max-w-[calc(100%-24px)]'
@@ -618,7 +618,10 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         )}
 
       {streamError && !isExtracting && !isMinimized && (
-        <div className="absolute inset-0 z-30 bg-black/85 flex flex-col items-center justify-center p-5 text-center gap-2.5">
+        <div
+          role="alert"
+          className="absolute inset-0 z-30 bg-[#000000] flex flex-col items-center justify-center p-5 text-center gap-2.5"
+        >
           <RiffanWarningIcon size={34} animate="always" className="text-amber-400" />
           <p className="text-xs sm:text-sm font-semibold text-zinc-100 max-w-md">{streamError}</p>
           <p className="text-[11px] text-zinc-400 max-w-sm">

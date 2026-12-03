@@ -1,6 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import type { VideoState } from '../../types';
 import type { YouTubePlayerEvent, YouTubePlayerInstance } from './playerTypes';
+import {
+  acquireSingleHardwareDecoder,
+  classifyYouTubeEmbedError,
+  normalizeAndValidateVideoSource,
+} from '../../utils/videoPlaybackStateMachine';
 
 interface UseYouTubeIframeSyncParams {
   videoState: VideoState;
@@ -34,7 +39,12 @@ export function useYouTubeIframeSync({
   const prevYtOffsetMsRef = useRef<number>(syncOffsetMs);
 
   useEffect(() => {
-    if (videoState.mode !== 'youtube' || !videoState.url) {
+    const validated =
+      videoState.mode === 'youtube'
+        ? normalizeAndValidateVideoSource(videoState.url, 'youtube')
+        : { valid: false, normalizedUrl: '' };
+
+    if (videoState.mode !== 'youtube' || !validated.valid || !validated.normalizedUrl) {
       if (ytPlayerRef.current?.destroy) {
         try {
           ytPlayerRef.current.destroy();
@@ -46,12 +56,23 @@ export function useYouTubeIframeSync({
       return;
     }
 
+    const ytVideoId = validated.normalizedUrl;
     let cancelled = false;
+    const releaseYtDecoder = acquireSingleHardwareDecoder('main-player-yt', () => {
+      if (ytPlayerRef.current?.destroy) {
+        try {
+          ytPlayerRef.current.destroy();
+        } catch {
+          // ignore
+        }
+        ytPlayerRef.current = null;
+      }
+    });
 
     const mountYtPlayer = () => {
       if (cancelled || !window.YT?.Player) return;
       if (ytPlayerRef.current?.loadVideoById) {
-        ytPlayerRef.current.loadVideoById(videoState.url, videoState.currentTime || 0);
+        ytPlayerRef.current.loadVideoById(ytVideoId, videoState.currentTime || 0);
         try {
           ytPlayerRef.current.unMute?.();
           ytPlayerRef.current.setVolume?.(100);
@@ -64,7 +85,7 @@ export function useYouTubeIframeSync({
       }
 
       ytPlayerRef.current = new window.YT.Player(ytContainerId.current, {
-        videoId: videoState.url,
+        videoId: ytVideoId,
         playerVars: {
           autoplay: 1,
           mute: 0,
@@ -76,6 +97,7 @@ export function useYouTubeIframeSync({
         },
         events: {
           onReady: (e: YouTubePlayerEvent) => {
+            if (cancelled) return;
             try {
               e.target.unMute?.();
               e.target.setVolume?.(100);
@@ -91,6 +113,7 @@ export function useYouTubeIframeSync({
             }
           },
           onStateChange: (e: YouTubePlayerEvent) => {
+            if (cancelled) return;
             if (e.data === 1) {
               try {
                 if (e.target.isMuted?.()) {
@@ -119,6 +142,14 @@ export function useYouTubeIframeSync({
               });
             }
           },
+          onError: (e: YouTubePlayerEvent) => {
+            if (cancelled) return;
+            const code = typeof e.data === 'number' ? e.data : 150;
+            const classified = classifyYouTubeEmbedError(code);
+            if (classified.recoverable) {
+              setLocalPlaying(false);
+            }
+          },
         },
       });
     };
@@ -137,12 +168,15 @@ export function useYouTubeIframeSync({
       const prevCallback = window.onYouTubeIframeAPIReady;
       window.onYouTubeIframeAPIReady = () => {
         prevCallback?.();
-        mountYtPlayer();
+        if (!cancelled) {
+          mountYtPlayer();
+        }
       };
     }
 
     return () => {
       cancelled = true;
+      releaseYtDecoder();
     };
   }, [videoState.mode, videoState.url]);
 
@@ -196,6 +230,10 @@ export function useYouTubeIframeSync({
     }, 450);
     return () => {
       clearTimeout(timer);
+      if (smoothDriftTimerRef.current) {
+        clearTimeout(smoothDriftTimerRef.current);
+        smoothDriftTimerRef.current = null;
+      }
     };
   }, [
     videoState.isPlaying,

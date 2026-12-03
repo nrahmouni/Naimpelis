@@ -1269,7 +1269,7 @@ export async function probeBelixTrackHealth(
   try {
     const manifest = await Promise.race([
       resolveBelixManifest(streamId, '', sessionKey, '', { allowDvbTranscode: false }),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_600)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_800)),
     ]);
     const ok = Boolean(manifest && manifest.includes('#EXTM3U'));
     return {

@@ -1069,7 +1069,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           ? (belixProbeChain = belixProbeChain.then(doVerify, doVerify))
           : doVerify();
 
-        const timeoutMs = isBelix ? 4_400 : 4_800;
+        const timeoutMs = isBelix ? 3_400 : 3_600;
         let wrapperTimedOut = false;
         const sig = await Promise.race([
           sigPromise,
@@ -1122,9 +1122,12 @@ export function registerPrePlaybackRoutes(app: Express): void {
           audioCodec: sig.audioCodec,
           ...trackEpg,
         };
-        if (!sig.alive && !wrapperTimedOut) {
-          channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, { failed: true });
-        } else if (sig.alive) {
+        if (!sig.alive) {
+          channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, {
+            startupMs: sig.latencyMs,
+            failed: true,
+          });
+        } else {
           channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, {
             startupMs: sig.latencyMs,
             failed: false,
@@ -1156,7 +1159,11 @@ export function registerPrePlaybackRoutes(app: Express): void {
         channelId === 'tdt-lasexta' ||
         /\b(?:antena\s*3|la\s*sexta|lasexta)\b/i.test(channelName);
       const isLiveSportsEvent =
-        Boolean(expectedProgram) || workingList.some((e) => isScraperTrack(e.tr));
+        Boolean(expectedProgram) ||
+        workingList.some((e) => isScraperTrack(e.tr)) ||
+        /\b(laliga|dazn|movistar|m\+\s*(?:liga|deportes|campeones|vamos|plus)|espn|dsports|tnt\s*sports|sky\s*sports|bein|eurosport|rbtv|hypermotion|nhl|nba|nfl|mlb|gol\s*play|teledeporte|vamos|sport\s*tv|f1|motogp|ufc|combat)\b/i.test(
+          `${channelId} ${channelName}`
+        );
 
       const hasCleanHighDef = (list: EvaluatedEntry[]): boolean =>
         list.some(
@@ -1201,7 +1208,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
             resolveWave();
           };
           let cursor = 0;
-          const workerCount = Math.min(4, entries.length);
+          const workerCount = Math.min(5, entries.length);
           const runNext = () => {
             if (waveResolved) return;
             const idx = cursor;
@@ -1224,7 +1231,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
                   }
                 }
                 const enoughAlive = isFlagshipAtresmedia
-                  ? aliveMatches.length >= 3
+                  ? aliveMatches.length >= 2 || pendingTrustedCount === 0
                   : isLiveSportsEvent
                     ? aliveMatches.length >= 2 || pendingTrustedCount === 0
                     : true;
@@ -1237,7 +1244,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
                   trustedWinnerOrNoTrustedPending &&
                   ((evaluated.alive && hasCleanHighDef([evaluated])) || hasCleanHighDef(aliveMatches))
                 ) {
-                  graceTimer = setTimeout(finishWave, isFlagshipAtresmedia ? 550 : 350);
+                  graceTimer = setTimeout(finishWave, isFlagshipAtresmedia ? 380 : 260);
                 }
               })
               .finally(() => {
@@ -1259,13 +1266,11 @@ export function registerPrePlaybackRoutes(app: Express): void {
         await runWave(workingList.slice(0, 8));
         if (
           workingList.length > 8 &&
-          (!hasCleanHighDef(aliveMatches) ||
-            aliveMatches.length === 0 ||
-            (isFlagshipAtresmedia && aliveMatches.length < 2)) &&
+          (aliveMatches.length === 0 || (!hasCleanHighDef(aliveMatches) && Date.now() - routeStartedAt < 4_200)) &&
           !aliveMatches.some((m) => isExplicitPreferredTrack(m.tr)) &&
-          Date.now() - routeStartedAt < 6_800
+          Date.now() - routeStartedAt < 4_800
         ) {
-          await runWave(workingList.slice(8, 14));
+          await runWave(workingList.slice(8, 12));
         }
       };
 
@@ -1273,7 +1278,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const timer = setTimeout(() => {
           timedOutWithoutWinner = aliveMatches.length === 0;
           resolve();
-        }, 8_600);
+        }, 6_200);
         void runBatchedPreplay()
           .then(() => {
             clearTimeout(timer);
@@ -1290,8 +1295,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
       if (
         !process.env.VITEST &&
         (isFlagshipAtresmedia || isLiveSportsEvent) &&
-        aliveMatches.length > 0 &&
-        Date.now() - routeStartedAt < 7_600
+        aliveMatches.length > 0
       ) {
         const preVisPool = rankVerifiedSignals(
           aliveMatches.map((m) => ({
@@ -1313,6 +1317,10 @@ export function registerPrePlaybackRoutes(app: Express): void {
           { tvMode: isTvClient }
         );
         const preVisTargets = preVisPool.slice(0, isTvClient ? 3 : 4);
+        const firstRoundBudgetMs = Math.max(
+          2_600,
+          Math.min(4_000, 10_600 - (Date.now() - routeStartedAt))
+        );
 
         const firstRound = await Promise.race([
           Promise.all(
@@ -1324,7 +1332,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
               }).catch(() => null)
             )
           ),
-          new Promise<null>((r) => setTimeout(() => r(null), 3_600)),
+          new Promise<null>((r) => setTimeout(() => r(null), firstRoundBudgetMs)),
         ]);
 
         // If every checked primary stream is a waiting slate and unprobed alive tracks remain, probe them too
@@ -1344,12 +1352,12 @@ export function registerPrePlaybackRoutes(app: Express): void {
                 }).catch(() => null)
               )
             ),
-            new Promise<null>((r) => setTimeout(() => r(null), 2_600)),
+            new Promise<null>((r) => setTimeout(() => r(null), 2_800)),
           ]);
         }
       }
 
-      await Promise.race([epgPromise, new Promise<void>((r) => setTimeout(r, 500))]);
+      await Promise.race([epgPromise, new Promise<void>((r) => setTimeout(r, 400))]);
       const finalEpgRes = verifyEpgProgramMatch({
         channelId,
         channelName,
@@ -1358,19 +1366,25 @@ export function registerPrePlaybackRoutes(app: Express): void {
       });
 
       if (timedOutWithoutWinner && aliveMatches.length === 0) {
-        return res.status(504).json({
+        const allTimedOut = allEvaluated.length === 0 || allEvaluated.every((r) => r.wrapperTimedOut);
+        return res.status(allTimedOut ? 504 : 404).json({
           success: false,
           discardedTrackUrls: allEvaluated
-            .filter((r) => !r.alive && !r.wrapperTimedOut)
+            .filter((r) => !r.alive)
             .map((r) => r.tr.sourceUrl),
-          error: 'Tiempo de espera agotado al verificar la señal en origen.',
+          error: allTimedOut
+            ? 'Tiempo de espera agotado al verificar la señal en origen.'
+            : sanitizeSignalErrorReason(
+                allEvaluated[0]?.verification.signalReason ||
+                  'Ninguna señal superó la comprobación previa.'
+              ),
           verification: null,
         });
       }
 
-      const discardedTrackUrls = allEvaluated
-        .filter((r) => !r.alive && !r.wrapperTimedOut)
-        .map((r) => r.tr.sourceUrl);
+      const discardedSet = new Set<string>(
+        allEvaluated.filter((r) => !r.alive).map((r) => r.tr.sourceUrl)
+      );
 
       const rankedAlive = rankVerifiedSignals(
         aliveMatches.map((m) => {
@@ -1398,39 +1412,58 @@ export function registerPrePlaybackRoutes(app: Express): void {
         { tvMode: isTvClient }
       );
 
-      const explicitIdx = rankedAlive.findIndex(
+      const slateRejected = rankedAlive.filter((m) => m.visualStatus === 'slate_waiting');
+      for (const slateTrack of slateRejected) {
+        discardedSet.add(slateTrack.tr.sourceUrl);
+        channelHealthMonitor.recordPlaybackFeedback(slateTrack.tr.sourceUrl, {
+          startupMs: slateTrack.verification.signalLatencyMs,
+          failed: true,
+        });
+      }
+      const discardedTrackUrls = Array.from(discardedSet);
+      const playableAlive = rankedAlive.filter((m) => m.visualStatus !== 'slate_waiting');
+
+      const explicitIdx = playableAlive.findIndex(
         (m) => !m.verification.mseIncompatible && isExplicitPreferredTrack(m.tr)
       );
       if (explicitIdx > 0) {
-        const [preferredMatch] = rankedAlive.splice(explicitIdx, 1);
-        rankedAlive.unshift(preferredMatch);
+        const [preferredMatch] = playableAlive.splice(explicitIdx, 1);
+        playableAlive.unshift(preferredMatch);
       } else if (preferSelectedSignal) {
         // Respect explicitly chosen / shared signal unless it is broken, MSE-incompatible, or a waiting slate
-        const chosenIdx = rankedAlive.findIndex(
+        const chosenIdx = playableAlive.findIndex(
           (m) =>
             m.origIdx === 0 &&
             !m.verification.mseIncompatible &&
-            (m.verification.macroblockErrors || 0) === 0 &&
-            m.visualStatus !== 'slate_waiting'
+            (m.verification.macroblockErrors || 0) === 0
         );
         if (chosenIdx > 0) {
-          const [chosenMatch] = rankedAlive.splice(chosenIdx, 1);
-          rankedAlive.unshift(chosenMatch);
+          const [chosenMatch] = playableAlive.splice(chosenIdx, 1);
+          playableAlive.unshift(chosenMatch);
         }
       }
 
-      const primaryMatch = rankedAlive[0];
+      const primaryMatch = playableAlive[0];
       if (primaryMatch) {
+        const primaryEpgRes =
+          expectedProgram && primaryMatch.tr.label
+            ? verifyEpgProgramMatch({
+                channelId: primaryMatch.tr.id || channelId,
+                channelName: primaryMatch.tr.label || channelName,
+                titleHint: primaryMatch.tr.label || channelName,
+                expectedProgram,
+              })
+            : finalEpgRes;
         primaryMatch.verification = {
           ...primaryMatch.verification,
-          ...finalEpgRes,
+          ...primaryEpgRes,
         };
         const backupMatch =
-          rankedAlive[1]?.resolvedStreamUrl ||
-          rankedAlive[1]?.tr.sourceUrl ||
-          workingList.find((w) => w.origIdx !== primaryMatch.origIdx && !discardedTrackUrls.includes(w.tr.sourceUrl))?.tr.sourceUrl ||
+          playableAlive[1]?.resolvedStreamUrl ||
+          playableAlive[1]?.tr.sourceUrl ||
+          workingList.find((w) => w.origIdx !== primaryMatch.origIdx && !discardedSet.has(w.tr.sourceUrl))?.tr.sourceUrl ||
           null;
-        const healthyBackupUrls = rankedAlive
+        const healthyBackupUrls = playableAlive
           .slice(1, 6)
           .map((m) => m.resolvedStreamUrl || m.tr.sourceUrl)
           .filter(Boolean);
@@ -1462,6 +1495,16 @@ export function registerPrePlaybackRoutes(app: Express): void {
           healthyBackupUrls,
           discardedTrackUrls,
           verification: primaryMatch.verification,
+        });
+      }
+
+      if (slateRejected.length > 0) {
+        return res.status(404).json({
+          success: false,
+          code: 'slate_waiting',
+          discardedTrackUrls,
+          error: 'Todas las fuentes están en cartel de espera («La transmisión comenzará pronto») sin emisión en directo activa.',
+          verification: slateRejected[0]?.verification || null,
         });
       }
 

@@ -166,22 +166,26 @@ export function findActiveSubtitleText(
 
 export async function translateSubtitleCues(
   cues: ParsedSubtitleCue[],
-  targetLang: 'es' | 'ca' | 'en' = 'es'
+  targetLang: 'es' | 'ca' | 'en' = 'es',
+  signal?: AbortSignal
 ): Promise<ParsedSubtitleCue[]> {
   if (!Array.isArray(cues) || cues.length === 0) return cues;
   const BATCH = 100;
   const out: ParsedSubtitleCue[] = [];
   for (let i = 0; i < cues.length; i += BATCH) {
+    if (signal?.aborted) return cues;
     const slice = cues.slice(i, i + BATCH);
     try {
       const resp = await fetch('/api/subtitles/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal,
         body: JSON.stringify({
           lines: slice.map((c) => c.text.replace(/\n+/g, ' / ')),
           targetLang,
         }),
       });
+      if (signal?.aborted) return cues;
       if (!resp.ok) {
         out.push(...slice);
         continue;
@@ -195,6 +199,7 @@ export async function translateSubtitleCues(
         });
       }
     } catch {
+      if (signal?.aborted) return cues;
       out.push(...slice);
     }
   }

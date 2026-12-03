@@ -6,6 +6,9 @@ export function detectSportKind(text: string): 'soccer' | 'motor' | 'basketball'
   if (/baloncesto|basket|nba|eurocup|euroliga|acb|ncaa/.test(lower)) return 'basketball';
   if (/tenis|tennis|atp|wta|roland|wimbledon/.test(lower)) return 'tennis';
   if (/f1|formula|fórmula|motogp|motor|nascar|rally|indy/.test(lower)) return 'motor';
+  if (/\b(nhl|hockey|ice\s*hockey|nfl|american\s*football|mlb|baseball|beisbol|béisbol|ufc|mma|boxing|boxeo|rugby|cricket|golf|padel)\b/.test(lower)) {
+    return 'other';
+  }
   return 'soccer';
 }
 
@@ -47,7 +50,8 @@ export async function fetchLiveSportsAgendaFeeds(): Promise<{
             const evJson: any = await evRes.json();
             for (const sp of evJson?.sports || []) {
               const sportId = String(sp?.id || '').toLowerCase();
-              const mappedSport: 'soccer' | 'motor' | 'basketball' | 'tennis' | 'other' =
+              const sportName = String(sp?.name || '');
+              const baseSport: 'soccer' | 'motor' | 'basketball' | 'tennis' | 'other' =
                 sportId === 'football' || sportId === 'soccer'
                   ? 'soccer'
                   : sportId === 'basketball'
@@ -56,10 +60,15 @@ export async function fetchLiveSportsAgendaFeeds(): Promise<{
                   ? 'tennis'
                   : sportId === 'motorsport' || sportId === 'f1'
                   ? 'motor'
-                  : detectSportKind(String(sp?.name || ''));
+                  : sportId === 'hockey' || sportId === 'ice_hockey' || sportId === 'nhl' || sportId === 'nfl' || sportId === 'mlb' || sportId === 'baseball' || sportId === 'american_football'
+                  ? 'other'
+                  : detectSportKind(sportName);
 
               for (const lg of sp?.leagues || []) {
                 const leagueName = String(lg?.name || 'En Directo').trim();
+                const detectedLeagueSport = detectSportKind(`${sportName} ${leagueName}`);
+                const mappedSport: 'soccer' | 'motor' | 'basketball' | 'tennis' | 'other' =
+                  detectedLeagueSport !== 'soccer' ? detectedLeagueSport : baseSport;
                 for (const ev of lg?.events || []) {
                   const servers: any[] = Array.isArray(ev?.servers) ? ev.servers : [];
                   const validTracks: TrackRecord[] = [];

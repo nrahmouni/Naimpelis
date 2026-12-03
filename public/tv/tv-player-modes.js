@@ -58,6 +58,37 @@ function isTvHevcOr4kTrackObj(tr) {
   return /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(txt) || /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
 }
 
+var tvAc3SupportCache = null;
+function supportsTvDolbyAc3() {
+  if (tvAc3SupportCache !== null) return tvAc3SupportCache;
+  try {
+    if (typeof videoEl !== 'undefined' && videoEl && typeof videoEl.canPlayType === 'function') {
+      var ac3 = videoEl.canPlayType('audio/mp4; codecs="ac-3"');
+      var ec3 = videoEl.canPlayType('audio/mp4; codecs="ec-3"');
+      tvAc3SupportCache = Boolean((ac3 && ac3 !== '') || (ec3 && ec3 !== ''));
+      return tvAc3SupportCache;
+    }
+  } catch (e) {}
+  tvAc3SupportCache = true;
+  return true;
+}
+
+function isTvAudioCodecUnsupported(tr) {
+  if (!tr || supportsTvDolbyAc3()) return false;
+  var txt = String(tr.label || '') + ' ' + String(tr.quality || '');
+  return /\b(?:e-?ac-?3|ac-?3|dolby(?:\s*digital|\s*atmos)?)\b/i.test(txt);
+}
+
+function isTvSportsOrPreplayProtectedChannel(ch) {
+  if (!ch) return false;
+  var cid = String(ch.id || '').toLowerCase();
+  if (cid.indexOf('fut-') === 0 || cid.indexOf('mux-') === 0 || cid === 'tdt-antena3' || cid === 'tdt-lasexta') {
+    return true;
+  }
+  var blob = (String(ch.name || '') + ' ' + String(ch.network || '') + ' ' + String(ch.category || '')).toLowerCase();
+  return /\b(?:antena\s*3|la\s*sexta|lasexta|dazn|movistar|m\+\s*(?:liga|deportes|campeones|vamos|plus)|laliga|la\s*liga|hypermotion|campeones|champions|sky\s*sports|tnt\s*sports|espn|dsports|gol\s*play|teledeporte|vamos|sport\s*tv|f1|motogp|ufc|combat|eurosport|rbtv)\b/i.test(blob);
+}
+
 function getTvChannelPlatformParam() {
   if (typeof isTizenDevice !== 'undefined' && isTizenDevice) return 'tizen';
   if (typeof isWebOsDevice !== 'undefined' && isWebOsDevice) return 'webos';
@@ -83,6 +114,9 @@ function pickBestInitialTvTrackIdx(ch, requestedIdx) {
     }
     if (isTvHevcOr4kTrackObj(tr)) {
       s -= 3000;
+    }
+    if (isTvAudioCodecUnsupported(tr)) {
+      s -= 4000;
     }
     if (u.indexOf('/api/belix/') === 0 && (typeof tvBelixSessionKey === 'undefined' || !tvBelixSessionKey)) {
       s -= 5000;
@@ -123,6 +157,7 @@ function buildOrderedTvPreplayTracks(ch, startIdx, skipFailedMaps) {
     else if (i === idx) s += 500;
     if (savedGood === i) s += 4000;
     if (isTvHevcOr4kTrackObj(tr)) s -= 3000;
+    if (isTvAudioCodecUnsupported(tr)) s -= 4000;
     if (u.indexOf('/api/belix/') === 0 && (typeof tvBelixSessionKey === 'undefined' || !tvBelixSessionKey)) {
       s -= 5000;
     }
@@ -798,8 +833,10 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
     streamUrl.indexOf('/api/providers/live/') === 0 ||
     (rType === 'tdt_hls' && isDirectCorsPublicStream(streamUrl));
 
-  // 2. Fast-path single direct stream
-  if (ch.channels.length === 1 && (streamUrl.indexOf('/api/') === 0 || isInstantDirectUrl)) {
+  var isVisualProtectedChannel = isTvSportsOrPreplayProtectedChannel(ch);
+
+  // 2. Fast-path single direct stream (only for non-protected channels; Sports/DAZN/Movistar/Atresmedia MUST verify live visual health first)
+  if (!isVisualProtectedChannel && ch.channels.length === 1 && (streamUrl.indexOf('/api/') === 0 || isInstantDirectUrl)) {
     startMatchedLiveUrl(streamUrl, idx, '', track.label);
     return;
   }
@@ -807,13 +844,11 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   var preplayCandidates = buildOrderedTvPreplayTracks(ch, idx, Boolean(isFailoverAttempt));
   var requiresMultiServerCheck = Boolean(
     !isFailoverAttempt &&
-    preplayCandidates.length >= 2 &&
-    (ch.id === 'tdt-antena3' ||
-      ch.id === 'tdt-lasexta' ||
-      /\b(?:antena\s*3|la\s*sexta|lasexta)\b/i.test(ch.name || ''))
+    preplayCandidates.length >= 1 &&
+    isVisualProtectedChannel
   );
 
-  // 3. Optimistic zapping for fast non-Atresmedia channels while refining in background
+  // 3. Optimistic zapping for fast non-sports/non-Atresmedia channels while refining in background
   if (isInstantDirectUrl && !requiresMultiServerCheck) {
     startMatchedLiveUrl(streamUrl, idx, '', track.label);
     if (preplayCandidates.length > 0) {
@@ -828,6 +863,13 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
       };
       xhrJson('POST', '/api/verify/preplay', bgPreplayReq, function (preErr, preData) {
         if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
+        if (preData && preData.success === false && (preData.code === 'slate_waiting' || preData.code === 'no_working_stream')) {
+          showStandbyError(
+            ch.name,
+            preData.error || 'Todas las fuentes están en cartel de espera («La transmisión comenzará pronto») sin emisión.'
+          );
+          return;
+        }
         if (preErr || !preData || !(preData.success || preData.ok) || !preData.resolvedStreamUrl) return;
         var bgCand =
           typeof preData.selectedTrackIndex === 'number' && bgPreplayReq.tracks[preData.selectedTrackIndex]
@@ -848,11 +890,7 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
         var resolvedForCompare = preData.resolvedStreamUrl;
         var curBaseUrl = String(currentUrl || '').replace(/([?&])abs=1(&|$)/, '$1').replace(/[?&]$/, '');
         var resBaseUrl = String(resolvedForCompare || '').replace(/([?&])abs=1(&|$)/, '$1').replace(/[?&]$/, '');
-        if (
-          resBaseUrl &&
-          resBaseUrl !== curBaseUrl &&
-          (!videoEl || videoEl.readyState < 2 || !videoEl.videoWidth || videoEl.videoWidth === 0)
-        ) {
+        if (resBaseUrl && resBaseUrl !== curBaseUrl) {
           startMatchedLiveUrl(
             preData.resolvedStreamUrl,
             bgMatchedIdx,
@@ -865,12 +903,14 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
     return;
   }
 
-  // 4. Multi-server pre-playback verification BEFORE opening (mandatory for Antena 3 / laSexta on Smart TV)
+  // 4. Multi-server pre-playback verification BEFORE opening (mandatory for Sports, DAZN, Movistar, Antena 3 & laSexta on Smart TV)
   if (preplayCandidates.length > 0) {
-    var probeList = preplayCandidates.slice(0, 8);
+    var probeList = preplayCandidates.slice(0, 12);
     if (requiresMultiServerCheck && standbySubText) {
       standbySubText.textContent =
-        'Eligiendo el mejor servidor entre ' + Math.min(8, probeList.length) + ' fuentes...';
+        probeList.length > 1
+          ? 'Verificando señal en directo entre ' + Math.min(12, probeList.length) + ' fuentes...'
+          : 'Comprobando que la señal esté emitiendo en directo...';
     }
     var preplayReq = {
       channelId: ch.id,
@@ -913,6 +953,13 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
           matchedIdx,
           preData.backupStreamUrl,
           pickedLabel
+        );
+        return;
+      }
+      if (preData && preData.success === false && (preData.code === 'slate_waiting' || preData.code === 'no_working_stream' || isVisualProtectedChannel)) {
+        showStandbyError(
+          ch.name,
+          preData.error || 'Ninguna señal disponible en directo en este momento (cartel de espera o enlace caído).'
         );
         return;
       }

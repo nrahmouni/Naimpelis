@@ -32,6 +32,10 @@ import {
   removeSecondaryStreamAt,
   upsertSecondaryStreamList,
 } from './multiScreenHelpers';
+import {
+  normalizeAndValidateVideoSource,
+  resolvePlaybackModeFromTrack,
+} from '../../utils/videoPlaybackStateMachine';
 
 const failedRuntimeUrlsByStream = new Map<string, Map<string, number>>();
 const LIVE_TRACK_FAILURE_COOLDOWN_MS = 45_000;
@@ -102,10 +106,10 @@ export function createTrackAndQueuePlaybackHandlers(
     track: StreamTrack,
     fallbackMode: PlaybackEngineMode
   ): PlaybackEngineMode => {
-    if (track.resolverType === 'youtube') return 'youtube';
-    if (track.resolverType === 'web_embed') return 'embed';
-    if (track.resolverType === 'direct_mp4') return 'direct';
-    if (fallbackMode === 'embed' || fallbackMode === 'youtube') return 'hls';
+    const resolved = resolvePlaybackModeFromTrack(track, fallbackMode);
+    if (resolved === 'idle' || resolved === 'embed' || resolved === 'youtube' || resolved === 'direct' || resolved === 'hls' || resolved === 'cloud') {
+      return resolved;
+    }
     return fallbackMode || 'hls';
   };
 
@@ -139,38 +143,44 @@ export function createTrackAndQueuePlaybackHandlers(
       );
 
     if (targetTrack.resolvedStreamUrl || isInstantLiveTrack) {
-      const chosenTrackUrl = targetTrack.resolvedStreamUrl || targetTrack.sourceUrl;
-      beginMediaExtraction();
-      clearExtractionSnapshot();
-      isExtractingRef.current = false;
-      setIsExtracting(false);
       const nextMode = resolveTrackPlaybackMode(targetTrack, videoState.mode);
-      const instantState: VideoState = {
-        ...videoState,
-        mode: nextMode,
-        url: chosenTrackUrl,
-        rawSourceUrl: targetTrack.sourceUrl,
-        subtitle: targetTrack.label,
-        currentTime: resumeAt,
-        isPlaying: true,
-        activeTrackIndex: trackIndex,
-        lastUpdated: Date.now(),
-        updatedBy: profileName,
-      };
-      videoStateUrlRef.current = instantState.url;
-      setVideoState(instantState);
-      commitVideoStateSync('change_url', instantState);
-      showLanguageNotice({
-        type: 'connecting',
-        title: `⏳ Conectando fuente: ${targetTrack.label}`,
-        subtitle:
-          resumeAt > 3 && (nextMode === 'hls' || nextMode === 'direct')
-            ? `Sincronizando en el segundo (${Math.floor(resumeAt / 60)}:${String(
-                Math.floor(resumeAt % 60)
-              ).padStart(2, '0')})...`
-            : 'Cargando señal HD...',
-      });
-      return;
+      const urlCheck = normalizeAndValidateVideoSource(
+        targetTrack.resolvedStreamUrl || targetTrack.sourceUrl,
+        nextMode
+      );
+      if (urlCheck.valid && urlCheck.normalizedUrl) {
+        const chosenTrackUrl = urlCheck.normalizedUrl;
+        beginMediaExtraction();
+        clearExtractionSnapshot();
+        isExtractingRef.current = false;
+        setIsExtracting(false);
+        const instantState: VideoState = {
+          ...videoState,
+          mode: nextMode,
+          url: chosenTrackUrl,
+          rawSourceUrl: targetTrack.sourceUrl,
+          subtitle: targetTrack.label,
+          currentTime: resumeAt,
+          isPlaying: true,
+          activeTrackIndex: trackIndex,
+          lastUpdated: Date.now(),
+          updatedBy: profileName,
+        };
+        videoStateUrlRef.current = instantState.url;
+        setVideoState(instantState);
+        commitVideoStateSync('change_url', instantState);
+        showLanguageNotice({
+          type: 'connecting',
+          title: `⏳ Conectando fuente: ${targetTrack.label}`,
+          subtitle:
+            resumeAt > 3 && (nextMode === 'hls' || nextMode === 'direct')
+              ? `Sincronizando en el segundo (${Math.floor(resumeAt / 60)}:${String(
+                  Math.floor(resumeAt % 60)
+                ).padStart(2, '0')})...`
+              : 'Cargando señal HD...',
+        });
+        return;
+      }
     }
 
     const { reqSeq, signal } = beginMediaExtraction();
@@ -253,14 +263,21 @@ export function createTrackAndQueuePlaybackHandlers(
         return;
       }
 
+      const nextMode = (data.mode || resolveTrackPlaybackMode(targetTrack, videoState.mode)) as PlaybackEngineMode;
+      const streamValidation = normalizeAndValidateVideoSource(data.streamUrl, nextMode);
+      if (!streamValidation.valid) {
+        setExtractionError('La señal alternativa devolvió una URL no válida.');
+        return;
+      }
+
       const updatedTracks = videoState.tracks.map((tr, idx) =>
-        idx === trackIndex ? { ...tr, resolvedStreamUrl: data.streamUrl } : tr
+        idx === trackIndex ? { ...tr, resolvedStreamUrl: streamValidation.normalizedUrl } : tr
       );
 
       const nextState: VideoState = {
         ...videoState,
-        mode: data.mode || 'hls',
-        url: data.streamUrl,
+        mode: nextMode,
+        url: streamValidation.normalizedUrl,
         rawSourceUrl: targetTrack.sourceUrl,
         subtitle: targetTrack.label,
         currentTime: resumeAt,
@@ -338,6 +355,15 @@ export function createTrackAndQueuePlaybackHandlers(
       failedMap.set(currentRawUrl, nowMs);
       if (currentResolvedUrl) {
         failedMap.set(currentResolvedUrl, nowMs);
+      }
+      if (reason === 'signed_url_expired' && currentTrack?.resolvedStreamUrl) {
+        // Clear stale cached signed URL so re-selection re-resolves a fresh token
+        setVideoState((prev) => ({
+          ...prev,
+          tracks: prev.tracks.map((tr, idx) =>
+            idx === prev.activeTrackIndex ? { ...tr, resolvedStreamUrl: undefined } : tr
+          ),
+        }));
       }
       if (isGoogleTvEnvironment()) {
         recordTvTrackFailure(videoState.title, currentRawUrl, reason);

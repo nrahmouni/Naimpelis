@@ -865,6 +865,50 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
         handleSeekRelative(10);
         setSeekRipple('right');
         setTimeout(() => setSeekRipple(null), 500);
+      } else if (key === 'arrowup') {
+        e.preventDefault();
+        revealControls();
+        if (videoState.mode === 'youtube' && ytPlayerRef.current) {
+          const curVol = Math.min(100, (ytPlayerRef.current.getVolume?.() ?? 80) + 10);
+          ytPlayerRef.current.unMute?.();
+          ytPlayerRef.current.setVolume?.(curVol);
+          setIsMuted(false);
+          setVolume(curVol / 100);
+          showTransientToast(`🔊 ${curVol}%`);
+        } else if (videoRef.current) {
+          const nextVol = Math.min(1, Number(((videoRef.current.volume || 0) + 0.1).toFixed(2)));
+          videoRef.current.muted = false;
+          videoRef.current.volume = nextVol;
+          setIsMuted(false);
+          setVolume(nextVol);
+          showTransientToast(`🔊 ${Math.round(nextVol * 100)}%`);
+        }
+      } else if (key === 'arrowdown') {
+        e.preventDefault();
+        revealControls();
+        if (videoState.mode === 'youtube' && ytPlayerRef.current) {
+          const curVol = Math.max(0, (ytPlayerRef.current.getVolume?.() ?? 80) - 10);
+          if (curVol === 0) ytPlayerRef.current.mute?.();
+          ytPlayerRef.current.setVolume?.(curVol);
+          setIsMuted(curVol === 0);
+          setVolume(curVol / 100);
+          showTransientToast(curVol === 0 ? '🔇 0%' : `🔉 ${curVol}%`);
+        } else if (videoRef.current) {
+          const nextVol = Math.max(0, Number(((videoRef.current.volume || 0) - 0.1).toFixed(2)));
+          videoRef.current.volume = nextVol;
+          videoRef.current.muted = nextVol === 0;
+          setIsMuted(nextVol === 0);
+          setVolume(nextVol);
+          showTransientToast(nextVol === 0 ? '🔇 0%' : `🔉 ${Math.round(nextVol * 100)}%`);
+        }
+      } else if (
+        key === 'enter' &&
+        tag !== 'button' &&
+        tag !== 'a' &&
+        (videoState.mode === 'hls' || videoState.mode === 'direct' || videoState.mode === 'youtube')
+      ) {
+        e.preventDefault();
+        handleTogglePlay();
       } else if (key === 'c' && subtitleTracks.length > 0) {
         e.preventDefault();
         const subOptions = ['off', ...subtitleTracks.map((s) => s.id)];

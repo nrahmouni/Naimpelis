@@ -1,9 +1,10 @@
 import React from 'react';
-import { Film, Tv, Users, Volume2, VolumeX, X, Youtube } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Film, Loader2, RotateCcw, Tv, Users, Volume2, VolumeX, X, Youtube } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, MediaRichDetails } from '../../types';
 import type { MovieAudioLangPreference } from '../MediaDetailsModal';
 import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
+import type { VideoModuleState } from '../../utils/videoPlaybackStateMachine';
 import { PosterImage } from '../ui/PosterImage';
 import type { FlagCode } from '../ui/LanguageBadge';
 
@@ -67,8 +68,12 @@ interface MediaDetailsHeroProps {
   details: MediaRichDetails | null;
   playTrailer: boolean;
   trailerMuted: boolean;
+  trailerState: VideoModuleState;
+  trailerRetryNonce: number;
+  trailerEmbedUrl: string | null;
   trailerIframeRef: React.MutableRefObject<HTMLIFrameElement | null>;
-  unmuteAndPlayTrailer: () => void;
+  onTrailerIframeLoad: () => void;
+  onRetryTrailer: () => void;
   onToggleTrailerMute: () => void;
   setPlayTrailer: React.Dispatch<React.SetStateAction<boolean>>;
   setTrailerMuted: React.Dispatch<React.SetStateAction<boolean>>;
@@ -83,30 +88,84 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
   details,
   playTrailer,
   trailerMuted,
+  trailerState,
+  trailerRetryNonce,
+  trailerEmbedUrl,
   trailerIframeRef,
-  unmuteAndPlayTrailer,
+  onTrailerIframeLoad,
+  onRetryTrailer,
   onToggleTrailerMute,
   setPlayTrailer,
   setTrailerMuted,
   onClose,
 }) => (
-  <div className="relative w-full aspect-video max-h-[36dvh] sm:max-h-[380px] bg-black shrink-0 overflow-hidden">
+  <div className="relative w-full aspect-video max-h-[36dvh] sm:max-h-[380px] bg-[#000000] shrink-0 overflow-hidden">
     {playTrailer && details?.trailerKey ? (
-      <iframe
-        ref={trailerIframeRef}
-        title={`${title} Trailer`}
-        src={`https://www.youtube.com/embed/${details.trailerKey}?enablejsapi=1&autoplay=1&mute=0&rel=0&modestbranding=1&playsinline=1&origin=${encodeURIComponent(
-          typeof window !== 'undefined' ? window.location.origin : ''
-        )}`}
-        allow="autoplay; encrypted-media; picture-in-picture"
-        allowFullScreen
-        onLoad={() => {
-          unmuteAndPlayTrailer();
-          setTimeout(unmuteAndPlayTrailer, 350);
-          setTimeout(unmuteAndPlayTrailer, 950);
-        }}
-        className="w-full h-full border-0"
-      />
+      trailerState.status === 'error' || !trailerEmbedUrl ? (
+        <div
+          role="alert"
+          className="w-full h-full bg-[#000000] flex flex-col items-center justify-center gap-3 p-5 text-center"
+        >
+          <AlertTriangle className="w-7 h-7 text-amber-400" />
+          <p className="text-xs sm:text-sm font-semibold text-white max-w-md">
+            {trailerState.status === 'error'
+              ? trailerState.message
+              : pickLang(lang, {
+                  es: 'No se pudo cargar el tráiler en este dispositivo.',
+                  ca: 'No s’ha pogut carregar el tràiler.',
+                  en: 'Could not load the trailer on this device.',
+                })}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={onRetryTrailer}
+              className="min-h-10 px-4 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}</span>
+            </button>
+            <a
+              href={`https://www.youtube.com/watch?v=${encodeURIComponent(details.trailerKey)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-10 px-4 rounded-xl bg-[#000000] border border-white/25 text-white hover:bg-white/10 text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>YouTube</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => setPlayTrailer(false)}
+              className="min-h-10 px-3.5 rounded-xl bg-[#000000] border border-white/20 text-zinc-300 hover:bg-white/10 text-xs font-semibold cursor-pointer"
+            >
+              {pickLang(lang, { es: 'Cerrar tráiler', ca: 'Tancar tràiler', en: 'Close trailer' })}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="relative w-full h-full bg-[#000000]">
+          <iframe
+            ref={trailerIframeRef}
+            key={`${details.trailerKey}-${trailerRetryNonce}`}
+            title={`${title} Trailer`}
+            src={trailerEmbedUrl}
+            allow="autoplay; encrypted-media; picture-in-picture"
+            allowFullScreen
+            onLoad={onTrailerIframeLoad}
+            className="w-full h-full border-0 bg-[#000000]"
+          />
+          {trailerState.status === 'loading' && (
+            <div
+              role="status"
+              className="pointer-events-none absolute bottom-3 left-3 px-3 py-1.5 rounded-full bg-[#000000] border border-white/20 text-[11px] font-semibold text-white inline-flex items-center gap-1.5"
+            >
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A78BFA]" />
+              <span>{trailerState.label}</span>
+            </div>
+          )}
+        </div>
+      )
     ) : backdrop ? (
       <>
         <PosterImage
@@ -144,7 +203,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
         )}
       </>
     ) : (
-      <div className="w-full h-full flex items-center justify-center bg-white/[0.04]">
+      <div className="w-full h-full flex items-center justify-center bg-[#000000]">
         {isSeries ? <Tv className="w-12 h-12 text-zinc-600" /> : <Film className="w-12 h-12 text-zinc-600" />}
       </div>
     )}
@@ -154,7 +213,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
     </div>
 
     <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
-      {playTrailer && details?.trailerKey && (
+      {playTrailer && details?.trailerKey && trailerState.status !== 'error' && (
         <button
           type="button"
           onClick={onToggleTrailerMute}

@@ -184,6 +184,171 @@ function startLiveStallMonitor() {
   }, 1500);
 }
 
+var tvVisualWatchdogTimer = null;
+var tvVisualWatchdogXhr = null;
+var tvVisualWatchdogStartedAt = 0;
+var tvVisualWatchdogSeq = 0;
+var tvVisualConfirmedUrl = '';
+var tvVisualSlateCountUrl = '';
+var tvVisualSlateCount = 0;
+var tvVisualAutoSwitchedAt = {};
+
+function stopLiveVisualWatchdog() {
+  tvVisualWatchdogSeq += 1;
+  if (tvVisualWatchdogTimer) {
+    clearTimeout(tvVisualWatchdogTimer);
+    tvVisualWatchdogTimer = null;
+  }
+  if (tvVisualWatchdogXhr) {
+    try { tvVisualWatchdogXhr.abort(); } catch (e) {}
+    tvVisualWatchdogXhr = null;
+  }
+  tvVisualSlateCount = 0;
+}
+
+function isTvVisualInspectableChannel() {
+  if (!currentIsLive || activeScreen !== 'player') return false;
+  if (currentMode !== 'hls' && currentMode !== 'direct') return false;
+  var ch = activeLiveChannel;
+  var cid = ch && ch.id ? String(ch.id).toLowerCase() : '';
+  if (cid.indexOf('fut-') === 0 || cid.indexOf('mux-') === 0) return true;
+  var blob = (
+    (ch && ch.name ? ch.name : '') + ' ' +
+    (hudTitle && hudTitle.textContent ? hudTitle.textContent : '') + ' ' +
+    (hudSub && hudSub.textContent ? hudSub.textContent : '')
+  ).toLowerCase();
+  return /\b(?:laliga|dazn|movistar|m\+\s*(?:liga|deportes|campeones|vamos|plus)|espn|dsports|tnt\s*sports|sky\s*sports|bein|eurosport|rbtv|hypermotion|nhl|nba|nfl|mlb|gol\s*play|teledeporte|vamos|sport\s*tv|f1|motogp|ufc|combat)\b/i.test(blob);
+}
+
+function startLiveVisualWatchdog() {
+  stopLiveVisualWatchdog();
+  if (!isTvVisualInspectableChannel() || !currentUrl) return;
+  if (tvVisualConfirmedUrl === currentUrl) return;
+
+  var watchUrl = currentUrl;
+  var watchSeq = tvVisualWatchdogSeq;
+  tvVisualWatchdogStartedAt = Date.now();
+  tvVisualSlateCountUrl = watchUrl;
+  tvVisualSlateCount = 0;
+
+  var scheduleCheck = function (delayMs) {
+    if (watchSeq !== tvVisualWatchdogSeq) return;
+    if (tvVisualWatchdogTimer) clearTimeout(tvVisualWatchdogTimer);
+    tvVisualWatchdogTimer = setTimeout(runCheck, delayMs);
+  };
+
+  var runCheck = function () {
+    if (watchSeq !== tvVisualWatchdogSeq || currentUrl !== watchUrl || activeScreen !== 'player') return;
+    if (Date.now() - tvVisualWatchdogStartedAt > 28000) return;
+
+    var ch = activeLiveChannel;
+    var tracks = ch && Array.isArray(ch.channels) ? ch.channels : [];
+    var curTr = tracks[activeLiveTrackIdx];
+    var activeSrc = (curTr && (curTr.sourceUrl || curTr.resolvedStreamUrl)) || watchUrl;
+    var payloadTracks = [];
+    if (tracks.length > 0) {
+      for (var i = 0; i < Math.min(tracks.length, 10); i++) {
+        var tr = tracks[i];
+        if (!tr) continue;
+        payloadTracks.push({
+          sourceUrl: tr.sourceUrl || tr.resolvedStreamUrl || tr.url || '',
+          resolvedStreamUrl: i === activeLiveTrackIdx ? watchUrl : undefined,
+          resolverType: tr.resolverType || 'tdt_hls'
+        });
+      }
+    } else {
+      payloadTracks.push({
+        sourceUrl: activeSrc,
+        resolvedStreamUrl: watchUrl,
+        resolverType: 'tdt_hls'
+      });
+    }
+
+    if (tvVisualWatchdogXhr) {
+      try { tvVisualWatchdogXhr.abort(); } catch (e) {}
+      tvVisualWatchdogXhr = null;
+    }
+
+    tvVisualWatchdogXhr = xhrJson(
+      'POST',
+      '/api/verify/visual-health',
+      { activeUrl: activeSrc, tracks: payloadTracks },
+      function (err, data) {
+        tvVisualWatchdogXhr = null;
+        if (watchSeq !== tvVisualWatchdogSeq || currentUrl !== watchUrl || activeScreen !== 'player') return;
+        if (err || !data || !data.success) {
+          if (Date.now() - tvVisualWatchdogStartedAt <= 28000) scheduleCheck(8000);
+          return;
+        }
+        var st = data.activeStatus || 'unknown';
+        if (st === 'live_match' || st === 'live_broadcast_other') {
+          tvVisualConfirmedUrl = watchUrl;
+          tvVisualSlateCount = 0;
+          return;
+        }
+        if (st === 'slate_waiting' && Date.now() - tvVisualWatchdogStartedAt <= 28000) {
+          tvVisualSlateCount = tvVisualSlateCountUrl === watchUrl ? tvVisualSlateCount + 1 : 1;
+          tvVisualSlateCountUrl = watchUrl;
+          if (tvVisualSlateCount < 2) {
+            scheduleCheck(1800);
+            return;
+          }
+          var targetIdx = data.recommendedSwitchIndex;
+          var targetUrl = data.recommendedSwitchUrl;
+          var nowMs = Date.now();
+          if (
+            typeof targetIdx === 'number' &&
+            targetIdx >= 0 &&
+            targetIdx < tracks.length &&
+            targetIdx !== activeLiveTrackIdx &&
+            targetUrl
+          ) {
+            var leftAt = tvVisualAutoSwitchedAt[activeSrc] || 0;
+            var enteredAt = tvVisualAutoSwitchedAt[targetUrl] || 0;
+            if (nowMs - leftAt > 120000 && nowMs - enteredAt > 120000) {
+              tvVisualAutoSwitchedAt[activeSrc] = nowMs;
+              tvVisualAutoSwitchedAt[targetUrl] = nowMs;
+              if (typeof showToast === 'function') {
+                showToast('Cartel en espera detectado · Cambiando a servidor en vivo');
+              }
+              if (isLocalPlayback && ch && typeof playTdtChannelOnTv === 'function') {
+                playTdtChannelOnTv(ch, targetIdx, true);
+              } else {
+                applyVideoState(
+                  {
+                    mode: /\.(mp4|mkv|webm)(\?|$)/i.test(targetUrl) ? 'direct' : 'hls',
+                    url: targetUrl,
+                    title: hudTitle.textContent,
+                    subtitle: hudSub.textContent,
+                    logoUrl: ch && ch.logoUrl ? ch.logoUrl : '',
+                    isPlaying: true,
+                    isLive: true,
+                    currentTime: 0,
+                    _internalFailover: true
+                  },
+                  true
+                );
+              }
+              return;
+            }
+          }
+          showStandbyError(
+            (ch && ch.name) || hudTitle.textContent || 'RIFFAN TV',
+            'Esta señal muestra el cartel de espera («La transmisión comenzará pronto») sin emisión en directo.'
+          );
+          return;
+        }
+        tvVisualSlateCount = 0;
+        if (Date.now() - tvVisualWatchdogStartedAt <= 28000) {
+          scheduleCheck(st === 'unknown' ? 5000 : 12000);
+        }
+      }
+    );
+  };
+
+  scheduleCheck(3500);
+}
+
 function markVideoFrameActive() {
   if (!videoEl || !videoEl.videoWidth || videoEl.videoWidth === 0) {
     return;
@@ -640,8 +805,11 @@ function triggerPlaybackFailover(reasonText) {
 }
 
 function showStandbyError(titleStr, msgStr) {
+  currentMode = 'idle';
+  currentUrl = '';
   clearVideoWatchdog();
   stopLiveStallMonitor();
+  stopLiveVisualWatchdog();
   destroyHls();
   clearEmbedFrame();
   try {
@@ -730,6 +898,7 @@ function applyVideoState(vs, forceReload) {
     currentUrl = '';
     clearVideoWatchdog();
     stopLiveStallMonitor();
+    stopLiveVisualWatchdog();
     destroyHls();
     clearEmbedFrame();
     try {
@@ -869,8 +1038,13 @@ function applyVideoState(vs, forceReload) {
     }, timeoutMs);
   };
   scheduleVideoWatchdog(isLive ? 10500 : 16000);
-  if (isLive) startLiveStallMonitor();
-  else stopLiveStallMonitor();
+  if (isLive) {
+    startLiveStallMonitor();
+    startLiveVisualWatchdog();
+  } else {
+    stopLiveStallMonitor();
+    stopLiveVisualWatchdog();
+  }
 
   if (nextMode === 'direct') {
     videoEl.src = nextUrl;

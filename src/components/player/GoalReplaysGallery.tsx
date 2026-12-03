@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -29,6 +29,13 @@ import {
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { useSportsAntiSpoiler } from '../../utils/sportsAntiSpoiler';
+import {
+  acquireSingleHardwareDecoder,
+  classifyHttpOrMediaFailure,
+  normalizeAndValidateVideoSource,
+  releaseHtmlVideoElement,
+  type VideoModuleState,
+} from '../../utils/videoPlaybackStateMachine';
 
 export interface GoalReplayItem {
   id: string;
@@ -118,8 +125,12 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
     durationSec: number;
   } | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(false);
+  const [timelineError, setTimelineError] = useState(false);
   const [trimStartSec, setTrimStartSec] = useState(0);
   const [trimEndSec, setTrimEndSec] = useState(28);
+  const [previewAttemptNonce, setPreviewAttemptNonce] = useState(0);
+  const [previewVideoState, setPreviewVideoState] = useState<VideoModuleState>({ status: 'idle' });
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const [antiSpoilerEnabled] = useSportsAntiSpoiler();
 
   const visibleGoalSync =
@@ -129,12 +140,89 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
       : null;
 
   const activePreview = replays.find((r) => r.id === previewId) || null;
+  const validatedPreviewSource = activePreview
+    ? normalizeAndValidateVideoSource(activePreview.clip.blobUrl, 'direct')
+    : null;
   const totalItemsCount = replays.length;
   const validGoalsCount = replays.filter((r) => !r.isDisallowedVar).length;
+
+  const previewProbeAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const videoEl = previewVideoRef.current;
+    previewProbeAbortRef.current?.abort();
+    previewProbeAbortRef.current = null;
+    if (!activePreview) {
+      setPreviewVideoState({ status: 'idle' });
+      return () => {
+        if (videoEl) releaseHtmlVideoElement(videoEl);
+      };
+    }
+
+    const validation = normalizeAndValidateVideoSource(activePreview.clip.blobUrl, 'direct');
+    if (!validation.valid) {
+      setPreviewVideoState({
+        status: 'error',
+        kind: 'codec_unsupported',
+        message: 'La fuente del clip de gol no es válida o está dañada.',
+        retryable: true,
+      });
+      return () => {
+        if (videoEl) releaseHtmlVideoElement(videoEl);
+      };
+    }
+
+    const releaseDecoderSlot = acquireSingleHardwareDecoder('goal-replay-preview', () => {
+      if (previewVideoRef.current) releaseHtmlVideoElement(previewVideoRef.current);
+    });
+    setPreviewVideoState({
+      status: 'loading',
+      label: 'Cargando repetición MP4...',
+    });
+
+    return () => {
+      previewProbeAbortRef.current?.abort();
+      previewProbeAbortRef.current = null;
+      releaseDecoderSlot();
+      if (videoEl) releaseHtmlVideoElement(videoEl);
+    };
+  }, [activePreview?.id, activePreview?.clip.blobUrl, previewAttemptNonce]);
+
+  useEffect(() => {
+    if (!activePreview) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT')
+      ) {
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPreviewId(null);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (replays.length <= 1) return;
+        const idx = replays.findIndex((r) => r.id === activePreview.id);
+        if (idx === -1) return;
+        e.preventDefault();
+        const nextIdx =
+          e.key === 'ArrowRight'
+            ? (idx + 1) % replays.length
+            : (idx - 1 + replays.length) % replays.length;
+        setPreviewId(replays[nextIdx].id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activePreview, replays]);
 
   useEffect(() => {
     if (!activePreview) {
       setTimelineData(null);
+      setTimelineError(false);
       return;
     }
     const baseDuration = Math.max(4, activePreview.clip.durationSec || 28);
@@ -144,11 +232,13 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
     const hasSource = Boolean(activePreview.clip.sharedId || (activePreview.clip.blob && activePreview.clip.blob.size > 1024));
     if (!hasSource || !onTrimReplay) {
       setTimelineData(null);
+      setTimelineError(false);
       return;
     }
 
     const ctrl = new AbortController();
     setTimelineLoading(true);
+    setTimelineError(false);
     void fetchClipTimelinePreview({
       clipId: activePreview.clip.sharedId,
       blob: activePreview.clip.sharedId ? undefined : activePreview.clip.blob,
@@ -159,6 +249,11 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
         setTimelineData(res);
         setTrimStartSec(0);
         setTrimEndSec(Math.max(4, Number(res.durationSec.toFixed(1))));
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) {
+          setTimelineError(true);
+        }
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setTimelineLoading(false);
@@ -509,21 +604,151 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                   </button>
                 </div>
 
-                <div className="w-full flex justify-center bg-black rounded-lg overflow-hidden">
-                  <video
-                    key={`${activePreview.id}-${activePreview.clip.blobUrl}`}
-                    src={activePreview.clip.blobUrl}
-                    poster={activePreview.clip.posterUrl}
-                    controls
-                    autoPlay
-                    loop
-                    playsInline
-                    className={`bg-black object-contain rounded-lg ${
-                      activePreview.clip.aspectRatio === '9:16'
-                        ? 'aspect-[9/16] max-h-[300px] w-auto'
-                        : 'aspect-video w-full max-h-[260px]'
-                    }`}
-                  />
+                <div className="relative w-full flex justify-center bg-[#000000] rounded-lg overflow-hidden border border-white/10">
+                  {validatedPreviewSource?.valid && previewVideoState.status !== 'error' && (
+                    <video
+                      ref={previewVideoRef}
+                      key={`${activePreview.id}-${validatedPreviewSource.normalizedUrl}-${previewAttemptNonce}`}
+                      src={validatedPreviewSource.normalizedUrl}
+                      poster={activePreview.clip.posterUrl}
+                      controls
+                      autoPlay
+                      loop
+                      playsInline
+                      onLoadStart={() =>
+                        setPreviewVideoState({ status: 'loading', label: 'Cargando repetición...' })
+                      }
+                      onWaiting={() =>
+                        setPreviewVideoState({ status: 'buffering' })
+                      }
+                      onStalled={() =>
+                        setPreviewVideoState({ status: 'buffering' })
+                      }
+                      onCanPlay={() => setPreviewVideoState({ status: 'playing' })}
+                      onPlaying={() => setPreviewVideoState({ status: 'playing' })}
+                      onError={(e) => {
+                        const mediaCode = e.currentTarget.error?.code;
+                        const mediaMsg = e.currentTarget.error?.message;
+                        const srcUrl = validatedPreviewSource.normalizedUrl;
+                        const isCrossOrigin =
+                          typeof window !== 'undefined' &&
+                          /^https?:\/\//i.test(srcUrl) &&
+                          !srcUrl.startsWith(window.location.origin);
+                        const initial = classifyHttpOrMediaFailure({
+                          mediaErrorCode: mediaCode,
+                          mediaErrorMessage: mediaMsg,
+                          isCrossOrigin,
+                        });
+                        setPreviewVideoState({
+                          status: 'error',
+                          kind: initial.kind,
+                          message:
+                            initial.kind === 'network'
+                              ? 'No se pudo reproducir el clip MP4. Puede haber expirado o fallado la descarga.'
+                              : initial.message,
+                          retryable: initial.retryable,
+                        });
+                        if (/^https?:\/\//i.test(srcUrl) || srcUrl.startsWith('/')) {
+                          previewProbeAbortRef.current?.abort();
+                          const ctrl = new AbortController();
+                          previewProbeAbortRef.current = ctrl;
+                          void fetch(srcUrl, {
+                            method: 'GET',
+                            headers: { Range: 'bytes=0-1' },
+                            signal: ctrl.signal,
+                          })
+                            .then((res) => {
+                              if (ctrl.signal.aborted) return;
+                              const refined = classifyHttpOrMediaFailure({
+                                httpStatus: res.status,
+                                mediaErrorCode: mediaCode,
+                                mediaErrorMessage: mediaMsg,
+                                isCrossOrigin,
+                                acceptRangesHeader: res.headers.get('accept-ranges'),
+                                isRangeRequest: true,
+                              });
+                              if (refined.kind !== initial.kind) {
+                                setPreviewVideoState({
+                                  status: 'error',
+                                  kind: refined.kind,
+                                  message: refined.message,
+                                  retryable: refined.retryable,
+                                });
+                              }
+                            })
+                            .catch((err: unknown) => {
+                              if ((err as Error)?.name === 'AbortError' || ctrl.signal.aborted) {
+                                return;
+                              }
+                              if (isCrossOrigin) {
+                                const corsClassified = classifyHttpOrMediaFailure({
+                                  httpStatus: 0,
+                                  isCrossOrigin: true,
+                                });
+                                setPreviewVideoState({
+                                  status: 'error',
+                                  kind: corsClassified.kind,
+                                  message: corsClassified.message,
+                                  retryable: corsClassified.retryable,
+                                });
+                              }
+                            });
+                        }
+                      }}
+                      className={`bg-[#000000] object-contain rounded-lg ${
+                        activePreview.clip.aspectRatio === '9:16'
+                          ? 'aspect-[9/16] max-h-[300px] w-auto'
+                          : 'aspect-video w-full max-h-[260px]'
+                      }`}
+                    />
+                  )}
+
+                  {(previewVideoState.status === 'loading' ||
+                    previewVideoState.status === 'buffering') && (
+                    <div
+                      role="status"
+                      className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-[#000000] border border-white/20 text-[11px] font-semibold text-white inline-flex items-center gap-1.5"
+                    >
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                      <span>
+                        {previewVideoState.status === 'loading'
+                          ? previewVideoState.label
+                          : 'Almacenando búfer...'}
+                      </span>
+                    </div>
+                  )}
+
+                  {previewVideoState.status === 'error' && (
+                    <div
+                      role="alert"
+                      className="w-full min-h-[180px] bg-[#000000] flex flex-col items-center justify-center gap-3 p-4 text-center"
+                    >
+                      <AlertTriangle className="w-6 h-6 text-amber-400" />
+                      <p className="text-xs font-semibold text-white max-w-sm">
+                        {previewVideoState.message}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            setPreviewAttemptNonce((n) => n + 1);
+                          }}
+                          className="min-h-9 px-3.5 rounded-lg bg-white text-black hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Reintentar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewId(null)}
+                          className="min-h-9 px-3.5 rounded-lg bg-[#000000] border border-white/20 text-zinc-200 hover:bg-white/10 text-xs font-semibold cursor-pointer"
+                        >
+                          Cerrar
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Visual Filmstrip + Audio Roar Trim Timeline */}
@@ -537,6 +762,10 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                       {timelineLoading ? (
                         <span className="text-zinc-400 inline-flex items-center gap-1">
                           <Loader2 className="w-3 h-3 animate-spin" /> Analizando pista...
+                        </span>
+                      ) : timelineError ? (
+                        <span className="text-zinc-400 font-mono">
+                          Recorte por tiempo listo
                         </span>
                       ) : timelineData?.peakSec !== null && timelineData?.peakSec !== undefined ? (
                         <span className="text-emerald-400 font-mono tabular-nums">
@@ -744,6 +973,8 @@ export const GoalReplaysGallery: React.FC<GoalReplaysGalleryProps> = ({
                           <img
                             src={item.clip.posterUrl}
                             alt={item.title}
+                            loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity"
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/30 flex items-center justify-center">

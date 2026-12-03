@@ -1416,7 +1416,7 @@ export function getUnifiedBestQualityLiveChannels(opts?: {
       if (cleanQ && !normName.includes(cleanQ) && !item.categoryName.toLowerCase().includes(cleanQ)) {
         continue;
       }
-      const lang = (item.langTag as ProviderTrackLang) || inferProviderTrackLang(item.categoryName, item.name);
+      const lang = inferProviderTrackLang(item.categoryName, item.name);
       if (langFilter && langFilter !== 'ALL' && lang !== langFilter) continue;
 
       const quality = inferProviderQualityMeta(item.name, item.categoryName);
@@ -1560,7 +1560,7 @@ function getIndexedWarmLiveSportsEntries(catalogs: ProviderCatalogData[]): {
       const hayCompact = hay
         .replace(/\bla\s+liga\b/g, 'laliga')
         .replace(/\blcampeons\b/g, 'liga de campeones');
-      const lang = (item.langTag as ProviderTrackLang) || inferProviderTrackLang(item.categoryName, item.name);
+      const lang = inferProviderTrackLang(item.categoryName, item.name);
       const quality = inferProviderQualityMeta(item.name, item.categoryName);
       const isTimedOrEventSlot =
         /^\s*end\s*\|/i.test(item.name) ||
@@ -1602,7 +1602,8 @@ function isWarmLiveItemKnownDead(item: ProviderLiveItem): boolean {
 export function findWarmSportsChannelTracks(
   keywords: string[],
   preferredLangs: string[] = ['ES'],
-  limit = 10
+  limit = 10,
+  strictLangMatch = false
 ): TrackRecord[] {
   const catalogs = getAllWarmProviderCatalogs();
   if (catalogs.length === 0 || keywords.length === 0) return [];
@@ -1613,7 +1614,7 @@ export function findWarmSportsChannelTracks(
 
   const prefList = preferredLangs.map((l) => l.toUpperCase());
   const { entries, queryCache } = getIndexedWarmLiveSportsEntries(catalogs);
-  const queryKey = `${normKeywords.join('|')}::${prefList.join(',')}::${limit}`;
+  const queryKey = `${normKeywords.join('|')}::${prefList.join(',')}::${limit}::${strictLangMatch ? 1 : 0}`;
   const memoized = queryCache.get(queryKey);
   if (memoized) {
     const stillAlive = memoized.filter((t) => {
@@ -1644,7 +1645,7 @@ export function findWarmSportsChannelTracks(
   const asksMotorSports = normKeywords.some((kw) => /\b(?:f1|formula\s*1|moto\s*gp|motogp|moto2|moto3)\b/i.test(kw));
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
-    if (strictAsianOnly && !prefSet.has(entry.lang)) continue;
+    if ((strictAsianOnly || strictLangMatch) && prefSet.size > 0 && !prefSet.has(entry.lang)) continue;
     if (entry.isTimedOrEventSlot) continue;
     if (!asksMotorSports && /\b(?:f1|formula\s*1|moto\s*gp|motogp|moto2|moto3)\b/i.test(entry.item.name)) {
       continue;
@@ -1681,12 +1682,12 @@ export function findWarmSportsChannelTracks(
     if (keywordScore === 0) continue;
 
     const langBonus = prefSet.has(entry.lang)
-      ? 550
+      ? 720
       : entry.lang === 'ES'
       ? 420
       : entry.lang === 'HK' || entry.lang === 'TW'
-      ? 280
-      : 120;
+      ? 240
+      : 40;
     const isHevcOrRaw = /\b(?:hevc|h\.?265|x265|raw)\b/i.test(entry.item.name);
     const channelRoleAdj =
       (matchedMainUnnumbered ? 140 : matchedSubchannelPenalty ? -140 : 0) +
@@ -1782,7 +1783,7 @@ export function findWarmMatchEventTracks(opts: {
   const prefSet = new Set(prefList);
   const targetKickoffMs = opts.kickoffMs && opts.kickoffMs > 0 ? opts.kickoffMs : Date.now();
   const nonFootballEventRe =
-    /\b(?:nba|basketball|baloncesto|euroleague|euroliga|acb|nfl|nhl|mlb|tennis|tenis|golf|padel|f1|formula\s*1|motogp|moto\s*2|moto\s*3|boxeo|boxing|ufc|mma|cricket|rugby|cycling|ciclismo|handball|balonmano|women|femenino|femenina|femeni)\b/i;
+    /\b(?:nba|basketball|baloncesto|euroleague|euroliga|acb|nfl|nhl|mlb|tennis|tenis|davis\s*cup|billie\s*jean|fed\s*cup|hopman|united\s*cup|atp|wta|grand\s*slam|wimbledon|roland\s*garros|golf|padel|f1|formula\s*1|motogp|moto\s*2|moto\s*3|nascar|indycar|supercars|boxeo|boxing|ufc|mma|cricket|rugby|cycling|ciclismo|handball|balonmano|volleyball|voleibol|waterpolo|snooker|darts|badminton|futsal|esports?|women|femenino|femenina|femeni)\b/i;
 
   const candidates: Array<{
     item: ProviderLiveItem;
@@ -1799,19 +1800,27 @@ export function findWarmMatchEventTracks(opts: {
       if (nonFootballEventRe.test(`${item.name} ${item.categoryName}`)) continue;
       if (isWarmLiveItemKnownDead(item)) continue;
 
-      const dateMatch = item.name.match(/\((\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\)/);
-      if (dateMatch) {
-        const parsedIso = `${dateMatch[1]}T${dateMatch[2]}Z`;
+      const dateTimeMatch = item.name.match(/\((\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\)/);
+      if (dateTimeMatch) {
+        const parsedIso = `${dateTimeMatch[1]}T${dateTimeMatch[2]}Z`;
         const parsedMs = Date.parse(parsedIso);
         if (Number.isFinite(parsedMs) && Math.abs(parsedMs - targetKickoffMs) > 18 * 3600 * 1000) {
           continue;
+        }
+      } else {
+        const dateOnlyMatch = item.name.match(/\((\d{4}-\d{2}-\d{2})\)/);
+        if (dateOnlyMatch) {
+          const parsedMs = Date.parse(`${dateOnlyMatch[1]}T12:00:00Z`);
+          if (Number.isFinite(parsedMs) && Math.abs(parsedMs - targetKickoffMs) > 30 * 3600 * 1000) {
+            continue;
+          }
         }
       }
 
       const cleanTitle = cleanMatchEventStreamTitle(item.name);
       if (!cleanTitle || !opts.matchesFixtureTitle(cleanTitle)) continue;
 
-      const lang = (item.langTag as ProviderTrackLang) || inferProviderTrackLang(item.categoryName, item.name);
+      const lang = inferProviderTrackLang(item.categoryName, item.name);
       const quality = inferProviderQualityMeta(item.name, item.categoryName);
       const isHevcOrRaw = /\b(?:hevc|h\.?265|x265|raw)\b/i.test(item.name);
       const langBonus = prefSet.has(lang)
@@ -2077,9 +2086,10 @@ export function injectPriorityXtreamTracksIntoChannels(
       const targetId = matchPrioritySpanishChannelKey(item.name, item.categoryName);
       if (!targetId) continue;
 
-      const lang =
-        (item.langTag as ProviderTrackLang) ||
-        inferProviderTrackLang(item.categoryName, item.name);
+      const lang = inferProviderTrackLang(item.categoryName, item.name);
+      if (lang !== 'ES' && lang !== 'CAT' && lang !== 'VOSE') {
+        continue;
+      }
       const qMeta = inferProviderQualityMeta(item.name, item.categoryName);
       const knownHealth = channelHealthMonitor.getTrackHealth(item.playbackUrl);
       if (knownHealth?.status === 'down') continue;
@@ -2119,17 +2129,19 @@ export function injectPriorityXtreamTracksIntoChannels(
     const extra = byChannelId.get(ch.id);
     if (!extra || extra.length === 0) return ch;
     const sortedExtra = [...extra].sort((a, b) => b.score - a.score);
-    const existingUrls = new Set(ch.channels.map((tr) => tr.sourceUrl));
+    const seenUrls = new Set(ch.channels.map((tr) => tr.sourceUrl));
+    const addedExtraUrls = new Set<string>();
     const seenProviderSlot = new Set<string>(
       ch.channels.map((tr) => `${tr.label.toLowerCase()}|${(tr.lang || 'ES').toUpperCase()}`)
     );
     const uniqueExtras: TrackRecord[] = [];
     for (const entry of sortedExtra) {
       const tr = entry.track;
-      if (existingUrls.has(tr.sourceUrl)) continue;
+      if (seenUrls.has(tr.sourceUrl)) continue;
       const slotKey = `${tr.label.toLowerCase()}|${(tr.lang || 'ES').toUpperCase()}`;
       if (seenProviderSlot.has(slotKey)) continue;
-      existingUrls.add(tr.sourceUrl);
+      seenUrls.add(tr.sourceUrl);
+      addedExtraUrls.add(tr.sourceUrl);
       seenProviderSlot.add(slotKey);
       uniqueExtras.push(tr);
       if (uniqueExtras.length >= 6) break;
@@ -2137,8 +2149,8 @@ export function injectPriorityXtreamTracksIntoChannels(
     if (uniqueExtras.length === 0) return ch;
     // PREFERENCIA ABSOLUTA A LOS 6 SERVIDORES IPTV EN TODOS LOS CANALES (MÓVIL Y TV):
     // Las señales de nuestros 6 servidores (VOD 4K, Shark Pro, Sult-Vo, Octopus TV, Ultra VIP, 24TV)
-    // van siempre primero (posiciones 0, 1, 2, 3...). Las fuentes públicas/DVB van al final como fallback.
-    const fallbackExisting = ch.channels.filter((tr) => !existingUrls.has(tr.sourceUrl));
+    // van siempre primero (posiciones 0, 1, 2, 3...). Las fuentes públicas/DVB quedan como fallback real.
+    const fallbackExisting = ch.channels.filter((tr) => !addedExtraUrls.has(tr.sourceUrl));
     return {
       ...ch,
       channels: [...uniqueExtras, ...fallbackExisting],
@@ -2557,11 +2569,12 @@ export async function resolveProviderLiveManifest(
   providerId: string,
   streamId: string,
   originPrefix = '',
-  options?: { allowDvbTranscode?: boolean; preferAac?: boolean; forceTranscode?: boolean }
+  options?: { allowDvbTranscode?: boolean; preferAac?: boolean; forceTranscode?: boolean; maxBudgetMs?: number }
 ): Promise<string | null> {
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
   const forceTranscode = Boolean(options?.forceTranscode);
   const preferAac = Boolean(options?.preferAac);
+  const maxBudgetMs = typeof options?.maxBudgetMs === 'number' && options.maxBudgetMs > 0 ? options.maxBudgetMs : 9_500;
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   if (!provider || !/^[a-zA-Z0-9_-]{1,32}$/.test(cleanId)) return null;
@@ -2576,7 +2589,7 @@ export async function resolveProviderLiveManifest(
 
   const task = (async (): Promise<string | null> => {
     const startedAt = Date.now();
-    const resolveDeadline = startedAt + 11_500;
+    const resolveDeadline = startedAt + maxBudgetMs;
     const feedbackTrackUrl = `/api/providers/live/${provider.id}/${cleanId}.m3u8`;
     const cleanOrigin = provider.baseUrl.replace(/\/+$/, '');
     const referer = `${cleanOrigin}/`;
@@ -2607,7 +2620,8 @@ export async function resolveProviderLiveManifest(
       );
     };
 
-    const rotatedAccounts = getRotatedAccountOrder(provider).slice(0, 4);
+    const maxAccountsToTry = options?.maxBudgetMs ? 2 : 4;
+    const rotatedAccounts = getRotatedAccountOrder(provider).slice(0, maxAccountsToTry);
     for (let attemptIdx = 0; attemptIdx < rotatedAccounts.length; attemptIdx++) {
       const { account, index } = rotatedAccounts[attemptIdx];
       if (Date.now() > resolveDeadline) break;
@@ -2648,13 +2662,15 @@ export async function resolveProviderLiveManifest(
       }
 
       if (preferredProto === 'm3u8' || accountIsCooling) {
-        const m3u8Timeout = isTestEnv
+        const remainingMs = Math.max(400, resolveDeadline - Date.now());
+        const baseTimeout = isTestEnv
           ? 1800
           : accountIsCooling
-          ? 1400
+          ? 1200
           : attemptIdx === 0
-          ? 2200
-          : 1600;
+          ? 1900
+          : 1300;
+        const m3u8Timeout = Math.min(baseTimeout, remainingMs);
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
@@ -3305,15 +3321,19 @@ export async function probeProviderLiveHealth(
     return { ...cachedProbe, latencyMs: Math.max(1, cachedProbe.latencyMs) };
   }
 
+  const probeDeadline = startedAt + 3_900;
   try {
     let manifestTimedOut = false;
     const manifest = await Promise.race([
-      resolveProviderLiveManifest(providerId, cleanId, '', { allowDvbTranscode: false }),
+      resolveProviderLiveManifest(providerId, cleanId, '', {
+        allowDvbTranscode: false,
+        maxBudgetMs: 2_300,
+      }),
       new Promise<null>((resolve) =>
         setTimeout(() => {
           manifestTimedOut = true;
           resolve(null);
-        }, 5_600)
+        }, 2_450)
       ),
     ]);
     if (!manifest || !manifest.includes('#EXTM3U')) {
@@ -3370,10 +3390,11 @@ export async function probeProviderLiveHealth(
     let mediaManifest = manifest;
     if (mediaManifest.includes('#EXT-X-STREAM-INF')) {
       const subTokenMatch = mediaManifest.match(/\/api\/providers\/sub\/([a-f0-9]+)\.m3u8/i);
-      if (subTokenMatch?.[1]) {
+      const subBudgetMs = Math.min(1_200, Math.max(400, probeDeadline - Date.now()));
+      if (subTokenMatch?.[1] && probeDeadline - Date.now() > 450) {
         const subText = await Promise.race([
           resolveProviderSubPlaylist(subTokenMatch[1]).catch(() => null),
-          new Promise<null>((r) => setTimeout(() => r(null), 2_200)),
+          new Promise<null>((r) => setTimeout(() => r(null), subBudgetMs)),
         ]);
         if (subText && subText.includes('#EXTM3U')) {
           mediaManifest = subText;
@@ -3386,23 +3407,27 @@ export async function probeProviderLiveHealth(
     let audioCodec: string | undefined;
     let mseIncompatible = false;
 
-    if (segTokenMatch?.[1]) {
+    const remainingForSegMs = probeDeadline - Date.now();
+    if (segTokenMatch?.[1] && remainingForSegMs >= 450) {
+      const segTimeoutMs = Math.min(1_450, remainingForSegMs);
       let segTimedOut = false;
       const seg = await Promise.race([
         fetchProviderOpaqueSegment(segTokenMatch[1], 'bytes=0-196607', {
           maxBytes: 196_608,
-          timeoutMs: 2_800,
+          timeoutMs: segTimeoutMs,
           skipCurl: true,
         }).catch(() => null),
         new Promise<null>((r) =>
           setTimeout(() => {
             segTimedOut = true;
             r(null);
-          }, 2_900)
+          }, segTimeoutMs + 80)
         ),
       ]);
       if (!seg || !seg.buffer || seg.buffer.length < 564) {
-        brokenLiveStreamCache.set(streamKey, true);
+        if (!segTimedOut) {
+          brokenLiveStreamCache.set(streamKey, true);
+        }
         const deadSegRes: LiveHealthProbeResult = {
           ok: false,
           latencyMs: Date.now() - startedAt,
@@ -3410,7 +3435,9 @@ export async function probeProviderLiveHealth(
             ? 'Tiempo de espera agotado al descargar segmento de vídeo'
             : 'Segmento de vídeo inaccesible o error 502 en origen',
         };
-        liveHealthProbeCache.set(streamKey, deadSegRes);
+        if (!segTimedOut) {
+          liveHealthProbeCache.set(streamKey, deadSegRes);
+        }
         return deadSegRes;
       }
 
