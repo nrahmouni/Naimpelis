@@ -118,6 +118,11 @@ function resetStablePlaybackTracker() {
   videoStableTrackSaved = false;
 }
 
+var videoNoAudioStartedAt = 0;
+var videoNoAudioAnchorTime = 0;
+var videoNoAudioTranscodeRetriedUrl = '';
+var videoStallReconnectTried = false;
+
 function stopLiveStallMonitor() {
   if (videoStallWatchInterval) {
     clearInterval(videoStallWatchInterval);
@@ -126,6 +131,9 @@ function stopLiveStallMonitor() {
   videoLastProgressTime = -1;
   videoStallStartedAt = 0;
   videoAudioOnlyStartedAt = 0;
+  videoNoAudioStartedAt = 0;
+  videoNoAudioAnchorTime = 0;
+  videoStallReconnectTried = false;
 }
 
 function startLiveStallMonitor() {
@@ -141,6 +149,8 @@ function startLiveStallMonitor() {
     ) {
       videoStallStartedAt = 0;
       videoAudioOnlyStartedAt = 0;
+      videoNoAudioStartedAt = 0;
+      videoStallReconnectTried = false;
       return;
     }
     var nowMs = Date.now();
@@ -148,7 +158,7 @@ function startLiveStallMonitor() {
     if (videoEl.readyState >= 2 && (!videoEl.videoWidth || videoEl.videoWidth === 0)) {
       if (!videoAudioOnlyStartedAt) {
         videoAudioOnlyStartedAt = nowMs;
-      } else if (nowMs - videoAudioOnlyStartedAt >= 5500) {
+      } else if (nowMs - videoAudioOnlyStartedAt >= 6500) {
         videoAudioOnlyStartedAt = 0;
         triggerPlaybackFailover('Sin vídeo (solo audio)');
       }
@@ -159,9 +169,76 @@ function startLiveStallMonitor() {
       return;
     }
     var curT = Number(videoEl.currentTime || 0);
+    // Conservative silent-audio check: only act when real Chromium decoder reports 0 audio bytes across >=5.5s of moving video
+    var hasAudioCounter = typeof videoEl.webkitAudioDecodedByteCount === 'number';
+    var audioBytes = hasAudioCounter ? Number(videoEl.webkitAudioDecodedByteCount) : -1;
+    if (hasAudioCounter && !videoEl.muted && videoEl.volume > 0 && curT > 2) {
+      if (audioBytes === 0) {
+        if (!videoNoAudioStartedAt) {
+          videoNoAudioStartedAt = nowMs;
+          videoNoAudioAnchorTime = curT;
+        } else if (curT - videoNoAudioAnchorTime >= 5.5 && nowMs - videoNoAudioStartedAt >= 6500) {
+          videoNoAudioStartedAt = 0;
+          if (
+            currentUrl &&
+            currentUrl.indexOf('/api/providers/live/') !== -1 &&
+            currentUrl.indexOf('transcode=1') === -1 &&
+            videoNoAudioTranscodeRetriedUrl !== currentUrl
+          ) {
+            videoNoAudioTranscodeRetriedUrl = currentUrl;
+            var aacUrl = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'aac=1&transcode=1';
+            applyVideoState(
+              {
+                mode: currentMode,
+                url: aacUrl,
+                title: hudTitle ? hudTitle.textContent : '',
+                subtitle: hudSub ? hudSub.textContent : '',
+                isPlaying: true,
+                isLive: true,
+                currentTime: 0,
+                _internalFailover: true
+              },
+              true
+            );
+            return;
+          }
+          if (
+            currentUrl &&
+            currentUrl.indexOf('/api/hls-proxy') !== -1 &&
+            currentUrl.indexOf('aac=1') === -1 &&
+            videoNoAudioTranscodeRetriedUrl !== currentUrl
+          ) {
+            videoNoAudioTranscodeRetriedUrl = currentUrl;
+            var proxyAacUrl = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'aac=1';
+            applyVideoState(
+              {
+                mode: currentMode,
+                url: proxyAacUrl,
+                title: hudTitle ? hudTitle.textContent : '',
+                subtitle: hudSub ? hudSub.textContent : '',
+                isPlaying: true,
+                isLive: true,
+                currentTime: 0,
+                _internalFailover: true
+              },
+              true
+            );
+            return;
+          }
+          triggerPlaybackFailover('Vídeo sin audio en TV');
+          return;
+        }
+      } else {
+        videoNoAudioStartedAt = 0;
+      }
+    } else {
+      videoNoAudioStartedAt = 0;
+    }
+
     if (videoLastProgressTime < 0 || Math.abs(curT - videoLastProgressTime) >= 0.05) {
       videoLastProgressTime = curT;
       videoStallStartedAt = 0;
+      videoStallReconnectTried = false;
       if (!videoStableTrackSaved && activeLiveChannel && activeLiveChannel.id && typeof saveTvGoodTrackIndex === 'function') {
         if (videoStableAnchorTime < 0) {
           videoStableAnchorTime = curT;
@@ -177,8 +254,17 @@ function startLiveStallMonitor() {
       videoStallStartedAt = nowMs;
       return;
     }
-    if (nowMs - videoStallStartedAt >= 6500) {
+    var stalledElapsedMs = nowMs - videoStallStartedAt;
+    if (stalledElapsedMs >= 5500 && !videoStallReconnectTried) {
+      videoStallReconnectTried = true;
+      if (hlsInstance && typeof hlsInstance.startLoad === 'function') {
+        try { hlsInstance.startLoad(); } catch (eLoad) {}
+      }
+      return;
+    }
+    if (stalledElapsedMs >= 12500) {
       videoStallStartedAt = 0;
+      videoStallReconnectTried = false;
       triggerPlaybackFailover('Señal congelada');
     }
   }, 1500);
@@ -214,10 +300,11 @@ function isTvVisualInspectableChannel() {
   if (cid.indexOf('fut-') === 0 || cid.indexOf('mux-') === 0) return true;
   var blob = (
     (ch && ch.name ? ch.name : '') + ' ' +
+    (ch && ch.category ? ch.category : '') + ' ' +
     (hudTitle && hudTitle.textContent ? hudTitle.textContent : '') + ' ' +
     (hudSub && hudSub.textContent ? hudSub.textContent : '')
   ).toLowerCase();
-  return /\b(?:laliga|dazn|movistar|m\+\s*(?:liga|deportes|campeones|vamos|plus)|espn|dsports|tnt\s*sports|sky\s*sports|bein|eurosport|rbtv|hypermotion|nhl|nba|nfl|mlb|gol\s*play|teledeporte|vamos|sport\s*tv|f1|motogp|ufc|combat)\b/i.test(blob);
+  return /\b(?:laliga|dazn|movistar|m\+\s*(?:liga|deportes|campeones|vamos|plus)|espn|dsports|tnt\s*sports|sky\s*sports|bein|eurosport|rbtv|hypermotion|nhl|nba|nfl|mlb|gol\s*play|teledeporte|vamos|sport\s*tv|f1|motogp|ufc|combat|uk_sports|tnt_space|rbtv_sports)\b/i.test(blob);
 }
 
 function startLiveVisualWatchdog() {
@@ -239,7 +326,7 @@ function startLiveVisualWatchdog() {
 
   var runCheck = function () {
     if (watchSeq !== tvVisualWatchdogSeq || currentUrl !== watchUrl || activeScreen !== 'player') return;
-    if (Date.now() - tvVisualWatchdogStartedAt > 28000) return;
+    if (Date.now() - tvVisualWatchdogStartedAt > 35000) return;
 
     var ch = activeLiveChannel;
     var tracks = ch && Array.isArray(ch.channels) ? ch.channels : [];
@@ -277,7 +364,7 @@ function startLiveVisualWatchdog() {
         tvVisualWatchdogXhr = null;
         if (watchSeq !== tvVisualWatchdogSeq || currentUrl !== watchUrl || activeScreen !== 'player') return;
         if (err || !data || !data.success) {
-          if (Date.now() - tvVisualWatchdogStartedAt <= 28000) scheduleCheck(8000);
+          if (Date.now() - tvVisualWatchdogStartedAt <= 35000) scheduleCheck(8000);
           return;
         }
         var st = data.activeStatus || 'unknown';
@@ -286,7 +373,7 @@ function startLiveVisualWatchdog() {
           tvVisualSlateCount = 0;
           return;
         }
-        if (st === 'slate_waiting' && Date.now() - tvVisualWatchdogStartedAt <= 28000) {
+        if (st === 'slate_waiting' && Date.now() - tvVisualWatchdogStartedAt <= 35000) {
           tvVisualSlateCount = tvVisualSlateCountUrl === watchUrl ? tvVisualSlateCount + 1 : 1;
           tvVisualSlateCountUrl = watchUrl;
           if (tvVisualSlateCount < 2) {
@@ -339,7 +426,7 @@ function startLiveVisualWatchdog() {
           return;
         }
         tvVisualSlateCount = 0;
-        if (Date.now() - tvVisualWatchdogStartedAt <= 28000) {
+        if (Date.now() - tvVisualWatchdogStartedAt <= 35000) {
           scheduleCheck(st === 'unknown' ? 5000 : 12000);
         }
       }
@@ -1009,8 +1096,11 @@ function applyVideoState(vs, forceReload) {
   var smartTv = typeof isSmartTvUa !== 'undefined' && Boolean(isSmartTvUa);
   var isFileOrigin = Boolean(window.location && window.location.protocol === 'file:');
   if (nextMode === 'hls' && nextUrl && (smartTv || isFileOrigin)) {
-    if (/^\/api\/(?:hls-proxy|dvb-live\/|iptv\/live\/)/i.test(nextUrl) && nextUrl.indexOf('abs=1') === -1) {
+    if (/^\/api\/(?:hls-proxy|dvb-live\/|iptv\/live\/|providers\/live\/|belix\/stream\/)/i.test(nextUrl) && nextUrl.indexOf('abs=1') === -1) {
       nextUrl += (nextUrl.indexOf('?') === -1 ? '?' : '&') + 'abs=1';
+    }
+    if (smartTv && /^\/api\/hls-proxy/i.test(nextUrl) && nextUrl.indexOf('aac=1') === -1) {
+      nextUrl += (nextUrl.indexOf('?') === -1 ? '?' : '&') + 'aac=1';
     }
     if (
       isFileOrigin &&
@@ -1150,11 +1240,10 @@ function applyVideoState(vs, forceReload) {
             data.details === window.Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
             data.details === window.Hls.ErrorDetails.LEVEL_LOAD_ERROR ||
             data.details === window.Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
-            data.details === window.Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
             data.details === window.Hls.ErrorDetails.MANIFEST_LOAD_ERROR)
         ) {
           nonFatalNetErrors++;
-          if (nonFatalNetErrors >= 3) {
+          if (nonFatalNetErrors >= 5 && (!videoEl || videoEl.readyState < 2)) {
             nonFatalNetErrors = 0;
             triggerPlaybackFailover('Corte en la señal');
             return;

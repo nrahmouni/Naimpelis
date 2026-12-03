@@ -66,6 +66,17 @@ export function parseFfprobeStreamJson(rawJson: string): ProbedStreamCodecInfo |
         r_frame_rate?: string;
         sample_rate?: string | number;
         channels?: number;
+        bit_rate?: string | number;
+        disposition?: {
+          default?: number;
+          visual_impaired?: number;
+          hearing_impaired?: number;
+          comment?: number;
+        };
+        tags?: {
+          language?: string;
+          title?: string;
+        };
       }>;
     };
     const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
@@ -79,9 +90,46 @@ export function parseFfprobeStreamJson(rawJson: string): ProbedStreamCodecInfo |
       return null;
     }
     const aStreams = streams.filter((s) => s.codec_type === 'audio');
-    let selectedIdx = aStreams.findIndex(
-      (s) => parsePositiveInt(s.sample_rate) > 0 && parsePositiveInt(s.channels) > 0
-    );
+    let selectedIdx = -1;
+    const validIndices: number[] = [];
+    for (let i = 0; i < aStreams.length; i++) {
+      const s = aStreams[i];
+      if (parsePositiveInt(s.sample_rate) > 0 && parsePositiveInt(s.channels) > 0) {
+        validIndices.push(i);
+      }
+    }
+    if (validIndices.length > 0) {
+      let bestScore = -Infinity;
+      for (const i of validIndices) {
+        const s = aStreams[i];
+        const codec = String(s.codec_name || '').toLowerCase();
+        const lang = String(s.tags?.language || '').toLowerCase();
+        const title = String(s.tags?.title || '').toLowerCase();
+        const isAd =
+          s.disposition?.visual_impaired === 1 ||
+          s.disposition?.comment === 1 ||
+          /\b(?:audiodescrip|audio\s*descrip|\bad\b|narraci|v\.?i\.?)\b/i.test(title);
+        const isHi = s.disposition?.hearing_impaired === 1;
+        let score = 0;
+        if (isAd) score -= 500;
+        if (isHi) score -= 80;
+        if (/^(?:spa|es|esp|cas|cat|eus|glg)\b/.test(lang)) score += 120;
+        else if (s.disposition?.default === 1 && !isAd) score += 45;
+        if (codec === 'aac' || codec === 'mp3') score += 60;
+        else if (codec === 'eac3' || codec === 'ac3') score += 25;
+        else if (codec === 'mp2') score += 10;
+        if (parsePositiveInt(s.channels) >= 2) score += 30;
+        if (parsePositiveInt(s.sample_rate) >= 44100) score += 20;
+        const br = parsePositiveInt(s.bit_rate);
+        if (br > 0) score += Math.min(20, Math.round(br / 32000));
+        // Slight tie-breaker for earlier stream order when equal
+        score -= i * 0.01;
+        if (score > bestScore) {
+          bestScore = score;
+          selectedIdx = i;
+        }
+      }
+    }
     if (selectedIdx === -1) {
       selectedIdx = aStreams.findIndex((s) => parsePositiveInt(s.sample_rate) > 0);
     }
@@ -332,16 +380,16 @@ export function buildDvbLiveFfmpegArgs(options: {
       !isUhd4kStream &&
       !isFastProfile
   );
+  // Require confirmed stereo 44.1/48kHz AAC-LC for zero-cost copy; transcode empty/LATM profiles, HE-AAC, 5.1, MP2, AC-3 & E-AC-3 for Tizen MSE compatibility
   const canCopyAudio = Boolean(
     !shouldDropAudio &&
       !disableAudioCopy &&
       canCopyVideo &&
       probe?.hasAudio &&
       probe.audioCodec === 'aac' &&
-      (!probe.audioProfile || /^(lc|main)$/i.test(probe.audioProfile)) &&
-      (probe.audioSampleRate === undefined || probe.audioSampleRate > 0) &&
-      (probe.audioChannels === undefined ||
-        (probe.audioChannels > 0 && probe.audioChannels <= 2))
+      Boolean(probe.audioProfile && /^(?:lc)$/i.test(probe.audioProfile)) &&
+      (probe.audioSampleRate ?? 0) >= 44100 &&
+      probe.audioChannels === 2
   );
 
   const ffArgs: string[] = ['-hide_banner', '-loglevel', 'error'];

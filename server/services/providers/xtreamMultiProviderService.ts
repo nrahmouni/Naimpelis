@@ -2711,7 +2711,26 @@ export async function resolveProviderLiveManifest(
     const referer = `${cleanOrigin}/`;
     const idEnc = encodeURIComponent(cleanId);
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-    const preferredProto = forceTranscode
+    const streamCodecKey = `${provider.id}:${cleanId}`;
+    const cachedCodecProbe = probedStreamCache.get(streamCodecKey) || null;
+    const cachedHealthProbe = liveHealthProbeCache.get(streamCodecKey) || null;
+    const hasKnownIncompatibleCodec = Boolean(
+      cachedCodecProbe
+        ? cachedCodecProbe.videoCodec !== 'h264' ||
+            !cachedCodecProbe.hasAudio ||
+            (cachedCodecProbe.audioStreamIndex ?? 0) > 0 ||
+            !(
+              (cachedCodecProbe.audioCodec === 'aac' &&
+                /^(?:lc)$/i.test(cachedCodecProbe.audioProfile || '') &&
+                (cachedCodecProbe.audioSampleRate ?? 0) >= 44100 &&
+                (cachedCodecProbe.audioChannels ?? 2) <= 2) ||
+              (cachedCodecProbe.audioCodec === 'mp3' &&
+                (cachedCodecProbe.audioChannels ?? 2) <= 2)
+            )
+        : cachedHealthProbe?.mseIncompatible
+    );
+    const shouldEnsureCleanDvb = forceTranscode || (preferAac && hasKnownIncompatibleCodec);
+    const preferredProto = shouldEnsureCleanDvb
       ? 'ts'
       : chooseLiveStreamProtocol(
           provider.id,
@@ -2763,8 +2782,8 @@ export async function resolveProviderLiveManifest(
       const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
       let m3u8AttemptedAndFailed = false;
 
-      // When forceTranscode is active (e.g. strict TV or mobile profile), try clean DVB transcode first
-      if (forceTranscode && allowDvbTranscode && !isTestEnv) {
+      // When forceTranscode or TV preferAac needs clean AAC-LC/H.264, try DVB HLS remux/transcode first
+      if (shouldEnsureCleanDvb && allowDvbTranscode && !isTestEnv) {
         const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer).catch(() => null);
         if (dvbPath) {
           const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
@@ -2793,6 +2812,19 @@ export async function resolveProviderLiveManifest(
           m3u8Timeout
         ).catch(() => null);
         if (loaded && loaded.text) {
+          if (shouldEnsureCleanDvb && allowDvbTranscode && !isTestEnv && Date.now() <= resolveDeadline - 800) {
+            const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(loaded.baseUrl, 'hd', referer).catch(
+              () => null
+            );
+            if (dvbM3u8Path) {
+              const cleanM3u8Manifest = readLiveDvbPlaylistForIptv(dvbM3u8Path, originPrefix);
+              if (cleanM3u8Manifest) {
+                activeAccountIndexMap.set(provider.id, index);
+                recordAccountSuccessMeta(provider.id, account);
+                return recordSuccess(cleanM3u8Manifest);
+              }
+            }
+          }
           activeAccountIndexMap.set(provider.id, index);
           recordAccountSuccessMeta(provider.id, account);
           providerLiveProtoPreference.set(provider.id, 'm3u8');
@@ -2835,9 +2867,22 @@ export async function resolveProviderLiveManifest(
         const loaded = await fetchProviderPlaylistText(
           m3u8Url,
           referer,
-          isTestEnv ? 2200 : 1500
+          isTestEnv ? 2200 : !allowDvbTranscode ? 2400 : 1800
         ).catch(() => null);
         if (loaded && loaded.text) {
+          if (shouldEnsureCleanDvb && allowDvbTranscode && !isTestEnv && Date.now() <= resolveDeadline - 800) {
+            const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(loaded.baseUrl, 'hd', referer).catch(
+              () => null
+            );
+            if (dvbM3u8Path) {
+              const cleanM3u8Manifest = readLiveDvbPlaylistForIptv(dvbM3u8Path, originPrefix);
+              if (cleanM3u8Manifest) {
+                activeAccountIndexMap.set(provider.id, index);
+                recordAccountSuccessMeta(provider.id, account);
+                return recordSuccess(cleanM3u8Manifest);
+              }
+            }
+          }
           activeAccountIndexMap.set(provider.id, index);
           recordAccountSuccessMeta(provider.id, account);
           providerLiveProtoPreference.set(provider.id, 'm3u8');
@@ -3616,9 +3661,17 @@ export async function probeProviderLiveHealth(
           videoCodec === 'h265' ||
           codecInfo.pixFmt.includes('10le') ||
           codecInfo.pixFmt.includes('10be');
-        const isBrowserAudio = ['aac', 'mp3', 'mp4a', 'opus', 'vorbis'].includes(
-          codecInfo.audioCodec || ''
-        );
+        const isSafeLcAac =
+          codecInfo.audioCodec === 'aac' &&
+          /^(?:lc)$/i.test(codecInfo.audioProfile || '') &&
+          (codecInfo.audioSampleRate ?? 0) >= 44100 &&
+          (codecInfo.audioChannels ?? 0) === 2 &&
+          (codecInfo.audioStreamIndex ?? 0) === 0;
+        const isBrowserAudio =
+          isSafeLcAac ||
+          (['mp3', 'opus', 'vorbis'].includes(codecInfo.audioCodec || '') &&
+            (codecInfo.audioChannels ?? 2) <= 2 &&
+            (codecInfo.audioStreamIndex ?? 0) === 0);
         const isInterlaced = /^(tt|bb|tb|bt)$/i.test(codecInfo.fieldOrder || '');
         mseIncompatible = Boolean(isHevcOr10Bit || !isBrowserAudio);
         if (isInterlaced && !mseIncompatible && height) {

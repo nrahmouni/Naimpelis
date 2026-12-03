@@ -24,6 +24,8 @@ export interface VisualFrameMetrics {
   colorBarScore: number;
   vividBlueRatio?: number;
   vividGreenRatio?: number;
+  coolDarkGlowRatio?: number;
+  warmChromaticRatio?: number;
   otherChromaticRatio?: number;
 }
 
@@ -40,7 +42,7 @@ const FRAME_W = 160;
 const FRAME_H = 90;
 const SINGLE_FRAME_BYTES = FRAME_W * FRAME_H * 3;
 const MAX_CONCURRENT_VISUAL_PROBES = 4;
-const VISUAL_PROBE_TIMEOUT_MS = 3_600;
+const VISUAL_PROBE_TIMEOUT_MS = 4_200;
 
 const visualHealthCache = new LruTtlCache<string, VisualVerifyResult>(400, 45_000);
 let activeVisualProbes = 0;
@@ -138,6 +140,8 @@ export function analyzeVisualFramePair(
   const pitchTotalPixels = Math.max(1, (pitchYEnd - pitchYStart) * width);
 
   let darkPixels = 0;
+  let coolDarkGlowPixels = 0;
+  let warmChromaticPixels = 0;
   let pitchGreenPixels = 0;
   let vividBluePixels = 0;
   let vividGreenPixels = 0;
@@ -168,13 +172,27 @@ export function analyzeVisualFramePair(
         (g >= 155 && g - Math.max(r, b) >= 52 && Math.abs(r - b) <= 45) ||
         (g - Math.max(r, b) > 95 && b < 85);
 
-      if (lum < 32) {
+      // Detect vivid cobalt blue AND cyan/sky-blue graphics (e.g. Movistar/DAZN "COMENZARÁ" waiting slate)
+      const isVividBlueOrCyan =
+        (b >= 145 && b > r + 65 && r < 85) ||
+        (b >= 132 && g >= 115 && b > r + 32 && g > r + 18 && r < 140);
+
+      // Detect warm/skin/red/orange/yellow tones common in live studios, crowds, and jerseys
+      const isWarmChromatic = r >= 102 && r > b + 20 && r >= g - 12;
+      if (isWarmChromatic) {
+        warmChromaticPixels += 1;
+      }
+
+      if (lum < 34) {
         darkPixels += 1;
-      } else if (b >= 145 && b > r + 65 && r < 85) {
+      } else if (isVividBlueOrCyan) {
         vividBluePixels += 1;
       } else if (isSyntheticNeonGreen) {
         vividGreenPixels += 1;
-      } else if (!(lum >= 190 && chromaDiff <= 42)) {
+      } else if (lum < 150 && b >= r + 4 && r < 122 && chromaDiff <= 70) {
+        // Cool dark-bluish radial spotlight glow typical of dark waiting slates
+        coolDarkGlowPixels += 1;
+      } else if (!(lum >= 185 && chromaDiff <= 45)) {
         otherChromaticPixels += 1;
       }
 
@@ -234,6 +252,9 @@ export function analyzeVisualFramePair(
 
   const frameDiffRatio = hasSecondFrame ? diffSum / totalPixels : 0.05;
   const darkRatio = darkPixels / totalPixels;
+  const coolDarkGlowRatio = coolDarkGlowPixels / totalPixels;
+  const warmChromaticRatio = warmChromaticPixels / totalPixels;
+  const darkOrCoolSlateRatio = darkRatio + coolDarkGlowRatio;
   const pitchGreenRatio = pitchGreenPixels / pitchTotalPixels;
   const vividBlueRatio = vividBluePixels / totalPixels;
   const vividGreenRatio = vividGreenPixels / totalPixels;
@@ -257,10 +278,12 @@ export function analyzeVisualFramePair(
     colorBarScore: Number(colorBarScore.toFixed(4)),
     vividBlueRatio: Number(vividBlueRatio.toFixed(4)),
     vividGreenRatio: Number(vividGreenRatio.toFixed(4)),
+    coolDarkGlowRatio: Number(coolDarkGlowRatio.toFixed(4)),
+    warmChromaticRatio: Number(warmChromaticRatio.toFixed(4)),
     otherChromaticRatio: Number(otherChromaticRatio.toFixed(4)),
   };
 
-  // 1. Static or lightly-animated waiting slate ("La transmision comenzara pronto", dark+blue or dark+neon-green card, black screen, color bars, frozen feed)
+  // 1. Static or lightly-animated waiting slate ("La transmision comenzara pronto", dark+blue, cyan+spotlight, dark+neon-green card, black screen, color bars, frozen feed)
   const isStatic = hasSecondFrame && frameDiffRatio < 0.015;
   if (colorBarScore >= 0.45) {
     return {
@@ -271,10 +294,12 @@ export function analyzeVisualFramePair(
     };
   }
   if (
-    darkRatio >= 0.75 &&
-    pitchGreenRatio < 0.03 &&
-    vividBlueRatio >= 0.012 &&
-    otherChromaticRatio < 0.14
+    darkOrCoolSlateRatio >= 0.70 &&
+    pitchGreenRatio < 0.04 &&
+    warmChromaticRatio < 0.018 &&
+    vividBlueRatio >= 0.005 &&
+    otherChromaticRatio < 0.16 &&
+    frameDiffRatio < 0.12
   ) {
     return {
       status: 'slate_waiting',
@@ -284,10 +309,12 @@ export function analyzeVisualFramePair(
     };
   }
   if (
-    darkRatio >= 0.65 &&
+    darkOrCoolSlateRatio >= 0.65 &&
     pitchGreenRatio < 0.06 &&
-    vividGreenRatio >= 0.012 &&
-    otherChromaticRatio < 0.16
+    warmChromaticRatio < 0.022 &&
+    vividGreenRatio >= 0.006 &&
+    otherChromaticRatio < 0.16 &&
+    frameDiffRatio < 0.12
   ) {
     return {
       status: 'slate_waiting',
@@ -312,7 +339,13 @@ export function analyzeVisualFramePair(
       metrics,
     };
   }
-  if (hasSecondFrame && darkRatio >= 0.5 && pitchGreenRatio < 0.14 && frameDiffRatio < 0.048) {
+  if (
+    hasSecondFrame &&
+    darkRatio >= 0.5 &&
+    pitchGreenRatio < 0.14 &&
+    warmChromaticRatio < 0.022 &&
+    frameDiffRatio < 0.048
+  ) {
     return {
       status: 'slate_waiting',
       confidence: 0.93,
@@ -320,7 +353,7 @@ export function analyzeVisualFramePair(
       metrics,
     };
   }
-  if (isStatic && (darkRatio >= 0.36 || pitchGreenRatio < 0.1)) {
+  if (isStatic && warmChromaticRatio < 0.022 && (darkRatio >= 0.36 || pitchGreenRatio < 0.1)) {
     return {
       status: 'slate_waiting',
       confidence: 0.92,
@@ -328,7 +361,12 @@ export function analyzeVisualFramePair(
       metrics,
     };
   }
-  if (hasSecondFrame && pitchGreenRatio < 0.03 && frameDiffRatio < 0.024) {
+  if (
+    hasSecondFrame &&
+    pitchGreenRatio < 0.03 &&
+    warmChromaticRatio < 0.022 &&
+    frameDiffRatio < 0.024
+  ) {
     return {
       status: 'slate_waiting',
       confidence: 0.89,
@@ -508,15 +546,21 @@ function decodeTwoSmallRgbFrames(
     if (headerLines) {
       args.push('-headers', `${headerLines}\r\n`);
     }
+    const isHlsInput =
+      /\.m3u8(\?|$)|\/api\/(?:providers\/live|hls-proxy|dvb-live|iptv\/live|belix\/stream)/i.test(
+        inputUrl
+      );
+    args.push('-rw_timeout', '2600000');
+    if (isHlsInput) {
+      args.push('-live_start_index', '-2');
+    }
     args.push(
-      '-rw_timeout',
-      '2200000',
       '-i',
       inputUrl,
       '-t',
       '1.7',
       '-vf',
-      `fps=1.1,scale=${FRAME_W}:${FRAME_H}:flags=fast_bilinear`,
+      `fps=1.2,scale=${FRAME_W}:${FRAME_H}:flags=fast_bilinear`,
       '-vframes',
       '2',
       '-f',

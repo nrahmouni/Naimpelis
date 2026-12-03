@@ -109,4 +109,48 @@ describe('visualStreamVerifier analyzeVisualFramePair', () => {
     assert.equal(res.status, 'slate_waiting');
     assert.ok(res.confidence >= 0.9);
   });
+
+  it('detects cyan/sky-blue on spotlight-glow dark "LA TRANSMISION COMENZARA PRONTO" (Movistar/DAZN) slates even with moving spotlight shimmer', () => {
+    const buf = makeDualFrameBuffer((frameIdx, x, y) => {
+      // Top-right cyan pill
+      if (x >= 106 && x <= 146 && y >= 5 && y <= 14) {
+        return [48, 198, 244];
+      }
+      // White "LA TRANSMISION"
+      if (x >= 30 && x <= 122 && y >= 32 && y <= 40) {
+        return [240, 244, 248];
+      }
+      // Bright cyan/sky-blue "COMENZARA" with anti-aliased edges (r ~ 60..95)
+      if (x >= 26 && x <= 130 && y >= 42 && y <= 54) {
+        return [68, 212, 248];
+      }
+      // Vertical/radial bluish spotlight beam sweeping gently across frames
+      const beamCenter = frameIdx === 0 ? 54 : 62;
+      if (Math.abs(x - beamCenter) <= 22) {
+        return [44, 62, 92];
+      }
+      return [12, 16, 24];
+    });
+
+    const res = analyzeVisualFramePair(buf, W, H);
+    assert.equal(res.status, 'slate_waiting');
+    assert.ok(res.confidence >= 0.9);
+  });
+
+  it('does not flag pre-match warm-lit studio talk show as slate_waiting', () => {
+    const buf = makeDualFrameBuffer((frameIdx, x, y) => {
+      // Studio desk & presenter with skin tones + warm lights moving
+      if (y >= 20 && y <= 62 && x >= 45 && x <= 115) {
+        const skinOffset = frameIdx * 4;
+        if (Math.abs(x - (80 + skinOffset)) < 16) {
+          return [210, 152, 122];
+        }
+        return [165, 92, 48];
+      }
+      return [24, 30, 48];
+    });
+
+    const res = analyzeVisualFramePair(buf, W, H);
+    assert.notEqual(res.status, 'slate_waiting');
+  });
 });

@@ -8,6 +8,19 @@ import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { FFMPEG_BIN } from './proxyUtils.ts';
+import { probeDvbStreamFromBuffer } from './dvbCodecProbe.ts';
+
+const segmentAudioIndexCache = new LruTtlCache<string, number>(120, 10 * 60 * 1000);
+
+function getSegmentStreamGroupKey(segmentUrl: string): string {
+  try {
+    const u = new URL(segmentUrl);
+    const dir = u.pathname.replace(/\/[^/]+$/, '');
+    return `${u.origin}${dir}`;
+  } catch {
+    return segmentUrl.replace(/[^/]+$/, '');
+  }
+}
 
 export const dvbAacSegmentCache = new LruTtlCache<string, { promise: Promise<Buffer>; ts: number }>(
   80,
@@ -95,6 +108,21 @@ export function remuxDvbTsToAacWithHealth(options: {
       throw new Error('Empty or truncated DVB TS segment');
     }
 
+    const groupKey = getSegmentStreamGroupKey(segmentUrl);
+    let selectedAudioIdx = segmentAudioIndexCache.get(groupKey);
+    if (selectedAudioIdx === undefined) {
+      const probedSeg = await probeDvbStreamFromBuffer(
+        rawBuf.subarray(0, Math.min(393_216, rawBuf.length))
+      ).catch(() => null);
+      if (probedSeg && probedSeg.hasAudio && typeof probedSeg.audioStreamIndex === 'number') {
+        selectedAudioIdx = probedSeg.audioStreamIndex;
+        segmentAudioIndexCache.set(groupKey, selectedAudioIdx);
+      } else {
+        selectedAudioIdx = 0;
+      }
+    }
+    const audioMapArg = `0:a:${Math.max(0, selectedAudioIdx)}?`;
+
     return await scheduleDvbTranscode(
       () =>
         new Promise<Buffer>((resolve, reject) => {
@@ -113,7 +141,7 @@ export function remuxDvbTsToAacWithHealth(options: {
             '-map',
             '0:v:0',
             '-map',
-            '0:a:0?',
+            audioMapArg,
             '-c:v',
             'copy',
             '-bsf:v',

@@ -1316,10 +1316,10 @@ export function registerPrePlaybackRoutes(app: Express): void {
           })),
           { tvMode: isTvClient }
         );
-        const preVisTargets = preVisPool.slice(0, isTvClient ? 3 : 4);
+        const preVisTargets = preVisPool.slice(0, isTvClient ? 4 : 5);
         const firstRoundBudgetMs = Math.max(
-          2_600,
-          Math.min(5_200, 10_800 - (Date.now() - routeStartedAt))
+          2_800,
+          Math.min(5_400, 10_800 - (Date.now() - routeStartedAt))
         );
 
         const firstRound = await Promise.race([
@@ -1335,13 +1335,14 @@ export function registerPrePlaybackRoutes(app: Express): void {
           new Promise<null>((r) => setTimeout(() => r(null), firstRoundBudgetMs)),
         ]);
 
-        // If every checked primary stream is a waiting slate and unprobed alive tracks remain, probe them too
-        const allCheckedSlates =
-          Array.isArray(firstRound) &&
-          firstRound.length > 0 &&
-          firstRound.every((vr) => vr?.status === 'slate_waiting');
-        if (allCheckedSlates && preVisPool.length > preVisTargets.length) {
-          const restTargets = preVisPool.slice(preVisTargets.length, preVisTargets.length + 4);
+        // If any checked tracks were slates/unknown and no confirmed live_match was found yet, probe remaining tracks too
+        const hasConfirmedLiveMatch =
+          Array.isArray(firstRound) && firstRound.some((vr) => vr?.status === 'live_match');
+        const hasSlateOrUnresolved =
+          !Array.isArray(firstRound) ||
+          firstRound.some((vr) => !vr || vr.status === 'slate_waiting' || vr.status === 'unknown');
+        if (!hasConfirmedLiveMatch && hasSlateOrUnresolved && preVisPool.length > preVisTargets.length) {
+          const restTargets = preVisPool.slice(preVisTargets.length, preVisTargets.length + 5);
           await Promise.race([
             Promise.all(
               restTargets.map((cand) =>
@@ -1352,7 +1353,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
                 }).catch(() => null)
               )
             ),
-            new Promise<null>((r) => setTimeout(() => r(null), 2_800)),
+            new Promise<null>((r) => setTimeout(() => r(null), 3_000)),
           ]);
         }
       }
@@ -1454,17 +1455,50 @@ export function registerPrePlaybackRoutes(app: Express): void {
           ...primaryMatch.verification,
           ...primaryEpgRes,
         };
-        const backupMatch =
+        const adaptTvPlayableUrl = (
+          rawPlayUrl: string,
+          verMeta?: PrePlaybackVerificationResult
+        ): string => {
+          if (!rawPlayUrl || !isTvClient) return rawPlayUrl;
+          if (rawPlayUrl.startsWith('/api/providers/live/')) {
+            const codec = String(verMeta?.audioCodec || '').toLowerCase();
+            const needsForceTranscode =
+              Boolean(verMeta?.mseIncompatible) ||
+              (Boolean(codec) && !['aac', 'mp3', 'mp4a'].includes(codec));
+            let next = rawPlayUrl;
+            if (needsForceTranscode) {
+              if (!/[?&]aac=1\b/i.test(next)) {
+                next += `${next.includes('?') ? '&' : '?'}aac=1`;
+              }
+              if (!/[?&]transcode=1\b/i.test(next)) {
+                next += '&transcode=1';
+              }
+            }
+            return next;
+          }
+          if (rawPlayUrl.startsWith('/api/hls-proxy') && !/[?&]aac=1\b/i.test(rawPlayUrl)) {
+            return `${rawPlayUrl}${rawPlayUrl.includes('?') ? '&' : '?'}aac=1`;
+          }
+          return rawPlayUrl;
+        };
+
+        const rawBackupMatch =
           playableAlive[1]?.resolvedStreamUrl ||
           playableAlive[1]?.tr.sourceUrl ||
           workingList.find((w) => w.origIdx !== primaryMatch.origIdx && !discardedSet.has(w.tr.sourceUrl))?.tr.sourceUrl ||
           null;
+        const backupMatch = rawBackupMatch
+          ? adaptTvPlayableUrl(rawBackupMatch, playableAlive[1]?.verification)
+          : null;
         const healthyBackupUrls = playableAlive
           .slice(1, 6)
-          .map((m) => m.resolvedStreamUrl || m.tr.sourceUrl)
+          .map((m) => adaptTvPlayableUrl(m.resolvedStreamUrl || m.tr.sourceUrl, m.verification))
           .filter(Boolean);
 
-        let resolvedStreamUrl = primaryMatch.resolvedStreamUrl || primaryMatch.tr.sourceUrl;
+        let resolvedStreamUrl = adaptTvPlayableUrl(
+          primaryMatch.resolvedStreamUrl || primaryMatch.tr.sourceUrl,
+          primaryMatch.verification
+        );
         if (!process.env.VITEST && !resolvedStreamUrl.startsWith('/api/providers/live/')) {
           let innerUrl = resolvedStreamUrl;
           if (resolvedStreamUrl.startsWith('/api/hls-proxy')) {

@@ -62,6 +62,12 @@ var tvAc3SupportCache = null;
 function supportsTvDolbyAc3() {
   if (tvAc3SupportCache !== null) return tvAc3SupportCache;
   try {
+    if (window.Hls && window.Hls.isSupported() && window.MediaSource && typeof window.MediaSource.isTypeSupported === 'function') {
+      var mseAc3 = window.MediaSource.isTypeSupported('audio/mp4; codecs="ac-3"');
+      var mseEc3 = window.MediaSource.isTypeSupported('audio/mp4; codecs="ec-3"');
+      tvAc3SupportCache = Boolean(mseAc3 || mseEc3);
+      return tvAc3SupportCache;
+    }
     if (typeof videoEl !== 'undefined' && videoEl && typeof videoEl.canPlayType === 'function') {
       var ac3 = videoEl.canPlayType('audio/mp4; codecs="ac-3"');
       var ec3 = videoEl.canPlayType('audio/mp4; codecs="ec-3"');
@@ -69,8 +75,8 @@ function supportsTvDolbyAc3() {
       return tvAc3SupportCache;
     }
   } catch (e) {}
-  tvAc3SupportCache = true;
-  return true;
+  tvAc3SupportCache = false;
+  return false;
 }
 
 function isTvAudioCodecUnsupported(tr) {
@@ -863,7 +869,13 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
       };
       xhrJson('POST', '/api/verify/preplay', bgPreplayReq, function (preErr, preData) {
         if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
+        var isAlreadyPlayingCleanly = Boolean(
+          videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && !videoEl.paused
+        );
         if (preData && preData.success === false && (preData.code === 'slate_waiting' || preData.code === 'no_working_stream')) {
+          if (isAlreadyPlayingCleanly && preData.code !== 'slate_waiting') {
+            return;
+          }
           showStandbyError(
             ch.name,
             preData.error || 'Todas las fuentes están en cartel de espera («La transmisión comenzará pronto») sin emisión.'
@@ -887,6 +899,9 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
           selectedTrackId: (bgCand && bgCand.id) || preData.selectedTrackId || ''
         });
         ch._activeBackupUrl = preData.backupStreamUrl || ch._activeBackupUrl || '';
+        if (isAlreadyPlayingCleanly) {
+          return;
+        }
         var resolvedForCompare = preData.resolvedStreamUrl;
         var curBaseUrl = String(currentUrl || '').replace(/([?&])abs=1(&|$)/, '$1').replace(/[?&]$/, '');
         var resBaseUrl = String(resolvedForCompare || '').replace(/([?&])abs=1(&|$)/, '$1').replace(/[?&]$/, '');
