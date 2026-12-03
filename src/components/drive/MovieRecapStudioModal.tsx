@@ -1114,9 +1114,23 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
               </div>
 
               {currentJob.error && (
-                <p className="text-xs text-rose-300 bg-rose-950/40 border border-rose-500/35 rounded-xl px-3 py-2">
-                  {currentJob.error}
-                </p>
+                <div className="text-xs text-rose-200 bg-rose-950/40 border border-rose-500/35 rounded-xl px-3 py-2 space-y-1">
+                  <p className="break-words">{currentJob.error}</p>
+                  {(currentJob.failedStage || currentJob.failureHttpStatus || currentJob.failureDetail) && (
+                    <p className="text-[10px] font-mono text-rose-300/80 break-words">
+                      {[
+                        currentJob.failedStage ? `Etapa: ${currentJob.failedStage}` : null,
+                        currentJob.failureHttpStatus ? `HTTP ${currentJob.failureHttpStatus}` : null,
+                        currentJob.failureFfmpegCode !== undefined
+                          ? `FFmpeg #${currentJob.failureFfmpegCode}`
+                          : null,
+                        currentJob.failureDetail || null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
+                </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

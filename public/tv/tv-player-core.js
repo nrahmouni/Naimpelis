@@ -245,7 +245,9 @@ function startLiveStallMonitor() {
           videoStableAnchorSince = nowMs;
         } else if (curT - videoStableAnchorTime >= 1.5 && nowMs - videoStableAnchorSince >= 3500) {
           videoStableTrackSaved = true;
-          saveTvGoodTrackIndex(activeLiveChannel.id, activeLiveTrackIdx);
+          if (activeLiveTrackIdx >= 0) {
+            saveTvGoodTrackIndex(activeLiveChannel.id, activeLiveTrackIdx);
+          }
         }
       }
       return;

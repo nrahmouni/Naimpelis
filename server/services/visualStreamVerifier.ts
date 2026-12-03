@@ -45,6 +45,7 @@ const MAX_CONCURRENT_VISUAL_PROBES = 4;
 const VISUAL_PROBE_TIMEOUT_MS = 4_200;
 
 const visualHealthCache = new LruTtlCache<string, VisualVerifyResult>(400, 45_000);
+const slateWaitingCooldownCache = new LruTtlCache<string, VisualVerifyResult>(400, 120_000);
 let activeVisualProbes = 0;
 const visualProbeWaitQueue: Array<() => void> = [];
 
@@ -88,13 +89,18 @@ function normalizeVisualCacheKey(rawUrl: string): string {
 export function getCachedVisualStatus(rawUrl: string): VisualVerifyResult | null {
   const key = normalizeVisualCacheKey(rawUrl);
   if (!key) return null;
-  return visualHealthCache.get(key) || null;
+  return visualHealthCache.get(key) || slateWaitingCooldownCache.get(key) || null;
 }
 
 export function setCachedVisualStatus(rawUrl: string, result: VisualVerifyResult): void {
   const key = normalizeVisualCacheKey(rawUrl);
   if (!key) return;
   visualHealthCache.set(key, result);
+  if (result.status === 'slate_waiting') {
+    slateWaitingCooldownCache.set(key, result);
+  } else {
+    slateWaitingCooldownCache.delete(key);
+  }
 }
 
 /**
@@ -166,10 +172,11 @@ export function analyzeVisualFramePair(
       // Perceived luminance (BT.601)
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const chromaDiff = Math.max(r, g, b) - Math.min(r, g, b);
-      // Detect synthetic lime/mint waiting-slate green graphics (e.g. "ESPERE POR FAVOR / COMENZARÁ")
+      // Detect synthetic lime & emerald-mint waiting-slate green graphics (e.g. "ESPERE POR FAVOR / LA TRANSMISIÓN COMENZARÁ PRONTO")
       const isSyntheticNeonGreen =
-        (g >= 188 && r < 110 && b < 110) ||
-        (g >= 155 && g - Math.max(r, b) >= 52 && Math.abs(r - b) <= 45) ||
+        (g >= 188 && r < 115 && b <= 165 && g - r >= 72) ||
+        (g >= 158 && b >= r - 8 && g - r >= 62 && g - b >= 18 && r < 125) ||
+        (g >= 155 && g - Math.max(r, b) >= 58 && Math.abs(r - b) <= 45) ||
         (g - Math.max(r, b) > 95 && b < 85);
 
       // Detect vivid cobalt blue AND cyan/sky-blue graphics (e.g. Movistar/DAZN "COMENZARÁ" waiting slate)
@@ -190,16 +197,17 @@ export function analyzeVisualFramePair(
       } else if (isSyntheticNeonGreen) {
         vividGreenPixels += 1;
       } else if (lum < 150 && b >= r + 4 && r < 122 && chromaDiff <= 70) {
-        // Cool dark-bluish radial spotlight glow typical of dark waiting slates
+        // Cool dark-bluish radial spotlight glow & thin diagonal scan lines typical of dark waiting slates
         coolDarkGlowPixels += 1;
       } else if (!(lum >= 185 && chromaDiff <= 45)) {
         otherChromaticPixels += 1;
       }
 
-      // Natural turf green heuristic (excludes pure dark #005200 artifacts and synthetic neon lime waiting slates)
+      // Natural turf green heuristic (excludes pure dark #005200 artifacts and synthetic lime/emerald-mint waiting slates)
       if (inPitchZone) {
         const isNaturalTurfGreen =
           !isSyntheticNeonGreen &&
+          !(g >= 155 && b >= r - 6 && g - r >= 55) &&
           g > r + 9 &&
           g > b + 12 &&
           g >= 54 &&
@@ -290,6 +298,22 @@ export function analyzeVisualFramePair(
       status: 'slate_waiting',
       confidence: 0.94,
       reason: 'Cartel de ajuste / barras de color detectadas',
+      metrics,
+    };
+  }
+  const vividGraphicRatio = vividBlueRatio + vividGreenRatio;
+  if (
+    darkOrCoolSlateRatio >= 0.62 &&
+    pitchGreenRatio < 0.06 &&
+    warmChromaticRatio < 0.025 &&
+    vividGraphicRatio >= 0.008 &&
+    otherChromaticRatio < 0.16 &&
+    frameDiffRatio < 0.12
+  ) {
+    return {
+      status: 'slate_waiting',
+      confidence: 0.96,
+      reason: 'Cartel verde/azul de espera detectado («Espere por favor · La transmisión comenzará pronto»)',
       metrics,
     };
   }

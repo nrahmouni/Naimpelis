@@ -13,18 +13,39 @@ import { channelHealthMonitor } from '../../services/channelHealthMonitor.ts';
 import { getPermanent247SportsMatches } from '../sports.ts';
 import { getBelixLiveChannels } from '../../services/belix/belixXtreamClient.ts';
 import { curateSportsTracks, getCuratedRbtvChannels } from '../../services/rbtv/rbtvLiveCurator.ts';
+import {
+  getAllWarmProviderCatalogs,
+  injectPriorityXtreamTracksIntoChannels,
+} from '../../services/providers/xtreamMultiProviderService.ts';
+import { getCachedVisualStatus } from '../../services/visualStreamVerifier.ts';
 
 interface CachedIptvSnapshot {
   channels: any[];
   byId: Map<string, any>;
   builtAt: number;
+  warmCount: number;
 }
 
 const IPTV_REGISTRY_CACHE_TTL_MS = 15_000;
 let cachedIptvSnapshot: CachedIptvSnapshot | null = null;
+const invalidationListeners = new Set<() => void>();
+
+export function onIptvCacheInvalidated(cb: () => void): () => void {
+  invalidationListeners.add(cb);
+  return () => {
+    invalidationListeners.delete(cb);
+  };
+}
 
 export function invalidateIptvChannelCache(): void {
   cachedIptvSnapshot = null;
+  for (const listener of invalidationListeners) {
+    try {
+      listener();
+    } catch {
+      // non-fatal cache listener error
+    }
+  }
 }
 
 export function getIptvChannelById(id: string): any | undefined {
@@ -34,7 +55,12 @@ export function getIptvChannelById(id: string): any | undefined {
 
 export function getAllIptvChannels(): any[] {
   const now = Date.now();
-  if (cachedIptvSnapshot && now - cachedIptvSnapshot.builtAt < IPTV_REGISTRY_CACHE_TTL_MS) {
+  const warmCount = getAllWarmProviderCatalogs().length;
+  if (
+    cachedIptvSnapshot &&
+    now - cachedIptvSnapshot.builtAt < IPTV_REGISTRY_CACHE_TTL_MS &&
+    cachedIptvSnapshot.warmCount === warmCount
+  ) {
     return cachedIptvSnapshot.channels;
   }
 
@@ -195,11 +221,28 @@ export function getAllIptvChannels(): any[] {
     combined.push(r);
   }
 
-  const prioritized = channelHealthMonitor.prioritizeChannels(combined);
+  const withPriorityXtream = injectPriorityXtreamTracksIntoChannels(combined).map((ch) => {
+    const tracks = Array.isArray(ch?.channels) ? ch.channels : [];
+    if (tracks.length <= 1) return ch;
+    const healthy: any[] = [];
+    const slateDemoted: any[] = [];
+    for (const tr of tracks) {
+      const src = String(tr?.sourceUrl || '').trim();
+      const vis = src ? getCachedVisualStatus(src) : null;
+      if (vis?.status === 'slate_waiting') {
+        slateDemoted.push(tr);
+      } else {
+        healthy.push(tr);
+      }
+    }
+    return slateDemoted.length > 0 ? { ...ch, channels: [...healthy, ...slateDemoted] } : ch;
+  });
+
+  const prioritized = channelHealthMonitor.prioritizeChannels(withPriorityXtream);
   const byId = new Map<string, any>();
   for (const ch of prioritized) {
     if (ch?.id) byId.set(ch.id, ch);
   }
-  cachedIptvSnapshot = { channels: prioritized, byId, builtAt: Date.now() };
+  cachedIptvSnapshot = { channels: prioritized, byId, builtAt: Date.now(), warmCount };
   return prioritized;
 }

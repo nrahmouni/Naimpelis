@@ -181,6 +181,36 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     };
   }, [authLoading, authUser]);
 
+  const attachRecapSubscription = useCallback(
+    (job: MovieRecapJobClient) => {
+      setActiveMovieRecapJob(job);
+      if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
+        return;
+      }
+      recapUnsubRef.current?.();
+      recapUnsubRef.current = useDriveStore
+        .getState()
+        .subscribeMovieRecapStream(job.id, (updated) => {
+          setActiveMovieRecapJob(updated);
+          if (updated.status === 'completed') {
+            void fetchStudioBootstrap(studioSession?.token || '')
+              .then((ws) => setWorkspace(ws))
+              .catch(() => {});
+            setStatusNotice({
+              type: 'info',
+              text: `Resumen completado: ${updated.title}. Ya disponible en Biblioteca.`,
+            });
+          } else if (updated.status === 'failed') {
+            setStatusNotice({
+              type: 'error',
+              text: updated.error || updated.statusMessage || `Error generando resumen de ${updated.title}.`,
+            });
+          }
+        });
+    },
+    [studioSession?.token]
+  );
+
   const refreshWorkspace = useCallback(async (tokenOverride?: string) => {
     const tk = tokenOverride || studioSession?.token;
     if (!tk) return;
@@ -188,6 +218,24 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     try {
       const data = await fetchStudioBootstrap(tk);
       setWorkspace(data);
+      const latestRecap = data.movieRecaps?.[0];
+      if (latestRecap) {
+        setActiveMovieRecapJob((prev) => {
+          if (!prev) {
+            if (
+              latestRecap.status === 'queued' ||
+              latestRecap.status === 'resolving' ||
+              latestRecap.status === 'rendering' ||
+              latestRecap.status === 'stitching'
+            ) {
+              queueMicrotask(() => attachRecapSubscription(latestRecap));
+            }
+            return latestRecap;
+          }
+          const matching = data.movieRecaps.find((r) => r.id === prev.id);
+          return matching || prev;
+        });
+      }
     } catch (err) {
       setStatusNotice({
         type: 'error',
@@ -196,7 +244,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     } finally {
       setLoadingWorkspace(false);
     }
-  }, [studioSession?.token]);
+  }, [studioSession?.token, attachRecapSubscription]);
 
   useEffect(() => {
     if (studioSession?.token) {
@@ -652,21 +700,23 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
   return (
     <div className="h-[100dvh] w-full bg-[#090A0F] text-zinc-100 flex flex-col overflow-hidden">
       {/* Zone 1 / 2 / 3 Top Broadcast Workstation Header */}
-      <header className="shrink-0 h-13 px-3 sm:px-4 bg-[#11131C] border-b border-white/[0.08] flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="shrink-0 h-13 px-2.5 sm:px-4 bg-[#11131C] border-b border-white/[0.08] flex items-center justify-between gap-1.5 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onExitStudio}
-            className="h-8 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            aria-label="Volver a RiffanTV"
+            className="h-8 px-2 sm:px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">RiffanTV</span>
           </button>
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <Clapperboard className="w-4 h-4 text-violet-400 shrink-0" />
             <div className="min-w-0">
-              <p className="text-xs font-bold tracking-wide text-white truncate">
-                ESTUDIO DE VÍDEO PRO
+              <p className="text-xs font-bold tracking-wide text-white whitespace-nowrap">
+                <span className="sm:hidden">Estudio Pro</span>
+                <span className="hidden sm:inline">ESTUDIO DE VÍDEO PRO</span>
               </p>
               <p className="text-[10px] font-mono text-zinc-400 truncate hidden md:block">
                 {studioSession.email}
@@ -706,12 +756,13 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
         </div>
 
         {/* Right Actions */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => void refreshWorkspace()}
             disabled={loadingWorkspace}
             title="Actualizar bibliotecas"
+            aria-label="Actualizar bibliotecas"
             className="h-8 w-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 flex items-center justify-center cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingWorkspace ? 'animate-spin' : ''}`} />
@@ -724,15 +775,16 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
               setMobilePane('inspector');
               void handleRenderMaster();
             }}
-            className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+            className="h-8 px-2.5 sm:px-3 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-3.5 h-3.5 shrink-0" />
             <span>Exportar MP4</span>
           </button>
           <button
             type="button"
             onClick={() => void onGoogleSignOut()}
             title="Cerrar sesión"
+            aria-label="Cerrar sesión"
             className="h-8 w-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -1027,26 +1079,31 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
               setStatusNotice(null);
               try {
                 const res = await launchStudioMovieRecap(studioSession.token, opts);
-                setActiveMovieRecapJob(res.job);
-                recapUnsubRef.current?.();
-                recapUnsubRef.current = useDriveStore
-                  .getState()
-                  .subscribeMovieRecapStream(res.job.id, (updated) => {
-                    setActiveMovieRecapJob(updated);
-                    if (updated.status === 'completed') {
-                      void refreshWorkspace();
-                      setStatusNotice({
-                        type: 'info',
-                        text: `Resumen completado: ${updated.title}. Ya disponible en Biblioteca.`,
-                      });
-                    }
-                  });
+                attachRecapSubscription(res.job);
               } catch (err) {
                 setStatusNotice({
                   type: 'error',
                   text: (err as Error)?.message || 'No se pudo iniciar el resumen IA.',
                 });
               }
+            }}
+            onCancelMovieRecap={async (jobId) => {
+              const cancelled = await useDriveStore.getState().cancelMovieRecap(jobId);
+              if (cancelled) {
+                setActiveMovieRecapJob(cancelled);
+              }
+            }}
+            onAddMovieRecapMasterToTimeline={(job) => {
+              if (!job.masterUrl) return;
+              handleAddClipToTimeline({
+                sourceKind: 'movie_recap',
+                sourceId: job.id,
+                partKey: 'master',
+                label: `Resumen ${job.title}`,
+                durationSec: job.masterDurationSec || job.totalTargetSec || 60,
+                previewVideoUrl: job.masterUrl,
+                posterUrl: job.posterUrl,
+              });
             }}
             matchRecapSeed={matchRecapSeed}
             matchRecapBusy={matchRecapBusy}

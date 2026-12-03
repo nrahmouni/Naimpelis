@@ -53,17 +53,6 @@ var isTizenDevice =
 try {
   if (isTizenDevice) localStorage.setItem('naim_is_tizen_tv', '1');
 } catch (e) {}
-var isSmartTvUa = isWebOsDevice || isLgWebOsUa || isTizenDevice || /Tizen|SMART-TV|GoogleTV|Android TV|BRAVIA|AFT|VIDAA/i.test(uaStr);
-try {
-  if (isSmartTvUa && document.documentElement) {
-    var tvCls = document.documentElement.className || '';
-    if (tvCls.indexOf('is-smart-tv') === -1) tvCls += (tvCls ? ' ' : '') + 'is-smart-tv';
-    if (isTizenDevice && tvCls.indexOf('is-tizen-tv') === -1) tvCls += ' is-tizen-tv';
-    if (isWebOsDevice && tvCls.indexOf('is-webos-tv') === -1) tvCls += ' is-webos-tv';
-    document.documentElement.className = tvCls;
-  }
-} catch (e) {}
-
 var installedApkCode = 0;
 try {
   var apkvMatch = searchStr.match(/[?&]apkv=(\d+)/);
@@ -71,6 +60,39 @@ try {
   if (apkvMatch && apkvMatch[1]) {
     installedApkCode = Number(apkvMatch[1]);
     localStorage.setItem(TV_APK_STORAGE_KEY, String(installedApkCode));
+  }
+} catch (e) {}
+
+var isGoogleTvUa = /GoogleTV|Android TV|BRAVIA|SHIELD Android TV|AFT[A-Z0-9]|MiBox|Chromecast/i.test(uaStr);
+var isExplicitNonGoogleTv = /[?&](?:googletv=0|androidtv=0)\b/i.test(searchStr);
+var storedGoogleTvFlag = false;
+try {
+  if (isExplicitNonGoogleTv) localStorage.removeItem('naim_is_google_tv');
+  else storedGoogleTvFlag = localStorage.getItem('naim_is_google_tv') === '1';
+} catch (e) {}
+var isGoogleTvDevice =
+  !isWebOsDevice &&
+  !isTizenDevice &&
+  !isExplicitNonGoogleTv &&
+  (isGoogleTvUa ||
+    storedGoogleTvFlag ||
+    installedApkCode > 0 ||
+    (typeof window !== 'undefined' &&
+      (Boolean(window.__RIFFAN_GOOGLE_TV__) || Boolean(window.RiffanNativeTv))) ||
+    /[?&](?:googletv=1|androidtv=1|platform=googletv|platform=androidtv)\b/i.test(searchStr));
+try {
+  if (isGoogleTvDevice) localStorage.setItem('naim_is_google_tv', '1');
+} catch (e) {}
+
+var isSmartTvUa = isWebOsDevice || isLgWebOsUa || isTizenDevice || isGoogleTvDevice || /Tizen|SMART-TV|GoogleTV|Android TV|BRAVIA|AFT|VIDAA/i.test(uaStr);
+try {
+  if (isSmartTvUa && document.documentElement) {
+    var tvCls = document.documentElement.className || '';
+    if (tvCls.indexOf('is-smart-tv') === -1) tvCls += (tvCls ? ' ' : '') + 'is-smart-tv';
+    if (isTizenDevice && tvCls.indexOf('is-tizen-tv') === -1) tvCls += ' is-tizen-tv';
+    if (isWebOsDevice && tvCls.indexOf('is-webos-tv') === -1) tvCls += ' is-webos-tv';
+    if (isGoogleTvDevice && tvCls.indexOf('is-google-tv') === -1) tvCls += ' is-google-tv';
+    document.documentElement.className = tvCls;
   }
 } catch (e) {}
 

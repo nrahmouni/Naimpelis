@@ -83,6 +83,17 @@ export interface MovieRecapChapterMarker {
   summary?: string;
 }
 
+export type MovieRecapFailedStage =
+  | 'resolving'
+  | 'probe'
+  | 'keyframe_snap'
+  | 'hls_prefetch'
+  | 'scene_copy'
+  | 'scene_transcode'
+  | 'concat_part'
+  | 'concat_master'
+  | 'unknown';
+
 export interface MovieRecapJobClient {
   id: string;
   tmdbId?: number;
@@ -103,6 +114,11 @@ export interface MovieRecapJobClient {
   progressPct: number;
   statusMessage: string;
   error?: string;
+  failedStage?: MovieRecapFailedStage;
+  failureHttpStatus?: number;
+  failureFfmpegCode?: number;
+  failureCandidateLabel?: string;
+  failureDetail?: string;
   sourceDurationSec: number;
   totalTargetSec: number;
   createdAt: number;

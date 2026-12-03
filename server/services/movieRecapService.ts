@@ -2,8 +2,10 @@ import crypto from 'crypto';
 import { EventEmitter } from 'events';
 import { execFile } from 'child_process';
 import fs from 'fs';
+import http from 'http';
 import os from 'os';
 import path from 'path';
+import { Readable } from 'stream';
 import { GoogleGenAI, Type } from '@google/genai';
 import { ENV } from '../config/env.ts';
 import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
@@ -65,6 +67,17 @@ export interface MovieRecapPartStatus {
   error?: string;
 }
 
+export type MovieRecapFailedStage =
+  | 'resolving'
+  | 'probe'
+  | 'keyframe_snap'
+  | 'hls_prefetch'
+  | 'scene_copy'
+  | 'scene_transcode'
+  | 'concat_part'
+  | 'concat_master'
+  | 'unknown';
+
 export interface MovieRecapJobRecord {
   id: string;
   tmdbId?: number;
@@ -88,6 +101,11 @@ export interface MovieRecapJobRecord {
   progressPct: number;
   statusMessage: string;
   error?: string;
+  failedStage?: MovieRecapFailedStage;
+  failureHttpStatus?: number;
+  failureFfmpegCode?: number;
+  failureCandidateLabel?: string;
+  failureDetail?: string;
   sourceDurationSec: number;
   totalTargetSec: number;
   createdAt: number;
@@ -253,6 +271,93 @@ export function normalizePartLayout(
   return resolveDefaultPartLayoutForDuration(durationMin);
 }
 
+export function scrubTechnicalDetail(raw: unknown): string {
+  const text = raw instanceof Error ? raw.message : String(raw || '');
+  return text
+    .replace(/https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/[^\s"']*)?/gi, '[proxy-local]')
+    .replace(/https?:\/\/([^/\s"']+)(?:\/[^\s"']*)?/gi, '[origen:$1]')
+    .replace(/(?:token|key|sig|signature|auth|url)=[^&\s"']+/gi, '[redacted]')
+    .replace(/\b127\.0\.0\.1(?::\d+)?\b/g, '[local]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+}
+
+export class RecapStageError extends Error {
+  stage: MovieRecapFailedStage;
+  httpStatus?: number;
+  ffmpegCode?: number;
+  candidateLabel?: string;
+  detail?: string;
+
+  constructor(
+    stage: MovieRecapFailedStage,
+    message: string,
+    opts?: {
+      httpStatus?: number;
+      ffmpegCode?: number;
+      candidateLabel?: string;
+      detail?: string;
+    }
+  ) {
+    super(message);
+    this.name = 'RecapStageError';
+    this.stage = stage;
+    this.httpStatus = opts?.httpStatus;
+    this.ffmpegCode = opts?.ffmpegCode;
+    this.candidateLabel = opts?.candidateLabel;
+    this.detail = opts?.detail ? scrubTechnicalDetail(opts.detail) : scrubTechnicalDetail(message);
+  }
+}
+
+export function extractFfmpegFailureMeta(raw: unknown): {
+  httpStatus?: number;
+  ffmpegCode?: number;
+  detail: string;
+} {
+  const text = raw instanceof Error ? raw.message : String(raw || '');
+  const httpMatch = text.match(
+    /(?:http(?: error)?\s*[:=]?\s*|status(?: code)?\s*[:=]?\s*|returned\s+)(401|403|404|410|416|429|500|502|503|504)\b/i
+  );
+  const codeMatch = text.match(/exited(?:\s+with\s+code)?\s+(-?\d+)/i);
+  return {
+    httpStatus: httpMatch ? Number(httpMatch[1]) : undefined,
+    ffmpegCode: codeMatch ? Number(codeMatch[1]) : undefined,
+    detail: scrubTechnicalDetail(text),
+  };
+}
+
+export function extractRecapFailureDiagnostics(
+  err: unknown,
+  fallbackStage: MovieRecapFailedStage = 'unknown',
+  fallbackCandidateLabel?: string
+): {
+  failedStage: MovieRecapFailedStage;
+  failureHttpStatus?: number;
+  failureFfmpegCode?: number;
+  failureCandidateLabel?: string;
+  failureDetail: string;
+} {
+  if (err instanceof RecapStageError) {
+    const parsed = extractFfmpegFailureMeta(err.detail || err.message);
+    return {
+      failedStage: err.stage || fallbackStage,
+      failureHttpStatus: err.httpStatus ?? parsed.httpStatus,
+      failureFfmpegCode: err.ffmpegCode ?? parsed.ffmpegCode,
+      failureCandidateLabel: err.candidateLabel || fallbackCandidateLabel,
+      failureDetail: scrubTechnicalDetail(err.detail || err.message),
+    };
+  }
+  const parsed = extractFfmpegFailureMeta(err);
+  return {
+    failedStage: fallbackStage,
+    failureHttpStatus: parsed.httpStatus,
+    failureFfmpegCode: parsed.ffmpegCode,
+    failureCandidateLabel: fallbackCandidateLabel,
+    failureDetail: parsed.detail,
+  };
+}
+
 export function sanitizeUserFacingMovieRecapError(raw: unknown): string {
   const text = raw instanceof Error ? raw.message : String(raw || '');
   const low = text.toLowerCase();
@@ -394,13 +499,41 @@ function isLocalLoopbackApiUrl(rawUrl: string): boolean {
   }
 }
 
-interface ResolvedRecapStreamCandidate {
-  streamUrl: string;
-  headersArgs: string[];
-  resolvedLang: string;
+function isAllowedLoopbackRecapUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') return false;
+    if (isLocalLoopbackApiUrl(rawUrl)) return true;
+    return Boolean(process.env.VITEST || process.env.NODE_ENV === 'test');
+  } catch {
+    return false;
+  }
 }
 
-function buildStreamCandidateFromUrl(
+export interface ResolvedRecapStreamCandidate {
+  streamUrl: string;
+  headers: Record<string, string>;
+  headersArgs: string[];
+  resolvedLang: string;
+  candidateLabel: string;
+}
+
+function formatSafeCandidateLabel(rawUrl: string): string {
+  try {
+    const u = new URL(rawUrl);
+    if (u.pathname.startsWith('/api/')) {
+      return `proxy${u.pathname.replace(/[^a-z0-9/_-]/gi, '').slice(0, 28)}`;
+    }
+    const stem = u.pathname.split('/').filter(Boolean).pop() || '';
+    const safeStem = stem.replace(/[^a-z0-9._-]/gi, '').slice(0, 20);
+    return safeStem ? `${u.hostname}/${safeStem}` : u.hostname;
+  } catch {
+    return 'origen-video';
+  }
+}
+
+export function buildStreamCandidateFromUrl(
   rawUrl: string,
   preferLang: string,
   explicitHeaders?: Record<string, string>
@@ -408,10 +541,21 @@ function buildStreamCandidateFromUrl(
   const finalUrl = normalizePlayableUrl(rawUrl);
   if (!finalUrl) return null;
   if (isLocalLoopbackApiUrl(finalUrl)) {
+    const ua =
+      explicitHeaders?.['User-Agent'] || explicitHeaders?.['user-agent'] || CHROME_UA;
+    const ref = explicitHeaders?.Referer || explicitHeaders?.referer || '';
+    const headers: Record<string, string> = { 'User-Agent': ua };
+    const headersArgs = ['-user_agent', ua];
+    if (ref) {
+      headers.Referer = ref;
+      headersArgs.push('-headers', `Referer: ${ref}\r\n`);
+    }
     return {
       streamUrl: finalUrl,
-      headersArgs: ['-user_agent', CHROME_UA],
+      headers,
+      headersArgs,
       resolvedLang: preferLang,
+      candidateLabel: formatSafeCandidateLabel(finalUrl),
     };
   }
   try {
@@ -426,83 +570,167 @@ function buildStreamCandidateFromUrl(
       explicitHeaders?.['User-Agent'] ||
       explicitHeaders?.['user-agent'] ||
       getPreferredUpstreamUa(finalUrl);
+    const headers: Record<string, string> = {
+      'User-Agent': ua,
+      ...(ref ? { Referer: ref } : {}),
+    };
     const headersArgs = ['-user_agent', ua];
     if (ref) {
       headersArgs.push('-headers', `Referer: ${ref}\r\n`);
     }
     return {
       streamUrl: parsedFinal.href,
+      headers,
       headersArgs,
       resolvedLang: preferLang,
+      candidateLabel: formatSafeCandidateLabel(parsedFinal.href),
     };
   } catch {
     return null;
   }
 }
 
-async function probeRecapStreamCandidateHealth(
+function isLikelyHtmlBuffer(buf: Buffer): boolean {
+  if (!buf || buf.length === 0) return false;
+  const head = buf.subarray(0, 280).toString('utf8');
+  return /<!doctype|<html|<head|<title|502 bad gateway|404 not found|403 forbidden|access denied/i.test(
+    head
+  );
+}
+
+export async function probeRecapStreamCandidateHealth(
   cand: ResolvedRecapStreamCandidate,
   signal?: AbortSignal
 ): Promise<{
   healthy: boolean;
   hlsTimeline: HlsMovieTimeline | null;
   durationSec: number | null;
+  httpStatus?: number;
+  reason?: string;
 }> {
-  if (signal?.aborted) return { healthy: false, hlsTimeline: null, durationSec: null };
+  if (signal?.aborted) {
+    return { healthy: false, hlsTimeline: null, durationSec: null, reason: 'aborted' };
+  }
+
   if (cand.streamUrl.includes('.m3u8') || cand.streamUrl.includes('/api/hls-proxy')) {
-    const timeline = await parseHlsMovieTimeline(cand.streamUrl).catch(() => null);
-    if (timeline && timeline.segments.length >= 4) {
-      // Probe first & middle segment to verify upstream actually serves media (avoids mid-job 502)
-      const firstSeg = timeline.segments[0];
-      const midSeg = timeline.segments[Math.floor(timeline.segments.length / 2)];
-      const [b1, b2] = await Promise.all([
-        fetchBinarySafe(firstSeg.url, timeline.headers, firstSeg.url.startsWith(getLocalOrigin())),
-        fetchBinarySafe(midSeg.url, timeline.headers, midSeg.url.startsWith(getLocalOrigin())),
-      ]);
-      const isRealMediaSegment = (b: Buffer | null): boolean => {
-        if (!b || b.length < 2048) return false;
-        const head = b.subarray(0, 256).toString('utf8');
-        if (/<!doctype|<html|<head|<title|502 bad gateway|404 not found/i.test(head)) return false;
-        return true;
+    const parsedHls = await parseHlsMovieTimelineWithStatus(cand.streamUrl, cand.headers);
+    if (!parsedHls.timeline) {
+      return {
+        healthy: false,
+        hlsTimeline: null,
+        durationSec: null,
+        httpStatus: parsedHls.httpStatus,
+        reason: parsedHls.reason || 'hls_playlist_unavailable',
       };
-      if (isRealMediaSegment(b1) || isRealMediaSegment(b2)) {
+    }
+    const timeline = parsedHls.timeline;
+    const len = timeline.segments.length;
+    const probeIndices = Array.from(
+      new Set([0, Math.floor(len * 0.45), Math.floor(len * 0.78)])
+    );
+    const probeResults = await Promise.all(
+      probeIndices.map((idx) =>
+        fetchBinaryWithStatus(
+          timeline.segments[idx].url,
+          timeline.headers,
+          timeline.segments[idx].url.startsWith(getLocalOrigin()),
+          7500
+        )
+      )
+    );
+    for (let i = 0; i < probeResults.length; i += 1) {
+      const res = probeResults[i];
+      const segIdx = probeIndices[i];
+      if (!res.ok || !res.data || res.data.length < 512 || res.contentType.includes('text/html') || isLikelyHtmlBuffer(res.data)) {
         return {
-          healthy: true,
-          hlsTimeline: timeline,
-          durationSec: timeline.totalDurationSec,
+          healthy: false,
+          hlsTimeline: null,
+          durationSec: null,
+          httpStatus: res.status || undefined,
+          reason: `hls_segment_${segIdx}_unhealthy_${res.status || 'invalid'}`,
         };
       }
-      return { healthy: false, hlsTimeline: null, durationSec: null };
+    }
+    return {
+      healthy: true,
+      hlsTimeline: timeline,
+      durationSec: timeline.totalDurationSec,
+    };
+  }
+
+  // Probe duration AND HTTP parity across start + mid-file byte ranges so 403/502 on mid-seek fails here, not at Scene 1 20%
+  const probeDurRes = await probeRemoteStreamDurationDetailed(cand.streamUrl, cand.headersArgs);
+  const dur = probeDurRes.durationSec;
+  if (dur !== null && dur < 300) {
+    return {
+      healthy: false,
+      hlsTimeline: null,
+      durationSec: null,
+      reason: `duration_too_short_${Math.round(dur)}s`,
+    };
+  }
+
+  const headRange = await fetchBinaryWithStatus(
+    cand.streamUrl,
+    cand.headers,
+    cand.streamUrl.startsWith(getLocalOrigin()),
+    6500,
+    'bytes=0-2047'
+  );
+  if (!headRange.ok || !headRange.data || headRange.contentType.includes('text/html') || isLikelyHtmlBuffer(headRange.data)) {
+    return {
+      healthy: false,
+      hlsTimeline: null,
+      durationSec: null,
+      httpStatus: headRange.status || probeDurRes.httpStatus,
+      reason: `head_range_failed_${headRange.status || probeDurRes.httpStatus || 'network'}`,
+    };
+  }
+
+  const totalMatch = headRange.contentRange.match(/\/(\d+)$/);
+  const totalBytes = totalMatch ? Number(totalMatch[1]) : headRange.contentLength;
+
+  if (totalBytes > 8192) {
+    const midOffset = Math.max(2048, Math.floor(totalBytes * 0.55));
+    const midEnd = Math.min(totalBytes - 1, midOffset + 2047);
+    const midRange = await fetchBinaryWithStatus(
+      cand.streamUrl,
+      cand.headers,
+      cand.streamUrl.startsWith(getLocalOrigin()),
+      6500,
+      `bytes=${midOffset}-${midEnd}`
+    );
+    if (
+      midRange.status !== 206 ||
+      !midRange.data ||
+      midRange.data.length === 0 ||
+      midRange.contentType.includes('text/html') ||
+      isLikelyHtmlBuffer(midRange.data)
+    ) {
+      return {
+        healthy: false,
+        hlsTimeline: null,
+        durationSec: null,
+        httpStatus: midRange.status || undefined,
+        reason: `mid_range_seek_failed_${midRange.status || 'no_206'}`,
+      };
     }
   }
-  const dur = await probeRemoteStreamDurationSec(cand.streamUrl, cand.headersArgs);
+
   if (dur && dur >= 300) {
     return { healthy: true, hlsTimeline: null, durationSec: dur };
   }
-  if (dur !== null && dur < 300) {
-    // Definitively reject stub/sample clips (< 5 min)
-    return { healthy: false, hlsTimeline: null, durationSec: null };
+  if (totalBytes > 50 * 1024 * 1024) {
+    return { healthy: true, hlsTimeline: null, durationSec: null };
   }
-  // Fallback byte-range check for huge direct MP4/MKV streams where ffprobe timed out
-  try {
-    const r = await fetch(cand.streamUrl, {
-      headers: { Range: 'bytes=0-2047', 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(6000),
-    });
-    if (r.ok || r.status === 206) {
-      const ct = (r.headers.get('content-type') || '').toLowerCase();
-      const cr = r.headers.get('content-range') || '';
-      const cl = Number(r.headers.get('content-length') || 0);
-      const totalMatch = cr.match(/\/(\d+)$/);
-      const totalBytes = totalMatch ? Number(totalMatch[1]) : cl;
-      if (!ct.includes('text/html') && totalBytes > 50 * 1024 * 1024) {
-        return { healthy: true, hlsTimeline: null, durationSec: null };
-      }
-    }
-  } catch {
-    // unhealthy
-  }
-  return { healthy: false, hlsTimeline: null, durationSec: null };
+
+  return {
+    healthy: false,
+    hlsTimeline: null,
+    durationSec: null,
+    httpStatus: probeDurRes.httpStatus,
+    reason: dur === null ? 'ffprobe_duration_missing_and_small_file' : 'unhealthy_stream',
+  };
 }
 
 async function resolveMovieStreamCandidatesForRecap(
@@ -645,7 +873,10 @@ async function resolveMovieStreamForRecap(
   return candidates[0] || null;
 }
 
-function probeRemoteStreamDurationSec(streamUrl: string, headersArgs: string[]): Promise<number | null> {
+function probeRemoteStreamDurationDetailed(
+  streamUrl: string,
+  headersArgs: string[]
+): Promise<{ durationSec: number | null; httpStatus?: number }> {
   return new Promise((resolve) => {
     const args = [
       '-v',
@@ -657,13 +888,14 @@ function probeRemoteStreamDurationSec(streamUrl: string, headersArgs: string[]):
       'default=nw=1:nk=1',
       streamUrl,
     ];
-    execFile(FFPROBE_BIN, args, { timeout: 12_000 }, (err, stdout) => {
+    execFile(FFPROBE_BIN, args, { timeout: 12_000 }, (err, stdout, stderr) => {
       if (err) {
-        resolve(null);
+        const meta = extractFfmpegFailureMeta(`${err.message} ${String(stderr || '')}`);
+        resolve({ durationSec: null, httpStatus: meta.httpStatus });
         return;
       }
       const val = Number.parseFloat(String(stdout || '').trim());
-      resolve(Number.isFinite(val) && val > 60 ? val : null);
+      resolve({ durationSec: Number.isFinite(val) && val > 60 ? val : null });
     });
   });
 }
@@ -682,62 +914,152 @@ interface HlsMovieTimeline {
   isLocal: boolean;
 }
 
-async function fetchTextSafe(
-  url: string,
-  headers: Record<string, string>,
-  isLocal: boolean
-): Promise<{ text: string; finalUrl: string } | null> {
-  if (!isLocal) {
-    const check = await validateSafeOutboundUrl(url).catch(() => ({ safe: false as const }));
-    if (check.safe) {
-      const r = await streamingFetch(check.url.href, { headers, timeoutMs: 5500 });
-      if (!r.ok) return null;
-      return { text: await r.text(), finalUrl: r.url || check.url.href };
-    }
-  }
-  const r = await fetch(url, { headers, signal: AbortSignal.timeout(5500) });
-  if (!r.ok) return null;
-  return { text: await r.text(), finalUrl: r.url || url };
+interface FetchBinaryResult {
+  ok: boolean;
+  status: number;
+  data: Buffer | null;
+  contentType: string;
+  contentRange: string;
+  contentLength: number;
 }
 
-async function fetchBinarySafe(
+async function fetchWithOutboundPolicy(
   url: string,
   headers: Record<string, string>,
-  isLocal: boolean
-): Promise<Buffer | null> {
-  if (!isLocal) {
-    const check = await validateSafeOutboundUrl(url).catch(() => ({ safe: false as const }));
-    if (check.safe) {
-      const r = await streamingFetch(check.url.href, { headers, timeoutMs: 8500 });
-      if (!r.ok) return null;
-      const ab = await r.arrayBuffer();
-      if (ab.byteLength === 0 || ab.byteLength > 20 * 1024 * 1024) return null;
-      return Buffer.from(ab);
-    }
+  isLocal: boolean,
+  timeoutMs: number
+): Promise<Response | null> {
+  if (isLocal || isAllowedLoopbackRecapUrl(url)) {
+    return fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
   }
-  const r = await fetch(url, { headers, signal: AbortSignal.timeout(8500) });
-  if (!r.ok) return null;
-  const ab = await r.arrayBuffer();
-  if (ab.byteLength === 0 || ab.byteLength > 20 * 1024 * 1024) return null;
-  return Buffer.from(ab);
-}
-
-async function parseHlsMovieTimeline(streamUrl: string): Promise<HlsMovieTimeline | null> {
-  if (!streamUrl.includes('.m3u8') && !streamUrl.includes('/api/hls-proxy')) {
+  const check = await validateSafeOutboundUrl(url).catch(() => ({ safe: false as const }));
+  if (!check.safe) {
     return null;
+  }
+  return streamingFetch(check.url.href, { headers, timeoutMs });
+}
+
+async function fetchTextSafeWithStatus(
+  url: string,
+  headers: Record<string, string>,
+  isLocal: boolean,
+  timeoutMs = 5500
+): Promise<{ ok: boolean; status: number; text: string; finalUrl: string }> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const r = await fetchWithOutboundPolicy(url, headers, isLocal, timeoutMs);
+      if (!r) return { ok: false, status: 403, text: '', finalUrl: url };
+      const text = await r.text();
+      if (r.ok) {
+        return { ok: true, status: r.status, text, finalUrl: r.url || url };
+      }
+      if ((r.status === 502 || r.status === 503 || r.status === 504) && attempt === 0) {
+        await new Promise((res) => setTimeout(res, 220));
+        continue;
+      }
+      return { ok: false, status: r.status, text, finalUrl: r.url || url };
+    } catch {
+      if (attempt === 0) {
+        await new Promise((res) => setTimeout(res, 220));
+        continue;
+      }
+    }
+  }
+  return { ok: false, status: 0, text: '', finalUrl: url };
+}
+
+async function fetchBinaryWithStatus(
+  url: string,
+  headers: Record<string, string>,
+  isLocal: boolean,
+  timeoutMs = 8500,
+  rangeHeader?: string
+): Promise<FetchBinaryResult> {
+  const reqHeaders = rangeHeader ? { ...headers, Range: rangeHeader } : headers;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const r = await fetchWithOutboundPolicy(url, reqHeaders, isLocal, timeoutMs);
+      if (!r) {
+        return { ok: false, status: 403, data: null, contentType: '', contentRange: '', contentLength: 0 };
+      }
+      const contentType = (r.headers.get('content-type') || '').toLowerCase();
+      const contentRange = r.headers.get('content-range') || '';
+      const contentLength = Number(r.headers.get('content-length') || 0);
+      if (!r.ok && r.status !== 206) {
+        if ((r.status === 502 || r.status === 503 || r.status === 504) && attempt === 0) {
+          await new Promise((res) => setTimeout(res, 220));
+          continue;
+        }
+        return {
+          ok: false,
+          status: r.status,
+          data: null,
+          contentType,
+          contentRange,
+          contentLength,
+        };
+      }
+      const ab = await r.arrayBuffer();
+      if (ab.byteLength === 0 || ab.byteLength > 20 * 1024 * 1024) {
+        return {
+          ok: false,
+          status: r.status,
+          data: null,
+          contentType,
+          contentRange,
+          contentLength,
+        };
+      }
+      return {
+        ok: true,
+        status: r.status,
+        data: Buffer.from(ab),
+        contentType,
+        contentRange,
+        contentLength,
+      };
+    } catch {
+      if (attempt === 0) {
+        await new Promise((res) => setTimeout(res, 220));
+        continue;
+      }
+    }
+  }
+  return { ok: false, status: 0, data: null, contentType: '', contentRange: '', contentLength: 0 };
+}
+
+async function parseHlsMovieTimelineWithStatus(
+  streamUrl: string,
+  candidateHeaders?: Record<string, string>
+): Promise<{ timeline: HlsMovieTimeline | null; httpStatus?: number; reason?: string }> {
+  if (!streamUrl.includes('.m3u8') && !streamUrl.includes('/api/hls-proxy')) {
+    return { timeline: null, reason: 'not_hls' };
   }
   const isLocal = streamUrl.startsWith(getLocalOrigin());
   const headers: Record<string, string> = {
-    'User-Agent': getPreferredUpstreamUa(streamUrl),
+    'User-Agent':
+      candidateHeaders?.['User-Agent'] ||
+      candidateHeaders?.['user-agent'] ||
+      getPreferredUpstreamUa(streamUrl),
     Accept: '*/*',
   };
-  if (!isLocal) {
-    headers.Referer = resolveKnownUpstreamReferer(streamUrl) || `${new URL(streamUrl).origin}/`;
+  const resolvedRef =
+    candidateHeaders?.Referer ||
+    candidateHeaders?.referer ||
+    (!isLocal ? resolveKnownUpstreamReferer(streamUrl) || `${new URL(streamUrl).origin}/` : '');
+  if (resolvedRef) {
+    headers.Referer = resolvedRef;
   }
 
   try {
-    let cur = await fetchTextSafe(streamUrl, headers, isLocal);
-    if (!cur || !cur.text.includes('#EXTM3U')) return null;
+    let cur = await fetchTextSafeWithStatus(streamUrl, headers, isLocal);
+    if (!cur.ok || !cur.text.includes('#EXTM3U')) {
+      return {
+        timeline: null,
+        httpStatus: cur.status || undefined,
+        reason: cur.ok ? 'invalid_m3u8_header' : `hls_manifest_http_${cur.status || 'err'}`,
+      };
+    }
 
     if (cur.text.includes('#EXT-X-STREAM-INF')) {
       const lines = cur.text.split(/\r?\n/).map((l) => l.trim());
@@ -757,13 +1079,19 @@ async function parseHlsMovieTimeline(streamUrl: string): Promise<HlsMovieTimelin
           }
         }
       }
-      if (!bestUrl) return null;
-      cur = await fetchTextSafe(bestUrl, headers, bestUrl.startsWith(getLocalOrigin()));
-      if (!cur || !cur.text.includes('#EXTM3U')) return null;
+      if (!bestUrl) return { timeline: null, reason: 'hls_variant_missing' };
+      cur = await fetchTextSafeWithStatus(bestUrl, headers, bestUrl.startsWith(getLocalOrigin()));
+      if (!cur.ok || !cur.text.includes('#EXTM3U')) {
+        return {
+          timeline: null,
+          httpStatus: cur.status || undefined,
+          reason: cur.ok ? 'invalid_variant_m3u8' : `hls_variant_http_${cur.status || 'err'}`,
+        };
+      }
     }
 
     if (/#EXT-X-KEY:/i.test(cur.text)) {
-      return null;
+      return { timeline: null, reason: 'encrypted_hls_unsupported' };
     }
 
     const lines = cur.text.split(/\r?\n/).map((l) => l.trim());
@@ -791,17 +1119,29 @@ async function parseHlsMovieTimeline(streamUrl: string): Promise<HlsMovieTimelin
       }
     }
 
-    if (segments.length < 4 || accSec < 120) return null;
+    if (segments.length < 4 || accSec < 120) {
+      return { timeline: null, reason: 'hls_too_short' };
+    }
     return {
-      initUrl,
-      segments,
-      totalDurationSec: accSec,
-      headers,
-      isLocal: cur.finalUrl.startsWith(getLocalOrigin()),
+      timeline: {
+        initUrl,
+        segments,
+        totalDurationSec: accSec,
+        headers,
+        isLocal: cur.finalUrl.startsWith(getLocalOrigin()),
+      },
     };
   } catch {
-    return null;
+    return { timeline: null, reason: 'hls_parse_exception' };
   }
+}
+
+async function parseHlsMovieTimeline(
+  streamUrl: string,
+  candidateHeaders?: Record<string, string>
+): Promise<HlsMovieTimeline | null> {
+  const res = await parseHlsMovieTimelineWithStatus(streamUrl, candidateHeaders);
+  return res.timeline;
 }
 
 const ACT_WINDOWS_2: Array<[number, number]> = [
@@ -1600,9 +1940,186 @@ async function runSceneTranscodeFfmpeg(opts: {
   await runFfmpegClipRenderWithTextFallback(args, isLocalInput ? 45_000 : 120_000, { signal });
 }
 
-async function renderSceneSegmentFast(opts: {
+interface LocalRangeProxyTracker {
+  lastFailureStatus?: number;
+  lastFailureReason?: string;
+}
+
+async function withLocalSceneRangeProxy<T>(
+  upstreamUrl: string,
+  upstreamHeaders: Record<string, string>,
+  candidateLabel: string,
+  signal: AbortSignal | undefined,
+  fn: (proxyUrl: string, tracker: LocalRangeProxyTracker) => Promise<T>
+): Promise<T> {
+  const tracker: LocalRangeProxyTracker = {};
+  const headCache = new Map<string, { status: number; headers: Record<string, string>; body: Buffer }>();
+  const isLocal = upstreamUrl.startsWith(getLocalOrigin());
+
+  const fetchUpstreamOnce = async (
+    method: string,
+    rangeHeader: string | undefined,
+    reqAbort: AbortController
+  ): Promise<Response | null> => {
+    const hdrs: Record<string, string> = { ...upstreamHeaders };
+    if (rangeHeader) hdrs.Range = rangeHeader;
+    const timeoutSig = AbortSignal.timeout(15_000);
+    const merged = signal
+      ? AbortSignal.any([signal, reqAbort.signal, timeoutSig])
+      : AbortSignal.any([reqAbort.signal, timeoutSig]);
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        let res: Response | null = null;
+        if (isLocal || isAllowedLoopbackRecapUrl(upstreamUrl)) {
+          res = await fetch(upstreamUrl, { method, headers: hdrs, signal: merged });
+        } else {
+          const check = await validateSafeOutboundUrl(upstreamUrl).catch(() => ({ safe: false as const }));
+          if (!check.safe) {
+            tracker.lastFailureStatus = 403;
+            tracker.lastFailureReason = 'blocked_outbound_url';
+            return null;
+          }
+          res = await streamingFetch(check.url.href, {
+            method,
+            headers: hdrs,
+            signal: merged,
+            timeoutMs: 15_000,
+          });
+        }
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
+          await new Promise((r) => setTimeout(r, 220));
+          continue;
+        }
+        return res;
+      } catch {
+        if (merged.aborted) return null;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 220));
+          continue;
+        }
+      }
+    }
+    return null;
+  };
+
+  const server = http.createServer(async (req, res) => {
+    const reqAbort = new AbortController();
+    req.on('close', () => {
+      reqAbort.abort();
+    });
+
+    try {
+      const method = req.method === 'HEAD' ? 'HEAD' : 'GET';
+      const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+      const cacheKey = method === 'GET' && rangeHeader ? rangeHeader : '';
+      if (cacheKey && headCache.has(cacheKey)) {
+        const cached = headCache.get(cacheKey)!;
+        res.writeHead(cached.status, cached.headers);
+        res.end(cached.body);
+        return;
+      }
+
+      const upRes = await fetchUpstreamOnce(method, rangeHeader, reqAbort);
+      if (!upRes) {
+        const st = tracker.lastFailureStatus || 502;
+        res.writeHead(st, { 'Content-Type': 'text/plain' });
+        res.end(`Upstream unavailable (${st})`);
+        return;
+      }
+
+      const ct = (upRes.headers.get('content-type') || '').toLowerCase();
+      if (!upRes.ok && upRes.status !== 206) {
+        tracker.lastFailureStatus = upRes.status;
+        tracker.lastFailureReason = `${candidateLabel} HTTP ${upRes.status}`;
+        res.writeHead(upRes.status, { 'Content-Type': 'text/plain' });
+        res.end(`Upstream HTTP ${upRes.status}`);
+        return;
+      }
+      if (ct.includes('text/html')) {
+        tracker.lastFailureStatus = 502;
+        tracker.lastFailureReason = `${candidateLabel} returned HTML instead of media`;
+        res.writeHead(502, { 'Content-Type': 'text/plain' });
+        res.end('Upstream HTML response');
+        return;
+      }
+
+      const fwdHeaders: Record<string, string> = {};
+      for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+        const v = upRes.headers.get(h);
+        if (v) fwdHeaders[h] = v;
+      }
+
+      if (method === 'HEAD') {
+        res.writeHead(upRes.status, fwdHeaders);
+        res.end();
+        return;
+      }
+
+      // Cache tiny header byte-range reads (e.g., moov probe) in memory
+      const rangeMatch = rangeHeader?.match(/^bytes=(\d+)-(\d+)$/i);
+      const rLen = rangeMatch ? Number(rangeMatch[2]) - Number(rangeMatch[1]) + 1 : 0;
+      if (rangeMatch && Number(rangeMatch[1]) <= 262_144 && rLen > 0 && rLen <= 524_288) {
+        const buf = Buffer.from(await upRes.arrayBuffer());
+        if (isLikelyHtmlBuffer(buf)) {
+          tracker.lastFailureStatus = 502;
+          tracker.lastFailureReason = `${candidateLabel} returned HTML payload`;
+          res.writeHead(502, { 'Content-Type': 'text/plain' });
+          res.end('HTML payload rejected');
+          return;
+        }
+        headCache.set(cacheKey, { status: upRes.status, headers: fwdHeaders, body: buf });
+        res.writeHead(upRes.status, fwdHeaders);
+        res.end(buf);
+        return;
+      }
+
+      res.writeHead(upRes.status, fwdHeaders);
+      if (upRes.body) {
+        const nodeStream = Readable.fromWeb(upRes.body as unknown as import('stream/web').ReadableStream);
+        nodeStream.on('error', () => {
+          if (!res.headersSent) res.writeHead(502);
+          res.end();
+        });
+        req.on('close', () => {
+          nodeStream.destroy();
+        });
+        nodeStream.pipe(res);
+      } else {
+        const buf = Buffer.from(await upRes.arrayBuffer());
+        res.end(buf);
+      }
+    } catch {
+      if (!tracker.lastFailureStatus) {
+        tracker.lastFailureStatus = 502;
+        tracker.lastFailureReason = `${candidateLabel} range relay error`;
+      }
+      if (!res.headersSent) {
+        res.writeHead(tracker.lastFailureStatus || 502, { 'Content-Type': 'text/plain' });
+      }
+      res.end();
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+  const proxyUrl = `http://127.0.0.1:${port}/scene.mp4`;
+  try {
+    return await fn(proxyUrl, tracker);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+export async function renderSceneSegmentFast(opts: {
   streamUrl: string;
+  headers?: Record<string, string>;
   headersArgs: string[];
+  candidateLabel?: string;
   hlsTimeline: HlsMovieTimeline | null;
   speedMode: MovieRecapSpeedMode;
   aspectRatio: MovieRecapAspectRatio;
@@ -1616,7 +2133,9 @@ async function renderSceneSegmentFast(opts: {
 }): Promise<void> {
   const {
     streamUrl,
+    headers,
     headersArgs,
+    candidateLabel = formatSafeCandidateLabel(streamUrl),
     hlsTimeline,
     speedMode,
     aspectRatio,
@@ -1633,174 +2152,268 @@ async function renderSceneSegmentFast(opts: {
     throw new Error('FFmpeg render cancelled');
   }
 
-  const hasSubtitles = Boolean(subtitleCues && subtitleCues.length > 0);
-  const allowStreamCopy = speedMode === 'turbo' && aspectRatio === '16:9' && !hasSubtitles;
+  // Turbo Rápido in 16:9 uses fast local/stream-copy muxing cleanly without slow -threads 1 drawtext burn-in
+  const allowStreamCopy = speedMode === 'turbo' && aspectRatio === '16:9';
 
-  // 1) ULTRA-FAST HLS SEGMENT SLICER: download matching chunks directly in Node
+  // 1) ULTRA-FAST HLS SEGMENT SLICER: download matching chunks locally in Node with HTTP diagnostics
   if (hlsTimeline) {
     const endSec = startSec + durationSec;
     const chosen = hlsTimeline.segments.filter(
       (seg) => seg.startSec + seg.durationSec > startSec && seg.startSec < endSec + 2
     );
-    if (chosen.length > 0) {
-      try {
-        const initPromise = hlsTimeline.initUrl
-          ? fetchBinarySafe(
-              hlsTimeline.initUrl,
-              hlsTimeline.headers,
-              hlsTimeline.headers.Referer === undefined
-                ? hlsTimeline.isLocal
-                : hlsTimeline.initUrl.startsWith(getLocalOrigin())
-            )
-          : Promise.resolve(null);
-        const segPromises = chosen.map((s) =>
-          fetchBinarySafe(s.url, hlsTimeline.headers, s.url.startsWith(getLocalOrigin()))
-        );
-        const [initBuf, ...segBufs] = await Promise.all([initPromise, ...segPromises]);
-        const bufs: Buffer[] = [];
-        if (initBuf && initBuf.length > 0) bufs.push(initBuf);
-        for (const b of segBufs) {
-          if (b && b.length > 512) bufs.push(b);
-        }
-        if (bufs.length > 0) {
-          const joined = Buffer.concat(bufs);
-          const isTsRaw = !initBuf && joined.length > 4 && joined[0] === 0x47;
-          const rawPath = path.join(
-            workDir,
-            `hls_raw_${crypto.randomUUID().slice(0, 6)}.${isTsRaw ? 'ts' : 'mp4'}`
-          );
-          await fs.promises.writeFile(rawPath, joined);
-          try {
-            if (allowStreamCopy) {
-              const muxArgs = [
-                '-y',
-                '-threads',
-                '1',
-                '-i',
-                rawPath,
-                '-t',
-                String(durationSec),
-                '-map',
-                '0:v:0',
-                '-map',
-                '0:a:0?',
-                '-c',
-                'copy',
-                ...(isTsRaw ? ['-bsf:a', 'aac_adtstoasc'] : []),
-                '-avoid_negative_ts',
-                'make_zero',
-                '-movflags',
-                '+faststart',
-                outputPath,
-              ];
-              await runFfmpegClipRender(muxArgs, 25_000, { signal });
-              const spec = await probeClipVideoSpec(outputPath);
-              if (
-                fs.existsSync(outputPath) &&
-                fs.statSync(outputPath).size > 16_384 &&
-                spec &&
-                spec.codec === 'h264'
-              ) {
-                return;
-              }
-            } else {
-              // Local chunk-assisted cinema transcode with burned-in subtitles (avoids remote HTTP seek timeouts)
-              const localStart = Math.max(0, startSec - chosen[0].startSec);
-              await runSceneTranscodeFfmpeg({
-                inputPath: rawPath,
-                isLocalInput: true,
-                headersArgs: [],
-                startSec: localStart,
-                durationSec,
-                aspectRatio,
-                badgeText,
-                subtitleCues,
-                outputPath,
-                signal,
-              });
-              if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 16_384) {
-                return;
-              }
-            }
-          } finally {
-            await fs.promises.rm(rawPath, { force: true }).catch(() => {});
+    if (chosen.length === 0) {
+      throw new RecapStageError('hls_prefetch', `No se encontraron segmentos HLS para esta escena`, {
+        candidateLabel,
+      });
+    }
+
+    const initPromise = hlsTimeline.initUrl
+      ? fetchBinaryWithStatus(
+          hlsTimeline.initUrl,
+          hlsTimeline.headers,
+          hlsTimeline.initUrl.startsWith(getLocalOrigin()),
+          8500
+        )
+      : Promise.resolve<FetchBinaryResult>({
+          ok: true,
+          status: 200,
+          data: null,
+          contentType: '',
+          contentRange: '',
+          contentLength: 0,
+        });
+    const segPromises = chosen.map((s) =>
+      fetchBinaryWithStatus(s.url, hlsTimeline.headers, s.url.startsWith(getLocalOrigin()), 8500)
+    );
+    const [initRes, ...segResults] = await Promise.all([initPromise, ...segPromises]);
+
+    if (hlsTimeline.initUrl && (!initRes.ok || !initRes.data || isLikelyHtmlBuffer(initRes.data))) {
+      throw new RecapStageError('hls_prefetch', `Fallo descargando segmento init HLS (HTTP ${initRes.status || 502})`, {
+        httpStatus: initRes.status || 502,
+        candidateLabel,
+      });
+    }
+
+    const bufs: Buffer[] = [];
+    if (initRes.data && initRes.data.length > 0) bufs.push(initRes.data);
+    for (let i = 0; i < segResults.length; i += 1) {
+      const sr = segResults[i];
+      if (!sr.ok || !sr.data || sr.data.length < 512 || sr.contentType.includes('text/html') || isLikelyHtmlBuffer(sr.data)) {
+        throw new RecapStageError(
+          'hls_prefetch',
+          `Segmento HLS ${i + 1} devolvió HTTP ${sr.status || 502}`,
+          {
+            httpStatus: sr.status || 502,
+            candidateLabel,
+            detail: `HLS segment prefetch failed with status ${sr.status || 502}`,
           }
-        }
-      } catch (err) {
-        if (signal?.aborted) throw err;
-        // Fall through to input-seek stream copy / transcode below
+        );
       }
+      bufs.push(sr.data);
     }
-  }
 
-  // 2) TURBO DIRECT STREAM COPY: input seeking (-ss before -i) + zero re-encode (~1-3s per scene)
-  if (allowStreamCopy) {
+    const joined = Buffer.concat(bufs);
+    const isTsRaw = !initRes.data && joined.length > 4 && joined[0] === 0x47;
+    const rawPath = path.join(
+      workDir,
+      `hls_raw_${crypto.randomUUID().slice(0, 6)}.${isTsRaw ? 'ts' : 'mp4'}`
+    );
+    await fs.promises.writeFile(rawPath, joined);
+    const localStart = Math.max(0, Number((startSec - chosen[0].startSec).toFixed(2)));
     try {
-      await runFfmpegClipRender(
-        [
-          '-y',
-          '-threads',
-          '1',
-          ...headersArgs,
-          '-reconnect',
-          '1',
-          '-reconnect_streamed',
-          '1',
-          '-reconnect_delay_max',
-          '3',
-          '-ss',
-          String(startSec),
-          '-i',
-          streamUrl,
-          '-t',
-          String(durationSec),
-          '-map',
-          '0:v:0',
-          '-map',
-          '0:a:0?',
-          '-c',
-          'copy',
-          '-avoid_negative_ts',
-          'make_zero',
-          '-movflags',
-          '+faststart',
-          outputPath,
-        ],
-        45_000,
-        { signal }
-      );
-      const spec = await probeClipVideoSpec(outputPath);
-      if (
-        fs.existsSync(outputPath) &&
-        fs.statSync(outputPath).size > 16_384 &&
-        spec &&
-        spec.codec === 'h264'
-      ) {
-        return;
+      if (allowStreamCopy) {
+        try {
+          const muxArgs = [
+            '-y',
+            '-threads',
+            '1',
+            '-ss',
+            String(localStart),
+            '-i',
+            rawPath,
+            '-t',
+            String(durationSec),
+            '-map',
+            '0:v:0',
+            '-map',
+            '0:a:0?',
+            '-c',
+            'copy',
+            ...(isTsRaw ? ['-bsf:a', 'aac_adtstoasc'] : []),
+            '-avoid_negative_ts',
+            'make_zero',
+            '-movflags',
+            '+faststart',
+            outputPath,
+          ];
+          await runFfmpegClipRender(muxArgs, 25_000, { signal });
+          const spec = await probeClipVideoSpec(outputPath);
+          if (
+            fs.existsSync(outputPath) &&
+            fs.statSync(outputPath).size > 4096 &&
+            spec &&
+            spec.codec === 'h264'
+          ) {
+            return;
+          }
+        } catch (copyErr) {
+          if (signal?.aborted) throw copyErr;
+          // Fall through to local transcode on already-prefetched rawPath below
+        }
       }
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      // Fallback to fast transcode below if remote container rejects -c copy
+
+      try {
+        await runSceneTranscodeFfmpeg({
+          inputPath: rawPath,
+          isLocalInput: true,
+          headersArgs: [],
+          startSec: localStart,
+          durationSec,
+          aspectRatio,
+          badgeText,
+          subtitleCues: speedMode === 'turbo' ? undefined : subtitleCues,
+          outputPath,
+          signal,
+        });
+        if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 4096) {
+          return;
+        }
+        throw new RecapStageError('scene_transcode', 'Escena HLS generada vacía tras transcodificación', {
+          candidateLabel,
+        });
+      } catch (txErr) {
+        if (signal?.aborted || txErr instanceof RecapStageError) throw txErr;
+        const meta = extractFfmpegFailureMeta(txErr);
+        throw new RecapStageError('scene_transcode', (txErr as Error)?.message || 'Fallo transcodificando HLS local', {
+          httpStatus: meta.httpStatus,
+          ffmpegCode: meta.ffmpegCode,
+          candidateLabel,
+          detail: meta.detail,
+        });
+      }
+    } finally {
+      await fs.promises.rm(rawPath, { force: true }).catch(() => {});
     }
   }
 
-  // 3) CLEAN GUIDED CINEMA TRANSCODE (burned-in explanatory subtitles, attenuated balanced audio, -threads 1)
-  const isLocal = isLocalLoopbackApiUrl(streamUrl) || streamUrl.startsWith(getLocalOrigin());
-  await runSceneTranscodeFfmpeg({
-    inputPath: streamUrl,
-    isLocalInput: isLocal,
-    headersArgs,
-    startSec,
-    durationSec,
-    aspectRatio,
-    badgeText,
-    subtitleCues,
-    outputPath,
+  // 2) DIRECT MP4/MKV THROUGH LOCAL NODE BYTE-RANGE PREFETCH RELAY (retried HTTP + exact status telemetry)
+  const resolvedHeaders: Record<string, string> = headers || { 'User-Agent': CHROME_UA };
+  await withLocalSceneRangeProxy(
+    streamUrl,
+    resolvedHeaders,
+    candidateLabel,
     signal,
-  });
+    async (localProxyUrl, proxyTracker) => {
+      if (allowStreamCopy) {
+        try {
+          await runFfmpegClipRender(
+            [
+              '-y',
+              '-threads',
+              '1',
+              '-ss',
+              String(startSec),
+              '-i',
+              localProxyUrl,
+              '-t',
+              String(durationSec),
+              '-map',
+              '0:v:0',
+              '-map',
+              '0:a:0?',
+              '-c',
+              'copy',
+              '-avoid_negative_ts',
+              'make_zero',
+              '-movflags',
+              '+faststart',
+              outputPath,
+            ],
+            45_000,
+            { signal }
+          );
+          const spec = await probeClipVideoSpec(outputPath);
+          if (
+            fs.existsSync(outputPath) &&
+            fs.statSync(outputPath).size > 4096 &&
+            spec &&
+            spec.codec === 'h264'
+          ) {
+            return;
+          }
+          if (proxyTracker.lastFailureStatus && proxyTracker.lastFailureStatus >= 400) {
+            throw new RecapStageError(
+              'scene_copy',
+              `Error HTTP ${proxyTracker.lastFailureStatus} al leer la escena desde ${candidateLabel}`,
+              {
+                httpStatus: proxyTracker.lastFailureStatus,
+                candidateLabel,
+                detail: proxyTracker.lastFailureReason || `HTTP ${proxyTracker.lastFailureStatus}`,
+              }
+            );
+          }
+        } catch (copyErr) {
+          if (signal?.aborted) throw copyErr;
+          const meta = extractFfmpegFailureMeta(copyErr);
+          const httpStatus = proxyTracker.lastFailureStatus ?? meta.httpStatus;
+          // Abort immediately if the upstream returned HTTP 4xx/5xx so failover picks another server instead of stalling
+          if (httpStatus && httpStatus >= 400) {
+            throw new RecapStageError(
+              'scene_copy',
+              `Error HTTP ${httpStatus} al leer la escena desde ${candidateLabel}`,
+              {
+                httpStatus,
+                ffmpegCode: meta.ffmpegCode,
+                candidateLabel,
+                detail: proxyTracker.lastFailureReason || meta.detail,
+              }
+            );
+          }
+          // Non-HTTP container/copy incompatibility: fall through to local-relay transcode
+        }
+      }
+
+      // 3) CLEAN GUIDED CINEMA TRANSCODE (against local range relay so HTTP errors + retries stay tracked)
+      try {
+        await runSceneTranscodeFfmpeg({
+          inputPath: localProxyUrl,
+          isLocalInput: true,
+          headersArgs,
+          startSec,
+          durationSec,
+          aspectRatio,
+          badgeText,
+          subtitleCues,
+          outputPath,
+          signal,
+        });
+        if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size <= 4096) {
+          throw new RecapStageError('scene_transcode', 'Escena generada vacía', {
+            httpStatus: proxyTracker.lastFailureStatus,
+            candidateLabel,
+            detail: proxyTracker.lastFailureReason,
+          });
+        }
+      } catch (txErr) {
+        if (signal?.aborted || txErr instanceof RecapStageError) throw txErr;
+        const meta = extractFfmpegFailureMeta(txErr);
+        const httpStatus = proxyTracker.lastFailureStatus ?? meta.httpStatus;
+        throw new RecapStageError(
+          'scene_transcode',
+          (txErr as Error)?.message || 'Error transcodificando escena de vídeo',
+          {
+            httpStatus,
+            ffmpegCode: meta.ffmpegCode,
+            candidateLabel,
+            detail: proxyTracker.lastFailureReason || meta.detail,
+          }
+        );
+      }
+    }
+  );
 }
 
-async function renderSceneWithSourceFailover(opts: {
+export async function renderSceneWithSourceFailover(opts: {
   candidates: Array<{
     cand: ResolvedRecapStreamCandidate;
     hlsTimeline: HlsMovieTimeline | null;
@@ -1821,7 +2434,9 @@ async function renderSceneWithSourceFailover(opts: {
     try {
       await renderSceneSegmentFast({
         streamUrl: entry.cand.streamUrl,
+        headers: entry.cand.headers,
         headersArgs: entry.cand.headersArgs,
+        candidateLabel: entry.cand.candidateLabel,
         hlsTimeline: entry.hlsTimeline,
         speedMode: opts.speedMode,
         aspectRatio: opts.aspectRatio,
@@ -1839,7 +2454,19 @@ async function renderSceneWithSourceFailover(opts: {
       if (opts.signal?.aborted) throw err;
     }
   }
-  throw lastErr instanceof Error ? lastErr : new Error('No se pudo procesar esta escena');
+  if (lastErr instanceof RecapStageError) throw lastErr;
+  const fallbackLabel = opts.candidates[opts.candidates.length - 1]?.cand.candidateLabel;
+  const diag = extractRecapFailureDiagnostics(lastErr, 'scene_transcode', fallbackLabel);
+  throw new RecapStageError(
+    diag.failedStage,
+    lastErr instanceof Error ? lastErr.message : 'No se pudo procesar esta escena',
+    {
+      httpStatus: diag.failureHttpStatus,
+      ffmpegCode: diag.failureFfmpegCode,
+      candidateLabel: diag.failureCandidateLabel,
+      detail: diag.failureDetail,
+    }
+  );
 }
 
 async function concatMp4FilesSafe(
@@ -1900,6 +2527,9 @@ async function processMovieRecapJob(
   const spoilerFree = Boolean(params.spoilerFree);
   const narrationEnabled = Boolean(params.narrationEnabled);
 
+  let currentStage: MovieRecapFailedStage = 'resolving';
+  let currentCandidateLabel: string | undefined;
+
   try {
     await fs.promises.mkdir(jobDir, { recursive: true });
     await fs.promises.mkdir(workDir, { recursive: true });
@@ -1908,6 +2538,12 @@ async function processMovieRecapJob(
       j.status = 'resolving';
       j.stageKey = 'narrative_analysis';
       j.progressPct = 4;
+      j.error = undefined;
+      j.failedStage = undefined;
+      j.failureHttpStatus = undefined;
+      j.failureFfmpegCode = undefined;
+      j.failureCandidateLabel = undefined;
+      j.failureDetail = undefined;
       j.statusMessage = `Buscando señal HD de "${params.title}" (${params.preferLang || 'ES'})...`;
     });
 
@@ -1915,16 +2551,22 @@ async function processMovieRecapJob(
 
     const allCandidates = await resolveMovieStreamCandidatesForRecap(params, ctrl.abortController.signal);
     if (allCandidates.length === 0) {
-      throw new Error('No se encontró un enlace de reproducción compatible para generar el resumen.');
+      throw new RecapStageError(
+        'resolving',
+        'No se encontró un enlace de reproducción compatible para generar el resumen.'
+      );
     }
 
+    currentStage = 'probe';
     const healthyEntries: Array<{
       cand: ResolvedRecapStreamCandidate;
       hlsTimeline: HlsMovieTimeline | null;
       durationSec: number | null;
     }> = [];
+    let lastProbeFailure: { status?: number; reason?: string; label?: string } | null = null;
     for (const cand of allCandidates.slice(0, 8)) {
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
+      currentCandidateLabel = cand.candidateLabel;
       const health = await probeRecapStreamCandidateHealth(cand, ctrl.abortController.signal);
       if (health.healthy) {
         healthyEntries.push({
@@ -1933,15 +2575,28 @@ async function processMovieRecapJob(
           durationSec: health.durationSec,
         });
         if (healthyEntries.length >= 3) break;
+      } else {
+        lastProbeFailure = {
+          status: health.httpStatus,
+          reason: health.reason,
+          label: cand.candidateLabel,
+        };
       }
     }
     if (healthyEntries.length === 0) {
-      throw new Error(
-        `No se encontró una señal de vídeo reproducible y completa para "${params.title}". Prueba a seleccionarla desde la pestaña Cine/Series o ingresa un enlace directo.`
+      throw new RecapStageError(
+        'probe',
+        `No se encontró una señal de vídeo reproducible y completa para "${params.title}". Prueba a seleccionarla desde la pestaña Cine/Series o ingresa un enlace directo.`,
+        {
+          httpStatus: lastProbeFailure?.status,
+          candidateLabel: lastProbeFailure?.label,
+          detail: lastProbeFailure?.reason || 'all_candidates_failed_probe',
+        }
       );
     }
     const activeEntries = healthyEntries;
     const resolved = activeEntries[0].cand;
+    currentCandidateLabel = resolved.candidateLabel;
 
     if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
 
@@ -1988,6 +2643,7 @@ async function processMovieRecapJob(
     });
 
     // Snap each planned cut to the closest IDR keyframe / HLS segment boundary so dialogue/action never cuts mid-frame
+    currentStage = 'keyframe_snap';
     const primaryEntry = activeEntries[0];
     const minBound = Math.max(12, Math.round(sourceDurationSec * 0.04));
     const maxBound = Math.round(sourceDurationSec * (spoilerFree ? 0.68 : 0.94));
@@ -2055,6 +2711,7 @@ async function processMovieRecapJob(
           partPlan.scenes.length,
           sc.durationSec
         );
+        currentStage = speedMode === 'turbo' && aspectRatio === '16:9' ? 'scene_copy' : 'scene_transcode';
         await renderSceneWithSourceFailover({
           candidates: activeEntries,
           speedMode,
@@ -2072,12 +2729,13 @@ async function processMovieRecapJob(
         const pct = Math.min(89, 20 + Math.round((completedScenes / Math.max(1, totalScenes)) * 69));
         await updateJob((j) => {
           j.progressPct = pct;
-          j.statusMessage = `Acto ${partPlan.partNumber}/${plan.length} (${completedScenes}/${totalScenes} escenas con subtítulos)`;
+          j.statusMessage = `Acto ${partPlan.partNumber}/${plan.length} (${completedScenes}/${totalScenes} escenas)`;
         });
       }
 
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
 
+      currentStage = 'concat_part';
       const partOutPath = path.resolve(jobDir, `${partPlan.partKey}.mp4`);
       if (!partOutPath.startsWith(jobDir + path.sep)) {
         throw new Error('Ruta de archivo inválida');
@@ -2087,8 +2745,8 @@ async function processMovieRecapJob(
         aspectRatio,
         resolution: aspectRatio === '9:16' ? '576p' : '720p',
         loudnorm: false,
-        transitionSec: 0.35,
-        fastCopy: false,
+        transitionSec: speedMode === 'turbo' ? 0 : 0.35,
+        fastCopy: speedMode === 'turbo' && aspectRatio === '16:9',
         signal: ctrl.abortController.signal,
       });
       for (const sf of sceneFiles) {
@@ -2175,6 +2833,7 @@ async function processMovieRecapJob(
       j.statusMessage = `4. Uniendo actos en Resumen Completo Guiado (${targetDurationMin} min)...`;
     });
 
+    currentStage = 'concat_master';
     const masterOutPath = path.resolve(jobDir, 'master.mp4');
     if (masterOutPath.startsWith(jobDir + path.sep) && readyPartFiles.length > 0) {
       const cardDur = 1.5;
@@ -2182,12 +2841,15 @@ async function processMovieRecapJob(
       await concatMp4FilesSafe(readyPartFiles, masterOutPath, workDir, `Resumen ${params.title}`, {
         aspectRatio,
         resolution: aspectRatio === '9:16' ? '576p' : '720p',
-        fastCopy: false,
-        insertTitleCards: true,
+        fastCopy: speedMode === 'turbo' && aspectRatio === '16:9',
+        insertTitleCards: !(speedMode === 'turbo' && aspectRatio === '16:9'),
         titleCardDurationSec: cardDur,
         loudnorm: false,
-        transitionSec: xfadeDur,
-        chapterLabels: plan.map((p) => sanitizeClipText(`Acto ${p.partNumber} · ${p.actTitle}`, 40)),
+        transitionSec: speedMode === 'turbo' && aspectRatio === '16:9' ? 0 : xfadeDur,
+        chapterLabels:
+          speedMode === 'turbo' && aspectRatio === '16:9'
+            ? undefined
+            : plan.map((p) => sanitizeClipText(`Acto ${p.partNumber} · ${p.actTitle}`, 40)),
         signal: ctrl.abortController.signal,
       });
       const masterSpec = await probeClipVideoSpec(masterOutPath);
@@ -2207,6 +2869,7 @@ async function processMovieRecapJob(
       // Build interactive chapter jump timestamps matching compiled master.mp4 timeline
       const chapters: MovieRecapChapterMarker[] = [];
       let cursorSec = 0;
+      const usedTitleCards = !(speedMode === 'turbo' && aspectRatio === '16:9');
       for (let i = 0; i < plan.length; i += 1) {
         const p = plan[i];
         const plannedDur = p.scenes.reduce((sum, sc) => sum + sc.durationSec, 0);
@@ -2219,7 +2882,9 @@ async function processMovieRecapJob(
           durationSec: partDur,
           summary: aiPlan.summaries[p.partKey],
         });
-        cursorSec = chapterStart + cardDur - xfadeDur + partDur - xfadeDur;
+        cursorSec = usedTitleCards
+          ? chapterStart + cardDur - xfadeDur + partDur - xfadeDur
+          : chapterStart + partDur;
       }
 
       await updateJob((j) => {
@@ -2253,11 +2918,27 @@ async function processMovieRecapJob(
     }
     const rawMsg = (err as Error)?.message || 'Error generando el resumen de película';
     const msg = sanitizeUserFacingMovieRecapError(rawMsg);
-    logger.warn({ jobId, err: rawMsg }, 'movie_recap_job_failed');
+    const diag = extractRecapFailureDiagnostics(err, currentStage, currentCandidateLabel);
+    logger.warn(
+      {
+        jobId,
+        failedStage: diag.failedStage,
+        failureHttpStatus: diag.failureHttpStatus,
+        failureFfmpegCode: diag.failureFfmpegCode,
+        failureCandidateLabel: diag.failureCandidateLabel,
+        err: rawMsg,
+      },
+      'movie_recap_job_failed'
+    );
     await updateJob((j) => {
       j.status = 'failed';
       j.error = msg;
       j.statusMessage = msg;
+      j.failedStage = diag.failedStage;
+      j.failureHttpStatus = diag.failureHttpStatus;
+      j.failureFfmpegCode = diag.failureFfmpegCode;
+      j.failureCandidateLabel = diag.failureCandidateLabel;
+      j.failureDetail = diag.failureDetail;
       for (const p of j.parts) {
         if (p.status === 'rendering') {
           p.status = 'error';
@@ -2637,10 +3318,16 @@ export async function retryMovieRecapPart(
     } catch (err) {
       const rawMsg = (err as Error)?.message || 'Error reintentando el capítulo';
       const msg = sanitizeUserFacingMovieRecapError(rawMsg);
+      const diag = extractRecapFailureDiagnostics(err, 'scene_transcode');
       await updateJob((j) => {
         j.status = ctrl?.cancelled ? 'cancelled' : 'failed';
         j.error = msg;
         j.statusMessage = msg;
+        j.failedStage = diag.failedStage;
+        j.failureHttpStatus = diag.failureHttpStatus;
+        j.failureFfmpegCode = diag.failureFfmpegCode;
+        j.failureCandidateLabel = diag.failureCandidateLabel;
+        j.failureDetail = diag.failureDetail;
         const p = j.parts.find((x) => x.partKey === partKey);
         if (p) {
           p.status = 'error';

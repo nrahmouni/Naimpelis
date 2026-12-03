@@ -2,6 +2,8 @@
  * @module server/routes/iptv
  * @description TDT catalog API + Smart TV IPTV suite (.m3u playlists, live HLS resolver, PNG channel badges, and XMLTV /epg.xml).
  */
+import crypto from 'crypto';
+import zlib from 'zlib';
 import type { Express, Request, Response } from 'express';
 import type { SpanishTdtChannel } from '../../src/typesMediaAndSports.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
@@ -23,7 +25,12 @@ import {
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { loadSpanishEpgSchedule } from '../services/epgService.ts';
-import { getAllIptvChannels, getIptvChannelById, invalidateIptvChannelCache } from './iptvHelpers/iptvChannelRegistry.ts';
+import {
+  getAllIptvChannels,
+  getIptvChannelById,
+  invalidateIptvChannelCache,
+  onIptvCacheInvalidated,
+} from './iptvHelpers/iptvChannelRegistry.ts';
 import {
   getCachedFamelackWorldChannels,
   refreshFamelackAndWorldCatalog,
@@ -41,8 +48,14 @@ import {
   injectPriorityXtreamTracksIntoChannels,
   normalizeAsianChannelGroupingKey,
   onWarmCatalogUpdated,
+  resolveProviderLiveManifest,
   waitForWarmCatalogs,
 } from '../services/providers/xtreamMultiProviderService.ts';
+import {
+  getCachedVisualStatus,
+  probeVisualStreamHealth,
+  setCachedVisualStatus,
+} from '../services/visualStreamVerifier.ts';
 import {
   EXCLUDED_NON_ASIAN_NOW_RE,
   getAllServerHkTwLiveChannels,
@@ -76,20 +89,107 @@ export function getLiveVoiceChannels() {
   }));
 }
 
-const iptvChannelResolveCache = new LruTtlCache<
+interface IptvChannelResolveCacheEntry {
+  rawM3u8Url: string;
+  sourceUrl?: string;
+  providerId?: string;
+  streamId?: string;
+  referer: string;
+  forceAac: boolean;
+  isPublicCorsCdn: boolean;
+  isDvb?: boolean;
+  ts: number;
+}
+
+const iptvChannelResolveCache = new LruTtlCache<string, IptvChannelResolveCacheEntry>(
+  250,
+  20 * 60 * 1000
+);
+
+const iptvRenderedManifestCache = new LruTtlCache<
   string,
-  {
-    rawM3u8Url: string;
-    referer: string;
-    forceAac: boolean;
-    isPublicCorsCdn: boolean;
-    isDvb?: boolean;
-    ts: number;
-  }
->(150, 20 * 60 * 1000);
+  { body: string; isDvb: boolean; sourceUrl: string; ts: number }
+>(250, 4_500);
+
+const m3uResponseCache = new LruTtlCache<
+  string,
+  { body: string; gzip: Buffer; etag: string; warmCount: number; builtAt: number }
+>(24, 60_000);
 
 const epgXmlResponseCache = new LruTtlCache<string, string>(6, 5 * 60 * 1000);
 const tdtCatalogResponseCache = new LruTtlCache<string, { success: boolean; iptvMeta: unknown; channels: SpanishTdtChannel[] }>(8, 120 * 1000);
+
+onIptvCacheInvalidated(() => {
+  tdtCatalogResponseCache.clear();
+  m3uResponseCache.clear();
+  iptvRenderedManifestCache.clear();
+});
+
+const SPORTS_SLATE_CATEGORIES = new Set([
+  'movistar',
+  'dazn',
+  'uk_sports',
+  'china_football',
+  'beinsports',
+  'bein_arabic',
+  'espn',
+  'dsports',
+  'tnt_space',
+  'world_cricket',
+  'noticias_deportes',
+  'rbtv_sports',
+]);
+
+export function isSportsOrSlateProneChannel(ch: {
+  id?: string;
+  name?: string;
+  category?: string;
+}): boolean {
+  const cat = String(ch.category || '').toLowerCase();
+  if (SPORTS_SLATE_CATEGORIES.has(cat)) return true;
+  const blob = `${ch.id || ''} ${ch.name || ''}`;
+  return /(?:dazn|laliga|la\s*liga|movistar|m\+\s*(?:liga|deportes|campeones|vamos|plus)|campeones|champions|f1|motogp|deportes|vamos|hypermotion|fut-|mux-|live-sports)/i.test(
+    blob
+  );
+}
+
+function unwrapIptvProxyTrackUrl(rawUrl: string): {
+  targetUrl: string;
+  proxyReferer?: string;
+  proxyForceAac: boolean;
+} {
+  const trimmed = String(rawUrl || '').trim();
+  if (!/^\/api\/(?:hls-proxy|ts-proxy)\b/i.test(trimmed)) {
+    return { targetUrl: trimmed, proxyForceAac: false };
+  }
+  try {
+    const parsed = new URL(trimmed, 'http://localhost');
+    const inner = parsed.searchParams.get('url');
+    const ref = parsed.searchParams.get('referer') || undefined;
+    const proxyForceAac = parsed.searchParams.get('aac') === '1';
+    if (inner && /^https?:\/\//i.test(inner)) {
+      return { targetUrl: inner, proxyReferer: ref, proxyForceAac };
+    }
+  } catch {
+    // ignore malformed proxy URL
+  }
+  return { targetUrl: trimmed, proxyForceAac: false };
+}
+
+function parseProviderLiveRouteUrl(rawUrl: string): { providerId: string; streamId: string } | null {
+  const match = String(rawUrl || '')
+    .trim()
+    .match(/^\/api\/providers\/live\/([^/]+)\/([^/?#]+?)(?:\.m3u8)?(?:\?.*)?$/i);
+  if (!match) return null;
+  try {
+    return {
+      providerId: decodeURIComponent(match[1]),
+      streamId: decodeURIComponent(match[2]),
+    };
+  } catch {
+    return { providerId: match[1], streamId: match[2] };
+  }
+}
 
 async function resolveDvbIptvPlaylistText(
   cleanUrl: string,
@@ -122,6 +222,17 @@ const TOP_FLAGSHIP_TDT_IDS = [
   'tdt-telecinco',
   'tdt-lasexta',
   'tdt-boing',
+  'tdt-teledeporte',
+  'tdt-gol',
+  'dazn-laliga',
+  'dazn-laliga2',
+  'mplus-laliga',
+  'mplus-champions',
+  'dazn-1',
+  'dazn-f1',
+  'mplus-canal',
+  'mplus-vamos',
+  'mplus-hypermotion',
 ] as const;
 
 export function isSmartTvRequest(req: Pick<Request, 'query' | 'headers'>): boolean {
@@ -184,6 +295,8 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       const metaScore = inferProviderQualityMeta(cleanQ || strippedLbl).score;
       const isBelix = src.startsWith('/api/belix/');
       if (isBelix && !belixActive) return -50_000;
+      const visualStatus = getCachedVisualStatus(src);
+      if (visualStatus?.status === 'slate_waiting') return -45_000;
       const healthStatus = tr.health?.status || channelHealthMonitor.getTrackHealth(src)?.status;
       if (healthStatus === 'down') return -20_000;
       const degradedPenalty = healthStatus === 'degraded' ? -800 : 0;
@@ -223,58 +336,126 @@ export async function prewarmTopTdtLiveChannels(): Promise<void> {
   if (topTdtPrewarmPromise) return topTdtPrewarmPromise;
   const run = async () => {
     try {
-      const merged = applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS);
+      const merged = getAllIptvChannels();
       const flagshipSet = new Set<string>(TOP_FLAGSHIP_TDT_IDS);
       const targets = merged.filter((ch) => flagshipSet.has(ch.id));
       if (targets.length === 0) return;
 
       await channelHealthMonitor.prewarmFlagshipSignals(targets, targets.length, { force: true }).catch(() => {});
 
+      const visualSlateCandidates: Array<{ sourceUrl: string; resolverType?: string }> = [];
+      const warmQueue = [...targets];
+      const concurrency = 4;
+
       await Promise.all(
-        targets.map(async (ch) => {
-          const cached = iptvChannelResolveCache.get(ch.id);
-          if (cached && Date.now() - cached.ts < 90_000) return;
-          const directCandidate = (ch.channels || []).find((tr) => {
-            const src = String(tr.sourceUrl || '').trim();
-            return (
-              src &&
-              !src.startsWith('/api/belix/') &&
-              !src.startsWith('/api/providers/') &&
-              !isDvbHeadendStream(src) &&
-              (tr.resolverType === 'tdt_hls' || tr.resolverType === 'direct_hls' || /\.m3u8(\?|$)/i.test(src))
-            );
-          });
-          if (!directCandidate) return;
-          try {
-            let cleanUrl = directCandidate.sourceUrl;
-            if (cleanUrl.startsWith('/api/hls-proxy')) {
-              const u = new URL(cleanUrl, 'http://localhost');
-              const inner = u.searchParams.get('url');
-              if (inner) cleanUrl = inner;
-            }
-            if (!/^https?:\/\//i.test(cleanUrl) || isDvbHeadendStream(cleanUrl)) return;
-            const signedUrl = await maybeSignEasyBroadcastUrl(cleanUrl);
-            const referer =
-              resolveKnownUpstreamReferer(signedUrl, directCandidate.referer) ||
-              new URL(signedUrl).origin + '/';
-            const manifestObj = await fetchUpstreamManifestText(signedUrl, referer, false);
-            if (!manifestObj) return;
-            const unwrapped = await unwrapMasterPlaylistForIptv(manifestObj, referer, false);
-            if (!unwrapped) return;
-            iptvChannelResolveCache.set(ch.id, {
-              rawM3u8Url: unwrapped.finalUrl,
-              referer,
-              forceAac: false,
-              isPublicCorsCdn: false,
-              isDvb: false,
-              ts: Date.now(),
+        Array.from({ length: Math.min(concurrency, warmQueue.length) }, async () => {
+          while (warmQueue.length > 0) {
+            const ch = warmQueue.shift();
+            if (!ch) break;
+            const cached = iptvChannelResolveCache.get(ch.id);
+            if (cached && Date.now() - cached.ts < 90_000) continue;
+
+            const isSports = isSportsOrSlateProneChannel(ch);
+            const sortedTracks = sortTdtTracksForProfile(ch.channels || [], ch.id, {
+              isTvClient: true,
+              belixActive: false,
             });
-          } catch {
-            // non-fatal background warmup
+            const xtreamCandidate = sortedTracks.find((tr) =>
+              Boolean(parseProviderLiveRouteUrl(String(tr?.sourceUrl || '')))
+            );
+            if (xtreamCandidate) {
+              const pInfo = parseProviderLiveRouteUrl(String(xtreamCandidate.sourceUrl || ''));
+              if (pInfo) {
+                try {
+                  const manifest = await resolveProviderLiveManifest(pInfo.providerId, pInfo.streamId, '', {
+                    allowDvbTranscode: false,
+                    preferAac: true,
+                    maxBudgetMs: 3_500,
+                  });
+                  if (manifest && manifest.includes('#EXTM3U')) {
+                    iptvChannelResolveCache.set(ch.id, {
+                      rawM3u8Url: xtreamCandidate.sourceUrl,
+                      sourceUrl: xtreamCandidate.sourceUrl,
+                      providerId: pInfo.providerId,
+                      streamId: pInfo.streamId,
+                      referer: '',
+                      forceAac: true,
+                      isPublicCorsCdn: false,
+                      isDvb: false,
+                      ts: Date.now(),
+                    });
+                    if (isSports && !getCachedVisualStatus(xtreamCandidate.sourceUrl)) {
+                      visualSlateCandidates.push({
+                        sourceUrl: xtreamCandidate.sourceUrl,
+                        resolverType: xtreamCandidate.resolverType,
+                      });
+                    }
+                    continue;
+                  }
+                } catch {
+                  // fall through to direct HLS candidate
+                }
+              }
+            }
+
+            const directCandidate = sortedTracks.find((tr) => {
+              const src = String(tr?.sourceUrl || '').trim();
+              return (
+                src &&
+                !src.startsWith('/api/belix/') &&
+                !src.startsWith('/api/providers/') &&
+                !isDvbHeadendStream(src) &&
+                (tr.resolverType === 'tdt_hls' || tr.resolverType === 'direct_hls' || /\.m3u8(\?|$)/i.test(src))
+              );
+            });
+            if (!directCandidate) continue;
+            try {
+              const unwrappedProxy = unwrapIptvProxyTrackUrl(directCandidate.sourceUrl);
+              const cleanUrl = unwrappedProxy.targetUrl;
+              if (!/^https?:\/\//i.test(cleanUrl) || isDvbHeadendStream(cleanUrl)) continue;
+              const signedUrl = await maybeSignEasyBroadcastUrl(cleanUrl);
+              const referer =
+                resolveKnownUpstreamReferer(
+                  signedUrl,
+                  unwrappedProxy.proxyReferer || (directCandidate as { referer?: string }).referer
+                ) || new URL(signedUrl).origin + '/';
+              const manifestObj = await fetchUpstreamManifestText(signedUrl, referer, false);
+              if (!manifestObj) continue;
+              const unwrapped = await unwrapMasterPlaylistForIptv(manifestObj, referer, false);
+              if (!unwrapped) continue;
+              iptvChannelResolveCache.set(ch.id, {
+                rawM3u8Url: unwrapped.finalUrl,
+                sourceUrl: directCandidate.sourceUrl,
+                referer,
+                forceAac: false,
+                isPublicCorsCdn: false,
+                isDvb: false,
+                ts: Date.now(),
+              });
+              if (isSports && !getCachedVisualStatus(directCandidate.sourceUrl)) {
+                visualSlateCandidates.push({
+                  sourceUrl: directCandidate.sourceUrl,
+                  resolverType: directCandidate.resolverType,
+                });
+              }
+            } catch {
+              // non-fatal background warmup
+            }
           }
         })
       );
+
+      // Proactive low-concurrency visual slate purge for DAZN/LaLiga/Movistar so waiting slates never reach Smart TVs
+      if (!process.env.VITEST && visualSlateCandidates.length > 0) {
+        for (const cand of visualSlateCandidates.slice(0, 6)) {
+          await probeVisualStreamHealth({
+            sourceUrl: cand.sourceUrl,
+            resolverType: cand.resolverType,
+          }).catch(() => undefined);
+        }
+      }
       tdtCatalogResponseCache.clear();
+      m3uResponseCache.clear();
     } catch (err) {
       logger.warn({ err }, 'top_tdt_prewarm_failed');
     }
@@ -498,69 +679,104 @@ export function registerIptvAndTdtRoutes(
           refreshFamelackAndWorldCatalog(true).catch(() => undefined),
         ]);
         invalidateIptvChannelCache();
+        m3uResponseCache.clear();
       } else {
-        const tasks: Promise<unknown>[] = [refreshLiveIptvRegistry(false).catch(() => undefined)];
-        if (getCachedFamelackWorldChannels().length === 0) {
-          tasks.push(refreshFamelackAndWorldCatalog(false).catch(() => undefined));
-        } else {
-          void refreshFamelackAndWorldCatalog(false).catch(() => undefined);
-        }
-        await Promise.all(tasks);
+        void refreshLiveIptvRegistry(false).catch(() => undefined);
+        void refreshFamelackAndWorldCatalog(false).catch(() => undefined);
       }
 
       const publicOrigin = getPublicOrigin(req);
       const groupFilter = String(req.query.group || '').trim().toLowerCase();
       const countryFilter = String(req.query.country || '').trim().toLowerCase();
-
-      let channels = getAllIptvChannels();
-      if (groupFilter && groupFilter !== 'all') {
-        channels = channels.filter(
-          (ch) =>
-            (ch.category || '').toLowerCase() === groupFilter ||
-            getIptvMacroGroup(ch.category || 'generalistas') === groupFilter
-        );
-      }
-      if (countryFilter) {
-        channels = channels.filter(
-          (ch) => (ch.countryCode || '').toLowerCase() === countryFilter
-        );
-      }
-
-      const lines: string[] = [
-        `#EXTM3U x-tvg-url="${publicOrigin}/epg.xml" url-tvg="${publicOrigin}/epg.xml" refresh="3600"`,
-      ];
-
-      channels.forEach((ch, idx) => {
-        const groupTitle = IPTV_GROUP_TITLES[ch.category] || 'TDT y Directo';
-        const epgId = getIptvEpgId(ch.id);
-        const chno = ch.dial ? String(ch.dial) : String(idx + 1);
-        const officialLogo = ch.logoUrl || resolveOfficialChannelLogoUrl(ch);
-        const logoUrl =
-          officialLogo && /^https?:\/\//i.test(officialLogo)
-            ? officialLogo
-            : `${publicOrigin}/api/iptv/logo/${encodeURIComponent(ch.id)}.png`;
-        const streamUrl = `${publicOrigin}/api/iptv/live/${encodeURIComponent(ch.id)}.m3u8`;
-        const safeName = String(ch.name || ch.id).replace(/[\r\n,]+/g, ' ').trim();
-
-        lines.push(
-          `#EXTINF:-1 tvg-id="${epgId}" tvg-name="${safeName}" tvg-chno="${chno}" tvg-logo="${logoUrl}" group-title="${groupTitle}",${safeName}`
-        );
-        lines.push(streamUrl);
-      });
-
-      const playlistBody = lines.join('\n') + '\n';
       const forceDownload = req.query.download === '1';
+      const warmCountNow = getAllWarmProviderCatalogs().length;
+      const m3uCacheKey = `${publicOrigin}::${groupFilter || 'all'}::${countryFilter || 'all'}`;
+
+      let cachedM3u = !forceRefresh ? m3uResponseCache.get(m3uCacheKey) : undefined;
+      if (cachedM3u && cachedM3u.warmCount !== warmCountNow) {
+        cachedM3u = undefined;
+      }
+
+      if (!cachedM3u) {
+        let channels = getAllIptvChannels();
+        if (groupFilter && groupFilter !== 'all') {
+          channels = channels.filter(
+            (ch) =>
+              (ch.category || '').toLowerCase() === groupFilter ||
+              getIptvMacroGroup(ch.category || 'generalistas') === groupFilter
+          );
+        }
+        if (countryFilter) {
+          channels = channels.filter(
+            (ch) => (ch.countryCode || '').toLowerCase() === countryFilter
+          );
+        }
+
+        const lines: string[] = [
+          `#EXTM3U x-tvg-url="${publicOrigin}/epg.xml" url-tvg="${publicOrigin}/epg.xml" refresh="3600"`,
+        ];
+
+        for (let idx = 0; idx < channels.length; idx++) {
+          const ch = channels[idx];
+          const groupTitle = IPTV_GROUP_TITLES[ch.category] || 'TDT y Directo';
+          const epgId = getIptvEpgId(ch.id);
+          const chno = ch.dial ? String(ch.dial) : String(idx + 1);
+          const officialLogo = ch.logoUrl || resolveOfficialChannelLogoUrl(ch);
+          const logoUrl =
+            officialLogo && /^https?:\/\//i.test(officialLogo)
+              ? officialLogo
+              : `${publicOrigin}/api/iptv/logo/${encodeURIComponent(ch.id)}.png`;
+          const streamUrl = `${publicOrigin}/api/iptv/live/${encodeURIComponent(ch.id)}.m3u8`;
+          const safeName = String(ch.name || ch.id).replace(/[\r\n,]+/g, ' ').trim();
+
+          lines.push(
+            `#EXTINF:-1 tvg-id="${epgId}" tvg-name="${safeName}" tvg-chno="${chno}" tvg-logo="${logoUrl}" group-title="${groupTitle}",${safeName}`
+          );
+          lines.push(streamUrl);
+        }
+
+        const playlistBody = lines.join('\n') + '\n';
+        const etag = `"${crypto.createHash('sha1').update(playlistBody).digest('hex').slice(0, 16)}"`;
+        const gzip = zlib.gzipSync(Buffer.from(playlistBody, 'utf8'), { level: 6 });
+        cachedM3u = {
+          body: playlistBody,
+          gzip,
+          etag,
+          warmCount: warmCountNow,
+          builtAt: Date.now(),
+        };
+        m3uResponseCache.set(m3uCacheKey, cachedM3u);
+      }
 
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', '*');
       res.setHeader('Content-Type', 'audio/x-mpegurl; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.setHeader('Content-Length', String(Buffer.byteLength(playlistBody, 'utf8')));
+      res.setHeader('ETag', cachedM3u.etag);
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader(
+        'Cache-Control',
+        forceRefresh ? 'no-cache, must-revalidate' : 'public, max-age=15, stale-while-revalidate=60'
+      );
+
       if (forceDownload) {
         res.setHeader('Content-Disposition', 'attachment; filename="RIFFANTV-IPTV.m3u"');
       }
-      res.send(playlistBody);
+
+      const ifNoneMatch = String(req.headers['if-none-match'] || '').trim();
+      if (!forceDownload && !forceRefresh && ifNoneMatch && ifNoneMatch === cachedM3u.etag) {
+        return res.status(304).end();
+      }
+
+      const acceptsGzip = !forceDownload && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+      if (acceptsGzip) {
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Content-Length', String(cachedM3u.gzip.length));
+        return res.send(cachedM3u.gzip);
+      }
+
+      res.setHeader('Content-Length', String(Buffer.byteLength(cachedM3u.body, 'utf8')));
+      return res.send(cachedM3u.body);
     }
   );
 
@@ -689,69 +905,147 @@ export function registerIptvAndTdtRoutes(
 
     const publicOrigin = getPublicOrigin(req);
     const forceAacOverride = req.query.aac === '1';
+    const isTvLiveReq = isSmartTvRequest(req);
+    const isSlateProne = isSportsOrSlateProneChannel(channel);
     const isProbeReq =
       req.method === 'HEAD' ||
       req.query.probe === '1' ||
       req.headers['x-riffan-probe'] === '1';
-    const cached = iptvChannelResolveCache.get(channel.id);
-    if (cached && Date.now() - cached.ts < (cached.isDvb ? 10 * 60 * 1000 : 45_000)) {
-      if (cached.isDvb) {
-        const activeDvbPath = getActiveDvbSessionPath(cached.rawM3u8Url, 'hd', !isProbeReq);
-        const dvbText =
-          (activeDvbPath &&
-            readLiveDvbPlaylistForIptv(activeDvbPath, publicOrigin, {
-              touchSession: !isProbeReq,
-            })) ||
-          (!isProbeReq
-            ? await resolveDvbIptvPlaylistText(cached.rawM3u8Url, cached.referer, publicOrigin)
-            : null);
-        if (dvbText) {
-          cached.ts = Date.now();
-          return sendIptvM3u8Response(res, dvbText);
-        }
-        if (isProbeReq) {
-          const probeManifest = await fetchUpstreamManifestText(cached.rawM3u8Url, cached.referer, true);
-          if (probeManifest) {
-            return sendIptvM3u8Response(
-              res,
-              rewriteManifestForSamsungIptv(
-                trimLiveDvrManifestForIptv(probeManifest.text, 6),
-                probeManifest.finalUrl,
-                cached.referer,
-                true,
-                false,
-                publicOrigin
-              )
-            );
-          }
-        }
+
+    const manifestCacheKey = `${channel.id}::${isTvLiveReq ? 'tv' : 'std'}::${forceAacOverride ? 'aac' : 'raw'}::${publicOrigin}`;
+    const renderedHit = !isProbeReq ? iptvRenderedManifestCache.get(manifestCacheKey) : undefined;
+    if (
+      renderedHit &&
+      Date.now() - renderedHit.ts < (renderedHit.isDvb ? 2_000 : 4_000)
+    ) {
+      const renderedVis = renderedHit.sourceUrl ? getCachedVisualStatus(renderedHit.sourceUrl) : null;
+      if (isSlateProne && renderedVis?.status === 'slate_waiting') {
+        iptvRenderedManifestCache.delete(manifestCacheKey);
         iptvChannelResolveCache.delete(channel.id);
       } else {
-        const manifestObj = await fetchUpstreamManifestText(
-          cached.rawM3u8Url,
-          cached.referer,
-          forceAacOverride || cached.forceAac
-        );
-        if (manifestObj) {
-          const unwrapped = await unwrapMasterPlaylistForIptv(
-            manifestObj,
+        return sendIptvM3u8Response(res, renderedHit.body);
+      }
+    }
+
+    const cached = iptvChannelResolveCache.get(channel.id);
+    if (
+      cached &&
+      (!forceAacOverride || cached.forceAac) &&
+      Date.now() - cached.ts < (cached.isDvb ? 10 * 60 * 1000 : 45_000)
+    ) {
+      const cachedVisKey = cached.sourceUrl || cached.rawM3u8Url;
+      const cachedVis = cachedVisKey ? getCachedVisualStatus(cachedVisKey) : null;
+      if (isSlateProne && cachedVis?.status === 'slate_waiting') {
+        iptvChannelResolveCache.delete(channel.id);
+      } else {
+        if (
+          isSlateProne &&
+          !process.env.VITEST &&
+          !isProbeReq &&
+          cachedVisKey &&
+          (!cachedVis || Date.now() - cachedVis.checkedAt > 25_000)
+        ) {
+          void probeVisualStreamHealth({ sourceUrl: cachedVisKey }).then((resVis) => {
+            if (resVis.status === 'slate_waiting') {
+              iptvChannelResolveCache.delete(channel.id);
+              iptvRenderedManifestCache.delete(manifestCacheKey);
+            }
+          }).catch(() => undefined);
+        }
+
+        if (cached.providerId && cached.streamId) {
+          const providerManifest = await resolveProviderLiveManifest(
+            cached.providerId,
+            cached.streamId,
+            publicOrigin,
+            {
+              allowDvbTranscode: !isProbeReq,
+              preferAac: isTvLiveReq || forceAacOverride,
+              forceTranscode: forceAacOverride,
+              maxBudgetMs: 4_000,
+            }
+          );
+          if (providerManifest && providerManifest.includes('#EXTM3U')) {
+            const isDvbResp = providerManifest.includes('/api/dvb-live/');
+            iptvRenderedManifestCache.set(manifestCacheKey, {
+              body: providerManifest,
+              isDvb: isDvbResp,
+              sourceUrl: cachedVisKey,
+              ts: Date.now(),
+            });
+            return sendIptvM3u8Response(res, providerManifest);
+          }
+          iptvChannelResolveCache.delete(channel.id);
+        } else if (cached.isDvb) {
+          const activeDvbPath = getActiveDvbSessionPath(cached.rawM3u8Url, 'hd', !isProbeReq);
+          const dvbText =
+            (activeDvbPath &&
+              readLiveDvbPlaylistForIptv(activeDvbPath, publicOrigin, {
+                touchSession: !isProbeReq,
+              })) ||
+            (!isProbeReq
+              ? await resolveDvbIptvPlaylistText(cached.rawM3u8Url, cached.referer, publicOrigin)
+              : null);
+          if (dvbText) {
+            cached.ts = Date.now();
+            iptvRenderedManifestCache.set(manifestCacheKey, {
+              body: dvbText,
+              isDvb: true,
+              sourceUrl: cachedVisKey,
+              ts: Date.now(),
+            });
+            return sendIptvM3u8Response(res, dvbText);
+          }
+          if (isProbeReq) {
+            const probeManifest = await fetchUpstreamManifestText(cached.rawM3u8Url, cached.referer, true);
+            if (probeManifest) {
+              return sendIptvM3u8Response(
+                res,
+                rewriteManifestForSamsungIptv(
+                  trimLiveDvrManifestForIptv(probeManifest.text, 6),
+                  probeManifest.finalUrl,
+                  cached.referer,
+                  true,
+                  false,
+                  publicOrigin
+                )
+              );
+            }
+          }
+          iptvChannelResolveCache.delete(channel.id);
+        } else {
+          const manifestObj = await fetchUpstreamManifestText(
+            cached.rawM3u8Url,
             cached.referer,
             forceAacOverride || cached.forceAac
           );
-          if (unwrapped) {
-            const trimmedText = trimLiveDvrManifestForIptv(unwrapped.text, 6);
-            const rewritten = rewriteManifestForSamsungIptv(
-              trimmedText,
-              unwrapped.finalUrl,
+          if (manifestObj) {
+            const unwrapped = await unwrapMasterPlaylistForIptv(
+              manifestObj,
               cached.referer,
-              forceAacOverride || cached.forceAac,
-              false,
-              publicOrigin
+              forceAacOverride || cached.forceAac
             );
-            return sendIptvM3u8Response(res, rewritten);
+            if (unwrapped) {
+              const trimmedText = trimLiveDvrManifestForIptv(unwrapped.text, 6);
+              const rewritten = rewriteManifestForSamsungIptv(
+                trimmedText,
+                unwrapped.finalUrl,
+                cached.referer,
+                forceAacOverride || cached.forceAac,
+                false,
+                publicOrigin
+              );
+              iptvRenderedManifestCache.set(manifestCacheKey, {
+                body: rewritten,
+                isDvb: false,
+                sourceUrl: cachedVisKey,
+                ts: Date.now(),
+              });
+              return sendIptvM3u8Response(res, rewritten);
+            }
           }
+          iptvChannelResolveCache.delete(channel.id);
         }
-        iptvChannelResolveCache.delete(channel.id);
       }
     }
 
@@ -765,6 +1059,61 @@ export function registerIptvAndTdtRoutes(
       });
     };
 
+    const markTrackSlateWaiting = (trackUrl: string, resolvedUrl?: string) => {
+      const result = {
+        status: 'slate_waiting' as const,
+        confidence: 0.96,
+        reason: 'Señal en cartel de espera («La transmisión comenzará pronto») rechazada para IPTV',
+        checkedAt: Date.now(),
+        latencyMs: 0,
+      };
+      if (trackUrl) setCachedVisualStatus(trackUrl, result);
+      if (resolvedUrl && resolvedUrl !== trackUrl) setCachedVisualStatus(resolvedUrl, result);
+      const prev = channelHealthMonitor.getTrackHealth(trackUrl);
+      channelHealthMonitor.setTrackHealth(trackUrl, {
+        status: 'degraded',
+        statusCode: 422,
+        failCount: (prev?.failCount || 0) + 1,
+        checkedAt: Date.now(),
+      });
+    };
+
+    const verifyTrackNotWaitingSlate = async (
+      trackUrl: string,
+      resolvedUrl: string,
+      resolverType?: string
+    ): Promise<boolean> => {
+      const cachedVis =
+        getCachedVisualStatus(trackUrl) ||
+        (resolvedUrl && resolvedUrl !== trackUrl ? getCachedVisualStatus(resolvedUrl) : null);
+      if (cachedVis?.status === 'slate_waiting') {
+        return false;
+      }
+      if (
+        process.env.VITEST ||
+        isProbeReq ||
+        (!isSlateProne && resolverType !== 'sports_channel')
+      ) {
+        return true;
+      }
+      if (cachedVis && (cachedVis.status === 'live_match' || cachedVis.status === 'live_broadcast_other')) {
+        return true;
+      }
+      const visRes = await Promise.race([
+        probeVisualStreamHealth({
+          sourceUrl: trackUrl,
+          resolvedStreamUrl: resolvedUrl || trackUrl,
+          resolverType,
+        }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_300)),
+      ]).catch(() => null);
+      if (visRes?.status === 'slate_waiting') {
+        markTrackSlateWaiting(trackUrl, resolvedUrl);
+        return false;
+      }
+      return true;
+    };
+
     const rawTracks: SpanishTdtChannel['channels'] = Array.isArray(channel.channels)
       ? (channel.channels as SpanishTdtChannel['channels'])
       : [];
@@ -774,32 +1123,78 @@ export function registerIptvAndTdtRoutes(
       String(req.headers['x-belix-session'] || '').trim() ||
       (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : '') ||
       'default';
-    const isTvLiveReq = isSmartTvRequest(req);
     const belixLiveConnected = isAnyBelixConnected(belixSessionKey);
-    const tracks: SpanishTdtChannel['channels'] = isTvLiveReq
-      ? sortTdtTracksForProfile(
-          channelHealthMonitor.prioritizeTracks(rawTracks) as SpanishTdtChannel['channels'],
-          channel.id,
-          { isTvClient: true, belixActive: belixLiveConnected }
-        )
-      : (channelHealthMonitor.prioritizeTracks(rawTracks) as SpanishTdtChannel['channels']);
+    const prioritizedRaw = channelHealthMonitor.prioritizeTracks(rawTracks) as SpanishTdtChannel['channels'];
+    const sortedTracks: SpanishTdtChannel['channels'] = sortTdtTracksForProfile(
+      prioritizedRaw,
+      channel.id,
+      { isTvClient: isTvLiveReq, belixActive: belixLiveConnected }
+    );
+    const nonSlateTracks = sortedTracks.filter((tr) => {
+      const src = String(tr?.sourceUrl || '').trim();
+      if (!src) return false;
+      return getCachedVisualStatus(src)?.status !== 'slate_waiting';
+    });
+    const tracks: SpanishTdtChannel['channels'] =
+      nonSlateTracks.length > 0 ? nonSlateTracks : isSlateProne ? [] : sortedTracks;
 
     const resolveSingleIptvTrack = async (
       track: SpanishTdtChannel['channels'][number]
     ): Promise<{
       rewritten: string;
-      cacheEntry?: {
-        rawM3u8Url: string;
-        referer: string;
-        forceAac: boolean;
-        isPublicCorsCdn: boolean;
-        isDvb: boolean;
-        ts: number;
-      };
+      sourceUrl: string;
+      isDvb?: boolean;
+      cacheEntry?: IptvChannelResolveCacheEntry;
     } | null> => {
       try {
         const sourceUrl = String(track?.sourceUrl || '').trim();
         if (!sourceUrl) return null;
+
+        if (getCachedVisualStatus(sourceUrl)?.status === 'slate_waiting') {
+          return null;
+        }
+
+        const providerRoute = parseProviderLiveRouteUrl(sourceUrl);
+        if (providerRoute) {
+          const providerManifest = await resolveProviderLiveManifest(
+            providerRoute.providerId,
+            providerRoute.streamId,
+            publicOrigin,
+            {
+              allowDvbTranscode: !isProbeReq,
+              preferAac: isTvLiveReq || forceAacOverride,
+              forceTranscode: forceAacOverride,
+              maxBudgetMs: 4_500,
+            }
+          );
+          if (!providerManifest || !providerManifest.includes('#EXTM3U')) {
+            markTrackDown(sourceUrl, 502);
+            return null;
+          }
+          const isClean = await verifyTrackNotWaitingSlate(
+            sourceUrl,
+            sourceUrl,
+            track.resolverType
+          );
+          if (!isClean) return null;
+
+          return {
+            rewritten: providerManifest,
+            sourceUrl,
+            isDvb: providerManifest.includes('/api/dvb-live/'),
+            cacheEntry: {
+              rawM3u8Url: sourceUrl,
+              sourceUrl,
+              providerId: providerRoute.providerId,
+              streamId: providerRoute.streamId,
+              referer: '',
+              forceAac: isTvLiveReq || forceAacOverride,
+              isPublicCorsCdn: false,
+              isDvb: false,
+              ts: Date.now(),
+            },
+          };
+        }
 
         const isElahmad = track.resolverType === 'elahmad_live' || isElahmadUrl(sourceUrl);
         if (isElahmad) {
@@ -816,6 +1211,12 @@ export function registerIptvAndTdtRoutes(
             elResolved.referer
           );
           if (!segOk) return null;
+          const isClean = await verifyTrackNotWaitingSlate(
+            sourceUrl,
+            unwrapped.finalUrl,
+            track.resolverType
+          );
+          if (!isClean) return null;
           const trimmedText = trimLiveDvrManifestForIptv(unwrapped.text, 6);
           const rewritten = rewriteManifestForSamsungIptv(
             trimmedText,
@@ -827,8 +1228,10 @@ export function registerIptvAndTdtRoutes(
           );
           return {
             rewritten,
+            sourceUrl,
             cacheEntry: {
               rawM3u8Url: unwrapped.finalUrl,
+              sourceUrl,
               referer: elResolved.referer,
               forceAac: forceAacOverride,
               isPublicCorsCdn: false,
@@ -838,13 +1241,8 @@ export function registerIptvAndTdtRoutes(
           };
         }
 
-        const isDirectHls =
-          track.resolverType === 'tdt_hls' ||
-          track.resolverType === 'direct_hls' ||
-          /\.m3u8(\?|$)/i.test(sourceUrl);
-
         if (sourceUrl.startsWith('/api/belix/stream/')) {
-          if (!isAnyBelixConnected(belixSessionKey)) {
+          if (!belixLiveConnected) {
             markTrackDown(sourceUrl, 503);
             return null;
           }
@@ -860,17 +1258,37 @@ export function registerIptvAndTdtRoutes(
             markTrackDown(sourceUrl, 503);
             return null;
           }
-          return { rewritten: belixManifest };
+          const isClean = await verifyTrackNotWaitingSlate(sourceUrl, sourceUrl, track.resolverType);
+          if (!isClean) return null;
+          return { rewritten: belixManifest, sourceUrl };
         }
 
-        if (isDirectHls) {
+        const unwrappedProxy = unwrapIptvProxyTrackUrl(sourceUrl);
+        const unwrappedTargetUrl = unwrappedProxy.targetUrl;
+        const isProxyTrack = unwrappedTargetUrl !== sourceUrl;
+
+        const isDirectHls =
+          isProxyTrack ||
+          track.resolverType === 'tdt_hls' ||
+          track.resolverType === 'direct_hls' ||
+          /\.m3u8(\?|$)/i.test(unwrappedTargetUrl);
+
+        if (isDirectHls && /^https?:\/\//i.test(unwrappedTargetUrl)) {
           const cleanUrl = await maybeSignEasyBroadcastUrl(
-            sourceUrl.replace(/[?&]profile=(hd|fast)\b/gi, '')
+            unwrappedTargetUrl.replace(/[?&]profile=(hd|fast)\b/gi, '')
           );
+          let originFallback = '';
+          try {
+            originFallback = new URL(cleanUrl).origin + '/';
+          } catch {
+            originFallback = '';
+          }
           const referer =
-            resolveKnownUpstreamReferer(cleanUrl, (track as { referer?: string }).referer) ||
-            new URL(cleanUrl).origin + '/';
-          const forceAac = forceAacOverride;
+            resolveKnownUpstreamReferer(
+              cleanUrl,
+              unwrappedProxy.proxyReferer || (track as { referer?: string }).referer
+            ) || originFallback;
+          const forceAac = forceAacOverride || unwrappedProxy.proxyForceAac;
 
           if (isDvbHeadendStream(cleanUrl)) {
             if (triedDvbUrls.has(cleanUrl)) return null;
@@ -883,10 +1301,19 @@ export function registerIptvAndTdtRoutes(
                 })) ||
               (!isProbeReq ? await resolveDvbIptvPlaylistText(cleanUrl, referer, publicOrigin) : null);
             if (dvbPlaylist) {
+              const isClean = await verifyTrackNotWaitingSlate(
+                sourceUrl,
+                cleanUrl,
+                track.resolverType
+              );
+              if (!isClean) return null;
               return {
                 rewritten: dvbPlaylist,
+                sourceUrl,
+                isDvb: true,
                 cacheEntry: {
                   rawM3u8Url: cleanUrl,
+                  sourceUrl,
                   referer,
                   forceAac: false,
                   isPublicCorsCdn: false,
@@ -900,6 +1327,12 @@ export function registerIptvAndTdtRoutes(
               markTrackDown(sourceUrl, 502);
               return null;
             }
+            const isCleanProbe = await verifyTrackNotWaitingSlate(
+              sourceUrl,
+              probeManifest.finalUrl,
+              track.resolverType
+            );
+            if (!isCleanProbe) return null;
             const trimmedFallback = trimLiveDvrManifestForIptv(probeManifest.text, 6);
             const rewrittenFallback = rewriteManifestForSamsungIptv(
               trimmedFallback,
@@ -909,7 +1342,7 @@ export function registerIptvAndTdtRoutes(
               false,
               publicOrigin
             );
-            return { rewritten: rewrittenFallback };
+            return { rewritten: rewrittenFallback, sourceUrl, isDvb: true };
           }
 
           const manifestObj = await fetchUpstreamManifestText(cleanUrl, referer, forceAac);
@@ -931,6 +1364,12 @@ export function registerIptvAndTdtRoutes(
             markTrackDown(sourceUrl, 403);
             return null;
           }
+          const isClean = await verifyTrackNotWaitingSlate(
+            sourceUrl,
+            unwrapped.finalUrl,
+            track.resolverType
+          );
+          if (!isClean) return null;
           const trimmedText = trimLiveDvrManifestForIptv(unwrapped.text, 6);
           const rewritten = rewriteManifestForSamsungIptv(
             trimmedText,
@@ -942,8 +1381,10 @@ export function registerIptvAndTdtRoutes(
           );
           return {
             rewritten,
+            sourceUrl,
             cacheEntry: {
               rawM3u8Url: unwrapped.finalUrl,
+              sourceUrl,
               referer,
               forceAac,
               isPublicCorsCdn: false,
@@ -953,9 +1394,18 @@ export function registerIptvAndTdtRoutes(
           };
         }
 
-        const fullTarget = /^https?:\/\//i.test(sourceUrl) ? sourceUrl : `https://${sourceUrl}`;
+        if (unwrappedTargetUrl.startsWith('/api/')) {
+          return null;
+        }
+
+        const fullTarget = /^https?:\/\//i.test(unwrappedTargetUrl)
+          ? unwrappedTargetUrl
+          : `https://${unwrappedTargetUrl}`;
         let directSports = await extractLiveSportsHlsDirect(fullTarget);
-        if (directSports?.isBrokenGreenFeed) return null;
+        if (directSports?.isBrokenGreenFeed) {
+          markTrackSlateWaiting(sourceUrl, directSports.streamUrl);
+          return null;
+        }
 
         const isKnownDirectMirror = /footunder\.online|tilinhd\.|streamxhd\./i.test(fullTarget);
         if (!directSports && !isKnownDirectMirror) {
@@ -978,7 +1428,17 @@ export function registerIptvAndTdtRoutes(
           unwrapped.finalUrl,
           directSports.referer
         );
-        if (!clean) return null;
+        if (!clean) {
+          markTrackSlateWaiting(sourceUrl, unwrapped.finalUrl);
+          return null;
+        }
+
+        const isVisualClean = await verifyTrackNotWaitingSlate(
+          sourceUrl,
+          unwrapped.finalUrl,
+          track.resolverType
+        );
+        if (!isVisualClean) return null;
 
         const trimmedText = trimLiveDvrManifestForIptv(unwrapped.text, 6);
         const rewritten = rewriteManifestForSamsungIptv(
@@ -991,8 +1451,10 @@ export function registerIptvAndTdtRoutes(
         );
         return {
           rewritten,
+          sourceUrl,
           cacheEntry: {
             rawM3u8Url: unwrapped.finalUrl,
+            sourceUrl,
             referer: directSports.referer,
             forceAac: forceAacOverride,
             isPublicCorsCdn: false,
@@ -1005,14 +1467,20 @@ export function registerIptvAndTdtRoutes(
       }
     };
 
-    for (let i = 0; i < tracks.length; i += 3) {
-      const batch = tracks.slice(i, i + 3);
+    for (let i = 0; i < tracks.length; i += 4) {
+      const batch = tracks.slice(i, i + 4);
       const settled = await Promise.all(batch.map((tr) => resolveSingleIptvTrack(tr)));
       const hit = settled.find((item): item is NonNullable<typeof item> => Boolean(item?.rewritten));
       if (hit) {
         if (hit.cacheEntry) {
           iptvChannelResolveCache.set(channel.id, hit.cacheEntry);
         }
+        iptvRenderedManifestCache.set(manifestCacheKey, {
+          body: hit.rewritten,
+          isDvb: Boolean(hit.isDvb),
+          sourceUrl: hit.sourceUrl,
+          ts: Date.now(),
+        });
         return sendIptvM3u8Response(res, hit.rewritten);
       }
     }

@@ -1,17 +1,27 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   Check,
+  ChevronDown,
   CloudUpload,
   Download,
   Film,
+  Link2,
   Loader2,
+  RotateCcw,
   Share2,
   Sliders,
   Sparkles,
+  Square,
   Trophy,
   Wand2,
 } from 'lucide-react';
-import { useDriveStore, type MovieRecapJobClient } from '../../store/useDriveStore';
+import {
+  buildMp4DownloadUrl,
+  useDriveStore,
+  type MovieRecapFailedStage,
+  type MovieRecapJobClient,
+} from '../../store/useDriveStore';
 import {
   formatBytesCompact,
   formatTimecode,
@@ -63,6 +73,7 @@ interface StudioInspectorAndRecapsProps {
     year?: string;
     poster?: string;
     directUrl?: string;
+    force?: boolean;
     targetDurationMin: 3 | 4 | 5 | 6 | 10;
     layout: '2_parts' | '3_parts' | '4_parts' | '5_parts';
     aspectRatio: '16:9' | '9:16';
@@ -70,6 +81,8 @@ interface StudioInspectorAndRecapsProps {
     spoilerFree: boolean;
     narrationEnabled: boolean;
   }) => Promise<void>;
+  onCancelMovieRecap?: (jobId: string) => Promise<void>;
+  onAddMovieRecapMasterToTimeline?: (job: MovieRecapJobClient) => void;
 
   matchRecapSeed: {
     matchKey: string;
@@ -119,6 +132,8 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
   vodRecapSeed,
   activeMovieRecapJob,
   onLaunchMovieRecap,
+  onCancelMovieRecap,
+  onAddMovieRecapMasterToTimeline,
   matchRecapSeed,
   matchRecapBusy,
   onLaunchMatchRecap,
@@ -157,6 +172,10 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
   const [recapSpeed, setRecapSpeed] = useState<'turbo' | 'hd'>('turbo');
   const [recapSpoilerFree, setRecapSpoilerFree] = useState(true);
   const [recapNarration, setRecapNarration] = useState(true);
+  const [recapSubmitting, setRecapSubmitting] = useState(false);
+  const [recapDetailsOpen, setRecapDetailsOpen] = useState(false);
+  const [showSourceOverride, setShowSourceOverride] = useState(false);
+  const [customDirectUrl, setCustomDirectUrl] = useState(vodRecapSeed?.directUrl || '');
 
   // Match recap form state
   const [homeTeam, setHomeTeam] = useState(matchRecapSeed?.homeTeam || 'FC Barcelona');
@@ -169,7 +188,8 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
 
   React.useEffect(() => {
     if (vodRecapSeed?.title) setRecapTitle(vodRecapSeed.title);
-  }, [vodRecapSeed?.title]);
+    if (vodRecapSeed?.directUrl !== undefined) setCustomDirectUrl(vodRecapSeed.directUrl || '');
+  }, [vodRecapSeed?.title, vodRecapSeed?.directUrl]);
 
   React.useEffect(() => {
     if (matchRecapSeed?.homeTeam) setHomeTeam(matchRecapSeed.homeTeam);
@@ -177,10 +197,56 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
     if (matchRecapSeed?.scoreLabel !== undefined) setScoreLabel(matchRecapSeed.scoreLabel);
   }, [matchRecapSeed?.homeTeam, matchRecapSeed?.awayTeam, matchRecapSeed?.scoreLabel]);
 
+  const formatStageBadge = (stage?: MovieRecapFailedStage): string | null => {
+    if (!stage) return null;
+    const labels: Record<MovieRecapFailedStage, string> = {
+      resolving: 'Búsqueda',
+      probe: 'Sonda señal',
+      keyframe_snap: 'Keyframes',
+      hls_prefetch: 'Segmentos HLS',
+      scene_copy: 'Copia rápida',
+      scene_transcode: 'Render escena',
+      concat_part: 'Unión acto',
+      concat_master: 'Unión final',
+      unknown: 'Proceso',
+    };
+    return labels[stage] || stage;
+  };
+
+  const triggerMovieRecap = async (opts?: { force?: boolean; directUrlOverride?: string }) => {
+    const cleanTitle = recapTitle.trim();
+    if (!cleanTitle || recapSubmitting) return;
+    setRecapSubmitting(true);
+    try {
+      const urlCandidate = (opts?.directUrlOverride ?? customDirectUrl).trim() || vodRecapSeed?.directUrl;
+      await onLaunchMovieRecap({
+        tmdbId: vodRecapSeed?.tmdbId,
+        title: cleanTitle,
+        origTitle: vodRecapSeed?.origTitle,
+        year: vodRecapSeed?.year,
+        poster: vodRecapSeed?.poster,
+        directUrl: urlCandidate || undefined,
+        force: opts?.force,
+        targetDurationMin: recapDurationMin,
+        layout: recapLayout,
+        aspectRatio: recapAspect,
+        speedMode: recapSpeed,
+        spoilerFree: recapSpoilerFree,
+        narrationEnabled: recapNarration,
+      });
+    } finally {
+      setRecapSubmitting(false);
+    }
+  };
+
   return (
     <aside className="bg-[#11131C] border border-white/[0.08] rounded-xl flex flex-col min-h-0 overflow-hidden">
-      <div className="px-3 pt-2.5 pb-2 border-b border-white/[0.08] shrink-0">
-        <div className="grid grid-cols-4 gap-1 bg-[#090A0F] p-1 rounded-lg border border-white/[0.06]">
+      <div className="px-2.5 sm:px-3 pt-2.5 pb-2 border-b border-white/[0.08] shrink-0">
+        <div
+          role="tablist"
+          aria-label="Herramientas del Inspector"
+          className="grid grid-cols-4 gap-1 bg-[#090A0F] p-1 rounded-lg border border-white/[0.06]"
+        >
           {(
             [
               { id: 'clip', label: 'Edición', Icon: Sliders },
@@ -194,13 +260,15 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
               <button
                 key={id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => onChangeTab(id)}
-                className={`h-8 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                className={`min-h-[42px] sm:h-8 py-1 sm:py-0 px-1 rounded-md text-[10px] sm:text-[11px] font-medium flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 cursor-pointer transition-colors ${
                   active ? 'bg-violet-600 text-white font-semibold' : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{label}</span>
+                <span className="leading-none whitespace-nowrap">{label}</span>
               </button>
             );
           })}
@@ -535,40 +603,198 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
               </div>
               <button
                 type="button"
-                disabled={!recapTitle.trim()}
-                onClick={() =>
-                  void onLaunchMovieRecap({
-                    tmdbId: vodRecapSeed?.tmdbId,
-                    title: recapTitle.trim(),
-                    origTitle: vodRecapSeed?.origTitle,
-                    year: vodRecapSeed?.year,
-                    poster: vodRecapSeed?.poster,
-                    directUrl: vodRecapSeed?.directUrl,
-                    targetDurationMin: recapDurationMin,
-                    layout: recapLayout,
-                    aspectRatio: recapAspect,
-                    speedMode: recapSpeed,
-                    spoilerFree: recapSpoilerFree,
-                    narrationEnabled: recapNarration,
-                  })
-                }
-                className="w-full h-8 rounded-md bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                disabled={!recapTitle.trim() || recapSubmitting}
+                onClick={() => void triggerMovieRecap({ force: false })}
+                className="w-full h-8 rounded-md bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                Generar Resumen MP4
+                {recapSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{recapSubmitting ? 'Iniciando resumen...' : 'Generar Resumen MP4'}</span>
               </button>
 
               {activeMovieRecapJob && (
-                <div className="pt-1 space-y-1">
-                  <div className="flex justify-between text-[10px] font-mono text-zinc-300">
-                    <span className="truncate">{activeMovieRecapJob.statusMessage}</span>
-                    <span>{activeMovieRecapJob.progressPct}%</span>
-                  </div>
-                  <div className="h-1.5 rounded bg-white/[0.08] overflow-hidden">
+                <div className="pt-1.5">
+                  {activeMovieRecapJob.status === 'failed' ||
+                  activeMovieRecapJob.status === 'cancelled' ? (
                     <div
-                      style={{ width: `${activeMovieRecapJob.progressPct}%` }}
-                      className="h-full bg-violet-500 transition-all"
-                    />
-                  </div>
+                      role="alert"
+                      data-testid="movie-recap-failed-panel"
+                      className={`p-2.5 rounded-lg border space-y-2 ${
+                        activeMovieRecapJob.status === 'failed'
+                          ? 'bg-rose-950/35 border-rose-500/45'
+                          : 'bg-[#141724] border-white/15'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-200">
+                          <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                          <span>
+                            {activeMovieRecapJob.status === 'failed'
+                              ? 'Error en resumen MP4'
+                              : 'Generación cancelada'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {formatStageBadge(activeMovieRecapJob.failedStage) && (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 text-[10px] font-mono">
+                              {formatStageBadge(activeMovieRecapJob.failedStage)}
+                            </span>
+                          )}
+                          {typeof activeMovieRecapJob.failureHttpStatus === 'number' &&
+                            activeMovieRecapJob.failureHttpStatus > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] font-mono">
+                                HTTP {activeMovieRecapJob.failureHttpStatus}
+                              </span>
+                            )}
+                          {typeof activeMovieRecapJob.failureFfmpegCode === 'number' && (
+                            <span className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 text-[10px] font-mono">
+                              FFmpeg #{activeMovieRecapJob.failureFfmpegCode}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <p
+                        data-testid="movie-recap-error-message"
+                        className="text-[11px] leading-relaxed text-rose-100 break-words"
+                      >
+                        {activeMovieRecapJob.error || activeMovieRecapJob.statusMessage}
+                      </p>
+
+                      {(activeMovieRecapJob.failureDetail ||
+                        activeMovieRecapJob.failureCandidateLabel ||
+                        activeMovieRecapJob.failedStage) && (
+                        <div className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => setRecapDetailsOpen((v) => !v)}
+                            className="inline-flex items-center gap-1 text-[10px] font-medium text-rose-200/80 hover:text-white cursor-pointer"
+                          >
+                            <ChevronDown
+                              className={`w-3 h-3 transition-transform ${
+                                recapDetailsOpen ? 'rotate-180' : ''
+                              }`}
+                            />
+                            <span>Detalles técnicos</span>
+                          </button>
+                          {recapDetailsOpen && (
+                            <div className="p-2 rounded bg-black/40 border border-white/10 text-[10px] font-mono text-zinc-300 space-y-0.5 break-words">
+                              {activeMovieRecapJob.failureCandidateLabel && (
+                                <div>Servidor: {activeMovieRecapJob.failureCandidateLabel}</div>
+                              )}
+                              {activeMovieRecapJob.failedStage && (
+                                <div>Etapa: {activeMovieRecapJob.failedStage}</div>
+                              )}
+                              {activeMovieRecapJob.failureDetail && (
+                                <div>Detalle: {activeMovieRecapJob.failureDetail}</div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={!recapTitle.trim() || recapSubmitting}
+                          onClick={() => void triggerMovieRecap({ force: true })}
+                          className="flex-1 min-w-[110px] h-8 px-2.5 rounded-md bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-[11px] font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Reintentar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowSourceOverride((v) => !v)}
+                          className="flex-1 min-w-[120px] h-8 px-2.5 rounded-md bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-[11px] font-semibold text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Link2 className="w-3 h-3" />
+                          <span>Cambiar fuente</span>
+                        </button>
+                      </div>
+
+                      {showSourceOverride && (
+                        <div className="pt-1 space-y-1.5">
+                          <input
+                            type="url"
+                            value={customDirectUrl}
+                            onChange={(e) => setCustomDirectUrl(e.target.value)}
+                            placeholder="Pega enlace directo .mp4 o .m3u8..."
+                            className="w-full h-8 px-2 rounded bg-[#11131C] border border-white/15 text-[11px] text-white placeholder:text-zinc-500 outline-none focus:border-violet-400"
+                          />
+                          <button
+                            type="button"
+                            disabled={!recapTitle.trim() || !customDirectUrl.trim() || recapSubmitting}
+                            onClick={() =>
+                              void triggerMovieRecap({
+                                force: true,
+                                directUrlOverride: customDirectUrl,
+                              })
+                            }
+                            className="w-full h-8 rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-[11px] font-semibold text-white cursor-pointer"
+                          >
+                            Usar esta fuente y reintentar
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : activeMovieRecapJob.status === 'completed' ? (
+                    <div className="p-2.5 rounded-lg bg-emerald-950/35 border border-emerald-500/35 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-emerald-200 break-words">
+                          {activeMovieRecapJob.statusMessage}
+                        </span>
+                        <span className="font-mono text-emerald-300 shrink-0">100%</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {activeMovieRecapJob.masterUrl && (
+                          <a
+                            href={buildMp4DownloadUrl(activeMovieRecapJob.masterUrl)}
+                            download={activeMovieRecapJob.masterFileName || `${activeMovieRecapJob.title}.mp4`}
+                            className="flex-1 h-8 px-2.5 rounded bg-emerald-600 hover:bg-emerald-500 text-[11px] font-semibold text-white inline-flex items-center justify-center gap-1"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>Descargar MP4</span>
+                          </a>
+                        )}
+                        {onAddMovieRecapMasterToTimeline && activeMovieRecapJob.masterUrl && (
+                          <button
+                            type="button"
+                            onClick={() => onAddMovieRecapMasterToTimeline(activeMovieRecapJob)}
+                            className="flex-1 h-8 px-2.5 rounded bg-white/[0.1] hover:bg-white/[0.18] text-[11px] font-semibold text-white cursor-pointer"
+                          >
+                            Añadir al Timeline
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-lg bg-[#11131C] border border-violet-500/30 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2 text-[11px] font-mono text-zinc-200">
+                        <span className="leading-snug break-words min-w-0">
+                          {activeMovieRecapJob.statusMessage}
+                        </span>
+                        <span className="shrink-0 text-violet-300 font-bold tabular-nums">
+                          {activeMovieRecapJob.progressPct}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded bg-white/[0.08] overflow-hidden">
+                        <div
+                          style={{ width: `${Math.max(2, activeMovieRecapJob.progressPct)}%` }}
+                          className="h-full bg-violet-500 transition-all"
+                        />
+                      </div>
+                      {onCancelMovieRecap && (
+                        <button
+                          type="button"
+                          onClick={() => void onCancelMovieRecap(activeMovieRecapJob.id)}
+                          className="h-7 px-2 rounded bg-white/[0.06] hover:bg-rose-500/25 border border-white/10 text-[10px] font-medium text-zinc-300 hover:text-rose-200 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Square className="w-2.5 h-2.5 fill-current" />
+                          <span>Cancelar</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

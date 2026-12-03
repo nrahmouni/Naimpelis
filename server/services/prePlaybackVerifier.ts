@@ -945,6 +945,8 @@ export function registerPrePlaybackRoutes(app: Express): void {
         body.tv === true ||
         body.platform === 'tizen' ||
         body.platform === 'webos' ||
+        body.platform === 'googletv' ||
+        body.platform === 'androidtv' ||
         /\b(?:tizen|smart-tv|smarttv|web0s|webos|netcast|vidaa|google\s*tv|android\s*tv)\b/i.test(
           String(req.headers['user-agent'] || '')
         );

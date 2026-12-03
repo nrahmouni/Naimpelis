@@ -323,6 +323,7 @@ export async function launchStudioMovieRecap(
     spoilerFree: boolean;
     narrationEnabled: boolean;
     directUrl?: string;
+    force?: boolean;
   }
 ) {
   return studioFetchJson<{ job: StudioBootstrapResponse['movieRecaps'][number] }>(
