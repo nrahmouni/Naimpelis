@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Clapperboard,
+  Code2,
   Download,
   Settings,
   Shuffle,
@@ -60,6 +61,7 @@ interface LobbyScreenProps {
   onOpenAdsPage?: () => void;
   onOpenLinkDevice?: () => void;
   onOpenCreatorStudio?: () => void;
+  onOpenReactLab?: () => void;
 }
 
 const LANG_OPTIONS: Array<{
@@ -113,6 +115,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onOpenTvPairLobby,
   onOpenLinkDevice,
   onOpenCreatorStudio,
+  onOpenReactLab,
 }) => {
   const [name, setName] = useState(
     authUser?.displayName?.trim() ||
@@ -747,6 +750,28 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     </div>
                   )}
                 </div>
+
+                {onOpenReactLab && (
+                  <button
+                    type="button"
+                    data-tv-focusable="true"
+                    onClick={() => {
+                      triggerHaptic('medium');
+                      onOpenReactLab();
+                    }}
+                    className={`w-full min-h-[42px] px-4 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-400/30 text-xs font-semibold text-emerald-300 hover:text-emerald-200 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all ${TV_FOCUS_CLASS}`}
+                  >
+                    <Code2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>
+                      {pickLang(lang, {
+                        es: 'React & TS Lab · Plataforma de Aprendizaje',
+                        ca: 'React & TS Lab · Plataforma d’Aprenentatge',
+                        en: 'React & TS Lab · Learning Platform',
+                        zh: 'React & TS 实验室 · 学习平台',
+                      })}
+                    </span>
+                  </button>
+                )}
 
                 {!authUser && authNotice && (
                   <p className="w-full rounded-lg bg-white/[0.04] border border-white/[0.08] px-3 py-1.5 text-[11px] text-zinc-300 text-center">

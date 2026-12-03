@@ -345,6 +345,26 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
                   })}
                 </span>
               </button>
+
+              <a
+                href="/react"
+                onClick={(e) => {
+                  e.preventDefault();
+                  triggerHaptic('medium');
+                  if (typeof window !== 'undefined') {
+                    window.location.href = '/react';
+                  }
+                }}
+                className="w-full min-h-8 px-2.5 rounded-lg text-left text-[11px] font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors text-emerald-300 hover:text-white hover:bg-emerald-950/40"
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                  <span className="truncate">React &amp; TS Lab</span>
+                </span>
+                <span className="text-[9px] font-mono font-bold px-1 rounded bg-emerald-500/20 text-emerald-300">
+                  LEARN
+                </span>
+              </a>
             </div>
           )}
         </div>

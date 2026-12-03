@@ -58,6 +58,9 @@ export function parseRoomFromWindow(): {
   isAdsPage?: boolean;
   isAdminPage?: boolean;
   isStudioPage?: boolean;
+  isReactLabPage?: boolean;
+  reactChallengeId?: string;
+  reactSubRoute?: 'lab' | 'selfcheck';
   isSamsungPage?: boolean;
   isWebOsPage?: boolean;
   isControllerPage?: boolean;
@@ -78,6 +81,7 @@ export function parseRoomFromWindow(): {
       isAdsPage: false,
       isAdminPage: false,
       isStudioPage: false,
+      isReactLabPage: false,
       isSamsungPage: false,
       isWebOsPage: false,
       isControllerPage: false,
@@ -150,6 +154,23 @@ export function parseRoomFromWindow(): {
         isAdsPage: false,
         isAdminPage: false,
         isStudioPage: true,
+        isReactLabPage: false,
+        isSamsungPage: false,
+        routeTarget: target,
+        isDedicatedEntry: false,
+      };
+    }
+    if (target.systemType === 'react') {
+      return {
+        roomId: '',
+        isTvMode: false,
+        isTvPairLobby: false,
+        isAdsPage: false,
+        isAdminPage: false,
+        isStudioPage: false,
+        isReactLabPage: true,
+        reactChallengeId: target.challengeId,
+        reactSubRoute: target.reactSubRoute || 'lab',
         isSamsungPage: false,
         routeTarget: target,
         isDedicatedEntry: false,

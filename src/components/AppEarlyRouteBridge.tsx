@@ -10,6 +10,9 @@ export const AppEarlyRouteBridge: React.FC<{
     isAdsPageOpen,
     isAdminPage,
     isStudioPage,
+    isReactLabPage,
+    reactChallengeId,
+    reactSubRoute,
     isSamsungPage,
     isWebOsPage,
     isControllerPage,
@@ -43,6 +46,7 @@ export const AppEarlyRouteBridge: React.FC<{
     setIsAdsPageOpen,
     setIsAdminPage,
     setIsStudioPage,
+    setIsReactLabPage,
     setIsSamsungPage,
     setIsWebOsPage,
     setIsControllerPage,
@@ -70,6 +74,9 @@ export const AppEarlyRouteBridge: React.FC<{
       isAdsPageOpen={isAdsPageOpen}
       isAdminPage={isAdminPage}
       isStudioPage={isStudioPage}
+      isReactLabPage={isReactLabPage}
+      reactChallengeId={reactChallengeId}
+      reactSubRoute={reactSubRoute}
       isSamsungPage={isSamsungPage}
       isWebOsPage={isWebOsPage}
       isControllerPage={isControllerPage}
@@ -110,6 +117,7 @@ export const AppEarlyRouteBridge: React.FC<{
       setIsAdsPageOpen={setIsAdsPageOpen}
       setIsAdminPage={setIsAdminPage}
       setIsStudioPage={setIsStudioPage}
+      setIsReactLabPage={setIsReactLabPage}
       setIsSamsungPage={setIsSamsungPage}
       setIsWebOsPage={setIsWebOsPage}
       setIsControllerPage={setIsControllerPage}

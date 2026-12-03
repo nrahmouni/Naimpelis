@@ -26,6 +26,7 @@ import {
 } from './components/AppClipboxNav';
 import { SectionErrorBoundary } from './components/ui/SectionErrorBoundary';
 import { ensureXtreamCatalogSyncStarted } from './hooks/useXtreamProvidersCatalog';
+import { scheduleReactLabIdlePreload } from './utils/reactLabPreload';
 import { isCreatorStudioOwner } from './shared/adminAccess';
 
 const PartySidebar = lazyWithRetry(() =>
@@ -41,7 +42,7 @@ export function App() {
     effectiveView, isDesktopLayout, isFramedMobileOnPc, toggleViewMode,
     authUser, authLoading,
     isTvMode, isTvPairLobby, isAdsPageOpen,
-    isAdminPage, isStudioPage, setIsStudioPage, isSamsungPage, isWebOsPage,
+    isAdminPage, isStudioPage, setIsStudioPage, isReactLabPage, setIsReactLabPage, isSamsungPage, isWebOsPage,
     isControllerPage, isCastPage,
     tvClaimStatus, setSmartTvModalOpen,
     quickPool, reducedMotion, activeWorld,
@@ -75,6 +76,7 @@ export function App() {
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
 
   useEffect(() => {
+    const cancelLabPreload = scheduleReactLabIdlePreload();
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
       cancelIdleCallback?: (id: number) => void;
@@ -83,12 +85,18 @@ export function App() {
       const idleId = win.requestIdleCallback(() => ensureXtreamCatalogSyncStarted(false), {
         timeout: 1200,
       });
-      return () => win.cancelIdleCallback?.(idleId);
+      return () => {
+        win.cancelIdleCallback?.(idleId);
+        cancelLabPreload();
+      };
     }
     const timer = window.setTimeout(() => {
       ensureXtreamCatalogSyncStarted(false);
     }, 600);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      cancelLabPreload();
+    };
   }, []);
 
   const activeClipboxTab = resolveActiveClipboxTab({
@@ -184,7 +192,7 @@ export function App() {
   }, [friendNoticeTimerRef, setFriendAddedNotice]);
 
   const isEarlyRoute =
-    isCastPage || isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || isStudioPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
+    isCastPage || isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || isStudioPage || isReactLabPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
 
   const handleOpenMusicWorldFromBar = useCallback(() => {
     if (!inRoom && !hasEnteredApp) {
@@ -357,6 +365,10 @@ export function App() {
                 }}
                 onOpenSearch={() => setShowCommandSearch(true)}
                 onOpenProfile={() => setAvatarMenuOpen(true)}
+                onOpenReactLab={() => {
+                  setIsReactLabPage(true);
+                  if (typeof window !== 'undefined') window.history.pushState({}, '', '/react');
+                }}
               />
             </SectionErrorBoundary>
           )}
@@ -581,6 +593,10 @@ export function App() {
             }}
             onChangeLang={setLang}
             onOpenSettings={() => setSettingsSheetOpen(true)}
+            onOpenReactLab={() => {
+              setIsReactLabPage(true);
+              if (typeof window !== 'undefined') window.history.pushState({}, '', '/react');
+            }}
             onOpenCreatorStudio={
               isCreatorStudioOwner(authUser?.email)
                 ? () => {

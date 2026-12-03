@@ -57,12 +57,18 @@ const PhoneGyroController = lazyWithRetry(() =>
 const BrowserCastSenderPage = lazyWithRetry(() =>
   import('./cast/BrowserCastSenderPage').then((m) => ({ default: m.BrowserCastSenderPage }))
 );
+const ReactLabPage = lazyWithRetry(() =>
+  import('../features/react-lab/ReactLabPage').then((m) => ({ default: m.ReactLabPage }))
+);
 
 interface AppEarlyRouteViewProps {
   showDesignSystem: boolean;
   isAdsPageOpen: boolean;
   isAdminPage: boolean;
   isStudioPage: boolean;
+  isReactLabPage: boolean;
+  reactChallengeId?: string;
+  reactSubRoute?: 'lab' | 'selfcheck';
   isSamsungPage: boolean;
   isWebOsPage: boolean;
   isControllerPage: boolean;
@@ -103,6 +109,7 @@ interface AppEarlyRouteViewProps {
   setIsAdsPageOpen: (open: boolean) => void;
   setIsAdminPage: (open: boolean) => void;
   setIsStudioPage: (open: boolean) => void;
+  setIsReactLabPage: (open: boolean) => void;
   setIsSamsungPage: (open: boolean) => void;
   setIsWebOsPage: (open: boolean) => void;
   setIsControllerPage: (open: boolean) => void;
@@ -152,6 +159,9 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   isAdsPageOpen,
   isAdminPage,
   isStudioPage,
+  isReactLabPage,
+  reactChallengeId,
+  reactSubRoute,
   isSamsungPage,
   isWebOsPage,
   isControllerPage,
@@ -192,6 +202,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   setIsAdsPageOpen,
   setIsAdminPage,
   setIsStudioPage,
+  setIsReactLabPage,
   setIsSamsungPage,
   setIsWebOsPage,
   setIsControllerPage,
@@ -380,6 +391,32 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
     );
   }
 
+  if (isReactLabPage) {
+    return (
+      <React.Suspense
+        fallback={
+          <div className="min-h-screen w-full bg-[#000000] text-[#F5F5F5] flex items-center justify-center font-mono text-sm">
+            Inicializando React &amp; TS Architecture Lab...
+          </div>
+        }
+      >
+        <ReactLabPage
+          initialChallengeId={reactChallengeId}
+          initialSubRoute={reactSubRoute}
+          onExitLab={() => {
+            setIsReactLabPage(false);
+            if (
+              typeof window !== 'undefined' &&
+              window.location.pathname.toLowerCase().startsWith('/react')
+            ) {
+              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
+            }
+          }}
+        />
+      </React.Suspense>
+    );
+  }
+
   if (showDesignSystem) {
     return (
       <React.Suspense fallback={null}>
@@ -500,6 +537,10 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
           onOpenCreatorStudio={() => {
             setIsStudioPage(true);
             if (typeof window !== 'undefined') window.history.pushState({}, '', '/studio');
+          }}
+          onOpenReactLab={() => {
+            setIsReactLabPage(true);
+            if (typeof window !== 'undefined') window.history.pushState({}, '', '/react');
           }}
         />
       </MotionConfig>

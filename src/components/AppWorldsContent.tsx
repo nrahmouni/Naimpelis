@@ -98,6 +98,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     futbolTab,
     setFutbolTab,
     setShowDesignSystem,
+    setIsReactLabPage,
     setProfileHubOpen,
     profileHubOpen,
     setProfileHubTab,
@@ -403,6 +404,10 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             store.setRequestedMovieModal(seriesItem);
           }}
           onOpenDesignSystem={() => setShowDesignSystem(true)}
+          onOpenReactLab={() => {
+            setIsReactLabPage(true);
+            if (typeof window !== 'undefined') window.history.pushState({}, '', '/react');
+          }}
           onChangeLang={setLang}
           onPlayChannel={(ch) => {
             void playback.handlePlayTdtChannel(ch, 0);

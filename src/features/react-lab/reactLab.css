@@ -1,0 +1,75 @@
+/* Scoped CSS for RiffanTV React & TS Architecture Lab (/react) */
+/* Guarantees pure OLED #000000 contrast independent of host light/obsidian themes */
+
+.rtv-react-lab-root {
+  background-color: #000000 !important;
+  color: #f5f5f5 !important;
+  color-scheme: dark;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  isolation: isolate;
+}
+
+:root[data-theme='light'] .rtv-react-lab-root,
+:root[data-theme='light'] .rtv-react-lab-root .bg-\[\#000000\] {
+  background-color: #000000 !important;
+  color: #f5f5f5 !important;
+}
+
+:root[data-theme='light'] .rtv-react-lab-root .bg-\[\#0A0A0A\],
+:root[data-theme='light'] .rtv-react-lab-root .bg-\[\#050505\] {
+  background-color: #0a0a0a !important;
+}
+
+:root[data-theme='light'] .rtv-react-lab-root .border-\[\#1F1F1F\] {
+  border-color: #1f1f1f !important;
+}
+
+.rtv-react-lab-root .font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Minimum 44px touch targets on coarse/mobile viewports */
+@media (pointer: coarse), (max-width: 768px) {
+  .rtv-react-lab-root button,
+  .rtv-react-lab-root a[href],
+  .rtv-react-lab-root select,
+  .rtv-react-lab-root input[type='checkbox'] {
+    min-height: 44px;
+  }
+  .rtv-react-lab-root input[type='checkbox'] {
+    min-width: 20px;
+    min-height: 20px;
+  }
+}
+
+/* Respect reduced motion accessibility preference */
+@media (prefers-reduced-motion: reduce) {
+  .rtv-react-lab-root *,
+  .rtv-react-lab-root *::before,
+  .rtv-react-lab-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clean print / Save as PDF layout */
+@media print {
+  .rtv-react-lab-root {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .rtv-react-lab-root header,
+  .rtv-react-lab-root nav,
+  .rtv-react-lab-root .rtv-no-print {
+    display: none !important;
+  }
+  .rtv-react-lab-root section,
+  .rtv-react-lab-root article {
+    background: #ffffff !important;
+    color: #111827 !important;
+    border-color: #d1d5db !important;
+    break-inside: avoid;
+  }
+}

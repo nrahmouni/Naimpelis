@@ -66,6 +66,7 @@ import { registerPushRoutes } from './server/routes/pushRoutes.ts';
 import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
 import { registerDriveStreamRoutes } from './server/routes/driveStreamRoutes.ts';
 import { registerCreatorStudioRoutes } from './server/routes/creatorStudioRoutes.ts';
+import { registerReactLabRoutes } from './server/routes/reactLabRoutes.ts';
 import { getMovistarDaznHome } from './server/services/movistarDaznCatalogService.ts';
 import { initBelixFromEnv } from './server/services/belix/belixXtreamClient.ts';
 import {
@@ -235,7 +236,7 @@ app.use('/api', (req, res, next) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, Range, X-Riffan-User-Id, X-Requested-With, Accept, Cache-Control'
+    'Content-Type, Authorization, Range, X-Riffan-User-Id, X-Lab-Write-Secret, X-Requested-With, Accept, Cache-Control'
   );
   res.setHeader(
     'Access-Control-Expose-Headers',
@@ -247,6 +248,7 @@ app.use('/api', (req, res, next) => {
   }
   next();
 });
+app.use('/api/react-lab', express.json({ limit: '512kb' }));
 app.use('/api/ai', express.json({ limit: '10mb' }));
 app.use('/api/music/match-tracks', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '2mb' }));
@@ -358,6 +360,7 @@ registerPushRoutes(app);
 registerClipsRoutes(app);
 registerDriveStreamRoutes(app);
 registerCreatorStudioRoutes(app);
+registerReactLabRoutes(app);
 registerVoiceAssistantRoutes(app, {
   getChannels: getLiveVoiceChannels,
   resolveLogoUrl: resolveOfficialChannelLogoUrl,

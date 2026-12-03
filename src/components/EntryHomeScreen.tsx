@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Film, Music, Play, Radio, Sparkles, Trophy, Tv, Users } from 'lucide-react';
+import { ChevronRight, Code2, Film, Music, Play, Radio, Sparkles, Trophy, Tv, Users } from 'lucide-react';
+import { preloadReactLab } from '../utils/reactLabPreload';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AppLanguage,
@@ -61,6 +62,7 @@ interface EntryHomeScreenProps {
   onSelectGame?: (gameId: string) => void;
   onOpenVoiceAssistant?: () => void;
   onOpenDesignSystem?: () => void;
+  onOpenReactLab?: () => void;
   onChangeLang?: (lang: AppLanguage) => void;
   sessionMode?: 'solo' | 'party';
 }
@@ -85,6 +87,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   onPlayMatch = () => {},
   loadingItemId = null,
   onOpenDesignSystem,
+  onOpenReactLab,
   sessionMode = 'party',
 }) => {
   const [liveSectionTab, setLiveSectionTab] = useState<'tv' | 'futbol'>('tv');
@@ -565,6 +568,21 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             >
               <span>{pickLang(lang, { es: 'Más herramientas', ca: 'Més eines', en: 'More tools' })}</span>
             </button>
+
+            {onOpenReactLab && (
+              <button
+                type="button"
+                onPointerEnter={() => preloadReactLab()}
+                onClick={() => {
+                  triggerHaptic('medium');
+                  onOpenReactLab();
+                }}
+                className="min-h-10 px-3.5 rounded-xl bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-500/40 text-xs font-semibold text-emerald-200 hover:text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <Code2 className="w-3.5 h-3.5 text-emerald-400" />
+                <span>React &amp; TS Lab · Aprender</span>
+              </button>
+            )}
           </div>
 
           <button

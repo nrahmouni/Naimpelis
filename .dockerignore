@@ -23,6 +23,7 @@ logs
 audit
 docs
 scripts
+qa
 .github
 bun.lock
 lighthouserc.json

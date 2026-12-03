@@ -55,3 +55,17 @@ export const adminAuditEvents = pgTable('admin_audit_events', {
   details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const reactLabWorkspaces = pgTable('react_lab_workspaces', {
+  userCode: text('user_code').primaryKey(),
+  googleSub: text('google_sub').unique(),
+  email: text('email'),
+  name: text('name'),
+  picture: text('picture'),
+  writeSecretHash: text('write_secret_hash'),
+  revision: integer('revision').notNull().default(1),
+  stateJson: jsonb('state_json').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+

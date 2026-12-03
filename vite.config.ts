@@ -134,6 +134,10 @@ export default defineConfig(() => {
             '**/*feature-games*',
             '**/*feature-admin*',
             '**/*feature-studio*',
+            '**/*feature-react-lab*',
+            '**/*worker-ts-compiler*',
+            '**/*labCompilerWorker*',
+            '**/*domainWorker*',
           ],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
@@ -295,7 +299,7 @@ export default defineConfig(() => {
         resolveDependencies: (_filename, deps) =>
           deps.filter(
             (dep) =>
-              !/(vendor-pixi|vendor-three|threeProHelpers|draco_decoder|feature-games|feature-admin|feature-studio)/i.test(
+              !/(vendor-pixi|vendor-three|threeProHelpers|draco_decoder|feature-games|feature-admin|feature-studio|feature-react-lab|worker-ts-compiler|labCompilerWorker|domainWorker)/i.test(
                 dep
               )
           ),
@@ -371,6 +375,12 @@ export default defineConfig(() => {
             }
             if (id.includes('/src/components/studio/')) {
               return 'feature-studio';
+            }
+            if (id.includes('node_modules/typescript-compiler/')) {
+              return 'worker-ts-compiler';
+            }
+            if (id.includes('/src/features/react-lab/')) {
+              return 'feature-react-lab';
             }
           },
         },
