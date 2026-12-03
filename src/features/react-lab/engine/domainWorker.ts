@@ -257,11 +257,9 @@ async function executeDomainModules(
     // Iteratively rewrite bottom-up so leaf modules resolve cleanly
     for (let pass = 0; pass < 3; pass += 1) {
       for (const [modKey, rawCode] of entries) {
-        if (pass === 2 || !rawCode.includes('/@vfs/')) {
-          if (!urlMap.has(modKey)) {
-            const rewritten = rewriteBareSpecifiers(rawCode, urlMap);
-            urlMap.set(modKey, makeUrl(rewritten));
-          }
+        if (!urlMap.has(modKey)) {
+          const rewritten = rewriteBareSpecifiers(rawCode, urlMap);
+          urlMap.set(modKey, makeUrl(rewritten));
         }
       }
     }

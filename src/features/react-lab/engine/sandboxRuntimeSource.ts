@@ -454,9 +454,9 @@ export function buildSandboxSrcDoc(params: {
     vendorBundleCode: params.vendorBundleCode,
     testRuntimeCode: buildLabTestRuntimeModule(),
     emittedModules: params.emittedModules,
-    entryPath: `/@vfs/${params.entryFile.replace(/^\/+/, '')}`,
-    testPath: params.testFile ? `/@vfs/${params.testFile.replace(/^\/+/, '')}` : null,
-    hiddenTestPath: params.hiddenTestFile ? `/@vfs/${params.hiddenTestFile.replace(/^\/+/, '')}` : null,
+    entryPath: params.entryFile.replace(/^\/+/, ''),
+    testPath: params.testFile ? params.testFile.replace(/^\/+/, '') : null,
+    hiddenTestPath: params.hiddenTestFile ? params.hiddenTestFile.replace(/^\/+/, '') : null,
     networkMode: params.networkMode,
   };
 

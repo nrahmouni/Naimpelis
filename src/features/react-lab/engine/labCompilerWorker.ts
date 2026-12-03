@@ -235,10 +235,10 @@ function resolveImportSpecifier(
   ];
   for (const c of candidates) {
     if (availableFiles.has(c)) {
-      return `/@vfs/${c}`;
+      return c;
     }
   }
-  return `/@vfs/${base}.ts`;
+  return `${base}.ts`;
 }
 
 function rewriteRelativeImports(
@@ -394,7 +394,7 @@ export function compileVirtualProjectSync(
         before: [loopGuardTransformer],
       },
     });
-    emittedModules[`/@vfs/${filePath}`] = transpiled.outputText;
+    emittedModules[filePath] = transpiled.outputText;
   }
 
   const compileMs = Math.max(

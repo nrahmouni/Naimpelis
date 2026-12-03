@@ -185,7 +185,7 @@ export class LabExecutionController {
     testFile: string;
   }): Promise<DomainWorkerResponse> {
     const worker = this.ensureDomainWorker();
-    const testPath = `/@vfs/${params.testFile.replace(/^\/+/, '')}`;
+    const testPath = params.testFile.replace(/^\/+/, '');
     return new Promise<DomainWorkerResponse>((resolve) => {
       const timer = setTimeout(() => {
         if (this.domainWorker) {
