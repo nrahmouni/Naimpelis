@@ -470,7 +470,7 @@ export function buildDvbLiveFfmpegArgs(options: {
 
   ffArgs.push(
     ...(isPipeInput
-      ? [...(isXtreamLive ? ['-re'] : []), '-f', 'mpegts']
+      ? ['-f', 'mpegts']
       : [
           ...(isXtreamLive
             ? []
@@ -572,8 +572,8 @@ export async function openSingleSocketMpegTsStream(options: {
     const reader = resp.body.getReader();
     const chunks: Buffer[] = [];
     let totalBytes = 0;
-    const targetPreamble = cachedProbe ? 48_000 : 524_288;
-    const preambleDeadline = Date.now() + (cachedProbe ? 1_400 : 2_000);
+    const targetPreamble = cachedProbe ? 48_000 : 262_144;
+    const preambleDeadline = Date.now() + (cachedProbe ? 1_100 : 1_500);
     const readUntil = async (byteGoal: number) => {
       while (totalBytes < byteGoal && Date.now() < preambleDeadline) {
         let readTimer: ReturnType<typeof setTimeout> | null = null;
@@ -609,7 +609,7 @@ export async function openSingleSocketMpegTsStream(options: {
       (!probe.audioSampleRate || probe.audioSampleRate <= 0) &&
       Date.now() < preambleDeadline + 400
     ) {
-      await readUntil(totalBytes + 384_000);
+      await readUntil(totalBytes + 262_144);
       preamble = Buffer.concat(chunks);
       const retryProbe = await probeDvbStreamFromBuffer(preamble, '');
       if (retryProbe && retryProbe.audioSampleRate && retryProbe.audioSampleRate > 0) {

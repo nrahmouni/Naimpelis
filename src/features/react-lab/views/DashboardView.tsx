@@ -1,6 +1,15 @@
 import React, { useMemo } from 'react';
 import type { ReactLabPersistedState } from '../../../shared/reactLabMerge';
+import {
+  AcademyButton,
+  AcademyCard,
+  EmptyStatePanel,
+  ProgressBar,
+  StatusLabel,
+} from '../components/ui';
+import { BOOTCAMP_SESSIONS } from '../data/bootcampCurriculum';
 import { computeRealAnalyticsSummary } from '../engine/analyticsAggregator';
+import { buildHomeGuidance, type StageCompletionStatus } from '../engine/guidanceEngine';
 import type { ChallengeScenario, LabTabId } from '../types';
 
 interface DashboardViewProps {
@@ -10,18 +19,13 @@ interface DashboardViewProps {
   onOpenChallenge: (challengeId: string) => void;
 }
 
-const ACHIEVEMENT_CATALOG: Record<string, { title: string; desc: string }> = {
-  'first-challenge': { title: 'Primer Reto Aprobado', desc: 'Superaste tests reales y auditoría AST' },
-  'five-challenges': { title: '5 Retos Completados', desc: 'Consistencia práctica en código' },
-  'fifteen-challenges': { title: 'Mitad del Catálogo', desc: '15 de 30 retos superados' },
-  'all-thirty-challenges': { title: '30/30 Retos Maestría', desc: 'Catálogo completo aprobado' },
-  'bootcamp-starter': { title: 'Iniciado en Bootcamp', desc: 'Bootcamp 6 Días activado' },
-  'bootcamp-halfway': { title: 'Ecuador del Bootcamp', desc: 'Sesiones 1–3 aprobadas' },
-  'bootcamp-graduate': { title: 'Graduado Bootcamp', desc: '6 días + Informe Final generado' },
-  'state-architect': { title: 'Arquitecto de Estado', desc: '5+ escenarios State Lab aprobados' },
-  'system-designer': { title: 'System Designer', desc: '4+ diseños Architecture Lab aprobados' },
-  'mock-veteran': { title: 'Veterano de Simulacros', desc: '2+ Mock Interviews completadas' },
-  'deep-work-5h': { title: '5 Horas Deep Work', desc: '300+ minutos reales acumulados' },
+const STAGE_STATUS_META: Record<
+  StageCompletionStatus,
+  { label: string; tone: 'neutral' | 'accent' | 'success' }
+> = {
+  completed: { label: 'Completado', tone: 'success' },
+  in_progress: { label: 'En progreso', tone: 'accent' },
+  incomplete: { label: 'Pendiente', tone: 'neutral' },
 };
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -30,274 +34,326 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateTab,
   onOpenChallenge,
 }) => {
-  const summary = useMemo(
+  const analytics = useMemo(
     () => computeRealAnalyticsSummary(labState, challenges),
     [challenges, labState]
   );
 
-  const recommendedChallenge = useMemo(
-    () => challenges.find((c) => !labState.challengeProgress?.[c.id]?.passed) || challenges[0]!,
-    [challenges, labState.challengeProgress]
+  const guidance = useMemo(
+    () => buildHomeGuidance(labState, challenges, analytics),
+    [analytics, challenges, labState]
   );
 
-  const bootcamp = labState.bootcamp;
-  const activeDay = bootcamp?.activeSessionDay || 1;
-  const activeSession = bootcamp?.sessions?.[String(activeDay)];
-  const unlockedAchievementKeys = Object.keys(labState.achievements || {});
+  const recentEvents = useMemo(
+    () => (labState.learningHistory || []).slice(0, 4),
+    [labState.learningHistory]
+  );
+
+  const handlePrimaryCta = () => {
+    if (guidance.primaryAction.challengeId) {
+      onOpenChallenge(guidance.primaryAction.challengeId);
+      return;
+    }
+    onNavigateTab(guidance.primaryAction.targetTab);
+  };
+
   const dailyGoalPct = Math.min(
     100,
-    Math.round((summary.todayStudyMinutes / Math.max(1, summary.dailyGoalMinutes)) * 100)
-  );
-  const maxWeekMin = Math.max(
-    1,
-    summary.dailyGoalMinutes,
-    ...summary.last7DaysStudy.map((d) => d.minutes)
+    Math.round((analytics.todayStudyMinutes / Math.max(1, analytics.dailyGoalMinutes)) * 100)
   );
 
   return (
-    <div className="space-y-6" data-testid="dashboard-view">
-      {/* Hero Summary */}
-      <section className="rl-card rounded-2xl p-6 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="space-y-2 max-w-2xl">
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-            <span className="rounded-md border border-violet-500/40 bg-violet-500/15 px-2.5 py-0.5 font-semibold text-violet-300">
-              INTERVIEW PREP PLATFORM
-            </span>
-            <span className="rounded-md border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-slate-300">
-              Nivel: {summary.estimatedLevelLabel}
-            </span>
+    <div className="mx-auto max-w-[1160px] space-y-6" data-testid="dashboard-view">
+      {/* 1. PROMINENT CONTINUE LEARNING CARD */}
+      <AcademyCard className="p-6 md:p-8">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="max-w-2xl space-y-2.5">
+            <div className="text-xs font-medium rl-text-secondary">
+              {guidance.whereAmI} · {guidance.overallCompletionPct}% progreso global
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight rl-text-primary md:text-3xl">
+              {guidance.primaryAction.title}
+            </h1>
+            <p className="text-sm leading-relaxed rl-text-secondary">
+              {guidance.primaryAction.explanation}
+            </p>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-50">
-            Centro de Preparación para Entrevistas Técnicas
-          </h1>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            Todo tu progreso es medido con tests ejecutables en sandbox y rúbricas explícitas:
-            Bootcamp de 6 días, 30 retos de código, State Management Lab, Architecture &amp; System Design Lab y Simulacros Timed.
-          </p>
-        </div>
 
-        <div className="flex flex-wrap gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onNavigateTab('bootcamp')}
-            className="rounded-lg bg-violet-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-500"
-          >
-            {bootcamp?.enrolled
-              ? `Continuar Bootcamp (Día ${activeDay})`
-              : 'Iniciar Bootcamp 6 Días'}
-          </button>
-          <button
-            type="button"
-            onClick={() => onOpenChallenge(recommendedChallenge.id)}
-            className="rounded-lg border border-cyan-500/50 bg-cyan-950/30 px-4 py-2.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-900/40"
-          >
-            Abrir Workspace (#{recommendedChallenge.number})
-          </button>
+          <div className="flex flex-col items-stretch gap-2.5 sm:items-end shrink-0">
+            <AcademyButton variant="primary" size="lg" onClick={handlePrimaryCta}>
+              {guidance.primaryAction.ctaLabel}
+            </AcademyButton>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('bootcamp')}
+              className="text-xs font-medium rl-text-secondary underline-offset-4 hover:underline"
+            >
+              Explorar ruta Bootcamp 6D →
+            </button>
+          </div>
         </div>
-      </section>
+      </AcademyCard>
 
-      {/* Primary KPI Row */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rl-card rounded-2xl p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Progreso en 30 Retos</span>
-            <span className="font-mono text-emerald-400">{summary.completionRatePct}%</span>
+      {/* 2. CURRENT BOOTCAMP DAY & PROGRESS */}
+      <AcademyCard className="p-5 md:p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-medium rl-text-secondary">
+              Tu aprendizaje actual · {guidance.bootcampDaysPassed}/6 días completados
+            </div>
+            <h2 className="text-lg font-semibold rl-text-primary">
+              Día {guidance.activeBootcampDay} de 6: {guidance.activeSessionTitle}
+            </h2>
+            <p className="text-xs rl-text-secondary">{guidance.activeSessionSubtitle}</p>
           </div>
-          <div className="font-mono text-2xl font-bold text-slate-50 tabular-nums">
-            {summary.challengesCompleted}{' '}
-            <span className="text-sm font-normal text-slate-400">/ {summary.challengesTotal}</span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
-            <div
-              className="h-full bg-emerald-500"
-              style={{ width: `${summary.completionRatePct}%` }}
+
+          <div className="w-full sm:w-56">
+            <ProgressBar
+              value={guidance.activeDayBreakdown.completionPct}
+              label={`Avance del Día ${guidance.activeBootcampDay}`}
+              tone={guidance.activeDayBreakdown.overallStatus === 'completed' ? 'success' : 'accent'}
             />
           </div>
-          <div className="text-[11px] text-slate-400">
-            En progreso: {summary.challengesInProgress} · Pendientes:{' '}
-            {summary.challengesTotal - summary.challengesCompleted - summary.challengesInProgress}
-          </div>
         </div>
 
-        <div className="rl-card rounded-2xl p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Bootcamp 6 Días</span>
-            <span className="font-mono text-violet-300">Día {activeDay}/6</span>
-          </div>
-          <div className="font-mono text-2xl font-bold text-slate-50 tabular-nums">
-            {summary.bootcampDaysPassed}{' '}
-            <span className="text-sm font-normal text-slate-400">/ 6 sesiones</span>
-          </div>
-          <div className="text-[11px] text-slate-400">
-            {bootcamp?.enrolled
-              ? activeSession?.overallScore !== null && activeSession?.overallScore !== undefined
-                ? `Nota Día ${activeDay}: ${activeSession.overallScore}/100`
-                : `Sesión ${activeDay} en marcha`
-              : 'Inscripción disponible gratis al instante'}
-          </div>
+        {/* 4 Stages inside Current Day */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {guidance.activeDayBreakdown.stages.map((stage) => {
+            const meta = STAGE_STATUS_META[stage.status];
+            const isRecommended = guidance.activeDayBreakdown.recommendedStage === stage.id;
+            return (
+              <button
+                key={stage.id}
+                type="button"
+                onClick={() => onNavigateTab('bootcamp')}
+                style={{
+                  borderColor: isRecommended ? 'var(--rl-accent)' : 'var(--rl-border)',
+                  backgroundColor: 'var(--rl-bg-elevated)',
+                }}
+                className="rounded-xl border p-3.5 text-left transition-colors hover:opacity-95 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-semibold rl-text-primary">
+                    Etapa {stage.code} · {stage.title}
+                  </span>
+                  <StatusLabel tone={meta.tone}>{meta.label}</StatusLabel>
+                </div>
+                <div className="text-xs rl-text-secondary">
+                  {stage.targetMinutes} min ·{' '}
+                  {stage.score !== null ? `Nota ${stage.score}/100` : stage.description}
+                </div>
+              </button>
+            );
+          })}
         </div>
 
-        <div className="rl-card rounded-2xl p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Meta Diaria ({summary.dailyGoalMinutes}m)</span>
-            <span className="font-mono text-cyan-300">{dailyGoalPct}%</span>
-          </div>
-          <div className="font-mono text-2xl font-bold text-slate-50 tabular-nums">
-            {summary.todayStudyMinutes} min{' '}
-            <span className="text-sm font-normal text-slate-400">hoy</span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
-            <div className="h-full bg-cyan-500" style={{ width: `${dailyGoalPct}%` }} />
-          </div>
-          <div className="text-[11px] text-slate-400">
-            Acumulado histórico: {summary.totalStudyMinutes} min reales
-          </div>
+        {/* Compact 6-Day Step Strip */}
+        <div
+          style={{ borderTop: '1px solid var(--rl-border)' }}
+          className="pt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
+        >
+          {BOOTCAMP_SESSIONS.map((ses) => {
+            const rec = labState.bootcamp?.sessions?.[String(ses.day)];
+            const passed = Boolean(rec?.passed);
+            const active = ses.day === guidance.activeBootcampDay;
+            const unlocked = Boolean(rec?.unlocked) || ses.day === 1;
+            const shortTitle = ses.title.replace(/^Sesión \d+\s*·\s*/i, '');
+            return (
+              <button
+                key={ses.day}
+                type="button"
+                onClick={() => onNavigateTab('bootcamp')}
+                style={{
+                  borderColor: active ? 'var(--rl-accent)' : 'var(--rl-border)',
+                  backgroundColor: active ? 'var(--rl-accent-soft)' : 'transparent',
+                }}
+                className="rounded-lg border px-3 py-2 text-left transition-colors hover:opacity-95"
+              >
+                <div className="flex items-center justify-between font-mono text-[11px]">
+                  <span className="font-semibold rl-text-primary">Día {ses.day}</span>
+                  <span
+                    style={{
+                      color: passed
+                        ? 'var(--rl-success-text)'
+                        : unlocked
+                          ? 'var(--rl-accent-text)'
+                          : 'var(--rl-text-muted)',
+                    }}
+                  >
+                    {passed ? 'Aprobado' : unlocked ? 'Activo' : 'Pendiente'}
+                  </span>
+                </div>
+                <div className="mt-0.5 truncate text-[11px] rl-text-secondary">{shortTitle}</div>
+              </button>
+            );
+          })}
         </div>
+      </AcademyCard>
 
-        <div className="rl-card rounded-2xl p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Labs Especializados</span>
-            <span className="font-mono text-amber-300">Mocks: {summary.mockInterviewsCount}</span>
+      {/* 3. DAILY OBJECTIVES + 4. COMPETENCY OVERVIEW & WHAT TO IMPROVE */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* THIRD: Daily Learning Objectives */}
+        <AcademyCard className="p-5 md:p-6 space-y-4 lg:col-span-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold rl-text-primary">Objetivos de hoy</h2>
+              <p className="mt-0.5 text-xs rl-text-secondary">
+                Ritmo diario para mantener preparación constante
+              </p>
+            </div>
+            <span className="font-mono text-xs tabular-nums rl-text-primary">
+              {analytics.todayStudyMinutes} / {analytics.dailyGoalMinutes} min
+            </span>
           </div>
-          <div className="font-mono text-lg font-bold text-slate-50 tabular-nums">
-            State {summary.stateLabPassed}/10 · Arch {summary.architectureLabPassed}/10
-          </div>
-          <div className="text-[11px] text-slate-400">
-            Media Mock:{' '}
-            {summary.mockInterviewsAvgScore !== null
-              ? `${summary.mockInterviewsAvgScore}/100`
-              : 'Sin simulacro completado'}
-          </div>
-        </div>
-      </div>
 
-      {/* Middle Row: 7-Day Activity + Strengths/Weaknesses & Recommended Next */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <section className="lg:col-span-5 rl-card rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-100">Actividad Real Últimos 7 Días</h2>
+          <ProgressBar
+            value={dailyGoalPct}
+            tone={dailyGoalPct >= 100 ? 'success' : 'accent'}
+            heightClass="h-2"
+          />
+
+          <div className="space-y-2.5 pt-1">
+            {guidance.dailyObjectives.map((obj) => (
+              <button
+                key={obj.id}
+                type="button"
+                onClick={() => onNavigateTab(obj.targetTab)}
+                style={{
+                  borderColor: 'var(--rl-border)',
+                  backgroundColor: 'var(--rl-bg-elevated)',
+                }}
+                className="flex w-full items-start justify-between gap-3 rounded-lg border p-3 text-left transition-colors hover:opacity-95"
+              >
+                <div className="space-y-0.5">
+                  <div className="text-xs font-medium rl-text-primary">{obj.label}</div>
+                  <div className="text-[11px] rl-text-secondary">{obj.detail}</div>
+                </div>
+                <StatusLabel tone={obj.done ? 'success' : 'neutral'}>
+                  {obj.done ? 'Hecho' : 'Pendiente'}
+                </StatusLabel>
+              </button>
+            ))}
+          </div>
+        </AcademyCard>
+
+        {/* FOURTH: Competency Overview & Priority Improvement */}
+        <AcademyCard className="p-5 md:p-6 space-y-4 lg:col-span-7">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold rl-text-primary">
+                Competencias y qué mejorar
+              </h2>
+              <p className="mt-0.5 text-xs rl-text-secondary">
+                Nivel actual: {analytics.estimatedLevelLabel} ·{' '}
+                {analytics.challengesCompleted}/{analytics.challengesTotal} retos completados
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => onNavigateTab('analytics')}
-              className="text-xs text-cyan-300 hover:underline"
+              className="text-xs font-medium underline-offset-4 hover:underline"
+              style={{ color: 'var(--rl-accent-text)' }}
             >
-              Ver Analítica →
+              Ver detalle en Mi Progreso →
             </button>
           </div>
-          <div className="grid grid-cols-7 gap-2 items-end h-32 pt-2">
-            {summary.last7DaysStudy.map((pt) => {
-              const hPct = Math.min(100, Math.round((pt.minutes / maxWeekMin) * 100));
-              return (
-                <div key={pt.dateKey} className="flex flex-col items-center gap-1 h-full justify-end">
-                  <span className="font-mono text-[10px] text-slate-400 tabular-nums">
-                    {pt.minutes}m
-                  </span>
-                  <div className="w-full max-w-[30px] flex-1 flex items-end rounded bg-slate-900 overflow-hidden">
-                    <div
-                      className="w-full bg-cyan-500 rounded-t"
-                      style={{ height: `${Math.max(pt.minutes > 0 ? 8 : 0, hPct)}%` }}
-                    />
-                  </div>
-                  <span className="font-mono text-[10px] text-slate-500">{pt.label}</span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
 
-        <section className="lg:col-span-4 rl-card rounded-2xl p-5 space-y-3">
-          <h2 className="text-sm font-bold text-slate-100">Competencias y Recomendación</h2>
-          {!summary.strongestCompetency ? (
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Aún no hay evaluaciones suficientes para detectar fortalezas y puntos débiles reales.
-              Completa el primer reto o inicia la Sesión 1 del Bootcamp.
-            </p>
-          ) : (
-            <div className="space-y-2 text-xs">
-              <div className="rounded-lg border border-emerald-800/40 bg-emerald-950/20 p-2.5">
-                <div className="text-[11px] text-emerald-300 font-semibold">Área Más Fuerte</div>
-                <div className="text-slate-100 font-medium">
-                  {summary.strongestCompetency.label} ({summary.strongestCompetency.score}/100)
-                </div>
+          {/* Highlighted Area to Improve */}
+          <div
+            style={{
+              backgroundColor: 'var(--rl-bg-elevated)',
+              borderColor: 'var(--rl-border-strong)',
+            }}
+            className="flex flex-col gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="space-y-1">
+              <div className="text-[11px] font-medium" style={{ color: 'var(--rl-warning-text)' }}>
+                {guidance.improvementArea.focusTag}
               </div>
-              {summary.weakestCompetency && (
-                <div className="rounded-lg border border-amber-800/40 bg-amber-950/20 p-2.5">
-                  <div className="text-[11px] text-amber-300 font-semibold">Área Prioritaria a Reforzar</div>
-                  <div className="text-slate-100 font-medium">
-                    {summary.weakestCompetency.label} ({summary.weakestCompetency.score}/100)
-                  </div>
-                </div>
-              )}
+              <div className="text-xs font-semibold rl-text-primary">
+                {guidance.improvementArea.title}
+              </div>
+              <p className="text-[11px] rl-text-secondary">
+                {guidance.improvementArea.explanation}
+              </p>
             </div>
-          )}
+            <AcademyButton
+              variant="secondary"
+              size="sm"
+              onClick={() => onNavigateTab(guidance.improvementArea.targetTab)}
+            >
+              {guidance.improvementArea.ctaLabel}
+            </AcademyButton>
+          </div>
 
-          <div className="border-t border-slate-800 pt-3">
-            <div className="text-[11px] font-mono text-cyan-300">SIGUIENTE PASO SUGERIDO</div>
-            <div className="mt-1 text-xs font-semibold text-slate-100">
-              Reto #{recommendedChallenge.number}: {recommendedChallenge.title}
-            </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 pt-1">
+            {analytics.competencyBreakdown.map((comp) => (
+              <ProgressBar
+                key={comp.axis}
+                label={comp.label}
+                value={comp.score}
+                tone={comp.score >= 70 ? 'success' : comp.score >= 40 ? 'accent' : 'neutral'}
+                heightClass="h-1.5"
+              />
+            ))}
+          </div>
+        </AcademyCard>
+      </div>
+
+      {/* 5. RECENT LEARNING ACTIVITY */}
+      <AcademyCard className="p-5 md:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold rl-text-primary">Actividad reciente</h2>
+            <p className="mt-0.5 text-xs rl-text-secondary">
+              Últimos ejercicios, exámenes y prácticas evaluadas
+            </p>
+          </div>
+          {recentEvents.length > 0 && (
             <button
               type="button"
-              onClick={() => onOpenChallenge(recommendedChallenge.id)}
-              className="mt-2 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-white"
+              onClick={() => onNavigateTab('history')}
+              className="text-xs font-medium rl-text-secondary hover:underline"
             >
-              Practicar Reto Ahora
+              Ver historial completo →
             </button>
-          </div>
-        </section>
-
-        <section className="lg:col-span-3 rl-card rounded-2xl p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-100">Logros Reales</h2>
-            <span className="font-mono text-xs text-slate-400">
-              {unlockedAchievementKeys.length}/{Object.keys(ACHIEVEMENT_CATALOG).length}
-            </span>
-          </div>
-          {unlockedAchievementKeys.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              Los logros se desbloquean automáticamente al aprobar retos, sesiones o escenarios reales.
-            </p>
-          ) : (
-            <ul className="space-y-2 text-xs">
-              {unlockedAchievementKeys.slice(0, 4).map((key) => (
-                <li
-                  key={key}
-                  className="rounded-lg border border-emerald-800/40 bg-emerald-950/20 px-2.5 py-2"
-                >
-                  <div className="font-semibold text-emerald-300">
-                    {ACHIEVEMENT_CATALOG[key]?.title || key}
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    {ACHIEVEMENT_CATALOG[key]?.desc || 'Desbloqueado'}
-                  </div>
-                </li>
-              ))}
-            </ul>
           )}
-        </section>
-      </div>
+        </div>
 
-      {/* Quick Module Shortcuts */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {(
-          [
-            { tab: 'challenges' as const, title: 'Biblioteca de 30 Retos', sub: 'Filtra por dificultad, duración y estado', accent: 'text-emerald-300' },
-            { tab: 'state-lab' as const, title: 'State Management Lab', sub: '15 rutas + 10 escenarios prácticos + código', accent: 'text-cyan-300' },
-            { tab: 'architecture-lab' as const, title: 'Architecture & System Design', sub: '18 módulos + 10 diseños con SVG y ADR', accent: 'text-violet-300' },
-            { tab: 'interviewer' as const, title: 'Mock Interviews (30/45/60m)', sub: '8 tracks especializados y evaluación por rúbrica', accent: 'text-amber-300' },
-          ]
-        ).map((item) => (
-          <button
-            key={item.tab}
-            type="button"
-            onClick={() => onNavigateTab(item.tab)}
-            className="rl-card rounded-xl p-4 text-left hover:border-slate-500 transition"
-          >
-            <div className={`text-xs font-bold ${item.accent}`}>{item.title}</div>
-            <div className="mt-1 text-[11px] text-slate-400">{item.sub}</div>
-          </button>
-        ))}
-      </div>
+        {recentEvents.length === 0 ? (
+          <EmptyStatePanel
+            title="Aún no hay actividad registrada"
+            description="Cuando completes tu primera lección, diagnóstico o reto en sandbox verás aquí tus puntuaciones reales y tu evolución."
+            actionLabel="Ir al Bootcamp Día 1"
+            onAction={() => onNavigateTab('bootcamp')}
+          />
+        ) : (
+          <div className="divide-y" style={{ borderColor: 'var(--rl-border)' }}>
+            {recentEvents.map((ev) => (
+              <div
+                key={ev.id}
+                style={{ borderColor: 'var(--rl-border)' }}
+                className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="truncate text-xs font-semibold rl-text-primary">{ev.title}</div>
+                  <div className="truncate text-[11px] rl-text-secondary">
+                    {ev.detail} · {new Date(ev.timestamp).toLocaleDateString()}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <span className="font-mono text-xs font-semibold tabular-nums rl-text-primary">
+                    {ev.score}/100
+                  </span>
+                  <StatusLabel tone={ev.passed ? 'success' : 'warning'}>
+                    {ev.passed ? 'Aprobado' : 'A mejorar'}
+                  </StatusLabel>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </AcademyCard>
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import {
+  ACTIVE_PROVIDER_SUMMARIES,
   DEFAULT_PROVIDER_SUMMARIES,
   type PublicProviderSummary,
 } from '../config/publicProviderSummaries';
@@ -137,14 +138,14 @@ export async function syncAllDefaultProvidersProgressively(
     await clearCachedProviderCatalogs();
   }
 
-  const results: ProviderCatalogData[] = new Array(DEFAULT_PROVIDER_SUMMARIES.length);
+  const results: ProviderCatalogData[] = new Array(ACTIVE_PROVIDER_SUMMARIES.length);
   const queueIndices: number[] = [];
 
   // Phase 1: Simultaneously read IndexedDB cache + fetch live warm backend server counts
   const [warmSummaries] = await Promise.all([
     fetchWarmProviderSummaries(opts.signal),
     Promise.all(
-      DEFAULT_PROVIDER_SUMMARIES.map(async (summary, idx) => {
+      ACTIVE_PROVIDER_SUMMARIES.map(async (summary, idx) => {
         if (!opts.forceRefresh) {
           const cached = await readCachedProviderCatalog(summary.id);
           if (
@@ -171,8 +172,8 @@ export async function syncAllDefaultProvidersProgressively(
 
   // Sync already-warm backend servers first (<30ms each) before slower cold origin syncs
   queueIndices.sort((a, b) => {
-    const aWarm = warmIdSet.has(DEFAULT_PROVIDER_SUMMARIES[a].id) ? 0 : 1;
-    const bWarm = warmIdSet.has(DEFAULT_PROVIDER_SUMMARIES[b].id) ? 0 : 1;
+    const aWarm = warmIdSet.has(ACTIVE_PROVIDER_SUMMARIES[a].id) ? 0 : 1;
+    const bWarm = warmIdSet.has(ACTIVE_PROVIDER_SUMMARIES[b].id) ? 0 : 1;
     return aWarm - bWarm || a - b;
   });
 
@@ -184,7 +185,7 @@ export async function syncAllDefaultProvidersProgressively(
       while (cursor < queueIndices.length) {
         if (opts.signal?.aborted) return;
         const idx = queueIndices[cursor++];
-        const summary = DEFAULT_PROVIDER_SUMMARIES[idx];
+        const summary = ACTIVE_PROVIDER_SUMMARIES[idx];
         const data = await syncSingleProviderCatalog(summary.id, {
           forceRefresh: opts.forceRefresh,
           signal: opts.signal,
@@ -197,7 +198,7 @@ export async function syncAllDefaultProvidersProgressively(
     })
   );
 
-  return results.map((r, idx) => r || createEmptyErrorCatalog(DEFAULT_PROVIDER_SUMMARIES[idx]));
+  return results.map((r, idx) => r || createEmptyErrorCatalog(ACTIVE_PROVIDER_SUMMARIES[idx]));
 }
 
 export async function fetchProviderSeriesEpisodes(

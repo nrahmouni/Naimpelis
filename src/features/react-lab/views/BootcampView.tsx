@@ -6,6 +6,12 @@ import {
   type ReactLabPersistedState,
 } from '../../../shared/reactLabMerge';
 import {
+  AcademyButton,
+  AcademyCard,
+  ProgressBar,
+  StatusLabel,
+} from '../components/ui';
+import {
   BOOTCAMP_SESSIONS,
   type BootcampActivitySpec,
   type BootcampSessionSpec,
@@ -18,6 +24,10 @@ import {
   evaluateFormalQuiz,
   evaluateWrittenRubric,
 } from '../engine/evaluationEngine';
+import {
+  computeBootcampDayStages,
+  type StageCompletionStatus,
+} from '../engine/guidanceEngine';
 import type { LabExecutionController } from '../engine/sandboxRunner';
 import { withLearningActivity, withStudyTimeAdded } from '../hooks/useReactLabSync';
 
@@ -30,6 +40,8 @@ interface BootcampViewProps {
   executionController: LabExecutionController | null;
 }
 
+type StageId = 'theory' | 'practice' | 'exam' | 'review';
+
 function formatDuration(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   const h = Math.floor(s / 3600);
@@ -38,6 +50,22 @@ function formatDuration(sec: number): string {
   if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
   return `${String(m).padStart(2, '0')}m ${String(r).padStart(2, '0')}s`;
 }
+
+function formatCountdown(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
+const STAGE_BADGE_MAP: Record<
+  StageCompletionStatus,
+  { label: string; tone: 'neutral' | 'accent' | 'success' }
+> = {
+  completed: { label: 'Completado', tone: 'success' },
+  in_progress: { label: 'En progreso', tone: 'accent' },
+  incomplete: { label: 'Pendiente', tone: 'neutral' },
+};
 
 export const BootcampView: React.FC<BootcampViewProps> = ({
   labState,
@@ -51,18 +79,30 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
   const [selectedDay, setSelectedDay] = useState<1 | 2 | 3 | 4 | 5 | 6>(
     bootcamp.activeSessionDay || 1
   );
-  const [sectionTab, setSectionTab] = useState<'theory' | 'activities'>('theory');
-  const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
-  const [topicFilter, setTopicFilter] = useState<string>('');
-  const [hintsShown, setHintsShown] = useState<number>(0);
+  const [activeStage, setActiveStage] = useState<StageId>('theory');
+  const [showObjectives, setShowObjectives] = useState<boolean>(false);
 
-  // Local working inputs for the selected activity
+  // Stage A (Theory) Stepped Lesson Reader State
+  const [lessonIndex, setLessonIndex] = useState<number>(0);
+  const [readLessonIds, setReadLessonIds] = useState<Record<string, boolean>>({});
+  const [topicFilter, setTopicFilter] = useState<string>('');
+  const [showAllTopicsDrawer, setShowAllTopicsDrawer] = useState<boolean>(false);
+  const [showTheoryCheckpoint, setShowTheoryCheckpoint] = useState<boolean>(false);
+
+  // Stage B (Practice) & Stage C (Exam) Working State
+  const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
+  const [hintsShown, setHintsShown] = useState<number>(0);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, string>>({});
   const [writtenAnswer, setWrittenAnswer] = useState<string>('');
   const [codeFiles, setCodeFiles] = useState<Record<string, string>>({});
   const [activeCodeFile, setActiveCodeFile] = useState<string>('domain/orders.ts');
   const [runningSandbox, setRunningSandbox] = useState<boolean>(false);
   const [localError, setLocalError] = useState<string | null>(null);
+
+  // Stage C Dedicated Timed Exam State
+  const [examQuestionIdx, setExamQuestionIdx] = useState<number>(0);
+  const [examRemainingSec, setExamRemainingSec] = useState<number>(30 * 60);
+  const [examTimerActive, setExamTimerActive] = useState<boolean>(false);
 
   const sandboxHostRef = useRef<HTMLDivElement | null>(null);
 
@@ -92,22 +132,104 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
     [bootcamp.enrolled, bootcamp.sessions, selectedDay]
   );
 
+  const dayStages = useMemo(
+    () => computeBootcampDayStages(sessionSpec, sessionRecord),
+    [sessionRecord, sessionSpec]
+  );
+
+  // All lessons for this day (preserving 30 State topics on Day 3 and 24 Arch topics on Day 4)
+  const allLessons: BootcampTopicLesson[] = useMemo(
+    () => [
+      ...sessionSpec.topics,
+      ...(sessionSpec.stateManagement30Topics || []),
+      ...(sessionSpec.softwareArchitecture24Topics || []),
+    ],
+    [sessionSpec]
+  );
+
+  const filteredLessons: BootcampTopicLesson[] = useMemo(() => {
+    if (!topicFilter.trim()) return allLessons;
+    const q = topicFilter.toLowerCase();
+    return allLessons.filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        t.summary.toLowerCase().includes(q) ||
+        String(t.number || '').includes(q)
+    );
+  }, [allLessons, topicFilter]);
+
+  const currentLesson: BootcampTopicLesson | undefined =
+    allLessons[Math.min(lessonIndex, Math.max(0, allLessons.length - 1))];
+
+  const lessonsReadCount = allLessons.filter((l) => readLessonIds[l.id]).length;
+  const lessonReadingPct =
+    allLessons.length > 0 ? Math.round((lessonsReadCount / allLessons.length) * 100) : 100;
+
+  const theoryActivities = useMemo(
+    () => sessionSpec.activities.filter((a) => a.phase === 'theory'),
+    [sessionSpec.activities]
+  );
+  const practiceActivities = useMemo(
+    () => sessionSpec.activities.filter((a) => a.phase === 'practice'),
+    [sessionSpec.activities]
+  );
+  const examActivities = useMemo(
+    () => sessionSpec.activities.filter((a) => a.phase === 'exam'),
+    [sessionSpec.activities]
+  );
+
   const activeActivity: BootcampActivitySpec = useMemo(() => {
-    const preferred =
-      selectedActivityId ||
-      sessionRecord.currentActivityId ||
-      sessionSpec.activities[0]?.id;
+    if (activeStage === 'theory') {
+      return (
+        theoryActivities.find((a) => a.id === selectedActivityId) ||
+        theoryActivities[0] ||
+        sessionSpec.activities[0]!
+      );
+    }
+    if (activeStage === 'exam') {
+      return (
+        examActivities.find((a) => a.id === selectedActivityId) ||
+        examActivities[0] ||
+        sessionSpec.activities[0]!
+      );
+    }
     return (
-      sessionSpec.activities.find((a) => a.id === preferred) ||
+      practiceActivities.find((a) => a.id === selectedActivityId) ||
+      practiceActivities[0] ||
       sessionSpec.activities[0]!
     );
-  }, [selectedActivityId, sessionRecord.currentActivityId, sessionSpec.activities]);
+  }, [
+    activeStage,
+    examActivities,
+    practiceActivities,
+    selectedActivityId,
+    sessionSpec.activities,
+    theoryActivities,
+  ]);
 
-  // Load saved work when switching activity
+  // Mark current lesson as read when viewed and reset lesson/exam defaults cleanly on day change
+  useEffect(() => {
+    setLessonIndex(0);
+    setShowAllTopicsDrawer(false);
+    setShowTheoryCheckpoint(false);
+    setTopicFilter('');
+    setExamQuestionIdx(0);
+    setExamRemainingSec((sessionSpec.breakdown.examMin || 30) * 60);
+    setExamTimerActive(false);
+  }, [selectedDay, sessionSpec.breakdown.examMin]);
+
+  useEffect(() => {
+    if (activeStage === 'theory' && currentLesson && !readLessonIds[currentLesson.id]) {
+      setReadLessonIds((prev) => ({ ...prev, [currentLesson.id]: true }));
+    }
+  }, [activeStage, currentLesson, readLessonIds]);
+
+  // Restore saved work when switching activity
   useEffect(() => {
     const saved = sessionRecord.activities?.[activeActivity.id];
     setHintsShown(0);
     setLocalError(null);
+    setExamQuestionIdx(0);
     if (activeActivity.kind === 'quiz') {
       const restored: Record<string, string> = {};
       if (saved?.lastSelectedOptions) {
@@ -167,6 +289,23 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
     return () => clearInterval(timer);
   }, [bootcamp.enrolled, selectedDay, sessionRecord.paused, sessionRecord.unlocked, updateLabState, viewMode]);
 
+  // Stage C Exam Countdown Timer
+  useEffect(() => {
+    if (viewMode === 'session' && activeStage === 'exam') {
+      setExamTimerActive(true);
+    } else {
+      setExamTimerActive(false);
+    }
+  }, [activeStage, viewMode]);
+
+  useEffect(() => {
+    if (!examTimerActive || sessionRecord.paused) return undefined;
+    const id = setInterval(() => {
+      setExamRemainingSec((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [examTimerActive, sessionRecord.paused]);
+
   const handleEnrollOrRestart = (newAttempt = false) => {
     const now = Date.now();
     updateLabState(
@@ -204,7 +343,14 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
             enrolled: true,
             activeEnrollmentId: enrollmentId,
             enrollments: [
-              { id: enrollmentId, enrolledAt: now, completedAt: null, active: true, finalScore: null, updatedAt: now },
+              {
+                id: enrollmentId,
+                enrolledAt: now,
+                completedAt: null,
+                active: true,
+                finalScore: null,
+                updatedAt: now,
+              },
               ...prevEnrollments,
             ].slice(0, 20),
             activeSessionDay: 1,
@@ -217,6 +363,7 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
       { immediate: true }
     );
     setSelectedDay(1);
+    setActiveStage('theory');
     setViewMode('session');
   };
 
@@ -366,10 +513,12 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
     );
   };
 
-  const handleSubmitQuizActivity = () => {
+  const handleSubmitQuizActivity = (goToReviewOnExam = false) => {
     if (!activeActivity.quizQuestions) return;
     if (Object.keys(quizAnswers).length < activeActivity.quizQuestions.length) {
-      setLocalError('Responde todas las preguntas antes de enviar la evaluación.');
+      setLocalError(
+        `Responde las ${activeActivity.quizQuestions.length} preguntas (${Object.keys(quizAnswers).length}/${activeActivity.quizQuestions.length} respondidas).`
+      );
       return;
     }
     setLocalError(null);
@@ -377,6 +526,9 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
     recordActivityOutcome(activeActivity, evaluation, {
       lastSelectedOptions: { ...quizAnswers },
     });
+    if (goToReviewOnExam) {
+      setExamTimerActive(false);
+    }
   };
 
   const handleSubmitWrittenActivity = () => {
@@ -427,7 +579,12 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
       (prev) => {
         const nextEnrollments = (prev.bootcamp.enrollments || []).map((e) =>
           e.id === prev.bootcamp.activeEnrollmentId
-            ? { ...e, completedAt: report.generatedAt, finalScore: report.overallScore, updatedAt: report.generatedAt }
+            ? {
+                ...e,
+                completedAt: report.generatedAt,
+                finalScore: report.overallScore,
+                updatedAt: report.generatedAt,
+              }
             : e
         );
         return {
@@ -450,236 +607,298 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
     Boolean(activeActivity.noSpoilerUntilSubmit || sessionSpec.noSpoilerExam) &&
     currentActivityState?.status !== 'passed';
 
-  const visibleLessons: BootcampTopicLesson[] = useMemo(() => {
-    const base = [
-      ...sessionSpec.topics,
-      ...(sessionSpec.stateManagement30Topics || []),
-      ...(sessionSpec.softwareArchitecture24Topics || []),
-    ];
-    if (!topicFilter.trim()) return base;
-    const q = topicFilter.toLowerCase();
-    return base.filter(
-      (t) =>
-        t.title.toLowerCase().includes(q) ||
-        t.summary.toLowerCase().includes(q) ||
-        String(t.number || '').includes(q)
-    );
-  }, [sessionSpec, topicFilter]);
-
   const completedSessionsCount = BOOTCAMP_SESSIONS.filter(
     (s) => bootcamp.sessions?.[String(s.day)]?.passed
   ).length;
-
   const latestReport = bootcamp.finalReports?.[0] || null;
+  const cleanTitle = sessionSpec.title.replace(/^Sesión \d+\s*·\s*/i, '');
+
+  const switchToStage = (stage: StageId) => {
+    setActiveStage(stage);
+    if (stage === 'theory' && theoryActivities[0]) {
+      setSelectedActivityId(theoryActivities[0].id);
+    } else if (stage === 'practice' && practiceActivities[0]) {
+      setSelectedActivityId(practiceActivities[0].id);
+    } else if (stage === 'exam' && examActivities[0]) {
+      setSelectedActivityId(examActivities[0].id);
+    }
+  };
+
+  const renderEvaluationBox = (actState: BootcampActivityRecord | undefined) => {
+    if (!actState?.lastEvaluation) return null;
+    const ev = actState.lastEvaluation;
+    return (
+      <div
+        style={{
+          borderColor: ev.passed ? 'var(--rl-success)' : 'var(--rl-warning)',
+          backgroundColor: ev.passed ? 'var(--rl-success-soft)' : 'var(--rl-warning-soft)',
+        }}
+        className="rounded-xl border p-4 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-semibold rl-text-primary">
+            Resultado de evaluación ({ev.source})
+          </div>
+          <StatusLabel tone={ev.passed ? 'success' : 'warning'}>
+            {ev.score}/100 · {ev.passed ? 'Aprobado' : 'Mejorable'}
+          </StatusLabel>
+        </div>
+        <p className="text-xs rl-text-primary leading-relaxed">{ev.explanation}</p>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {ev.dimensions.map((d) => (
+            <div
+              key={d.dimension}
+              className="rl-card rounded-lg p-2.5 text-[11px] space-y-1"
+            >
+              <div className="flex justify-between font-semibold rl-text-primary">
+                <span>{d.dimension}</span>
+                <span className="font-mono tabular-nums">{d.score}/100</span>
+              </div>
+              <div className="rl-text-secondary">{d.feedback}</div>
+            </div>
+          ))}
+        </div>
+        {ev.suggestions.length > 0 && (
+          <ul className="space-y-1 text-[11px] rl-text-primary">
+            {ev.suggestions.map((s, i) => (
+              <li key={i}>• {s}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  };
 
   return (
-    <div className="space-y-6" data-testid="bootcamp-view">
-      {/* Header Bar */}
-      <div className="rl-card rounded-2xl p-5 md:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-md border border-violet-500/40 bg-violet-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-violet-300">
-                BOOTCAMP INTENSIVO · 6 SESIONES (21H)
-              </span>
-              <span className="rounded-md border border-slate-700/60 bg-slate-900/80 px-2.5 py-0.5 font-mono text-[11px] text-slate-300">
-                {completedSessionsCount}/6 sesiones aprobadas
-              </span>
-            </div>
-            <h1 className="mt-2 text-xl font-bold tracking-tight text-slate-50 md:text-2xl">
-              Bootcamp de Entrevistas Técnicas — De Fundamentos a Arquitectura Senior
-            </h1>
-            <p className="mt-1 max-w-3xl text-xs text-slate-400">
-              Cada sesión exige ~3h 30m (60m teoría + 120m práctica en sandbox/diseño + 30m examen formal + revisión).
-              Teoría y práctica se evalúan por separado y nada se marca completado sin superar rúbrica o tests reales.
-            </p>
+    <div className="mx-auto max-w-[1160px] space-y-5" data-testid="bootcamp-view">
+      {/* Compact Header Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-xs rl-text-secondary">
+            Bootcamp intensivo de 6 días · {completedSessionsCount}/6 días aprobados
           </div>
+          <h1 className="text-xl font-bold tracking-tight rl-text-primary">
+            Ruta Guiada de Preparación Senior
+          </h1>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setViewMode('overview')}
-              className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                viewMode === 'overview'
-                  ? 'bg-violet-600 text-white'
-                  : 'border border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
-              }`}
+        <div className="flex flex-wrap items-center gap-2">
+          <AcademyButton
+            variant={viewMode === 'overview' ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => setViewMode('overview')}
+          >
+            Roadmap 6 Días
+          </AcademyButton>
+          {bootcamp.enrolled && (
+            <AcademyButton
+              variant={viewMode === 'session' ? 'primary' : 'secondary'}
+              size="sm"
+              onClick={() => setViewMode('session')}
             >
-              Roadmap 6 Días
-            </button>
-            {bootcamp.enrolled && (
-              <button
-                type="button"
-                onClick={() => setViewMode('session')}
-                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                  viewMode === 'session'
-                    ? 'bg-violet-600 text-white'
-                    : 'border border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
-                }`}
-              >
-                Sesión {selectedDay} Activa
-              </button>
-            )}
-            {latestReport && (
-              <button
-                type="button"
-                onClick={() => setViewMode('report')}
-                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                  viewMode === 'report'
-                    ? 'bg-emerald-600 text-white'
-                    : 'border border-emerald-700/60 bg-emerald-950/50 text-emerald-300'
-                }`}
-              >
-                Informe Final ({latestReport.overallScore}/100)
-              </button>
-            )}
-          </div>
+              Día {selectedDay} Activo
+            </AcademyButton>
+          )}
+          {latestReport && (
+            <AcademyButton
+              variant={viewMode === 'report' ? 'primary' : 'secondary'}
+              size="sm"
+              onClick={() => setViewMode('report')}
+            >
+              Informe Final ({latestReport.overallScore}/100)
+            </AcademyButton>
+          )}
         </div>
       </div>
 
       {/* OVERVIEW / ROADMAP */}
       {viewMode === 'overview' && (
         <div className="space-y-5">
-          <div className="rl-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="text-sm font-semibold text-slate-100">
+          <AcademyCard className="p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
+            <div className="max-w-2xl space-y-1">
+              <div className="text-sm font-semibold rl-text-primary">
                 {bootcamp.enrolled
-                  ? `Inscripción activa · Sesión actual: Día ${bootcamp.activeSessionDay || 1}`
-                  : 'Listo para inscribirte al Bootcamp de 6 días'}
+                  ? `Curso activo · Sesión recomendada: Día ${bootcamp.activeSessionDay || 1}`
+                  : 'Empieza tu itinerario guiado de 6 días'}
               </div>
-              <p className="text-xs text-slate-400">
-                Regla de avance transparente: completa cada sesión con puntuación global &ge; 65/100 (teoría, práctica en sandbox y examen formal &ge; 60) para desbloquear la siguiente.
+              <p className="text-xs rl-text-secondary leading-relaxed">
+                Cada día guía tu progreso por 4 etapas claras: Teoría (60m) → Práctica en Sandbox (120m) → Examen cronometrado (30m) → Revisión y siguiente paso. Supera 65/100 para desbloquear el siguiente día.
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {!bootcamp.enrolled ? (
-                <button
-                  type="button"
+                <AcademyButton
+                  variant="primary"
+                  size="md"
                   data-testid="bootcamp-enroll-btn"
                   onClick={() => handleEnrollOrRestart(false)}
-                  className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500"
                 >
-                  Comenzar Bootcamp (Desbloquear Día 1)
-                </button>
+                  Comenzar Día 1
+                </AcademyButton>
               ) : (
                 <>
-                  <button
-                    type="button"
+                  <AcademyButton
+                    variant="primary"
+                    size="md"
                     onClick={() => {
                       setSelectedDay(bootcamp.activeSessionDay || 1);
                       setViewMode('session');
                     }}
-                    className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500"
                   >
-                    Reanudar Sesión {bootcamp.activeSessionDay || 1}
-                  </button>
-                  <button
-                    type="button"
+                    Reanudar Día {bootcamp.activeSessionDay || 1}
+                  </AcademyButton>
+                  <AcademyButton
+                    variant="ghost"
+                    size="sm"
                     onClick={() => handleEnrollOrRestart(true)}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-slate-500"
                   >
-                    Nueva Convocatoria (Conserva Historial)
-                  </button>
+                    Nueva convocatoria
+                  </AcademyButton>
                 </>
               )}
             </div>
-          </div>
+          </AcademyCard>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {BOOTCAMP_SESSIONS.map((ses) => {
               const rec = bootcamp.sessions?.[String(ses.day)];
               const unlocked = Boolean(rec?.unlocked);
               const passed = Boolean(rec?.passed);
+              const st = computeBootcampDayStages(ses, rec);
+              const stMeta = STAGE_BADGE_MAP[st.overallStatus];
               return (
-                <article
+                <AcademyCard
                   key={ses.day}
-                  className={`rl-card rounded-2xl p-5 flex flex-col justify-between gap-4 ${
-                    unlocked ? 'border-slate-700/80' : 'opacity-80'
+                  className={`p-5 flex flex-col justify-between gap-4 ${
+                    !unlocked ? 'opacity-75' : ''
                   }`}
                 >
-                  <div>
+                  <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-semibold text-cyan-300">
-                        SESIÓN {ses.day} · {ses.targetMinutes}m
+                      <span className="font-mono text-xs font-semibold rl-text-secondary">
+                        Día {ses.day} · {ses.targetMinutes} min
                       </span>
-                      <span
-                        className={`rounded px-2 py-0.5 text-[11px] font-mono ${
-                          passed
-                            ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/50'
-                            : unlocked
-                              ? 'bg-violet-950/70 text-violet-300 border border-violet-700/50'
-                              : 'bg-slate-900 text-slate-400 border border-slate-800'
-                        }`}
-                      >
-                        {passed ? 'Aprobada' : unlocked ? 'Desbloqueada' : 'Bloqueada'}
-                      </span>
+                      <StatusLabel tone={passed ? 'success' : unlocked ? stMeta.tone : 'neutral'}>
+                        {passed ? 'Aprobado' : unlocked ? stMeta.label : 'Bloqueado'}
+                      </StatusLabel>
                     </div>
-                    <h2 className="mt-2 text-sm font-bold text-slate-100">{ses.title}</h2>
-                    <p className="mt-1 text-xs text-slate-400">{ses.subtitle}</p>
-                    <ul className="mt-3 space-y-1 text-[11px] text-slate-300">
-                      {ses.objectives.slice(0, 3).map((obj, idx) => (
-                        <li key={idx} className="flex gap-1.5">
-                          <span className="text-cyan-400">•</span>
-                          <span>{obj}</span>
-                        </li>
-                      ))}
-                    </ul>
+                    <h2 className="text-sm font-bold rl-text-primary">
+                      {ses.title.replace(/^Sesión \d+\s*·\s*/i, '')}
+                    </h2>
+                    <p className="text-xs rl-text-secondary leading-relaxed">{ses.subtitle}</p>
+                    <ProgressBar value={st.completionPct} heightClass="h-1.5" />
                   </div>
 
-                  <div className="space-y-3 border-t border-slate-800/80 pt-3">
+                  <div
+                    style={{ borderTop: '1px solid var(--rl-border)' }}
+                    className="space-y-3 pt-3"
+                  >
                     <div className="grid grid-cols-3 gap-2 text-center font-mono text-[11px]">
-                      <div className="rounded bg-slate-900/90 p-1.5">
-                        <div className="text-slate-400">Teoría</div>
-                        <div className="text-slate-100 font-semibold">
+                      <div className="rl-surface-elevated rounded-lg p-1.5">
+                        <div className="rl-text-secondary">Teoría</div>
+                        <div className="font-semibold rl-text-primary">
                           {rec?.theoryScore ?? '—'}
                         </div>
                       </div>
-                      <div className="rounded bg-slate-900/90 p-1.5">
-                        <div className="text-slate-400">Práctica</div>
-                        <div className="text-slate-100 font-semibold">
+                      <div className="rl-surface-elevated rounded-lg p-1.5">
+                        <div className="rl-text-secondary">Práctica</div>
+                        <div className="font-semibold rl-text-primary">
                           {rec?.practiceScore ?? '—'}
                         </div>
                       </div>
-                      <div className="rounded bg-slate-900/90 p-1.5">
-                        <div className="text-slate-400">Examen</div>
-                        <div className="text-slate-100 font-semibold">
+                      <div className="rl-surface-elevated rounded-lg p-1.5">
+                        <div className="rl-text-secondary">Examen</div>
+                        <div className="font-semibold rl-text-primary">
                           {rec?.examScore ?? '—'}
                         </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
+
+                    <AcademyButton
+                      variant={unlocked ? 'primary' : 'secondary'}
+                      size="sm"
                       disabled={!unlocked}
+                      className="w-full"
                       onClick={() => {
                         setSelectedDay(ses.day);
+                        switchToStage(st.recommendedStage);
                         setViewMode('session');
                       }}
-                      className={`w-full rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                        unlocked
-                          ? 'bg-slate-100 text-slate-950 hover:bg-white'
-                          : 'cursor-not-allowed border border-slate-800 bg-slate-900 text-slate-500'
-                      }`}
                     >
                       {unlocked
                         ? passed
-                          ? 'Repasar / Mejorar Nota'
-                          : 'Entrar a la Sesión'
-                        : ses.unlockRuleText}
-                    </button>
+                          ? 'Revisar Día'
+                          : st.overallStatus === 'in_progress'
+                            ? 'Continuar Día'
+                            : 'Iniciar Día'
+                        : `Completa Día ${ses.day - 1} (≥ 65/100)`}
+                    </AcademyButton>
                   </div>
-                </article>
+                </AcademyCard>
               );
             })}
           </div>
         </div>
       )}
 
-      {/* ACTIVE SESSION WORKSPACE */}
+      {/* ACTIVE GUIDED SESSION WORKSPACE */}
       {viewMode === 'session' && (
         <div className="space-y-5">
-          {/* Day Switcher & Session Metrics Strip */}
-          <div className="rl-card rounded-2xl p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Guided Day Header */}
+          <AcademyCard className="p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1 max-w-2xl">
+                <div className="flex flex-wrap items-center gap-2 text-xs rl-text-secondary">
+                  <span className="font-mono font-semibold" style={{ color: 'var(--rl-accent-text)' }}>
+                    Día {sessionSpec.day} de 6
+                  </span>
+                  <span>·</span>
+                  <span>Duración estimada {Math.round(sessionSpec.targetMinutes / 60 * 10) / 10}h</span>
+                  <span>·</span>
+                  <StatusLabel tone={STAGE_BADGE_MAP[dayStages.overallStatus].tone}>
+                    {STAGE_BADGE_MAP[dayStages.overallStatus].label}
+                  </StatusLabel>
+                </div>
+                <h2 className="text-lg font-bold rl-text-primary">{cleanTitle}</h2>
+                <p className="text-xs rl-text-secondary">{sessionSpec.subtitle}</p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-xs rl-text-secondary tabular-nums">
+                  {formatDuration(sessionRecord.timeSpentSec || 0)}
+                </span>
+                <AcademyButton variant="secondary" size="sm" onClick={togglePauseSession}>
+                  {sessionRecord.paused ? 'Reanudar reloj' : 'Pausar reloj'}
+                </AcademyButton>
+                <AcademyButton
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowObjectives((v) => !v)}
+                >
+                  {showObjectives ? 'Ocultar objetivos' : 'Ver objetivos'}
+                </AcademyButton>
+              </div>
+            </div>
+
+            {showObjectives && (
+              <div className="rl-surface-elevated rounded-xl p-3.5 space-y-1.5 text-xs">
+                <div className="font-semibold rl-text-primary">Objetivos de aprendizaje del Día {selectedDay}</div>
+                <ul className="space-y-1 rl-text-secondary">
+                  {sessionSpec.objectives.map((obj, idx) => (
+                    <li key={idx}>• {obj}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <ProgressBar
+              value={dayStages.completionPct}
+              label="Progreso del día"
+              tone={dayStages.overallStatus === 'completed' ? 'success' : 'accent'}
+            />
+
+            {/* Compact Day Selector (1..6) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 {BOOTCAMP_SESSIONS.map((s) => {
                   const rec = bootcamp.sessions?.[String(s.day)];
@@ -694,149 +913,363 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
                         setSelectedDay(s.day);
                         setSelectedActivityId(null);
                       }}
-                      className={`rounded-lg px-3 py-1.5 font-mono text-xs font-semibold transition ${
+                      style={
                         isCurrent
-                          ? 'bg-violet-600 text-white'
-                          : isUnlocked
-                            ? 'border border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
-                            : 'cursor-not-allowed border border-slate-800/80 bg-slate-950 text-slate-600'
-                      }`}
+                          ? {
+                              backgroundColor: 'var(--rl-accent)',
+                              color: 'var(--rl-accent-contrast)',
+                              borderColor: 'var(--rl-accent)',
+                            }
+                          : {
+                              backgroundColor: 'var(--rl-bg-elevated)',
+                              color: isUnlocked ? 'var(--rl-text-primary)' : 'var(--rl-text-muted)',
+                              borderColor: 'var(--rl-border)',
+                            }
+                      }
+                      className="rounded-lg border px-2.5 py-1 font-mono text-xs font-medium disabled:opacity-45 disabled:cursor-not-allowed"
                     >
-                      Día {s.day} {rec?.passed ? '✓' : isUnlocked ? '' : '🔒'}
+                      Día {s.day}
+                      {rec?.passed ? ' ✓' : ''}
                     </button>
                   );
                 })}
               </div>
-
-              <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
-                <span className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-slate-200 tabular-nums">
-                  Tiempo sesión: {formatDuration(sessionRecord.timeSpentSec || 0)} / {sessionSpec.targetMinutes}m
-                </span>
-                <button
-                  type="button"
-                  onClick={togglePauseSession}
-                  className="rounded border border-amber-600/50 bg-amber-950/40 px-3 py-1 text-amber-200 hover:bg-amber-900/50"
-                >
-                  {sessionRecord.paused ? 'Reanudar Temporizador' : 'Pausar Sesión'}
-                </button>
-              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 font-mono text-xs">
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                <div className="text-[11px] text-slate-400">Conocimiento Teórico</div>
-                <div className="mt-1 text-lg font-bold text-cyan-300 tabular-nums">
-                  {sessionRecord.theoryScore !== null ? `${sessionRecord.theoryScore}/100` : 'Pendiente'}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                <div className="text-[11px] text-slate-400">Desempeño Práctico</div>
-                <div className="mt-1 text-lg font-bold text-violet-300 tabular-nums">
-                  {sessionRecord.practiceScore !== null ? `${sessionRecord.practiceScore}/100` : 'Pendiente'}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                <div className="text-[11px] text-slate-400">Examen Formal</div>
-                <div className="mt-1 text-lg font-bold text-amber-300 tabular-nums">
-                  {sessionRecord.examScore !== null ? `${sessionRecord.examScore}/100` : 'Pendiente'}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                <div className="text-[11px] text-slate-400">Nota Global Sesión</div>
-                <div
-                  className={`mt-1 text-lg font-bold tabular-nums ${
-                    sessionRecord.passed ? 'text-emerald-400' : 'text-slate-100'
-                  }`}
-                >
-                  {sessionRecord.overallScore !== null ? `${sessionRecord.overallScore}/100` : '—'}
-                </div>
-              </div>
-            </div>
-
-            {/* Session sub-navigation: Theory Curriculum vs Practice & Formal Exam */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-3">
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSectionTab('theory')}
-                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
-                    sectionTab === 'theory'
-                      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/50'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  Teoría y Currículo ({visibleLessons.length} módulos)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSectionTab('activities')}
-                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
-                    sectionTab === 'activities'
-                      ? 'bg-violet-500/20 text-violet-200 border border-violet-500/50'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  Prácticas y Examen Formal ({sessionSpec.activities.length})
-                </button>
-              </div>
-              <div className="text-[11px] font-mono text-slate-400">
-                Distribución: {sessionSpec.breakdown.theoryMin}m teoría · {sessionSpec.breakdown.practiceMin}m práctica · {sessionSpec.breakdown.examMin}m examen
-              </div>
-            </div>
-          </div>
-
-          {/* THEORY CURRICULUM PANEL */}
-          {sectionTab === 'theory' && (
-            <div className="space-y-4">
-              <div className="rl-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-slate-300">
-                  {sessionSpec.day === 3 && 'Incluye el currículo obligatorio de 30 temas de Gestión de Estado.'}
-                  {sessionSpec.day === 4 && 'Incluye el currículo obligatorio de 24 temas de Arquitectura de Software.'}
-                  {sessionSpec.day !== 3 && sessionSpec.day !== 4 && sessionSpec.subtitle}
-                </div>
-                <input
-                  type="search"
-                  value={topicFilter}
-                  onChange={(e) => setTopicFilter(e.target.value)}
-                  placeholder="Filtrar temas..."
-                  aria-label="Filtrar temas de la sesión"
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {visibleLessons.map((lesson) => (
-                  <article
-                    key={lesson.id}
-                    className="rl-card rounded-xl p-4 space-y-2"
+            {/* 4-Stage Progressive Stepper */}
+            <div
+              role="tablist"
+              aria-label="Etapas del día del Bootcamp"
+              style={{ borderTop: '1px solid var(--rl-border)' }}
+              className="grid grid-cols-2 gap-2 pt-4 lg:grid-cols-4"
+            >
+              {dayStages.stages.map((st) => {
+                const isActive = activeStage === st.id;
+                const badge = STAGE_BADGE_MAP[st.status];
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => switchToStage(st.id)}
+                    style={{
+                      borderColor: isActive ? 'var(--rl-accent)' : 'var(--rl-border)',
+                      backgroundColor: isActive ? 'var(--rl-accent-soft)' : 'var(--rl-bg-elevated)',
+                    }}
+                    className="rounded-xl border p-3 text-left transition-colors hover:opacity-95 space-y-1.5"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-xs font-bold text-slate-100">
-                        {lesson.number ? `#${String(lesson.number).padStart(2, '0')} ` : ''}
-                        {lesson.title}
-                      </h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold rl-text-primary">
+                        {st.code}. {st.title}
+                      </span>
+                      <StatusLabel tone={badge.tone}>{badge.label}</StatusLabel>
                     </div>
-                    <p className="text-xs text-slate-300 leading-relaxed">{lesson.summary}</p>
-                    <ul className="space-y-1 pt-1">
-                      {lesson.keyTakeaways.map((tip, idx) => (
-                        <li key={idx} className="text-[11px] text-cyan-300/90 flex gap-1.5">
-                          <span>✓</span>
-                          <span>{tip}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </article>
-                ))}
-              </div>
+                    <div className="text-[11px] rl-text-secondary">
+                      {st.targetMinutes}m {st.score !== null ? `· ${st.score}/100` : ''}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </AcademyCard>
+
+          {/* ==========================================================
+              STAGE A — THEORY (Stepped Clean Lesson Reader + Checkpoint)
+             ========================================================== */}
+          {activeStage === 'theory' && (
+            <div className="space-y-5">
+              {/* Reading Progress + Stepped Navigation */}
+              <AcademyCard className="p-5 md:p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-medium rl-text-secondary">
+                      Etapa A · Lección {lessonIndex + 1} de {allLessons.length} ·{' '}
+                      {lessonsReadCount}/{allLessons.length} leídas
+                    </div>
+                    <h3 className="mt-0.5 text-base font-bold rl-text-primary">
+                      {currentLesson?.number
+                        ? `#${String(currentLesson.number).padStart(2, '0')} `
+                        : ''}
+                      {currentLesson?.title}
+                    </h3>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <AcademyButton
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setShowAllTopicsDrawer((v) => !v)}
+                    >
+                      {showAllTopicsDrawer
+                        ? 'Cerrar índice de temas'
+                        : `Índice (${allLessons.length} temas)`}
+                    </AcademyButton>
+                    {theoryActivities.length > 0 && (
+                      <AcademyButton
+                        variant={showTheoryCheckpoint ? 'primary' : 'secondary'}
+                        size="sm"
+                        onClick={() => setShowTheoryCheckpoint((v) => !v)}
+                      >
+                        {showTheoryCheckpoint ? 'Volver a la lectura' : 'Evaluar comprensión teórica'}
+                      </AcademyButton>
+                    )}
+                  </div>
+                </div>
+
+                <ProgressBar value={lessonReadingPct} heightClass="h-1.5" />
+
+                {showAllTopicsDrawer && (
+                  <div className="rl-surface-elevated rounded-xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold rl-text-primary">
+                        Explorar índice de lecciones del Día {selectedDay}
+                      </span>
+                      <input
+                        type="search"
+                        value={topicFilter}
+                        onChange={(e) => setTopicFilter(e.target.value)}
+                        placeholder="Filtrar por título o concepto..."
+                        className="rl-input rounded-lg px-3 py-1.5 text-xs w-full sm:w-64"
+                      />
+                    </div>
+                    <div className="grid max-h-64 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
+                      {filteredLessons.map((lesson) => {
+                        const realIdx = allLessons.findIndex((x) => x.id === lesson.id);
+                        const selected = realIdx === lessonIndex;
+                        return (
+                          <button
+                            key={lesson.id}
+                            type="button"
+                            onClick={() => {
+                              if (realIdx >= 0) setLessonIndex(realIdx);
+                              setShowAllTopicsDrawer(false);
+                              setShowTheoryCheckpoint(false);
+                            }}
+                            style={{
+                              borderColor: selected ? 'var(--rl-accent)' : 'var(--rl-border)',
+                              backgroundColor: selected ? 'var(--rl-accent-soft)' : 'var(--rl-bg-surface)',
+                            }}
+                            className="rounded-lg border p-2.5 text-left text-xs transition-colors"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-medium rl-text-primary truncate">
+                                {lesson.number ? `#${lesson.number} ` : ''}
+                                {lesson.title}
+                              </span>
+                              <span className="text-[11px] rl-text-secondary">
+                                {readLessonIds[lesson.id] ? 'Leída' : ''}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {!showTheoryCheckpoint && currentLesson && (
+                  <div className="space-y-5">
+                    <p className="text-sm leading-relaxed rl-text-primary">
+                      {currentLesson.summary}
+                    </p>
+
+                    {currentLesson.codeExample && (
+                      <pre className="rl-code-surface overflow-x-auto rounded-xl p-4 font-mono text-xs leading-relaxed">
+                        {currentLesson.codeExample}
+                      </pre>
+                    )}
+
+                    <div className="rl-surface-elevated rounded-xl p-4 space-y-2">
+                      <div className="text-xs font-semibold rl-text-primary">
+                        Puntos clave para entrevista técnica
+                      </div>
+                      <ul className="space-y-1.5 text-xs rl-text-secondary">
+                        {currentLesson.keyTakeaways.map((tip, idx) => (
+                          <li key={idx} className="flex items-start gap-2">
+                            <span style={{ color: 'var(--rl-success-text)' }}>✓</span>
+                            <span>{tip}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div
+                      style={{ borderTop: '1px solid var(--rl-border)' }}
+                      className="flex flex-wrap items-center justify-between gap-3 pt-4"
+                    >
+                      <AcademyButton
+                        variant="secondary"
+                        size="sm"
+                        disabled={lessonIndex === 0}
+                        onClick={() => setLessonIndex((i) => Math.max(0, i - 1))}
+                      >
+                        ← Lección anterior
+                      </AcademyButton>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {lessonIndex < allLessons.length - 1 ? (
+                          <AcademyButton
+                            variant="primary"
+                            size="md"
+                            onClick={() =>
+                              setLessonIndex((i) => Math.min(allLessons.length - 1, i + 1))
+                            }
+                          >
+                            Siguiente lección →
+                          </AcademyButton>
+                        ) : theoryActivities.length > 0 ? (
+                          <AcademyButton
+                            variant="primary"
+                            size="md"
+                            onClick={() => setShowTheoryCheckpoint(true)}
+                          >
+                            Completar verificación teórica →
+                          </AcademyButton>
+                        ) : (
+                          <AcademyButton
+                            variant="primary"
+                            size="md"
+                            onClick={() => switchToStage('practice')}
+                          >
+                            Continuar a Etapa B · Práctica →
+                          </AcademyButton>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Inline Theory Knowledge Checkpoint */}
+                {showTheoryCheckpoint && activeActivity.phase === 'theory' && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-medium" style={{ color: 'var(--rl-accent-text)' }}>
+                          Verificación de conocimiento teórico · {activeActivity.estimatedMinutes} min
+                        </div>
+                        <h4 className="text-sm font-bold rl-text-primary">{activeActivity.title}</h4>
+                      </div>
+                      <StatusLabel tone={currentActivityState?.status === 'passed' ? 'success' : 'neutral'}>
+                        {currentActivityState?.score !== null && currentActivityState?.score !== undefined
+                          ? `Mejor nota: ${currentActivityState.score}/100`
+                          : 'Pendiente'}
+                      </StatusLabel>
+                    </div>
+
+                    <p className="text-xs rl-text-secondary">{activeActivity.prompt}</p>
+
+                    {localError && (
+                      <div
+                        style={{ borderColor: 'var(--rl-danger)', backgroundColor: 'var(--rl-danger-soft)', color: 'var(--rl-danger-text)' }}
+                        className="rounded-lg border px-3 py-2 text-xs"
+                      >
+                        {localError}
+                      </div>
+                    )}
+
+                    {activeActivity.kind === 'quiz' && activeActivity.quizQuestions && (
+                      <div className="space-y-3">
+                        {activeActivity.quizQuestions.map((q, qIdx) => (
+                          <div key={q.id} className="rl-surface-elevated rounded-xl p-4 space-y-2.5">
+                            <div className="text-xs font-semibold rl-text-primary">
+                              {qIdx + 1}. {q.prompt}
+                            </div>
+                            <div className="space-y-1.5">
+                              {q.options.map((opt) => {
+                                const selected = quizAnswers[q.id] === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setQuizAnswers((prev) => ({ ...prev, [q.id]: opt.id }))
+                                    }
+                                    style={{
+                                      borderColor: selected ? 'var(--rl-accent)' : 'var(--rl-border)',
+                                      backgroundColor: selected ? 'var(--rl-accent-soft)' : 'var(--rl-bg-surface)',
+                                    }}
+                                    className="w-full rounded-lg border px-3 py-2 text-left text-xs rl-text-primary transition-colors"
+                                  >
+                                    <span className="font-mono font-bold mr-2">
+                                      {opt.id.toUpperCase()}.
+                                    </span>
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                          <AcademyButton
+                            variant="primary"
+                            size="md"
+                            onClick={() => handleSubmitQuizActivity(false)}
+                          >
+                            Evaluar verificación teórica
+                          </AcademyButton>
+                          <AcademyButton
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => switchToStage('practice')}
+                          >
+                            Ir a Etapa B · Práctica →
+                          </AcademyButton>
+                        </div>
+                      </div>
+                    )}
+
+                    {(activeActivity.kind === 'written' ||
+                      activeActivity.kind === 'state-decision' ||
+                      activeActivity.kind === 'architecture') && (
+                      <div className="space-y-3">
+                        <textarea
+                          value={writtenAnswer}
+                          onChange={(e) => setWrittenAnswer(e.target.value)}
+                          rows={7}
+                          placeholder={
+                            activeActivity.writtenPlaceholder ||
+                            'Redacta tu justificación técnica...'
+                          }
+                          className="rl-input w-full rounded-xl p-3 text-xs"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <AcademyButton
+                            variant="primary"
+                            size="md"
+                            onClick={handleSubmitWrittenActivity}
+                          >
+                            Evaluar respuesta
+                          </AcademyButton>
+                          <AcademyButton
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => switchToStage('practice')}
+                          >
+                            Ir a Etapa B · Práctica →
+                          </AcademyButton>
+                        </div>
+                      </div>
+                    )}
+
+                    {renderEvaluationBox(currentActivityState)}
+                  </div>
+                )}
+              </AcademyCard>
             </div>
           )}
 
-          {/* PRACTICE + EXAM WORKSPACE */}
-          {sectionTab === 'activities' && (
+          {/* ==========================================================
+              STAGE B — PRACTICE (Exercises, Hints, Code Sandbox & Results)
+             ========================================================== */}
+          {activeStage === 'practice' && (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-              {/* Left Sidebar: Activities list */}
-              <aside className="lg:col-span-4 space-y-2">
-                {sessionSpec.activities.map((act) => {
+              <aside className="lg:col-span-4 space-y-2.5">
+                <div className="text-xs font-semibold rl-text-secondary px-1">
+                  Actividades prácticas ({practiceActivities.length})
+                </div>
+                {practiceActivities.map((act, idx) => {
                   const rec = sessionRecord.activities?.[act.id];
                   const isActive = act.id === activeActivity.id;
                   return (
@@ -844,110 +1277,227 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
                       key={act.id}
                       type="button"
                       onClick={() => setSelectedActivityId(act.id)}
-                      className={`w-full rounded-xl border p-3.5 text-left transition ${
-                        isActive
-                          ? 'border-violet-500 bg-violet-950/30'
-                          : 'border-slate-800 bg-slate-950/70 hover:border-slate-700'
-                      }`}
+                      style={{
+                        borderColor: isActive ? 'var(--rl-accent)' : 'var(--rl-border)',
+                        backgroundColor: isActive ? 'var(--rl-accent-soft)' : 'var(--rl-bg-surface)',
+                      }}
+                      className="w-full rounded-xl border p-3.5 text-left transition-colors space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] uppercase tracking-wider text-cyan-300">
-                          {act.phase === 'exam' ? 'EXAMEN FORMAL' : act.phase === 'theory' ? 'TEORÍA' : 'PRÁCTICA'} · {act.estimatedMinutes}m
+                        <span className="font-mono text-[11px] rl-text-secondary">
+                          Práctica {idx + 1} · {act.estimatedMinutes}m
                         </span>
-                        <span
-                          className={`rounded px-2 py-0.5 font-mono text-[10px] ${
+                        <StatusLabel
+                          tone={
                             rec?.status === 'passed'
-                              ? 'bg-emerald-950 text-emerald-300'
+                              ? 'success'
                               : rec?.status === 'needs_review'
-                                ? 'bg-amber-950 text-amber-300'
-                                : 'bg-slate-900 text-slate-400'
-                          }`}
+                                ? 'warning'
+                                : 'neutral'
+                          }
                         >
                           {rec?.score !== null && rec?.score !== undefined
                             ? `${rec.score}/100`
                             : 'Pendiente'}
-                        </span>
+                        </StatusLabel>
                       </div>
-                      <div className="mt-1 text-xs font-semibold text-slate-100">{act.title}</div>
-                      <div className="mt-1 text-[11px] text-slate-400">{act.competencyTag}</div>
+                      <div className="text-xs font-semibold rl-text-primary">{act.title}</div>
+                      <div className="text-[11px] rl-text-secondary">{act.competencyTag}</div>
                     </button>
                   );
                 })}
-
-                {selectedDay === 6 && (
-                  <div className="rl-card rounded-xl p-4 space-y-2 border-emerald-700/40">
-                    <div className="text-xs font-bold text-emerald-300">Informe Final de Graduación</div>
-                    <p className="text-[11px] text-slate-400">
-                      Calcula tu informe de 14 dimensiones combinando el rendimiento real de las 6 sesiones.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleGenerateFinalReport}
-                      className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
-                    >
-                      Emitir Informe Final (14 Dimensiones)
-                    </button>
-                  </div>
-                )}
               </aside>
 
-              {/* Main Activity Interactive Area */}
-              <section className="lg:col-span-8 rl-card rounded-2xl p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3">
-                  <div>
-                    <div className="font-mono text-[11px] text-cyan-300">
-                      {activeActivity.competencyTag} · {activeActivity.estimatedMinutes} min estimados
-                      {strictNoSpoilerActive ? ' · MODO SIN SPOILERS' : ''}
+              <section className="lg:col-span-8">
+                <AcademyCard className="p-5 md:p-6 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--rl-border)' }}>
+                    <div>
+                      <div className="font-mono text-xs" style={{ color: 'var(--rl-accent-text)' }}>
+                        {activeActivity.competencyTag} · {activeActivity.estimatedMinutes} min
+                        {strictNoSpoilerActive ? ' · Sin spoilers' : ''}
+                      </div>
+                      <h3 className="mt-0.5 text-base font-bold rl-text-primary">
+                        {activeActivity.title}
+                      </h3>
                     </div>
-                    <h2 className="mt-1 text-base font-bold text-slate-50">{activeActivity.title}</h2>
+
+                    {!strictNoSpoilerActive && activeActivity.hints.length > 0 && (
+                      <AcademyButton
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                          setHintsShown((h) => Math.min(activeActivity.hints.length, h + 1))
+                        }
+                      >
+                        Pista ({hintsShown}/{activeActivity.hints.length})
+                      </AcademyButton>
+                    )}
                   </div>
-                  {!strictNoSpoilerActive && activeActivity.hints.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setHintsShown((h) => Math.min(activeActivity.hints.length, h + 1))
-                      }
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 hover:border-slate-500"
-                    >
-                      Pista ({hintsShown}/{activeActivity.hints.length})
-                    </button>
-                  )}
-                </div>
 
-                <p className="text-xs text-slate-200 leading-relaxed">{activeActivity.prompt}</p>
-                <ul className="space-y-1 text-xs text-slate-400">
-                  {activeActivity.instructions.map((ins, i) => (
-                    <li key={i}>• {ins}</li>
-                  ))}
-                </ul>
-
-                {!strictNoSpoilerActive && hintsShown > 0 && (
-                  <div className="rounded-xl border border-amber-700/40 bg-amber-950/30 p-3 space-y-1 text-xs text-amber-200">
-                    {activeActivity.hints.slice(0, hintsShown).map((hint, idx) => (
-                      <div key={idx}>Pista {idx + 1}: {hint}</div>
+                  <p className="text-xs rl-text-primary leading-relaxed">{activeActivity.prompt}</p>
+                  <ul className="space-y-1 text-xs rl-text-secondary">
+                    {activeActivity.instructions.map((ins, i) => (
+                      <li key={i}>• {ins}</li>
                     ))}
-                  </div>
-                )}
+                  </ul>
 
-                {localError && (
-                  <div className="rounded-lg border border-red-700/60 bg-red-950/40 px-3 py-2 text-xs text-red-200">
-                    {localError}
-                  </div>
-                )}
+                  {!strictNoSpoilerActive && hintsShown > 0 && (
+                    <div
+                      style={{
+                        borderColor: 'var(--rl-warning)',
+                        backgroundColor: 'var(--rl-warning-soft)',
+                        color: 'var(--rl-warning-text)',
+                      }}
+                      className="rounded-xl border p-3 space-y-1 text-xs"
+                    >
+                      {activeActivity.hints.slice(0, hintsShown).map((hint, idx) => (
+                        <div key={idx}>Pista {idx + 1}: {hint}</div>
+                      ))}
+                    </div>
+                  )}
 
-                {/* KIND: QUIZ */}
-                {activeActivity.kind === 'quiz' && activeActivity.quizQuestions && (
-                  <div className="space-y-4">
-                    {activeActivity.quizQuestions.map((q, qIdx) => (
-                      <div key={q.id} className="rounded-xl border border-slate-800 bg-slate-950/80 p-4 space-y-2.5">
-                        <div className="text-xs font-semibold text-slate-100">
-                          {qIdx + 1}. {q.prompt}
+                  {localError && (
+                    <div
+                      style={{
+                        borderColor: 'var(--rl-danger)',
+                        backgroundColor: 'var(--rl-danger-soft)',
+                        color: 'var(--rl-danger-text)',
+                      }}
+                      className="rounded-lg border px-3 py-2 text-xs"
+                    >
+                      {localError}
+                    </div>
+                  )}
+
+                  {activeActivity.kind === 'coding' && (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap gap-1.5">
+                          {Object.keys(codeFiles).map((fname) => (
+                            <button
+                              key={fname}
+                              type="button"
+                              onClick={() => setActiveCodeFile(fname)}
+                              style={{
+                                backgroundColor:
+                                  activeCodeFile === fname
+                                    ? 'var(--rl-accent)'
+                                    : 'var(--rl-bg-elevated)',
+                                color:
+                                  activeCodeFile === fname
+                                    ? 'var(--rl-accent-contrast)'
+                                    : 'var(--rl-text-secondary)',
+                                borderColor: 'var(--rl-border)',
+                              }}
+                              className="rounded-md border px-2.5 py-1 font-mono text-[11px]"
+                            >
+                              {fname}
+                            </button>
+                          ))}
                         </div>
-                        <div className="space-y-1.5">
+                        {!strictNoSpoilerActive && activeActivity.referenceFiles && (
+                          <AcademyButton
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              const ref = activeActivity.referenceFiles!;
+                              setCodeFiles(ref);
+                              void handleRunCodingActivity(ref);
+                            }}
+                          >
+                            Cargar solución ref.
+                          </AcademyButton>
+                        )}
+                      </div>
+
+                      <textarea
+                        value={codeFiles[activeCodeFile] || ''}
+                        onChange={(e) =>
+                          setCodeFiles((prev) => ({ ...prev, [activeCodeFile]: e.target.value }))
+                        }
+                        rows={13}
+                        spellCheck={false}
+                        className="rl-code-surface w-full rounded-xl p-3 font-mono text-xs focus:outline-none"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <AcademyButton
+                            variant="primary"
+                            size="md"
+                            disabled={runningSandbox}
+                            onClick={() => void handleRunCodingActivity()}
+                          >
+                            {runningSandbox ? 'Ejecutando tests...' : 'Ejecutar tests en sandbox'}
+                          </AcademyButton>
+                          <AcademyButton
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setCodeFiles(activeActivity.starterFiles || {})}
+                          >
+                            Reiniciar código
+                          </AcademyButton>
+                        </div>
+
+                        <AcademyButton
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => switchToStage('exam')}
+                        >
+                          Pasar a Etapa C · Examen →
+                        </AcademyButton>
+                      </div>
+                      <div ref={sandboxHostRef} className="hidden" aria-hidden="true" />
+                    </div>
+                  )}
+
+                  {(activeActivity.kind === 'written' ||
+                    activeActivity.kind === 'state-decision' ||
+                    activeActivity.kind === 'architecture') && (
+                    <div className="space-y-3">
+                      <textarea
+                        value={writtenAnswer}
+                        onChange={(e) => setWrittenAnswer(e.target.value)}
+                        rows={8}
+                        placeholder={
+                          activeActivity.writtenPlaceholder ||
+                          'Redacta tu decisión técnica, invariantes y trade-offs...'
+                        }
+                        className="rl-input w-full rounded-xl p-3 text-xs"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <AcademyButton
+                            variant="primary"
+                            size="md"
+                            onClick={handleSubmitWrittenActivity}
+                          >
+                            Evaluar respuesta
+                          </AcademyButton>
+                          <span className="font-mono text-[11px] rl-text-secondary">
+                            {writtenAnswer.trim() ? writtenAnswer.trim().split(/\s+/).length : 0} palabras
+                          </span>
+                        </div>
+                        <AcademyButton
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => switchToStage('exam')}
+                        >
+                          Pasar a Etapa C · Examen →
+                        </AcademyButton>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeActivity.kind === 'quiz' && activeActivity.quizQuestions && (
+                    <div className="space-y-3">
+                      {activeActivity.quizQuestions.map((q, qIdx) => (
+                        <div key={q.id} className="rl-surface-elevated rounded-xl p-4 space-y-2">
+                          <div className="text-xs font-semibold rl-text-primary">
+                            {qIdx + 1}. {q.prompt}
+                          </div>
                           {q.options.map((opt) => {
                             const selected = quizAnswers[q.id] === opt.id;
-                            const showResult = Boolean(currentActivityState?.lastEvaluation) && !strictNoSpoilerActive;
-                            const isCorrect = opt.id === q.correctOptionId;
                             return (
                               <button
                                 key={opt.id}
@@ -955,13 +1505,11 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
                                 onClick={() =>
                                   setQuizAnswers((prev) => ({ ...prev, [q.id]: opt.id }))
                                 }
-                                className={`w-full rounded-lg border px-3 py-2 text-left text-xs transition ${
-                                  showResult && isCorrect
-                                    ? 'border-emerald-600 bg-emerald-950/50 text-emerald-200'
-                                    : selected
-                                      ? 'border-violet-500 bg-violet-950/50 text-slate-100'
-                                      : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-600'
-                                }`}
+                                style={{
+                                  borderColor: selected ? 'var(--rl-accent)' : 'var(--rl-border)',
+                                  backgroundColor: selected ? 'var(--rl-accent-soft)' : 'var(--rl-bg-surface)',
+                                }}
+                                className="w-full rounded-lg border px-3 py-2 text-left text-xs rl-text-primary"
                               >
                                 <span className="font-mono font-bold mr-2">{opt.id.toUpperCase()}.</span>
                                 {opt.label}
@@ -969,172 +1517,449 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
                             );
                           })}
                         </div>
-                      </div>
-                    ))}
-
-                    <button
-                      type="button"
-                      onClick={handleSubmitQuizActivity}
-                      className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500"
-                    >
-                      Enviar Evaluación
-                    </button>
-                  </div>
-                )}
-
-                {/* KIND: WRITTEN / STATE DECISION / ARCHITECTURE */}
-                {(activeActivity.kind === 'written' ||
-                  activeActivity.kind === 'state-decision' ||
-                  activeActivity.kind === 'architecture') && (
-                  <div className="space-y-3">
-                    <textarea
-                      value={writtenAnswer}
-                      onChange={(e) => setWrittenAnswer(e.target.value)}
-                      rows={9}
-                      placeholder={activeActivity.writtenPlaceholder || 'Redacta tu respuesta técnica justificada...'}
-                      className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 font-sans text-xs text-slate-100 placeholder:text-slate-500 focus:border-violet-500 focus:outline-none"
-                    />
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <span className="font-mono text-[11px] text-slate-400">
-                        Palabras escritas: {writtenAnswer.trim() ? writtenAnswer.trim().split(/\s+/).length : 0}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleSubmitWrittenActivity}
-                        className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+                      ))}
+                      <AcademyButton
+                        variant="primary"
+                        size="md"
+                        onClick={() => handleSubmitQuizActivity(false)}
                       >
-                        Evaluar Respuesta según Rúbrica
-                      </button>
+                        Evaluar práctica
+                      </AcademyButton>
+                    </div>
+                  )}
+
+                  {renderEvaluationBox(currentActivityState)}
+                </AcademyCard>
+              </section>
+            </div>
+          )}
+
+          {/* ==========================================================
+              STAGE C — FORMAL EXAM (Distraction-Free Timed Interface)
+             ========================================================== */}
+          {activeStage === 'exam' && (
+            <AcademyCard className="mx-auto max-w-3xl p-6 md:p-7 space-y-5">
+              {/* Exam Top Status Bar: Timer, Question Counter, Answer Status */}
+              <div
+                style={{ borderBottom: '1px solid var(--rl-border)' }}
+                className="flex flex-wrap items-center justify-between gap-3 pb-4"
+              >
+                <div>
+                  <div className="text-xs font-medium rl-text-secondary">
+                    Etapa C · Examen Formal Día {selectedDay}
+                    {strictNoSpoilerActive ? ' · Modo sin spoilers' : ''}
+                  </div>
+                  <h3 className="text-base font-bold rl-text-primary">{activeActivity.title}</h3>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <div
+                    className="rl-surface-elevated rounded-lg px-3 py-1.5 font-mono text-xs font-semibold tabular-nums"
+                    style={{
+                      color:
+                        examRemainingSec < 300 ? 'var(--rl-warning-text)' : 'var(--rl-text-primary)',
+                    }}
+                  >
+                    Tiempo restante: {formatCountdown(examRemainingSec)}
+                  </div>
+                  <StatusLabel tone={currentActivityState?.status === 'passed' ? 'success' : 'accent'}>
+                    {currentActivityState?.score !== null && currentActivityState?.score !== undefined
+                      ? `Última nota: ${currentActivityState.score}/100`
+                      : 'En examen'}
+                  </StatusLabel>
+                </div>
+              </div>
+
+              {localError && (
+                <div
+                  style={{
+                    borderColor: 'var(--rl-danger)',
+                    backgroundColor: 'var(--rl-danger-soft)',
+                    color: 'var(--rl-danger-text)',
+                  }}
+                  className="rounded-lg border px-3 py-2 text-xs"
+                >
+                  {localError}
+                </div>
+              )}
+
+              {activeActivity.kind === 'quiz' && activeActivity.quizQuestions && (() => {
+                const questions = activeActivity.quizQuestions;
+                const safeIdx = Math.min(examQuestionIdx, Math.max(0, questions.length - 1));
+                const q = questions[safeIdx]!;
+                const answeredCount = questions.filter((item) => Boolean(quizAnswers[item.id])).length;
+                return (
+                  <div className="space-y-5">
+                    {/* Question Navigation Stepper */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="font-mono text-xs rl-text-secondary">
+                        Pregunta {safeIdx + 1} de {questions.length} · {answeredCount}/{questions.length} respondidas
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {questions.map((item, idx) => {
+                          const answered = Boolean(quizAnswers[item.id]);
+                          const current = idx === safeIdx;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => setExamQuestionIdx(idx)}
+                              style={{
+                                borderColor: current
+                                  ? 'var(--rl-accent)'
+                                  : answered
+                                    ? 'var(--rl-success)'
+                                    : 'var(--rl-border)',
+                                backgroundColor: current
+                                  ? 'var(--rl-accent)'
+                                  : answered
+                                    ? 'var(--rl-success-soft)'
+                                    : 'var(--rl-bg-elevated)',
+                                color: current
+                                  ? 'var(--rl-accent-contrast)'
+                                  : 'var(--rl-text-primary)',
+                              }}
+                              className="h-8 w-8 rounded-lg border font-mono text-xs font-semibold"
+                              aria-label={`Ir a pregunta ${idx + 1}`}
+                            >
+                              {idx + 1}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="rl-surface-elevated rounded-xl p-5 space-y-3">
+                      <div className="text-sm font-semibold rl-text-primary leading-relaxed">
+                        {safeIdx + 1}. {q.prompt}
+                      </div>
+                      <div className="space-y-2">
+                        {q.options.map((opt) => {
+                          const selected = quizAnswers[q.id] === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                setQuizAnswers((prev) => ({ ...prev, [q.id]: opt.id }))
+                              }
+                              style={{
+                                borderColor: selected ? 'var(--rl-accent)' : 'var(--rl-border)',
+                                backgroundColor: selected ? 'var(--rl-accent-soft)' : 'var(--rl-bg-surface)',
+                              }}
+                              className="w-full rounded-lg border px-4 py-2.5 text-left text-xs rl-text-primary transition-colors"
+                            >
+                              <span className="font-mono font-bold mr-2">{opt.id.toUpperCase()}.</span>
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <AcademyButton
+                          variant="secondary"
+                          size="sm"
+                          disabled={safeIdx === 0}
+                          onClick={() => setExamQuestionIdx((i) => Math.max(0, i - 1))}
+                        >
+                          ← Anterior
+                        </AcademyButton>
+                        <AcademyButton
+                          variant="secondary"
+                          size="sm"
+                          disabled={safeIdx >= questions.length - 1}
+                          onClick={() =>
+                            setExamQuestionIdx((i) => Math.min(questions.length - 1, i + 1))
+                          }
+                        >
+                          Siguiente →
+                        </AcademyButton>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <AcademyButton
+                          variant="primary"
+                          size="md"
+                          onClick={() => handleSubmitQuizActivity(true)}
+                        >
+                          Enviar Examen Formal
+                        </AcademyButton>
+                        {currentActivityState?.lastEvaluation && (
+                          <AcademyButton
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => switchToStage('review')}
+                          >
+                            Ver Revisión (Etapa D) →
+                          </AcademyButton>
+                        )}
+                      </div>
                     </div>
                   </div>
-                )}
+                );
+              })()}
 
-                {/* KIND: CODING SANDBOX */}
-                {activeActivity.kind === 'coding' && (
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap gap-1.5">
-                        {Object.keys(codeFiles).map((fname) => (
-                          <button
-                            key={fname}
-                            type="button"
-                            onClick={() => setActiveCodeFile(fname)}
-                            className={`rounded-md px-2.5 py-1 font-mono text-[11px] ${
-                              activeCodeFile === fname
-                                ? 'bg-slate-100 text-slate-950 font-semibold'
-                                : 'border border-slate-800 bg-slate-900 text-slate-300'
-                            }`}
-                          >
-                            {fname}
-                          </button>
-                        ))}
-                      </div>
-                      {!strictNoSpoilerActive && activeActivity.referenceFiles && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const ref = activeActivity.referenceFiles!;
-                            setCodeFiles(ref);
-                            void handleRunCodingActivity(ref);
-                          }}
-                          className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-300 hover:border-slate-500"
+              {(activeActivity.kind === 'written' ||
+                activeActivity.kind === 'state-decision' ||
+                activeActivity.kind === 'architecture') && (
+                <div className="space-y-4">
+                  <p className="text-xs rl-text-primary leading-relaxed">{activeActivity.prompt}</p>
+                  <textarea
+                    value={writtenAnswer}
+                    onChange={(e) => setWrittenAnswer(e.target.value)}
+                    rows={10}
+                    placeholder={activeActivity.writtenPlaceholder || 'Redacta tu respuesta de examen...'}
+                    className="rl-input w-full rounded-xl p-3.5 text-xs"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="font-mono text-xs rl-text-secondary">
+                      {writtenAnswer.trim() ? writtenAnswer.trim().split(/\s+/).length : 0} palabras
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <AcademyButton
+                        variant="primary"
+                        size="md"
+                        onClick={handleSubmitWrittenActivity}
+                      >
+                        Enviar Examen Formal
+                      </AcademyButton>
+                      {currentActivityState?.lastEvaluation && (
+                        <AcademyButton
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => switchToStage('review')}
                         >
-                          Cargar Referencia y Verificar
-                        </button>
+                          Ver Revisión (Etapa D) →
+                        </AcademyButton>
                       )}
                     </div>
-
-                    <textarea
-                      value={codeFiles[activeCodeFile] || ''}
-                      onChange={(e) =>
-                        setCodeFiles((prev) => ({ ...prev, [activeCodeFile]: e.target.value }))
-                      }
-                      rows={13}
-                      spellCheck={false}
-                      className="w-full rounded-xl border border-slate-700 bg-[#070A0F] p-3 font-mono text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
-                    />
-
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        disabled={runningSandbox}
-                        onClick={() => void handleRunCodingActivity()}
-                        className="rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-60"
-                      >
-                        {runningSandbox ? 'Ejecutando Sandbox...' : 'Ejecutar Tests en Sandbox'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCodeFiles(activeActivity.starterFiles || {})}
-                        className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300"
-                      >
-                        Reiniciar Código Inicial
-                      </button>
-                    </div>
-                    <div ref={sandboxHostRef} className="hidden" aria-hidden="true" />
                   </div>
-                )}
+                </div>
+              )}
 
-                {/* Evaluation Feedback Panel */}
-                {currentActivityState?.lastEvaluation && (
-                  <div
-                    className={`rounded-xl border p-4 space-y-3 ${
-                      currentActivityState.lastEvaluation.passed
-                        ? 'border-emerald-700/60 bg-emerald-950/25'
-                        : 'border-amber-700/60 bg-amber-950/25'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-xs font-bold text-slate-100">
-                        Resultado de Evaluación ({currentActivityState.lastEvaluation.source})
-                      </div>
-                      <span
-                        className={`font-mono text-xs font-bold ${
-                          currentActivityState.lastEvaluation.passed
-                            ? 'text-emerald-300'
-                            : 'text-amber-300'
-                        }`}
+              {activeActivity.kind === 'coding' && (
+                <div className="space-y-3">
+                  <p className="text-xs rl-text-primary leading-relaxed">{activeActivity.prompt}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.keys(codeFiles).map((fname) => (
+                      <button
+                        key={fname}
+                        type="button"
+                        onClick={() => setActiveCodeFile(fname)}
+                        style={{
+                          backgroundColor:
+                            activeCodeFile === fname ? 'var(--rl-accent)' : 'var(--rl-bg-elevated)',
+                          color:
+                            activeCodeFile === fname
+                              ? 'var(--rl-accent-contrast)'
+                              : 'var(--rl-text-secondary)',
+                          borderColor: 'var(--rl-border)',
+                        }}
+                        className="rounded-md border px-2.5 py-1 font-mono text-[11px]"
                       >
-                        {currentActivityState.lastEvaluation.score}/100 ·{' '}
-                        {currentActivityState.lastEvaluation.passed ? 'APROBADO' : 'MEJORABLE'}
-                      </span>
+                        {fname}
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    value={codeFiles[activeCodeFile] || ''}
+                    onChange={(e) =>
+                      setCodeFiles((prev) => ({ ...prev, [activeCodeFile]: e.target.value }))
+                    }
+                    rows={12}
+                    spellCheck={false}
+                    className="rl-code-surface w-full rounded-xl p-3 font-mono text-xs focus:outline-none"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <AcademyButton
+                      variant="primary"
+                      size="md"
+                      disabled={runningSandbox}
+                      onClick={() => void handleRunCodingActivity()}
+                    >
+                      {runningSandbox ? 'Evaluando...' : 'Enviar y Ejecutar Examen'}
+                    </AcademyButton>
+                    {currentActivityState?.lastEvaluation && (
+                      <AcademyButton
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => switchToStage('review')}
+                      >
+                        Ver Revisión (Etapa D) →
+                      </AcademyButton>
+                    )}
+                  </div>
+                  <div ref={sandboxHostRef} className="hidden" aria-hidden="true" />
+                </div>
+              )}
+
+              {renderEvaluationBox(currentActivityState)}
+            </AcademyCard>
+          )}
+
+          {/* ==========================================================
+              STAGE D — REVIEW (Scores, Errors, Gaps & Next Recommendation)
+             ========================================================== */}
+          {activeStage === 'review' && (
+            <div className="space-y-5">
+              <AcademyCard className="p-6 space-y-5">
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-4" style={{ borderColor: 'var(--rl-border)' }}>
+                  <div>
+                    <div className="text-xs font-medium rl-text-secondary">
+                      Etapa D · Revisión integral del Día {selectedDay}
                     </div>
-                    <p className="text-xs text-slate-200">
-                      {currentActivityState.lastEvaluation.explanation}
+                    <h3 className="mt-1 text-xl font-bold rl-text-primary">
+                      Puntuación global: {sessionRecord.overallScore !== null ? `${sessionRecord.overallScore}/100` : 'Pendiente'}
+                    </h3>
+                    <p className="mt-1 text-xs rl-text-secondary">
+                      {sessionRecord.passed
+                        ? 'Has superado el umbral mínimo (≥ 65/100) en todas las áreas del día.'
+                        : 'Completa las etapas pendientes con una media ≥ 65/100 para desbloquear el siguiente día.'}
                     </p>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {currentActivityState.lastEvaluation.dimensions.map((d) => (
-                        <div
-                          key={d.dimension}
-                          className="rounded-lg border border-slate-800 bg-slate-950/80 p-2.5 text-[11px]"
-                        >
-                          <div className="flex justify-between font-semibold text-slate-200">
-                            <span>{d.dimension}</span>
-                            <span className="font-mono">{d.score}/100</span>
-                          </div>
-                          <div className="mt-1 text-slate-400">{d.feedback}</div>
-                        </div>
-                      ))}
-                    </div>
-                    {currentActivityState.lastEvaluation.suggestions.length > 0 && (
-                      <ul className="space-y-1 text-[11px] text-amber-200">
-                        {currentActivityState.lastEvaluation.suggestions.map((s, i) => (
-                          <li key={i}>→ {s}</li>
-                        ))}
-                      </ul>
-                    )}
-                    {(currentActivityState.attemptHistory?.length || 0) > 0 && (
-                      <div className="border-t border-slate-800/80 pt-2 text-[11px] text-slate-400 font-mono">
-                        Últimos intentos:{' '}
-                        {currentActivityState.attemptHistory!
-                          .slice(0, 4)
-                          .map((a) => `${a.score}/100`)
-                          .join(' · ')}
-                      </div>
-                    )}
                   </div>
-                )}
-              </section>
+
+                  <StatusLabel tone={sessionRecord.passed ? 'success' : 'warning'}>
+                    {sessionRecord.passed ? 'Día aprobado' : 'Requiere completar etapas'}
+                  </StatusLabel>
+                </div>
+
+                {/* Theory / Practice / Exam Breakdown */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="rl-surface-elevated rounded-xl p-4 space-y-1">
+                    <div className="text-xs rl-text-secondary">Teoría (Etapa A)</div>
+                    <div className="font-mono text-2xl font-bold tabular-nums rl-text-primary">
+                      {sessionRecord.theoryScore !== null ? `${sessionRecord.theoryScore}/100` : '—'}
+                    </div>
+                  </div>
+                  <div className="rl-surface-elevated rounded-xl p-4 space-y-1">
+                    <div className="text-xs rl-text-secondary">Práctica (Etapa B)</div>
+                    <div className="font-mono text-2xl font-bold tabular-nums rl-text-primary">
+                      {sessionRecord.practiceScore !== null ? `${sessionRecord.practiceScore}/100` : '—'}
+                    </div>
+                  </div>
+                  <div className="rl-surface-elevated rounded-xl p-4 space-y-1">
+                    <div className="text-xs rl-text-secondary">Examen Formal (Etapa C)</div>
+                    <div className="font-mono text-2xl font-bold tabular-nums rl-text-primary">
+                      {sessionRecord.examScore !== null ? `${sessionRecord.examScore}/100` : '—'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Errors & Explanations Across Activities */}
+                <div className="space-y-3">
+                  <div className="text-sm font-semibold rl-text-primary">
+                    Desglose de resultados y errores detectados
+                  </div>
+                  {sessionSpec.activities.map((spec) => {
+                    const rec = sessionRecord.activities?.[spec.id];
+                    return (
+                      <div
+                        key={spec.id}
+                        style={{ borderColor: 'var(--rl-border)' }}
+                        className="rl-surface-elevated rounded-xl border p-4 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-semibold rl-text-primary">
+                            {spec.title} ({spec.phase})
+                          </span>
+                          <StatusLabel
+                            tone={
+                              rec?.status === 'passed'
+                                ? 'success'
+                                : rec?.status === 'needs_review'
+                                  ? 'warning'
+                                  : 'neutral'
+                            }
+                          >
+                            {rec?.score !== null && rec?.score !== undefined
+                              ? `${rec.score}/100`
+                              : 'Sin intentar'}
+                          </StatusLabel>
+                        </div>
+                        {rec?.lastEvaluation ? (
+                          <>
+                            <p className="text-xs rl-text-secondary">
+                              {rec.lastEvaluation.explanation}
+                            </p>
+                            {rec.lastEvaluation.suggestions.length > 0 && (
+                              <ul className="space-y-1 text-[11px]" style={{ color: 'var(--rl-warning-text)' }}>
+                                {rec.lastEvaluation.suggestions.map((sug, idx) => (
+                                  <li key={idx}>• {sug}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 text-xs rl-text-secondary">
+                            <span>Aún no has completado esta actividad.</span>
+                            <AcademyButton
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                setSelectedActivityId(spec.id);
+                                switchToStage(
+                                  spec.phase === 'exam'
+                                    ? 'exam'
+                                    : spec.phase === 'theory'
+                                      ? 'theory'
+                                      : 'practice'
+                                );
+                                if (spec.phase === 'theory') setShowTheoryCheckpoint(true);
+                              }}
+                            >
+                              Ir a resolver
+                            </AcademyButton>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Next Step Action Footer */}
+                <div
+                  style={{ borderTop: '1px solid var(--rl-border)' }}
+                  className="flex flex-wrap items-center justify-between gap-3 pt-4"
+                >
+                  <div className="text-xs rl-text-secondary">
+                    {sessionRecord.passed && selectedDay < 6
+                      ? `Siguiente paso recomendado: iniciar el Día ${selectedDay + 1}.`
+                      : selectedDay === 6
+                        ? 'Puedes emitir el Informe Final con tus puntuaciones reales de las 6 sesiones.'
+                        : 'Refuerza las actividades con puntuación < 65 antes de avanzar.'}
+                  </div>
+
+                  {selectedDay === 6 ? (
+                    <AcademyButton variant="primary" size="md" onClick={handleGenerateFinalReport}>
+                      Emitir Informe Final (14 Dimensiones)
+                    </AcademyButton>
+                  ) : sessionRecord.passed ? (
+                    <AcademyButton
+                      variant="primary"
+                      size="md"
+                      onClick={() => {
+                        const next = (selectedDay + 1) as 1 | 2 | 3 | 4 | 5 | 6;
+                        setSelectedDay(next);
+                        setSelectedActivityId(null);
+                        switchToStage('theory');
+                      }}
+                    >
+                      Continuar al Día {selectedDay + 1} →
+                    </AcademyButton>
+                  ) : (
+                    <AcademyButton
+                      variant="primary"
+                      size="md"
+                      onClick={() => switchToStage(dayStages.recommendedStage)}
+                    >
+                      Volver a etapa recomendada
+                    </AcademyButton>
+                  )}
+                </div>
+              </AcademyCard>
             </div>
           )}
         </div>
@@ -1142,87 +1967,86 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
 
       {/* FINAL REPORT VIEW (14 COMPETENCIES) */}
       {viewMode === 'report' && (
-        <div className="rl-card rounded-2xl p-6 space-y-5">
+        <AcademyCard className="p-6 space-y-5">
           {!latestReport ? (
             <div className="text-center py-8 space-y-3">
-              <div className="text-sm font-semibold text-slate-200">
+              <div className="text-sm font-semibold rl-text-primary">
                 Aún no has generado el Informe Final del Bootcamp.
               </div>
-              <p className="text-xs text-slate-400">
-                Completa el Examen Final de la Sesión 6 para calcular tu evaluación en 14 dimensiones.
+              <p className="text-xs rl-text-secondary">
+                Completa el Examen Final del Día 6 para calcular tu evaluación en 14 dimensiones.
               </p>
-              <button
-                type="button"
-                onClick={handleGenerateFinalReport}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white"
-              >
+              <AcademyButton variant="primary" size="md" onClick={handleGenerateFinalReport}>
                 Generar Informe con Progreso Actual
-              </button>
+              </AcademyButton>
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+              <div
+                style={{ borderBottom: '1px solid var(--rl-border)' }}
+                className="flex flex-wrap items-center justify-between gap-4 pb-4"
+              >
                 <div>
-                  <div className="font-mono text-xs text-cyan-300">INFORME FINAL DEL BOOTCAMP</div>
-                  <h2 className="mt-1 text-xl font-bold text-slate-50">
+                  <div className="font-mono text-xs" style={{ color: 'var(--rl-accent-text)' }}>
+                    Informe Final del Bootcamp
+                  </div>
+                  <h2 className="mt-1 text-xl font-bold rl-text-primary">
                     Puntuación Global: {latestReport.overallScore}/100 ·{' '}
                     {latestReport.passed ? 'APTO NIVEL ENTREVISTA' : 'EN PROGRESO DE REFUERZO'}
                   </h2>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs rl-text-secondary">
                     Tiempo total registrado: {formatDuration(latestReport.timeSpentSec)}
                   </p>
                 </div>
-                <button
-                  type="button"
+                <AcademyButton
+                  variant="secondary"
+                  size="sm"
+                  className="rtv-no-print"
                   onClick={() => typeof window !== 'undefined' && window.print()}
-                  className="rtv-no-print rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-100 hover:border-slate-500"
                 >
                   Imprimir / Guardar PDF
-                </button>
+                </AcademyButton>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {Object.entries(latestReport.competencyScores).map(([label, score]) => (
-                  <div
-                    key={label}
-                    className="rounded-xl border border-slate-800 bg-slate-950/80 p-3 space-y-1.5"
-                  >
-                    <div className="flex justify-between text-xs">
-                      <span className="font-medium text-slate-200">{label}</span>
-                      <span className="font-mono font-bold text-cyan-300">{score}/100</span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
-                      <div
-                        className={`h-full ${
-                          score >= 75 ? 'bg-emerald-500' : score >= 60 ? 'bg-amber-500' : 'bg-red-500'
-                        }`}
-                        style={{ width: `${Math.min(100, Math.max(0, score))}%` }}
-                      />
-                    </div>
+                  <div key={label} className="rl-surface-elevated rounded-xl p-3 space-y-1.5">
+                    <ProgressBar
+                      label={label}
+                      value={score}
+                      tone={score >= 75 ? 'success' : score >= 60 ? 'warning' : 'danger'}
+                      heightClass="h-1.5"
+                    />
                   </div>
                 ))}
               </div>
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div className="rounded-xl border border-emerald-800/40 bg-emerald-950/20 p-4 space-y-2">
-                  <div className="text-xs font-bold text-emerald-300">Fortalezas Detectadas</div>
-                  <ul className="space-y-1 text-xs text-slate-200">
+                <div className="rl-surface-elevated rounded-xl p-4 space-y-2">
+                  <div className="text-xs font-bold" style={{ color: 'var(--rl-success-text)' }}>
+                    Fortalezas Detectadas
+                  </div>
+                  <ul className="space-y-1 text-xs rl-text-primary">
                     {latestReport.strengths.map((s, i) => (
                       <li key={i}>• {s}</li>
                     ))}
                   </ul>
                 </div>
-                <div className="rounded-xl border border-amber-800/40 bg-amber-950/20 p-4 space-y-2">
-                  <div className="text-xs font-bold text-amber-300">Áreas de Mejora</div>
-                  <ul className="space-y-1 text-xs text-slate-200">
+                <div className="rl-surface-elevated rounded-xl p-4 space-y-2">
+                  <div className="text-xs font-bold" style={{ color: 'var(--rl-warning-text)' }}>
+                    Áreas de Mejora
+                  </div>
+                  <ul className="space-y-1 text-xs rl-text-primary">
                     {latestReport.weaknesses.map((w, i) => (
                       <li key={i}>• {w}</li>
                     ))}
                   </ul>
                 </div>
-                <div className="rounded-xl border border-cyan-800/40 bg-cyan-950/20 p-4 space-y-2">
-                  <div className="text-xs font-bold text-cyan-300">Próximos Pasos Recomendados</div>
-                  <ul className="space-y-1 text-xs text-slate-200">
+                <div className="rl-surface-elevated rounded-xl p-4 space-y-2">
+                  <div className="text-xs font-bold" style={{ color: 'var(--rl-accent-text)' }}>
+                    Próximos Pasos Recomendados
+                  </div>
+                  <ul className="space-y-1 text-xs rl-text-primary">
                     {latestReport.nextSteps.map((n, i) => (
                       <li key={i}>• {n}</li>
                     ))}
@@ -1231,7 +2055,7 @@ export const BootcampView: React.FC<BootcampViewProps> = ({
               </div>
             </>
           )}
-        </div>
+        </AcademyCard>
       )}
     </div>
   );

@@ -1,41 +1,224 @@
-/* Scoped Design System for RiffanTV React Lab & Interview Bootcamp (/react) */
-/* Deep graphite/navy layered workspace isolated from host light/dark themes */
+/* Scoped Design System for RiffanTV React Lab & Engineering Academy (/react) */
+/* Charcoal/Navy layered dark mode (default) + crisp accessible Light Mode (.rl-theme-light) */
 
 .rtv-react-lab-root {
-  --rl-bg-canvas: #090c12;
-  --rl-bg-surface: #0f141d;
-  --rl-bg-elevated: #151c28;
-  --rl-border: #232d3f;
+  --rl-bg-canvas: #0b0e14;
+  --rl-bg-surface: #111622;
+  --rl-bg-elevated: #171e2e;
+  --rl-bg-code: #080b10;
+  --rl-border: rgba(148, 163, 184, 0.16);
+  --rl-border-strong: rgba(148, 163, 184, 0.28);
   --rl-text-primary: #f1f5f9;
   --rl-text-secondary: #94a3b8;
-  --rl-accent-violet: #7c3aed;
-  --rl-accent-cyan: #06b6d4;
-  background-color: var(--rl-bg-canvas) !important;
-  color: var(--rl-text-primary) !important;
+  --rl-text-muted: #64748b;
+  --rl-accent: #3b82f6;
+  --rl-accent-hover: #2563eb;
+  --rl-accent-contrast: #ffffff;
+  --rl-accent-soft: rgba(59, 130, 246, 0.14);
+  --rl-accent-text: #93c5fd;
+  --rl-success: #10b981;
+  --rl-success-soft: rgba(16, 185, 129, 0.12);
+  --rl-success-text: #6ee7b7;
+  --rl-warning: #f59e0b;
+  --rl-warning-soft: rgba(245, 158, 11, 0.12);
+  --rl-warning-text: #fcd34d;
+  --rl-danger: #ef4444;
+  --rl-danger-soft: rgba(239, 68, 68, 0.12);
+  --rl-danger-text: #fca5a5;
+  --rl-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
+  --rl-header-bg: rgba(11, 14, 20, 0.92);
+
+  background-color: var(--rl-bg-canvas);
+  color: var(--rl-text-primary);
   color-scheme: dark;
-  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   isolation: isolate;
 }
 
+.rtv-react-lab-root.rl-theme-light {
+  --rl-bg-canvas: #f8fafc;
+  --rl-bg-surface: #ffffff;
+  --rl-bg-elevated: #f1f5f9;
+  --rl-bg-code: #f1f5f9;
+  --rl-border: #e2e8f0;
+  --rl-border-strong: #cbd5e1;
+  --rl-text-primary: #0f172a;
+  --rl-text-secondary: #475569;
+  --rl-text-muted: #64748b;
+  --rl-accent: #2563eb;
+  --rl-accent-hover: #1d4ed8;
+  --rl-accent-contrast: #ffffff;
+  --rl-accent-soft: rgba(37, 99, 235, 0.1);
+  --rl-accent-text: #1d4ed8;
+  --rl-success: #059669;
+  --rl-success-soft: rgba(5, 150, 105, 0.1);
+  --rl-success-text: #047857;
+  --rl-warning: #d97706;
+  --rl-warning-soft: rgba(217, 119, 6, 0.1);
+  --rl-warning-text: #b45309;
+  --rl-danger: #dc2626;
+  --rl-danger-soft: rgba(220, 38, 38, 0.1);
+  --rl-danger-text: #b91c1c;
+  --rl-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+  --rl-header-bg: rgba(255, 255, 255, 0.94);
+
+  color-scheme: light;
+}
+
+/* Unified Surfaces & Interactive Tokens */
 .rtv-react-lab-root .rl-card {
   background-color: var(--rl-bg-surface);
   border: 1px solid var(--rl-border);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--rl-shadow);
 }
 
-:root[data-theme='light'] .rtv-react-lab-root,
-:root[data-theme='light'] .rtv-react-lab-root .bg-\[\#000000\] {
-  background-color: var(--rl-bg-canvas) !important;
-  color: var(--rl-text-primary) !important;
+.rtv-react-lab-root .rl-surface-elevated {
+  background-color: var(--rl-bg-elevated);
+  border: 1px solid var(--rl-border);
 }
 
-:root[data-theme='light'] .rtv-react-lab-root .bg-\[\#0A0A0A\],
-:root[data-theme='light'] .rtv-react-lab-root .bg-\[\#050505\] {
-  background-color: var(--rl-bg-surface) !important;
+.rtv-react-lab-root .rl-code-surface {
+  background-color: var(--rl-bg-code);
+  border: 1px solid var(--rl-border);
+  color: var(--rl-text-primary);
 }
 
-:root[data-theme='light'] .rtv-react-lab-root .border-\[\#1F1F1F\] {
-  border-color: var(--rl-border) !important;
+.rtv-react-lab-root .rl-header {
+  background-color: var(--rl-header-bg);
+  border-bottom: 1px solid var(--rl-border);
+}
+
+.rtv-react-lab-root .rl-text-primary {
+  color: var(--rl-text-primary);
+}
+
+.rtv-react-lab-root .rl-text-secondary {
+  color: var(--rl-text-secondary);
+}
+
+.rtv-react-lab-root .rl-text-muted {
+  color: var(--rl-text-muted);
+}
+
+.rtv-react-lab-root .rl-btn-primary {
+  background-color: var(--rl-accent);
+  color: var(--rl-accent-contrast);
+  transition: background-color 150ms ease, opacity 150ms ease;
+}
+
+.rtv-react-lab-root .rl-btn-primary:hover:not(:disabled) {
+  background-color: var(--rl-accent-hover);
+}
+
+.rtv-react-lab-root .rl-btn-secondary {
+  background-color: var(--rl-bg-elevated);
+  border: 1px solid var(--rl-border-strong);
+  color: var(--rl-text-primary);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.rtv-react-lab-root .rl-btn-secondary:hover:not(:disabled) {
+  border-color: var(--rl-accent);
+}
+
+.rtv-react-lab-root .rl-btn-ghost {
+  background-color: transparent;
+  color: var(--rl-text-secondary);
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.rtv-react-lab-root .rl-btn-ghost:hover:not(:disabled) {
+  color: var(--rl-text-primary);
+  background-color: var(--rl-bg-elevated);
+}
+
+.rtv-react-lab-root .rl-input {
+  background-color: var(--rl-bg-code);
+  border: 1px solid var(--rl-border-strong);
+  color: var(--rl-text-primary);
+}
+
+.rtv-react-lab-root .rl-input::placeholder {
+  color: var(--rl-text-muted);
+}
+
+/* Light-mode compatibility layer for legacy utility classes inside deep secondary views */
+.rtv-react-lab-root.rl-theme-light .text-slate-50,
+.rtv-react-lab-root.rl-theme-light .text-slate-100,
+.rtv-react-lab-root.rl-theme-light .text-slate-200,
+.rtv-react-lab-root.rl-theme-light .text-\[\#F5F5F5\] {
+  color: var(--rl-text-primary);
+}
+
+.rtv-react-lab-root.rl-theme-light .text-slate-300,
+.rtv-react-lab-root.rl-theme-light .text-slate-400,
+.rtv-react-lab-root.rl-theme-light .text-\[\#D4D4D4\],
+.rtv-react-lab-root.rl-theme-light .text-\[\#A3A3A3\] {
+  color: var(--rl-text-secondary);
+}
+
+.rtv-react-lab-root.rl-theme-light .bg-slate-950,
+.rtv-react-lab-root.rl-theme-light .bg-slate-950\/80,
+.rtv-react-lab-root.rl-theme-light .bg-slate-950\/70,
+.rtv-react-lab-root.rl-theme-light .bg-slate-900,
+.rtv-react-lab-root.rl-theme-light .bg-slate-900\/80,
+.rtv-react-lab-root.rl-theme-light .bg-slate-900\/60,
+.rtv-react-lab-root.rl-theme-light .bg-\[\#000000\],
+.rtv-react-lab-root.rl-theme-light .bg-\[\#0A0A0A\],
+.rtv-react-lab-root.rl-theme-light .bg-\[\#050505\],
+.rtv-react-lab-root.rl-theme-light .bg-\[\#070A0F\] {
+  background-color: var(--rl-bg-surface);
+}
+
+.rtv-react-lab-root.rl-theme-light .border-slate-800,
+.rtv-react-lab-root.rl-theme-light .border-slate-700,
+.rtv-react-lab-root.rl-theme-light .border-\[\#1F1F1F\] {
+  border-color: var(--rl-border);
+}
+
+.rtv-react-lab-root.rl-theme-light .bg-slate-800 {
+  background-color: var(--rl-bg-elevated);
+}
+
+.rtv-react-lab-root.rl-theme-light .bg-emerald-950,
+.rtv-react-lab-root.rl-theme-light .bg-emerald-950\/70 {
+  background-color: var(--rl-success-soft);
+}
+
+.rtv-react-lab-root.rl-theme-light .bg-amber-950,
+.rtv-react-lab-root.rl-theme-light .bg-amber-950\/70 {
+  background-color: var(--rl-warning-soft);
+}
+
+.rtv-react-lab-root.rl-theme-light .bg-red-950,
+.rtv-react-lab-root.rl-theme-light .bg-red-950\/70 {
+  background-color: var(--rl-danger-soft);
+}
+
+.rtv-react-lab-root.rl-theme-light .bg-purple-950\/70 {
+  background-color: var(--rl-accent-soft);
+}
+
+.rtv-react-lab-root.rl-theme-light .text-cyan-300,
+.rtv-react-lab-root.rl-theme-light .text-cyan-200,
+.rtv-react-lab-root.rl-theme-light .text-violet-300,
+.rtv-react-lab-root.rl-theme-light .text-purple-300 {
+  color: var(--rl-accent-text);
+}
+
+.rtv-react-lab-root.rl-theme-light .text-emerald-300,
+.rtv-react-lab-root.rl-theme-light .text-emerald-400,
+.rtv-react-lab-root.rl-theme-light .text-\[\#6EE7B7\] {
+  color: var(--rl-success-text);
+}
+
+.rtv-react-lab-root.rl-theme-light .text-amber-300,
+.rtv-react-lab-root.rl-theme-light .text-amber-200 {
+  color: var(--rl-warning-text);
+}
+
+.rtv-react-lab-root.rl-theme-light .text-red-300 {
+  color: var(--rl-danger-text);
 }
 
 .rtv-react-lab-root .font-mono {
@@ -43,7 +226,7 @@
 }
 
 .rtv-react-lab-root :focus-visible {
-  outline: 2px solid #22d3ee;
+  outline: 2px solid var(--rl-accent);
   outline-offset: 2px;
 }
 

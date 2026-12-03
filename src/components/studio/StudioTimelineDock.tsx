@@ -30,6 +30,8 @@ interface StudioTimelineDockProps {
   onAnalyzeClip: (clip: TimelineClipItem) => void;
   onUpdateClipTrim: (uid: string, patch: { inSec?: number; outSec?: number }) => void;
   onClearAudioTrack: () => void;
+  missingAssetIds?: Set<string>;
+  onSeekToTime?: (sec: number) => void;
 }
 
 export const StudioTimelineDock: React.FC<StudioTimelineDockProps> = ({
@@ -45,6 +47,8 @@ export const StudioTimelineDock: React.FC<StudioTimelineDockProps> = ({
   onAnalyzeClip,
   onUpdateClipTrim,
   onClearAudioTrack,
+  missingAssetIds,
+  onSeekToTime,
 }) => {
   const totalSec = clips.reduce((acc, c) => acc + getClipTrimmedDuration(c), 0);
   const selectedClip = clips.find((c) => c.uid === selectedClipUid) || null;
@@ -68,6 +72,7 @@ export const StudioTimelineDock: React.FC<StudioTimelineDockProps> = ({
               type="button"
               onClick={() => onMoveClip(selectedClip.uid, -1)}
               title="Mover a la izquierda"
+              aria-label="Mover clip a la izquierda"
               className="h-7 w-7 rounded bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 flex items-center justify-center cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
@@ -76,6 +81,7 @@ export const StudioTimelineDock: React.FC<StudioTimelineDockProps> = ({
               type="button"
               onClick={() => onMoveClip(selectedClip.uid, 1)}
               title="Mover a la derecha"
+              aria-label="Mover clip a la derecha"
               className="h-7 w-7 rounded bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 flex items-center justify-center cursor-pointer"
             >
               <ArrowRight className="w-3.5 h-3.5" />
@@ -84,6 +90,7 @@ export const StudioTimelineDock: React.FC<StudioTimelineDockProps> = ({
               type="button"
               onClick={() => onDuplicateClip(selectedClip.uid)}
               title="Duplicar clip"
+              aria-label="Duplicar clip"
               className="h-7 px-2 rounded bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
             >
               <Copy className="w-3 h-3" />
@@ -106,6 +113,7 @@ export const StudioTimelineDock: React.FC<StudioTimelineDockProps> = ({
               type="button"
               onClick={() => onRemoveClip(selectedClip.uid)}
               title="Quitar de la línea de tiempo"
+              aria-label="Quitar clip de la línea de tiempo"
               className="h-7 px-2 rounded bg-red-600/20 hover:bg-red-600/35 text-red-200 inline-flex items-center gap-1 cursor-pointer"
             >
               <Trash2 className="w-3 h-3" />
@@ -131,6 +139,8 @@ export const StudioTimelineDock: React.FC<StudioTimelineDockProps> = ({
                 const dur = getClipTrimmedDuration(clip);
                 const widthPx = Math.max(132, Math.min(340, Math.round(dur * 10)));
                 const isSelected = clip.uid === selectedClipUid;
+                const isMissing =
+                  clip.sourceKind === 'studio' && Boolean(missingAssetIds?.has(clip.sourceId));
                 return (
                   <button
                     key={clip.uid}
@@ -138,9 +148,11 @@ export const StudioTimelineDock: React.FC<StudioTimelineDockProps> = ({
                     onClick={() => onSelectClip(clip.uid)}
                     style={{ width: `${widthPx}px` }}
                     className={`shrink-0 h-14 rounded-md border text-left overflow-hidden flex items-center gap-2 px-2 cursor-pointer transition-colors ${
-                      isSelected
-                        ? 'bg-violet-600/25 border-violet-400'
-                        : 'bg-[#151824] hover:bg-[#1B1F2E] border-white/[0.1]'
+                      isMissing
+                        ? 'bg-amber-950/35 border-amber-400/75'
+                        : isSelected
+                          ? 'bg-violet-600/25 border-violet-400'
+                          : 'bg-[#151824] hover:bg-[#1B1F2E] border-white/[0.1]'
                     }`}
                   >
                     {clip.posterUrl ? (
@@ -158,10 +170,16 @@ export const StudioTimelineDock: React.FC<StudioTimelineDockProps> = ({
                       <p className="text-[11px] font-semibold text-white truncate">
                         {clip.label}
                       </p>
-                      <p className="text-[10px] font-mono tabular-nums text-zinc-300 truncate">
-                        {formatTimecode(dur, false)}
-                        {clip.speed !== 1 ? ` · ${clip.speed}x` : ''}
-                      </p>
+                      {isMissing ? (
+                        <p className="text-[9px] font-semibold text-amber-300 truncate">
+                          Archivo no encontrado
+                        </p>
+                      ) : (
+                        <p className="text-[10px] font-mono tabular-nums text-zinc-300 truncate">
+                          {formatTimecode(dur, false)}
+                          {clip.speed !== 1 ? ` · ${clip.speed}x` : ''}
+                        </p>
+                      )}
                     </div>
                   </button>
                 );
@@ -245,12 +263,19 @@ export const StudioTimelineDock: React.FC<StudioTimelineDockProps> = ({
               <div className="space-y-1">
                 <div className="grid grid-cols-6 sm:grid-cols-12 gap-0.5 rounded overflow-hidden border border-white/[0.08] bg-black">
                   {selectedClip.analysis.thumbnails.map((th, i) => (
-                    <img
+                    <button
                       key={`${th.timeSec}-${i}`}
-                      src={th.dataUrl}
-                      alt=""
-                      className="w-full h-9 object-cover"
-                    />
+                      type="button"
+                      title={`Saltar a ${th.timeSec.toFixed(1)}s`}
+                      onClick={() => onSeekToTime?.(th.timeSec)}
+                      className="block w-full h-9 p-0 border-0 bg-black cursor-pointer hover:opacity-85 focus:outline-none focus:ring-1 focus:ring-violet-400"
+                    >
+                      <img
+                        src={th.dataUrl}
+                        alt=""
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
                   ))}
                 </div>
                 {selectedClip.analysis.audioPeaks.length > 0 && (

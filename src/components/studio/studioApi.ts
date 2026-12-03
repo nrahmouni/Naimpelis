@@ -22,19 +22,37 @@ export interface StudioAuthSession {
   exp: number;
 }
 
+let refreshTokenHandler: (() => Promise<string | null>) | null = null;
+
+export function registerStudioTokenRefresher(
+  handler: (() => Promise<string | null>) | null
+): void {
+  refreshTokenHandler = handler;
+}
+
 async function studioFetchJson<T>(
   url: string,
   token: string,
   init?: RequestInit
 ): Promise<T> {
-  const headers = new Headers(init?.headers || {});
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+  const exec = async (activeToken: string) => {
+    const headers = new Headers(init?.headers || {});
+    if (activeToken) {
+      headers.set('Authorization', `Bearer ${activeToken}`);
+    }
+    return fetch(url, {
+      ...init,
+      headers,
+    });
+  };
+
+  let res = await exec(token);
+  if (res.status === 401 && refreshTokenHandler) {
+    const fresh = await refreshTokenHandler().catch(() => null);
+    if (fresh && fresh !== token) {
+      res = await exec(fresh);
+    }
   }
-  const res = await fetch(url, {
-    ...init,
-    headers,
-  });
   const data = (await res.json().catch(() => ({}))) as T & { ok?: boolean; error?: string };
   if (!res.ok || data.ok === false) {
     throw new Error(data.error || `Error HTTP ${res.status}`);
@@ -193,7 +211,8 @@ export async function resolveStudioLiveStream(
 
 export async function uploadStudioMediaFile(
   token: string,
-  file: File
+  file: File,
+  onProgress?: (pct: number) => void
 ): Promise<StudioAsset> {
   const dotIdx = file.name.lastIndexOf('.');
   const baseName = (dotIdx > 0 ? file.name.slice(0, dotIdx) : file.name).trim() || 'Clip Subido';
@@ -202,7 +221,49 @@ export async function uploadStudioMediaFile(
     title: baseName.slice(0, 56),
     ext: ext.replace(/[^a-z0-9]/g, '').slice(0, 8) || 'mp4',
   });
-  const res = await fetch(`/api/studio/upload?${qs.toString()}`, {
+  const uploadUrl = `/api/studio/upload?${qs.toString()}`;
+
+  const runXhr = (activeToken: string) =>
+    new Promise<{ status: number; data: { ok?: boolean; asset?: StudioAsset; error?: string } }>(
+      (resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', uploadUrl, true);
+        xhr.setRequestHeader('Authorization', `Bearer ${activeToken}`);
+        xhr.setRequestHeader('Content-Type', file.type || 'video/mp4');
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && ev.total > 0) {
+            onProgress?.(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+          }
+        };
+        xhr.onload = () => {
+          let parsed: { ok?: boolean; asset?: StudioAsset; error?: string } = {};
+          try {
+            parsed = JSON.parse(xhr.responseText || '{}');
+          } catch {
+            // ignore non-JSON
+          }
+          resolve({ status: xhr.status, data: parsed });
+        };
+        xhr.onerror = () => reject(new Error('Error de red al subir el archivo.'));
+        xhr.ontimeout = () => reject(new Error('Tiempo de subida agotado.'));
+        xhr.send(file);
+      }
+    );
+
+  if (typeof XMLHttpRequest !== 'undefined') {
+    let result = await runXhr(token);
+    if (result.status === 401 && refreshTokenHandler) {
+      const fresh = await refreshTokenHandler().catch(() => null);
+      if (fresh) result = await runXhr(fresh);
+    }
+    if (result.status < 200 || result.status >= 300 || !result.data.ok || !result.data.asset) {
+      throw new Error(result.data.error || 'No se pudo subir el archivo multimedia.');
+    }
+    onProgress?.(100);
+    return result.data.asset;
+  }
+
+  const res = await fetch(uploadUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -229,18 +290,35 @@ export async function analyzeStudioClip(
     partKey?: string;
   }
 ): Promise<StudioClipAnalysis> {
-  const data = await studioFetchJson<StudioClipAnalysis & { ok: boolean }>(
-    '/api/studio/analyze',
-    token,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }
-  );
+  const data = await studioFetchJson<{
+    ok: boolean;
+    durationSec: number;
+    thumbnails: Array<{ timeSec: number; dataUrl: string } | string>;
+    audioPeaks: number[];
+  }>('/api/studio/analyze', token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const rawThumbs = Array.isArray(data.thumbnails) ? data.thumbnails : [];
+  const dur = Math.max(1, Number(data.durationSec) || 1);
+  const normalizedThumbs = rawThumbs
+    .map((item, idx) => {
+      if (typeof item === 'string') {
+        return {
+          timeSec: Number((((idx + 0.5) * dur) / Math.max(1, rawThumbs.length)).toFixed(1)),
+          dataUrl: item,
+        };
+      }
+      if (item && typeof item.dataUrl === 'string') {
+        return { timeSec: Number(item.timeSec) || 0, dataUrl: item.dataUrl };
+      }
+      return null;
+    })
+    .filter((v): v is { timeSec: number; dataUrl: string } => Boolean(v));
   return {
-    durationSec: data.durationSec,
-    thumbnails: Array.isArray(data.thumbnails) ? data.thumbnails : [],
+    durationSec: dur,
+    thumbnails: normalizedThumbs,
     audioPeaks: Array.isArray(data.audioPeaks) ? data.audioPeaks : [],
   };
 }
@@ -308,6 +386,26 @@ export async function generateAiDirectorScript(
   return data.plan;
 }
 
+export async function synthesizeAiDirectorVoiceover(
+  token: string,
+  payload: {
+    text: string;
+    title?: string;
+    voiceName?: string;
+  }
+): Promise<StudioAsset> {
+  const data = await studioFetchJson<{ asset: StudioAsset }>(
+    '/api/studio/ai-director/voiceover',
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+  return data.asset;
+}
+
 export async function launchStudioMovieRecap(
   token: string,
   payload: {
@@ -316,6 +414,10 @@ export async function launchStudioMovieRecap(
     origTitle?: string;
     year?: string;
     poster?: string;
+    runtimeMin?: number;
+    movidyUrl?: string;
+    gnulaUrl?: string;
+    vestUrl?: string;
     layout: '2_parts' | '3_parts' | '4_parts' | '5_parts';
     speedMode: 'turbo' | 'hd';
     targetDurationMin: 3 | 4 | 5 | 6 | 10;
@@ -351,15 +453,42 @@ export async function launchStudioMatchRecap(
     targetDurationSec?: number;
   }
 ) {
-  return studioFetchJson<{ recap: StudioBootstrapResponse['matchRecaps'][number] }>(
-    '/api/studio/match-recap',
-    token,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+  const startRes = await studioFetchJson<{
+    recap?: StudioBootstrapResponse['matchRecaps'][number];
+    jobId?: string;
+    status?: 'running' | 'completed' | 'failed';
+  }>('/api/studio/match-recap?async=1', token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, async: true }),
+  });
+
+  if (startRes.recap) {
+    return { recap: startRes.recap };
+  }
+  if (!startRes.jobId) {
+    throw new Error('No se recibió identificador de trabajo del servidor.');
+  }
+
+  for (let i = 0; i < 120; i += 1) {
+    await new Promise((r) => setTimeout(r, 2500));
+    const poll = await studioFetchJson<{
+      job: {
+        status: 'running' | 'completed' | 'failed';
+        recap?: StudioBootstrapResponse['matchRecaps'][number];
+        error?: string;
+      };
+    }>(`/api/studio/match-recap/${encodeURIComponent(startRes.jobId)}`, token, {
+      cache: 'no-store',
+    });
+    if (poll.job.status === 'completed' && poll.job.recap) {
+      return { recap: poll.job.recap };
     }
-  );
+    if (poll.job.status === 'failed') {
+      throw new Error(poll.job.error || 'No se pudo compilar el resumen del partido.');
+    }
+  }
+  throw new Error('Tiempo de espera agotado al compilar el resumen del partido.');
 }
 
 export async function publishStudioAssetShare(
@@ -460,12 +589,17 @@ export async function extractVodOrLiveStreamUrl(params: {
 }): Promise<{ streamUrl: string; mode: 'hls' | 'direct' }> {
   if (
     params.directUrl &&
-    (/^\/api\/(?:hls-proxy|vod-manifest|dvb-live)\b/i.test(params.directUrl) ||
-      /^https?:\/\/[^?#]+\.(?:m3u8|mp4|mkv|webm)(?:[?#].*)?$/i.test(params.directUrl))
+    (/^\/api\/(?:hls-proxy|vod-manifest|dvb-live|providers\/vod|providers\/series-stream|providers\/live|ts-proxy)\b/i.test(
+      params.directUrl
+    ) ||
+      /^https?:\/\/[^?#]+\.(?:m3u8|mp4|mkv|webm|mov)(?:[?#].*)?$/i.test(params.directUrl))
   ) {
     return {
       streamUrl: params.directUrl,
-      mode: /\.(mp4|mkv|webm)(\?|$)/i.test(params.directUrl) ? 'direct' : 'hls',
+      mode: /\.(mp4|m4v|mkv|webm|mov)(\?|$)/i.test(params.directUrl) ||
+        /^\/api\/providers\/(?:vod|series-stream)\b/i.test(params.directUrl)
+        ? 'direct'
+        : 'hls',
     };
   }
   const qs = new URLSearchParams({

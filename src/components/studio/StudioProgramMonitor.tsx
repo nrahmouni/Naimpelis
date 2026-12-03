@@ -47,6 +47,10 @@ interface StudioProgramMonitorProps {
   onStartRecordingFromLive: (source: MonitorLiveSource) => void;
   onStopRecording: (recId: string) => void;
   onCaptureMomentFromLive: (source: MonitorLiveSource) => void;
+  bgmAudioUrl?: string | null;
+  audioMixVolume?: number;
+  seekRequest?: { sec: number; seq: number } | null;
+  onClipEndedAdvance?: () => void;
 }
 
 export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
@@ -67,9 +71,15 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
   onStartRecordingFromLive,
   onStopRecording,
   onCaptureMomentFromLive,
+  bgmAudioUrl = null,
+  audioMixVolume = 0.25,
+  seekRequest = null,
+  onClipEndedAdvance,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const autoAdvancePlayRef = useRef(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [needsTapToPlay, setNeedsTapToPlay] = useState(false);
@@ -161,7 +171,8 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
       if (
         !proxiedFallbackAttempted &&
         /^https?:\/\//i.test(failedSrc) &&
-        !failedSrc.includes('/api/hls-proxy')
+        !failedSrc.includes('/api/hls-proxy') &&
+        !/\.(?:mp4|m4v|webm|mov)(?:[?#]|$)/i.test(failedSrc)
       ) {
         proxiedFallbackAttempted = true;
         attachMedia(`/api/hls-proxy?url=${encodeURIComponent(failedSrc)}`, true);
@@ -234,7 +245,7 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
     }
   }, [isLiveMode, selectedClip]);
 
-  // Seek to inSec when switching timeline clip
+  // Seek to inSec when switching timeline clip (and auto-play if advancing sequence)
   useEffect(() => {
     const video = videoRef.current;
     if (!video || isLiveMode || !selectedClip) return;
@@ -243,8 +254,50 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
       video.currentTime = targetIn;
       onTimeUpdateSec(targetIn);
     }
+    if (autoAdvancePlayRef.current && video.readyState >= 1) {
+      autoAdvancePlayRef.current = false;
+      void video.play().catch(() => {});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedClip?.uid, isLiveMode]);
+
+  // Clamp paused playhead inside [inSec, outSec] when user adjusts trim sliders
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || isLiveMode || previewAsset || !selectedClip || isPlaying || video.readyState < 1) {
+      return;
+    }
+    const minIn = Math.max(0, selectedClip.inSec || 0);
+    const maxOut = Math.max(minIn + 0.1, selectedClip.outSec || selectedClip.durationSec || minIn + 0.1);
+    if (video.currentTime < minIn - 0.1) {
+      video.currentTime = minIn;
+      onTimeUpdateSec(minIn);
+    } else if (video.currentTime > maxOut + 0.1) {
+      video.currentTime = maxOut;
+      onTimeUpdateSec(maxOut);
+    }
+  }, [selectedClip?.inSec, selectedClip?.outSec, selectedClip?.durationSec, isLiveMode, previewAsset, isPlaying, onTimeUpdateSec]);
+
+  // External seek requests (e.g. clicking filmstrip thumbnail in Timeline)
+  useEffect(() => {
+    if (!seekRequest || isLiveMode) return;
+    const video = videoRef.current;
+    if (!video || video.readyState < 1) return;
+    const target = Math.max(0, seekRequest.sec);
+    video.currentTime = target;
+    onTimeUpdateSec(target);
+  }, [seekRequest, isLiveMode, onTimeUpdateSec]);
+
+  // Sync A1 BGM audio element volume, mute & pause state
+  useEffect(() => {
+    const bgm = bgmAudioRef.current;
+    if (!bgm) return;
+    bgm.volume = Math.max(0, Math.min(1, audioMixVolume ?? 0.25));
+    bgm.muted = isMuted;
+    if (isLiveMode || previewAsset || !bgmAudioUrl || !isPlaying) {
+      bgm.pause();
+    }
+  }, [audioMixVolume, isMuted, isLiveMode, previewAsset, bgmAudioUrl, isPlaying]);
 
   const togglePlay = () => {
     const video = videoRef.current;
@@ -267,29 +320,49 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
     onTimeUpdateSec(next);
   };
 
-  // NLE Keyboard Shortcuts (Space, J/K/L, I/O) when not typing in an input
+  const shortcutCtxRef = useRef({
+    togglePlay,
+    seekDelta,
+    onMarkIn,
+    onMarkOut,
+    isLiveMode,
+    selectedClip,
+    currentTimeSec,
+  });
+  shortcutCtxRef.current = {
+    togglePlay,
+    seekDelta,
+    onMarkIn,
+    onMarkOut,
+    isLiveMode,
+    selectedClip,
+    currentTimeSec,
+  };
+
+  // NLE Keyboard Shortcuts (Space, J/K/L, I/O) bound once to avoid listener churn
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      const ctx = shortcutCtxRef.current;
       if (e.code === 'Space') {
         e.preventDefault();
-        togglePlay();
+        ctx.togglePlay();
       } else if (e.key.toLowerCase() === 'j') {
-        seekDelta(-5);
+        ctx.seekDelta(-5);
       } else if (e.key.toLowerCase() === 'l') {
-        seekDelta(5);
+        ctx.seekDelta(5);
       } else if (e.key.toLowerCase() === 'k') {
         videoRef.current?.pause();
-      } else if (e.key.toLowerCase() === 'i' && !isLiveMode && selectedClip) {
-        onMarkIn(videoRef.current?.currentTime || currentTimeSec);
-      } else if (e.key.toLowerCase() === 'o' && !isLiveMode && selectedClip) {
-        onMarkOut(videoRef.current?.currentTime || currentTimeSec);
+      } else if (e.key.toLowerCase() === 'i' && !ctx.isLiveMode && ctx.selectedClip) {
+        ctx.onMarkIn(videoRef.current?.currentTime || ctx.currentTimeSec);
+      } else if (e.key.toLowerCase() === 'o' && !ctx.isLiveMode && ctx.selectedClip) {
+        ctx.onMarkOut(videoRef.current?.currentTime || ctx.currentTimeSec);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, []);
 
   const frameBoxClass =
     aspectRatio === '9:16'
@@ -390,20 +463,33 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
               playsInline
               muted={isMuted}
               onLoadStart={() => setIsBuffering(true)}
-              onWaiting={() => setIsBuffering(true)}
+              onWaiting={() => {
+                setIsBuffering(true);
+                bgmAudioRef.current?.pause();
+              }}
               onCanPlay={() => setIsBuffering(false)}
               onPlaying={() => {
                 setIsBuffering(false);
                 setIsPlaying(true);
                 setNeedsTapToPlay(false);
+                if (!isLiveMode && !previewAsset && bgmAudioUrl && bgmAudioRef.current) {
+                  void bgmAudioRef.current.play().catch(() => {});
+                }
               }}
               onPlay={() => {
                 setIsPlaying(true);
                 setNeedsTapToPlay(false);
+                if (!isLiveMode && !previewAsset && bgmAudioUrl && bgmAudioRef.current) {
+                  void bgmAudioRef.current.play().catch(() => {});
+                }
               }}
-              onPause={() => setIsPlaying(false)}
+              onPause={() => {
+                setIsPlaying(false);
+                bgmAudioRef.current?.pause();
+              }}
               onError={() => {
                 setIsBuffering(false);
+                bgmAudioRef.current?.pause();
                 if (!liveError) {
                   setLiveError(
                     isLiveMode
@@ -416,15 +502,24 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
                 const vid = e.currentTarget;
                 setIsBuffering(false);
                 setDurationSec(vid.duration || selectedClip?.durationSec || 0);
-                if (!isLiveMode && selectedClip && selectedClip.inSec > 0) {
+                if (!isLiveMode && !previewAsset && selectedClip && selectedClip.inSec > 0) {
                   vid.currentTime = selectedClip.inSec;
+                }
+                if (autoAdvancePlayRef.current) {
+                  autoAdvancePlayRef.current = false;
+                  void vid.play().catch(() => {});
                 }
               }}
               onTimeUpdate={(e) => {
                 const t = e.currentTarget.currentTime || 0;
                 onTimeUpdateSec(t);
-                if (!isLiveMode && selectedClip && selectedClip.outSec > 0 && t >= selectedClip.outSec) {
+                if (!isLiveMode && !previewAsset && selectedClip && selectedClip.outSec > 0 && t >= selectedClip.outSec) {
                   e.currentTarget.pause();
+                  bgmAudioRef.current?.pause();
+                  if (onClipEndedAdvance) {
+                    autoAdvancePlayRef.current = true;
+                    onClipEndedAdvance();
+                  }
                 }
               }}
               style={{ filter: COLOR_GRADE_CSS[activeGrade] }}
@@ -440,6 +535,14 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
               </p>
             </div>
           )}
+
+          <audio
+            ref={bgmAudioRef}
+            src={!isLiveMode && !previewAsset && bgmAudioUrl ? bgmAudioUrl : undefined}
+            loop
+            muted={isMuted}
+            className="hidden"
+          />
 
           {activeUrl && !resolvingLive && isBuffering && !effectiveError && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/45">

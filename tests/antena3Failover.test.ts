@@ -62,6 +62,12 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
       failCount: 3,
       checkedAt: Date.now(),
     });
+    monitor.setTrackHealth('/api/belix/stream/743056.m3u8', {
+      status: 'up',
+      latencyMs: 380,
+      failCount: 0,
+      checkedAt: Date.now(),
+    });
     monitor.setTrackHealth('/api/belix/stream/531071.m3u8', {
       status: 'up',
       latencyMs: 650,

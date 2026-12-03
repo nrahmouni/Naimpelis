@@ -53,7 +53,8 @@ interface StudioSourceBrowserProps {
   onLoadLiveMonitor: (source: MonitorLiveSource) => void;
   onStartLiveRecord: (source: MonitorLiveSource) => void;
   onCaptureLiveMoment: (source: MonitorLiveSource) => void;
-  onSelectVodForRecap: (item: CatalogMovie, streamUrl?: string) => void;
+  onSelectVodForRecap: (item: CatalogMovie, streamUrl?: string, runtimeMin?: number) => void;
+  onSyncVodSeedFromMonitor?: (item: CatalogMovie, streamUrl?: string, runtimeMin?: number) => void;
   onSelectMatchForRecap: (opts: {
     matchKey: string;
     homeTeam: string;
@@ -79,6 +80,7 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
   onStartLiveRecord,
   onCaptureLiveMoment,
   onSelectVodForRecap,
+  onSyncVodSeedFromMonitor,
   onSelectMatchForRecap,
   onUploadFile,
   onDeleteStudioAsset,
@@ -175,6 +177,7 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
       const label = episode
         ? `${item.title} · T${episode.seasonNumber}E${episode.episodeNumber}`
         : item.title;
+      onSyncVodSeedFromMonitor?.(item, extracted.streamUrl, episode?.runtime);
       onLoadLiveMonitor({
         title: label,
         subtitle: episode ? episode.title : item.year || 'Película',
@@ -187,7 +190,7 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
         (err as Error)?.message ||
           `No hay señal directa disponible para "${item.title}". Puedes generar un Resumen IA desde el panel derecho.`
       );
-      onSelectVodForRecap(item);
+      onSelectVodForRecap(item, undefined, episode?.runtime);
     } finally {
       setLoadingEpisodeKey(null);
     }

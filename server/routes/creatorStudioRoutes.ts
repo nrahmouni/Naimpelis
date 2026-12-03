@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import express from 'express';
 import { createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
@@ -36,6 +37,7 @@ import {
   normalizePartLayout,
   sanitizeUserFacingMovieRecapError,
   startMovieRecapJob,
+  synthesizeSpanishVoiceoverWav,
   type MovieRecapAspectRatio,
 } from '../services/movieRecapService.ts';
 import {
@@ -52,6 +54,23 @@ const studioRateLimit = createSlidingWindowRateLimiter({
   windowMs: 60_000,
   keyPrefix: 'creator-studio',
 });
+
+interface AsyncMatchRecapJob {
+  id: string;
+  status: 'running' | 'completed' | 'failed';
+  createdAt: number;
+  recap?: Record<string, unknown>;
+  error?: string;
+}
+
+const asyncMatchRecapJobs = new Map<string, AsyncMatchRecapJob>();
+
+function pruneAsyncMatchJobs(): void {
+  const cutoff = Date.now() - 30 * 60_000;
+  for (const [id, job] of asyncMatchRecapJobs.entries()) {
+    if (job.createdAt < cutoff) asyncMatchRecapJobs.delete(id);
+  }
+}
 
 function streamAssetWithByteRanges(
   filePath: string,
@@ -136,7 +155,7 @@ function isReadyPlayableStreamUrl(url: string): boolean {
   const s = String(url || '').trim();
   if (!s) return false;
   if (
-    /^\/api\/(?:hls-proxy|dvb-live|iptv\/live|providers\/live|belix\/stream|vod-manifest|studio\/media)\b/i.test(
+    /^\/api\/(?:hls-proxy|dvb-live|iptv\/live|providers\/live|providers\/vod|providers\/series-stream|belix\/stream|vod-manifest|ts-proxy|studio\/media)\b/i.test(
       s
     )
   ) {
@@ -692,6 +711,39 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
     }
   });
 
+  app.post('/api/studio/ai-director/voiceover', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '32kb' }), async (req, res) => {
+    const text = String(req.body?.text || '').trim().slice(0, 1200);
+    if (text.length < 4) {
+      res.status(400).json({ ok: false, error: 'Escribe o genera un guion de locución para sintetizar la voz IA.' });
+      return;
+    }
+    const voiceName = typeof req.body?.voiceName === 'string' ? req.body.voiceName : 'Charon';
+    const title = sanitizeClipText(String(req.body?.title || 'Locución Director IA'), 52);
+    try {
+      const wavBuf = await synthesizeSpanishVoiceoverWav({
+        text,
+        voiceName,
+        style: 'Clear expressive studio narrator in neutral Spanish',
+      });
+      if (!wavBuf || wavBuf.length < 256) {
+        res.status(502).json({ ok: false, error: 'El motor de voz Gemini TTS no pudo sintetizar el audio ahora mismo.' });
+        return;
+      }
+      const asset = await saveUploadedStudioAsset({
+        buffer: wavBuf,
+        title,
+        mimeType: 'audio/wav',
+        originalExt: 'wav',
+      });
+      res.status(201).json({ ok: true, asset });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: (err as Error)?.message || 'No se pudo generar la locución IA.',
+      });
+    }
+  });
+
   app.post('/api/studio/movie-recap', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '128kb' }), async (req, res) => {
     const title = String(req.body?.title || '').trim();
     if (!title) {
@@ -709,7 +761,7 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
         origTitle: typeof req.body?.origTitle === 'string' ? req.body.origTitle : undefined,
         year: typeof req.body?.year === 'string' ? req.body.year : undefined,
         poster: typeof req.body?.poster === 'string' ? req.body.poster : undefined,
-        runtimeMin: Number(req.body?.runtimeMin) > 20 ? Number(req.body.runtimeMin) : undefined,
+        runtimeMin: Number(req.body?.runtimeMin) > 5 ? Number(req.body.runtimeMin) : undefined,
         preferLang: typeof req.body?.preferLang === 'string' ? req.body.preferLang : 'ES',
         layout,
         speedMode,
@@ -718,6 +770,9 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
         spoilerFree: Boolean(req.body?.spoilerFree),
         narrationEnabled: Boolean(req.body?.narrationEnabled),
         force: Boolean(req.body?.force),
+        movidyUrl: typeof req.body?.movidyUrl === 'string' ? req.body.movidyUrl : undefined,
+        gnulaUrl: typeof req.body?.gnulaUrl === 'string' ? req.body.gnulaUrl : undefined,
+        vestUrl: typeof req.body?.vestUrl === 'string' ? req.body.vestUrl : undefined,
         directUrl: typeof req.body?.directUrl === 'string' ? req.body.directUrl : undefined,
       });
       res.status(202).json({ ok: true, job });
@@ -729,6 +784,17 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
     }
   });
 
+  app.get('/api/studio/match-recap/:jobId', requireCreatorStudioOwner, (req, res) => {
+    const jobId = String(req.params.jobId || '').trim();
+    const job = asyncMatchRecapJobs.get(jobId);
+    if (!job) {
+      res.status(404).json({ ok: false, error: 'Trabajo de resumen de partido no encontrado.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, job });
+  });
+
   app.post('/api/studio/match-recap', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '64kb' }), async (req, res) => {
     req.setTimeout(240_000);
     res.setTimeout(240_000);
@@ -738,22 +804,56 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
       res.status(400).json({ ok: false, error: 'Equipos local y visitante requeridos.' });
       return;
     }
+
+    const compileOpts = {
+      matchKey: typeof req.body?.matchKey === 'string' ? req.body.matchKey : undefined,
+      homeTeam,
+      awayTeam,
+      scoreLabel: typeof req.body?.scoreLabel === 'string' ? req.body.scoreLabel : undefined,
+      aspectRatio: (req.body?.aspectRatio === '9:16' ? '9:16' : '16:9') as '16:9' | '9:16',
+      resolution: (
+        req.body?.resolution === '1080p' || req.body?.resolution === '576p'
+          ? req.body.resolution
+          : '720p'
+      ) as '1080p' | '720p' | '576p',
+      streamUrl: typeof req.body?.streamUrl === 'string' ? req.body.streamUrl : undefined,
+      recapKind: (req.body?.recapKind === 'full_match' ? 'full_match' : 'goals_reel') as
+        | 'full_match'
+        | 'goals_reel',
+      targetDurationSec: Number(req.body?.targetDurationSec || 240),
+      autoGenerated: false,
+    };
+
+    const runAsync = req.query.async === '1' || req.body?.async === true;
+    if (runAsync) {
+      pruneAsyncMatchJobs();
+      const jobId = `mjob_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+      const jobRec: AsyncMatchRecapJob = { id: jobId, status: 'running', createdAt: Date.now() };
+      asyncMatchRecapJobs.set(jobId, jobRec);
+
+      void compileMatchRecapFromClipsOrWorker(compileOpts)
+        .then((recap) => {
+          jobRec.status = 'completed';
+          jobRec.recap = {
+            ...recap,
+            videoUrl: `/api/clips/match-recaps/${encodeURIComponent(recap.id)}/video.mp4`,
+            posterUrl: recap.hasPoster
+              ? `/api/clips/match-recaps/${encodeURIComponent(recap.id)}/poster.jpg`
+              : undefined,
+          };
+        })
+        .catch((err) => {
+          jobRec.status = 'failed';
+          jobRec.error =
+            sanitizeUserFacingMovieRecapError(err) || 'No se pudo compilar el resumen del partido.';
+        });
+
+      res.status(202).json({ ok: true, jobId, status: 'running' });
+      return;
+    }
+
     try {
-      const recap = await compileMatchRecapFromClipsOrWorker({
-        matchKey: typeof req.body?.matchKey === 'string' ? req.body.matchKey : undefined,
-        homeTeam,
-        awayTeam,
-        scoreLabel: typeof req.body?.scoreLabel === 'string' ? req.body.scoreLabel : undefined,
-        aspectRatio: req.body?.aspectRatio === '9:16' ? '9:16' : '16:9',
-        resolution:
-          req.body?.resolution === '1080p' || req.body?.resolution === '576p'
-            ? req.body.resolution
-            : '720p',
-        streamUrl: typeof req.body?.streamUrl === 'string' ? req.body.streamUrl : undefined,
-        recapKind: req.body?.recapKind === 'full_match' ? 'full_match' : 'goals_reel',
-        targetDurationSec: Number(req.body?.targetDurationSec || 240),
-        autoGenerated: false,
-      });
+      const recap = await compileMatchRecapFromClipsOrWorker(compileOpts);
       res.json({
         ok: true,
         recap: {

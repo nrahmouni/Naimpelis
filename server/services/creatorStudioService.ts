@@ -58,6 +58,7 @@ const MAX_STORED_ASSETS = 60;
 const MAX_RECORDING_SEC = 3 * 60 * 60; // 3 hours safety cap
 const INTERNAL_LIVE_PREFIXES = [
   '/api/hls-proxy',
+  '/api/vod-manifest',
   '/api/dvb-live/',
   '/api/iptv/',
   '/api/providers/',
@@ -265,7 +266,10 @@ export async function deleteStudioAsset(assetId: string): Promise<boolean> {
   return true;
 }
 
-export async function resolveStudioStreamSource(rawStreamUrl: string): Promise<{
+export async function resolveStudioStreamSource(
+  rawStreamUrl: string,
+  opts?: { allowLoopbackForTest?: boolean }
+): Promise<{
   ffmpegUrl: string;
   headersArgs: string[];
   fetchHeaders: Record<string, string>;
@@ -287,6 +291,21 @@ export async function resolveStudioStreamSource(rawStreamUrl: string): Promise<{
       fetchHeaders: { 'User-Agent': CHROME_UA, Accept: '*/*' },
       isLocal: true,
     };
+  }
+
+  if (opts?.allowLoopbackForTest && (process.env.VITEST || process.env.NODE_ENV === 'test')) {
+    const parsed = new URL(clean);
+    if (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+    ) {
+      return {
+        ffmpegUrl: parsed.href,
+        headersArgs: ['-user_agent', CHROME_UA],
+        fetchHeaders: { 'User-Agent': CHROME_UA, Accept: '*/*' },
+        isLocal: true,
+      };
+    }
   }
 
   const ssrf = await validateSafeOutboundUrl(clean);
@@ -478,6 +497,8 @@ export async function startLiveStudioRecording(params: {
     '-y',
     '-loglevel',
     'warning',
+    '-err_detect',
+    'ignore_err',
     ...(resolved.isLocal
       ? []
       : [...resolved.headersArgs, '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '4']),
@@ -489,6 +510,11 @@ export async function startLiveStudioRecording(params: {
     '0:v:0',
     '-map',
     '0:a:0?',
+    '-ignore_unknown',
+    '-dn',
+    '-sn',
+    '-avoid_negative_ts',
+    'make_zero',
     '-c',
     'copy',
     '-f',
@@ -720,6 +746,60 @@ async function downloadHlsTailForStudio(
   return { buffer: combined, inputFormat: isTs ? 'ts' : 'fmp4' };
 }
 
+async function captureDirectStreamTailToFile(params: {
+  streamUrl: string;
+  fetchWindowSec: number;
+  outPath: string;
+  allowLoopbackForTest?: boolean;
+}): Promise<boolean> {
+  const resolved = await resolveStudioStreamSource(params.streamUrl, {
+    allowLoopbackForTest: params.allowLoopbackForTest,
+  });
+  const captureSec = Math.max(8, Math.min(96, Math.round(params.fetchWindowSec)));
+  const args: string[] = [
+    '-y',
+    '-loglevel',
+    'error',
+    '-err_detect',
+    'ignore_err',
+    ...(resolved.isLocal
+      ? []
+      : [
+          ...resolved.headersArgs,
+          '-reconnect',
+          '1',
+          '-reconnect_streamed',
+          '1',
+          '-reconnect_delay_max',
+          '3',
+        ]),
+    '-i',
+    resolved.ffmpegUrl,
+    '-t',
+    String(captureSec),
+    '-map',
+    '0:v:0',
+    '-map',
+    '0:a:0?',
+    '-ignore_unknown',
+    '-dn',
+    '-sn',
+    '-avoid_negative_ts',
+    'make_zero',
+    '-c',
+    'copy',
+    '-f',
+    'mpegts',
+    params.outPath,
+  ];
+  try {
+    await runFfmpegClipRender(args, 32_000);
+    return fs.existsSync(params.outPath) && fs.statSync(params.outPath).size >= 4096;
+  } catch {
+    return false;
+  }
+}
+
 export async function captureLiveMomentToStudio(params: {
   streamUrl: string;
   durationSec?: number;
@@ -729,6 +809,7 @@ export async function captureLiveMomentToStudio(params: {
   scoreLabel?: string;
   channelName?: string;
   autoCenterAudio?: boolean;
+  allowLoopbackForTest?: boolean;
 }): Promise<StudioAssetRecord> {
   await ensureStorage();
   const targetDuration = Math.max(10, Math.min(90, Math.round(Number(params.durationSec) || 28)));
@@ -739,26 +820,39 @@ export async function captureLiveMomentToStudio(params: {
   const hasLogoMark = fs.existsSync(LOGO_MARK_PATH);
 
   const fetchWindow = params.autoCenterAudio !== false ? Math.min(96, targetDuration + 24) : targetDuration;
-  const tail = await downloadHlsTailForStudio(params.streamUrl, fetchWindow);
-  if (!tail || tail.buffer.length < 2048) {
-    throw new Error('No se pudo extraer segmento HLS de esta señal en directo.');
-  }
-
   const assetId = `cap_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
   const jobDir = path.join(os.tmpdir(), `riffan-studio-cap-${crypto.randomUUID()}`);
-  const ext = tail.inputFormat === 'ts' ? 'ts' : 'mp4';
-  const inputPath = path.join(jobDir, `input.${ext}`);
   const outFileName = `${assetId}.mp4`;
   const outputPath = resolveSafeAssetPath(outFileName)!;
   const posterPath = resolveSafePosterPath(assetId)!;
 
   try {
     await fs.promises.mkdir(jobDir, { recursive: true });
-    await fs.promises.writeFile(inputPath, tail.buffer);
+
+    let inputFormat: ClipInputFormat = 'ts';
+    let inputPath = path.join(jobDir, 'input.ts');
+    const tail = await downloadHlsTailForStudio(params.streamUrl, fetchWindow).catch(() => null);
+    if (tail && tail.buffer.length >= 2048) {
+      inputFormat = tail.inputFormat;
+      inputPath = path.join(jobDir, `input.${tail.inputFormat === 'ts' ? 'ts' : 'mp4'}`);
+      await fs.promises.writeFile(inputPath, tail.buffer);
+    } else {
+      const okDirect = await captureDirectStreamTailToFile({
+        streamUrl: params.streamUrl,
+        fetchWindowSec: fetchWindow,
+        outPath: inputPath,
+        allowLoopbackForTest: params.allowLoopbackForTest,
+      });
+      if (!okDirect) {
+        throw new Error(
+          'No se pudo capturar vídeo de esta señal (HLS cifrado o flujo directo no accesible).'
+        );
+      }
+    }
 
     let startOffsetSec: number | null = null;
     if (params.autoCenterAudio !== false) {
-      const peakInfo = await detectAudioPeakEnvelope(inputPath, tail.inputFormat).catch(() => ({
+      const peakInfo = await detectAudioPeakEnvelope(inputPath, inputFormat).catch(() => ({
         peakSec: null,
         peaks: [],
         durationSec: 0,
@@ -776,13 +870,13 @@ export async function captureLiveMomentToStudio(params: {
 
     const panRatio =
       aspect === '9:16' && cropMode === 'smart_pan'
-        ? await detectHorizontalActionPanRatio(inputPath, tail.inputFormat).catch(() => 0.5)
+        ? await detectHorizontalActionPanRatio(inputPath, inputFormat).catch(() => 0.5)
         : 0.5;
 
     await runWithClipRenderQueue(async () => {
       const args = buildClipFfmpegArgs({
         inputPath,
-        inputFormat: tail.inputFormat,
+        inputFormat,
         outputPath,
         aspect,
         cropMode,
@@ -981,12 +1075,26 @@ export async function resolveClipSourceFilePath(input: {
   return null;
 }
 
+export function mapThumbnailsWithTimestamps(
+  urls: string[],
+  durationSec: number
+): Array<{ timeSec: number; dataUrl: string }> {
+  const safeUrls = Array.isArray(urls) ? urls.filter(Boolean) : [];
+  if (safeUrls.length === 0) return [];
+  const safeDur = Math.max(1, Number(durationSec) || 1);
+  const step = safeDur / safeUrls.length;
+  return safeUrls.map((dataUrl, i) => ({
+    timeSec: Number(((i + 0.5) * step).toFixed(1)),
+    dataUrl,
+  }));
+}
+
 export async function analyzeStudioClipSource(input: {
   sourceKind: StudioClipSourceKind;
   sourceId: string;
   partKey?: string;
 }): Promise<{
-  thumbnails: string[];
+  thumbnails: Array<{ timeSec: number; dataUrl: string }>;
   audioPeaks: number[];
   peakSec: number | null;
   durationSec: number;
@@ -998,7 +1106,13 @@ export async function analyzeStudioClipSource(input: {
   const jobDir = path.join(os.tmpdir(), `riffan-studio-an-${crypto.randomUUID()}`);
   try {
     await fs.promises.mkdir(jobDir, { recursive: true });
-    return await extractClipFilmstripAndPeaks(filePath, jobDir, 8);
+    const raw = await extractClipFilmstripAndPeaks(filePath, jobDir, 8);
+    return {
+      thumbnails: mapThumbnailsWithTimestamps(raw.thumbnails, raw.durationSec),
+      audioPeaks: raw.audioPeaks,
+      peakSec: raw.peakSec,
+      durationSec: raw.durationSec,
+    };
   } finally {
     await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
   }
@@ -1029,14 +1143,14 @@ export function resolveStudioExportDimensions(
     : { width: 1024, height: 576 };
 }
 
-function resolveColorGradeFilter(grade?: StudioColorGrade): string {
+export function resolveColorGradeFilter(grade?: StudioColorGrade): string {
   switch (grade) {
     case 'cinema':
-      return ',eq=contrast=1.08:saturation=0.92:brightness=-0.02';
+      return ',eq=contrast=1.12:saturation=1.16:brightness=-0.02';
     case 'vivid_sport':
-      return ',eq=contrast=1.10:saturation=1.22:brightness=0.01';
+      return ',eq=contrast=1.08:saturation=1.28:brightness=0.03';
     case 'noir':
-      return ',hue=s=0,eq=contrast=1.20:brightness=-0.03';
+      return ',hue=s=0,eq=contrast=1.22:brightness=-0.04';
     default:
       return '';
   }
@@ -1104,11 +1218,32 @@ export async function renderStudioTimelineProject(
   const posterPath = resolveSafePosterPath(assetId)!;
   const jobDir = path.join(os.tmpdir(), `riffan-studio-render-${crypto.randomUUID()}`);
 
+  const resolvedClipPaths: string[] = [];
+  const missingClipLabels: string[] = [];
+  for (let idx = 0; idx < safeClips.length; idx += 1) {
+    const clip = safeClips[idx];
+    const srcPath = await resolveClipSourceFilePath({
+      sourceKind: clip.sourceKind,
+      sourceId: clip.sourceId,
+      partKey: clip.partKey,
+    });
+    if (!srcPath || !fs.existsSync(srcPath)) {
+      missingClipLabels.push(clip.label || `#${idx + 1} (${clip.sourceId})`);
+    } else {
+      resolvedClipPaths.push(srcPath);
+    }
+  }
+  if (missingClipLabels.length > 0) {
+    throw new Error(
+      `Faltan archivos en Biblioteca (posible reinicio del servidor): ${missingClipLabels.join(', ')}`
+    );
+  }
+
   try {
     await fs.promises.mkdir(jobDir, { recursive: true });
     const segmentFiles: Array<{ path: string; durSec: number }> = [];
 
-    // Optional 1.8s Intro Title Slate
+    // Optional 2.2s Intro Title Slate (matches UI copy "Cartela Intro (Opcional 2.2s)")
     if (introTitleCard) {
       const introPath = path.join(jobDir, 'seg_intro.mp4');
       const cardFs = outH >= 1080 ? 44 : outH >= 720 ? 32 : 24;
@@ -1129,11 +1264,11 @@ export async function renderStudioTimelineProject(
           '-f',
           'lavfi',
           '-i',
-          `color=c=#070910:s=${outW}x${outH}:r=30:d=1.80`,
+          `color=c=#070910:s=${outW}x${outH}:r=30:d=2.20`,
           '-f',
           'lavfi',
           '-i',
-          'anullsrc=r=44100:cl=stereo:d=1.80',
+          'anullsrc=r=44100:cl=stereo:d=2.20',
           '-vf',
           `setsar=1,${drawIntro}`,
           '-c:v',
@@ -1152,20 +1287,13 @@ export async function renderStudioTimelineProject(
           introPath,
         ])
       );
-      segmentFiles.push({ path: introPath, durSec: 1.8 });
+      segmentFiles.push({ path: introPath, durSec: 2.2 });
     }
 
     // Prepare normalized segment MP4 for each timeline clip
     for (let idx = 0; idx < safeClips.length; idx += 1) {
       const clip = safeClips[idx];
-      const srcPath = await resolveClipSourceFilePath({
-        sourceKind: clip.sourceKind,
-        sourceId: clip.sourceId,
-        partKey: clip.partKey,
-      });
-      if (!srcPath) {
-        throw new Error(`No se encontró el clip #${idx + 1} (${clip.label || clip.sourceId}).`);
-      }
+      const srcPath = resolvedClipPaths[idx];
 
       const [spec, fullDur] = await Promise.all([
         probeClipVideoSpec(srcPath),
@@ -1371,7 +1499,7 @@ export async function renderStudioTimelineProject(
     }
 
     if (audioTrackPath && audioInputIdx >= 0) {
-      masterGraph += `;[${audioInputIdx}:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=${audioMixVol.toFixed(2)}[bgm];[ac][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]`;
+      masterGraph += `;[${audioInputIdx}:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=${audioMixVol.toFixed(2)}[bgm];[ac][bgm]amix=inputs=2:duration=first:dropout_transition=2,volume=2.0,alimiter=limit=0.95[aout]`;
     } else {
       masterGraph += ';[ac]anull[aout]';
     }

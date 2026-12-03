@@ -26,12 +26,14 @@ import {
   formatBytesCompact,
   formatTimecode,
   type AiDirectorPlan,
+  type MonitorLiveSource,
   type StudioAiDirectorCategory,
   type StudioAiDirectorTone,
   type StudioAsset,
   type StudioColorGrade,
   type StudioExportSettings,
   type TimelineClipItem,
+  type VodRecapSeed,
 } from './studioTypes';
 
 export type InspectorTab = 'clip' | 'director' | 'recaps' | 'export';
@@ -54,17 +56,13 @@ interface StudioInspectorAndRecapsProps {
     tone: StudioAiDirectorTone;
     targetDurationSec: number;
   }) => Promise<void>;
-  onApplyAiPlanToTimeline: (plan: AiDirectorPlan) => void;
+  onApplyAiPlanToTimeline: (plan: AiDirectorPlan, opts?: { preserveManualText?: boolean }) => void;
+  onSynthesizeAiVoiceover?: (text: string, title?: string) => Promise<void>;
+  aiVoiceoverBusy?: boolean;
 
   // Recaps
-  vodRecapSeed: {
-    tmdbId?: number;
-    title: string;
-    origTitle?: string;
-    year?: string;
-    poster?: string;
-    directUrl?: string;
-  } | null;
+  vodRecapSeed: VodRecapSeed | null;
+  activeMonitorLiveSource?: MonitorLiveSource | null;
   activeMovieRecapJob: MovieRecapJobClient | null;
   onLaunchMovieRecap: (opts: {
     title: string;
@@ -72,6 +70,10 @@ interface StudioInspectorAndRecapsProps {
     origTitle?: string;
     year?: string;
     poster?: string;
+    runtimeMin?: number;
+    movidyUrl?: string;
+    gnulaUrl?: string;
+    vestUrl?: string;
     directUrl?: string;
     force?: boolean;
     targetDurationMin: 3 | 4 | 5 | 6 | 10;
@@ -115,6 +117,7 @@ interface StudioInspectorAndRecapsProps {
   onPublishShareLink: (asset: StudioAsset) => Promise<void>;
   onUploadAssetToDrive: (asset: StudioAsset) => Promise<void>;
   publishedShareUrl: string | null;
+  hasMissingClips?: boolean;
 }
 
 export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> = ({
@@ -129,7 +132,10 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
   aiSeedTitle,
   onGenerateAiDirector,
   onApplyAiPlanToTimeline,
+  onSynthesizeAiVoiceover,
+  aiVoiceoverBusy = false,
   vodRecapSeed,
+  activeMonitorLiveSource = null,
   activeMovieRecapJob,
   onLaunchMovieRecap,
   onCancelMovieRecap,
@@ -147,6 +153,7 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
   onPublishShareLink,
   onUploadAssetToDrive,
   publishedShareUrl,
+  hasMissingClips = false,
 }) => {
   const serverSyncStatus = useDriveStore((s) => s.serverSyncStatus);
   const syncingOutbox = useDriveStore((s) => s.syncingOutbox);
@@ -163,6 +170,7 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
   const [aiTone, setAiTone] = useState<StudioAiDirectorTone>('epic');
   const [aiDuration, setAiDuration] = useState(60);
   const [aiPrompt, setAiPrompt] = useState('');
+  const [preserveManualText, setPreserveManualText] = useState(true);
 
   // Movie/Series recap form state
   const [recapTitle, setRecapTitle] = useState(vodRecapSeed?.title || '');
@@ -187,9 +195,12 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
   const [copiedShare, setCopiedShare] = useState(false);
 
   React.useEffect(() => {
-    if (vodRecapSeed?.title) setRecapTitle(vodRecapSeed.title);
-    if (vodRecapSeed?.directUrl !== undefined) setCustomDirectUrl(vodRecapSeed.directUrl || '');
-  }, [vodRecapSeed?.title, vodRecapSeed?.directUrl]);
+    if (!vodRecapSeed) return;
+    setRecapTitle(vodRecapSeed.title || '');
+    setCustomDirectUrl(vodRecapSeed.directUrl || '');
+    setRecapDetailsOpen(false);
+    setShowSourceOverride(false);
+  }, [vodRecapSeed?.tmdbId, vodRecapSeed?.title, vodRecapSeed?.directUrl]);
 
   React.useEffect(() => {
     if (matchRecapSeed?.homeTeam) setHomeTeam(matchRecapSeed.homeTeam);
@@ -225,6 +236,10 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
         origTitle: vodRecapSeed?.origTitle,
         year: vodRecapSeed?.year,
         poster: vodRecapSeed?.poster,
+        runtimeMin: vodRecapSeed?.runtimeMin,
+        movidyUrl: vodRecapSeed?.movidyUrl,
+        gnulaUrl: vodRecapSeed?.gnulaUrl,
+        vestUrl: vodRecapSeed?.vestUrl,
         directUrl: urlCandidate || undefined,
         force: opts?.force,
         targetDurationMin: recapDurationMin,
@@ -489,14 +504,48 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                 </div>
 
                 {clipsCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onApplyAiPlanToTimeline(aiPlan)}
-                    className="w-full h-8 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
-                  >
-                    Aplicar Rótulos, Color y Ritmo a Timeline ({clipsCount})
-                  </button>
+                  <div className="space-y-1.5">
+                    <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={preserveManualText}
+                        onChange={(e) => setPreserveManualText(e.target.checked)}
+                        className="accent-violet-500"
+                      />
+                      <span>Conservar rótulos/subtítulos manuales existentes</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => onApplyAiPlanToTimeline(aiPlan, { preserveManualText })}
+                      className="w-full h-8 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      Aplicar Rótulos, Color y Ritmo a Timeline ({clipsCount})
+                    </button>
+                  </div>
                 )}
+
+                {onSynthesizeAiVoiceover &&
+                  aiPlan.scenes.some((s) => Boolean(s.voiceoverScript?.trim())) && (
+                    <button
+                      type="button"
+                      disabled={aiVoiceoverBusy}
+                      onClick={() => {
+                        const script = aiPlan.scenes
+                          .map((s) => s.voiceoverScript?.trim())
+                          .filter(Boolean)
+                          .join('. ');
+                        if (script) {
+                          void onSynthesizeAiVoiceover(script, aiPlan.projectTitle);
+                        }
+                      }}
+                      className="w-full h-8 rounded-md bg-violet-600/25 hover:bg-violet-600/40 border border-violet-500/35 disabled:opacity-45 text-xs font-semibold text-violet-100 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {aiVoiceoverBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>
+                        {aiVoiceoverBusy ? 'Sintetizando voz IA...' : '+ Sintetizar Locución IA (A1)'}
+                      </span>
+                    </button>
+                  )}
 
                 <div className="space-y-1.5 max-h-64 overflow-y-auto custom-scrollbar">
                   {aiPlan.scenes.map((sc) => (
@@ -601,6 +650,17 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                   <span>Voz Narradora IA</span>
                 </label>
               </div>
+              {activeMonitorLiveSource?.streamUrl &&
+                customDirectUrl.trim() !== activeMonitorLiveSource.streamUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomDirectUrl(activeMonitorLiveSource.streamUrl)}
+                    className="w-full h-7 px-2 rounded bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10px] font-medium text-violet-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Link2 className="w-3 h-3 shrink-0" />
+                    <span>Usar señal activa del Monitor</span>
+                  </button>
+                )}
               <button
                 type="button"
                 disabled={!recapTitle.trim() || recapSubmitting}
@@ -1034,9 +1094,15 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
               </label>
             </div>
 
+            {hasMissingClips && (
+              <div className="p-2.5 rounded-lg bg-amber-950/40 border border-amber-500/40 text-[11px] text-amber-100">
+                Uno o más clips ya no existen en la Biblioteca (posible reinicio del servidor). Elimínalos antes de exportar.
+              </div>
+            )}
+
             <button
               type="button"
-              disabled={renderBusy || clipsCount === 0}
+              disabled={renderBusy || clipsCount === 0 || hasMissingClips}
               onClick={() => void onRenderMaster()}
               className="w-full h-10 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-xs font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer"
             >

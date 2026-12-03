@@ -9,6 +9,7 @@ import { Readable } from 'stream';
 import { GoogleGenAI, Type } from '@google/genai';
 import { ENV } from '../config/env.ts';
 import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
+import { generateContentWithResilience, getGenAiClient, parseGeminiJson } from '../routes/aiStudio/shared.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
@@ -24,6 +25,109 @@ import {
   sanitizeClipText,
 } from './clipFfmpegRenderer.ts';
 import { enqueueServerDriveUpload } from './serverGoogleDriveSync.ts';
+
+function getTtsGenAiClient(): GoogleGenAI {
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY no está configurada en el servidor.');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+export function ensureWavHeaderBuffer(rawBytes: Buffer, mimeType?: string): Buffer {
+  if (rawBytes.length >= 12 && rawBytes.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return rawBytes;
+  }
+  const rateMatch = String(mimeType || '').match(/rate=(\d+)/i);
+  const sampleRate = rateMatch ? Math.max(8000, Math.min(96000, Number(rateMatch[1]))) : 24000;
+  const channels = 1;
+  const bitsPerSample = 16;
+  const byteRate = sampleRate * channels * (bitsPerSample / 8);
+  const blockAlign = channels * (bitsPerSample / 8);
+  const dataSize = rawBytes.length;
+
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(dataSize, 40);
+  return Buffer.concat([header, rawBytes]);
+}
+
+export async function synthesizeSpanishVoiceoverWav(params: {
+  text: string;
+  voiceName?: string;
+  style?: string;
+  signal?: AbortSignal;
+}): Promise<Buffer | null> {
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const cleanText = String(params.text || '').trim();
+  if (!apiKey || !cleanText || params.signal?.aborted) return null;
+
+  const ttsAi = getTtsGenAiClient();
+  const voiceName = String(params.voiceName || 'Charon').trim() || 'Charon';
+  const style =
+    String(params.style || 'Warm cinematic narrator in neutral Spanish').trim() ||
+    'Warm cinematic narrator in neutral Spanish';
+
+  for (const model of ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'] as const) {
+    if (params.signal?.aborted) return null;
+    try {
+      const ttsRes = await ttsAi.models.generateContent({
+        model,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: cleanText,
+                speechMetadata: { style },
+              } as Record<string, unknown>,
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+        },
+      });
+      const inline = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      if (!inline?.data) continue;
+      const raw = Buffer.from(inline.data, 'base64');
+      if (raw.length < 64) continue;
+      return ensureWavHeaderBuffer(raw, inline.mimeType);
+    } catch (err) {
+      logger.warn({ model, err: (err as Error)?.message }, 'gemini_tts_attempt_failed');
+    }
+  }
+  return null;
+}
+
+export function isHlsCandidateUrl(streamUrl: string): boolean {
+  const clean = String(streamUrl || '').trim();
+  return /\.m3u8(?:[?#]|$)/i.test(clean) || /\/api\/(?:hls-proxy|vod-manifest)\b/i.test(clean);
+}
 
 const STORAGE_ROOT = process.env.MOVIE_RECAP_STORAGE_DIR
   ? path.resolve(process.env.MOVIE_RECAP_STORAGE_DIR)
@@ -367,6 +471,12 @@ export function sanitizeUserFacingMovieRecapError(raw: unknown): string {
   if (/cancelled|cancelada|abort/i.test(low)) {
     return 'Generación cancelada por el usuario.';
   }
+  if (/http(?: error)?\s*403|forbidden|access denied/i.test(low)) {
+    return 'El servidor de origen bloqueó el acceso temporal (403). Selecciona otra fuente o vuelve a cargarla en el Monitor.';
+  }
+  if (/timeout|timed out|etimedout/i.test(low)) {
+    return 'El servidor de vídeo tardó demasiado en responder durante el corte. Prueba otro espejo o usa el modo Turbo.';
+  }
   if (
     /ffmpeg|ffprobe|libav|127\.0\.0\.1|502 bad gateway|503 service|econnrefused|etimedout|hls-proxy|http error \d{3}/i.test(
       low
@@ -612,7 +722,7 @@ export async function probeRecapStreamCandidateHealth(
     return { healthy: false, hlsTimeline: null, durationSec: null, reason: 'aborted' };
   }
 
-  if (cand.streamUrl.includes('.m3u8') || cand.streamUrl.includes('/api/hls-proxy')) {
+  if (isHlsCandidateUrl(cand.streamUrl)) {
     const parsedHls = await parseHlsMovieTimelineWithStatus(cand.streamUrl, cand.headers);
     if (!parsedHls.timeline) {
       return {
@@ -691,12 +801,41 @@ export async function probeRecapStreamCandidateHealth(
   const totalBytes = totalMatch ? Number(totalMatch[1]) : headRange.contentLength;
 
   if (totalBytes > 8192) {
+    const isLocalStream = cand.streamUrl.startsWith(getLocalOrigin());
+    // 1) Sustained 64KB chunk check near 15% of file to catch broken/throttled byte-range mirrors early
+    const qOffset = Math.max(2048, Math.floor(totalBytes * 0.15));
+    const qExpectedLen = Math.min(65536, Math.max(1024, totalBytes - qOffset));
+    const qEnd = Math.min(totalBytes - 1, qOffset + qExpectedLen - 1);
+    const sustainedRange = await fetchBinaryWithStatus(
+      cand.streamUrl,
+      cand.headers,
+      isLocalStream,
+      7500,
+      `bytes=${qOffset}-${qEnd}`
+    );
+    if (
+      sustainedRange.status !== 206 ||
+      !sustainedRange.data ||
+      sustainedRange.data.length < Math.floor(qExpectedLen * 0.5) ||
+      sustainedRange.contentType.includes('text/html') ||
+      isLikelyHtmlBuffer(sustainedRange.data)
+    ) {
+      return {
+        healthy: false,
+        hlsTimeline: null,
+        durationSec: null,
+        httpStatus: sustainedRange.status || undefined,
+        reason: `sustained_range_seek_failed_${sustainedRange.status || 'no_206'}`,
+      };
+    }
+
+    // 2) Mid-file 55% byte-range parity check
     const midOffset = Math.max(2048, Math.floor(totalBytes * 0.55));
     const midEnd = Math.min(totalBytes - 1, midOffset + 2047);
     const midRange = await fetchBinaryWithStatus(
       cand.streamUrl,
       cand.headers,
-      cand.streamUrl.startsWith(getLocalOrigin()),
+      isLocalStream,
       6500,
       `bytes=${midOffset}-${midEnd}`
     );
@@ -793,8 +932,16 @@ async function resolveMovieStreamCandidatesForRecap(
     extracted = await tryExtract(qs).catch(() => null);
   }
 
-  // Verify and prioritize playable tracks with /api/verify/preplay
+  // Verify and prioritize playable tracks with /api/verify/preplay while preserving track headers
   if (Array.isArray(extracted?.tracks) && extracted.tracks.length > 0) {
+    const resolveHeadersForUrl = (targetUrl: string): Record<string, string> | undefined => {
+      const matched = extracted?.tracks?.find((t) => {
+        const trUrl = (t as { sourceUrl?: string }).sourceUrl || t.streamUrl || t.url || '';
+        return trUrl && (trUrl === targetUrl || targetUrl.includes(encodeURIComponent(trUrl)));
+      });
+      return matched?.headers || extracted?.headers;
+    };
+
     try {
       const preplayRes = await fetch(`${getLocalOrigin()}/api/verify/preplay`, {
         method: 'POST',
@@ -821,17 +968,27 @@ async function resolveMovieStreamCandidatesForRecap(
       if (preplayRes.ok && preData?.success) {
         if (preData.resolvedStreamUrl) {
           pushCandidate(
-            buildStreamCandidateFromUrl(preData.resolvedStreamUrl, params.preferLang || 'ES')
+            buildStreamCandidateFromUrl(
+              preData.resolvedStreamUrl,
+              params.preferLang || 'ES',
+              resolveHeadersForUrl(preData.resolvedStreamUrl)
+            )
           );
         }
         if (preData.backupStreamUrl) {
           pushCandidate(
-            buildStreamCandidateFromUrl(preData.backupStreamUrl, params.preferLang || 'ES')
+            buildStreamCandidateFromUrl(
+              preData.backupStreamUrl,
+              params.preferLang || 'ES',
+              resolveHeadersForUrl(preData.backupStreamUrl)
+            )
           );
         }
         if (Array.isArray(preData.healthyBackupUrls)) {
           for (const u of preData.healthyBackupUrls) {
-            pushCandidate(buildStreamCandidateFromUrl(u, params.preferLang || 'ES'));
+            pushCandidate(
+              buildStreamCandidateFromUrl(u, params.preferLang || 'ES', resolveHeadersForUrl(u))
+            );
           }
         }
       }
@@ -1032,7 +1189,7 @@ async function parseHlsMovieTimelineWithStatus(
   streamUrl: string,
   candidateHeaders?: Record<string, string>
 ): Promise<{ timeline: HlsMovieTimeline | null; httpStatus?: number; reason?: string }> {
-  if (!streamUrl.includes('.m3u8') && !streamUrl.includes('/api/hls-proxy')) {
+  if (!isHlsCandidateUrl(streamUrl)) {
     return { timeline: null, reason: 'not_hls' };
   }
   const isLocal = streamUrl.startsWith(getLocalOrigin());
@@ -1414,14 +1571,7 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
   }
 
   try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
+    const ai = getGenAiClient();
 
     const partsPrompt = opts.parts
       .map((p) => `${p.partKey} (${p.actTitle})`)
@@ -1431,8 +1581,8 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
       ? 'REGLA ESTRICTA: MODO SIN SPOILERS. No excedas startPct/endPct de 0.68 ni reveles el final.'
       : 'Cubre los 4 actos dramáticos reales: Planteamiento, Detonante y Nudo, Giro Argumental y Clímax en orden cronológico real.';
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+    const response = await generateContentWithResilience(ai, {
+      model: 'gemini-4-hydrogen',
       contents:
         `Película: "${opts.title}"${opts.origTitle ? ` (${opts.origTitle})` : ''}${opts.year ? ` [${opts.year}]` : ''}. ` +
         `Duración del resumen: ${opts.targetDurationMin} minutos en ${opts.parts.length} actos (${partsPrompt}). ` +
@@ -1474,8 +1624,7 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
       },
     });
 
-    const rawText = (response.text ?? '{}').trim();
-    const parsed = JSON.parse(rawText) as {
+    const parsed = parseGeminiJson<{
       chapters?: Array<{
         partKey?: string;
         actTitle?: string;
@@ -1485,7 +1634,7 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
         subtitles?: Array<{ text?: string }>;
         narration?: string;
       }>;
-    };
+    }>(response.text ?? '{}', {});
     const narrations: Record<string, string> = {};
     const subtitles: Record<string, SubtitleCuePlan[]> = { ...fallback.subtitles };
     const summaries: Record<string, string> = { ...fallback.summaries };
@@ -1648,44 +1797,14 @@ async function synthesizeAndMixPartNarration(opts: {
   const mixedPath = path.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
 
   try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
+    const wavBuffer = await synthesizeSpanishVoiceoverWav({
+      text: opts.narrationText,
+      voiceName: 'Charon',
+      style: 'Warm cinematic movie recap narrator in Spanish',
+      signal: opts.signal,
     });
-
-    const ttsRes = await ai.models.generateContent({
-      model: 'gemini-3.8-flash-lite-tts',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: opts.narrationText,
-              speechMetadata: {
-                style: 'Warm cinematic movie recap narrator in Spanish',
-              },
-            },
-          ],
-        },
-      ],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: 'Charon' },
-          },
-        },
-      },
-    });
-
-    if (opts.signal?.aborted) return;
-    const b64 = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!b64) return;
-    await fs.promises.writeFile(wavPath, Buffer.from(b64, 'base64'));
+    if (!wavBuffer || opts.signal?.aborted) return;
+    await fs.promises.writeFile(wavPath, wavBuffer);
 
     const spec = await probeClipVideoSpec(opts.partPath);
     const args: string[] = ['-y', '-threads', '2', '-i', opts.partPath, '-i', wavPath];
@@ -1693,7 +1812,7 @@ async function synthesizeAndMixPartNarration(opts: {
     if (spec?.hasAudio) {
       args.push(
         '-filter_complex',
-        '[0:a]volume=0.28[bg];[1:a]aresample=44100,volume=1.18[nar];[bg][nar]amix=inputs=2:duration=first:dropout_transition=2[aout]',
+        '[0:a]volume=0.30[bg];[1:a]aresample=44100,volume=1.25[nar];[bg][nar]amix=inputs=2:duration=first:dropout_transition=2,volume=1.8,alimiter=limit=0.95[aout]',
         '-map',
         '0:v:0',
         '-map',
@@ -1753,6 +1872,7 @@ async function runSceneTranscodeFfmpeg(opts: {
   badgeText: string;
   subtitleCues?: SceneSubtitleCue[];
   outputPath: string;
+  timeoutMs?: number;
   signal?: AbortSignal;
 }): Promise<void> {
   const {
@@ -1937,7 +2057,8 @@ async function runSceneTranscodeFfmpeg(opts: {
     outputPath
   );
 
-  await runFfmpegClipRenderWithTextFallback(args, isLocalInput ? 45_000 : 120_000, { signal });
+  const renderTimeoutMs = opts.timeoutMs ?? (isLocalInput ? 45_000 : 120_000);
+  await runFfmpegClipRenderWithTextFallback(args, renderTimeoutMs, { signal });
 }
 
 interface LocalRangeProxyTracker {
@@ -1963,12 +2084,12 @@ async function withLocalSceneRangeProxy<T>(
   ): Promise<Response | null> => {
     const hdrs: Record<string, string> = { ...upstreamHeaders };
     if (rangeHeader) hdrs.Range = rangeHeader;
-    const timeoutSig = AbortSignal.timeout(15_000);
+    const timeoutSig = AbortSignal.timeout(45_000);
     const merged = signal
       ? AbortSignal.any([signal, reqAbort.signal, timeoutSig])
       : AbortSignal.any([reqAbort.signal, timeoutSig]);
 
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         let res: Response | null = null;
         if (isLocal || isAllowedLoopbackRecapUrl(upstreamUrl)) {
@@ -1984,18 +2105,19 @@ async function withLocalSceneRangeProxy<T>(
             method,
             headers: hdrs,
             signal: merged,
-            timeoutMs: 15_000,
+            timeoutMs: 45_000,
           });
         }
-        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
-          await new Promise((r) => setTimeout(r, 220));
+        if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && attempt < 2) {
+          tracker.lastFailureStatus = res.status;
+          await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
           continue;
         }
         return res;
       } catch {
-        if (merged.aborted) return null;
-        if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 220));
+        if (signal?.aborted || reqAbort.signal.aborted) return null;
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
           continue;
         }
       }
@@ -2329,7 +2451,7 @@ export async function renderSceneSegmentFast(opts: {
               '+faststart',
               outputPath,
             ],
-            45_000,
+            75_000,
             { signal }
           );
           const spec = await probeClipVideoSpec(outputPath);
@@ -2373,7 +2495,7 @@ export async function renderSceneSegmentFast(opts: {
         }
       }
 
-      // 3) CLEAN GUIDED CINEMA TRANSCODE (against local range relay so HTTP errors + retries stay tracked)
+      // 3) CLEAN GUIDED CINEMA TRANSCODE (against local range relay with full 120s remote budget)
       try {
         await runSceneTranscodeFfmpeg({
           inputPath: localProxyUrl,
@@ -2385,6 +2507,7 @@ export async function renderSceneSegmentFast(opts: {
           badgeText,
           subtitleCues,
           outputPath,
+          timeoutMs: 120_000,
           signal,
         });
         if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size <= 4096) {
@@ -2604,7 +2727,7 @@ async function processMovieRecapJob(
       j.preferLang = resolved.resolvedLang;
       j.stageKey = 'narrative_analysis';
       j.progressPct = 8;
-      j.statusMessage = '1. Análisis narrativo con Gemini 2.5 Flash...';
+      j.statusMessage = '1. Análisis narrativo con Gemini IA...';
     });
 
     const speedMode: MovieRecapSpeedMode = params.speedMode === 'hd' ? 'hd' : 'turbo';

@@ -1,34 +1,44 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { LabCommitSnapshot } from '../../shared/reactLabMerge';
+import { CommandPaletteModal, type CommandPaletteItem } from './components/CommandPaletteModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { AcademyButton, ContextualTabs, StatusLabel } from './components/ui';
 import { CHALLENGES_CATALOG } from './data/challengesPart2';
 import { createInitialLabState, labExecutionReducer } from './engine/labReducer';
+import {
+  LAB_SUBVIEWS,
+  LEARNING_SUBVIEWS,
+  PRIMARY_NAV_SECTIONS,
+  PROGRESS_SUBVIEWS,
+  resolveInitialTabFromSearch,
+  resolveNavigationDestination,
+  type PrimarySectionId,
+} from './engine/navigationModel';
 import { LabExecutionController } from './engine/sandboxRunner';
 import {
   useReactLabSync,
   withLearningActivity,
   withStudyTimeAdded,
 } from './hooks/useReactLabSync';
+import './reactLab.css';
 import type { ChallengeScenario, LabTabId, NetworkSimulationMode } from './types';
+import { recordLabCompileTiming } from './utils/perfTelemetry';
+import { decodeProjectShareHash } from './utils/zipExporter';
+import { AdaptiveAutoLearningQuizView } from './views/AdaptiveAutoLearningQuizView';
+import { AnalyticsAndHistoryView } from './views/AnalyticsAndHistoryView';
+import { ArchitectureLabView } from './views/ArchitectureLabView';
+import { BootcampView } from './views/BootcampView';
+import { ChallengeLibraryView } from './views/ChallengeLibraryView';
+import { DashboardView } from './views/DashboardView';
+import { InterviewerModeView } from './views/InterviewerModeView';
 import { LabWorkspaceView } from './views/LabWorkspaceView';
 import { LearnTabView } from './views/LearnTabView';
 import { ProgressSyncView } from './views/ProgressSyncView';
 import { ReactLabSelfCheckView } from './views/ReactLabSelfCheckView';
-import { Simulacro3hView } from './views/Simulacro3hView';
-import { ShortExercisesView } from './views/ShortExercisesView';
-import { InterviewerModeView } from './views/InterviewerModeView';
-import { AdaptiveAutoLearningQuizView } from './views/AdaptiveAutoLearningQuizView';
-import { DashboardView } from './views/DashboardView';
-import { ChallengeLibraryView } from './views/ChallengeLibraryView';
-import { BootcampView } from './views/BootcampView';
-import { StateManagementLabView } from './views/StateManagementLabView';
-import { ArchitectureLabView } from './views/ArchitectureLabView';
-import { AnalyticsAndHistoryView } from './views/AnalyticsAndHistoryView';
 import { SettingsView } from './views/SettingsView';
-import { CommandPaletteModal, type CommandPaletteItem } from './components/CommandPaletteModal';
-import { ShortcutsModal } from './components/ShortcutsModal';
-import { recordLabCompileTiming } from './utils/perfTelemetry';
-import { decodeProjectShareHash } from './utils/zipExporter';
-import './reactLab.css';
+import { ShortExercisesView } from './views/ShortExercisesView';
+import { Simulacro3hView } from './views/Simulacro3hView';
+import { StateManagementLabView } from './views/StateManagementLabView';
 
 export interface ReactLabPageProps {
   initialChallengeId?: string;
@@ -36,23 +46,7 @@ export interface ReactLabPageProps {
   onExitLab?: () => void;
 }
 
-const VALID_TABS: Set<LabTabId> = new Set([
-  'dashboard',
-  'challenges',
-  'bootcamp',
-  'lab',
-  'state-lab',
-  'architecture-lab',
-  'interviewer',
-  'analytics',
-  'history',
-  'settings',
-  'drills',
-  'quiz',
-  'simulacro',
-  'learn',
-  'progress',
-]);
+const THEME_STORAGE_KEY = 'rtv_rl_theme';
 
 function resolveChallenge(id?: string): ChallengeScenario {
   if (id) {
@@ -83,6 +77,26 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
     flushLocalSyncNow,
   } = useReactLabSync();
 
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    if (typeof window === 'undefined') return 'dark';
+    try {
+      return window.localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  const handleThemeChange = useCallback((next: 'dark' | 'light') => {
+    setTheme(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // ignore quota errors
+      }
+    }
+  }, []);
+
   const [isSafeMode, setIsSafeMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('safe') === '1';
@@ -91,20 +105,13 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<LabTabId>(() => {
     if (typeof window === 'undefined') return 'dashboard';
-    const params = new URLSearchParams(window.location.search);
-    const tabParam = params.get('tab') as LabTabId | null;
-    if (tabParam && VALID_TABS.has(tabParam)) {
-      return tabParam;
-    }
-    if (params.get('challenge') || initialChallengeId) {
-      return 'lab';
-    }
-    return 'dashboard';
+    return resolveInitialTabFromSearch(window.location.search, initialChallengeId);
   });
   const [subRoute, setSubRoute] = useState<'lab' | 'selfcheck'>(initialSubRoute);
   useEffect(() => {
     setSubRoute(initialSubRoute);
   }, [initialSubRoute]);
+
   const [activeChallengeId, setActiveChallengeId] = useState<string>(
     () => resolveChallenge(initialChallengeId).id
   );
@@ -226,6 +233,23 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
       window.history.replaceState({}, '', `/react?${params.toString()}`);
     }
   }, []);
+
+  const navigateToSelfCheck = useCallback(() => {
+    setSubRoute('selfcheck');
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/react')) {
+      window.history.replaceState({}, '', '/react/selfcheck');
+    }
+  }, []);
+
+  const navigateToSection = useCallback(
+    (sectionId: PrimarySectionId) => {
+      const meta = PRIMARY_NAV_SECTIONS.find((s) => s.id === sectionId);
+      if (meta) {
+        navigateToTab(meta.defaultTab);
+      }
+    },
+    [navigateToTab]
+  );
 
   const handleSelectChallenge = useCallback(
     (challengeId: string) => {
@@ -568,45 +592,51 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
   const commandItems: CommandPaletteItem[] = useMemo(() => {
     const items: CommandPaletteItem[] = [
       {
-        id: 'nav-dashboard',
+        id: 'nav-home',
         group: 'Sección',
-        label: 'Ir a Dashboard Principal',
+        label: 'Ir a Inicio',
         onSelect: () => navigateToTab('dashboard'),
       },
       {
         id: 'nav-bootcamp',
         group: 'Sección',
-        label: 'Ir a Bootcamp 6 Días',
+        label: 'Ir a Mi Aprendizaje · Bootcamp 6 Días',
         onSelect: () => navigateToTab('bootcamp'),
+      },
+      {
+        id: 'nav-learn',
+        group: 'Sección',
+        label: 'Ir a Currículo y Teoría (Playbooks & Flashcards)',
+        onSelect: () => navigateToTab('learn'),
       },
       {
         id: 'nav-challenges',
         group: 'Sección',
-        label: 'Ir a Biblioteca de 30 Retos',
+        label: 'Ir a Laboratorio · Catálogo de 30 Retos',
         onSelect: () => navigateToTab('challenges'),
       },
       {
         id: 'nav-state-lab',
         group: 'Sección',
-        label: 'Ir a State Management Lab',
+        label: 'Ir a Laboratorio · State Management Lab',
         onSelect: () => navigateToTab('state-lab'),
       },
       {
         id: 'nav-arch-lab',
         group: 'Sección',
-        label: 'Ir a Architecture & System Design Lab',
+        label: 'Ir a Laboratorio · Architecture & System Design',
         onSelect: () => navigateToTab('architecture-lab'),
       },
       {
         id: 'nav-mock',
         group: 'Sección',
-        label: 'Ir a Mock Interviews (30/45/60m)',
+        label: 'Ir a Mi Aprendizaje · Mock Interviews',
         onSelect: () => navigateToTab('interviewer'),
       },
       {
-        id: 'nav-analytics',
+        id: 'nav-progress',
         group: 'Sección',
-        label: 'Ir a Analítica Real de Rendimiento',
+        label: 'Ir a Mi Progreso · Competencias y Rendimiento',
         onSelect: () => navigateToTab('analytics'),
       },
       {
@@ -637,7 +667,7 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
         id: 'nav-selfcheck',
         group: 'QA',
         label: 'Abrir Auto-verificación del Lab (/react/selfcheck)',
-        onSelect: () => setSubRoute('selfcheck'),
+        onSelect: () => navigateToSelfCheck(),
       },
     ];
 
@@ -665,238 +695,240 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
       });
     }
     return items;
-  }, [execState.files, handleCommitSnapshot, handleRunAndAudit, handleSelectChallenge, navigateToTab]);
+  }, [
+    execState.files,
+    handleCommitSnapshot,
+    handleRunAndAudit,
+    handleSelectChallenge,
+    navigateToSelfCheck,
+    navigateToTab,
+  ]);
 
   const solvedChallengesCount = useMemo(
     () => CHALLENGES_CATALOG.filter((c) => labState.challengeProgress[c.id]?.passed).length,
     [labState.challengeProgress]
   );
 
-  const primaryNav: Array<{ id: LabTabId; label: string; count?: string }> = [
-    { id: 'dashboard', label: 'Dashboard' },
-    { id: 'challenges', label: 'Retos', count: '30' },
-    { id: 'bootcamp', label: 'Bootcamp 6D', count: '6D' },
-    { id: 'lab', label: 'Workspace' },
-    { id: 'state-lab', label: 'State Lab', count: '15+10' },
-    { id: 'architecture-lab', label: 'Arquitectura', count: '18+10' },
-    { id: 'interviewer', label: 'Mock Interview' },
-    { id: 'analytics', label: 'Analítica' },
-    { id: 'history', label: 'Historial' },
-    { id: 'settings', label: 'Ajustes' },
-  ];
+  const destination = useMemo(
+    () => resolveNavigationDestination(activeTab, subRoute),
+    [activeTab, subRoute]
+  );
 
-  const secondaryNav: Array<{ id: LabTabId; label: string }> = [
-    { id: 'quiz', label: 'Quiz Adaptativo (12)' },
-    { id: 'drills', label: 'Ejercicios Cortos (370)' },
-    { id: 'simulacro', label: 'Simulador 3h' },
-    { id: 'learn', label: 'Playbooks & Flashcards' },
-  ];
-
-  const syncToneClass =
+  const syncTone =
     syncStatus.mode === 'saved' || syncStatus.mode === 'cloud'
-      ? 'text-emerald-400 border-emerald-800/50 bg-emerald-950/30'
+      ? ('success' as const)
       : syncStatus.mode === 'saving' || syncStatus.mode === 'syncing'
-        ? 'text-cyan-300 border-cyan-800/50 bg-cyan-950/30'
+        ? ('accent' as const)
         : syncStatus.mode === 'offline' || syncStatus.mode === 'conflict'
-          ? 'text-amber-300 border-amber-800/50 bg-amber-950/30'
+          ? ('warning' as const)
           : syncStatus.mode === 'error'
-            ? 'text-red-300 border-red-800/60 bg-red-950/40'
-            : 'text-slate-300 border-slate-700 bg-slate-900';
+            ? ('danger' as const)
+            : ('neutral' as const);
 
   return (
     <div
       data-subroute={subRoute}
-      className="rtv-react-lab-root min-h-screen w-full"
+      className={`rtv-react-lab-root min-h-screen w-full ${
+        theme === 'light' ? 'rl-theme-light' : ''
+      }`}
     >
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#090C12]/95 px-4 py-2.5 backdrop-blur sm:px-6">
-        <div className="mx-auto max-w-[1440px] space-y-2">
-          {/* Top Row: Brand, Sync Pill, Quick Actions, Exit */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <a
-                href="/react"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigateToTab('dashboard');
-                }}
-                className="whitespace-nowrap shrink-0 text-base font-bold tracking-tight text-slate-50"
-              >
-                RiffanTV React Lab
-              </a>
-              <span className="hidden sm:inline font-mono text-[11px] text-slate-400">
-                {solvedChallengesCount}/{CHALLENGES_CATALOG.length} retos · {labState.userCode}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                data-testid="lab-sync-status"
-                className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 font-mono text-[11px] ${syncToneClass}`}
-              >
-                <span>{syncStatus.label}</span>
-                {syncStatus.mode === 'error' && (
-                  <button
-                    type="button"
-                    onClick={() => void syncToCloudNow(labState)}
-                    className="underline font-semibold text-red-200 hover:text-white"
-                  >
-                    Reintentar
-                  </button>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setPaletteOpen(true)}
-                className="hidden md:inline-flex rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1 font-mono text-[11px] text-slate-300 hover:border-slate-500"
-              >
-                ⌘K Buscar
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (onExitLab) onExitLab();
-                  else if (typeof window !== 'undefined') window.location.href = '/';
-                }}
-                className="whitespace-nowrap shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-100 hover:border-slate-500"
-              >
-                Volver a RiffanTV
-              </button>
-            </div>
+      {/* Clean Single-Row Minimal Top Navigation */}
+      <header className="rl-header sticky top-0 z-30 px-4 py-2.5 backdrop-blur sm:px-6">
+        <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-4">
+          {/* Left: Brand Wordmark + Concise Context */}
+          <div className="flex items-center gap-3 min-w-0">
+            <a
+              href="/react"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToTab('dashboard');
+              }}
+              className="whitespace-nowrap shrink-0 text-sm font-bold tracking-tight rl-text-primary sm:text-base"
+            >
+              RiffanTV React Lab
+            </a>
+            <span className="hidden lg:inline font-mono text-[11px] rl-text-secondary">
+              {solvedChallengesCount}/{CHALLENGES_CATALOG.length} retos
+            </span>
           </div>
 
-          {/* Primary & Secondary Navigation Row */}
+          {/* Center: Four-Section Primary Navigation (Desktop & Tablet) */}
           <nav
-            aria-label="Navegación principal del laboratorio"
-            className="flex flex-wrap items-center gap-1.5"
+            aria-label="Navegación principal"
+            className="hidden md:flex items-center gap-1"
           >
-            {primaryNav.map((tab) => {
-              const active = subRoute === 'lab' && activeTab === tab.id;
+            {PRIMARY_NAV_SECTIONS.map((sec) => {
+              const isActive = destination.section === sec.id;
               return (
                 <button
-                  key={tab.id}
+                  key={sec.id}
                   type="button"
-                  onClick={() => navigateToTab(tab.id)}
-                  className={`flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                    active
-                      ? 'bg-slate-100 text-slate-950 font-semibold shadow-sm'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
-                  }`}
+                  onClick={() => navigateToSection(sec.id)}
+                  style={
+                    isActive
+                      ? {
+                          backgroundColor: 'var(--rl-accent-soft)',
+                          color: 'var(--rl-accent-text)',
+                          borderColor: 'var(--rl-accent)',
+                        }
+                      : {
+                          backgroundColor: 'transparent',
+                          color: 'var(--rl-text-secondary)',
+                          borderColor: 'transparent',
+                        }
+                  }
+                  className="whitespace-nowrap shrink-0 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors hover:opacity-95"
                 >
-                  <span>{tab.label}</span>
-                  {tab.count && (
-                    <span
-                      className={`rounded px-1.5 py-0.2 text-[10px] font-mono ${
-                        active ? 'bg-slate-900 text-slate-100' : 'bg-slate-800 text-slate-300'
-                      }`}
-                    >
-                      {tab.count}
-                    </span>
-                  )}
+                  {sec.label}
                 </button>
               );
             })}
-
-            <span className="mx-1 hidden sm:inline text-slate-700">|</span>
-
-            {secondaryNav.map((tab) => {
-              const active = subRoute === 'lab' && activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => navigateToTab(tab.id)}
-                  className={`whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
-                    active
-                      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/50'
-                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-
-            <button
-              type="button"
-              onClick={() => {
-                setSubRoute('selfcheck');
-                if (typeof window !== 'undefined' && window.location.pathname.startsWith('/react')) {
-                  window.history.replaceState({}, '', '/react/selfcheck');
-                }
-              }}
-              className={`whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
-                subRoute === 'selfcheck'
-                  ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/60 font-semibold'
-                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
-              }`}
-            >
-              Auto-verificación
-            </button>
           </nav>
+
+          {/* Right: Discreet Utilities (Theme Toggle, ⌘K, Sync Status, Exit) */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div data-testid="lab-sync-status" className="hidden sm:inline-flex items-center gap-1.5">
+              <StatusLabel tone={syncTone}>{syncStatus.label}</StatusLabel>
+              {syncStatus.mode === 'error' && (
+                <button
+                  type="button"
+                  onClick={() => void syncToCloudNow(labState)}
+                  className="text-[11px] underline font-semibold"
+                  style={{ color: 'var(--rl-danger-text)' }}
+                >
+                  Reintentar
+                </button>
+              )}
+            </div>
+
+            <AcademyButton
+              variant="ghost"
+              size="sm"
+              aria-label={`Cambiar a modo ${theme === 'dark' ? 'claro' : 'oscuro'}`}
+              onClick={() => handleThemeChange(theme === 'dark' ? 'light' : 'dark')}
+            >
+              {theme === 'dark' ? 'Claro' : 'Oscuro'}
+            </AcademyButton>
+
+            <AcademyButton
+              variant="ghost"
+              size="sm"
+              className="hidden lg:inline-flex font-mono"
+              onClick={() => setPaletteOpen(true)}
+            >
+              ⌘K
+            </AcademyButton>
+
+            <AcademyButton
+              variant="secondary"
+              size="sm"
+              aria-label="Volver a RiffanTV"
+              onClick={() => {
+                if (onExitLab) onExitLab();
+                else if (typeof window !== 'undefined') window.location.href = '/';
+              }}
+            >
+              <span className="hidden sm:inline">Volver a RiffanTV</span>
+              <span className="sm:hidden">Salir</span>
+            </AcademyButton>
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
+      <main className="mx-auto max-w-[1400px] px-4 py-5 pb-24 md:pb-8 sm:px-6 space-y-5">
+        {/* Safe Mode Banner */}
+        {isSafeMode && (
+          <div
+            style={{ borderColor: 'var(--rl-warning)', backgroundColor: 'var(--rl-warning-soft)' }}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs"
+          >
+            <span className="rl-text-primary">
+              Modo Seguro (?safe=1): compilación automática desactivada para recuperación sin bloqueos.
+            </span>
+            <div className="flex items-center gap-2">
+              <AcademyButton variant="secondary" size="sm" onClick={handleResetStarter}>
+                Restablecer reto actual
+              </AcademyButton>
+              <AcademyButton
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setIsSafeMode(false);
+                  if (typeof window !== 'undefined') {
+                    const url = new URL(window.location.href);
+                    url.searchParams.delete('safe');
+                    window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+                  }
+                }}
+              >
+                Salir de Modo Seguro
+              </AcademyButton>
+            </div>
+          </div>
+        )}
+
+        {/* Cross-tab CRDT Merge Banner */}
+        {crossTabConflict && (
+          <div
+            style={{ borderColor: 'var(--rl-warning)', backgroundColor: 'var(--rl-warning-soft)' }}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs"
+          >
+            <span className="rl-text-primary">
+              Conflicto detectado: otra pestaña guardó progreso más reciente sin perder tests aprobados.
+            </span>
+            <AcademyButton variant="primary" size="sm" onClick={resolveCrossTabConflict}>
+              Fusionar progreso sin pérdidas
+            </AcademyButton>
+          </div>
+        )}
+
+        {/* Contextual Sub-Navigation Inside Modules (Progressive Disclosure) */}
+        {destination.section === 'learning' && (
+          <ContextualTabs
+            ariaLabel="Módulos de Mi Aprendizaje"
+            items={LEARNING_SUBVIEWS.map((s) => ({ id: s.id, label: s.label }))}
+            activeId={destination.subView}
+            onSelect={(subId) => {
+              const target = LEARNING_SUBVIEWS.find((s) => s.id === subId);
+              if (target) navigateToTab(target.tab);
+            }}
+          />
+        )}
+
+        {destination.section === 'lab' && (
+          <ContextualTabs
+            ariaLabel="Herramientas de Ingeniería"
+            items={LAB_SUBVIEWS.map((s) => ({ id: s.id, label: s.label }))}
+            activeId={destination.subView}
+            onSelect={(subId) => {
+              const target = LAB_SUBVIEWS.find((s) => s.id === subId);
+              if (!target) return;
+              if (target.tab === 'selfcheck') navigateToSelfCheck();
+              else navigateToTab(target.tab);
+            }}
+          />
+        )}
+
+        {destination.section === 'progress' && (
+          <ContextualTabs
+            ariaLabel="Secciones de Mi Progreso"
+            items={PROGRESS_SUBVIEWS.map((s) => ({ id: s.id, label: s.label }))}
+            activeId={destination.subView}
+            onSelect={(subId) => {
+              const target = PROGRESS_SUBVIEWS.find((s) => s.id === subId);
+              if (target) navigateToTab(target.tab);
+            }}
+          />
+        )}
+
+        {/* Active View Content */}
         {subRoute === 'selfcheck' ? (
           <ReactLabSelfCheckView
             executionController={controllerRef.current}
-            onBackToLab={() => {
-              setSubRoute('lab');
-              if (typeof window !== 'undefined' && window.location.pathname === '/react/selfcheck') {
-                window.history.replaceState({}, '', '/react');
-              }
-            }}
+            onBackToLab={() => navigateToTab('lab')}
           />
         ) : (
           <>
-            {isSafeMode && (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-700/60 bg-amber-950/25 px-4 py-2.5 text-xs">
-                <span className="text-slate-100">
-                  Modo Seguro (?safe=1): compilación automática desactivada para recuperación sin bloqueos.
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleResetStarter}
-                    className="rounded border border-slate-700 bg-slate-900 px-3 py-1 text-slate-100"
-                  >
-                    Restablecer reto actual
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsSafeMode(false);
-                      if (typeof window !== 'undefined') {
-                        const url = new URL(window.location.href);
-                        url.searchParams.delete('safe');
-                        window.history.replaceState({}, '', `${url.pathname}${url.search}`);
-                      }
-                    }}
-                    className="rounded bg-slate-100 px-3 py-1 font-semibold text-slate-950"
-                  >
-                    Salir de Modo Seguro
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {crossTabConflict && (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-600/60 bg-amber-950/30 px-4 py-2.5 text-xs">
-                <span className="text-slate-100">
-                  Conflicto detectado: otra pestaña guardó progreso más reciente sin perder tests aprobados.
-                </span>
-                <button
-                  type="button"
-                  onClick={resolveCrossTabConflict}
-                  className="rounded bg-amber-500 px-3 py-1 font-semibold text-slate-950"
-                >
-                  Fusionar progreso sin pérdidas
-                </button>
-              </div>
-            )}
-
             {activeTab === 'dashboard' && (
               <DashboardView
                 labState={labState}
@@ -960,6 +992,8 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
                 cloudError={cloudError}
                 storageWarning={storageWarning}
                 activeWriteSecret={activeWriteSecret}
+                theme={theme}
+                onThemeChange={handleThemeChange}
                 updateLabState={updateLabState}
                 onSyncNow={syncToCloudNow}
                 onLinkUserCode={linkUserCode}
@@ -1061,6 +1095,34 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
           </>
         )}
       </main>
+
+      {/* Mobile 4-Item Bottom Navigation Bar */}
+      <nav
+        aria-label="Navegación móvil"
+        style={{
+          backgroundColor: 'var(--rl-header-bg)',
+          borderTop: '1px solid var(--rl-border)',
+        }}
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 backdrop-blur md:hidden"
+      >
+        {PRIMARY_NAV_SECTIONS.map((sec) => {
+          const isActive = destination.section === sec.id;
+          return (
+            <button
+              key={sec.id}
+              type="button"
+              onClick={() => navigateToSection(sec.id)}
+              style={{
+                color: isActive ? 'var(--rl-accent-text)' : 'var(--rl-text-secondary)',
+                borderTop: isActive ? '2px solid var(--rl-accent)' : '2px solid transparent',
+              }}
+              className="flex min-h-[48px] flex-col items-center justify-center px-1 py-2 text-[11px] font-semibold"
+            >
+              {sec.mobileLabel}
+            </button>
+          );
+        })}
+      </nav>
 
       <CommandPaletteModal
         open={paletteOpen}

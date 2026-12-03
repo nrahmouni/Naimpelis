@@ -433,8 +433,9 @@ export function deriveUserCodeFromSeed(seed: string): string {
     let v = val >>> 0;
     let out = '';
     for (let i = 0; i < 4; i += 1) {
-      out += alphabet[v % alphabet.length];
-      v = Math.floor(v / alphabet.length) ^ ((v << 3) >>> 0);
+      const idx = (v >>> 0) % alphabet.length;
+      out += alphabet[idx]!;
+      v = (Math.floor(v / alphabet.length) ^ ((v << 3) >>> 0)) >>> 0;
     }
     return out;
   };
@@ -573,9 +574,11 @@ export function migrateReactLabState(
   const base = createEmptyLabState(fallbackUserCode, baseTs);
   if (!raw || typeof raw !== 'object') return base;
   const sanitized = stripPrototypePollution(raw as Partial<ReactLabPersistedState>);
-  const resolvedCode =
-    (typeof sanitized.userCode === 'string' && normalizeReactLabUserCode(sanitized.userCode)) ||
-    fallbackUserCode;
+  const rawCandidate =
+    typeof sanitized.userCode === 'string' && !sanitized.userCode.toLowerCase().includes('undefined')
+      ? normalizeReactLabUserCode(sanitized.userCode)
+      : '';
+  const resolvedCode = (USER_CODE_REGEX.test(rawCandidate) && rawCandidate) || fallbackUserCode;
 
   const mergedSessions = { ...base.bootcamp.sessions };
   if (sanitized.bootcamp?.sessions) {

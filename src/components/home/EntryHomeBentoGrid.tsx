@@ -10,7 +10,7 @@ import {
   Tv,
 } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../../types';
-import { DEFAULT_PROVIDER_SUMMARIES } from '../../config/publicProviderSummaries';
+import { ACTIVE_PROVIDER_SUMMARIES } from '../../config/publicProviderSummaries';
 import type { PrimaryWorldId } from '../../store/useAppStore';
 import { useMusicStore } from '../../store/useMusicStore';
 import { pickLang } from '../../utils/i18n';
@@ -297,10 +297,10 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
         zh: '全部服务器',
       }),
       subtitle: pickLang(lang, {
-        es: `${DEFAULT_PROVIDER_SUMMARIES.length} servidores verificados HD y 4K`,
-        ca: `${DEFAULT_PROVIDER_SUMMARIES.length} servidors verificats HD i 4K`,
-        en: `${DEFAULT_PROVIDER_SUMMARIES.length} verified HD & 4K servers`,
-        zh: `${DEFAULT_PROVIDER_SUMMARIES.length} 个已验证片源服务器`,
+        es: `${ACTIVE_PROVIDER_SUMMARIES.length} servidores verificados HD y 4K`,
+        ca: `${ACTIVE_PROVIDER_SUMMARIES.length} servidors verificats HD i 4K`,
+        en: `${ACTIVE_PROVIDER_SUMMARIES.length} verified HD & 4K servers`,
+        zh: `${ACTIVE_PROVIDER_SUMMARIES.length} 个已验证片源服务器`,
       }),
       icon: (
         <span className="w-9 h-9 rounded-xl bg-white/[0.08] border border-white/[0.1] text-zinc-100 flex items-center justify-center shrink-0">

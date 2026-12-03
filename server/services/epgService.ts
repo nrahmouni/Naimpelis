@@ -136,7 +136,7 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
   'mplus-laliga': {
     label: 'M+ LaLiga HD',
     lang: 'ES',
-    sourceUrl: 'https://streamxhd.sbs/live1.php?stream=mlaliga',
+    sourceUrl: 'https://pig.footunder.online/stream/434',
     resolverType: 'sports_channel',
   },
   'mplus-laliga2': {
@@ -172,7 +172,7 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
   'mplus-champions': {
     label: 'M+ Liga de Campeones HD',
     lang: 'ES',
-    sourceUrl: 'https://streamxhd.sbs/live1.php?stream=mligacampeones',
+    sourceUrl: 'https://pig.footunder.online/stream/435',
     resolverType: 'sports_channel',
   },
   'mplus-champions2': {
@@ -214,7 +214,7 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
   'dazn-f1': {
     label: 'DAZN F1 HD',
     lang: 'ES',
-    sourceUrl: 'https://footunder.online/tvtodo/daznf1.php',
+    sourceUrl: 'https://pig.footunder.online/stream/436',
     resolverType: 'sports_channel',
   },
   'tdt-teledeporte': {
@@ -250,7 +250,7 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
   'mplus-hypermotion': {
     label: 'LaLiga Hypermotion HD',
     lang: 'ES',
-    sourceUrl: 'https://footunder.online/tvtodo/laliga2.php',
+    sourceUrl: 'https://pig.footunder.online/stream/522',
     resolverType: 'sports_channel',
   },
   'mplus-hypermotion2': {

@@ -890,6 +890,17 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
           const data = (await res.json().catch(() => null)) as { job?: MovieRecapJobClient } | null;
           if (data?.job && !closed) {
             applyJob(data.job);
+            if (
+              data.job.status === 'completed' ||
+              data.job.status === 'failed' ||
+              data.job.status === 'cancelled'
+            ) {
+              closed = true;
+              if (pollTimer !== null) {
+                window.clearInterval(pollTimer);
+                pollTimer = null;
+              }
+            }
           }
         } catch {
           // ignore transient poll error

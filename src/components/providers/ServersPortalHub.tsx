@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Globe, Layers, RefreshCw, Server } from 'lucide-react';
-import { DEFAULT_PROVIDER_SUMMARIES } from '../../config/publicProviderSummaries';
+import { ACTIVE_PROVIDER_SUMMARIES } from '../../config/publicProviderSummaries';
 import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -72,7 +72,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
 
   const effectiveCountsById = useMemo(() => {
     const map: Record<string, { live: number; movies: number; series: number }> = {};
-    for (const p of DEFAULT_PROVIDER_SUMMARIES) {
+    for (const p of ACTIVE_PROVIDER_SUMMARIES) {
       const slotData = slots[p.id]?.data;
       const warm = summaries[p.id];
       if (slotData?.status === 'ready') {
@@ -86,7 +86,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
 
   const readyCount = useMemo(
     () =>
-      DEFAULT_PROVIDER_SUMMARIES.reduce(
+      ACTIVE_PROVIDER_SUMMARIES.reduce(
         (acc, p) => (effectiveCountsById[p.id] ? acc + 1 : acc),
         0
       ),
@@ -94,7 +94,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
   );
 
   useEffect(() => {
-    if (readyCount >= DEFAULT_PROVIDER_SUMMARIES.length) return;
+    if (readyCount >= ACTIVE_PROVIDER_SUMMARIES.length) return;
     let attempts = 0;
     const id = window.setInterval(() => {
       attempts += 1;
@@ -162,7 +162,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
           </h2>
           <p className="text-xs text-zinc-400 tabular-nums">
             <span>
-              {readyCount}/{DEFAULT_PROVIDER_SUMMARIES.length}{' '}
+              {readyCount}/{ACTIVE_PROVIDER_SUMMARIES.length}{' '}
               {pickLang(lang, { es: 'listos', ca: 'llestos', en: 'ready', zh: '已就绪' })}
             </span>
             {hasAnyWarm && (
@@ -196,7 +196,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-        {DEFAULT_PROVIDER_SUMMARIES.map((server) => {
+        {ACTIVE_PROVIDER_SUMMARIES.map((server) => {
           const counts = effectiveCountsById[server.id];
           const isLoadingSlot = slots[server.id]?.loading && !counts;
           const subtitle = counts
@@ -258,7 +258,7 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
             <p className="text-[11px] text-zinc-400 truncate tabular-nums mt-0.5">
               {hasAnyWarm
                 ? `${totals.live.toLocaleString('es-ES')} TV · ${totals.movies.toLocaleString('es-ES')} Cine`
-                : `${DEFAULT_PROVIDER_SUMMARIES.length} servidores`}
+                : `${ACTIVE_PROVIDER_SUMMARIES.length} servidores`}
             </p>
           </div>
 

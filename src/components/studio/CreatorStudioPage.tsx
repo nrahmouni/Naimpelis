@@ -30,10 +30,12 @@ import {
   launchStudioMatchRecap,
   launchStudioMovieRecap,
   publishStudioAssetShare,
+  registerStudioTokenRefresher,
   renderStudioProject,
   resolveStudioLiveStream,
   startStudioRecording,
   stopStudioRecording,
+  synthesizeAiDirectorVoiceover,
   uploadStudioMediaFile,
   type StudioAuthSession,
 } from './studioApi';
@@ -48,6 +50,7 @@ import {
   type StudioColorGrade,
   type StudioExportSettings,
   type TimelineClipItem,
+  type VodRecapSeed,
 } from './studioTypes';
 
 interface CreatorStudioPageProps {
@@ -100,14 +103,9 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
   // AI Director + Recap seeds
   const [aiPlan, setAiPlan] = useState<AiDirectorPlan | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
-  const [vodRecapSeed, setVodRecapSeed] = useState<{
-    tmdbId?: number;
-    title: string;
-    origTitle?: string;
-    year?: string;
-    poster?: string;
-    directUrl?: string;
-  } | null>(null);
+  const [aiVoiceoverBusy, setAiVoiceoverBusy] = useState(false);
+  const [seekRequest, setSeekRequest] = useState<{ sec: number; seq: number } | null>(null);
+  const [vodRecapSeed, setVodRecapSeed] = useState<VodRecapSeed | null>(null);
   const [activeMovieRecapJob, setActiveMovieRecapJob] = useState<MovieRecapJobClient | null>(null);
   const recapUnsubRef = useRef<(() => void) | null>(null);
 
@@ -151,10 +149,20 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     let cancelled = false;
     if (authLoading) return;
     if (!authUser || authUser.isAnonymous || !isCreatorStudioOwner(authUser.email)) {
+      registerStudioTokenRefresher(null);
       setStudioSession(null);
       setWorkspace(null);
       return;
     }
+
+    registerStudioTokenRefresher(async () => {
+      const freshIdToken = await authUser.getIdToken(true);
+      const sess = await exchangeStudioSession(freshIdToken);
+      if (!cancelled) {
+        setStudioSession(sess);
+      }
+      return sess.token;
+    });
 
     setAuthExchanging(true);
     setAuthError(null);
@@ -178,6 +186,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
 
     return () => {
       cancelled = true;
+      registerStudioTokenRefresher(null);
     };
   }, [authLoading, authUser]);
 
@@ -218,17 +227,19 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     try {
       const data = await fetchStudioBootstrap(tk);
       setWorkspace(data);
-      const latestRecap = data.movieRecaps?.[0];
+      const runningRecap = data.movieRecaps?.find(
+        (r) =>
+          r.status === 'queued' ||
+          r.status === 'resolving' ||
+          r.status === 'rendering' ||
+          r.status === 'stitching'
+      );
+      const latestRecap = runningRecap || data.movieRecaps?.[0];
       if (latestRecap) {
         setActiveMovieRecapJob((prev) => {
           if (!prev) {
-            if (
-              latestRecap.status === 'queued' ||
-              latestRecap.status === 'resolving' ||
-              latestRecap.status === 'rendering' ||
-              latestRecap.status === 'stitching'
-            ) {
-              queueMicrotask(() => attachRecapSubscription(latestRecap));
+            if (runningRecap) {
+              queueMicrotask(() => attachRecapSubscription(runningRecap));
             }
             return latestRecap;
           }
@@ -288,6 +299,23 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     () => audioAssets.find((a) => a.id === exportSettings.audioTrackAssetId) || null,
     [audioAssets, exportSettings.audioTrackAssetId]
   );
+
+  const bgmAudioUrl = useMemo(
+    () => (attachedAudioAsset ? buildAssetUrl(attachedAudioAsset.id, 'video', false) : null),
+    [attachedAudioAsset, buildAssetUrl]
+  );
+
+  const missingAssetIds = useMemo(() => {
+    if (!workspace?.assets) return new Set<string>();
+    const validIds = new Set(workspace.assets.map((a) => a.id));
+    const missing = new Set<string>();
+    for (const c of clips) {
+      if (c.sourceKind === 'studio' && !validIds.has(c.sourceId)) {
+        missing.add(c.sourceId);
+      }
+    }
+    return missing;
+  }, [workspace?.assets, clips]);
 
   const totalTimelineSec = useMemo(
     () => clips.reduce((acc, c) => acc + getClipTrimmedDuration(c), 0),
@@ -370,20 +398,38 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
         });
         return;
       }
-      const splitSec = Number(sec.toFixed(1));
+      const splitSec = Number(
+        Math.max(selectedClip.inSec + 0.5, Math.min(selectedClip.outSec - 0.5, sec)).toFixed(1)
+      );
       const rightUid = `clip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
       setClips((prev) => {
         const idx = prev.findIndex((c) => c.uid === selectedClip.uid);
         if (idx < 0) return prev;
+        const orig = prev[idx];
+        const origAnalysis = orig.analysis;
+        const leftThumbs = origAnalysis?.thumbnails.filter((t) => t.timeSec <= splitSec) || [];
+        const rightThumbs = origAnalysis?.thumbnails.filter((t) => t.timeSec >= splitSec) || [];
         const left: TimelineClipItem = {
-          ...prev[idx],
+          ...orig,
           outSec: splitSec,
+          analysis: origAnalysis
+            ? {
+                ...origAnalysis,
+                thumbnails: leftThumbs.length > 0 ? leftThumbs : origAnalysis.thumbnails,
+              }
+            : undefined,
         };
         const right: TimelineClipItem = {
-          ...prev[idx],
+          ...orig,
           uid: rightUid,
-          label: `${prev[idx].label} (Parte 2)`,
+          label: `${orig.label} (Parte 2)`,
           inSec: splitSec,
+          analysis: origAnalysis
+            ? {
+                ...origAnalysis,
+                thumbnails: rightThumbs.length > 0 ? rightThumbs : origAnalysis.thumbnails,
+              }
+            : undefined,
         };
         return [...prev.slice(0, idx), left, right, ...prev.slice(idx + 1)];
       });
@@ -391,6 +437,16 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     },
     [selectedClip]
   );
+
+  const handleClipEndedAdvance = useCallback(() => {
+    if (!selectedClipUid) return;
+    const idx = clips.findIndex((c) => c.uid === selectedClipUid);
+    if (idx >= 0 && idx + 1 < clips.length) {
+      const nextClip = clips[idx + 1];
+      setSelectedClipUid(nextClip.uid);
+      setPreviewAsset(null);
+    }
+  }, [clips, selectedClipUid]);
 
   const handleAnalyzeClip = useCallback(
     async (clip: TimelineClipItem) => {
@@ -552,9 +608,11 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
   const handleUploadFile = useCallback(
     async (file: File) => {
       if (!studioSession?.token) return;
-      setBusyActionLabel(`Subiendo ${file.name}...`);
+      setBusyActionLabel(`Subiendo ${file.name} (0%)...`);
       try {
-        const asset = await uploadStudioMediaFile(studioSession.token, file);
+        const asset = await uploadStudioMediaFile(studioSession.token, file, (pct) => {
+          setBusyActionLabel(`Subiendo ${file.name} (${pct}%)...`);
+        });
         await refreshWorkspace();
         if (asset.kind === 'audio') {
           setExportSettings((prev) => ({ ...prev, audioTrackAssetId: asset.id }));
@@ -910,17 +968,35 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             onNotifyError={(msg) => setStatusNotice({ type: 'error', text: msg })}
             onStartLiveRecord={(source) => void handleStartRecording(source)}
             onCaptureLiveMoment={(source) => void handleCaptureMoment(source)}
-            onSelectVodForRecap={(item: CatalogMovie, streamUrl?: string) => {
+            onSelectVodForRecap={(item: CatalogMovie, streamUrl?: string, runtimeMin?: number) => {
               setVodRecapSeed({
                 tmdbId: item.tmdbId,
                 title: item.title,
                 origTitle: item.originalTitle,
                 year: item.year,
                 poster: item.poster,
+                runtimeMin,
+                movidyUrl: item.movidyUrl,
+                gnulaUrl: item.gnulaUrl,
+                vestUrl: item.vestUrl,
                 directUrl: streamUrl || item.directPlaybackUrl,
               });
               setInspectorTab('recaps');
               setMobilePane('inspector');
+            }}
+            onSyncVodSeedFromMonitor={(item: CatalogMovie, streamUrl?: string, runtimeMin?: number) => {
+              setVodRecapSeed({
+                tmdbId: item.tmdbId,
+                title: item.title,
+                origTitle: item.originalTitle,
+                year: item.year,
+                poster: item.poster,
+                runtimeMin,
+                movidyUrl: item.movidyUrl,
+                gnulaUrl: item.gnulaUrl,
+                vestUrl: item.vestUrl,
+                directUrl: streamUrl || item.directPlaybackUrl,
+              });
             }}
             onSelectMatchForRecap={(opts) => {
               setMatchRecapSeed(opts);
@@ -958,6 +1034,10 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             onStartRecordingFromLive={(src) => void handleStartRecording(src)}
             onStopRecording={(recId) => void handleStopRecording(recId)}
             onCaptureMomentFromLive={(src) => void handleCaptureMoment(src)}
+            bgmAudioUrl={bgmAudioUrl}
+            audioMixVolume={exportSettings.audioMixVolume}
+            seekRequest={seekRequest}
+            onClipEndedAdvance={handleClipEndedAdvance}
           />
 
           <StudioTimelineDock
@@ -1012,6 +1092,10 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             onClearAudioTrack={() =>
               setExportSettings((prev) => ({ ...prev, audioTrackAssetId: '' }))
             }
+            missingAssetIds={missingAssetIds}
+            onSeekToTime={(sec) =>
+              setSeekRequest((prev) => ({ sec, seq: (prev?.seq || 0) + 1 }))
+            }
           />
         </div>
 
@@ -1048,11 +1132,15 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
                 setAiLoading(false);
               }
             }}
-            onApplyAiPlanToTimeline={(plan) => {
+            onApplyAiPlanToTimeline={(plan, opts) => {
+              const preserveManual = Boolean(opts?.preserveManualText);
               setExportSettings((prev) => ({
                 ...prev,
                 title: plan.projectTitle || prev.title,
-                introTitleCard: plan.introTitleCard || prev.introTitleCard,
+                introTitleCard:
+                  preserveManual && prev.introTitleCard.trim()
+                    ? prev.introTitleCard
+                    : plan.introTitleCard || prev.introTitleCard,
                 transition: plan.recommendedTransition || prev.transition,
               }));
               setClips((prev) =>
@@ -1061,8 +1149,14 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
                   if (!sc) return clip;
                   return {
                     ...clip,
-                    overlayTitle: sc.overlayTitle,
-                    subtitleText: sc.subtitleLine,
+                    overlayTitle:
+                      preserveManual && clip.overlayTitle.trim()
+                        ? clip.overlayTitle
+                        : sc.overlayTitle,
+                    subtitleText:
+                      preserveManual && clip.subtitleText.trim()
+                        ? clip.subtitleText
+                        : sc.subtitleLine,
                     speed: sc.suggestedSpeed,
                     colorGrade: sc.colorGrade,
                   };
@@ -1073,7 +1167,37 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
                 text: 'Guion IA aplicado a los clips de tu línea de tiempo.',
               });
             }}
+            aiVoiceoverBusy={aiVoiceoverBusy}
+            onSynthesizeAiVoiceover={async (text, title) => {
+              setAiVoiceoverBusy(true);
+              setStatusNotice(null);
+              try {
+                const audioAsset = await synthesizeAiDirectorVoiceover(studioSession.token, {
+                  text,
+                  title,
+                });
+                setExportSettings((prev) => ({
+                  ...prev,
+                  audioTrackAssetId: audioAsset.id,
+                  audioMixVolume: Math.max(prev.audioMixVolume, 0.75),
+                }));
+                await refreshWorkspace();
+                setStatusNotice({
+                  type: 'info',
+                  text: `Locución IA generada y asignada a A1: ${audioAsset.title}`,
+                });
+              } catch (err) {
+                setStatusNotice({
+                  type: 'error',
+                  text: (err as Error)?.message || 'No se pudo sintetizar la locución IA.',
+                });
+              } finally {
+                setAiVoiceoverBusy(false);
+              }
+            }}
             vodRecapSeed={vodRecapSeed}
+            activeMonitorLiveSource={liveSource}
+            hasMissingClips={missingAssetIds.size > 0}
             activeMovieRecapJob={activeMovieRecapJob}
             onLaunchMovieRecap={async (opts) => {
               setStatusNotice(null);

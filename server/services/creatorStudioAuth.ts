@@ -1,12 +1,38 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import type express from 'express';
 import { CREATOR_STUDIO_OWNER_EMAIL } from '../../src/shared/adminAccess.ts';
 import { logger } from '../utils/logger.ts';
 import { verifyFirebaseIdToken } from './firebaseAuthVerify.ts';
 
-const STUDIO_SESSION_SECRET =
-  String(process.env.CREATOR_STUDIO_SECRET || '').trim() ||
-  crypto.randomBytes(32).toString('hex');
+function resolvePersistentStudioSecret(): string {
+  const fromEnv = String(process.env.CREATOR_STUDIO_SECRET || '').trim();
+  if (fromEnv) return fromEnv;
+
+  const storageDir = process.env.CREATOR_STUDIO_DIR
+    ? path.resolve(process.env.CREATOR_STUDIO_DIR)
+    : path.join(os.tmpdir(), 'riffantv-creator-studio');
+  const secretFile = path.join(storageDir, '.studio-session-secret');
+
+  try {
+    if (fs.existsSync(secretFile)) {
+      const existing = fs.readFileSync(secretFile, 'utf8').trim();
+      if (/^[a-f0-9]{48,128}$/i.test(existing)) {
+        return existing;
+      }
+    }
+    fs.mkdirSync(storageDir, { recursive: true });
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, generated, { encoding: 'utf8', mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const STUDIO_SESSION_SECRET = resolvePersistentStudioSecret();
 
 export interface StudioSessionClaims {
   sub: string;

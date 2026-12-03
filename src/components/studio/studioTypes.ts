@@ -228,9 +228,22 @@ export function getClipTrimmedDuration(clip: TimelineClipItem): number {
   return Number((rawSpan / spd).toFixed(2));
 }
 
+export interface VodRecapSeed {
+  tmdbId?: number;
+  title: string;
+  origTitle?: string;
+  year?: string;
+  poster?: string;
+  runtimeMin?: number;
+  movidyUrl?: string;
+  gnulaUrl?: string;
+  vestUrl?: string;
+  directUrl?: string;
+}
+
 export const COLOR_GRADE_CSS: Record<StudioColorGrade, string> = {
   natural: 'none',
-  cinema: 'contrast(1.12) saturate(1.18) brightness(0.97)',
+  cinema: 'contrast(1.12) saturate(1.16) brightness(0.98)',
   vivid_sport: 'contrast(1.08) saturate(1.28) brightness(1.03)',
-  noir: 'grayscale(1) contrast(1.22) brightness(0.95)',
+  noir: 'grayscale(1) contrast(1.22) brightness(0.96)',
 };

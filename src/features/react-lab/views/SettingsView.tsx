@@ -1,5 +1,6 @@
 import React from 'react';
 import type { GoogleAccountBinding, ReactLabPersistedState } from '../../../shared/reactLabMerge';
+import { AcademyCard } from '../components/ui';
 import type { ChallengeScenario, SyncStatusBadge } from '../types';
 import { ProgressSyncView } from './ProgressSyncView';
 
@@ -10,6 +11,8 @@ interface SettingsViewProps {
   cloudError: string | null;
   storageWarning?: string | null;
   activeWriteSecret?: string;
+  theme?: 'dark' | 'light';
+  onThemeChange?: (theme: 'dark' | 'light') => void;
   updateLabState: (
     updater: (prev: ReactLabPersistedState) => ReactLabPersistedState,
     opts?: { syncCloud?: boolean; immediate?: boolean }
@@ -30,6 +33,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   cloudError,
   storageWarning,
   activeWriteSecret,
+  theme = 'dark',
+  onThemeChange,
   updateLabState,
   onSyncNow,
   onLinkUserCode,
@@ -61,21 +66,55 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6" data-testid="settings-view">
-      <div className="rl-card rounded-2xl p-5 md:p-6 space-y-4">
-        <div>
-          <div className="font-mono text-[11px] text-cyan-300">PREFERENCIAS Y PERFIL DE ESTUDIO</div>
-          <h1 className="mt-1 text-xl font-bold text-slate-50">
-            Ajustes de Estudio, Guardado y Sincronización
-          </h1>
-          <p className="mt-1 text-xs text-slate-400">
-            Configura tu meta diaria de estudio, nivel objetivo de entrevista y gestión de respaldo multi-dispositivo.
-          </p>
+    <div className="mx-auto max-w-[1160px] space-y-6" data-testid="settings-view">
+      <AcademyCard className="p-5 md:p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="text-xs font-medium rl-text-secondary">Preferencias y Apariencia</div>
+            <h1 className="mt-0.5 text-xl font-bold rl-text-primary">
+              Ajustes de Estudio, Tema y Sincronización
+            </h1>
+            <p className="mt-1 text-xs rl-text-secondary">
+              Configura tu objetivo diario, nivel de entrevista, tema visual y respaldo multi-dispositivo.
+            </p>
+          </div>
+
+          {onThemeChange && (
+            <div className="flex items-center gap-1.5 rl-surface-elevated rounded-lg p-1">
+              <button
+                type="button"
+                onClick={() => onThemeChange('dark')}
+                style={
+                  theme === 'dark'
+                    ? { backgroundColor: 'var(--rl-accent)', color: 'var(--rl-accent-contrast)' }
+                    : { color: 'var(--rl-text-secondary)' }
+                }
+                className="rounded-md px-3 py-1.5 text-xs font-medium"
+              >
+                Modo Oscuro
+              </button>
+              <button
+                type="button"
+                onClick={() => onThemeChange('light')}
+                style={
+                  theme === 'light'
+                    ? { backgroundColor: 'var(--rl-accent)', color: 'var(--rl-accent-contrast)' }
+                    : { color: 'var(--rl-text-secondary)' }
+                }
+                className="rounded-md px-3 py-1.5 text-xs font-medium"
+              >
+                Modo Claro
+              </button>
+            </div>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4 border-t border-slate-800 pt-4">
+        <div
+          style={{ borderTop: '1px solid var(--rl-border)' }}
+          className="grid grid-cols-1 gap-4 pt-4 md:grid-cols-2 lg:grid-cols-4"
+        >
           <div className="space-y-1.5">
-            <label htmlFor="rl-daily-goal" className="text-xs font-semibold text-slate-200">
+            <label htmlFor="rl-daily-goal" className="text-xs font-semibold rl-text-primary">
               Objetivo diario (minutos)
             </label>
             <input
@@ -90,12 +129,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   dailyGoalMinutes: Math.min(360, Math.max(15, Number(e.target.value) || 60)),
                 })
               }
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+              className="rl-input w-full rounded-lg px-3 py-2 font-mono text-xs"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="rl-target-level" className="text-xs font-semibold text-slate-200">
+            <label htmlFor="rl-target-level" className="text-xs font-semibold rl-text-primary">
               Nivel Objetivo Entrevista
             </label>
             <select
@@ -104,7 +143,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onChange={(e) =>
                 patchSettings({ targetLevel: e.target.value as 'mid' | 'senior' | 'staff' })
               }
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
+              className="rl-input w-full rounded-lg px-3 py-2 text-xs"
             >
               <option value="mid">Mid-Level Engineer</option>
               <option value="senior">Senior Software Engineer</option>
@@ -112,35 +151,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </select>
           </div>
 
-          <label className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3 cursor-pointer">
+          <label className="rl-surface-elevated flex cursor-pointer items-center gap-3 rounded-xl p-3">
             <input
               type="checkbox"
               checked={settings.strictNoAiMode}
               onChange={(e) => patchSettings({ strictNoAiMode: e.target.checked })}
-              className="h-4 w-4 accent-violet-500"
+              className="h-4 w-4 accent-blue-600"
             />
             <div>
-              <div className="text-xs font-semibold text-slate-100">Modo Entrevista A Mano</div>
-              <div className="text-[11px] text-slate-400">Oculta botones de solución automática cuando sea posible</div>
+              <div className="text-xs font-semibold rl-text-primary">Modo estricto sin IA</div>
+              <div className="text-[11px] rl-text-secondary">Oculta pistas automáticas</div>
             </div>
           </label>
 
-          <label className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3 cursor-pointer">
+          <label className="rl-surface-elevated flex cursor-pointer items-center gap-3 rounded-xl p-3">
             <input
               type="checkbox"
               checked={settings.compactEditor}
               onChange={(e) => patchSettings({ compactEditor: e.target.checked })}
-              className="h-4 w-4 accent-cyan-500"
+              className="h-4 w-4 accent-blue-600"
             />
             <div>
-              <div className="text-xs font-semibold text-slate-100">Editor Compacto</div>
-              <div className="text-[11px] text-slate-400">Reduce relleno en paneles de código</div>
+              <div className="text-xs font-semibold rl-text-primary">Editor compacto</div>
+              <div className="text-[11px] rl-text-secondary">Alta densidad en workspace</div>
             </div>
           </label>
         </div>
-      </div>
+      </AcademyCard>
 
-      {/* Unified Cloud Sync, Google Account, User Code & JSON Backup */}
       <ProgressSyncView
         challenges={challenges}
         labState={labState}

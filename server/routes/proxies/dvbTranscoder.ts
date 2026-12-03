@@ -172,6 +172,36 @@ export function destroyAllLiveDvbSessions(): number {
   return keys.length;
 }
 
+export function releaseLiveDvbSessions(urls: string[] = []): number {
+  if (!Array.isArray(urls) || urls.length === 0) {
+    return destroyAllLiveDvbSessions();
+  }
+  const targetKeys = new Set<string>();
+  const normalizedUpstreams = new Set<string>();
+  for (const raw of urls) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    const match = clean.match(/\/api\/dvb-live\/([a-zA-Z0-9_-]+)\//i);
+    if (match?.[1]) {
+      targetKeys.add(match[1]);
+    } else {
+      const up = normalizeDvbUpstream(clean);
+      normalizedUpstreams.add(up);
+      targetKeys.add(buildDvbSessionKey(up, 'hd'));
+      targetKeys.add(buildDvbSessionKey(up, 'fast'));
+      targetKeys.add(buildDvbSessionKey(up, 'iptv'));
+    }
+  }
+  let released = 0;
+  for (const [key, sess] of Array.from(liveDvbSessions.entries())) {
+    if (targetKeys.has(key) || normalizedUpstreams.has(sess.upstreamUrl)) {
+      destroyLiveDvbSession(key);
+      released += 1;
+    }
+  }
+  return released;
+}
+
 export function getActiveDvbSessionCount(): number {
   return liveDvbSessions.size;
 }
