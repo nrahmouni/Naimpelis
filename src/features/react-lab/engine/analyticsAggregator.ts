@@ -35,6 +35,13 @@ export interface AnalyticsSummary {
   strongestCompetency: { label: string; score: number } | null;
   weakestCompetency: { label: string; score: number } | null;
   estimatedLevelLabel: string;
+  masteryBreakdown: {
+    seen: number;
+    practiced: number;
+    passed: number;
+    mastered: number;
+  };
+  dueSm2ReviewsCount: number;
 }
 
 const AXIS_LABELS: Record<CompetencyAxis, string> = {
@@ -81,13 +88,27 @@ export function computeRealAnalyticsSummary(
 
   let challengesCompleted = 0;
   let challengesInProgress = 0;
+  let seenCount = 0;
+  let practicedCount = 0;
+  let passedOnlyCount = 0;
+  let masteredCount = 0;
   for (const ch of challenges) {
     const rec = state.challengeProgress?.[ch.id];
-    if (rec?.passed) challengesCompleted += 1;
-    else if (rec && (rec.attempts > 0 || Object.keys(rec.lastFiles || {}).length > 0)) {
+    if (rec?.passed) {
+      challengesCompleted += 1;
+      if (rec.bestScore >= 80 && rec.astBlockers === 0) masteredCount += 1;
+      else passedOnlyCount += 1;
+    } else if (rec && (rec.attempts > 0 || Object.keys(rec.lastFiles || {}).length > 0)) {
       challengesInProgress += 1;
+      practicedCount += 1;
+    } else {
+      seenCount += 1;
     }
   }
+  const dueFlashcardsCount = Object.values(state.flashcards || {}).filter(
+    (fc) => fc && fc.lastReviewedAt > 0 && fc.dueAt <= refTimestamp
+  ).length;
+  const dueSm2ReviewsCount = dueFlashcardsCount + (state.adaptiveQuiz?.failedQueue?.length || 0);
   const challengesTotal = challenges.length;
   const completionRatePct =
     challengesTotal > 0 ? Math.round((challengesCompleted / challengesTotal) * 100) : 0;
@@ -225,5 +246,12 @@ export function computeRealAnalyticsSummary(
     strongestCompetency,
     weakestCompetency,
     estimatedLevelLabel,
+    masteryBreakdown: {
+      seen: seenCount,
+      practiced: practicedCount,
+      passed: passedOnlyCount,
+      mastered: masteredCount,
+    },
+    dueSm2ReviewsCount,
   };
 }

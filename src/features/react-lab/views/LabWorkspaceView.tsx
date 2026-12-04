@@ -96,7 +96,8 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
   const [commitMessage, setCommitMessage] = useState<string>('');
   const [shareCopied, setShareCopied] = useState<boolean>(false);
   const [projectHashCopied, setProjectHashCopied] = useState<boolean>(false);
-  const [revealedHintsCount, setRevealedHintsCount] = useState<number>(1);
+  const [revealedHintsCount, setRevealedHintsCount] = useState<number>(0);
+  const [showArchitectureCounsel, setShowArchitectureCounsel] = useState<boolean>(false);
   const [selectedPromptFiles, setSelectedPromptFiles] = useState<Record<string, boolean>>({});
   const [offlineReady, setOfflineReady] = useState<boolean>(false);
   const perfSnapshot = usePerfTelemetry();
@@ -112,7 +113,8 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
   useEffect(() => {
     setReadingRemaining(activeChallenge.mode === 'a-mano' ? activeChallenge.readingSeconds : 0);
     setShowPivot(false);
-    setRevealedHintsCount(1);
+    setShowArchitectureCounsel(false);
+    setRevealedHintsCount(0);
     const defaults: Record<string, boolean> = {};
     for (const f of activeChallenge.aiTokenBudget?.files || []) {
       defaults[f.file] = f.essential;
@@ -238,6 +240,11 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
 
   const handleEditorKeyDown = (ev: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const mod = ev.metaKey || ev.ctrlKey;
+    if (mod && ev.key === 'Enter') {
+      ev.preventDefault();
+      if (!isBusy) onRunAndAudit();
+      return;
+    }
     if (mod && ev.key.toLowerCase() === 'z') {
       ev.preventDefault();
       if (ev.shiftKey) handleRedo();
@@ -554,15 +561,36 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
 
                       <div className="space-y-2">
                         <h3 className="text-xs font-semibold rl-text-primary">
-                          Criterios de aceptación
+                          Criterios de aceptación ({testResults.length > 0 ? `${testResults.filter((t) => t.passed).length}/${testResults.length} tests` : 'Pendiente'})
                         </h3>
                         <ul className="space-y-1.5 text-xs rl-text-secondary">
-                          {activeChallenge.acceptanceCriteria.map((item, idx) => (
-                            <li key={idx} className="flex items-start gap-2">
-                              <span style={{ color: 'var(--rl-success-text)' }}>•</span>
-                              <span>{item}</span>
-                            </li>
-                          ))}
+                          {activeChallenge.acceptanceCriteria.map((item, idx) => {
+                            const matchedTest = testResults[idx];
+                            const hasRun = execState.status === 'passed' || execState.status === 'timeout_error';
+                            const itemPassed = hasRun
+                              ? matchedTest
+                                ? matchedTest.passed
+                                : execState.status === 'passed'
+                              : null;
+                            return (
+                              <li key={idx} className="rl-surface-elevated rounded-lg p-2 flex items-start gap-2">
+                                <span
+                                  className="font-mono font-bold shrink-0"
+                                  style={{
+                                    color:
+                                      itemPassed === true
+                                        ? 'var(--rl-success-text)'
+                                        : itemPassed === false
+                                          ? 'var(--rl-danger-text)'
+                                          : 'var(--rl-text-muted)',
+                                  }}
+                                >
+                                  {itemPassed === true ? '✓' : itemPassed === false ? '✗' : '•'}
+                                </span>
+                                <span className="rl-text-primary">{item}</span>
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
 
@@ -635,8 +663,34 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
                     <div className="space-y-4">
                       {activeChallenge.mode === 'a-mano' && (
                         <div className="space-y-3">
-                          <div className="rl-surface-elevated rounded-xl p-3 text-xs rl-text-secondary">
-                            Modo <strong className="rl-text-primary">A Mano</strong>: sin pistas automáticas. Prepara estas preguntas de defensa oral:
+                          <div className="rl-surface-elevated rounded-xl p-3 text-xs rl-text-secondary space-y-2">
+                            <div>
+                              Modo <strong className="rl-text-primary">A Mano (Sin andamiaje)</strong>: las pistas de código permanecen bloqueadas para entrenar resolución autónoma.
+                            </div>
+                            <button
+                              type="button"
+                              disabled={readingRemaining > 0}
+                              onClick={() => setShowArchitectureCounsel((v) => !v)}
+                              className="text-xs font-semibold underline disabled:opacity-50"
+                              style={{ color: 'var(--rl-accent-text)' }}
+                            >
+                              {readingRemaining > 0
+                                ? `Consejo de Arquitectura disponible en ${readingRemaining}s`
+                                : showArchitectureCounsel
+                                  ? 'Ocultar Consejo de Arquitectura'
+                                  : 'Solicitar Consejo de Arquitectura (sin código)'}
+                            </button>
+                            {showArchitectureCounsel && readingRemaining === 0 && (
+                              <div className="rl-card rounded-lg p-2.5 text-[11px] rl-text-primary space-y-1">
+                                <div className="font-semibold">Estructura recomendada:</div>
+                                <div>
+                                  1. Modela invariantes y transiciones puras en <span className="font-mono">domain/</span> sin importar React ni DOM.
+                                </div>
+                                <div>
+                                  2. Conecta el estado en <span className="font-mono">components/</span> y verifica cada caso en <span className="font-mono">suite.test.ts</span>.
+                                </div>
+                              </div>
+                            )}
                           </div>
                           {activeChallenge.oralQuestions.map((q) => (
                             <div key={q.id} className="rl-surface-elevated rounded-xl p-3 space-y-2">
@@ -681,9 +735,9 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
                       {activeChallenge.mode === 'agente-ia' && (
                         <div className="space-y-4">
                           <div className="rl-surface-elevated rounded-xl p-3 space-y-2">
-                            <div className="flex items-center justify-between">
+                            <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-semibold rl-text-primary">
-                                Pistas de Code Review
+                                Pistas escalonadas (Concepto → Estructura)
                               </span>
                               {activeChallenge.aiBugHints &&
                                 revealedHintsCount < activeChallenge.aiBugHints.length && (
@@ -693,19 +747,30 @@ export const LabWorkspaceView: React.FC<LabWorkspaceViewProps> = ({
                                     className="text-xs underline"
                                     style={{ color: 'var(--rl-warning-text)' }}
                                   >
-                                    Revelar pista ({revealedHintsCount}/{activeChallenge.aiBugHints.length})
+                                    {revealedHintsCount === 0
+                                      ? 'Ver pista Nivel 1'
+                                      : `Siguiente pista (${revealedHintsCount}/${activeChallenge.aiBugHints.length})`}
                                   </button>
                                 )}
                             </div>
-                            <ul className="space-y-1.5 text-xs rl-text-secondary">
-                              {(activeChallenge.aiBugHints || [])
-                                .slice(0, revealedHintsCount)
-                                .map((hint, idx) => (
-                                  <li key={idx} className="rl-card rounded-lg p-2">
-                                    {hint}
-                                  </li>
-                                ))}
-                            </ul>
+                            {revealedHintsCount === 0 ? (
+                              <p className="text-[11px] rl-text-secondary">
+                                Intenta ejecutar los tests primero; desbloquea pistas paso a paso solo si te bloqueas.
+                              </p>
+                            ) : (
+                              <ul className="space-y-1.5 text-xs rl-text-secondary">
+                                {(activeChallenge.aiBugHints || [])
+                                  .slice(0, revealedHintsCount)
+                                  .map((hint, idx) => (
+                                    <li key={idx} className="rl-card rounded-lg p-2">
+                                      <span className="block font-mono text-[10px] rl-text-muted mb-0.5">
+                                        Nivel {idx + 1} · {idx === 0 ? 'Concepto' : 'Estructura'}
+                                      </span>
+                                      {hint}
+                                    </li>
+                                  ))}
+                              </ul>
+                            )}
                           </div>
 
                           {activeChallenge.aiTokenBudget && tokenStats && (

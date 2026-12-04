@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useMemo } from 'react';
+import React, { memo, useCallback, useMemo, useState } from 'react';
 import type { ReactLabPersistedState } from '../../../shared/reactLabMerge';
 import {
   CompetencyMatrixList,
@@ -13,6 +13,7 @@ import {
   StatusLabel,
 } from '../components/ui';
 import { BOOTCAMP_SESSIONS } from '../data/bootcampCurriculum';
+import { FLASHCARDS_30 } from '../data/learnContent';
 import { computeRealAnalyticsSummary } from '../engine/analyticsAggregator';
 import { buildHomeGuidance } from '../engine/guidanceEngine';
 import { stripBootcampSessionPrefix, type BootcampStageSlug } from '../engine/navigationModel';
@@ -26,6 +27,8 @@ interface DashboardViewProps {
   onOpenBootcampDay?: (day: 1 | 2 | 3 | 4 | 5 | 6, stage?: BootcampStageSlug) => void;
   onOpenSimulacro?: () => void;
 }
+
+const CALIBRATION_DISMISSED_KEY = 'rtv_rl_onboarding_dismissed';
 
 export const DashboardView: React.FC<DashboardViewProps> = memo(({
   labState,
@@ -50,6 +53,34 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
     [labState.learningHistory]
   );
 
+  const isBrandNewLearner =
+    !labState.bootcamp?.enrolled &&
+    (labState.learningHistory || []).length === 0 &&
+    analytics.challengesCompleted === 0;
+
+  const [calibrationDismissed, setCalibrationDismissed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem(CALIBRATION_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [calibExperience, setCalibExperience] = useState<'angular' | 'react-mid' | 'interview'>('angular');
+  const [calibGoal, setCalibGoal] = useState<'architecture' | 'practice' | 'exam'>('architecture');
+  const [calibStyle, setCalibStyle] = useState<'guided' | 'independent'>('guided');
+
+  const dueFlashcardsCount = useMemo(() => {
+    const now = Date.now();
+    return FLASHCARDS_30.filter((card) => {
+      const rec = labState.flashcards?.[card.id];
+      return rec && rec.lastReviewedAt > 0 && rec.dueAt <= now;
+    }).length;
+  }, [labState.flashcards]);
+
+  const failedQuizCount = labState.adaptiveQuiz?.failedQueue?.length || 0;
+  const pendingSm2Total = dueFlashcardsCount + failedQuizCount;
+
   const handlePrimaryCta = useCallback(() => {
     if (guidance.primaryAction.challengeId) {
       onOpenChallenge(guidance.primaryAction.challengeId);
@@ -61,6 +92,45 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
     }
     onNavigateTab(guidance.primaryAction.targetTab);
   }, [guidance, onNavigateTab, onOpenBootcampDay, onOpenChallenge]);
+
+  const handleApplyCalibration = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(CALIBRATION_DISMISSED_KEY, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setCalibrationDismissed(true);
+
+    if (calibExperience === 'interview' || calibGoal === 'exam') {
+      if (onOpenSimulacro) onOpenSimulacro();
+      else onNavigateTab('simulacro');
+      return;
+    }
+    if (calibStyle === 'independent') {
+      onNavigateTab('challenges');
+      return;
+    }
+    if (calibExperience === 'react-mid') {
+      if (onOpenBootcampDay) onOpenBootcampDay(3, 'practice');
+      else onNavigateTab('bootcamp');
+      return;
+    }
+    if (onOpenBootcampDay) onOpenBootcampDay(1, 'theory');
+    else onNavigateTab('bootcamp');
+  }, [calibExperience, calibGoal, calibStyle, onNavigateTab, onOpenBootcampDay, onOpenSimulacro]);
+
+  const handleDismissCalibration = useCallback(() => {
+    setCalibrationDismissed(true);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(CALIBRATION_DISMISSED_KEY, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, []);
 
   const handleOpenBootcamp = useCallback(() => {
     onNavigateTab('bootcamp');
@@ -95,23 +165,39 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
     [labState.simulacroHistory]
   );
 
+  const activeStageMeta = guidance.activeDayBreakdown.stages.find(
+    (s) => s.id === guidance.activeDayBreakdown.recommendedStage
+  );
+
   return (
     <div className="mx-auto max-w-[1160px] space-y-6" data-testid="dashboard-view">
-      {/* 1. PROMINENT CONTINUE LEARNING CARD */}
-      <AcademyCard className="p-6 md:p-8 relative overflow-hidden border-violet-500/40 bg-gradient-to-br from-[#131024] via-[#0D121F] to-[#0A0E18]">
-        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-violet-600/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between relative z-10">
+      {/* 1. SINGLE FOCAL CONTINUE HERO (Strict 1 Primary Action + Exact Resume State) */}
+      <AcademyCard className="p-6 md:p-8 relative overflow-hidden">
+        <div
+          aria-hidden="true"
+          style={{ background: 'var(--rl-accent-soft)' }}
+          className="pointer-events-none absolute -top-20 -right-20 h-64 w-64 rounded-full blur-3xl opacity-70"
+        />
+        <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="max-w-2xl space-y-2.5">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/30">
-                <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse" />
-                Tu Siguiente Paso
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium rl-text-secondary">
+              <span className="font-semibold" style={{ color: 'var(--rl-accent-text)' }}>
+                {guidance.primaryAction.focusTag}
               </span>
-              <span className="text-xs font-mono rl-text-secondary">
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">
                 {guidance.overallCompletionPct}% maestría global
               </span>
+              {activeStageMeta && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    Día {guidance.activeBootcampDay} · Etapa {activeStageMeta.code} ({activeStageMeta.title})
+                  </span>
+                </>
+              )}
             </div>
-            <h1 className="text-2xl font-bold tracking-tight rl-text-primary md:text-3xl">
+            <h1 className="text-2xl font-bold tracking-tight rl-text-primary md:text-3xl text-balance">
               {guidance.primaryAction.title}
             </h1>
             <p className="text-sm leading-relaxed rl-text-secondary">
@@ -120,46 +206,156 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
           </div>
 
           <div className="flex flex-col items-stretch gap-2.5 sm:items-end shrink-0">
-            <button
-              type="button"
+            <AcademyButton
+              variant="primary"
+              size="lg"
+              data-testid="dashboard-primary-cta"
               onClick={handlePrimaryCta}
-              className="px-6 py-3.5 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-violet-600 via-indigo-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 shadow-lg shadow-violet-600/30 transition-all transform active:scale-98 flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <span>{guidance.primaryAction.ctaLabel}</span>
-              <span className="text-base">→</span>
-            </button>
+              <span aria-hidden="true">→</span>
+            </AcademyButton>
             <button
               type="button"
               onClick={handleOpenBootcamp}
-              className="text-xs font-medium text-slate-400 hover:text-slate-200 underline-offset-4 hover:underline"
+              className="text-xs font-medium rl-text-secondary hover:underline underline-offset-4 text-center sm:text-right"
             >
-              Ver programa completo Bootcamp 6D ({guidance.bootcampDaysPassed}/6 días) →
+              Ver programa Bootcamp 6D ({guidance.bootcampDaysPassed}/6 días) →
             </button>
           </div>
         </div>
       </AcademyCard>
 
-      {/* 1B. THREE CORE FLAGSHIP PILLARS */}
+      {/* 1A. QUICK 3-QUESTION ONBOARDING CALIBRATION (Only shown to brand-new learners until dismissed) */}
+      {isBrandNewLearner && !calibrationDismissed && (
+        <AcademyCard className="p-5 md:p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold" style={{ color: 'var(--rl-accent-text)' }}>
+                Calibración inicial (30 segundos)
+              </div>
+              <h2 className="mt-0.5 text-base font-bold rl-text-primary">
+                Ajusta tu punto de entrada recomendado
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={handleDismissCalibration}
+              className="text-xs rl-text-secondary hover:underline"
+            >
+              Omitir
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <label className="rl-surface-elevated rounded-xl p-3 space-y-1.5 text-xs">
+              <span className="font-semibold rl-text-primary block">1. Tu perfil actual</span>
+              <select
+                value={calibExperience}
+                onChange={(e) =>
+                  setCalibExperience(e.target.value as 'angular' | 'react-mid' | 'interview')
+                }
+                className="rl-input w-full rounded-lg px-2.5 py-1.5 text-xs"
+              >
+                <option value="angular">Vengo de Angular / Otro framework</option>
+                <option value="react-mid">Ya programo en React (Mid)</option>
+                <option value="interview">Tengo entrevista técnica pronto</option>
+              </select>
+            </label>
+
+            <label className="rl-surface-elevated rounded-xl p-3 space-y-1.5 text-xs">
+              <span className="font-semibold rl-text-primary block">2. Prioridad principal</span>
+              <select
+                value={calibGoal}
+                onChange={(e) =>
+                  setCalibGoal(e.target.value as 'architecture' | 'practice' | 'exam')
+                }
+                className="rl-input w-full rounded-lg px-2.5 py-1.5 text-xs"
+              >
+                <option value="architecture">Dominar modelos mentales y arquitectura</option>
+                <option value="practice">Práctica intensiva en código TypeScript</option>
+                <option value="exam">Simulacro cronometrado de contratación</option>
+              </select>
+            </label>
+
+            <label className="rl-surface-elevated rounded-xl p-3 space-y-1.5 text-xs">
+              <span className="font-semibold rl-text-primary block">3. Estilo de práctica</span>
+              <select
+                value={calibStyle}
+                onChange={(e) => setCalibStyle(e.target.value as 'guided' | 'independent')}
+                className="rl-input w-full rounded-lg px-2.5 py-1.5 text-xs"
+              >
+                <option value="guided">Guiado por etapas con pistas progresivas</option>
+                <option value="independent">A Mano (retos sin andamiaje)</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs rl-text-secondary">
+              Recomendación:{' '}
+              <strong className="rl-text-primary">
+                {calibExperience === 'interview' || calibGoal === 'exam'
+                  ? 'Simulacro Técnico de 3 Horas'
+                  : calibStyle === 'independent'
+                    ? 'Biblioteca de Retos · Modo A Mano'
+                    : calibExperience === 'react-mid'
+                      ? 'Bootcamp Día 3 · Formularios y Hooks en Práctica'
+                      : 'Bootcamp Día 1 · Puente Angular a React'}
+              </strong>
+            </span>
+            <AcademyButton variant="secondary" size="sm" onClick={handleApplyCalibration}>
+              Ir a mi ruta calibrada →
+            </AcademyButton>
+          </div>
+        </AcademyCard>
+      )}
+
+      {/* 1B. SM-2 SPACED REVIEW DUE CALLOUT (Shown when flashcards or quiz errors are due) */}
+      {pendingSm2Total > 0 && (
+        <AcademyCard className="p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-xs font-semibold" style={{ color: 'var(--rl-warning-text)' }}>
+              Repaso Espaciado SM-2 Pendiente
+            </div>
+            <div className="text-xs rl-text-secondary">
+              Tienes{' '}
+              <span className="font-mono font-semibold tabular-nums rl-text-primary">
+                {dueFlashcardsCount}
+              </span>{' '}
+              tarjetas vencidas y{' '}
+              <span className="font-mono font-semibold tabular-nums rl-text-primary">
+                {failedQuizCount}
+              </span>{' '}
+              fallos previos programados para consolidar retención.
+            </div>
+          </div>
+          <AcademyButton
+            variant="secondary"
+            size="sm"
+            onClick={() => onNavigateTab(failedQuizCount > 0 ? 'quiz' : 'learn')}
+          >
+            Repasar ahora →
+          </AcademyButton>
+        </AcademyCard>
+      )}
+
+      {/* 2. THREE CORE FLAGSHIP PILLARS */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {/* Pillar 1: Campus Bootcamp 6D */}
-        <AcademyCard className="p-5 flex flex-col justify-between gap-4 border-violet-500/20 hover:border-violet-500/40 transition-colors">
+        <AcademyCard className="p-5 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-              <span className="text-violet-400">
-                Pilar 1 · Campus 6 Días
-              </span>
-              <span className="font-mono rl-text-secondary">
+              <span style={{ color: 'var(--rl-accent-text)' }}>Pilar 1 · Campus 6 Días</span>
+              <span className="font-mono tabular-nums rl-text-secondary">
                 {guidance.bootcampDaysPassed}/6 días
               </span>
             </div>
-            <h2 className="text-base font-bold rl-text-primary">
-              Campus Bootcamp 6D
-            </h2>
+            <h2 className="text-base font-bold rl-text-primary">Campus Bootcamp 6D</h2>
             <p className="text-xs leading-relaxed rl-text-secondary">
-              Ruta estructurada: teoría enfocada, puente Angular ➔ React, 3 niveles de código en sandbox y certificación diaria.
+              Teoría en 5 bloques, puente Angular a React, 3 niveles de código en sandbox y examen diario.
             </p>
           </div>
-          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/60">
+          <div className="rl-border-t flex items-center justify-between gap-2 pt-3">
             <AcademyButton
               variant="secondary"
               size="sm"
@@ -177,53 +373,41 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
           </div>
         </AcademyCard>
 
-        {/* Pillar 2: Simulador 3h */}
-        <AcademyCard className="p-5 flex flex-col justify-between gap-4 border-cyan-500/20 hover:border-cyan-500/40 transition-colors">
+        <AcademyCard className="p-5 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-              <span className="text-cyan-400">
-                Pilar 2 · Examen 180 min
-              </span>
-              <span className="font-mono rl-text-secondary">
+              <span style={{ color: 'var(--rl-cyan)' }}>Pilar 2 · Examen 180 min</span>
+              <span className="font-mono tabular-nums rl-text-secondary">
                 {simulacroHistoryCount > 0 ? `${simulacroHistoryCount} intento(s)` : '3 bloques'}
               </span>
             </div>
-            <h2 className="text-base font-bold rl-text-primary">
-              Simulador Entrevista 3h
-            </h2>
+            <h2 className="text-base font-bold rl-text-primary">Simulador Entrevista 3h</h2>
             <p className="text-xs leading-relaxed rl-text-secondary">
-              Estación de examen cerrada estilo HackerRank: fundamentos TypeScript, feature completa, pivote y debugging crítico.
+              Estación de examen cerrada: fundamentos TypeScript, feature completa, pivote y debugging.
             </p>
           </div>
-          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/60">
+          <div className="rl-border-t flex items-center justify-between gap-2 pt-3">
             <AcademyButton variant="secondary" size="sm" onClick={handleOpenSimulacro}>
               Iniciar Simulacro →
             </AcademyButton>
-            <span className="font-mono text-[10px] rl-text-muted">
-              Anti-spoilers
-            </span>
+            <span className="font-mono text-[11px] rl-text-muted">Anti-spoilers</span>
           </div>
         </AcademyCard>
 
-        {/* Pillar 3: Biblioteca & Práctica Libre */}
-        <AcademyCard className="p-5 flex flex-col justify-between gap-4 border-emerald-500/20 hover:border-emerald-500/40 transition-colors">
+        <AcademyCard className="p-5 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-              <span className="text-emerald-400">
-                Pilar 3 · Práctica Libre
-              </span>
-              <span className="font-mono rl-text-secondary">
+              <span style={{ color: 'var(--rl-success-text)' }}>Pilar 3 · Práctica Libre</span>
+              <span className="font-mono tabular-nums rl-text-secondary">
                 {challenges.length} retos
               </span>
             </div>
-            <h2 className="text-base font-bold rl-text-primary">
-              Biblioteca de Retos & Proyectos
-            </h2>
+            <h2 className="text-base font-bold rl-text-primary">Biblioteca y Proyectos</h2>
             <p className="text-xs leading-relaxed rl-text-secondary">
-              Entrena a tu ritmo: retos "A Mano", refactorings de arquitectura, proyectos integradores y matriz de repaso espaciado.
+              Retos A Mano sin pistas, proyectos integradores en 6 pasos, drills y cola de repaso SM-2.
             </p>
           </div>
-          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/60">
+          <div className="rl-border-t flex items-center justify-between gap-2 pt-3">
             <AcademyButton
               variant="secondary"
               size="sm"
@@ -231,14 +415,18 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
             >
               Explorar Retos →
             </AcademyButton>
-            <span className="font-mono text-[10px] rl-text-muted">
-              Auto-calibrado
-            </span>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('analytics')}
+              className="text-xs font-medium rl-text-secondary hover:underline"
+            >
+              Mi Progreso
+            </button>
           </div>
         </AcademyCard>
       </div>
 
-      {/* 2. CURRENT BOOTCAMP DAY & PROGRESS */}
+      {/* 3. CURRENT BOOTCAMP DAY & STAGES */}
       <AcademyCard className="p-5 md:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
@@ -260,7 +448,6 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
           </div>
         </div>
 
-        {/* 4 Stages inside Current Day */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {guidance.activeDayBreakdown.stages.map((stage) => {
             const meta = STAGE_STATUS_META[stage.status];
@@ -288,7 +475,6 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
           })}
         </div>
 
-        {/* Compact 6-Day Step Strip */}
         <div className="rl-border-t pt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {BOOTCAMP_SESSIONS.map((ses) => {
             const rec = labState.bootcamp?.sessions?.[String(ses.day)];
@@ -326,9 +512,8 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
         </div>
       </AcademyCard>
 
-      {/* 3. DAILY OBJECTIVES + 4. COMPETENCY OVERVIEW & WHAT TO IMPROVE */}
+      {/* 4. DAILY OBJECTIVES + COMPETENCY OVERVIEW */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* THIRD: Daily Learning Objectives */}
         <AcademyCard className="p-5 md:p-6 space-y-4 lg:col-span-5">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -368,7 +553,6 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
           </div>
         </AcademyCard>
 
-        {/* FOURTH: Competency Overview & Priority Improvement */}
         <AcademyCard className="p-5 md:p-6 space-y-4 lg:col-span-7">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>

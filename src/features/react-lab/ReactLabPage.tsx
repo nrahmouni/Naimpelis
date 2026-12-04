@@ -49,6 +49,8 @@ export interface ReactLabPageProps {
 }
 
 const THEME_STORAGE_KEY = 'rtv_rl_theme';
+export const QUIET_MODE_STORAGE_KEY = 'rtv_rl_quiet_mode';
+export const HIGH_CONTRAST_STORAGE_KEY = 'rtv_rl_high_contrast';
 
 function resolveChallenge(id?: string): ChallengeScenario {
   if (id) {
@@ -88,11 +90,51 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
     }
   });
 
+  const [quietMode, setQuietMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem(QUIET_MODE_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const [highContrast, setHighContrast] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem(HIGH_CONTRAST_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
   const handleThemeChange = useCallback((next: 'dark' | 'light') => {
     setTheme(next);
     if (typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // ignore quota errors
+      }
+    }
+  }, []);
+
+  const handleQuietModeChange = useCallback((next: boolean) => {
+    setQuietMode(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(QUIET_MODE_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore quota errors
+      }
+    }
+  }, []);
+
+  const handleHighContrastChange = useCallback((next: boolean) => {
+    setHighContrast(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(HIGH_CONTRAST_STORAGE_KEY, next ? '1' : '0');
       } catch {
         // ignore quota errors
       }
@@ -853,8 +895,12 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
   );
 
   const activeLibraryItemId = useMemo(() => {
-    if (subRoute === 'selfcheck') return 'selfcheck';
-    const match = LIBRARY_PRACTICE_ITEMS.find((item) => item.tab === activeTab);
+    const targetKey: LabTabId | 'selfcheck' = subRoute === 'selfcheck' ? 'selfcheck' : activeTab;
+    const match = LIBRARY_PRACTICE_ITEMS.find(
+      (item) =>
+        item.tab === targetKey ||
+        (item.relatedTabs && item.relatedTabs.includes(targetKey))
+    );
     return match ? match.id : 'challenges';
   }, [activeTab, subRoute]);
 
@@ -874,7 +920,7 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
       data-subroute={subRoute}
       className={`rtv-react-lab-root min-h-screen w-full ${
         theme === 'light' ? 'rl-theme-light' : ''
-      }`}
+      } ${quietMode ? 'rl-quiet-mode' : ''} ${highContrast ? 'rl-high-contrast' : ''}`}
     >
       {/* Clean 3-Zone RiffanTV Academy Header */}
       <header className="rl-header sticky top-0 z-30 px-3 py-2 backdrop-blur sm:px-6">
@@ -1028,19 +1074,103 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
           </div>
         )}
 
-        {/* Contextual Sub-Navigation ONLY inside Biblioteca y Progreso (Bootcamp & Simulacro run distraction-free) */}
+        {/* Contextual Sub-Navigation ONLY inside Biblioteca y Progreso (6 consolidated tabs + compact sub-switcher) */}
         {topPage === 'library' && (
-          <ContextualTabs
-            ariaLabel="Herramientas de Biblioteca y Progreso"
-            items={LIBRARY_PRACTICE_ITEMS.map((item) => ({ id: item.id, label: item.label }))}
-            activeId={activeLibraryItemId}
-            onSelect={(itemId) => {
-              const target = LIBRARY_PRACTICE_ITEMS.find((item) => item.id === itemId);
-              if (!target) return;
-              if (target.tab === 'selfcheck') navigateToSelfCheck();
-              else navigateToTab(target.tab);
-            }}
-          />
+          <div className="space-y-2.5">
+            <ContextualTabs
+              ariaLabel="Herramientas de Biblioteca y Progreso"
+              items={LIBRARY_PRACTICE_ITEMS.map((item) => ({ id: item.id, label: item.label }))}
+              activeId={activeLibraryItemId}
+              onSelect={(itemId) => {
+                const target = LIBRARY_PRACTICE_ITEMS.find((item) => item.id === itemId);
+                if (!target) return;
+                if (target.tab === 'selfcheck') navigateToSelfCheck();
+                else navigateToTab(target.tab);
+              }}
+            />
+
+            {activeLibraryItemId === 'curriculum' && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                {(
+                  [
+                    { tab: 'learn', label: 'Playbooks y Flashcards SM-2' },
+                    { tab: 'drills', label: 'Práctica Corta (370)' },
+                    { tab: 'quiz', label: 'Quiz Adaptativo' },
+                    { tab: 'interviewer', label: 'Mock Interviews' },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.tab}
+                    type="button"
+                    onClick={() => navigateToTab(sub.tab)}
+                    className={`rounded-md border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      activeTab === sub.tab ? 'rl-pill-btn-active' : 'rl-pill-btn'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {activeLibraryItemId === 'state-lab' && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                {(
+                  [
+                    { tab: 'state-lab', label: 'State Management Lab' },
+                    { tab: 'architecture-lab', label: 'Architecture & ADR Lab' },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.tab}
+                    type="button"
+                    onClick={() => navigateToTab(sub.tab)}
+                    className={`rounded-md border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      activeTab === sub.tab ? 'rl-pill-btn-active' : 'rl-pill-btn'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {activeLibraryItemId === 'overview' && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('analytics')}
+                  className={`rounded-md border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                    subRoute !== 'selfcheck' && activeTab === 'analytics'
+                      ? 'rl-pill-btn-active'
+                      : 'rl-pill-btn'
+                  }`}
+                >
+                  Competencias y Repaso SM-2
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('history')}
+                  className={`rounded-md border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                    subRoute !== 'selfcheck' && activeTab === 'history'
+                      ? 'rl-pill-btn-active'
+                      : 'rl-pill-btn'
+                  }`}
+                >
+                  Historial de Intentos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateToSelfCheck()}
+                  className={`rounded-md border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                    subRoute === 'selfcheck' ? 'rl-pill-btn-active' : 'rl-pill-btn'
+                  }`}
+                >
+                  Diagnóstico del Motor (SC-01..10)
+                </button>
+              </div>
+            )}
+          </div>
         )}
 
         {/* Active View Content */}
@@ -1120,6 +1250,10 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
                 activeWriteSecret={activeWriteSecret}
                 theme={theme}
                 onThemeChange={handleThemeChange}
+                quietMode={quietMode}
+                onQuietModeChange={handleQuietModeChange}
+                highContrast={highContrast}
+                onHighContrastChange={handleHighContrastChange}
                 updateLabState={updateLabState}
                 onSyncNow={syncToCloudNow}
                 onLinkUserCode={linkUserCode}

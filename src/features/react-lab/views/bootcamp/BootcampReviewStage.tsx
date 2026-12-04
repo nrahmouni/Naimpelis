@@ -179,44 +179,79 @@ BootcampReviewStage.displayName = 'BootcampReviewStage';
 export const BootcampReportView: React.FC<{
   latestReport: BootcampFinalReportRecord | null;
   onGenerateFinalReport: () => void;
-}> = memo(({ latestReport, onGenerateFinalReport }) => (
-  <AcademyCard className="p-6 space-y-5">
-    {!latestReport ? (
-      <div className="text-center py-8 space-y-3">
-        <div className="text-sm font-semibold rl-text-primary">
-          Aún no has generado el Informe Final del Bootcamp.
-        </div>
-        <p className="text-xs rl-text-secondary">
-          Completa el Examen Final del Día 6 para calcular tu evaluación en 14 dimensiones.
-        </p>
-        <AcademyButton variant="primary" size="md" onClick={onGenerateFinalReport}>
-          Generar Informe con Progreso Actual
-        </AcademyButton>
-      </div>
-    ) : (
-      <>
-        <div className="rl-border-b flex flex-wrap items-center justify-between gap-4 pb-4">
-          <div>
-            <div className="font-mono text-xs" style={{ color: 'var(--rl-accent-text)' }}>
-              Informe Final del Bootcamp
-            </div>
-            <h2 className="mt-1 text-xl font-bold rl-text-primary">
-              Puntuación Global: {latestReport.overallScore}/100 ·{' '}
-              {latestReport.passed ? 'APTO NIVEL ENTREVISTA' : 'EN PROGRESO DE REFUERZO'}
-            </h2>
-            <p className="text-xs rl-text-secondary">
-              Tiempo total registrado: {formatDuration(latestReport.timeSpentSec)}
-            </p>
+}> = memo(({ latestReport, onGenerateFinalReport }) => {
+  const handleDownloadMarkdown = () => {
+    if (!latestReport) return;
+    const lines = [
+      `# Informe Final de Competencias · RiffanTV React Lab`,
+      ``,
+      `- **Fecha:** ${new Date(latestReport.generatedAt).toLocaleString()}`,
+      `- **Puntuación Global:** ${latestReport.overallScore}/100 (${latestReport.passed ? 'APTO NIVEL ENTREVISTA' : 'EN PROGRESO DE REFUERZO'})`,
+      `- **Tiempo Registrado:** ${formatDuration(latestReport.timeSpentSec)}`,
+      ``,
+      `## Competencias Evaluadas`,
+      ...Object.entries(latestReport.competencyScores).map(([k, v]) => `- **${k}:** ${v}/100`),
+      ``,
+      `## Fortalezas Detectadas`,
+      ...latestReport.strengths.map((s) => `- ${s}`),
+      ``,
+      `## Áreas de Mejora`,
+      ...latestReport.weaknesses.map((w) => `- ${w}`),
+      ``,
+      `## Próximos Pasos Recomendados`,
+      ...latestReport.nextSteps.map((n) => `- ${n}`),
+    ].join('\n');
+    const blob = new Blob([lines], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `riffantv-react-lab-report-${latestReport.id}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <AcademyCard className="p-6 space-y-5">
+      {!latestReport ? (
+        <div className="text-center py-8 space-y-3">
+          <div className="text-sm font-semibold rl-text-primary">
+            Aún no has generado el Informe Final del Bootcamp.
           </div>
-          <AcademyButton
-            variant="secondary"
-            size="sm"
-            className="rtv-no-print"
-            onClick={() => typeof window !== 'undefined' && window.print()}
-          >
-            Imprimir / Guardar PDF
+          <p className="text-xs rl-text-secondary">
+            Completa el Examen Final del Día 6 para calcular tu evaluación en 14 dimensiones.
+          </p>
+          <AcademyButton variant="primary" size="md" onClick={onGenerateFinalReport}>
+            Generar Informe con Progreso Actual
           </AcademyButton>
         </div>
+      ) : (
+        <>
+          <div className="rl-border-b flex flex-wrap items-center justify-between gap-4 pb-4">
+            <div>
+              <div className="font-mono text-xs" style={{ color: 'var(--rl-accent-text)' }}>
+                Informe Final del Bootcamp
+              </div>
+              <h2 className="mt-1 text-xl font-bold rl-text-primary">
+                Puntuación Global: {latestReport.overallScore}/100 ·{' '}
+                {latestReport.passed ? 'APTO NIVEL ENTREVISTA' : 'EN PROGRESO DE REFUERZO'}
+              </h2>
+              <p className="text-xs rl-text-secondary">
+                Tiempo total registrado: {formatDuration(latestReport.timeSpentSec)}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 rtv-no-print">
+              <AcademyButton variant="secondary" size="sm" onClick={handleDownloadMarkdown}>
+                Descargar Informe (.md)
+              </AcademyButton>
+              <AcademyButton
+                variant="secondary"
+                size="sm"
+                onClick={() => typeof window !== 'undefined' && window.print()}
+              >
+                Imprimir / Guardar PDF
+              </AcademyButton>
+            </div>
+          </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {Object.entries(latestReport.competencyScores).map(([label, score]) => (
@@ -266,5 +301,6 @@ export const BootcampReportView: React.FC<{
       </>
     )}
   </AcademyCard>
-));
+  );
+});
 BootcampReportView.displayName = 'BootcampReportView';

@@ -2,6 +2,7 @@ import React, { memo, useMemo } from 'react';
 import type { BootcampPersistedState } from '../../../../shared/reactLabMerge';
 import { AcademyButton, AcademyCard, ProgressBar, StatusLabel } from '../../components/ui';
 import { BOOTCAMP_SESSIONS } from '../../data/bootcampCurriculum';
+import { resolveBootcampSessionMasteryState } from '../../engine/evaluationEngine';
 import { computeBootcampDayStages } from '../../engine/guidanceEngine';
 import { stripBootcampSessionPrefix } from '../../engine/navigationModel';
 import type { BootcampStageId } from './bootcampShared';
@@ -114,6 +115,7 @@ export const BootcampOverview: React.FC<BootcampOverviewProps> = memo(
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {dayCards.map(({ ses, rec, passed, stages: st, lessonCount, cleanTitle }) => {
             const isActiveDay = ses.day === activeDay && bootcamp.enrolled;
+            const mastery = resolveBootcampSessionMasteryState(rec);
             return (
               <AcademyCard
                 key={ses.day}
@@ -129,21 +131,7 @@ export const BootcampOverview: React.FC<BootcampOverviewProps> = memo(
                     >
                       Día {ses.day} · {ses.targetMinutes} min
                     </span>
-                    <StatusLabel
-                      tone={
-                        passed
-                          ? 'success'
-                          : st.overallStatus === 'in_progress'
-                            ? 'accent'
-                            : 'neutral'
-                      }
-                    >
-                      {passed
-                        ? 'Aprobado'
-                        : st.overallStatus === 'in_progress'
-                          ? 'En curso'
-                          : 'Disponible'}
-                    </StatusLabel>
+                    <StatusLabel tone={mastery.tone}>{mastery.label}</StatusLabel>
                   </div>
 
                   <div className="space-y-1.5">

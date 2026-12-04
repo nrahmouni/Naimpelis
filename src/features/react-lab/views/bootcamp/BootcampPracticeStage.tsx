@@ -10,9 +10,23 @@ import { VsCodeIdeWorkspace } from '../../components/VsCodeIdeWorkspace';
 import { ANGULAR_REACT_6_DAYS_CURRICULUM } from '../../data/angularBridgeCurriculum';
 import type { BootcampActivitySpec } from '../../data/bootcampCurriculum';
 import type { CompilerDiagnostic, ConsoleLogEntry, TestCaseResult } from '../../types';
+import { buildProjectZipBlob } from '../../utils/zipExporter';
 import { AngularSafetyNetModal } from './AngularReactBridge';
 import { BootcampMiniGame } from './BootcampMiniGame';
 import { EvaluationResultBox, type BootcampStageId } from './bootcampShared';
+
+function inferExerciseTypology(act: BootcampActivitySpec): string {
+  const hay = `${act.title} ${act.prompt}`.toLowerCase();
+  if (act.kind === 'quiz') return 'Predicción y Diagnóstico';
+  if (act.kind === 'written' || act.kind === 'state-decision' || act.kind === 'architecture') {
+    return 'Decisión Arquitectónica';
+  }
+  if (/detox|effect|derivad/.test(hay)) return 'Effect Detox';
+  if (/bug|fix|arregl|cierre|stale|fuga/.test(hay)) return 'Rompe y Arregla';
+  if (/refactor|reducer|fsm|desacopl/.test(hay)) return 'Refactorización';
+  if (/test|tdd|aria|accesibil/.test(hay)) return 'Testing y A11y';
+  return 'Construcción Guiada';
+}
 
 interface BootcampPracticeStageProps {
   practiceActivities: BootcampActivitySpec[];
@@ -137,6 +151,18 @@ export const BootcampPracticeStage: React.FC<BootcampPracticeStageProps> = memo(
     const handleRunAndShowResults = () => {
       onRunCoding();
     };
+
+    const handleExportActivityZip = () => {
+      const blob = buildProjectZipBlob(activeActivity.id, codeFiles);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${activeActivity.id}-vite-react.zip`;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+
+    const exerciseTypology = useMemo(() => inferExerciseTypology(activeActivity), [activeActivity]);
 
     return (
       <div className="space-y-4">
@@ -265,7 +291,7 @@ export const BootcampPracticeStage: React.FC<BootcampPracticeStageProps> = memo(
                 <div className="rl-border-b flex flex-wrap items-start justify-between gap-3 pb-3">
                   <div className="min-w-0">
                     <div className="text-xs font-mono rl-text-secondary">
-                      {activeActivity.competencyTag} · {activeActivity.estimatedMinutes} min
+                      {exerciseTypology} · {activeActivity.competencyTag} · {activeActivity.estimatedMinutes} min
                     </div>
                     <h2 className="text-base font-bold rl-text-primary mt-0.5">
                       {activeActivity.title}
@@ -273,6 +299,11 @@ export const BootcampPracticeStage: React.FC<BootcampPracticeStageProps> = memo(
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {activeActivity.kind === 'coding' && (
+                      <AcademyButton variant="ghost" size="sm" onClick={handleExportActivityZip}>
+                        Exportar .zip
+                      </AcademyButton>
+                    )}
                     {!strictNoSpoilerActive && activeActivity.hints.length > 0 && (
                       <AcademyButton variant="secondary" size="sm" onClick={onRevealNextHint}>
                         Ver pista ({hintsShown}/{activeActivity.hints.length})
@@ -293,76 +324,106 @@ export const BootcampPracticeStage: React.FC<BootcampPracticeStageProps> = memo(
                   {activeActivity.prompt}
                 </p>
 
-                {/* Acceptance Criteria Checklist */}
+                {/* Dynamic Acceptance Criteria Checklist */}
                 {activeActivity.instructions && activeActivity.instructions.length > 0 && (
                   <div className="space-y-1.5 pt-2">
-                    <span className="text-[11px] font-semibold text-slate-400 block uppercase tracking-wider">
-                      Criterios de Aceptación:
+                    <span className="text-[11px] font-semibold rl-text-secondary block uppercase tracking-wider">
+                      Criterios de Aceptación ({testOutput ? `${testOutput.passedCount}/${testOutput.count} tests OK` : 'Pendiente de ejecutar'})
                     </span>
-                    <div className="space-y-1">
-                      {activeActivity.instructions.map((inst, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-start gap-2 text-xs text-slate-300 bg-black/20 p-2 rounded-lg border border-slate-800/60"
-                        >
-                          <span
-                            className={`font-bold shrink-0 ${
-                              testOutput?.passed ? 'text-emerald-400' : 'text-cyan-400'
-                            }`}
+                    <div className="space-y-1.5">
+                      {activeActivity.instructions.map((inst, idx) => {
+                        const matchedTest = testOutput?.tests[idx];
+                        const critPassed = testOutput
+                          ? matchedTest
+                            ? matchedTest.passed
+                            : testOutput.passed
+                          : null;
+                        return (
+                          <div
+                            key={idx}
+                            className="rl-surface-elevated flex items-start gap-2 text-xs rl-text-primary p-2.5 rounded-lg"
                           >
-                            {testOutput?.passed ? '✓' : '•'}
-                          </span>
-                          <span className="leading-snug">{inst}</span>
-                        </div>
-                      ))}
+                            <span
+                              className="font-mono font-bold shrink-0"
+                              style={{
+                                color:
+                                  critPassed === true
+                                    ? 'var(--rl-success-text)'
+                                    : critPassed === false
+                                      ? 'var(--rl-danger-text)'
+                                      : 'var(--rl-cyan)',
+                              }}
+                            >
+                              {critPassed === true ? '✓' : critPassed === false ? '✗' : '•'}
+                            </span>
+                            <span className="leading-snug">{inst}</span>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
-                {/* Stepped Progressive Hints */}
+                {/* Stepped Progressive Hints (Concept -> Structure -> Solution) */}
                 {!strictNoSpoilerActive && hintsShown > 0 && (
-                  <div className="rl-tone-warning space-y-2 border rounded-xl p-3 text-xs">
-                    <div className="flex items-center justify-between">
+                  <div className="rl-tone-warning space-y-2 border rounded-xl p-3.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold text-[11px]">
-                        Pistas reveladas ({hintsShown}/{activeActivity.hints.length}):
+                        Asistencia progresiva ({hintsShown}/{activeActivity.hints.length})
                       </span>
-                      {hintsShown < activeActivity.hints.length && (
-                        <button
-                          type="button"
-                          onClick={onRevealNextHint}
-                          className="text-[10px] font-semibold underline text-amber-300 hover:text-white"
-                        >
-                          + Siguiente pista
-                        </button>
-                      )}
+                      <div className="flex items-center gap-3">
+                        {hintsShown < activeActivity.hints.length && (
+                          <button
+                            type="button"
+                            onClick={onRevealNextHint}
+                            className="text-[11px] font-semibold underline hover:opacity-80"
+                          >
+                            + Siguiente pista
+                          </button>
+                        )}
+                        {hintsShown >= activeActivity.hints.length && activeActivity.referenceFiles && (
+                          <button
+                            type="button"
+                            onClick={() => onLoadReferenceAndRun(activeActivity.referenceFiles!)}
+                            className="text-[11px] font-semibold underline hover:opacity-80"
+                          >
+                            Cargar Solución Ref.
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="space-y-1.5">
-                      {activeActivity.hints.slice(0, hintsShown).map((hint, idx) => (
-                        <div
-                          key={idx}
-                          className="leading-relaxed p-2 rounded bg-black/25 border border-amber-500/20"
-                        >
-                          <span className="font-semibold text-amber-200 block text-[10px] mb-0.5">
-                            Paso {idx + 1} de {activeActivity.hints.length}:
-                          </span>
-                          {hint}
-                        </div>
-                      ))}
+                      {activeActivity.hints.slice(0, hintsShown).map((hint, idx) => {
+                        const tierName =
+                          idx === 0
+                            ? 'Nivel 1 · Concepto'
+                            : idx === 1
+                              ? 'Nivel 2 · Estructura'
+                              : `Nivel ${idx + 1} · Referencia`;
+                        return (
+                          <div
+                            key={idx}
+                            className="rl-card leading-relaxed p-2.5 rounded-lg"
+                          >
+                            <span className="font-semibold block text-[10px] mb-0.5 rl-text-secondary">
+                              {tierName} ({idx + 1}/{activeActivity.hints.length})
+                            </span>
+                            <span className="rl-text-primary">{hint}</span>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
-                {/* Success Milestone Celebration */}
+                {/* Clean Milestone Confirmation */}
                 {testOutput?.passed && (
-                  <div className="p-3 rounded-xl bg-emerald-950/50 border border-emerald-500/50 flex items-center justify-between gap-3 text-xs text-emerald-200">
-                    <div className="flex items-center gap-2">
-                      <span className="text-base">🎉</span>
-                      <span className="font-semibold">
-                        ¡Reto superado al 100%! Todas las aserciones han pasado en verde.
-                      </span>
-                    </div>
-                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-900/60 text-emerald-300 shrink-0">
-                      Dominio Acreditado
+                  <div className="rl-tone-success rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <span className="font-semibold">
+                      Reto superado al 100%: todas las aserciones y la auditoría AST han pasado.
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold shrink-0">
+                      Dominado ({testOutput.passedCount}/{testOutput.count})
                     </span>
                   </div>
                 )}

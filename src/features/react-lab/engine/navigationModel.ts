@@ -103,14 +103,15 @@ export const LIBRARY_PRACTICE_ITEMS: ReadonlyArray<{
   group: 'Práctica y Retos' | 'Progreso y Sistema';
   label: string;
   shortDesc: string;
+  relatedTabs?: readonly (LabTabId | 'selfcheck')[];
 }> = [
   {
     id: 'challenges',
     tab: 'challenges',
     slug: 'retos',
     group: 'Práctica y Retos',
-    label: 'Retos (30)',
-    shortDesc: 'Catálogo completo de ingeniería React/TS',
+    label: 'Retos y Proyectos',
+    shortDesc: 'Catálogo de 30 retos, modo A Mano y proyectos integradores',
   },
   {
     id: 'workspace',
@@ -118,71 +119,34 @@ export const LIBRARY_PRACTICE_ITEMS: ReadonlyArray<{
     slug: 'ide',
     group: 'Práctica y Retos',
     label: 'IDE Sandbox',
-    shortDesc: 'Editor libre con tests y auditor AST',
+    shortDesc: 'Editor libre con tests Vitest y auditor AST en vivo',
   },
   {
     id: 'curriculum',
     tab: 'learn',
     slug: 'curriculum',
     group: 'Práctica y Retos',
-    label: 'Playbooks y Flashcards',
-    shortDesc: 'Guías, flashcards SM-2 y árboles de decisión',
-  },
-  {
-    id: 'drills',
-    tab: 'drills',
-    slug: 'drills',
-    group: 'Práctica y Retos',
-    label: 'Práctica Corta',
-    shortDesc: '370 ejercicios enfocados',
-  },
-  {
-    id: 'exams',
-    tab: 'quiz',
-    slug: 'quiz',
-    group: 'Práctica y Retos',
-    label: 'Quiz Adaptativo',
-    shortDesc: 'Diagnóstico y repaso de fallos',
-  },
-  {
-    id: 'interviews',
-    tab: 'interviewer',
-    slug: 'interviewer',
-    group: 'Práctica y Retos',
-    label: 'Mock Interviews',
-    shortDesc: '8 tracks técnicos cronometrados',
+    label: 'Drills, Quiz y Mocks',
+    shortDesc: 'Flashcards SM-2, 370 drills, quiz adaptativo y mock interviews',
+    relatedTabs: ['learn', 'drills', 'quiz', 'interviewer'],
   },
   {
     id: 'state-lab',
     tab: 'state-lab',
     slug: 'state-lab',
     group: 'Práctica y Retos',
-    label: 'State Lab',
-    shortDesc: '15 rutas y 10 escenarios de estado',
-  },
-  {
-    id: 'architecture-lab',
-    tab: 'architecture-lab',
-    slug: 'architecture-lab',
-    group: 'Práctica y Retos',
-    label: 'Arquitectura',
-    shortDesc: '18 módulos y 10 diseños con ADR',
+    label: 'Estado y Arquitectura',
+    shortDesc: 'Laboratorios de State Management y System Design ADR',
+    relatedTabs: ['state-lab', 'architecture-lab'],
   },
   {
     id: 'overview',
     tab: 'analytics',
     slug: 'progreso',
     group: 'Progreso y Sistema',
-    label: 'Competencias',
-    shortDesc: 'Matriz, notas y áreas de mejora',
-  },
-  {
-    id: 'history',
-    tab: 'history',
-    slug: 'historial',
-    group: 'Progreso y Sistema',
-    label: 'Historial',
-    shortDesc: 'Sesiones, simulacros e intentos',
+    label: 'Progreso y Repaso',
+    shortDesc: 'Competencias, cola SM-2, historial y diagnóstico',
+    relatedTabs: ['analytics', 'history', 'selfcheck'],
   },
   {
     id: 'settings',
@@ -190,15 +154,8 @@ export const LIBRARY_PRACTICE_ITEMS: ReadonlyArray<{
     slug: 'ajustes',
     group: 'Progreso y Sistema',
     label: 'Ajustes y Sync',
-    shortDesc: 'Meta diaria, tema y nube',
-  },
-  {
-    id: 'selfcheck',
-    tab: 'selfcheck',
-    slug: 'selfcheck',
-    group: 'Progreso y Sistema',
-    label: 'Diagnóstico',
-    shortDesc: 'Auto-verificación del motor (SC-01..10)',
+    shortDesc: 'Meta diaria, tema, accesibilidad y respaldo en nube',
+    relatedTabs: ['settings', 'progress'],
   },
 ];
 
@@ -410,6 +367,7 @@ const KNOWN_TABS: ReadonlySet<string> = new Set<LabTabId>(
 
 const PRACTICA_SLUG_TO_TAB: Readonly<Record<string, LabTabId>> = {
   retos: 'challenges',
+  proyectos: 'challenges',
   challenges: 'challenges',
   ide: 'lab',
   lab: 'lab',
@@ -520,7 +478,7 @@ export function parseReactLabPath(
   }
 
   if (seg1 === 'bootcamp') {
-    if (seg2 === 'informe') {
+    if (seg2 === 'informe' || seg2 === 'reporte') {
       return {
         topPage: 'bootcamp',
         tab: 'bootcamp',

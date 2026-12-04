@@ -1,8 +1,9 @@
 import React, { memo, useMemo, useState } from 'react';
 import type { ReactLabPersistedState } from '../../../shared/reactLabMerge';
 import { CompetencyMatrixList, ImprovementAreaCallout } from '../components/AcademyWidgets';
-import { AcademyCard, EmptyStatePanel, StatusLabel } from '../components/ui';
+import { AcademyButton, AcademyCard, EmptyStatePanel, StatusLabel } from '../components/ui';
 import { BOOTCAMP_SESSIONS } from '../data/bootcampCurriculum';
+import { FLASHCARDS_30 } from '../data/learnContent';
 import { computeRealAnalyticsSummary } from '../engine/analyticsAggregator';
 import { buildHomeGuidance } from '../engine/guidanceEngine';
 import { stripBootcampSessionPrefix } from '../engine/navigationModel';
@@ -112,6 +113,15 @@ const AnalyticsViewContent: React.FC<{
     [challenges, labState, summary]
   );
 
+  const dueFlashcards = useMemo(() => {
+    const now = Date.now();
+    return FLASHCARDS_30.filter((card) => {
+      const rec = labState.flashcards?.[card.id];
+      return rec && rec.lastReviewedAt > 0 && rec.dueAt <= now;
+    });
+  }, [labState.flashcards]);
+  const failedQuizCount = labState.adaptiveQuiz?.failedQueue?.length || 0;
+
   return (
     <div className="mx-auto max-w-[1160px] space-y-6" data-testid="view-analytics">
       {/* Overview + Priority Improvement Recommendation */}
@@ -174,6 +184,110 @@ const AnalyticsViewContent: React.FC<{
           <div className="text-[11px] rl-text-secondary">
             {summary.mockInterviewsCount} simulacros completados
           </div>
+        </AcademyCard>
+      </div>
+
+      {/* 4-State Mastery Breakdown & SM-2 Spaced Review Queue */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <AcademyCard className="p-5 space-y-4 lg:col-span-6">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold rl-text-primary">
+              Desglose de Maestría (4 Estados)
+            </h2>
+            <span className="font-mono text-xs rl-text-secondary tabular-nums">
+              {summary.challengesTotal} retos totales
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rl-surface-elevated rounded-xl p-3 space-y-1">
+              <StatusLabel tone="neutral">Visto</StatusLabel>
+              <div className="font-mono text-xl font-bold tabular-nums rl-text-primary">
+                {summary.masteryBreakdown.seen}
+              </div>
+              <div className="text-[11px] rl-text-secondary">Pendientes</div>
+            </div>
+            <div className="rl-surface-elevated rounded-xl p-3 space-y-1">
+              <StatusLabel tone="accent">Practicado</StatusLabel>
+              <div className="font-mono text-xl font-bold tabular-nums rl-text-primary">
+                {summary.masteryBreakdown.practiced}
+              </div>
+              <div className="text-[11px] rl-text-secondary">Con intentos</div>
+            </div>
+            <div className="rl-surface-elevated rounded-xl p-3 space-y-1">
+              <StatusLabel tone="warning">Aprobado</StatusLabel>
+              <div className="font-mono text-xl font-bold tabular-nums rl-text-primary">
+                {summary.masteryBreakdown.passed}
+              </div>
+              <div className="text-[11px] rl-text-secondary">Tests verdes</div>
+            </div>
+            <div className="rl-surface-elevated rounded-xl p-3 space-y-1">
+              <StatusLabel tone="success">Dominado</StatusLabel>
+              <div className="font-mono text-xl font-bold tabular-nums rl-text-primary">
+                {summary.masteryBreakdown.mastered}
+              </div>
+              <div className="text-[11px] rl-text-secondary">≥80 y AST OK</div>
+            </div>
+          </div>
+        </AcademyCard>
+
+        <AcademyCard className="p-5 space-y-4 lg:col-span-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold rl-text-primary">
+                Cola de Repaso Espaciado (SM-2)
+              </h2>
+              <p className="text-[11px] rl-text-secondary">
+                Tarjetas vencidas hoy y fallos pendientes para retención a largo plazo.
+              </p>
+            </div>
+            <StatusLabel tone={summary.dueSm2ReviewsCount > 0 ? 'warning' : 'success'}>
+              {summary.dueSm2ReviewsCount > 0
+                ? `${summary.dueSm2ReviewsCount} pendientes`
+                : 'Al día'}
+            </StatusLabel>
+          </div>
+
+          {dueFlashcards.length === 0 && failedQuizCount === 0 ? (
+            <div className="rl-surface-elevated rounded-xl px-4 py-3 text-xs rl-text-secondary">
+              No tienes tarjetas SM-2 vencidas ni errores acumulados en Quiz Adaptativo.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {dueFlashcards.slice(0, 3).map((card) => (
+                <div
+                  key={card.id}
+                  className="rl-surface-elevated flex items-center justify-between gap-3 rounded-xl px-3.5 py-2 text-xs"
+                >
+                  <span className="truncate font-medium rl-text-primary">{card.question}</span>
+                  <span className="font-mono text-[11px] shrink-0" style={{ color: 'var(--rl-warning-text)' }}>
+                    Flashcard
+                  </span>
+                </div>
+              ))}
+              {failedQuizCount > 0 && (
+                <div className="rl-surface-elevated flex items-center justify-between gap-3 rounded-xl px-3.5 py-2 text-xs">
+                  <span className="rl-text-primary font-medium">
+                    Preguntas falladas en Quiz Adaptativo
+                  </span>
+                  <span className="font-mono text-[11px]" style={{ color: 'var(--rl-warning-text)' }}>
+                    {failedQuizCount} en cola
+                  </span>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2 pt-1">
+                {dueFlashcards.length > 0 && (
+                  <AcademyButton variant="primary" size="sm" onClick={() => onNavigateTab('learn')}>
+                    Repasar Flashcards ({dueFlashcards.length})
+                  </AcademyButton>
+                )}
+                {failedQuizCount > 0 && (
+                  <AcademyButton variant="secondary" size="sm" onClick={() => onNavigateTab('quiz')}>
+                    Reforzar Quiz ({failedQuizCount})
+                  </AcademyButton>
+                )}
+              </div>
+            </div>
+          )}
         </AcademyCard>
       </div>
 

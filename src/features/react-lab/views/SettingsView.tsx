@@ -25,6 +25,10 @@ interface SettingsViewProps {
   activeWriteSecret?: string;
   theme?: 'dark' | 'light';
   onThemeChange?: (theme: 'dark' | 'light') => void;
+  quietMode?: boolean;
+  onQuietModeChange?: (val: boolean) => void;
+  highContrast?: boolean;
+  onHighContrastChange?: (val: boolean) => void;
   updateLabState: (
     updater: (prev: ReactLabPersistedState) => ReactLabPersistedState,
     opts?: { syncCloud?: boolean; immediate?: boolean }
@@ -47,6 +51,10 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({
   activeWriteSecret,
   theme = 'dark',
   onThemeChange,
+  quietMode = false,
+  onQuietModeChange,
+  highContrast = false,
+  onHighContrastChange,
   updateLabState,
   onSyncNow,
   onLinkUserCode,
@@ -183,6 +191,42 @@ export const SettingsView: React.FC<SettingsViewProps> = memo(({
               <div className="text-[11px] rl-text-secondary">Alta densidad en workspace</div>
             </div>
           </label>
+
+          {onQuietModeChange && (
+            <label className="rl-surface-elevated flex cursor-pointer items-center gap-3 rounded-xl p-3">
+              <input
+                type="checkbox"
+                checked={quietMode}
+                onChange={(e) => onQuietModeChange(e.target.checked)}
+                className="h-4 w-4 accent-blue-600"
+              />
+              <div>
+                <div className="text-xs font-semibold rl-text-primary">
+                  Modo sobrio sin celebraciones
+                </div>
+                <div className="text-[11px] rl-text-secondary">
+                  Reduce animaciones y distracciones
+                </div>
+              </div>
+            </label>
+          )}
+
+          {onHighContrastChange && (
+            <label className="rl-surface-elevated flex cursor-pointer items-center gap-3 rounded-xl p-3">
+              <input
+                type="checkbox"
+                checked={highContrast}
+                onChange={(e) => onHighContrastChange(e.target.checked)}
+                className="h-4 w-4 accent-blue-600"
+              />
+              <div>
+                <div className="text-xs font-semibold rl-text-primary">Modo alto contraste</div>
+                <div className="text-[11px] rl-text-secondary">
+                  Refuerza bordes y legibilidad
+                </div>
+              </div>
+            </label>
+          )}
         </div>
       </AcademyCard>
 

@@ -244,6 +244,14 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
     const currentLesson = allLessons[Math.min(lessonIndex, Math.max(0, allLessons.length - 1))];
     const lessonReadingPct =
       allLessons.length > 0 ? Math.round((lessonsReadCount / allLessons.length) * 100) : 100;
+    const matchedPitfall =
+      dayBridge.pitfalls.length > 0
+        ? dayBridge.pitfalls[lessonIndex % dayBridge.pitfalls.length]
+        : undefined;
+    const matchedMapping =
+      dayBridge.conceptMappings.length > 0
+        ? dayBridge.conceptMappings[lessonIndex % dayBridge.conceptMappings.length]
+        : undefined;
 
     const activePane: 'lesson' | 'bridge' | 'checkpoint' = showTheoryCheckpoint
       ? 'checkpoint'
@@ -366,36 +374,92 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
 
           {activePane === 'lesson' && currentLesson && (
             <div className="space-y-6">
-              <DayMentalModelSvg day={selectedDay} />
-
-              <div className="max-w-3xl text-sm leading-relaxed rl-text-primary whitespace-pre-line">
-                {currentLesson.summary}
+              {/* Bloque 1: Encabezado de Objetivo */}
+              <div className="rl-surface-elevated rounded-xl p-4 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono rl-text-secondary">
+                  <span className="font-semibold" style={{ color: 'var(--rl-accent-text)' }}>
+                    1. Objetivo de la lección
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{dayBridge.blockTimes.theory} min lectura</span>
+                  {matchedMapping && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {matchedMapping.angularConcept} → {matchedMapping.reactConcept}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <p className="text-xs leading-relaxed rl-text-primary">
+                  Comprender y aplicar <strong>{currentLesson.title}</strong> evitando los vicios imperativos de Angular y dominando su patrón idiomático en React 19.
+                </p>
               </div>
 
-              {currentLesson.codeExample && (
-                <CodeViewer
-                  code={currentLesson.codeExample}
-                  language="tsx"
-                  title="Patrón de Referencia React 19"
-                  badge="TSX"
-                  maxHeight="max-h-[440px]"
-                />
+              {/* Bloque 2: Modelo Mental Contrapuesto */}
+              <div className="space-y-3">
+                <div className="text-xs font-semibold rl-text-primary">
+                  2. Modelo Mental Contrapuesto
+                </div>
+                <DayMentalModelSvg day={selectedDay} />
+                <div className="max-w-3xl text-sm leading-relaxed rl-text-primary whitespace-pre-line">
+                  {currentLesson.summary}
+                </div>
+              </div>
+
+              {/* Bloque 3: Caso Real y Antipatró Frecuente */}
+              {(matchedPitfall || matchedMapping) && (
+                <div className="rl-tone-warning rounded-xl border p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold">
+                      3. Antipatró frecuente
+                      {matchedMapping ? ` · ${matchedMapping.angularConcept}` : ''}
+                    </span>
+                    <span className="font-mono text-[11px]">Causa y corrección</span>
+                  </div>
+                  {matchedPitfall && (
+                    <p className="text-xs leading-relaxed rl-text-primary">{matchedPitfall}</p>
+                  )}
+                  {matchedMapping && (
+                    <p className="text-xs leading-relaxed rl-text-secondary">
+                      <strong>Trampa habitual:</strong> {matchedMapping.pitfall}{' '}
+                      <strong>Regla idiomática:</strong> {matchedMapping.ruleOfThumb}
+                    </p>
+                  )}
+                </div>
               )}
 
-              <div className="rl-surface-elevated rounded-xl p-4 space-y-2">
+              {/* Bloque 4: Patrón Idiomático Limpio y Regla de Oro */}
+              <div className="space-y-4">
                 <div className="text-xs font-semibold rl-text-primary">
-                  Puntos clave para entrevista técnica
+                  4. Patrón Idiomático Limpio y Reglas de Oro
                 </div>
-                <ul className="space-y-1.5 text-xs rl-text-secondary">
-                  {currentLesson.keyTakeaways.map((tip, idx) => (
-                    <li key={idx} className="flex items-start gap-2">
-                      <span style={{ color: 'var(--rl-success-text)' }}>✓</span>
-                      <span>{tip}</span>
-                    </li>
-                  ))}
-                </ul>
+                {currentLesson.codeExample && (
+                  <CodeViewer
+                    code={currentLesson.codeExample}
+                    language="tsx"
+                    title="Patrón de Referencia React 19"
+                    badge="TSX"
+                    maxHeight="max-h-[440px]"
+                  />
+                )}
+
+                <div className="rl-surface-elevated rounded-xl p-4 space-y-2">
+                  <div className="text-xs font-semibold rl-text-primary">
+                    Reglas de oro para entrevista técnica
+                  </div>
+                  <ul className="space-y-1.5 text-xs rl-text-secondary">
+                    {currentLesson.keyTakeaways.map((tip, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span style={{ color: 'var(--rl-success-text)' }}>✓</span>
+                        <span>{tip}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
 
+              {/* Bloque 5: Paso a la Acción Inmediato */}
               <div className="rl-border-t flex flex-wrap items-center justify-between gap-3 pt-4">
                 <AcademyButton
                   variant="secondary"
@@ -407,6 +471,14 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
                 </AcademyButton>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <AcademyButton
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onSwitchStage('practice')}
+                  >
+                    Abrir Reto en Práctica IDE →
+                  </AcademyButton>
+
                   {lessonIndex < allLessons.length - 1 ? (
                     <AcademyButton
                       variant="primary"

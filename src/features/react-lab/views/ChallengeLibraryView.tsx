@@ -5,6 +5,8 @@ import type {
   LabMode,
   ReactLabPersistedState,
 } from '../../../shared/reactLabMerge';
+import { AcademyButton, AcademyCard, ProgressBar, StatusLabel } from '../components/ui';
+import { resolveChallengeMasteryState } from '../engine/evaluationEngine';
 import type { ChallengeScenario } from '../types';
 
 interface ChallengeLibraryViewProps {
@@ -23,7 +25,7 @@ const LEVEL_LABELS: Record<'all' | LabLevel, string> = {
 
 const MODE_LABELS: Record<'all' | LabMode, string> = {
   all: 'Todos los modos',
-  'a-mano': 'A Mano (Sin IA)',
+  'a-mano': 'A Mano (Sin andamiaje)',
   refactoring: 'Refactoring Clean',
   'agente-ia': 'Auditoría Agente IA',
 };
@@ -38,6 +40,66 @@ const COMPETENCY_LABELS: Record<'all' | CompetencyAxis, string> = {
   auditoriaIa: 'Auditoría IA',
 };
 
+interface ProgressiveProjectTrackItem {
+  step: number;
+  title: string;
+  stackFocus: string;
+  description: string;
+  level: LabLevel;
+  challengeIndex: number;
+}
+
+const PROGRESSIVE_PROJECTS_TRACK: readonly ProgressiveProjectTrackItem[] = [
+  {
+    step: 1,
+    title: 'Mini-Dashboard de Métricas y Fracciones',
+    stackFocus: 'Componentes Puros · Props · Tailwind',
+    description: 'Componentes desacoplados con estado local predecible y props estrictas.',
+    level: 'basico',
+    challengeIndex: 0,
+  },
+  {
+    step: 2,
+    title: 'Editor con Pila Undo/Redo Inmutable',
+    stackFocus: 'useState · Patrón Command · Inmutabilidad',
+    description: 'Gestión de historial de acciones sin mutar referencias congeladas.',
+    level: 'senior',
+    challengeIndex: 5,
+  },
+  {
+    step: 3,
+    title: 'Catálogo Async con Caché y Cancelación',
+    stackFocus: 'AbortController · useRef · useMemo',
+    description: 'Peticiones sin race conditions, cancelación automática y cálculo derivado.',
+    level: 'medium',
+    challengeIndex: 2,
+  },
+  {
+    step: 4,
+    title: 'Flujo Multidivisa / FSM con Uniones Discriminadas',
+    stackFocus: 'useReducer · TypeScript Estricto',
+    description: 'Máquina de estados finita imposible de llevar a estados contradictorios.',
+    level: 'tipos',
+    challengeIndex: 3,
+  },
+  {
+    step: 5,
+    title: 'Arquitectura Modular con Context y Hooks',
+    stackFocus: 'Context API · Custom Hooks · Rendimiento',
+    description: 'Separación de dominio puro y componentes presentacionales sin prop drilling.',
+    level: 'senior',
+    challengeIndex: 6,
+  },
+  {
+    step: 6,
+    title: 'Capstone Integrador con Testing RTL y Auditoría AST',
+    stackFocus: 'Vitest · Accesibilidad ARIA · Cero Any',
+    description: 'Entrega final verificada por criterios de aceptación y auditor AST.',
+    level: 'senior',
+    challengeIndex: 7,
+  },
+];
+
 export const ChallengeLibraryView: React.FC<ChallengeLibraryViewProps> = ({
   challenges,
   labState,
@@ -45,18 +107,12 @@ export const ChallengeLibraryView: React.FC<ChallengeLibraryViewProps> = ({
 }) => {
   const [search, setSearch] = useState<string>('');
   const [level, setLevel] = useState<'all' | LabLevel>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'passed' | 'in_progress' | 'pending'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'mastered' | 'passed' | 'in_progress' | 'pending'>('all');
   const [modeFilter, setModeFilter] = useState<'all' | LabMode>('all');
   const [competencyFilter, setCompetencyFilter] = useState<'all' | CompetencyAxis>('all');
   const [durationFilter, setDurationFilter] = useState<'all' | 'short' | 'medium' | 'long'>('all');
   const [sortBy, setSortBy] = useState<'number' | 'difficulty' | 'duration' | 'score'>('number');
-
-  const getChallengeStatus = (c: ChallengeScenario): 'passed' | 'in_progress' | 'pending' => {
-    const rec = labState.challengeProgress?.[c.id];
-    if (rec?.passed) return 'passed';
-    if (rec && (rec.attempts > 0 || Object.keys(rec.lastFiles || {}).length > 0)) return 'in_progress';
-    return 'pending';
-  };
+  const [showProjectsTrack, setShowProjectsTrack] = useState<boolean>(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -67,8 +123,13 @@ export const ChallengeLibraryView: React.FC<ChallengeLibraryViewProps> = ({
       if (durationFilter === 'short' && c.estimatedMinutes > 18) return false;
       if (durationFilter === 'medium' && (c.estimatedMinutes <= 18 || c.estimatedMinutes > 25)) return false;
       if (durationFilter === 'long' && c.estimatedMinutes <= 25) return false;
-      const st = getChallengeStatus(c);
-      if (statusFilter !== 'all' && st !== statusFilter) return false;
+
+      const mastery = resolveChallengeMasteryState(labState.challengeProgress?.[c.id]);
+      if (statusFilter === 'mastered' && mastery.state !== 'DOMINADO') return false;
+      if (statusFilter === 'passed' && mastery.state !== 'APROBADO' && mastery.state !== 'DOMINADO') return false;
+      if (statusFilter === 'in_progress' && mastery.state !== 'PRACTICADO') return false;
+      if (statusFilter === 'pending' && mastery.state !== 'VISTO') return false;
+
       if (q) {
         return (
           c.title.toLowerCase().includes(q) ||
@@ -103,6 +164,17 @@ export const ChallengeLibraryView: React.FC<ChallengeLibraryViewProps> = ({
     statusFilter,
   ]);
 
+  const masteryStats = useMemo(() => {
+    let mastered = 0;
+    let passed = 0;
+    for (const c of challenges) {
+      const m = resolveChallengeMasteryState(labState.challengeProgress?.[c.id]);
+      if (m.state === 'DOMINADO') mastered += 1;
+      if (m.state === 'APROBADO' || m.state === 'DOMINADO') passed += 1;
+    }
+    return { mastered, passed };
+  }, [challenges, labState.challengeProgress]);
+
   const resetFilters = () => {
     setSearch('');
     setLevel('all');
@@ -115,27 +187,92 @@ export const ChallengeLibraryView: React.FC<ChallengeLibraryViewProps> = ({
 
   return (
     <div className="space-y-5" data-testid="challenge-library-view">
-      <div className="rl-card rounded-2xl p-5 space-y-4">
+      <AcademyCard className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="font-mono text-[11px] text-emerald-300">CHALLENGE LIBRARY · {challenges.length} RETOS REALES</div>
-            <h1 className="mt-1 text-xl font-bold text-slate-50">
-              Biblioteca de Retos de Código y Arquitectura
+            <div className="font-mono text-[11px] rl-text-secondary">
+              Biblioteca de Práctica · {challenges.length} retos · {masteryStats.mastered} dominados · {masteryStats.passed} aprobados
+            </div>
+            <h1 className="mt-1 text-xl font-bold rl-text-primary">
+              Retos de Ingeniería y Proyectos Integradores
             </h1>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-xs text-slate-400">
-              Mostrando {filtered.length} de {challenges.length}
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <AcademyButton
+              variant={showProjectsTrack ? 'primary' : 'secondary'}
+              size="sm"
+              onClick={() => setShowProjectsTrack((v) => !v)}
+            >
+              {showProjectsTrack ? 'Ver todos los retos' : 'Ruta 6 Proyectos Integradores'}
+            </AcademyButton>
+            <AcademyButton
+              variant={modeFilter === 'a-mano' ? 'primary' : 'secondary'}
+              size="sm"
+              onClick={() => setModeFilter((m) => (m === 'a-mano' ? 'all' : 'a-mano'))}
+            >
+              Solo A Mano (Sin pistas)
+            </AcademyButton>
             <button
               type="button"
               onClick={resetFilters}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 hover:border-slate-500"
+              className="rl-btn-secondary rounded-lg px-3 py-1.5 text-xs font-medium"
             >
               Limpiar Filtros
             </button>
           </div>
         </div>
+
+        {/* Progressive 6-Project Track Drawer */}
+        {showProjectsTrack && (
+          <div className="rl-border-t pt-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold rl-text-primary">
+                Secuencia Progresiva de Proyectos Integradores (6 pasos)
+              </div>
+              <span className="font-mono text-[11px] rl-text-secondary">
+                Cada proyecto se valida en sandbox + exportación .zip a GitHub
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+              {PROGRESSIVE_PROJECTS_TRACK.map((proj) => {
+                const targetChallenge =
+                  challenges[Math.min(proj.challengeIndex, challenges.length - 1)] || challenges[0]!;
+                const mastery = resolveChallengeMasteryState(
+                  labState.challengeProgress?.[targetChallenge.id]
+                );
+                return (
+                  <div
+                    key={proj.step}
+                    className="rl-surface-elevated rounded-xl p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="font-mono text-[11px] font-semibold"
+                          style={{ color: 'var(--rl-accent-text)' }}
+                        >
+                          Proyecto {proj.step}/6
+                        </span>
+                        <StatusLabel tone={mastery.tone}>{mastery.label}</StatusLabel>
+                      </div>
+                      <div className="text-sm font-bold rl-text-primary">{proj.title}</div>
+                      <div className="font-mono text-[11px] rl-text-secondary">{proj.stackFocus}</div>
+                      <p className="text-xs rl-text-secondary leading-relaxed">{proj.description}</p>
+                    </div>
+                    <AcademyButton
+                      variant="primary"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => onOpenChallenge(targetChallenge.id)}
+                    >
+                      Abrir Proyecto {proj.step} en IDE →
+                    </AcademyButton>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Filter Bar */}
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
@@ -145,13 +282,13 @@ export const ChallengeLibraryView: React.FC<ChallengeLibraryViewProps> = ({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar reto o tema..."
             aria-label="Buscar retos"
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500"
+            className="rl-input rounded-lg px-3 py-2 text-xs"
           />
           <select
             aria-label="Filtrar por dificultad"
             value={level}
             onChange={(e) => setLevel(e.target.value as 'all' | LabLevel)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+            className="rl-input rounded-lg px-2.5 py-2 text-xs"
           >
             {(Object.keys(LEVEL_LABELS) as Array<'all' | LabLevel>).map((k) => (
               <option key={k} value={k}>
@@ -163,20 +300,23 @@ export const ChallengeLibraryView: React.FC<ChallengeLibraryViewProps> = ({
             aria-label="Filtrar por estado"
             value={statusFilter}
             onChange={(e) =>
-              setStatusFilter(e.target.value as 'all' | 'passed' | 'in_progress' | 'pending')
+              setStatusFilter(
+                e.target.value as 'all' | 'mastered' | 'passed' | 'in_progress' | 'pending'
+              )
             }
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+            className="rl-input rounded-lg px-2.5 py-2 text-xs"
           >
             <option value="all">Todos los estados</option>
+            <option value="mastered">Dominados (≥80 + AST OK)</option>
             <option value="passed">Aprobados</option>
-            <option value="in_progress">En progreso</option>
+            <option value="in_progress">En práctica</option>
             <option value="pending">Pendientes</option>
           </select>
           <select
             aria-label="Filtrar por modo"
             value={modeFilter}
             onChange={(e) => setModeFilter(e.target.value as 'all' | LabMode)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+            className="rl-input rounded-lg px-2.5 py-2 text-xs"
           >
             {(Object.keys(MODE_LABELS) as Array<'all' | LabMode>).map((k) => (
               <option key={k} value={k}>
@@ -188,7 +328,7 @@ export const ChallengeLibraryView: React.FC<ChallengeLibraryViewProps> = ({
             aria-label="Filtrar por competencia"
             value={competencyFilter}
             onChange={(e) => setCompetencyFilter(e.target.value as 'all' | CompetencyAxis)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+            className="rl-input rounded-lg px-2.5 py-2 text-xs"
           >
             {(Object.keys(COMPETENCY_LABELS) as Array<'all' | CompetencyAxis>).map((k) => (
               <option key={k} value={k}>
@@ -202,114 +342,103 @@ export const ChallengeLibraryView: React.FC<ChallengeLibraryViewProps> = ({
             onChange={(e) =>
               setSortBy(e.target.value as 'number' | 'difficulty' | 'duration' | 'score')
             }
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+            className="rl-input rounded-lg px-2.5 py-2 text-xs"
           >
-            <option value="number">Orden: #01 – #30</option>
+            <option value="number">Orden: #01 – #{challenges.length}</option>
             <option value="difficulty">Orden: Dificultad</option>
             <option value="duration">Orden: Duración</option>
             <option value="score">Orden: Mejor Puntuación</option>
           </select>
         </div>
 
-        <div className="flex flex-wrap gap-2 text-xs">
-          {(
-            [
-              { id: 'all', label: 'Duración: Cualquiera' },
-              { id: 'short', label: 'Cortos (<= 18m)' },
-              { id: 'medium', label: 'Medios (19–25m)' },
-              { id: 'long', label: 'Extensos (> 25m)' },
-            ] as const
-          ).map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              onClick={() => setDurationFilter(d.id)}
-              className={`rounded-md px-2.5 py-1 font-mono text-[11px] ${
-                durationFilter === d.id
-                  ? 'bg-cyan-600 text-white'
-                  : 'border border-slate-800 bg-slate-900 text-slate-300'
-              }`}
-            >
-              {d.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: 'all', label: 'Duración: Cualquiera' },
+                { id: 'short', label: 'Cortos (<= 18m)' },
+                { id: 'medium', label: 'Medios (19–25m)' },
+                { id: 'long', label: 'Extensos (> 25m)' },
+              ] as const
+            ).map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => setDurationFilter(d.id)}
+                className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                  durationFilter === d.id ? 'rl-pill-btn-active' : 'rl-pill-btn'
+                }`}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+          <span className="font-mono text-xs tabular-nums rl-text-secondary">
+            Mostrando {filtered.length} de {challenges.length}
+          </span>
         </div>
-      </div>
+      </AcademyCard>
 
       {/* Empty Filter State */}
       {filtered.length === 0 ? (
-        <div className="rl-card rounded-2xl p-8 text-center space-y-3">
-          <div className="text-sm font-semibold text-slate-200">
+        <AcademyCard className="p-8 text-center space-y-3">
+          <div className="text-sm font-semibold rl-text-primary">
             Ningún reto coincide con los filtros seleccionados.
           </div>
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="rounded-lg bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-950"
-          >
+          <AcademyButton variant="primary" size="sm" onClick={resetFilters}>
             Restablecer Filtros
-          </button>
-        </div>
+          </AcademyButton>
+        </AcademyCard>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filtered.map((ch) => {
-            const st = getChallengeStatus(ch);
             const rec = labState.challengeProgress?.[ch.id];
+            const mastery = resolveChallengeMasteryState(rec);
             const bestScore = rec?.bestScore || 0;
             return (
               <article
                 key={ch.id}
-                className="rl-card rounded-2xl p-4 flex flex-col justify-between gap-4 hover:border-slate-600 transition"
+                className="rl-card rounded-2xl p-4 flex flex-col justify-between gap-4 transition-colors"
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
-                    <span className="text-cyan-300 font-semibold">
+                    <span className="font-semibold rl-text-secondary">
                       #{String(ch.number).padStart(2, '0')} · {ch.level.toUpperCase()} · {ch.estimatedMinutes}m
                     </span>
-                    <span
-                      className={`rounded px-2 py-0.5 ${
-                        st === 'passed'
-                          ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/40'
-                          : st === 'in_progress'
-                            ? 'bg-amber-950 text-amber-300 border border-amber-700/40'
-                            : 'bg-slate-900 text-slate-400 border border-slate-800'
-                      }`}
-                    >
-                      {st === 'passed' ? 'Aprobado' : st === 'in_progress' ? 'En progreso' : 'Pendiente'}
-                    </span>
+                    <StatusLabel tone={mastery.tone}>{mastery.label}</StatusLabel>
                   </div>
-                  <h2 className="text-sm font-bold text-slate-100">{ch.title}</h2>
-                  <p className="text-xs text-slate-400 leading-relaxed">{ch.summary}</p>
-                  <div className="flex flex-wrap gap-1 pt-1">
-                    {ch.competencies.map((ax) => (
-                      <span
-                        key={ax}
-                        className="rounded border border-slate-800 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
-                      >
-                        {ax}
-                      </span>
-                    ))}
+                  <h2 className="text-sm font-bold rl-text-primary">{ch.title}</h2>
+                  <p className="text-xs rl-text-secondary leading-relaxed">{ch.summary}</p>
+                  <div className="text-[11px] font-mono rl-text-muted">
+                    {ch.mode === 'a-mano' ? 'Sin andamiaje (A Mano)' : ch.mode === 'refactoring' ? 'Refactoring' : 'Auditoría IA'} ·{' '}
+                    {ch.competencies.join(' · ')}
                   </div>
                 </div>
 
-                <div className="space-y-2 border-t border-slate-800 pt-3">
-                  <div className="flex justify-between font-mono text-[11px] text-slate-400">
+                <div className="rl-border-t space-y-2.5 pt-3">
+                  <div className="flex justify-between font-mono text-[11px] rl-text-secondary tabular-nums">
                     <span>Intentos: {rec?.attempts || 0}</span>
                     <span>Mejor: {bestScore}/100</span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
-                    <div
-                      className={`h-full ${st === 'passed' ? 'bg-emerald-500' : 'bg-cyan-500'}`}
-                      style={{ width: `${bestScore}%` }}
-                    />
-                  </div>
-                  <button
-                    type="button"
+                  <ProgressBar
+                    value={bestScore}
+                    heightClass="h-1.5"
+                    tone={
+                      mastery.state === 'DOMINADO'
+                        ? 'success'
+                        : mastery.state === 'APROBADO'
+                          ? 'accent'
+                          : 'neutral'
+                    }
+                  />
+                  <AcademyButton
+                    variant="secondary"
+                    size="sm"
+                    className="w-full"
                     onClick={() => onOpenChallenge(ch.id)}
-                    className="w-full rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-white"
                   >
-                    Abrir en Workspace
-                  </button>
+                    Abrir en Workspace →
+                  </AcademyButton>
                 </div>
               </article>
             );

@@ -2,10 +2,58 @@ import type {
   ArchitectureWorkspaceRecord,
   BootcampFinalReportRecord,
   BootcampSessionRecord,
+  ChallengeProgressRecord,
   RubricDimensionScore,
   RubricEvaluationResult,
 } from '../../../shared/reactLabMerge';
 import type { AstAuditReport, TestCaseResult } from '../types';
+
+export type CompetencyMasteryState = 'VISTO' | 'PRACTICADO' | 'APROBADO' | 'DOMINADO';
+
+export interface MasteryBadgeMeta {
+  state: CompetencyMasteryState;
+  label: string;
+  tone: 'neutral' | 'warning' | 'accent' | 'success';
+}
+
+export function resolveChallengeMasteryState(
+  record?: Pick<ChallengeProgressRecord, 'passed' | 'bestScore' | 'astBlockers' | 'attempts' | 'lastFiles'>
+): MasteryBadgeMeta {
+  if (!record) {
+    return { state: 'VISTO', label: 'Visto / Pendiente', tone: 'neutral' };
+  }
+  if (record.passed && record.bestScore >= 80 && record.astBlockers === 0) {
+    return { state: 'DOMINADO', label: 'Dominado', tone: 'success' };
+  }
+  if (record.passed) {
+    return { state: 'APROBADO', label: 'Aprobado', tone: 'accent' };
+  }
+  if (record.attempts > 0 || Object.keys(record.lastFiles || {}).length > 0) {
+    return { state: 'PRACTICADO', label: 'En práctica', tone: 'warning' };
+  }
+  return { state: 'VISTO', label: 'Visto / Pendiente', tone: 'neutral' };
+}
+
+export function resolveBootcampSessionMasteryState(
+  record?: Pick<BootcampSessionRecord, 'passed' | 'overallScore' | 'startedAt' | 'activities'>
+): MasteryBadgeMeta {
+  if (!record) {
+    return { state: 'VISTO', label: 'Disponible', tone: 'neutral' };
+  }
+  if (record.passed && (record.overallScore ?? 0) >= 80) {
+    return { state: 'DOMINADO', label: 'Dominado', tone: 'success' };
+  }
+  if (record.passed) {
+    return { state: 'APROBADO', label: 'Aprobado', tone: 'accent' };
+  }
+  const hasAttempt =
+    Boolean(record.startedAt) ||
+    Object.values(record.activities || {}).some((a) => a.attempts > 0);
+  if (hasAttempt) {
+    return { state: 'PRACTICADO', label: 'En curso', tone: 'warning' };
+  }
+  return { state: 'VISTO', label: 'Disponible', tone: 'neutral' };
+}
 
 export interface WrittenRubricSpec {
   minWords: number;

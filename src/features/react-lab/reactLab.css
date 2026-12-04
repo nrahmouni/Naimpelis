@@ -416,7 +416,41 @@
   }
 }
 
-/* Respect reduced motion accessibility preference */
+/* Respect reduced motion and Quiet Mode accessibility preferences */
+.rtv-react-lab-root.rl-quiet-mode *,
+.rtv-react-lab-root.rl-quiet-mode *::before,
+.rtv-react-lab-root.rl-quiet-mode *::after,
+.rtv-react-lab-root.rl-quiet-mode .rl-btn-primary,
+.rtv-react-lab-root.rl-quiet-mode .rl-interactive-tile {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+.rtv-react-lab-root.rl-high-contrast {
+  --rl-border: rgba(203, 213, 225, 0.45);
+  --rl-border-strong: rgba(226, 232, 240, 0.72);
+  --rl-text-secondary: #d1d5db;
+  --rl-text-muted: #9ca3af;
+  --rl-accent: #a78bfa;
+  --rl-accent-text: #ede9fe;
+}
+
+.rtv-react-lab-root.rl-theme-light.rl-high-contrast {
+  --rl-border: #64748b;
+  --rl-border-strong: #0f172a;
+  --rl-text-secondary: #1e293b;
+  --rl-text-muted: #334155;
+  --rl-accent: #4c1d95;
+  --rl-accent-text: #4c1d95;
+}
+
+.rtv-react-lab-root.rl-high-contrast :focus-visible {
+  outline: 3px solid var(--rl-accent);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rtv-react-lab-root *,
   .rtv-react-lab-root *::before,

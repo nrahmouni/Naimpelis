@@ -10,8 +10,14 @@ import {
   computeNextStepRecommendation,
 } from './guidanceEngine';
 import {
+  resolveBootcampSessionMasteryState,
+  resolveChallengeMasteryState,
+} from './evaluationEngine';
+import {
   LAB_SUBVIEWS,
   LEARNING_SUBVIEWS,
+  LIBRARY_PRACTICE_ITEMS,
+  parseReactLabPath,
   PRIMARY_NAV_SECTIONS,
   PROGRESS_SUBVIEWS,
   resolveInitialTabFromSearch,
@@ -190,3 +196,76 @@ describe('Guided Six-Day Bootcamp Stages & Explainable Home Guidance', () => {
     assert.ok(home.primaryAction.challengeId);
   });
 });
+
+describe('20-Point Redesign: Consolidated Routes, 4-State Mastery & SM-2 Metrics', () => {
+  it('consolidates LIBRARY_PRACTICE_ITEMS into 6 tabs and resolves proyectos & reporte aliases', () => {
+    assert.equal(LIBRARY_PRACTICE_ITEMS.length, 6);
+    assert.equal(parseReactLabPath('/react/practica/proyectos').tab, 'challenges');
+    const reportRoute = parseReactLabPath('/react/bootcamp/reporte');
+    assert.equal(reportRoute.tab, 'bootcamp');
+    assert.equal(reportRoute.bootcampMode, 'report');
+  });
+
+  it('resolves 4-state mastery across challenge and bootcamp records', () => {
+    assert.equal(resolveChallengeMasteryState(undefined).state, 'VISTO');
+    assert.equal(
+      resolveChallengeMasteryState({
+        passed: false,
+        bestScore: 40,
+        astBlockers: 0,
+        attempts: 1,
+        lastFiles: {},
+      }).state,
+      'PRACTICADO'
+    );
+    assert.equal(
+      resolveChallengeMasteryState({
+        passed: true,
+        bestScore: 72,
+        astBlockers: 1,
+        attempts: 2,
+        lastFiles: {},
+      }).state,
+      'APROBADO'
+    );
+    assert.equal(
+      resolveChallengeMasteryState({
+        passed: true,
+        bestScore: 92,
+        astBlockers: 0,
+        attempts: 2,
+        lastFiles: {},
+      }).state,
+      'DOMINADO'
+    );
+
+    assert.equal(resolveBootcampSessionMasteryState(undefined).state, 'VISTO');
+    assert.equal(
+      resolveBootcampSessionMasteryState({
+        passed: true,
+        overallScore: 88,
+        startedAt: 1000,
+        activities: {},
+      }).state,
+      'DOMINADO'
+    );
+  });
+
+  it('computes 4-state mastery breakdown and due SM-2 review counts in analytics', () => {
+    const state = createEmptyLabState('RTV-SM2T-0009', 5000);
+    state.flashcards['fc-01'] = {
+      cardId: 'fc-01',
+      easeFactor: 2.5,
+      intervalDays: 1,
+      repetitions: 1,
+      dueAt: 4000,
+      lastReviewedAt: 1000,
+      updatedAt: 1000,
+    };
+    state.adaptiveQuiz.failedQueue = ['q-1'];
+    const summary = computeRealAnalyticsSummary(state, CHALLENGES_CATALOG, 5000);
+    assert.equal(summary.dueSm2ReviewsCount, 2);
+    assert.equal(summary.masteryBreakdown.seen, CHALLENGES_CATALOG.length);
+  });
+});
+
