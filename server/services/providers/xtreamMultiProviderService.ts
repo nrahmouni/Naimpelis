@@ -58,8 +58,10 @@ import {
   sanitizeProviderArtworkUrl,
 } from './xtreamArtworkSeal.ts';
 import {
+  doesRelaxedSeriesTitleMatch,
   doesStrictTitleMatch,
   EXCLUDED_NON_ASIAN_NOW_RE,
+  expandKidsCanonicalAliases,
   extractStrictNormalizedVariants,
   inferProviderChannelCountryAndCategory,
   inferProviderQualityMeta,
@@ -80,7 +82,9 @@ import type { TrackRecord } from '../../extractors/httpHelpers.ts';
 
 export {
   decryptOpaqueArtworkToken,
+  doesRelaxedSeriesTitleMatch,
   encryptOpaqueArtworkToken,
+  expandKidsCanonicalAliases,
   sanitizeProviderArtworkUrl,
   extractStrictNormalizedVariants,
   inferProviderQualityMeta,
@@ -1437,6 +1441,76 @@ export function getCuratedWarmProviderSeries(limit = 30): ProviderSeriesItem[] {
   return out;
 }
 
+const KIDS_CATEGORY_OR_TITLE_RE =
+  /\b(?:infantil|ninos|niños|dibujos|kids|cartoon|disney|pixar|nick\b|nickelodeon|clan|boing|animacion|animación|bob\s*esponja|spongebob|doraemon|tom\s*(?:y|&|and)\s*jerry|peppa\s*pig|bluey|patrulla\s*canina|paw\s*patrol|shin\s*chan|pocoyo|pocoyó|masha|ladybug|gumball|phineas|gravity\s*falls|pokemon|pokémon|pitufos|scooby|ben\s*10|heidi|inazuma|oliver\s*y\s*benji|supernenas|pj\s*masks|looney\s*tunes|mickey|ninjago)\b/i;
+
+const KIDS_EXCLUDE_ADULT_RE =
+  /\b(?:xxx|adult|18\+|terror|horror|erotic|hentai|rick\s*(?:y|&|and)\s*morty|south\s*park|family\s*guy|padre\s*de\s*familia|bojack|invincible|hazbin|berserk|castlevania|chainsaw)\b/i;
+
+export function getCuratedWarmProviderKidsSeries(limit = 48): ProviderSeriesItem[] {
+  const catalogs = getAllWarmProviderCatalogs();
+  if (catalogs.length === 0) return [];
+  const candidates: Array<{ item: ProviderSeriesItem; score: number }> = [];
+  for (const cat of catalogs) {
+    for (const item of cat.seriesList) {
+      const hay = `${item.categoryName} ${item.name}`;
+      if (!KIDS_CATEGORY_OR_TITLE_RE.test(hay) || KIDS_EXCLUDE_ADULT_RE.test(hay)) continue;
+      const lang = inferProviderTrackLang(item.categoryName, item.name);
+      if (lang !== 'ES' && lang !== 'LAT' && lang !== 'CAT') continue;
+      const qMeta = inferProviderQualityMeta(item.name, item.categoryName);
+      const isClassicHero =
+        /\b(?:bob\s*esponja|doraemon|tom\s*(?:y|&|and)\s*jerry|bluey|peppa\s*pig|patrulla\s*canina|shin\s*chan|pocoyo|masha|ladybug|gumball|pokemon|dragon\s*ball|phineas|gravity\s*falls)\b/i.test(
+          item.name
+        );
+      const langBonus = lang === 'ES' ? 700 : lang === 'CAT' ? 420 : 220;
+      candidates.push({
+        item,
+        score: langBonus + qMeta.score + (isClassicHero ? 450 : 0),
+      });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  const out: ProviderSeriesItem[] = [];
+  const seen = new Set<string>();
+  for (const { item } of candidates) {
+    const norm = normalizeProviderSearchText(item.name);
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(item);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export function getCuratedWarmProviderKidsMovies(limit = 36): ProviderMovieItem[] {
+  const catalogs = getAllWarmProviderCatalogs();
+  if (catalogs.length === 0) return [];
+  const candidates: Array<{ item: ProviderMovieItem; score: number }> = [];
+  for (const cat of catalogs) {
+    for (const item of cat.vodStreams) {
+      const hay = `${item.categoryName} ${item.name}`;
+      if (!KIDS_CATEGORY_OR_TITLE_RE.test(hay) || KIDS_EXCLUDE_ADULT_RE.test(hay)) continue;
+      const lang = inferProviderTrackLang(item.categoryName, item.name);
+      if (lang !== 'ES' && lang !== 'LAT' && lang !== 'CAT') continue;
+      const qMeta = inferProviderQualityMeta(item.name, item.categoryName);
+      const extBonus = item.ext === 'mp4' || item.ext === 'm3u8' ? 80 : 0;
+      const langBonus = lang === 'ES' ? 680 : lang === 'CAT' ? 400 : 200;
+      candidates.push({ item, score: langBonus + qMeta.score + extBonus });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  const out: ProviderMovieItem[] = [];
+  const seen = new Set<string>();
+  for (const { item } of candidates) {
+    const norm = normalizeProviderSearchText(item.name);
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(item);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 export function getCuratedWarmProviderLiveChannels(limit = 36): ProviderLiveItem[] {
   const catalogs = getAllWarmProviderCatalogs();
   if (catalogs.length === 0) return [];
@@ -2001,8 +2075,9 @@ export async function findBestWarmProviderStreams(opts: {
   }
   if (catalogs.length === 0) return [];
 
+  const expandedHints = expandKidsCanonicalAliases(opts.titleHints);
   const targetHintSet = new Set<string>();
-  for (const h of opts.titleHints) {
+  for (const h of expandedHints) {
     const parsed = extractStrictNormalizedVariants(h);
     for (const v of parsed.variants) {
       if (v.length >= 1) targetHintSet.add(v);
@@ -2102,11 +2177,15 @@ export async function findBestWarmProviderStreams(opts: {
   for (const cat of catalogs) {
     for (const item of cat.seriesList) {
       const strict = doesStrictTitleMatch(item.name, item.year, targetHintSet, targetYear);
-      if (!strict.matched) continue;
+      const relaxed = !strict.matched
+        ? doesRelaxedSeriesTitleMatch(item.name, targetHintSet)
+        : null;
+      const match = strict.matched ? strict : relaxed;
+      if (!match || !match.matched) continue;
       const meta = scoreLangAndQuality(item.name, item.categoryName, 'mp4');
       seriesCandidates.push({
         item,
-        score: strict.score + meta.bonus,
+        score: match.score + meta.bonus,
         lang: meta.lang,
         quality: meta.quality,
       });
@@ -2114,7 +2193,7 @@ export async function findBestWarmProviderStreams(opts: {
   }
 
   seriesCandidates.sort((a, b) => b.score - a.score);
-  const topSeries = seriesCandidates.slice(0, 8);
+  const topSeries = seriesCandidates.slice(0, 12);
   const infoResults = await Promise.all(
     topSeries.map(({ item }) =>
       fetchProviderSeriesInfo(item.providerId, item.seriesId).catch(() => null)
@@ -2127,6 +2206,8 @@ export async function findBestWarmProviderStreams(opts: {
     lang: ProviderTrackLang;
     quality: ProviderQualityMeta;
     score: number;
+    matchedSeason: number;
+    matchedEpisode: number;
   }> = [];
 
   for (let i = 0; i < infoResults.length; i++) {
@@ -2134,7 +2215,32 @@ export async function findBestWarmProviderStreams(opts: {
     const cand = topSeries[i];
     if (!info) continue;
     const seasonEps = info.episodesBySeason[String(season)] || [];
-    const ep = seasonEps.find((e) => e.episodeNum === episode);
+    let ep = seasonEps.find((e) => e.episodeNum === episode) || null;
+    let exactMatchBonus = 220;
+    let matchedSeason = season;
+    let matchedEpisode = episode;
+
+    // Fallback 1: positional episode in same season (common when episode_num starts at 0 or skips)
+    if (!ep && seasonEps.length > 0 && episode >= 1 && episode <= seasonEps.length) {
+      ep = seasonEps[episode - 1] || null;
+      exactMatchBonus = 110;
+      if (ep) matchedEpisode = ep.episodeNum || episode;
+    }
+
+    // Fallback 2: flat season 1 or first available season for kids/cartoon anthologies (Bob Esponja, Doraemon, Tom & Jerry)
+    if (!ep) {
+      const seasonKeys = Object.keys(info.episodesBySeason).sort((a, b) => Number(a) - Number(b));
+      const flatPool = info.episodesBySeason['1'] || (seasonKeys[0] ? info.episodesBySeason[seasonKeys[0]] : []) || [];
+      if (flatPool.length > 0) {
+        const byNum = flatPool.find((e) => e.episodeNum === episode);
+        const byIdx = flatPool[Math.min(flatPool.length - 1, Math.max(0, episode - 1))];
+        ep = byNum || byIdx || flatPool[0] || null;
+        exactMatchBonus = byNum ? 70 : -60;
+        matchedSeason = Number(seasonKeys[0] || 1) || 1;
+        matchedEpisode = ep?.episodeNum || episode;
+      }
+    }
+
     if (!ep) continue;
     const epQuality = inferProviderQualityMeta(`${cand.item.name} ${ep.title}`, cand.item.categoryName);
     const meta = scoreLangAndQuality(`${cand.item.name} ${ep.title}`, cand.item.categoryName, ep.ext);
@@ -2143,19 +2249,21 @@ export async function findBestWarmProviderStreams(opts: {
       seriesItem: cand.item,
       lang: cand.lang,
       quality: epQuality.score >= cand.quality.score ? epQuality : cand.quality,
-      score: cand.score + meta.bonus,
+      score: cand.score + meta.bonus + exactMatchBonus,
+      matchedSeason,
+      matchedEpisode,
     });
   }
 
   episodeCandidates.sort((a, b) => b.score - a.score);
-  for (const { ep, seriesItem, lang, quality } of episodeCandidates) {
+  for (const { ep, seriesItem, lang, quality, matchedSeason, matchedEpisode } of episodeCandidates) {
     if (seenUrls.has(ep.playbackUrl)) continue;
     seenUrls.add(ep.playbackUrl);
     const extUpper = String(ep.ext || 'mp4').toUpperCase();
     const formatTag = extUpper === 'MKV' || extUpper === 'AVI' ? ` · ${extUpper}` : extUpper === 'M3U8' ? ' · HLS' : '';
     tracks.push({
       id: `provider-${ep.id}`,
-      label: `${seriesItem.providerName} · ${quality.qualityLabel}${formatTag} · ${season}x${String(episode).padStart(2, '0')}`,
+      label: `${seriesItem.providerName} · ${quality.qualityLabel}${formatTag} · ${matchedSeason}x${String(matchedEpisode).padStart(2, '0')}`,
       lang,
       quality: quality.qualityLabel,
       sourceUrl: ep.playbackUrl,

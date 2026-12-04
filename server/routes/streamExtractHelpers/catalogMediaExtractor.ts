@@ -26,7 +26,10 @@ import {
 } from '../../extractors/clipboxDirectExtractor.ts';
 import { extractVidRockHlsTracks } from '../../extractors/bingetrixHelpers/vidBuzzAndRockExtractors.ts';
 import { channelHealthMonitor } from '../../services/channelHealthMonitor.ts';
-import { findBestWarmProviderStreams } from '../../services/providers/xtreamMultiProviderService.ts';
+import {
+  expandKidsCanonicalAliases,
+  findBestWarmProviderStreams,
+} from '../../services/providers/xtreamMultiProviderService.ts';
 import {
   buildFallbackCatalogResult,
   resolveCatalogMediaMetadata,
@@ -155,7 +158,7 @@ export async function handleCatalogMediaExtract(
     episodeAirDate,
     resolvedEpisodeTitle,
     isUnreleasedEpisode,
-    combinedTitleHints,
+    combinedTitleHints: rawCombinedTitleHints,
     effectiveYearForExtract,
     shouldQueryVest,
   } = await resolveCatalogMediaMetadata({
@@ -177,6 +180,8 @@ export async function handleCatalogMediaExtract(
     externalEmbedTvMatch,
     externalEmbedMovieMatch,
   });
+
+  const combinedTitleHints = expandKidsCanonicalAliases(rawCombinedTitleHints);
 
   if (isUnreleasedEpisode) {
     if (sendUnavailable) {
@@ -412,7 +417,6 @@ export async function handleCatalogMediaExtract(
         })
       : Promise.resolve();
   const spanishSeriesP =
-    effectiveMediaType === 'tv' &&
     combinedTitleHints.length > 0 &&
     (preferLang !== 'EN' || tmdbOriginalLanguage === 'es' || String(resolvedTmdbId || '') === '35338')
       ? withExtractTimeout(
@@ -422,6 +426,7 @@ export async function handleCatalogMediaExtract(
             season: effectiveSeason,
             episode: effectiveEpisode,
             titleHints: combinedTitleHints,
+            preferLang,
           }),
           6000,
           [] as TrackRecord[]

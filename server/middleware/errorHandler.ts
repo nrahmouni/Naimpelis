@@ -64,14 +64,16 @@ export interface SlidingRateLimiterOptions {
   skip?: (req: express.Request) => boolean;
 }
 
+const MAX_RATE_LIMIT_BUCKETS = 10_000;
+
 export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOptions) {
   const buckets = new Map<string, RateBucket>();
   const { maxRequests, windowMs, keyPrefix = 'api', skip } = options;
   const maxRequestsHeader = String(maxRequests);
   let lastPrunedAt = 0;
 
-  const pruneExpired = (now: number) => {
-    if (buckets.size < 4000 || now - lastPrunedAt < 30_000) return;
+  const pruneExpired = (now: number, force = false) => {
+    if (!force && (buckets.size < 4000 || now - lastPrunedAt < 30_000)) return;
     lastPrunedAt = now;
     for (const [k, v] of buckets.entries()) {
       if (now >= v.resetAt) buckets.delete(k);
@@ -100,15 +102,19 @@ export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOption
     }
     if (!clientIp) clientIp = 'unknown';
 
-    const rawGuestId = req.headers['x-riffan-user-id'];
-    const guestId =
-      typeof rawGuestId === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(rawGuestId.trim())
-        ? rawGuestId.trim()
-        : '';
-    const key = guestId ? `${keyPrefix}:${clientIp}:${guestId}` : `${keyPrefix}:${clientIp}`;
+    // Key strictly on client IP so callers cannot bypass limits by rotating X-Riffan-User-Id
+    const key = `${keyPrefix}:${clientIp}`;
     let bucket = buckets.get(key);
 
     if (!bucket || now >= bucket.resetAt) {
+      if (buckets.size >= MAX_RATE_LIMIT_BUCKETS) {
+        pruneExpired(now, true);
+        while (buckets.size >= MAX_RATE_LIMIT_BUCKETS) {
+          const oldestKey = buckets.keys().next().value;
+          if (oldestKey === undefined) break;
+          buckets.delete(oldestKey);
+        }
+      }
       const resetAt = now + windowMs;
       bucket = { count: 0, resetAt, resetHeader: String(Math.ceil(resetAt / 1000)) };
       buckets.set(key, bucket);

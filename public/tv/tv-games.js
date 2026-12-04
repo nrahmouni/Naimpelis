@@ -5,22 +5,30 @@ var TV_PENALTY_BEST_KEY = 'naim_tv_penalty_best_v1';
 var tvGameKeyHandler = null;
 var tvGameKeyUpHandler = null;
 function playTvGameBeep(freq, durSec, typeName, gainVal) {
-try {
-var AC = window.AudioContext || window.webkitAudioContext;
-if (!AC) return;
-if (!TV_GAME_CTX_AUDIO) TV_GAME_CTX_AUDIO = new AC();
-if (TV_GAME_CTX_AUDIO.state === 'suspended' && TV_GAME_CTX_AUDIO.resume) TV_GAME_CTX_AUDIO.resume();
-var osc = TV_GAME_CTX_AUDIO.createOscillator();
-var g = TV_GAME_CTX_AUDIO.createGain();
-osc.type = typeName || 'sine';
-osc.frequency.value = freq || 440;
-g.gain.value = gainVal || 0.08;
-osc.connect(g); g.connect(TV_GAME_CTX_AUDIO.destination);
-var now = TV_GAME_CTX_AUDIO.currentTime;
-osc.start(now);
-g.gain.exponentialRampToValueAtTime(0.001, now + (durSec || 0.14));
-osc.stop(now + (durSec || 0.14));
-} catch (e) {}
+  try {
+    if (window.TV_AUDIO && typeof window.TV_AUDIO.playSfx === 'function') {
+      var f = Number(freq || 440);
+      if (f >= 950) window.TV_AUDIO.playSfx('coin', 0.85);
+      else if (f <= 250 && typeName === 'sawtooth') window.TV_AUDIO.playSfx('wrong', 0.8);
+      else if (f >= 600) window.TV_AUDIO.playSfx('click', 0.72);
+      else window.TV_AUDIO.playSfx('jump', 0.72);
+      return;
+    }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!TV_GAME_CTX_AUDIO) TV_GAME_CTX_AUDIO = new AC();
+    if (TV_GAME_CTX_AUDIO.state === 'suspended' && TV_GAME_CTX_AUDIO.resume) TV_GAME_CTX_AUDIO.resume();
+    var osc = TV_GAME_CTX_AUDIO.createOscillator();
+    var g = TV_GAME_CTX_AUDIO.createGain();
+    osc.type = typeName || 'sine';
+    osc.frequency.value = freq || 440;
+    g.gain.value = gainVal || 0.08;
+    osc.connect(g); g.connect(TV_GAME_CTX_AUDIO.destination);
+    var now = TV_GAME_CTX_AUDIO.currentTime;
+    osc.start(now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (durSec || 0.14));
+    osc.stop(now + (durSec || 0.14));
+  } catch (e) {}
 }
 function isTvGameActive() {
 return Boolean(TV_GAME_ACTIVE);
@@ -105,6 +113,9 @@ return false;
 }
 window.handleTvGameKeyUp = handleTvGameKeyUp;
 function closeTvGame() {
+if (window.TV_AUDIO && typeof window.TV_AUDIO.stopBgm === 'function') {
+  window.TV_AUDIO.stopBgm();
+}
 if (TV_GAME_RAF) {
 cancelAnimationFrame(TV_GAME_RAF);
 TV_GAME_RAF = null;
@@ -135,6 +146,18 @@ window.closeTvPenaltyGame();
 if (TV_GAME_ACTIVE === 'tvtrivia' && typeof window.closeTvTriviaGame === 'function') {
 window.closeTvTriviaGame();
 }
+if (typeof window.closeTvKids5Game === 'function') {
+window.closeTvKids5Game();
+}
+if (typeof window.closeFlemishGame === 'function') {
+window.closeFlemishGame();
+}
+if (typeof window.closeMagicCamPartyGame === 'function') {
+window.closeMagicCamPartyGame();
+}
+if (typeof window.closeCouchPlayGame === 'function') {
+window.closeCouchPlayGame();
+}
 if (typeof window.closeTvRetroGame === 'function') {
 window.closeTvRetroGame();
 }
@@ -155,6 +178,50 @@ if (firstCard && firstCard.focus) firstCard.focus();
 }
 window.closeTvGame = closeTvGame;
 function getTvCardSvg(gameId) {
+if (gameId === 'flemishkids') {
+return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
+'<rect x="0" y="0" width="80" height="92" fill="#111827"/><rect x="80" y="0" width="80" height="92" fill="#FACC15"/><rect x="160" y="0" width="80" height="92" fill="#EF4444"/>' +
+'<rect x="20" y="14" width="200" height="64" rx="14" fill="rgba(15,23,42,0.82)" stroke="#FACC15" stroke-width="3"/>' +
+'<circle cx="62" cy="46" r="20" fill="#F59E0B" stroke="#FFF" stroke-width="2.5"/><circle cx="56" cy="43" r="2.5" fill="#111827"/><circle cx="68" cy="43" r="2.5" fill="#111827"/>' +
+'<text x="148" y="42" text-anchor="middle" font-size="16" font-weight="900" fill="#FACC15">VLAAMS</text>' +
+'<text x="148" y="61" text-anchor="middle" font-size="12" font-weight="800" fill="#FFFFFF">5–12 · 1P / 2P</text></svg>';
+}
+if (gameId === 'superkart') {
+return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
+'<defs><linearGradient id="gSK" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FB923C"/><stop offset="100%" stop-color="#EF4444"/></linearGradient></defs>' +
+'<rect x="0" y="54" width="240" height="38" fill="#1E293B"/><polygon points="78,54 162,54 220,92 20,92" fill="#334155"/>' +
+'<rect x="117" y="58" width="6" height="14" fill="#FDE047"/><rect x="117" y="76" width="6" height="14" fill="#FDE047"/>' +
+'<rect x="86" y="42" width="68" height="28" rx="9" fill="url(#gSK)" stroke="#FFF" stroke-width="2.5"/>' +
+'<circle cx="96" cy="70" r="9" fill="#0F172A" stroke="#CBD5E1" stroke-width="2"/><circle cx="144" cy="70" r="9" fill="#0F172A" stroke="#CBD5E1" stroke-width="2"/>' +
+'<circle cx="120" cy="34" r="12" fill="#FACC15" stroke="#FFF" stroke-width="2"/></svg>';
+}
+if (gameId === 'dinojump') {
+return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
+'<rect x="0" y="66" width="240" height="26" fill="#15803D"/><rect x="0" y="62" width="240" height="8" fill="#4ADE80"/>' +
+'<rect x="130" y="42" width="64" height="12" rx="5" fill="#16A34A" stroke="#86EFAC" stroke-width="2"/>' +
+'<circle cx="162" cy="26" r="9" fill="#FACC15"/><rect x="52" y="34" width="32" height="30" rx="9" fill="#22C55E" stroke="#FFF" stroke-width="2.5"/>' +
+'<circle cx="72" cy="44" r="3" fill="#0F172A"/></svg>';
+}
+if (gameId === 'oceanquest') {
+return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
+'<rect x="0" y="0" width="240" height="92" fill="#0369A1" opacity="0.45"/>' +
+'<circle cx="182" cy="28" r="10" fill="none" stroke="#BAE6FD" stroke-width="2.5"/><circle cx="158" cy="46" r="6" fill="none" stroke="#BAE6FD" stroke-width="2"/>' +
+'<rect x="64" y="34" width="76" height="34" rx="17" fill="#FACC15" stroke="#FFF" stroke-width="2.5"/>' +
+'<circle cx="108" cy="51" r="9" fill="#38BDF8" stroke="#FFF" stroke-width="2"/><rect x="92" y="22" width="16" height="14" rx="4" fill="#F59E0B"/></svg>';
+}
+if (gameId === 'spacehero') {
+return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
+'<circle cx="44" cy="22" r="2.5" fill="#FFF"/><circle cx="196" cy="20" r="3" fill="#FDE047"/><circle cx="176" cy="68" r="2.5" fill="#38BDF8"/>' +
+'<polygon points="74,46 138,28 122,46 138,64" fill="#38BDF8" stroke="#FFF" stroke-width="2.5"/>' +
+'<rect x="148" y="43" width="24" height="6" rx="3" fill="#FACC15"/><circle cx="196" cy="46" r="16" fill="#EC4899" stroke="#FBCFE8" stroke-width="2.5"/></svg>';
+}
+if (gameId === 'farmmatch') {
+return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
+'<rect x="34" y="16" width="48" height="60" rx="10" fill="#4F46E5" stroke="#FACC15" stroke-width="3"/>' +
+'<rect x="96" y="16" width="48" height="60" rx="10" fill="#FFFFFF" stroke="#4ADE80" stroke-width="3"/>' +
+'<rect x="158" y="16" width="48" height="60" rx="10" fill="#4F46E5" stroke="#A5B4FC" stroke-width="2"/>' +
+'<circle cx="120" cy="46" r="14" fill="#FACC15"/></svg>';
+}
 if (gameId === 'racing3d') {
 return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
 '<defs><linearGradient id="gR" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#7C3AED"/></linearGradient></defs>' +
@@ -327,6 +394,55 @@ hero.innerHTML =
 container.appendChild(hero);
 var games = [
 {
+id: 'magiccam', cls: 'tvtrivia',
+badge: 'NUEVO PARTY · Cámara Móvil en Vivo · 4 Modos',
+title: 'Magic Cam Party TV · Cámara + Caricaturas',
+desc: 'Conecta la cámara trasera del móvil a la tele: dibuja en vivo, pon máscaras 3D, caricaturas, juego Kinect de estrellas y Fotomatón 3-2-1.',
+cta: 'Conectar Cámara y Jugar'
+},
+{
+id: 'flemishkids', cls: 'tvtrivia',
+badge: 'PRO EDUCATIVO · 5–12 Años · 1P / 2P Turnos · Voz Sin IA',
+title: 'Vlaams Avontuur · Aprende Flamenco',
+desc: 'Crea tu avatar (personaje, ropa, bandera y mascota) y domina flamenco con 6 niveles: palabras, animales, mates, banderas y frases.',
+cta: 'Crear Avatar y Jugar'
+},
+{
+id: 'superkart', cls: 'racing',
+badge: 'NUEVO KIDS · 4 Pilotos · 3 Circuitos · 5 Niveles',
+title: 'Super Kart Aventura',
+desc: 'Elige piloto, circuito (Tropical, Chuches o Volcán) y corre 5 copas recogiendo monedas y turbos con el mando TV.',
+cta: 'Elegir Piloto y Correr'
+},
+{
+id: 'dinojump', cls: 'soccer',
+badge: 'NUEVO KIDS · 4 Héroes · 3 Mundos · 5 Niveles',
+title: 'Dino Salto Mundial',
+desc: 'Plataformas coloridas con doble salto, estrellas, enemigos saltables y 3 mundos (Jungla, Glaciar y Nubes).',
+cta: 'Saltar a la Aventura'
+},
+{
+id: 'oceanquest', cls: 'space',
+badge: 'NUEVO KIDS · 4 Exploradores · 3 Océanos · 5 Niveles',
+title: 'Submarino Tesoro Marino',
+desc: 'Bucea por Arrecifes, Barcos Pirata o el Abismo Neón atrapando perlas y lanzando burbujas mágicas con OK.',
+cta: 'Explorar Océano'
+},
+{
+id: 'spacehero', cls: 'hexgl',
+badge: 'NUEVO KIDS · 4 Naves · 3 Galaxias · Jefe Final',
+title: 'Patrulla Galáctica Kids',
+desc: 'Pilota tu nave con disparo automático, Mega-Rayo en OK y derrota al Jefe Galáctico en los 5 niveles.',
+cta: 'Despegar Misión'
+},
+{
+id: 'farmmatch', cls: 'tvtrivia',
+badge: 'NUEVO KIDS · 4 Mascotas · 3 Colecciones · 5 Niveles',
+title: 'Granja Mágica Memoria',
+desc: 'Juego de memoria súper visual con Animales, Dinosaurios o Espacio, 5 niveles progresivos y 3 estrellas.',
+cta: 'Jugar Memoria'
+},
+{
 id: 'racing3d', cls: 'racing',
 badge: '3D Split Screen 2P · Volante QR',
 title: 'Nitro GP 3D · 1P / 2P',
@@ -431,8 +547,109 @@ grid.appendChild(btn);
 })(games[i]);
 }
 container.appendChild(grid);
+renderCouchPlaySectionInto(container);
 }
 window.renderTvGamesCatalogInto = renderTvGamesCatalogInto;
+
+function getCouchPlayApiOrigin() {
+if (window.__RIFFAN_API_ORIGIN__) return window.__RIFFAN_API_ORIGIN__;
+if (window.location && /^https?:/i.test(window.location.protocol)) return window.location.origin;
+return '';
+}
+
+function buildCouchPlayCards(listGrid, list) {
+if (!listGrid || !list || !list.length) return;
+listGrid.innerHTML = '';
+for (var c = 0; c < list.length; c++) {
+(function (cg) {
+var card = document.createElement('button');
+card.type = 'button';
+card.className = 'tv-game-card';
+card.tabIndex = 0;
+card.setAttribute('data-tv-couchplay', cg.id || cg.url);
+var coverMarkup = cg.coverUrl
+? '<img src="' + escapeHtml(cg.coverUrl) + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block;border-radius:10px;" />'
+: '<div style="width:100%;height:100%;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;font-size:20px;font-weight:900;color:#E9D5FF;background:linear-gradient(135deg,#3B0764,#1E1B4B);">' + escapeHtml(String(cg.title || 'CP').slice(0, 14)) + '</div>';
+card.innerHTML =
+'<div class="tv-game-card-stage hexgl" style="padding:12px;height:146px;">' +
+'<div class="tv-game-badge-row"><span class="tv-game-badge" style="background:#7C3AED;">ITCH.IO · ' + escapeHtml(cg.genre || 'Web') + '</span></div>' +
+'<div style="width:100%;height:88px;overflow:hidden;border-radius:10px;background:#090D1F;">' + coverMarkup + '</div>' +
+'</div>' +
+'<div class="tv-game-card-body">' +
+'<div class="tv-game-card-title">' + escapeHtml(cg.title || 'CouchPlay') + '</div>' +
+'<div class="tv-game-card-desc">' + escapeHtml(cg.description || ('Por ' + (cg.author || 'Couchplay TV'))) + '</div>' +
+'<span class="tv-game-card-cta">Jugar Gratis en TV</span>' +
+'</div>';
+card.onclick = function () { lastHubFocusedEl = card; openCouchPlayTvGame(cg); };
+listGrid.appendChild(card);
+})(list[c]);
+}
+}
+
+function renderCouchPlaySectionInto(container) {
+if (!container) return;
+var hdr = document.createElement('div');
+hdr.className = 'tv-games-hero';
+hdr.style.marginTop = '14px';
+hdr.style.marginBottom = '18px';
+hdr.innerHTML =
+'<div>' +
+'<div class="tv-game-badge" style="margin-bottom:8px;background:#991B1B;">COUCHPLAY TV · CATÁLOGO LIVE ITCH.IO</div>' +
+'<div class="tv-games-hero-title">CouchPlay TV Arcade · Juegos Web Sin Descargas</div>' +
+'<div class="tv-games-hero-sub" id="cp-catalog-sub">Cargando todos los juegos HTML5 directamente desde couchplaytv.itch.io...</div>' +
+'</div>';
+container.appendChild(hdr);
+
+var cpGrid = document.createElement('div');
+cpGrid.className = 'tv-games-grid';
+cpGrid.id = 'tv-couchplay-grid';
+cpGrid.innerHTML = '<div style="padding:18px;color:#A78BFA;font-size:16px;font-weight:700;">Sincronizando juegos de CouchPlay TV...</div>';
+container.appendChild(cpGrid);
+
+if (window.__COUCHPLAY_CACHE__ && window.__COUCHPLAY_CACHE__.length) {
+var subCached = document.getElementById('cp-catalog-sub');
+if (subCached) subCached.textContent = window.__COUCHPLAY_CACHE__.length + ' juegos web listos para jugar con mando, teclado o gamepad.';
+buildCouchPlayCards(cpGrid, window.__COUCHPLAY_CACHE__);
+return;
+}
+
+var xhr = new XMLHttpRequest();
+xhr.open('GET', getCouchPlayApiOrigin() + '/api/games/couchplay', true);
+xhr.timeout = 10000;
+xhr.onreadystatechange = function () {
+if (xhr.readyState !== 4) return;
+try {
+if (xhr.status >= 200 && xhr.status < 300) {
+var payload = JSON.parse(xhr.responseText);
+if (payload && payload.games && payload.games.length) {
+window.__COUCHPLAY_CACHE__ = payload.games;
+var subEl = document.getElementById('cp-catalog-sub');
+if (subEl) subEl.textContent = payload.games.length + ' juegos web cargados directo de couchplaytv.itch.io (' + (payload.source || 'live') + ').';
+buildCouchPlayCards(cpGrid, payload.games);
+return;
+}
+}
+} catch (err) {}
+var subErr = document.getElementById('cp-catalog-sub');
+if (subErr) subErr.textContent = 'No se pudo cargar CouchPlay TV ahora mismo.';
+cpGrid.innerHTML = '';
+};
+xhr.send(null);
+}
+
+function openCouchPlayTvGame(gameObj) {
+closeTvGame();
+if (typeof unlockAudio === 'function') unlockAudio();
+var scr = document.getElementById('tv-games-screen');
+if (!scr || !gameObj) return;
+TV_GAME_ACTIVE = 'couchplay';
+scr.style.display = '-webkit-flex';
+scr.style.display = 'flex';
+if (typeof window.startCouchPlayGame === 'function') {
+window.startCouchPlayGame(scr, gameObj);
+}
+}
+window.openCouchPlayTvGame = openCouchPlayTvGame;
 function openTvGame(gameId) {
 closeTvGame();
 if (typeof unlockAudio === 'function') unlockAudio();
@@ -441,6 +658,32 @@ if (!scr) return;
 TV_GAME_ACTIVE = gameId;
 scr.style.display = '-webkit-flex';
 scr.style.display = 'flex';
+if (gameId === 'magiccam' && typeof window.startMagicCamPartyGame === 'function') {
+window.startMagicCamPartyGame(scr); return;
+}
+if (gameId === 'flemishkids' && typeof window.startFlemishGame === 'function') {
+window.startFlemishGame(scr); return;
+}
+if (gameId === 'superkart') {
+var fnKart = window.startSuperKartGame || window.startKidsKartGame;
+if (typeof fnKart === 'function') { fnKart(scr); return; }
+}
+if (gameId === 'dinojump') {
+var fnDino = window.startDinoJumpGame || window.startKidsDinoGame;
+if (typeof fnDino === 'function') { fnDino(scr); return; }
+}
+if (gameId === 'oceanquest') {
+var fnOcean = window.startOceanQuestGame || window.startKidsOceanGame;
+if (typeof fnOcean === 'function') { fnOcean(scr); return; }
+}
+if (gameId === 'spacehero') {
+var fnSpace = window.startSpaceHeroGame || window.startKidsSpaceGame;
+if (typeof fnSpace === 'function') { fnSpace(scr); return; }
+}
+if (gameId === 'farmmatch') {
+var fnMem = window.startFarmMatchGame || window.startKidsMemoryGame;
+if (typeof fnMem === 'function') { fnMem(scr); return; }
+}
 if (gameId === 'racing3d' && typeof window.startTvRacingGame === 'function') {
 window.startTvRacingGame(scr); return;
 }
@@ -478,8 +721,19 @@ if (gameId === 'arkanoid' && typeof window.startArkanoidGame === 'function') { w
 if (gameId === 'invaders' && typeof window.startInvadersGame === 'function') { window.startInvadersGame(scr); return; }
 if (gameId === 'hexgl' && typeof window.startHexGlGame === 'function') { window.startHexGlGame(scr); return; }
 if (gameId === 'tvtrivia' && typeof window.startTvTriviaGame === 'function') { window.startTvTriviaGame(scr); return; }
-if (typeof window.startHeadSoccerGame === 'function') {
-window.startHeadSoccerGame(scr);
+if (gameId === 'headsoccer' && typeof window.startHeadSoccerGame === 'function') {
+window.startHeadSoccerGame(scr); return;
 }
+scr.innerHTML =
+'<div style="position:absolute;top:0;left:0;right:0;bottom:0;display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;background:#090D1F;color:#FFF;padding:40px;text-align:center;">' +
+'<div style="font-size:40px;font-weight:900;margin-bottom:14px;">Actualizando juego en tu TV...</div>' +
+'<div style="font-size:20px;color:#CBD5E1;margin-bottom:28px;">Pulsa Actualizar para cargar la última versión OTA sin reinstalar.</div>' +
+'<button type="button" class="tv-btn-primary" id="tv-game-reload-ota" tabindex="0" style="font-size:22px;padding:16px 32px;margin-bottom:12px;">↻ Actualizar App ahora</button>' +
+'<button type="button" class="tv-btn" id="tv-game-back-err" tabindex="0" style="font-size:20px;padding:14px 28px;">Volver</button>' +
+'</div>';
+var bR = document.getElementById('tv-game-reload-ota');
+var bE = document.getElementById('tv-game-back-err');
+if (bR) { bR.onclick = function () { window.location.reload(true); }; bR.focus(); }
+if (bE) { bE.onclick = function () { closeTvGame(); }; }
 }
 window.openTvGame = openTvGame;

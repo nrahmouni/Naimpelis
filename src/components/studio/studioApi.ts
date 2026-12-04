@@ -1,18 +1,23 @@
 import type { CatalogMovie, TvSeriesDetails } from '../../types';
 import type {
   AiDirectorPlan,
+  CloudStudioProjectSummary,
+  DriveQuotaInfo,
   StudioActiveRecording,
   StudioAiDirectorCategory,
   StudioAiDirectorTone,
   StudioAspectRatio,
   StudioAsset,
+  StudioAudioCleanPreset,
   StudioBootstrapResponse,
   StudioClipAnalysis,
   StudioClipSourceKind,
   StudioColorGrade,
   StudioCropMode,
   StudioResolution,
+  StudioScorebugOverlay,
   StudioTransition,
+  ZeroAiHighlightCandidate,
 } from './studioTypes';
 
 export interface StudioAuthSession {
@@ -323,6 +328,30 @@ export async function analyzeStudioClip(
   };
 }
 
+export async function importVodClipToStudio(
+  token: string,
+  payload: {
+    streamUrl: string;
+    title: string;
+    startSec?: number;
+    durationSec?: number;
+    aspectRatio?: '16:9' | '9:16';
+    cropMode?: 'letterbox' | 'smart_pan';
+    category?: string;
+  }
+): Promise<StudioAsset> {
+  const data = await studioFetchJson<{ asset: StudioAsset }>(
+    '/api/studio/import-vod',
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+  return data.asset;
+}
+
 export async function renderStudioProject(
   token: string,
   payload: {
@@ -336,6 +365,11 @@ export async function renderStudioProject(
     introTitleCard?: string;
     audioTrackAssetId?: string;
     audioMixVolume?: number;
+    smartCopy?: boolean;
+    audioDucking?: boolean;
+    audioPreset?: StudioAudioCleanPreset;
+    scorebug?: StudioScorebugOverlay;
+    splitPartSec?: number;
     clips: Array<{
       sourceKind: StudioClipSourceKind;
       sourceId: string;
@@ -348,19 +382,61 @@ export async function renderStudioProject(
       overlayTitle: string;
       subtitleText: string;
       volume: number;
+      kenBurns?: boolean;
+      fadeInSec?: number;
+      fadeOutSec?: number;
     }>;
-  }
+  },
+  onProgress?: (pct: number, message: string) => void
 ): Promise<StudioAsset> {
-  const data = await studioFetchJson<{ asset: StudioAsset }>(
-    '/api/studio/render-project',
-    token,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+  const startData = await studioFetchJson<{
+    asset?: StudioAsset;
+    job?: {
+      id: string;
+      status: 'running' | 'completed' | 'failed';
+      progressPct: number;
+      statusMessage: string;
+      asset?: StudioAsset;
+      error?: string;
+    };
+  }>('/api/studio/render-project?async=1', token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, async: true }),
+  });
+
+  if (startData.asset) {
+    onProgress?.(100, 'MP4 listo.');
+    return startData.asset;
+  }
+  const jobId = startData.job?.id;
+  if (!jobId) {
+    throw new Error('No se recibió identificador de trabajo de exportación.');
+  }
+  onProgress?.(startData.job?.progressPct || 5, startData.job?.statusMessage || 'Renderizando proyecto...');
+
+  for (let i = 0; i < 180; i += 1) {
+    await new Promise((r) => setTimeout(r, 1800));
+    const poll = await studioFetchJson<{
+      job: {
+        status: 'running' | 'completed' | 'failed';
+        progressPct: number;
+        statusMessage: string;
+        asset?: StudioAsset;
+        error?: string;
+      };
+    }>(`/api/studio/render-project/${encodeURIComponent(jobId)}`, token, {
+      cache: 'no-store',
+    });
+    onProgress?.(poll.job.progressPct || 10, poll.job.statusMessage || 'Renderizando...');
+    if (poll.job.status === 'completed' && poll.job.asset) {
+      return poll.job.asset;
     }
-  );
-  return data.asset;
+    if (poll.job.status === 'failed') {
+      throw new Error(poll.job.error || 'No se pudo renderizar el proyecto en MP4.');
+    }
+  }
+  throw new Error('Tiempo de espera agotado al exportar el proyecto.');
 }
 
 export async function generateAiDirectorScript(
@@ -449,6 +525,7 @@ export async function launchStudioMatchRecap(
     aspectRatio: '16:9' | '9:16';
     resolution: StudioResolution;
     streamUrl?: string;
+    candidateStreamUrls?: string[];
     recapKind: 'goals_reel' | 'full_match';
     targetDurationSec?: number;
   }
@@ -512,6 +589,195 @@ export async function deleteStudioMediaAsset(token: string, assetId: string): Pr
     `/api/studio/media/${encodeURIComponent(assetId)}`,
     token,
     { method: 'DELETE' }
+  );
+}
+
+export async function fetchStudioDriveQuota(
+  token: string,
+  force = false
+): Promise<{ quota: DriveQuotaInfo }> {
+  return studioFetchJson<{ quota: DriveQuotaInfo }>(
+    `/api/studio/drive-quota${force ? '?force=1' : ''}`,
+    token,
+    { cache: 'no-store' }
+  );
+}
+
+export async function listCloudStudioProjects(
+  token: string
+): Promise<CloudStudioProjectSummary[]> {
+  const data = await studioFetchJson<{ projects: CloudStudioProjectSummary[] }>(
+    '/api/studio/projects',
+    token,
+    { cache: 'no-store' }
+  );
+  return Array.isArray(data.projects) ? data.projects : [];
+}
+
+export async function saveCloudStudioProject(
+  token: string,
+  payload: {
+    id?: string;
+    name: string;
+    payload: Record<string, unknown>;
+  }
+): Promise<{
+  id: string;
+  name: string;
+  updatedAt: number;
+  syncedToDrive: boolean;
+  driveFileId?: string;
+}> {
+  const data = await studioFetchJson<{
+    project: {
+      id: string;
+      name: string;
+      updatedAt: number;
+      syncedToDrive: boolean;
+      driveFileId?: string;
+    };
+  }>('/api/studio/projects', token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return data.project;
+}
+
+export async function loadCloudStudioProject(
+  token: string,
+  projectId: string,
+  driveFileId?: string
+): Promise<{
+  id: string;
+  name: string;
+  updatedAt: number;
+  payload: Record<string, unknown>;
+}> {
+  const qs = driveFileId ? `?driveFileId=${encodeURIComponent(driveFileId)}` : '';
+  const data = await studioFetchJson<{
+    project: {
+      id: string;
+      name: string;
+      updatedAt: number;
+      payload: Record<string, unknown>;
+    };
+  }>(`/api/studio/projects/${encodeURIComponent(projectId)}${qs}`, token, {
+    cache: 'no-store',
+  });
+  return data.project;
+}
+
+export async function detectZeroAiHighlights(
+  token: string,
+  payload: {
+    sourceKind: StudioClipSourceKind;
+    sourceId: string;
+    partKey?: string;
+    mode: 'football' | 'movie' | 'viral';
+    maxHighlights?: number;
+    clipDurationSec?: number;
+  }
+): Promise<{
+  durationSec: number;
+  sceneCutsCount: number;
+  highlights: ZeroAiHighlightCandidate[];
+}> {
+  return studioFetchJson<{
+    durationSec: number;
+    sceneCutsCount: number;
+    highlights: ZeroAiHighlightCandidate[];
+  }>('/api/studio/zero-ai/detect-highlights', token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function exportStudioGif(
+  token: string,
+  payload: {
+    sourceKind: StudioClipSourceKind;
+    sourceId: string;
+    partKey?: string;
+    inSec: number;
+    outSec: number;
+    title?: string;
+    width?: number;
+    fps?: number;
+  }
+): Promise<{
+  id: string;
+  fileName: string;
+  gifUrl: string;
+  sizeBytes: number;
+  queuedToDrive: boolean;
+}> {
+  return studioFetchJson<{
+    id: string;
+    fileName: string;
+    gifUrl: string;
+    sizeBytes: number;
+    queuedToDrive: boolean;
+  }>('/api/studio/zero-ai/export-gif', token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function batchExportStudioShorts(
+  token: string,
+  payload: {
+    title: string;
+    aspectRatio: StudioAspectRatio;
+    resolution: StudioResolution;
+    cropMode: StudioCropMode;
+    watermark: boolean;
+    audioPreset?: StudioAudioCleanPreset;
+    scorebug?: StudioScorebugOverlay;
+    clips: Array<{
+      sourceKind: StudioClipSourceKind;
+      sourceId: string;
+      partKey?: string;
+      label: string;
+      inSec: number;
+      outSec: number;
+      speed: number;
+      colorGrade: StudioColorGrade;
+      overlayTitle: string;
+      subtitleText: string;
+      volume: number;
+      kenBurns?: boolean;
+      fadeInSec?: number;
+      fadeOutSec?: number;
+    }>;
+  }
+): Promise<StudioAsset[]> {
+  const data = await studioFetchJson<{ assets: StudioAsset[] }>(
+    '/api/studio/zero-ai/batch-shorts',
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+  return Array.isArray(data.assets) ? data.assets : [];
+}
+
+export async function saveStudioSnapshot(
+  token: string,
+  payload: { dataUrl: string; title?: string }
+): Promise<{ id: string; fileName: string; sizeBytes: number; queuedToDrive: boolean }> {
+  return studioFetchJson<{ id: string; fileName: string; sizeBytes: number; queuedToDrive: boolean }>(
+    '/api/studio/media/snapshot',
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
   );
 }
 

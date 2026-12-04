@@ -28,6 +28,9 @@ import {
   scrapeGnulaCatalog,
 } from '../../extractors/gnulaHdExtractor.ts';
 import {
+  scrapeSeriesMetroCatalog,
+} from '../../extractors/spanishSeriesExtractor.ts';
+import {
   fetchTmdbJson,
   fetchTmdbUrlJson,
 } from '../../services/tmdbService.ts';
@@ -49,6 +52,10 @@ import {
   rankTmdbSearchResultsForQuery,
 } from '../../services/tmdbCatalogHelpers.ts';
 import {
+  doesRelaxedSeriesTitleMatch,
+  expandKidsCanonicalAliases,
+  extractStrictNormalizedVariants,
+  getCuratedWarmProviderKidsSeries,
   getCuratedWarmProviderSeries,
   inferProviderQualityMeta,
   inferProviderTrackLang,
@@ -246,7 +253,7 @@ export async function handleSeriesCatalogRequest(
     const isSpanishCatalog = langParam === 'es-ES';
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || '1'), 10) || 1));
 
-    const cacheKey = `v9|${langParam}|${provider}|${category}|${sort}|${page}|${query}`;
+    const cacheKey = `v10|${langParam}|${provider}|${category}|${sort}|${page}|${query}`;
     const cached = seriesCatalogCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
       return res.json({ success: true, series: cached.series, hasMore: cached.hasMore, page });
@@ -430,7 +437,7 @@ export async function handleSeriesCatalogRequest(
     };
 
     const scrapeMovidySeriesFast = () => {
-      if (!isSpanishCatalog || provCfg || isAnime) {
+      if (!isSpanishCatalog || provCfg) {
         return Promise.resolve({ series: [], hasMore: false });
       }
       const p = scrapeMovidySeriesCatalog({ category, page, query }).catch(() => ({
@@ -446,10 +453,11 @@ export async function handleSeriesCatalogRequest(
     };
 
     const scrapeGnulaSeriesFast = () => {
-      if (!isSpanishCatalog || provCfg || isAnime) {
+      if (!isSpanishCatalog || provCfg) {
         return Promise.resolve({ items: [] as any[], hasMore: false });
       }
-      const p = scrapeGnulaCatalog({ category, page, query, mediaType: 'tv' }).catch(() => ({
+      const gnulaCat = isAnime ? 'anime' : category === 'kids' ? 'anime' : category;
+      const p = scrapeGnulaCatalog({ category: gnulaCat, page, query, mediaType: 'tv' }).catch(() => ({
         items: [],
         hasMore: false,
       }));
@@ -461,9 +469,26 @@ export async function handleSeriesCatalogRequest(
       ]);
     };
 
-    const [movidySeriesData, gnulaSeriesData, curatedAnimeRaw, oJson, json] = await Promise.all([
+    const scrapeSeriesMetroSeriesFast = () => {
+      if (!isSpanishCatalog || provCfg) {
+        return Promise.resolve({ items: [] as any[], hasMore: false });
+      }
+      const smCat = isAnime ? 'anime' : category;
+      return Promise.race([
+        scrapeSeriesMetroCatalog({ mediaType: 'tv', category: smCat, page, query }).catch(() => ({
+          items: [] as any[],
+          hasMore: false,
+        })),
+        new Promise<{ items: any[]; hasMore: boolean }>((resolve) =>
+          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 2000 : 2700)
+        ),
+      ]);
+    };
+
+    const [movidySeriesData, gnulaSeriesData, seriesMetroSeriesData, curatedAnimeRaw, oJson, json] = await Promise.all([
       scrapeMovidySeriesFast(),
       scrapeGnulaSeriesFast(),
+      scrapeSeriesMetroSeriesFast(),
       curatedAnimeSeedPromise.catch(() => []),
       originalsBoostEndpoint
         ? tmdbUrlJson<any>(originalsBoostEndpoint, 5 * 60 * 1000).catch(() => null)
@@ -623,6 +648,30 @@ export async function handleSeriesCatalogRequest(
       combinedSeries.push(gs);
     }
 
+    const filteredSmSeries = query
+      ? seriesMetroSeriesData.items.filter(
+          (sm: any) => scoreTitleRelevance(sm.title, sm.originalTitle, query) >= 65
+        )
+      : seriesMetroSeriesData.items;
+
+    const seenSmSeriesUrls = new Set<string>();
+    for (const sm of filteredSmSeries) {
+      if (sm?.seriesMetroUrl && seenSmSeriesUrls.has(sm.seriesMetroUrl)) continue;
+      if (sm?.seriesMetroUrl) seenSmSeriesUrls.add(sm.seriesMetroUrl);
+      const existing = combinedSeries.find((s) =>
+        areTitlesStrictlyEqual(sm.title, [s.title, s.originalTitle, s.altTitle || ''].filter(Boolean))
+      );
+      if (existing) {
+        if (!existing.seriesMetroUrl && sm.seriesMetroUrl) {
+          existing.seriesMetroUrl = sm.seriesMetroUrl;
+        }
+        continue;
+      }
+      const kSm = normalizeTitleForMatch(sm.title);
+      if (kSm && combinedSeries.some((s) => normalizeTitleForMatch(s.title) === kSm)) continue;
+      combinedSeries.push(sm);
+    }
+
     if (query) {
       const cleanSeriesQ = correctCommonSearchTypos(query) || query;
       const indexedTv = searchIndexedCatalog(cleanSeriesQ, { mediaType: 'tv', limit: 16 });
@@ -696,6 +745,8 @@ export async function handleSeriesCatalogRequest(
 
       const warmSeries = query
         ? searchWarmProviderCatalog(query, 'series', 40).series
+        : category === 'kids'
+        ? getCuratedWarmProviderKidsSeries(56)
         : !provCfg && !isAnime
         ? getCuratedWarmProviderSeries(48)
         : [];
@@ -719,9 +770,19 @@ export async function handleSeriesCatalogRequest(
         const pQual = inferProviderQualityMeta(ps.name, ps.categoryName);
         const langLabel = langDisplayMap[pLang] || pLang;
 
-        const existingMatch = combinedSeries.find((s) =>
-          areTitlesStrictlyEqual(cleanTitle, [s.title, s.originalTitle, s.altTitle || ''].filter(Boolean))
-        );
+        const existingMatch = combinedSeries.find((s) => {
+          const hints = [s.title, s.originalTitle, s.altTitle || ''].filter(Boolean);
+          if (areTitlesStrictlyEqual(cleanTitle, hints)) return true;
+          if (category === 'kids') {
+            const expanded = expandKidsCanonicalAliases(hints);
+            const hintSet = new Set<string>();
+            for (const h of expanded) {
+              for (const v of extractStrictNormalizedVariants(h).variants) hintSet.add(v);
+            }
+            return doesRelaxedSeriesTitleMatch(cleanTitle, hintSet).matched;
+          }
+          return false;
+        });
         if (existingMatch) {
           if (!existingMatch.xtreamProviderId) {
             existingMatch.xtreamProviderId = ps.providerId;
@@ -753,7 +814,7 @@ export async function handleSeriesCatalogRequest(
           originalTitle: cleanTitle,
           year: ps.year || 'TV',
           rating: ps.rating || '',
-          overview: ps.plot || `Serie disponible en ${pQual.qualityLabel} (${langLabel}) · ${ps.categoryName}`,
+          overview: ps.plot || `Serie infantil disponible en ${pQual.qualityLabel} (${langLabel}) · ${ps.categoryName}`,
           poster: ps.poster,
           backdrop: ps.poster,
           xtreamProviderId: ps.providerId,
@@ -762,6 +823,16 @@ export async function handleSeriesCatalogRequest(
           platform: ps.providerName,
           is4k: pQual.tier === '4k',
           quality: pQual.qualityLabel,
+        });
+      }
+
+      if (category === 'kids' && !query) {
+        // Place series with direct verified Xtream Castellano streams first so kids never hit dead tiles
+        combinedSeries.sort((a, b) => {
+          const aDirect = a.xtreamProviderId ? 1 : 0;
+          const bDirect = b.xtreamProviderId ? 1 : 0;
+          if (aDirect !== bDirect) return bDirect - aDirect;
+          return 0;
         });
       }
     }
@@ -778,7 +849,7 @@ export async function handleSeriesCatalogRequest(
     }
 
     const hasMore =
-      Boolean(movidySeriesData.hasMore || gnulaSeriesData.hasMore) ||
+      Boolean(movidySeriesData.hasMore || gnulaSeriesData.hasMore || seriesMetroSeriesData.hasMore) ||
       (page < totalPages && tmdbSeries.length > 0);
     if (combinedSeries.length > 0) {
       const entry = { series: combinedSeries, hasMore, ts: Date.now() };

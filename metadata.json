@@ -1,6 +1,9 @@
 {
   "name": "Riffan TV & React Lab Pro",
   "description": "Plataforma avanzada de streaming IPTV multicanal TDT, Smart TV Tizen/WebOS, reproductor HLS, Studio de Recaps IA y Entorno de Entrevista React Lab 20 Puntos.",
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ],
   "capabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],

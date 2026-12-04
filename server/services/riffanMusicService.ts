@@ -1,3 +1,4 @@
+import { GoogleGenAI } from '@google/genai';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { logger } from '../utils/logger.ts';
 import { decryptDesEcbBase64 } from '../utils/desEcb.ts';
@@ -2726,7 +2727,6 @@ export async function generateSeedRadioMix(params: {
 // #89: AI Mood Playlist generator from free-text prompt (Gemini + verified catalog search)
 export async function generateAiMoodPlaylist(params: {
   prompt: string;
-  apiKey?: string;
   limit?: number;
 }): Promise<{
   title: string;
@@ -2746,11 +2746,17 @@ export async function generateAiMoodPlaylist(params: {
   let searchQueries: string[] = [cleanPrompt];
   let aiPowered = false;
 
-  const key = params.apiKey || process.env.GEMINI_API_KEY || '';
+  const key = String(process.env.GEMINI_API_KEY || '').trim();
   if (key) {
     try {
-      const { GoogleGenAI } = await import('@google/genai');
-      const ai = new GoogleGenAI({ apiKey: key });
+      const ai = new GoogleGenAI({
+        apiKey: key,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
       const response = await ai.models.generateContent({
         model: 'gemini-3.1-flash-lite',
         contents: `Eres curador musical experto. Para el mood/contexto: "${cleanPrompt}", responde SOLO JSON estricto con: {"title":"Nombre corto playlist (max 32 chars)","description":"Descripción 1 frase","queries":["artista o subgénero 1","canción o artista 2","artista o subgénero 3","canción o artista 4","estilo musical 5"]}. Usa consultas concretas reales para buscar música en Spotify/Deezer/YouTube Music.`,

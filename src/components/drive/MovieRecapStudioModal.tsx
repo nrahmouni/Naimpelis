@@ -497,7 +497,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                 Estudio de Resumen Guiado · {targetDurationMin} Minutos
               </h2>
               <p className="text-[11px] text-zinc-400 truncate">
-                4 actos narrativos, subtítulos explicativos sincronizados ({aspectRatio}) y copia en Drive
+                4 actos cronológicos en HD con audio original ({aspectRatio}) y copia en Drive
               </p>
             </div>
           </div>
@@ -783,19 +783,6 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                 >
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Sin Spoilers</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={narrationEnabled}
-                  onClick={() => setNarrationEnabled((v) => !v)}
-                  className={`h-10 px-2 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                    narrationEnabled
-                      ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
-                      : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
-                  }`}
-                >
-                  <Mic className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Narración IA</span>
                 </button>
               </div>
             </div>

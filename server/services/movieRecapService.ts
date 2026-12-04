@@ -9,14 +9,21 @@ import { Readable } from 'stream';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { ENV } from '../config/env.ts';
 import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
-import { generateContentWithResilience, getGenAiClient, parseGeminiJson } from '../routes/aiStudio/shared.ts';
+import {
+  generateContentWithResilience,
+  getGenAiClient,
+  isPaidAiFeaturesEnabled,
+  parseGeminiJson,
+} from '../routes/aiStudio/shared.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
+import { ensureRuntimeFfmpegBinaries } from '../routes/proxies/proxyUtils.ts';
 import {
   buildDrawtextFilter,
   compileHighlightsConcatTurbo,
   FFPROBE_BIN,
+  isBrowserSafeMp4Spec,
   LOGO_MARK_PATH,
   probeClipDurationSec,
   probeClipVideoSpec,
@@ -85,6 +92,7 @@ export async function synthesizeSpanishVoiceoverWav(params: {
   style?: string;
   signal?: AbortSignal;
 }): Promise<Buffer | null> {
+  if (!isPaidAiFeaturesEnabled()) return null;
   const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
   const cleanText = String(params.text || '').trim();
   if (!apiKey || !cleanText || params.signal?.aborted) return null;
@@ -608,10 +616,17 @@ function getLocalOrigin(): string {
 function normalizePlayableUrl(rawUrl: string): string {
   const clean = String(rawUrl || '').trim();
   if (!clean) return '';
-  if (clean.startsWith('/api/')) {
-    return `${getLocalOrigin()}${clean}`;
+  let url = clean;
+  if (url.startsWith('/api/')) {
+    url = `${getLocalOrigin()}${url}`;
   }
-  return clean;
+  if (
+    (url.includes('/api/providers/vod/') || url.includes('/api/providers/series-stream/')) &&
+    !url.includes('raw=1')
+  ) {
+    url += url.includes('?') ? '&raw=1' : '?raw=1';
+  }
+  return url;
 }
 
 function isLocalLoopbackApiUrl(rawUrl: string): boolean {
@@ -800,14 +815,14 @@ export async function probeRecapStreamCandidateHealth(
     };
   }
 
-  // Fast initial byte-range probe BEFORE slow 12s ffprobe so dead 502/403 MKV mirrors fail in <3.5s
+  // Initial byte-range probe with adequate 6.5s timeout for video CDNs/proxies
   const headRange = await fetchBinaryWithStatus(
     cand.streamUrl,
     cand.headers,
     cand.streamUrl.startsWith(getLocalOrigin()),
-    3500,
+    6500,
     'bytes=0-2047',
-    1
+    2
   );
   if (!headRange.ok || !headRange.data || headRange.contentType.includes('text/html') || isLikelyHtmlBuffer(headRange.data)) {
     return {
@@ -821,7 +836,7 @@ export async function probeRecapStreamCandidateHealth(
 
   const probeDurRes = await probeRemoteStreamDurationDetailed(cand.streamUrl, cand.headersArgs);
   const dur = probeDurRes.durationSec;
-  if (dur !== null && dur < 300) {
+  if (dur !== null && dur < 60) {
     return {
       healthy: false,
       hlsTimeline: null,
@@ -835,7 +850,7 @@ export async function probeRecapStreamCandidateHealth(
 
   if (totalBytes > 8192) {
     const isLocalStream = cand.streamUrl.startsWith(getLocalOrigin());
-    // 1) Sustained 64KB chunk check near 15% of file to catch broken/throttled byte-range mirrors early
+    // 1) Sustained chunk check near 15% of file to catch broken/throttled byte-range mirrors early
     const qOffset = Math.max(2048, Math.floor(totalBytes * 0.15));
     const qExpectedLen = Math.min(65536, Math.max(1024, totalBytes - qOffset));
     const qEnd = Math.min(totalBytes - 1, qOffset + qExpectedLen - 1);
@@ -843,14 +858,14 @@ export async function probeRecapStreamCandidateHealth(
       cand.streamUrl,
       cand.headers,
       isLocalStream,
-      7500,
+      8500,
       `bytes=${qOffset}-${qEnd}`,
       2
     );
     if (
-      sustainedRange.status !== 206 ||
+      (sustainedRange.status !== 206 && sustainedRange.status !== 200) ||
       !sustainedRange.data ||
-      sustainedRange.data.length < Math.floor(qExpectedLen * 0.5) ||
+      sustainedRange.data.length === 0 ||
       sustainedRange.contentType.includes('text/html') ||
       isLikelyHtmlBuffer(sustainedRange.data)
     ) {
@@ -859,7 +874,7 @@ export async function probeRecapStreamCandidateHealth(
         hlsTimeline: null,
         durationSec: null,
         httpStatus: sustainedRange.status || undefined,
-        reason: `sustained_range_seek_failed_${sustainedRange.status || 'no_206'}`,
+        reason: `sustained_range_seek_failed_${sustainedRange.status || 'no_data'}`,
       };
     }
 
@@ -870,12 +885,12 @@ export async function probeRecapStreamCandidateHealth(
       cand.streamUrl,
       cand.headers,
       isLocalStream,
-      6500,
+      7500,
       `bytes=${midOffset}-${midEnd}`,
       2
     );
     if (
-      midRange.status !== 206 ||
+      (midRange.status !== 206 && midRange.status !== 200) ||
       !midRange.data ||
       midRange.data.length === 0 ||
       midRange.contentType.includes('text/html') ||
@@ -886,16 +901,16 @@ export async function probeRecapStreamCandidateHealth(
         hlsTimeline: null,
         durationSec: null,
         httpStatus: midRange.status || undefined,
-        reason: `mid_range_seek_failed_${midRange.status || 'no_206'}`,
+        reason: `mid_range_seek_failed_${midRange.status || 'no_data'}`,
       };
     }
   }
 
-  if (dur && dur >= 300) {
+  if (dur && dur >= 60) {
     return { healthy: true, hlsTimeline: null, durationSec: dur };
   }
-  if (totalBytes > 50 * 1024 * 1024) {
-    return { healthy: true, hlsTimeline: null, durationSec: null };
+  if (totalBytes > 20 * 1024 * 1024) {
+    return { healthy: true, hlsTimeline: null, durationSec: dur };
   }
 
   return {
@@ -1080,6 +1095,19 @@ export async function resolveMovieStreamCandidatesForRecap(
     qs.delete('movidyUrl');
     extracted = await tryExtract(qs).catch(() => null);
   }
+  if (
+    (!extracted || !extracted.streamUrl) &&
+    params.origTitle &&
+    params.origTitle.trim().toLowerCase() !== params.title.trim().toLowerCase() &&
+    !signal?.aborted
+  ) {
+    const origQs = new URLSearchParams(qs);
+    origQs.set('title', params.origTitle.trim());
+    const origExtracted = await tryExtract(origQs).catch(() => null);
+    if (origExtracted && (origExtracted.streamUrl || (origExtracted.tracks && origExtracted.tracks.length > 0))) {
+      extracted = origExtracted;
+    }
+  }
 
   let preData: {
     success?: boolean;
@@ -1148,24 +1176,51 @@ function probeRemoteStreamDurationDetailed(
   headersArgs: string[]
 ): Promise<{ durationSec: number | null; httpStatus?: number }> {
   return new Promise((resolve) => {
+    const isHttp = /^https?:\/\//i.test(streamUrl);
     const args = [
       '-v',
       'error',
       ...headersArgs,
+      ...(isHttp
+        ? [
+            '-reconnect',
+            '1',
+            '-reconnect_streamed',
+            '1',
+            '-reconnect_delay_max',
+            '4',
+            '-rw_timeout',
+            '10000000',
+          ]
+        : []),
       '-show_entries',
       'format=duration',
       '-of',
       'default=nw=1:nk=1',
       streamUrl,
     ];
-    execFile(FFPROBE_BIN, args, { timeout: 12_000 }, (err, stdout, stderr) => {
+    if (!FFPROBE_BIN.includes('/')) {
+      void ensureRuntimeFfmpegBinaries().then(() => {
+        execFile(FFPROBE_BIN, args, { timeout: 15_000 }, (err, stdout, stderr) => {
+          if (err) {
+            const meta = extractFfmpegFailureMeta(`${err.message} ${String(stderr || '')}`);
+            resolve({ durationSec: null, httpStatus: meta.httpStatus });
+            return;
+          }
+          const val = Number.parseFloat(String(stdout || '').trim());
+          resolve({ durationSec: Number.isFinite(val) && val > 30 ? val : null });
+        });
+      });
+      return;
+    }
+    execFile(FFPROBE_BIN, args, { timeout: 15_000 }, (err, stdout, stderr) => {
       if (err) {
         const meta = extractFfmpegFailureMeta(`${err.message} ${String(stderr || '')}`);
         resolve({ durationSec: null, httpStatus: meta.httpStatus });
         return;
       }
       const val = Number.parseFloat(String(stdout || '').trim());
-      resolve({ durationSec: Number.isFinite(val) && val > 60 ? val : null });
+      resolve({ durationSec: Number.isFinite(val) && val > 30 ? val : null });
     });
   });
 }
@@ -1174,6 +1229,16 @@ interface HlsMovieSegment {
   url: string;
   startSec: number;
   durationSec: number;
+  mediaSequence?: number;
+  keyUri?: string;
+  keyIvHex?: string;
+}
+
+interface HlsAudioTrackTimeline {
+  initUrl: string | null;
+  segments: HlsMovieSegment[];
+  isLocal: boolean;
+  language?: string;
 }
 
 interface HlsMovieTimeline {
@@ -1182,6 +1247,26 @@ interface HlsMovieTimeline {
   totalDurationSec: number;
   headers: Record<string, string>;
   isLocal: boolean;
+  audioTimeline?: HlsAudioTrackTimeline | null;
+}
+
+function buildHlsAes128IvBuffer(ivHex: string | undefined, mediaSequence: number): Buffer {
+  if (ivHex) {
+    const clean = ivHex.replace(/^0x/i, '').trim();
+    if (/^[0-9a-f]+$/i.test(clean)) {
+      const padded = clean.padStart(32, '0').slice(-32);
+      return Buffer.from(padded, 'hex');
+    }
+  }
+  const iv = Buffer.alloc(16, 0);
+  const seqBig = BigInt(Math.max(0, Math.floor(mediaSequence)));
+  iv.writeBigUInt64BE(seqBig, 8);
+  return iv;
+}
+
+function decryptAes128HlsSegment(encrypted: Buffer, keyBuf: Buffer, ivBuf: Buffer): Buffer {
+  const decipher = crypto.createDecipheriv('aes-128-cbc', keyBuf, ivBuf);
+  return Buffer.concat([decipher.update(encrypted), decipher.final()]);
 }
 
 interface FetchBinaryResult {
@@ -1346,25 +1431,77 @@ async function parseHlsMovieTimelineWithStatus(
       };
     }
 
+    let audioTrackUri: string | null = null;
+    let audioTrackLang: string | undefined;
+
     if (cur.text.includes('#EXT-X-STREAM-INF')) {
       const lines = cur.text.split(/\r?\n/).map((l) => l.trim());
+      // Parse any demuxed audio renditions (#EXT-X-MEDIA:TYPE=AUDIO,...)
+      const audioRenditions: Array<{
+        groupId: string;
+        uri: string;
+        lang: string;
+        name: string;
+        isDefault: boolean;
+        autoSelect: boolean;
+      }> = [];
+      for (const l of lines) {
+        if (!l.startsWith('#EXT-X-MEDIA:')) continue;
+        if (!/TYPE=AUDIO/i.test(l)) continue;
+        const uriM = l.match(/URI="([^"]+)"/i);
+        if (!uriM?.[1]) continue;
+        const grpM = l.match(/GROUP-ID="([^"]+)"/i);
+        const langM = l.match(/LANGUAGE="([^"]+)"/i);
+        const nameM = l.match(/NAME="([^"]+)"/i);
+        audioRenditions.push({
+          groupId: grpM?.[1] || '',
+          uri: new URL(uriM[1], cur.finalUrl).href,
+          lang: (langM?.[1] || '').toLowerCase(),
+          name: (nameM?.[1] || '').toLowerCase(),
+          isDefault: /DEFAULT=YES/i.test(l),
+          autoSelect: /AUTOSELECT=YES/i.test(l),
+        });
+      }
+
       let bestUrl: string | null = null;
       let bestBw = -1;
+      let bestAudioGroup = '';
       for (let i = 0; i < lines.length; i += 1) {
         if (lines[i].startsWith('#EXT-X-STREAM-INF:')) {
           const bwMatch = lines[i].match(/BANDWIDTH=(\d+)/i);
           const bw = bwMatch ? Number(bwMatch[1]) : 1_200_000;
+          const audioGrpMatch = lines[i].match(/AUDIO="([^"]+)"/i);
           const next = lines[i + 1];
           if (next && !next.startsWith('#')) {
             const cand = new URL(next, cur.finalUrl).href;
             if ((bw > bestBw && bw <= 6_500_000) || !bestUrl) {
               bestBw = bw;
               bestUrl = cand;
+              bestAudioGroup = audioGrpMatch?.[1] || '';
             }
           }
         }
       }
       if (!bestUrl) return { timeline: null, reason: 'hls_variant_missing' };
+
+      if (audioRenditions.length > 0) {
+        const groupMatches = bestAudioGroup
+          ? audioRenditions.filter((r) => r.groupId === bestAudioGroup)
+          : audioRenditions;
+        const pool = groupMatches.length > 0 ? groupMatches : audioRenditions;
+        const scoreRendition = (r: (typeof audioRenditions)[number]): number => {
+          let sc = 0;
+          if (/^es\b|spa|castellano|español|espanol/.test(`${r.lang} ${r.name}`)) sc += 100;
+          if (/lat/.test(`${r.lang} ${r.name}`)) sc += 60;
+          if (r.isDefault) sc += 30;
+          if (r.autoSelect) sc += 15;
+          return sc;
+        };
+        pool.sort((a, b) => scoreRendition(b) - scoreRendition(a));
+        audioTrackUri = pool[0]?.uri || null;
+        audioTrackLang = pool[0]?.lang || undefined;
+      }
+
       cur = await fetchTextSafeWithStatus(bestUrl, headers, bestUrl.startsWith(getLocalOrigin()));
       if (!cur.ok || !cur.text.includes('#EXTM3U')) {
         return {
@@ -1375,38 +1512,94 @@ async function parseHlsMovieTimelineWithStatus(
       }
     }
 
-    if (/#EXT-X-KEY:/i.test(cur.text)) {
-      return { timeline: null, reason: 'encrypted_hls_unsupported' };
-    }
+    const parseMediaPlaylist = (playlistText: string, baseUrl: string) => {
+      const lines = playlistText.split(/\r?\n/).map((l) => l.trim());
+      let initUrl: string | null = null;
+      const segments: HlsMovieSegment[] = [];
+      let accSec = 0;
+      let pendingDur = 4;
+      let mediaSequence = 0;
+      let activeKeyUri: string | undefined;
+      let activeKeyIvHex: string | undefined;
 
-    const lines = cur.text.split(/\r?\n/).map((l) => l.trim());
-    let initUrl: string | null = null;
-    const segments: HlsMovieSegment[] = [];
-    let accSec = 0;
-    let pendingDur = 4;
-
-    for (const line of lines) {
-      if (!line) continue;
-      if (line.startsWith('#EXT-X-MAP:')) {
-        const m = line.match(/URI="([^"]+)"/i);
-        if (m?.[1]) initUrl = new URL(m[1], cur.finalUrl).href;
-      } else if (line.startsWith('#EXTINF:')) {
-        const m = line.match(/#EXTINF:([0-9.]+)/i);
-        pendingDur = m ? Math.max(0.5, Number(m[1])) : 4;
-      } else if (!line.startsWith('#')) {
-        segments.push({
-          url: new URL(line, cur.finalUrl).href,
-          startSec: accSec,
-          durationSec: pendingDur,
-        });
-        accSec += pendingDur;
-        pendingDur = 4;
+      for (const line of lines) {
+        if (!line) continue;
+        if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
+          const seq = Number(line.slice('#EXT-X-MEDIA-SEQUENCE:'.length).trim());
+          if (Number.isFinite(seq) && seq >= 0) mediaSequence = Math.floor(seq);
+        } else if (line.startsWith('#EXT-X-KEY:')) {
+          const methodMatch = line.match(/METHOD=([^,\s]+)/i);
+          const method = (methodMatch?.[1] || '').toUpperCase();
+          if (method === 'NONE' || !method) {
+            activeKeyUri = undefined;
+            activeKeyIvHex = undefined;
+          } else if (method === 'AES-128') {
+            const uriMatch = line.match(/URI="([^"]+)"/i);
+            if (!uriMatch?.[1]) {
+              return { error: 'encrypted_hls_key_uri_missing' as const };
+            }
+            activeKeyUri = new URL(uriMatch[1], baseUrl).href;
+            const ivMatch = line.match(/IV=(0x[0-9a-fA-F]+)/i);
+            activeKeyIvHex = ivMatch?.[1];
+          } else {
+            return { error: 'encrypted_hls_unsupported' as const };
+          }
+        } else if (line.startsWith('#EXT-X-MAP:')) {
+          const m = line.match(/URI="([^"]+)"/i);
+          if (m?.[1]) initUrl = new URL(m[1], baseUrl).href;
+        } else if (line.startsWith('#EXTINF:')) {
+          const m = line.match(/#EXTINF:([0-9.]+)/i);
+          pendingDur = m ? Math.max(0.5, Number(m[1])) : 4;
+        } else if (!line.startsWith('#')) {
+          const segSeq = mediaSequence + segments.length;
+          segments.push({
+            url: new URL(line, baseUrl).href,
+            startSec: accSec,
+            durationSec: pendingDur,
+            mediaSequence: segSeq,
+            ...(activeKeyUri ? { keyUri: activeKeyUri, keyIvHex: activeKeyIvHex } : {}),
+          });
+          accSec += pendingDur;
+          pendingDur = 4;
+        }
       }
+      return { initUrl, segments, accSec };
+    };
+
+    const parsedVideo = parseMediaPlaylist(cur.text, cur.finalUrl);
+    if ('error' in parsedVideo && parsedVideo.error) {
+      return { timeline: null, reason: parsedVideo.error };
     }
+    const { initUrl, segments, accSec } = parsedVideo as {
+      initUrl: string | null;
+      segments: HlsMovieSegment[];
+      accSec: number;
+    };
 
     if (segments.length < 4 || accSec < 120) {
       return { timeline: null, reason: 'hls_too_short' };
     }
+
+    let audioTimeline: HlsAudioTrackTimeline | null = null;
+    if (audioTrackUri) {
+      const audioRes = await fetchTextSafeWithStatus(
+        audioTrackUri,
+        headers,
+        audioTrackUri.startsWith(getLocalOrigin())
+      ).catch(() => null);
+      if (audioRes?.ok && audioRes.text.includes('#EXTM3U')) {
+        const parsedAudio = parseMediaPlaylist(audioRes.text, audioRes.finalUrl);
+        if (!('error' in parsedAudio) && parsedAudio.segments.length >= 2) {
+          audioTimeline = {
+            initUrl: parsedAudio.initUrl,
+            segments: parsedAudio.segments,
+            isLocal: audioRes.finalUrl.startsWith(getLocalOrigin()),
+            language: audioTrackLang,
+          };
+        }
+      }
+    }
+
     return {
       timeline: {
         initUrl,
@@ -1414,6 +1607,7 @@ async function parseHlsMovieTimelineWithStatus(
         totalDurationSec: accSec,
         headers,
         isLocal: cur.finalUrl.startsWith(getLocalOrigin()),
+        audioTimeline,
       },
     };
   } catch {
@@ -1694,7 +1888,7 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
     spoilerFree: opts.spoilerFree,
   });
   const apiKey = process.env.GEMINI_API_KEY || '';
-  if (!apiKey || opts.signal?.aborted) {
+  if (!isPaidAiFeaturesEnabled() || !apiKey || opts.signal?.aborted) {
     return fallback;
   }
 
@@ -1952,7 +2146,7 @@ async function synthesizeAndMixPartNarration(opts: {
     if (spec?.hasAudio) {
       args.push(
         '-filter_complex',
-        '[0:a]volume=0.30[bg];[1:a]aresample=44100,volume=1.25[nar];[bg][nar]amix=inputs=2:duration=first:dropout_transition=2,volume=1.8,alimiter=limit=0.95[aout]',
+        '[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=0.30[bg];[1:a]aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo,volume=1.25[nar];[bg][nar]amix=inputs=2:duration=first:dropout_transition=2,volume=1.8,alimiter=limit=0.95[aout]',
         '-map',
         '0:v:0',
         '-map',
@@ -1965,16 +2159,20 @@ async function synthesizeAndMixPartNarration(opts: {
         '128k',
         '-ar',
         '44100',
+        '-ac',
+        '2',
         '-movflags',
         '+faststart',
         mixedPath
       );
     } else {
       args.push(
+        '-filter_complex',
+        '[1:a]aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo[nar]',
         '-map',
         '0:v:0',
         '-map',
-        '1:a:0',
+        '[nar]',
         '-c:v',
         'copy',
         '-c:a',
@@ -1983,6 +2181,8 @@ async function synthesizeAndMixPartNarration(opts: {
         '128k',
         '-ar',
         '44100',
+        '-ac',
+        '2',
         '-shortest',
         '-movflags',
         '+faststart',
@@ -2004,6 +2204,8 @@ async function synthesizeAndMixPartNarration(opts: {
 
 async function runSceneTranscodeFfmpeg(opts: {
   inputPath: string;
+  audioInputPath?: string | null;
+  audioStartSec?: number;
   isLocalInput: boolean;
   headersArgs: string[];
   startSec: number;
@@ -2017,6 +2219,8 @@ async function runSceneTranscodeFfmpeg(opts: {
 }): Promise<void> {
   const {
     inputPath,
+    audioInputPath,
+    audioStartSec,
     isLocalInput,
     headersArgs,
     startSec,
@@ -2031,38 +2235,16 @@ async function runSceneTranscodeFfmpeg(opts: {
   const safeBadge = sanitizeClipText(badgeText, 46);
   const hasLogo = fs.existsSync(LOGO_MARK_PATH);
   const isVertical = aspectRatio === '9:16';
-
-  const args: string[] = [
-    '-y',
-    '-threads',
-    '1',
-    ...(isLocalInput
-      ? []
-      : [
-          ...headersArgs,
-          '-reconnect',
-          '1',
-          '-reconnect_streamed',
-          '1',
-          '-reconnect_delay_max',
-          '3',
-        ]),
-    '-ss',
-    String(startSec),
-    '-i',
-    inputPath,
-  ];
-
-  if (hasLogo) {
-    args.push('-i', LOGO_MARK_PATH);
-  }
+  const hasSeparateAudio = Boolean(audioInputPath);
+  const logoInputIdx = hasSeparateAudio ? 2 : 1;
+  const audioMapTarget = hasSeparateAudio ? '1:a:0?' : '0:a:0?';
 
   let vf = isVertical
     ? '[0:v]split=2[bg][fg];' +
-      '[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=6:1,eq=brightness=-0.24,scale=576:1024:flags=fast_bilinear,setsar=1[bgblur];' +
-      '[fg]scale=576:-2:force_original_aspect_ratio=decrease,fps=25,setsar=1[fgscaled];' +
-      '[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,setsar=1[base]'
-    : '[0:v]scale=1280:720:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=25,setsar=1[base]';
+      '[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=6:1,eq=brightness=-0.24,scale=576:1024:flags=fast_bilinear,fps=30,settb=1/30,format=yuv420p,setsar=1[bgblur];' +
+      '[fg]scale=576:-2:force_original_aspect_ratio=decrease,fps=30,settb=1/30,format=yuv420p,setsar=1[fgscaled];' +
+      '[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,fps=30,settb=1/30,format=yuv420p,setsar=1[base]'
+    : '[0:v]scale=1280:720:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=30,settb=1/30,format=yuv420p,setsar=1[base]';
 
   if (hasLogo) {
     const wmText = buildDrawtextFilter({
@@ -2075,7 +2257,7 @@ async function runSceneTranscodeFfmpeg(opts: {
     });
     vf +=
       `;[base]drawbox=x=16:y=16:w=166:h=40:color=black@0.70:t=fill[bx];` +
-      `[1:v]scale=26:26,format=rgba[lg];` +
+      `[${logoInputIdx}:v]scale=26:26,format=rgba[lg];` +
       `[bx][lg]overlay=23:23[wlg];` +
       `[wlg]${wmText}`;
   } else {
@@ -2160,7 +2342,7 @@ async function runSceneTranscodeFfmpeg(opts: {
     }
   }
 
-  vf += '[vout]';
+  vf += ',format=yuv420p[vout]';
 
   const buildArgs = (audioFilter: string): string[] => {
     const cmd: string[] = [
@@ -2183,6 +2365,9 @@ async function runSceneTranscodeFfmpeg(opts: {
       '-i',
       inputPath,
     ];
+    if (hasSeparateAudio && audioInputPath) {
+      cmd.push('-ss', String(typeof audioStartSec === 'number' ? audioStartSec : startSec), '-i', audioInputPath);
+    }
     if (hasLogo) {
       cmd.push('-i', LOGO_MARK_PATH);
     }
@@ -2194,11 +2379,15 @@ async function runSceneTranscodeFfmpeg(opts: {
       '-map',
       '[vout]',
       '-map',
-      '0:a?',
+      audioMapTarget,
       '-af',
       audioFilter,
       '-c:v',
       'libx264',
+      '-profile:v',
+      'high',
+      '-level:v',
+      '4.1',
       '-preset',
       'ultrafast',
       '-tune',
@@ -2226,15 +2415,17 @@ async function runSceneTranscodeFfmpeg(opts: {
   const renderTimeoutMs = opts.timeoutMs ?? (isLocalInput ? 45_000 : 120_000);
   try {
     await runFfmpegClipRenderWithTextFallback(
-      buildArgs('volume=0.82,loudnorm=I=-16:TP=-1.5:LRA=11'),
+      buildArgs('aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=0.82,loudnorm=I=-16:TP=-1.5:LRA=11'),
       renderTimeoutMs,
       { signal }
     );
   } catch (err) {
     if (signal?.aborted) throw err;
-    await runFfmpegClipRenderWithTextFallback(buildArgs('volume=0.92'), renderTimeoutMs, {
-      signal,
-    });
+    await runFfmpegClipRenderWithTextFallback(
+      buildArgs('aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=0.92'),
+      renderTimeoutMs,
+      { signal }
+    );
   }
 }
 
@@ -2284,6 +2475,15 @@ async function withLocalSceneRangeProxy<T>(
             signal: merged,
             timeoutMs: 45_000,
           });
+        }
+        if (method === 'HEAD' && res && (res.status === 405 || res.status === 501 || res.status === 502)) {
+          const getHdrs = { ...hdrs, Range: 'bytes=0-1023' };
+          const getRes = (isLocal || isAllowedLoopbackRecapUrl(upstreamUrl))
+            ? await fetch(upstreamUrl, { method: 'GET', headers: getHdrs, signal: merged })
+            : await streamingFetch(upstreamUrl, { method: 'GET', headers: getHdrs, signal: merged, timeoutMs: 45_000 });
+          if (getRes && (getRes.ok || getRes.status === 206)) {
+            return getRes;
+          }
         }
         if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && attempt < 2) {
           tracker.lastFailureStatus = res.status;
@@ -2342,6 +2542,10 @@ async function withLocalSceneRangeProxy<T>(
         res.end('Upstream HTML response');
         return;
       }
+
+      // Upstream succeeded (possibly after a transient 502/503/504 retry); clear stale failure status
+      tracker.lastFailureStatus = undefined;
+      tracker.lastFailureReason = undefined;
 
       const fwdHeaders: Record<string, string> = {};
       for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
@@ -2517,6 +2721,31 @@ export async function renderSceneSegmentFast(opts: {
       throw new Error('FFmpeg render cancelled');
     }
 
+    // Fetch and cache any AES-128 decryption keys referenced by the selected segments
+    const aesKeyCache = new Map<string, Buffer>();
+    for (const seg of chosen) {
+      if (!seg.keyUri || aesKeyCache.has(seg.keyUri)) continue;
+      const keyRes = await fetchBinaryWithStatus(
+        seg.keyUri,
+        hlsTimeline.headers,
+        seg.keyUri.startsWith(getLocalOrigin()),
+        8_000,
+        undefined,
+        2
+      );
+      if (!keyRes.ok || !keyRes.data || keyRes.data.length !== 16) {
+        throw new RecapStageError(
+          'hls_prefetch',
+          `Fallo descargando clave AES-128 HLS (HTTP ${keyRes.status || 502})`,
+          {
+            httpStatus: keyRes.status || 502,
+            candidateLabel,
+          }
+        );
+      }
+      aesKeyCache.set(seg.keyUri, keyRes.data);
+    }
+
     const bufs: Buffer[] = [];
     if (initRes.data && initRes.data.length > 0) bufs.push(initRes.data);
     for (let i = 0; i < segResults.length; i += 1) {
@@ -2532,7 +2761,27 @@ export async function renderSceneSegmentFast(opts: {
           }
         );
       }
-      bufs.push(sr.data);
+      const segMeta = chosen[i];
+      if (segMeta.keyUri) {
+        const keyBuf = aesKeyCache.get(segMeta.keyUri);
+        if (!keyBuf) {
+          throw new RecapStageError('hls_prefetch', 'Clave AES-128 HLS no disponible', {
+            candidateLabel,
+          });
+        }
+        try {
+          const ivBuf = buildHlsAes128IvBuffer(segMeta.keyIvHex, segMeta.mediaSequence ?? i);
+          bufs.push(decryptAes128HlsSegment(sr.data, keyBuf, ivBuf));
+        } catch (decErr) {
+          throw new RecapStageError(
+            'hls_prefetch',
+            `Error descifrando segmento HLS AES-128: ${(decErr as Error)?.message || 'decrypt_failed'}`,
+            { candidateLabel }
+          );
+        }
+      } else {
+        bufs.push(sr.data);
+      }
     }
 
     const joined = Buffer.concat(bufs);
@@ -2543,10 +2792,96 @@ export async function renderSceneSegmentFast(opts: {
     );
     await fs.promises.writeFile(rawPath, joined);
     const localStart = Math.max(0, Number((startSec - chosen[0].startSec).toFixed(2)));
+
+    // If HLS master declared a demuxed #EXT-X-MEDIA:TYPE=AUDIO playlist, download matching audio segments too!
+    let rawAudioPath: string | null = null;
+    let localAudioStart = localStart;
+    if (hlsTimeline.audioTimeline && hlsTimeline.audioTimeline.segments.length > 0) {
+      try {
+        const audioChosen = hlsTimeline.audioTimeline.segments.filter(
+          (seg) => seg.startSec + seg.durationSec > startSec && seg.startSec < endSec + 2
+        );
+        if (audioChosen.length > 0) {
+          const audioInitRes = hlsTimeline.audioTimeline.initUrl
+            ? await fetchBinaryWithStatus(
+                hlsTimeline.audioTimeline.initUrl,
+                hlsTimeline.headers,
+                hlsTimeline.audioTimeline.initUrl.startsWith(getLocalOrigin()),
+                10_000,
+                undefined,
+                2
+              )
+            : { ok: true, status: 200, data: null as Buffer | null };
+          const audioSegResults = await Promise.all(
+            audioChosen.map((seg) =>
+              fetchBinaryWithStatus(
+                seg.url,
+                hlsTimeline.headers,
+                seg.url.startsWith(getLocalOrigin()),
+                10_000,
+                undefined,
+                3
+              )
+            )
+          );
+          const audioBufs: Buffer[] = [];
+          if (audioInitRes.data && audioInitRes.data.length > 0) audioBufs.push(audioInitRes.data);
+          let allAudioOk = true;
+          for (let i = 0; i < audioSegResults.length; i += 1) {
+            const ar = audioSegResults[i];
+            if (!ar?.ok || !ar.data || ar.data.length < 128 || isLikelyHtmlBuffer(ar.data)) {
+              allAudioOk = false;
+              break;
+            }
+            const segMeta = audioChosen[i];
+            if (segMeta.keyUri) {
+              let kBuf = aesKeyCache.get(segMeta.keyUri);
+              if (!kBuf) {
+                const kr = await fetchBinaryWithStatus(
+                  segMeta.keyUri,
+                  hlsTimeline.headers,
+                  segMeta.keyUri.startsWith(getLocalOrigin()),
+                  8_000,
+                  undefined,
+                  2
+                );
+                if (kr.ok && kr.data && kr.data.length === 16) {
+                  kBuf = kr.data;
+                  aesKeyCache.set(segMeta.keyUri, kBuf);
+                }
+              }
+              if (kBuf) {
+                const ivBuf = buildHlsAes128IvBuffer(segMeta.keyIvHex, segMeta.mediaSequence ?? i);
+                audioBufs.push(decryptAes128HlsSegment(ar.data, kBuf, ivBuf));
+              } else {
+                allAudioOk = false;
+                break;
+              }
+            } else {
+              audioBufs.push(ar.data);
+            }
+          }
+          if (allAudioOk && audioBufs.length > 0) {
+            const joinedAudio = Buffer.concat(audioBufs);
+            const isAudioTs = !audioInitRes.data && joinedAudio.length > 4 && joinedAudio[0] === 0x47;
+            const isAudioAac = !audioInitRes.data && joinedAudio.length > 2 && joinedAudio[0] === 0xff && (joinedAudio[1] & 0xf0) === 0xf0;
+            rawAudioPath = path.join(
+              workDir,
+              `hls_aud_${crypto.randomUUID().slice(0, 6)}.${isAudioTs ? 'ts' : isAudioAac ? 'aac' : 'm4a'}`
+            );
+            await fs.promises.writeFile(rawAudioPath, joinedAudio);
+            localAudioStart = Math.max(0, Number((startSec - audioChosen[0].startSec).toFixed(2)));
+          }
+        }
+      } catch {
+        rawAudioPath = null;
+      }
+    }
+
     try {
       if (allowStreamCopy) {
         try {
-          const muxArgs = [
+          const muxArgs: string[] = [
             '-y',
             '-threads',
             '1',
@@ -2554,32 +2889,51 @@ export async function renderSceneSegmentFast(opts: {
             String(localStart),
             '-i',
             rawPath,
+          ];
+          if (rawAudioPath) {
+            muxArgs.push('-ss', String(localAudioStart), '-i', rawAudioPath);
+          }
+          muxArgs.push(
             '-t',
             String(durationSec),
             '-map',
             '0:v:0',
             '-map',
-            '0:a:0?',
-            '-c',
+            rawAudioPath ? '1:a:0?' : '0:a:0?',
+            '-c:v',
             'copy',
-            ...(isTsRaw ? ['-bsf:a', 'aac_adtstoasc'] : []),
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-ar',
+            '44100',
+            '-ac',
+            '2',
             '-avoid_negative_ts',
             'make_zero',
+            '-shortest',
             '-movflags',
             '+faststart',
-            outputPath,
-          ];
-          await runFfmpegClipRender(muxArgs, 25_000, { signal });
-          const spec = await probeClipVideoSpec(outputPath);
+            outputPath
+          );
+          await runFfmpegClipRender(muxArgs, 30_000, { signal });
+          const [spec, dur] = await Promise.all([
+            probeClipVideoSpec(outputPath),
+            probeClipDurationSec(outputPath),
+          ]);
           if (
             fs.existsSync(outputPath) &&
-            fs.statSync(outputPath).size > 4096 &&
-            spec &&
-            spec.codec === 'h264'
+            fs.statSync(outputPath).size > 8192 &&
+            isBrowserSafeMp4Spec(spec, { requireSquareSar: true }) &&
+            dur !== null &&
+            dur >= Math.max(2, durationSec * 0.45)
           ) {
             return;
           }
+          await fs.promises.rm(outputPath, { force: true }).catch(() => {});
         } catch (copyErr) {
+          await fs.promises.rm(outputPath, { force: true }).catch(() => {});
           if (signal?.aborted) throw copyErr;
           // Fall through to local transcode on already-prefetched rawPath below
         }
@@ -2588,6 +2942,8 @@ export async function renderSceneSegmentFast(opts: {
       try {
         await runSceneTranscodeFfmpeg({
           inputPath: rawPath,
+          audioInputPath: rawAudioPath,
+          audioStartSec: localAudioStart,
           isLocalInput: true,
           headersArgs: [],
           startSec: localStart,
@@ -2604,6 +2960,8 @@ export async function renderSceneSegmentFast(opts: {
         if (localStart > 0) {
           await runSceneTranscodeFfmpeg({
             inputPath: rawPath,
+            audioInputPath: rawAudioPath,
+            audioStartSec: 0,
             isLocalInput: true,
             headersArgs: [],
             startSec: 0,
@@ -2633,6 +2991,9 @@ export async function renderSceneSegmentFast(opts: {
       }
     } finally {
       await fs.promises.rm(rawPath, { force: true }).catch(() => {});
+      if (rawAudioPath) {
+        await fs.promises.rm(rawAudioPath, { force: true }).catch(() => {});
+      }
     }
   }
 
@@ -2661,10 +3022,19 @@ export async function renderSceneSegmentFast(opts: {
               '0:v:0',
               '-map',
               '0:a:0?',
-              '-c',
+              '-c:v',
               'copy',
+              '-c:a',
+              'aac',
+              '-b:a',
+              '128k',
+              '-ar',
+              '44100',
+              '-ac',
+              '2',
               '-avoid_negative_ts',
               'make_zero',
+              '-shortest',
               '-movflags',
               '+faststart',
               outputPath,
@@ -2672,15 +3042,20 @@ export async function renderSceneSegmentFast(opts: {
             75_000,
             { signal }
           );
-          const spec = await probeClipVideoSpec(outputPath);
+          const [spec, dur] = await Promise.all([
+            probeClipVideoSpec(outputPath),
+            probeClipDurationSec(outputPath),
+          ]);
           if (
             fs.existsSync(outputPath) &&
-            fs.statSync(outputPath).size > 4096 &&
-            spec &&
-            spec.codec === 'h264'
+            fs.statSync(outputPath).size > 8192 &&
+            isBrowserSafeMp4Spec(spec, { requireSquareSar: true }) &&
+            dur !== null &&
+            dur >= Math.max(2, durationSec * 0.45)
           ) {
             return;
           }
+          await fs.promises.rm(outputPath, { force: true }).catch(() => {});
           if (proxyTracker.lastFailureStatus && proxyTracker.lastFailureStatus >= 400) {
             throw new RecapStageError(
               'scene_copy',
@@ -2693,6 +3068,7 @@ export async function renderSceneSegmentFast(opts: {
             );
           }
         } catch (copyErr) {
+          await fs.promises.rm(outputPath, { force: true }).catch(() => {});
           if (signal?.aborted) throw copyErr;
           const meta = extractFfmpegFailureMeta(copyErr);
           const httpStatus = proxyTracker.lastFailureStatus ?? meta.httpStatus;
@@ -2828,8 +3204,17 @@ async function concatMp4FilesSafe(
   }
 ): Promise<void> {
   if (inputFiles.length === 1) {
-    await fs.promises.copyFile(inputFiles[0], outputPath);
-    return;
+    const singleSpec = await probeClipVideoSpec(inputFiles[0]);
+    if (isBrowserSafeMp4Spec(singleSpec)) {
+      await runFfmpegClipRender(
+        ['-y', '-i', inputFiles[0], '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', '-movflags', '+faststart', outputPath],
+        30_000,
+        { signal: opts?.signal }
+      ).catch(async () => {
+        await fs.promises.copyFile(inputFiles[0], outputPath);
+      });
+      return;
+    }
   }
   const fastCopy = Boolean(opts?.fastCopy);
   await compileHighlightsConcatTurbo(inputFiles, outputPath, fallbackTitle, workDir, {
@@ -2905,30 +3290,45 @@ async function processMovieRecapJob(
       durationSec: number | null;
     }> = [];
     let lastProbeFailure: { status?: number; reason?: string; label?: string } | null = null;
-    let firstHealthyAt = 0;
-    for (const cand of allCandidates.slice(0, 6)) {
+    const probePool = allCandidates.slice(0, 6);
+    const PROBE_WAVE_SIZE = 3;
+    for (let waveStart = 0; waveStart < probePool.length; waveStart += PROBE_WAVE_SIZE) {
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
-      if (firstHealthyAt > 0 && Date.now() - firstHealthyAt > 10_000) {
-        break;
-      }
-      currentCandidateLabel = cand.candidateLabel;
-      const health = await probeRecapStreamCandidateHealth(cand, ctrl.abortController.signal);
-      if (health.healthy) {
-        healthyEntries.push({
+      const wave = probePool.slice(waveStart, waveStart + PROBE_WAVE_SIZE);
+      currentCandidateLabel = wave[0]?.candidateLabel || currentCandidateLabel;
+      const waveResults = await Promise.all(
+        wave.map(async (cand) => ({
           cand,
-          hlsTimeline: health.hlsTimeline,
-          durationSec: health.durationSec,
-        });
-        if (!firstHealthyAt) firstHealthyAt = Date.now();
-        // A verified HLS timeline already validates manifest + 3 distributed segments and has per-segment retries.
-        // Stop probing slower fallback MKV mirrors immediately once HLS succeeds or 2 healthy entries are ready.
-        if (health.hlsTimeline || healthyEntries.length >= 2) break;
-      } else {
-        lastProbeFailure = {
-          status: health.httpStatus,
-          reason: health.reason,
-          label: cand.candidateLabel,
-        };
+          health: await probeRecapStreamCandidateHealth(cand, ctrl.abortController.signal).catch(
+            () => ({
+              healthy: false,
+              hlsTimeline: null,
+              durationSec: null,
+              reason: 'probe_exception',
+              httpStatus: undefined,
+            })
+          ),
+        }))
+      );
+      for (const { cand, health } of waveResults) {
+        if (health.healthy) {
+          healthyEntries.push({
+            cand,
+            hlsTimeline: health.hlsTimeline,
+            durationSec: health.durationSec,
+          });
+        } else {
+          lastProbeFailure = {
+            status: health.httpStatus,
+            reason: health.reason,
+            label: cand.candidateLabel,
+          };
+        }
+      }
+      // Prefer HLS timelines first if one succeeded in the wave, and stop probing extra waves once ready
+      healthyEntries.sort((a, b) => Number(Boolean(b.hlsTimeline)) - Number(Boolean(a.hlsTimeline)));
+      if (healthyEntries.some((e) => Boolean(e.hlsTimeline)) || healthyEntries.length >= 2) {
+        break;
       }
     }
     if (healthyEntries.length === 0) {
@@ -2990,24 +3390,36 @@ async function processMovieRecapJob(
       aiChapterWindows: aiPlan.chapterWindows,
     });
 
-    // Snap each planned cut to the closest IDR keyframe / HLS segment boundary so dialogue/action never cuts mid-frame
+    // Snap each planned cut to the closest IDR keyframe / HLS segment boundary in parallel (bounded concurrency 3, 10s budget)
     currentStage = 'keyframe_snap';
     const primaryEntry = activeEntries[0];
     const minBound = Math.max(12, Math.round(sourceDurationSec * 0.04));
     const maxBound = Math.round(sourceDurationSec * (spoilerFree ? 0.68 : 0.94));
-    for (const partPlan of plan) {
-      for (const sc of partPlan.scenes) {
-        if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
-        sc.startSec = await snapStartToKeyframeAndSceneCut({
-          targetStartSec: sc.startSec,
-          hlsTimeline: primaryEntry.hlsTimeline,
-          streamUrl: primaryEntry.cand.streamUrl,
-          headersArgs: primaryEntry.cand.headersArgs,
-          minSec: minBound,
-          maxSec: Math.max(minBound + 5, maxBound - sc.durationSec),
-        });
-      }
-    }
+    const allPlannedScenes = plan.flatMap((partPlan) => partPlan.scenes);
+    const snapDeadline = Date.now() + 10_000;
+    let nextSnapIdx = 0;
+    const snapConcurrency = primaryEntry.hlsTimeline ? 1 : Math.min(3, allPlannedScenes.length);
+    await Promise.all(
+      Array.from({ length: Math.max(1, snapConcurrency) }, async () => {
+        while (true) {
+          const idx = nextSnapIdx;
+          nextSnapIdx += 1;
+          if (idx >= allPlannedScenes.length) break;
+          if (ctrl.cancelled || ctrl.abortController.signal.aborted) break;
+          if (!primaryEntry.hlsTimeline && Date.now() >= snapDeadline) break;
+          const sc = allPlannedScenes[idx];
+          sc.startSec = await snapStartToKeyframeAndSceneCut({
+            targetStartSec: sc.startSec,
+            hlsTimeline: primaryEntry.hlsTimeline,
+            streamUrl: primaryEntry.cand.streamUrl,
+            headersArgs: primaryEntry.cand.headersArgs,
+            minSec: minBound,
+            maxSec: Math.max(minBound + 5, maxBound - sc.durationSec),
+          }).catch(() => sc.startSec);
+        }
+      })
+    );
+    if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
 
     await updateJob((j) => {
       j.stageKey = 'subtitles';
@@ -3049,6 +3461,7 @@ async function processMovieRecapJob(
       const badge = `Acto ${partPlan.partNumber}/${plan.length} · ${partPlan.actTitle}`;
       const partSubtitlePool = aiPlan.subtitles[partPlan.partKey] || [];
       const sceneFiles: string[] = [];
+      let lastSceneError: unknown = null;
       for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
         if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
         const sc = partPlan.scenes[sIdx];
@@ -3060,25 +3473,87 @@ async function processMovieRecapJob(
           sc.durationSec
         );
         currentStage = speedMode === 'turbo' && aspectRatio === '16:9' ? 'scene_copy' : 'scene_transcode';
-        await renderSceneWithSourceFailover({
-          candidates: activeEntries,
-          speedMode,
-          aspectRatio,
-          startSec: sc.startSec,
-          durationSec: sc.durationSec,
-          outputPath: sceneOut,
-          workDir,
-          badgeText: badge,
-          subtitleCues: cues,
-          signal: ctrl.abortController.signal,
-        });
-        sceneFiles.push(sceneOut);
+        let sceneRendered = false;
+        try {
+          await renderSceneWithSourceFailover({
+            candidates: activeEntries,
+            speedMode,
+            aspectRatio,
+            startSec: sc.startSec,
+            durationSec: sc.durationSec,
+            outputPath: sceneOut,
+            workDir,
+            badgeText: badge,
+            subtitleCues: cues,
+            signal: ctrl.abortController.signal,
+          });
+          sceneRendered = true;
+        } catch (primaryErr) {
+          if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
+          // Retry once with a shifted timestamp (+25s or -25s) to route around corrupt ranges/missing HLS segments
+          const shiftedStart =
+            sc.startSec + 25 + sc.durationSec < maxBound
+              ? sc.startSec + 25
+              : Math.max(minBound, sc.startSec - 25);
+          await fs.promises.rm(sceneOut, { force: true }).catch(() => {});
+          try {
+            logger.warn(
+              {
+                jobId,
+                partKey: partPlan.partKey,
+                sceneIdx: sIdx + 1,
+                fromSec: sc.startSec,
+                shiftedStart,
+                err: (primaryErr as Error)?.message,
+              },
+              'movie_recap_scene_shifted_retry'
+            );
+            await renderSceneWithSourceFailover({
+              candidates: activeEntries,
+              speedMode,
+              aspectRatio,
+              startSec: shiftedStart,
+              durationSec: sc.durationSec,
+              outputPath: sceneOut,
+              workDir,
+              badgeText: badge,
+              subtitleCues: cues,
+              signal: ctrl.abortController.signal,
+            });
+            sceneRendered = true;
+          } catch (retryErr) {
+            lastSceneError = retryErr;
+            await fs.promises.rm(sceneOut, { force: true }).catch(() => {});
+            logger.warn(
+              {
+                jobId,
+                partKey: partPlan.partKey,
+                sceneIdx: sIdx + 1,
+                err: (retryErr as Error)?.message,
+              },
+              'movie_recap_scene_skipped_after_retry'
+            );
+          }
+        }
+        if (sceneRendered) {
+          sceneFiles.push(sceneOut);
+        }
         completedScenes += 1;
         const pct = Math.min(89, 20 + Math.round((completedScenes / Math.max(1, totalScenes)) * 69));
         await updateJob((j) => {
           j.progressPct = pct;
           j.statusMessage = `Acto ${partPlan.partNumber}/${plan.length} (${completedScenes}/${totalScenes} escenas)`;
         });
+      }
+
+      if (sceneFiles.length === 0) {
+        throw (
+          lastSceneError ||
+          new RecapStageError(
+            'scene_transcode',
+            `No se pudo renderizar ninguna escena válida para el Acto ${partPlan.partNumber}.`
+          )
+        );
       }
 
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
@@ -3200,8 +3675,12 @@ async function processMovieRecapJob(
             : plan.map((p) => sanitizeClipText(`Acto ${p.partNumber} · ${p.actTitle}`, 40)),
         signal: ctrl.abortController.signal,
       });
-      const masterSpec = await probeClipVideoSpec(masterOutPath);
-      if (!masterSpec || masterSpec.codec !== 'h264') {
+      const [masterSpec, initialDur] = await Promise.all([
+        probeClipVideoSpec(masterOutPath),
+        probeClipDurationSec(masterOutPath),
+      ]);
+      if (!isBrowserSafeMp4Spec(masterSpec) || !initialDur || initialDur < 2) {
+        await fs.promises.rm(masterOutPath, { force: true }).catch(() => {});
         await concatMp4FilesSafe(readyPartFiles, masterOutPath, workDir, `Resumen ${params.title}`, {
           aspectRatio,
           resolution: aspectRatio === '9:16' ? '576p' : '720p',

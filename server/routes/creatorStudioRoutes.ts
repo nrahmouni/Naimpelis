@@ -11,21 +11,39 @@ import {
 } from '../services/creatorStudioAuth.ts';
 import {
   analyzeStudioClipSource,
+  batchExportClipsAsShorts,
   captureLiveMomentToStudio,
   deleteStudioAsset,
+  detectZeroAiClipHighlights,
+  exportStudioClipToGif,
   getStudioAssetFile,
   getStudioAssetPosterFile,
+  getStudioGifFile,
+  getStudioProjectRenderJob,
+  importVodClipToStudio,
   isValidStudioAssetId,
   listActiveStudioRecordings,
   listStudioAssets,
   publishStudioAssetToSharedLink,
   renderStudioTimelineProject,
+  saveStudioSnapshotThumbnail,
   saveUploadedStudioAsset,
   startLiveStudioRecording,
+  startStudioProjectRenderJob,
   stopLiveStudioRecording,
   type StudioAspectRatio,
+  type StudioAudioCleanPreset,
   type StudioClipSourceKind,
+  type StudioCropMode,
+  type StudioTransition,
 } from '../services/creatorStudioService.ts';
+import {
+  getServerDriveStorageQuota,
+  getServerDriveSyncStatus,
+  listStudioProjectsCloud,
+  loadStudioProjectCloud,
+  saveStudioProjectCloud,
+} from '../services/serverGoogleDriveSync.ts';
 import {
   generateStudioDirectorPlan,
   type StudioAiDirectorCategory,
@@ -167,6 +185,42 @@ function isReadyPlayableStreamUrl(url: string): boolean {
   return false;
 }
 
+function isVodOrMediaStreamUrl(url: string): boolean {
+  const s = String(url || '').trim();
+  if (!s) return false;
+  if (
+    /^\/api\/(?:providers\/vod|providers\/series-stream|vod-manifest|studio\/media|clips\/)\b/i.test(
+      s
+    )
+  ) {
+    return true;
+  }
+  return /^https?:\/\/[^?#]+\.(?:mp4|m4v|mkv|webm|mov)(?:[?#].*)?$/i.test(s);
+}
+
+async function isPlayableUrlResponding(url: string, origin: string): Promise<boolean> {
+  const s = String(url || '').trim();
+  if (!s) return false;
+  try {
+    const target = s.startsWith('/') ? `${origin}${s}` : s;
+    const res = await fetch(target, {
+      method: 'GET',
+      headers: { Range: 'bytes=0-1024' },
+      signal: AbortSignal.timeout(5500),
+    });
+    if (!res.ok) return false;
+    const ctype = (res.headers.get('content-type') || '').toLowerCase();
+    if (s.includes('.m3u8') || s.includes('/api/providers/live/') || s.includes('/api/hls-proxy')) {
+      const txt = await res.text().catch(() => '');
+      if (txt && txt.includes('#EXTM3U')) return true;
+      return !txt.trimStart().startsWith('{') && !txt.trimStart().startsWith('<!');
+    }
+    return !ctype.includes('text/html') && !ctype.includes('application/json');
+  } catch {
+    return false;
+  }
+}
+
 async function resolveStudioLiveSignal(opts: {
   streamUrl?: string;
   resolverType?: string;
@@ -185,7 +239,7 @@ async function resolveStudioLiveSignal(opts: {
     ? opts.tracks.filter((t) => t && typeof t.sourceUrl === 'string' && t.sourceUrl.trim())
     : [];
 
-  if (rawDirect && rawTracks.length === 0 && isReadyPlayableStreamUrl(rawDirect)) {
+  if (rawDirect && rawTracks.length === 0 && isVodOrMediaStreamUrl(rawDirect)) {
     return {
       streamUrl: rawDirect,
       mode: /\.(mp4|m4v|mkv|webm|mov)(\?|$)/i.test(rawDirect) ? 'direct' : 'hls',
@@ -270,13 +324,17 @@ async function resolveStudioLiveSignal(opts: {
     ? [pickedTrack, ...candidateTracks.filter((t) => t.sourceUrl !== pickedTrack?.sourceUrl)]
     : candidateTracks;
 
-  for (const track of orderedToTry.slice(0, 4)) {
+  for (const track of orderedToTry.slice(0, 5)) {
     if (isReadyPlayableStreamUrl(track.sourceUrl)) {
-      return {
-        streamUrl: track.sourceUrl,
-        backupStreamUrl,
-        mode: /\.(mp4|m4v|mkv|webm|mov)(\?|$)/i.test(track.sourceUrl) ? 'direct' : 'hls',
-      };
+      const ok = await isPlayableUrlResponding(track.sourceUrl, origin);
+      if (ok) {
+        return {
+          streamUrl: track.sourceUrl,
+          backupStreamUrl,
+          mode: /\.(mp4|m4v|mkv|webm|mov)(\?|$)/i.test(track.sourceUrl) ? 'direct' : 'hls',
+        };
+      }
+      continue;
     }
     const qs = new URLSearchParams({
       url: track.sourceUrl,
@@ -308,10 +366,6 @@ async function resolveStudioLiveSignal(opts: {
     }
   }
 
-  if (rawDirect && isReadyPlayableStreamUrl(rawDirect)) {
-    return { streamUrl: rawDirect, backupStreamUrl, mode: 'hls' };
-  }
-
   throw new Error('No hay ninguna señal activa disponible ahora mismo para este canal.');
 }
 
@@ -326,7 +380,7 @@ async function resolveStreamUrlInput(raw: {
 }): Promise<string> {
   const direct = String(raw.streamUrl || '').trim();
   const tracks = Array.isArray(raw.tracks) ? raw.tracks : [];
-  if (direct && isReadyPlayableStreamUrl(direct)) {
+  if (direct && isVodOrMediaStreamUrl(direct)) {
     return direct;
   }
   if (direct || tracks.length > 0) {
@@ -615,7 +669,36 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
     }
   );
 
+  app.post('/api/studio/import-vod', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '32kb' }), async (req, res) => {
+    req.setTimeout(140_000);
+    res.setTimeout(140_000);
+    const streamUrl = typeof req.body?.streamUrl === 'string' ? req.body.streamUrl.trim() : '';
+    if (!streamUrl) {
+      res.status(400).json({ ok: false, error: 'Enlace de película/serie requerido.' });
+      return;
+    }
+    try {
+      const asset = await importVodClipToStudio({
+        streamUrl,
+        title: String(req.body?.title || 'Escena Cine/Series · Studio'),
+        startSec: Number(req.body?.startSec ?? 60),
+        durationSec: Number(req.body?.durationSec ?? 35),
+        aspectRatio: req.body?.aspectRatio === '9:16' ? '9:16' : '16:9',
+        cropMode: req.body?.cropMode === 'smart_pan' ? 'smart_pan' : 'letterbox',
+        category: typeof req.body?.category === 'string' ? req.body.category : 'cine',
+      });
+      res.status(201).json({ ok: true, asset });
+    } catch (err) {
+      res.status(422).json({
+        ok: false,
+        error: (err as Error)?.message || 'No se pudo importar el fragmento VOD.',
+      });
+    }
+  });
+
   app.post('/api/studio/analyze', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '16kb' }), async (req, res) => {
+    req.setTimeout(90_000);
+    res.setTimeout(90_000);
     const sourceKind = String(req.body?.sourceKind || 'studio') as StudioClipSourceKind;
     const sourceId = String(req.body?.sourceId || '').trim();
     const partKey = typeof req.body?.partKey === 'string' ? req.body.partKey.trim() : undefined;
@@ -628,34 +711,100 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
     }
   });
 
+  app.get('/api/studio/render-project/:jobId', requireCreatorStudioOwner, (req, res) => {
+    const jobId = String(req.params.jobId || '').trim();
+    const job = getStudioProjectRenderJob(jobId);
+    if (!job) {
+      res.status(404).json({ ok: false, error: 'Trabajo de renderizado no encontrado.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, job });
+  });
+
   app.post('/api/studio/render-project', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '256kb' }), async (req, res) => {
     req.setTimeout(240_000);
     res.setTimeout(240_000);
+    const aspectRatio: StudioAspectRatio =
+      req.body?.aspectRatio === '9:16' || req.body?.aspectRatio === '1:1'
+        ? req.body.aspectRatio
+        : '16:9';
+    const renderInput = {
+      title: String(req.body?.title || 'Proyecto Studio · RiffanTV'),
+      aspectRatio,
+      resolution: (
+        req.body?.resolution === '1080p' || req.body?.resolution === '576p'
+          ? req.body.resolution
+          : '720p'
+      ) as '1080p' | '720p' | '576p',
+      cropMode: (
+        req.body?.cropMode === 'fill' ||
+        req.body?.cropMode === 'smart_pan' ||
+        req.body?.cropMode === 'blur_fill'
+          ? req.body.cropMode
+          : 'letterbox'
+      ) as StudioCropMode,
+      transition: (
+        [
+          'cut',
+          'fade',
+          'fadeblack',
+          'fadewhite',
+          'wipeleft',
+          'wiperight',
+          'slideup',
+          'smoothleft',
+          'circleopen',
+        ].includes(String(req.body?.transition || ''))
+          ? req.body.transition
+          : 'cut'
+      ) as StudioTransition,
+      watermark: req.body?.watermark !== false,
+      loudnorm: req.body?.loudnorm !== false,
+      introTitleCard: typeof req.body?.introTitleCard === 'string' ? req.body.introTitleCard : undefined,
+      audioTrackAssetId:
+        typeof req.body?.audioTrackAssetId === 'string' ? req.body.audioTrackAssetId : undefined,
+      audioMixVolume: Number(req.body?.audioMixVolume ?? 0.25),
+      smartCopy: Boolean(req.body?.smartCopy),
+      audioDucking: Boolean(req.body?.audioDucking),
+      audioPreset: (
+        req.body?.audioPreset === 'voice_clarity' ||
+        req.body?.audioPreset === 'stadium_epic' ||
+        req.body?.audioPreset === 'denoise'
+          ? req.body.audioPreset
+          : 'none'
+      ) as StudioAudioCleanPreset,
+      scorebug:
+        req.body?.scorebug && typeof req.body.scorebug === 'object' && req.body.scorebug.enabled
+          ? {
+              enabled: true,
+              homeTeam: String(req.body.scorebug.homeTeam || '').slice(0, 16),
+              awayTeam: String(req.body.scorebug.awayTeam || '').slice(0, 16),
+              score: String(req.body.scorebug.score || '0-0').slice(0, 10),
+              minute: String(req.body.scorebug.minute || '').slice(0, 8),
+            }
+          : undefined,
+      splitPartSec:
+        Number(req.body?.splitPartSec) >= 15 && Number(req.body?.splitPartSec) <= 180
+          ? Math.round(Number(req.body.splitPartSec))
+          : 0,
+      clips: Array.isArray(req.body?.clips) ? req.body.clips : [],
+    };
+
+    if (renderInput.clips.length === 0) {
+      res.status(422).json({ ok: false, error: 'Añade al menos 1 clip a la línea de tiempo para exportar.' });
+      return;
+    }
+
+    const runAsync = req.query.async === '1' || req.body?.async === true;
+    if (runAsync) {
+      const job = startStudioProjectRenderJob(renderInput);
+      res.status(202).json({ ok: true, job });
+      return;
+    }
+
     try {
-      const aspectRatio: StudioAspectRatio =
-        req.body?.aspectRatio === '9:16' || req.body?.aspectRatio === '1:1'
-          ? req.body.aspectRatio
-          : '16:9';
-      const asset = await renderStudioTimelineProject({
-        title: String(req.body?.title || 'Proyecto Studio · RiffanTV'),
-        aspectRatio,
-        resolution:
-          req.body?.resolution === '1080p' || req.body?.resolution === '576p'
-            ? req.body.resolution
-            : '720p',
-        cropMode:
-          req.body?.cropMode === 'fill' || req.body?.cropMode === 'smart_pan'
-            ? req.body.cropMode
-            : 'letterbox',
-        transition: req.body?.transition === 'fade' ? 'fade' : 'cut',
-        watermark: req.body?.watermark !== false,
-        loudnorm: req.body?.loudnorm !== false,
-        introTitleCard: typeof req.body?.introTitleCard === 'string' ? req.body.introTitleCard : undefined,
-        audioTrackAssetId:
-          typeof req.body?.audioTrackAssetId === 'string' ? req.body.audioTrackAssetId : undefined,
-        audioMixVolume: Number(req.body?.audioMixVolume ?? 0.25),
-        clips: Array.isArray(req.body?.clips) ? req.body.clips : [],
-      });
+      const asset = await renderStudioTimelineProject(renderInput);
       res.status(201).json({ ok: true, asset });
     } catch (err) {
       logger.warn({ err: (err as Error)?.message }, 'studio_render_project_failed');
@@ -712,6 +861,8 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
   });
 
   app.post('/api/studio/ai-director/voiceover', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '32kb' }), async (req, res) => {
+    req.setTimeout(90_000);
+    res.setTimeout(90_000);
     const text = String(req.body?.text || '').trim().slice(0, 1200);
     if (text.length < 4) {
       res.status(400).json({ ok: false, error: 'Escribe o genera un guion de locución para sintetizar la voz IA.' });
@@ -726,7 +877,11 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
         style: 'Clear expressive studio narrator in neutral Spanish',
       });
       if (!wavBuf || wavBuf.length < 256) {
-        res.status(502).json({ ok: false, error: 'El motor de voz Gemini TTS no pudo sintetizar el audio ahora mismo.' });
+        res.status(403).json({
+          ok: false,
+          code: 'LOW_COST_MODE',
+          error: 'Locución IA de pago desactivada en modo ahorro. Usa audio original o sube tu propia pista.',
+        });
         return;
       }
       const asset = await saveUploadedStudioAsset({
@@ -805,8 +960,45 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
       return;
     }
 
+    const rawCandidates = Array.isArray(req.body?.candidateStreamUrls)
+      ? req.body.candidateStreamUrls.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+      : [];
+
+    // Enrich candidate streams from live sports board when caller only sent 0 or 1 dead channel
+    const matchKeyInput = typeof req.body?.matchKey === 'string' ? req.body.matchKey : undefined;
+    if (rawCandidates.length < 3) {
+      try {
+        const [boardMatches, permSports] = await Promise.all([
+          getFootballBoardMatches({ lang: 'ES' }).catch(() => []),
+          Promise.resolve(getPermanent247SportsMatches()),
+        ]);
+        const allBoard = [...(Array.isArray(boardMatches) ? boardMatches : []), ...(Array.isArray(permSports) ? permSports : [])] as Array<{
+          id?: string;
+          homeTeam?: string;
+          awayTeam?: string;
+          channels?: Array<{ resolvedStreamUrl?: string; sourceUrl?: string }>;
+        }>;
+        const foundMatch = allBoard.find(
+          (m) =>
+            (matchKeyInput && m.id === matchKeyInput) ||
+            (m.homeTeam &&
+              m.awayTeam &&
+              m.homeTeam.toLowerCase().includes(homeTeam.toLowerCase().slice(0, 5)) &&
+              m.awayTeam.toLowerCase().includes(awayTeam.toLowerCase().slice(0, 5)))
+        );
+        if (foundMatch?.channels) {
+          for (const ch of foundMatch.channels) {
+            const u = ch.resolvedStreamUrl || ch.sourceUrl;
+            if (u && !rawCandidates.includes(u)) rawCandidates.push(u);
+          }
+        }
+      } catch {
+        // ignore enrichment failure
+      }
+    }
+
     const compileOpts = {
-      matchKey: typeof req.body?.matchKey === 'string' ? req.body.matchKey : undefined,
+      matchKey: matchKeyInput,
       homeTeam,
       awayTeam,
       scoreLabel: typeof req.body?.scoreLabel === 'string' ? req.body.scoreLabel : undefined,
@@ -817,6 +1009,7 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
           : '720p'
       ) as '1080p' | '720p' | '576p',
       streamUrl: typeof req.body?.streamUrl === 'string' ? req.body.streamUrl : undefined,
+      candidateStreamUrls: rawCandidates.slice(0, 6),
       recapKind: (req.body?.recapKind === 'full_match' ? 'full_match' : 'goals_reel') as
         | 'full_match'
         | 'goals_reel',
@@ -917,6 +1110,191 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
     res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Cache-Control', 'no-store');
     res.sendFile(posterPath);
+  });
+
+  app.get('/api/studio/media/:assetId/clip.gif', requireStudioMediaAccess, (req, res) => {
+    const assetId = String(req.params.assetId || '').trim();
+    const found = getStudioGifFile(assetId);
+    if (!found) {
+      res.status(404).json({ ok: false, error: 'GIF no encontrado.' });
+      return;
+    }
+    res.setHeader('Content-Type', 'image/gif');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="${found.fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(found.filePath);
+  });
+
+  // ── Google Drive Quota & Cloud JSON Projects (0% Paid AI) ───────────────
+  app.get('/api/studio/drive-quota', studioRateLimit, requireCreatorStudioOwner, async (req, res) => {
+    try {
+      const force = req.query.force === '1';
+      const [status, quota] = await Promise.all([
+        getServerDriveSyncStatus(),
+        getServerDriveStorageQuota(force),
+      ]);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, status, quota });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: (err as Error)?.message || 'No se pudo consultar cuota Drive.' });
+    }
+  });
+
+  app.get('/api/studio/projects', studioRateLimit, requireCreatorStudioOwner, async (_req, res) => {
+    try {
+      const projects = await listStudioProjectsCloud();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, projects });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: (err as Error)?.message || 'No se pudieron listar proyectos.' });
+    }
+  });
+
+  app.post('/api/studio/projects', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '512kb' }), async (req, res) => {
+    const name = sanitizeClipText(String(req.body?.name || 'Proyecto Studio'), 72) || 'Proyecto Studio';
+    const payload = req.body?.payload;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      res.status(400).json({ ok: false, error: 'Datos del proyecto inválidos.' });
+      return;
+    }
+    try {
+      const saved = await saveStudioProjectCloud({
+        id: typeof req.body?.id === 'string' ? req.body.id : undefined,
+        name,
+        payload: payload as Record<string, unknown>,
+      });
+      res.status(201).json({ ok: true, project: saved });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: (err as Error)?.message || 'No se pudo guardar el proyecto.' });
+    }
+  });
+
+  app.get('/api/studio/projects/:projectId', studioRateLimit, requireCreatorStudioOwner, async (req, res) => {
+    const projectId = String(req.params.projectId || '').trim();
+    if (!projectId || projectId.length > 80) {
+      res.status(400).json({ ok: false, error: 'ID de proyecto no válido.' });
+      return;
+    }
+    try {
+      const driveFileId = typeof req.query.driveFileId === 'string' ? req.query.driveFileId : undefined;
+      const project = await loadStudioProjectCloud(projectId, driveFileId);
+      if (!project) {
+        res.status(404).json({ ok: false, error: 'Proyecto no encontrado.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, project });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: (err as Error)?.message || 'No se pudo cargar el proyecto.' });
+    }
+  });
+
+  // ── Zero-AI FFmpeg Auto-Highlights, GIF, Batch Shorts & Snapshots ───────
+  app.post('/api/studio/zero-ai/detect-highlights', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '32kb' }), async (req, res) => {
+    req.setTimeout(60_000);
+    res.setTimeout(60_000);
+    const allowedKinds: StudioClipSourceKind[] = ['studio', 'shared_goal', 'auto_goal', 'match_recap', 'movie_recap'];
+    const sourceKind = allowedKinds.includes(req.body?.sourceKind) ? (req.body.sourceKind as StudioClipSourceKind) : 'studio';
+    const sourceId = String(req.body?.sourceId || '').trim();
+    if (!sourceId || sourceId.length > 80) {
+      res.status(400).json({ ok: false, error: 'Clip fuente requerido.' });
+      return;
+    }
+    const mode =
+      req.body?.mode === 'football' || req.body?.mode === 'movie' || req.body?.mode === 'viral'
+        ? req.body.mode
+        : 'football';
+    try {
+      const result = await detectZeroAiClipHighlights({
+        sourceKind,
+        sourceId,
+        partKey: typeof req.body?.partKey === 'string' ? req.body.partKey : undefined,
+        mode,
+        maxHighlights: Number(req.body?.maxHighlights || 5),
+        clipDurationSec: Number(req.body?.clipDurationSec || 16),
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(422).json({ ok: false, error: (err as Error)?.message || 'No se pudieron detectar momentos clave.' });
+    }
+  });
+
+  app.post('/api/studio/zero-ai/export-gif', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '32kb' }), async (req, res) => {
+    req.setTimeout(90_000);
+    res.setTimeout(90_000);
+    const allowedKinds: StudioClipSourceKind[] = ['studio', 'shared_goal', 'auto_goal', 'match_recap', 'movie_recap'];
+    const sourceKind = allowedKinds.includes(req.body?.sourceKind) ? (req.body.sourceKind as StudioClipSourceKind) : 'studio';
+    const sourceId = String(req.body?.sourceId || '').trim();
+    if (!sourceId || sourceId.length > 80) {
+      res.status(400).json({ ok: false, error: 'Clip fuente requerido para GIF.' });
+      return;
+    }
+    try {
+      const result = await exportStudioClipToGif({
+        sourceKind,
+        sourceId,
+        partKey: typeof req.body?.partKey === 'string' ? req.body.partKey : undefined,
+        inSec: Number(req.body?.inSec || 0),
+        outSec: Number(req.body?.outSec || 6),
+        title: typeof req.body?.title === 'string' ? req.body.title : undefined,
+        width: Number(req.body?.width || 480),
+        fps: Number(req.body?.fps || 12),
+      });
+      res.status(201).json({ ok: true, ...result });
+    } catch (err) {
+      res.status(422).json({ ok: false, error: (err as Error)?.message || 'No se pudo generar el GIF.' });
+    }
+  });
+
+  app.post('/api/studio/zero-ai/batch-shorts', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '128kb' }), async (req, res) => {
+    req.setTimeout(240_000);
+    res.setTimeout(240_000);
+    const clips = Array.isArray(req.body?.clips) ? req.body.clips : [];
+    if (clips.length === 0) {
+      res.status(422).json({ ok: false, error: 'Añade clips al timeline para exportar Pack de Shorts.' });
+      return;
+    }
+    try {
+      const assets = await batchExportClipsAsShorts({
+        title: sanitizeClipText(String(req.body?.title || 'Pack Shorts'), 36),
+        aspectRatio: req.body?.aspectRatio === '16:9' || req.body?.aspectRatio === '1:1' ? req.body.aspectRatio : '9:16',
+        resolution: req.body?.resolution === '1080p' || req.body?.resolution === '576p' ? req.body.resolution : '720p',
+        cropMode:
+          req.body?.cropMode === 'fill' || req.body?.cropMode === 'smart_pan' || req.body?.cropMode === 'letterbox'
+            ? req.body.cropMode
+            : 'blur_fill',
+        watermark: req.body?.watermark !== false,
+        audioPreset:
+          req.body?.audioPreset === 'voice_clarity' ||
+          req.body?.audioPreset === 'stadium_epic' ||
+          req.body?.audioPreset === 'denoise'
+            ? req.body.audioPreset
+            : 'none',
+        scorebug: req.body?.scorebug?.enabled ? req.body.scorebug : undefined,
+        clips,
+      });
+      res.status(201).json({ ok: true, assets });
+    } catch (err) {
+      res.status(422).json({ ok: false, error: (err as Error)?.message || 'No se pudo exportar el lote de Shorts.' });
+    }
+  });
+
+  app.post('/api/studio/media/snapshot', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '6mb' }), async (req, res) => {
+    const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
+    if (!dataUrl) {
+      res.status(400).json({ ok: false, error: 'Captura de fotograma vacía.' });
+      return;
+    }
+    try {
+      const result = await saveStudioSnapshotThumbnail({
+        dataUrl,
+        title: typeof req.body?.title === 'string' ? req.body.title : undefined,
+      });
+      res.status(201).json({ ok: true, ...result });
+    } catch (err) {
+      res.status(422).json({ ok: false, error: (err as Error)?.message || 'No se pudo guardar la miniatura en Drive.' });
+    }
   });
 
   app.delete('/api/studio/media/:assetId', requireCreatorStudioOwner, async (req, res) => {

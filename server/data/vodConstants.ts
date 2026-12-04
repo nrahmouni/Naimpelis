@@ -218,18 +218,22 @@ export const CURATED_SPANISH_KIDS_MOVIE_IDS = [
 ];
 
 export const CURATED_SPANISH_KIDS_TV_IDS = [
+  387,     // Bob Esponja
+  65733,   // Doraemon
+  6496,    // Tom y Jerry (Clásico)
   82728,   // Bluey
   57532,   // La Patrulla Canina
   12225,   // Peppa Pig
-  387,     // Bob Esponja
+  10099,   // Shin-Chan
   65334,   // Prodigiosa: Las aventuras de Ladybug
   37606,   // El asombroso mundo de Gumball
-  65733,   // Doraemon
   31135,   // Pocoyó
-  15260,   // Hora de aventuras
+  40533,   // Masha y el Oso
   60572,   // Pokémon
+  15260,   // Hora de aventuras
   40075,   // Gravity Falls
   1877,    // Phineas y Ferb
+  12609,   // Dragon Ball
 ];
 
 export interface StreamingProviderConfig {

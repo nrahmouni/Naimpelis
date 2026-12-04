@@ -82,7 +82,7 @@ export async function initializeTelemetryStore(): Promise<void> {
   } catch (err) {
     postgresReady = false;
     postgresInitError = err instanceof Error ? err.message : 'Postgres connection failed';
-    logger.warn({ err }, 'postgres_drizzle_unavailable_using_fallback');
+    logger.info({ reason: postgresInitError }, 'postgres_drizzle_optional_fallback_active');
     try {
       await pgPool?.end();
     } catch {

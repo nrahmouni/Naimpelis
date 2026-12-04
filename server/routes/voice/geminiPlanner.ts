@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import { logger } from '../../utils/logger.ts';
 import { parseGeminiJson } from '../aiStudio/shared.ts';
 import type { ParsedVoiceIntent, VoiceChatHistoryTurn } from './types.ts';
@@ -16,6 +16,28 @@ export function getGeminiClient(): GoogleGenAI | null {
       },
     },
   });
+}
+
+let cachedVoiceTtsClient: { apiKey: string; client: GoogleGenAI } | null = null;
+
+export function getTtsGeminiClient(): GoogleGenAI | null {
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  if (!cachedVoiceTtsClient || cachedVoiceTtsClient.apiKey !== apiKey) {
+    cachedVoiceTtsClient = {
+      apiKey,
+      client: new GoogleGenAI({
+        apiKey,
+        apiVersion: 'v1beta',
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      }),
+    };
+  }
+  return cachedVoiceTtsClient.client;
 }
 
 export async function parseIntentWithGemini(
@@ -111,11 +133,10 @@ DEVUELVE SIEMPRE SOLO JSON ESTRUCTURADO según las reglas:
 
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-3.1-flash-lite',
       contents: userPrompt,
       config: {
         systemInstruction,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,

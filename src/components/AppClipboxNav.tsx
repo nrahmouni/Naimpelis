@@ -95,7 +95,6 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
   onLogoClick,
   onOpenSearch,
   onOpenProfile,
-  onOpenReactLab,
 }) => {
   const showBackArrow =
     activeWorld !== 'entry' &&
@@ -201,24 +200,8 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
           </nav>
         )}
 
-        {/* Zone 3: Consolidated Search, React Lab, Optional Watch Party & Profile */}
+        {/* Zone 3: Consolidated Search, Optional Watch Party & Profile */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {onOpenReactLab && (
-            <button
-              type="button"
-              data-tv-focusable="true"
-              onPointerEnter={() => preloadReactLab()}
-              onClick={() => {
-                triggerHaptic('medium');
-                onOpenReactLab();
-              }}
-              className="hidden sm:inline-flex h-8.5 px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 items-center gap-1.5 text-xs font-semibold text-emerald-300 hover:text-emerald-200 whitespace-nowrap shrink-0 cursor-pointer transition-all"
-            >
-              <Code2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>React Lab</span>
-            </button>
-          )}
-
           {onOpenSala && (
             <button
               type="button"
@@ -445,6 +428,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
             })}
             <button
               type="button"
+              onPointerEnter={() => preloadReactLab()}
               onClick={() => {
                 triggerHaptic('medium');
                 onClose();

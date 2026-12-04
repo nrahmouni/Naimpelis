@@ -450,6 +450,22 @@ function handleDialDigit(digitStr) {
   dialBuffer += digitStr;
   if (tvDialOsd && tvDialOsdNum) {
     tvDialOsdNum.textContent = dialBuffer;
+    var dialOsdName = document.getElementById('tv-dial-osd-name');
+    if (dialOsdName) {
+      var previewNum = parseInt(dialBuffer, 10);
+      var tdtList = catalogData && catalogData.tdt ? catalogData.tdt : [];
+      var previewMatch = null;
+      for (var di = 0; di < tdtList.length; di++) {
+        if (Number(tdtList[di].dial) === previewNum) {
+          previewMatch = tdtList[di];
+          break;
+        }
+      }
+      if (!previewMatch && previewNum >= 1 && previewNum <= tdtList.length) {
+        previewMatch = tdtList[previewNum - 1];
+      }
+      dialOsdName.textContent = previewMatch && previewMatch.name ? previewMatch.name : '';
+    }
     tvDialOsd.style.display = 'flex';
   }
   if (dialBufferTimer) clearTimeout(dialBufferTimer);

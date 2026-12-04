@@ -4,6 +4,7 @@ import {
   generateContentWithResilience,
   getGenAiClient,
   isAiFallbackEligibleError,
+  isPaidAiFeaturesEnabled,
   parseGeminiJson,
   sendAiEndpointError,
 } from './shared.ts';
@@ -44,6 +45,15 @@ const VALID_CAMERAS = new Set([
 export function registerTacticalVisionRoute(app: Express): void {
   app.post('/api/ai/tactical-vision', async (req: Request, res: Response) => {
     try {
+      if (!isPaidAiFeaturesEnabled()) {
+        res.json({
+          ok: true,
+          engineMode: 'use_local_optical',
+          fallbackSuggested: true,
+          retryAfterMs: 3_600_000,
+        });
+        return;
+      }
       const body = (req.body || {}) as {
         imageBase64?: string;
         mimeType?: string;

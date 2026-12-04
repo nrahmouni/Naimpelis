@@ -55,12 +55,14 @@ interface StudioSourceBrowserProps {
   onCaptureLiveMoment: (source: MonitorLiveSource) => void;
   onSelectVodForRecap: (item: CatalogMovie, streamUrl?: string, runtimeMin?: number) => void;
   onSyncVodSeedFromMonitor?: (item: CatalogMovie, streamUrl?: string, runtimeMin?: number) => void;
+  onImportVodClipToTimeline?: (opts: { item: CatalogMovie; episode?: TvEpisodeItem; streamUrl: string }) => Promise<void>;
   onSelectMatchForRecap: (opts: {
     matchKey: string;
     homeTeam: string;
     awayTeam: string;
     scoreLabel?: string;
     streamUrl?: string;
+    candidateStreamUrls?: string[];
   }) => void;
   onUploadFile: (file: File) => Promise<void>;
   onDeleteStudioAsset: (assetId: string) => Promise<void>;
@@ -81,6 +83,7 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
   onCaptureLiveMoment,
   onSelectVodForRecap,
   onSyncVodSeedFromMonitor,
+  onImportVodClipToTimeline,
   onSelectMatchForRecap,
   onUploadFile,
   onDeleteStudioAsset,
@@ -156,9 +159,12 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
 
   const handleLoadMovieOrEpisodeMonitor = async (
     item: CatalogMovie,
-    episode?: TvEpisodeItem
+    episode?: TvEpisodeItem,
+    importDirectlyToTimeline = false
   ) => {
-    const key = episode ? `ep-${episode.id}` : `mov-${item.id}`;
+    const key = episode
+      ? `${importDirectlyToTimeline ? 'imp-' : ''}ep-${episode.id}`
+      : `${importDirectlyToTimeline ? 'imp-' : ''}mov-${item.id}`;
     setLoadingEpisodeKey(key);
     try {
       const extracted = await extractVodOrLiveStreamUrl({
@@ -178,6 +184,14 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
         ? `${item.title} · T${episode.seasonNumber}E${episode.episodeNumber}`
         : item.title;
       onSyncVodSeedFromMonitor?.(item, extracted.streamUrl, episode?.runtime);
+      if (importDirectlyToTimeline && onImportVodClipToTimeline) {
+        await onImportVodClipToTimeline({
+          item,
+          episode,
+          streamUrl: extracted.streamUrl,
+        });
+        return;
+      }
       onLoadLiveMonitor({
         title: label,
         subtitle: episode ? episode.title : item.year || 'Película',
@@ -190,7 +204,9 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
         (err as Error)?.message ||
           `No hay señal directa disponible para "${item.title}". Puedes generar un Resumen IA desde el panel derecho.`
       );
-      onSelectVodForRecap(item, undefined, episode?.runtime);
+      if (!importDirectlyToTimeline) {
+        onSelectVodForRecap(item, undefined, episode?.runtime);
+      }
     } finally {
       setLoadingEpisodeKey(null);
     }
@@ -443,6 +459,9 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
                               awayTeam: m.awayTeam || '',
                               scoreLabel: scoreStr,
                               streamUrl: primaryUrl || undefined,
+                              candidateStreamUrls: (m.channels || [])
+                                .map((c) => c.sourceUrl)
+                                .filter(Boolean),
                             })
                           }
                           className="h-7 px-2 rounded bg-white/[0.05] hover:bg-white/[0.11] text-[11px] text-zinc-300 inline-flex items-center gap-1 cursor-pointer"
@@ -619,14 +638,26 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
                           </span>
                           {ep.title}
                         </span>
-                        <button
-                          type="button"
-                          disabled={loadingEpisodeKey === `ep-${ep.id}`}
-                          onClick={() => void handleLoadMovieOrEpisodeMonitor(parentItem, ep)}
-                          className="h-6 px-2 rounded bg-violet-600/25 hover:bg-violet-600/40 text-[10px] text-violet-100 shrink-0 cursor-pointer"
-                        >
-                          {loadingEpisodeKey === `ep-${ep.id}` ? '...' : 'Monitor'}
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={loadingEpisodeKey === `ep-${ep.id}`}
+                            onClick={() => void handleLoadMovieOrEpisodeMonitor(parentItem, ep, false)}
+                            className="h-6 px-2 rounded bg-violet-600/25 hover:bg-violet-600/40 text-[10px] text-violet-100 cursor-pointer"
+                          >
+                            {loadingEpisodeKey === `ep-${ep.id}` ? '...' : 'Monitor'}
+                          </button>
+                          {onImportVodClipToTimeline && (
+                            <button
+                              type="button"
+                              disabled={loadingEpisodeKey === `imp-ep-${ep.id}` || Boolean(busyActionLabel)}
+                              onClick={() => void handleLoadMovieOrEpisodeMonitor(parentItem, ep, true)}
+                              className="h-6 px-2 rounded bg-emerald-600/30 hover:bg-emerald-600/50 text-[10px] font-semibold text-emerald-100 cursor-pointer"
+                            >
+                              {loadingEpisodeKey === `imp-ep-${ep.id}` ? '...' : '+V1'}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -709,14 +740,26 @@ export const StudioSourceBrowser: React.FC<StudioSourceBrowserProps> = ({
                               {isBusy ? '...' : 'Episodios'}
                             </button>
                           ) : (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleLoadMovieOrEpisodeMonitor(item)}
-                              className="h-6 px-2 rounded bg-white/[0.07] hover:bg-white/[0.14] text-[10px] text-zinc-100 cursor-pointer"
-                            >
-                              {isBusy ? '...' : 'Monitor / Grabar'}
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleLoadMovieOrEpisodeMonitor(item, undefined, false)}
+                                className="h-6 px-2 rounded bg-white/[0.07] hover:bg-white/[0.14] text-[10px] text-zinc-100 cursor-pointer"
+                              >
+                                {loadingEpisodeKey === `mov-${item.id}` ? '...' : 'Monitor'}
+                              </button>
+                              {onImportVodClipToTimeline && (
+                                <button
+                                  type="button"
+                                  disabled={loadingEpisodeKey === `imp-mov-${item.id}` || Boolean(busyActionLabel)}
+                                  onClick={() => void handleLoadMovieOrEpisodeMonitor(item, undefined, true)}
+                                  className="h-6 px-2 rounded bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/35 text-[10px] font-medium text-emerald-100 cursor-pointer"
+                                >
+                                  {loadingEpisodeKey === `imp-mov-${item.id}` ? '...' : '+ Clip V1'}
+                                </button>
+                              )}
+                            </>
                           )}
                         </div>
                       </div>

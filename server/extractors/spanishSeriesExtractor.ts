@@ -26,11 +26,161 @@ const LQSA_ARCHIVE_SEASON_ITEMS: Record<number, string[]> = {
 };
 
 const SERIES_METRO_MIRRORS = ['https://www3.seriesmetro.net', 'https://magistv24.com'];
+const seriesMetroCatalogCache = new LruTtlCache<string, { items: any[]; hasMore: boolean }>(120, 8 * 60 * 1000);
+
+const KIDS_ANIME_ALIAS_PAIRS: Array<[string, string]> = [
+  ['patrulla canina', 'paw patrol'],
+  ['bob esponja', 'spongebob squarepants'],
+  ['el asombroso mundo de gumball', 'the amazing world of gumball'],
+  ['hora de aventuras', 'adventure time'],
+  ['prodigiosa las aventuras de ladybug', 'miraculous tales of ladybug cat noir'],
+  ['ladybug', 'miraculous'],
+  ['los simpson', 'the simpsons'],
+  ['la casa de mickey mouse', 'mickey mouse clubhouse'],
+  ['historias corrientes', 'regular show'],
+  ['gravity falls', 'gravity falls un verano de misterios'],
+  ['dragon ball z', 'bola de dragon z'],
+  ['dragon ball super', 'dragon ball'],
+  ['guardianes de la noche', 'kimetsu no yaiba'],
+  ['ataque a los titanes', 'shingeki no kyojin'],
+  ['mi vecino totoro', 'my neighbor totoro'],
+  ['del reves', 'inside out'],
+  ['los increibles', 'the incredibles'],
+  ['buscando a nemo', 'finding nemo'],
+  ['como entrenar a tu dragon', 'how to train your dragon'],
+  ['gru mi villano favorito', 'despicable me'],
+  ['super mario bros la pelicula', 'the super mario bros movie'],
+];
+
+function expandSeriesMetroTitleHints(hints: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (val: string) => {
+    const clean = String(val || '').replace(/\s*\([^)]*\)/g, '').trim();
+    const norm = normalizeTitleForMatch(clean);
+    if (!norm || seen.has(norm)) return;
+    seen.add(norm);
+    out.push(clean);
+  };
+  for (const h of hints) {
+    add(h);
+    const normH = normalizeTitleForMatch(h);
+    for (const [esAlias, enAlias] of KIDS_ANIME_ALIAS_PAIRS) {
+      if (normH.includes(esAlias)) add(enAlias);
+      if (normH.includes(enAlias)) add(esAlias);
+    }
+  }
+  return out;
+}
 
 function toKebabSlug(title: string): string {
   return normalizeTitleForMatch(String(title || '').replace(/\s*\([^)]*\)/g, ''))
     .replace(/\s+/g, '-')
     .replace(/^-+|-+$/g, '');
+}
+
+export async function scrapeSeriesMetroCatalog(opts: {
+  mediaType: 'movie' | 'tv';
+  category?: string;
+  page?: number;
+  query?: string;
+}): Promise<{ items: any[]; hasMore: boolean }> {
+  const mediaType = opts.mediaType === 'movie' ? 'movie' : 'tv';
+  const category = String(opts.category || 'trending').toLowerCase().trim();
+  const page = Math.max(1, Math.min(20, Number(opts.page) || 1));
+  const query = String(opts.query || '').trim();
+  const cacheKey = `${mediaType}|${category}|${page}|${query.toLowerCase()}`;
+  const cached = seriesMetroCatalogCache.get(cacheKey);
+  if (cached) return cached;
+
+  const pageSeg = page > 1 ? `page/${page}/` : '';
+  let candidatePaths: string[] = [];
+  if (query) {
+    candidatePaths = [`/${pageSeg}?s=${encodeURIComponent(query)}`];
+  } else if (category === 'kids') {
+    candidatePaths = mediaType === 'movie'
+      ? [`/category/animacion/${pageSeg}`, `/category/familia/${pageSeg}`, `/category/ninos/${pageSeg}`]
+      : [`/category/ninos/${pageSeg}`, `/category/kids/${pageSeg}`, `/category/animacion/${pageSeg}`];
+  } else if (category === 'anime' || category === 'animacion') {
+    candidatePaths = [`/category/animacion/${pageSeg}`, `/category/animation/${pageSeg}`];
+  } else {
+    candidatePaths = mediaType === 'movie'
+      ? [`/cartelera-peliculas/${pageSeg}`]
+      : [`/cartelera-series/${pageSeg}`];
+  }
+
+  const items: any[] = [];
+  const seenUrls = new Set<string>();
+  let hasMore = false;
+
+  for (const origin of SERIES_METRO_MIRRORS) {
+    for (const relPath of candidatePaths.slice(0, 2)) {
+      const html = await fetchTextWithCurlFallback(
+        `${origin}${relPath}`,
+        { 'User-Agent': CHROME_UA, Referer: `${origin}/`, 'Accept-Language': 'es-ES,es;q=0.9' },
+        3800
+      ).catch(() => '');
+      if (!html) continue;
+
+      if (/class="[^"]*next page-numbers[^"]*"|rel="next"/i.test(html)) {
+        hasMore = true;
+      }
+
+      const articleRe = /<article\b[^>]*>([\s\S]*?)<\/article>/gi;
+      let am: RegExpExecArray | null;
+      while ((am = articleRe.exec(html)) !== null && items.length < 36) {
+        const block = am[1];
+        const linkMatch = block.match(/href="(https?:\/\/[^"]+\/(pelicula|serie)\/([^"\/]+)\/?)"/i);
+        if (!linkMatch) continue;
+        const url = decodeBasicHtmlEntities(linkMatch[1]).trim();
+        const urlKind = linkMatch[2].toLowerCase() === 'pelicula' ? 'movie' : 'tv';
+        const slug = linkMatch[3];
+        if (urlKind !== mediaType) continue;
+        if (seenUrls.has(url)) continue;
+
+        const titleMatch = block.match(/<h[23][^>]*class="[^"]*entry-title[^"]*"[^>]*>([\s\S]*?)<\/h[23]>/i);
+        const rawTitle = titleMatch
+          ? decodeBasicHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
+          : '';
+        if (!rawTitle) continue;
+        const cleanTitle = rawTitle.replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '').trim() || rawTitle;
+
+        const imgMatch = block.match(/<img[^>]+(?:data-src|src)="([^"]+)"/i);
+        let poster = imgMatch ? decodeBasicHtmlEntities(imgMatch[1]).trim() : '';
+        if (poster.startsWith('//')) poster = `https:${poster}`;
+        if (poster && !/^https?:\/\//i.test(poster)) poster = `${origin}${poster.startsWith('/') ? '' : '/'}${poster}`;
+
+        const yearMatch = block.match(/<span[^>]*class="[^"]*year[^"]*"[^>]*>(\d{4})<\/span>/i) || rawTitle.match(/\(((?:19|20)\d{2})\)/);
+        const year = yearMatch ? yearMatch[1] : (mediaType === 'movie' ? 'HD' : 'TV');
+        const voteMatch = block.match(/TMDB<\/span>\s*([0-9]+(?:\.[0-9]+)?)/i);
+        const rating = voteMatch ? voteMatch[1] : '';
+
+        seenUrls.add(url);
+        items.push({
+          id: `sm-${mediaType}-${slug}`,
+          mediaType,
+          title: cleanTitle,
+          originalTitle: cleanTitle,
+          year,
+          rating,
+          overview: mediaType === 'movie'
+            ? 'Película disponible en SeriesMetro HD (Castellano, Latino y VOSE).'
+            : 'Serie disponible en SeriesMetro HD (Castellano, Latino y VOSE).',
+          poster,
+          backdrop: poster,
+          seriesMetroUrl: url,
+          languages: ['Castellano', 'Latino', 'VOSE'],
+          platform: 'SeriesMetro HD',
+          quality: '1080p HD',
+        });
+      }
+    }
+    if (items.length > 0) break;
+  }
+
+  const out = { items, hasMore };
+  if (items.length > 0) seriesMetroCatalogCache.set(cacheKey, out);
+  return out;
 }
 
 function mapSeriesMetroOptionLang(labelText: string): { lang: 'ES' | 'LAT' | 'VOSE'; label: string } {
@@ -122,27 +272,34 @@ export function parseSeriesMetroEpisodeOptions(
 
 async function resolveSeriesMetroSlugForMirror(
   origin: string,
-  titleHints: string[]
+  titleHints: string[],
+  mediaType: 'movie' | 'tv'
 ): Promise<string | null> {
-  const mainNorm = normalizeTitleForMatch(titleHints[0] || '');
-  const cacheKey = `${origin}|${mainNorm}`;
+  const expandedHints = expandSeriesMetroTitleHints(titleHints);
+  const pathSeg = mediaType === 'movie' ? 'pelicula' : 'serie';
+  const mainNorm = normalizeTitleForMatch(expandedHints[0] || '');
+  const cacheKey = `${origin}|${mediaType}|${mainNorm}`;
   if (seriesMetroSlugCache.has(cacheKey)) {
     return seriesMetroSlugCache.get(cacheKey) || null;
   }
 
   const directSlugs = Array.from(
-    new Set(titleHints.map((t) => toKebabSlug(t)).filter((s) => s.length >= 2))
+    new Set(expandedHints.map((t) => toKebabSlug(t)).filter((s) => s.length >= 2))
   );
 
   const directResults = await Promise.all(
-    directSlugs.slice(0, 2).map(async (slug) => {
-      const testUrl = `${origin}/serie/${slug}/`;
+    directSlugs.slice(0, 3).map(async (slug) => {
+      const testUrl = `${origin}/${pathSeg}/${slug}/`;
       const html = await fetchTextWithCurlFallback(
         testUrl,
         { 'User-Agent': CHROME_UA, Referer: `${origin}/` },
-        4500
+        4200
       ).catch(() => '');
-      if (html && html.includes('data-post=') && !/Page not found|Página no encontrada/i.test(html)) {
+      if (
+        html &&
+        (html.includes('data-post=') || html.includes('trembed=')) &&
+        !/Page not found|Página no encontrada/i.test(html)
+      ) {
         return slug;
       }
       return null;
@@ -154,16 +311,17 @@ async function resolveSeriesMetroSlugForMirror(
     return matchedDirectSlug;
   }
 
-  for (const hint of titleHints.slice(0, 2)) {
+  const linkRe = new RegExp(`href="(?:https?:\\/\\/[^"]+)?\\/${pathSeg}\\/([a-z0-9-]+)\\/?"`, 'i');
+  for (const hint of expandedHints.slice(0, 3)) {
     const clean = String(hint || '').replace(/\s*\([^)]*\)/g, '').trim();
     if (clean.length < 2) continue;
     const sHtml = await fetchTextWithCurlFallback(
       `${origin}/?s=${encodeURIComponent(clean)}`,
       { 'User-Agent': CHROME_UA, Referer: `${origin}/` },
-      4500
+      4200
     ).catch(() => '');
     if (!sHtml) continue;
-    const m = sHtml.match(/href="(?:https?:\/\/[^"]+)?\/serie\/([a-z0-9-]+)\/?"/i);
+    const m = sHtml.match(linkRe);
     if (m?.[1]) {
       seriesMetroSlugCache.set(cacheKey, m[1]);
       return m[1];
@@ -181,32 +339,44 @@ export async function extractSeriesMetroTracks(opts: {
   episode?: number;
   titleHints: string[];
   preferLang?: string;
+  seriesMetroUrl?: string;
 }): Promise<TrackRecord[]> {
-  if (opts.mediaType !== 'tv' || !opts.titleHints?.length) return [];
+  if (!opts.titleHints?.length && !opts.seriesMetroUrl) return [];
+  const isMovie = opts.mediaType === 'movie';
   const season = Math.max(1, Number(opts.season) || 1);
   const episode = Math.max(1, Number(opts.episode) || 1);
   const prefLang = String(opts.preferLang || 'ES').trim().toUpperCase();
-  const cacheKey = `${String(opts.tmdbId || opts.titleHints[0])}:${season}x${episode}:${prefLang}`;
+  const cacheKey = `${opts.mediaType}:${String(opts.tmdbId || opts.seriesMetroUrl || opts.titleHints[0])}:${isMovie ? 'mov' : `${season}x${episode}`}:${prefLang}`;
   const cached = seriesMetroTrackCache.get(cacheKey);
   if (cached) return cached;
 
   const isLqsa =
-    String(opts.tmdbId || '') === '35338' ||
-    opts.titleHints.some((h) => normalizeTitleForMatch(h).includes('la que se avecina'));
+    !isMovie &&
+    (String(opts.tmdbId || '') === '35338' ||
+      opts.titleHints.some((h) => normalizeTitleForMatch(h).includes('la que se avecina')));
 
   for (const origin of SERIES_METRO_MIRRORS) {
     try {
-      const slug = isLqsa
-        ? 'la-que-se-avecina'
-        : await resolveSeriesMetroSlugForMirror(origin, opts.titleHints);
+      let slug = '';
+      if (opts.seriesMetroUrl) {
+        const mSlug = opts.seriesMetroUrl.match(/\/(?:pelicula|serie)\/([a-z0-9-]+)\/?/i);
+        if (mSlug?.[1]) slug = mSlug[1];
+      }
+      if (!slug) {
+        slug = isLqsa
+          ? 'la-que-se-avecina'
+          : (await resolveSeriesMetroSlugForMirror(origin, opts.titleHints, opts.mediaType)) || '';
+      }
       if (!slug) continue;
 
-      const epUrl = `${origin}/capitulo/${slug}-temporada-${season}-capitulo-${episode}/`;
+      const targetPageUrl = isMovie
+        ? `${origin}/pelicula/${slug}/`
+        : `${origin}/capitulo/${slug}-temporada-${season}-capitulo-${episode}/`;
       const epHtml = await fetchTextWithCurlFallback(
-        epUrl,
+        targetPageUrl,
         {
           'User-Agent': CHROME_UA,
-          Referer: `${origin}/serie/${slug}/`,
+          Referer: isMovie ? `${origin}/` : `${origin}/serie/${slug}/`,
           'Accept-Language': 'es-ES,es;q=0.9',
         },
         5000
@@ -235,7 +405,7 @@ export async function extractSeriesMetroTracks(opts: {
             opt.trembedUrl,
             {
               'User-Agent': CHROME_UA,
-              Referer: epUrl,
+              Referer: targetPageUrl,
               'Accept-Language': 'es-ES,es;q=0.9',
             },
             4500
@@ -249,7 +419,7 @@ export async function extractSeriesMetroTracks(opts: {
 
           const resolverType = classifyEmbedResolver(innerUrl);
           return {
-            id: `seriesmetro-${slug}-${season}x${episode}-${opt.lang.toLowerCase()}-${idx}`,
+            id: `seriesmetro-${slug}-${isMovie ? 'mov' : `${season}x${episode}`}-${opt.lang.toLowerCase()}-${idx}`,
             label: `SeriesMetro HD · ${opt.langLabel}`,
             lang: opt.lang,
             quality: '1080p',
@@ -405,10 +575,14 @@ export async function extractSpanishSeriesTracks(opts: {
   season?: number;
   episode?: number;
   titleHints: string[];
+  preferLang?: string;
+  seriesMetroUrl?: string;
 }): Promise<TrackRecord[]> {
   const [metroTracks, archiveTracks] = await Promise.all([
     extractSeriesMetroTracks(opts).catch(() => [] as TrackRecord[]),
-    extractArchiveOrgSeriesTracks(opts).catch(() => [] as TrackRecord[]),
+    opts.mediaType === 'tv'
+      ? extractArchiveOrgSeriesTracks(opts).catch(() => [] as TrackRecord[])
+      : Promise.resolve([] as TrackRecord[]),
   ]);
   return [...metroTracks, ...archiveTracks];
 }

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import type { CatalogMovie } from '../../src/types.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { logger } from '../utils/logger.ts';
@@ -226,7 +226,7 @@ async function askGeminiForMovieCandidates(
       : '';
 
   const geminiPromise = ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
+    model: 'gemini-3.1-flash-lite',
     contents: `Identify up to 4 most likely movies or TV series matching the user's request: "${userQuery}".
 Preferred mediaType hint: "${preferredType}".${excludeClause}
 Think carefully about:
@@ -237,7 +237,6 @@ Respond strictly in JSON matching the schema.`,
     config: {
       systemInstruction:
         'You are a cinema metadata specialist for a streaming catalog. Always return accurate real movie/TV series titles (both Spanish localized title and exact original title) plus concise search variations.',
-      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,

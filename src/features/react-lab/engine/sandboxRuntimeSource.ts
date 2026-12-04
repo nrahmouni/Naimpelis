@@ -14,7 +14,7 @@ const __afterEachHooks = [];
 let __currentSuite = 'Suite Principal';
 const __mountedRoots = [];
 const MAX_COMPONENT_RENDERS = 250;
-const PER_TEST_TIMEOUT_MS = 1200;
+const PER_TEST_TIMEOUT_MS = 2500;
 
 export function __trackComponentRender(type) {
   if (typeof type !== 'function') return;
@@ -527,24 +527,37 @@ export function buildSandboxSrcDoc(params: {
 
   try {
     if (typeof window.crypto === 'undefined') {
-      window.crypto = {} as any;
+      try {
+        Object.defineProperty(window, 'crypto', { value: {}, configurable: true, writable: true });
+      } catch {}
     }
-    if (typeof window.crypto.randomUUID !== 'function') {
-      window.crypto.randomUUID = function() {
-        if (typeof window.crypto.getRandomValues === 'function') {
+    if (window.crypto && typeof window.crypto.randomUUID !== 'function') {
+      var __fallbackRandomUuid = function() {
+        if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
           return ('10000000-1000-4000-8000-100000000000').replace(/[018]/g, function(c) {
             return (Number(c) ^ (window.crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))).toString(16);
           });
         }
         return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-          const r = Math.random() * 16 | 0;
-          const v = c === 'x' ? r : (r & 0x3 | 0x8);
+          var r = (Math.random() * 16) | 0;
+          var v = c === 'x' ? r : ((r & 0x3) | 0x8);
           return v.toString(16);
         });
       };
+      try {
+        window.crypto.randomUUID = __fallbackRandomUuid;
+      } catch {
+        try {
+          Object.defineProperty(window.crypto, 'randomUUID', {
+            value: __fallbackRandomUuid,
+            configurable: true,
+            writable: true,
+          });
+        } catch {}
+      }
     }
-    if (typeof globalThis !== 'undefined' && (globalThis as any).crypto !== window.crypto) {
-      try { (globalThis as any).crypto = window.crypto; } catch {}
+    if (typeof globalThis !== 'undefined' && globalThis.crypto !== window.crypto) {
+      try { globalThis.crypto = window.crypto; } catch {}
     }
   } catch {}
 
@@ -599,6 +612,10 @@ export function buildSandboxSrcDoc(params: {
     }
     postRpc('heartbeat', { ts: Date.now() });
   }, 250);
+  window.__LAB_MARK_DONE = function() {
+    completed = true;
+    clearInterval(heartbeatId);
+  };
 
   function pushLog(level, args) {
     const text = Array.from(args).map((a) => {
@@ -777,6 +794,7 @@ export function buildSandboxSrcDoc(params: {
         mergedRenders[k] = (mergedRenders[k] || 0) + v;
       }
 
+      if (typeof window.__LAB_MARK_DONE === 'function') window.__LAB_MARK_DONE();
       if (typeof window.__LAB_REVOKE_BLOBS === 'function') window.__LAB_REVOKE_BLOBS();
       window.parent.postMessage({
         __labRpc: true,
@@ -788,6 +806,7 @@ export function buildSandboxSrcDoc(params: {
         testMs: Math.max(1, Math.round(performance.now() - tStart)),
       }, '*');
     } catch (err) {
+      if (typeof window.__LAB_MARK_DONE === 'function') window.__LAB_MARK_DONE();
       if (typeof window.__LAB_REVOKE_BLOBS === 'function') window.__LAB_REVOKE_BLOBS();
       window.parent.postMessage({
         __labRpc: true,
@@ -799,6 +818,18 @@ export function buildSandboxSrcDoc(params: {
       }, '*');
     }
   \`;
+  runnerScript.onerror = function() {
+    if (!completed) {
+      completed = true;
+      clearInterval(heartbeatId);
+      revokeAllBlobUrls();
+      postRpc('runtime_error', {
+        errorMessage: 'Error cargando módulos del sandbox (importmap / ESM).',
+        logs: LOGS,
+        durationMs: Math.round(performance.now() - tStart),
+      });
+    }
+  };
   document.body.appendChild(runnerScript);
 
   window.__LAB_GET_LOGS = () => LOGS;

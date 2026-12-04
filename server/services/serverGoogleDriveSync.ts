@@ -11,8 +11,33 @@ import {
   saveDistributedKey,
 } from './distributedStore.ts';
 
-export type ServerDriveFolderKind = 'goals' | 'match_recaps' | 'movie_recaps';
+export type ServerDriveFolderKind =
+  | 'goals'
+  | 'match_recaps'
+  | 'movie_recaps'
+  | 'studio_exports'
+  | 'studio_projects'
+  | 'thumbnails';
 export type ServerDriveSyncMode = 'permanent_refresh_token' | 'live_session' | 'queued_offline';
+
+export interface ServerDriveStorageQuota {
+  available: boolean;
+  usedBytes: number;
+  limitBytes: number;
+  usedPct: number;
+  nearLimit: boolean;
+  userEmail: string | null;
+  telegramMirrorEnabled: boolean;
+}
+
+export interface CloudStudioProjectSummary {
+  id: string;
+  name: string;
+  updatedAt: number;
+  clipsCount: number;
+  source: 'drive' | 'local';
+  driveFileId?: string;
+}
 
 export interface EnqueueServerDriveUploadInput {
   riffanRefId: string;
@@ -79,6 +104,9 @@ interface CachedFolderTree {
   goalsId: string;
   matchRecapsId: string;
   movieRecapsId: string;
+  studioExportsId: string;
+  studioProjectsId: string;
+  thumbnailsId: string;
   subfolders: Map<string, string>;
 }
 
@@ -111,6 +139,7 @@ let liveOwnerSession: LiveOwnerDriveSession | null = null;
 let cachedPermanentAccessToken: { token: string; expiresAt: number } | null = null;
 let permanentAuthError: string | null = null;
 let folderTreeCache: CachedFolderTree | null = null;
+let quotaCache: { data: ServerDriveStorageQuota; expiresAt: number } | null = null;
 
 let lastUploadAt: number | null = null;
 let lastUploadTitle: string | null = null;
@@ -395,16 +424,23 @@ async function ensureRiffanFoldersOnServer(token: string): Promise<CachedFolderT
   if (folderTreeCache) return folderTreeCache;
   const cfg = getDriveEnvConfig();
   const rootId = cfg.rootFolderId || (await findOrCreateDriveFolder(token, 'RiffanTV'));
-  const [goalsId, matchRecapsId, movieRecapsId] = await Promise.all([
-    findOrCreateDriveFolder(token, 'Goles', rootId),
-    findOrCreateDriveFolder(token, 'Resúmenes de Partidos', rootId),
-    findOrCreateDriveFolder(token, 'Resúmenes de Películas', rootId),
-  ]);
+  const [goalsId, matchRecapsId, movieRecapsId, studioExportsId, studioProjectsId, thumbnailsId] =
+    await Promise.all([
+      findOrCreateDriveFolder(token, 'Goles', rootId),
+      findOrCreateDriveFolder(token, 'Resúmenes de Partidos', rootId),
+      findOrCreateDriveFolder(token, 'Resúmenes de Películas', rootId),
+      findOrCreateDriveFolder(token, 'Exports Studio', rootId),
+      findOrCreateDriveFolder(token, 'Proyectos JSON', rootId),
+      findOrCreateDriveFolder(token, 'Miniaturas', rootId),
+    ]);
   folderTreeCache = {
     rootId,
     goalsId,
     matchRecapsId,
     movieRecapsId,
+    studioExportsId,
+    studioProjectsId,
+    thumbnailsId,
     subfolders: new Map<string, string>(),
   };
   return folderTreeCache;
@@ -421,7 +457,13 @@ async function resolveTargetFolderId(
       ? tree.goalsId
       : folderKind === 'match_recaps'
         ? tree.matchRecapsId
-        : tree.movieRecapsId;
+        : folderKind === 'movie_recaps'
+          ? tree.movieRecapsId
+          : folderKind === 'studio_projects'
+            ? tree.studioProjectsId
+            : folderKind === 'thumbnails'
+              ? tree.thumbnailsId
+              : tree.studioExportsId;
 
   const cleanSub = String(subfolderName || '').trim().slice(0, 70);
   if (!cleanSub) return baseId;
@@ -830,6 +872,367 @@ export async function flushServerDriveOutbox(): Promise<{
   })();
 
   return flushInFlight;
+}
+
+export function isTelegramFreeMirrorConfigured(): boolean {
+  return Boolean(
+    String(process.env.TELEGRAM_BACKUP_BOT_TOKEN || '').trim() &&
+      String(process.env.TELEGRAM_BACKUP_CHAT_ID || '').trim()
+  );
+}
+
+export async function mirrorFileToTelegramFreeArchive(
+  filePath: string,
+  caption: string,
+  fileName: string
+): Promise<boolean> {
+  const botToken = String(process.env.TELEGRAM_BACKUP_BOT_TOKEN || '').trim();
+  const chatId = String(process.env.TELEGRAM_BACKUP_CHAT_ID || '').trim();
+  if (!botToken || !chatId || !fs.existsSync(filePath)) return false;
+  try {
+    const stat = await fs.promises.stat(filePath);
+    // Telegram Bot API standard free upload limit is 50 MB
+    if (stat.size <= 0 || stat.size > 49 * 1024 * 1024) return false;
+    const buf = await fs.promises.readFile(filePath);
+    const form = new FormData();
+    form.append('chat_id', chatId);
+    form.append('caption', caption.slice(0, 200));
+    form.append('document', new Blob([buf]), normalizeFileName(fileName));
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendDocument`, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(45_000),
+    });
+    return res.ok;
+  } catch (err) {
+    logger.warn({ err: (err as Error)?.message }, 'telegram_free_mirror_failed');
+    return false;
+  }
+}
+
+export async function getServerDriveStorageQuota(force = false): Promise<ServerDriveStorageQuota> {
+  const telegramMirrorEnabled = isTelegramFreeMirrorConfigured();
+  if (!force && quotaCache && quotaCache.expiresAt > Date.now()) {
+    return { ...quotaCache.data, telegramMirrorEnabled };
+  }
+  const token = await resolveActiveDriveAccessToken(false);
+  if (!token) {
+    return {
+      available: false,
+      usedBytes: 0,
+      limitBytes: 15 * 1024 * 1024 * 1024,
+      usedPct: 0,
+      nearLimit: false,
+      userEmail: null,
+      telegramMirrorEnabled,
+    };
+  }
+  try {
+    const res = await driveApiFetch(
+      token,
+      'https://www.googleapis.com/drive/v3/about?fields=storageQuota(usage,limit),user(emailAddress)'
+    );
+    if (!res.ok) {
+      return {
+        available: false,
+        usedBytes: 0,
+        limitBytes: 15 * 1024 * 1024 * 1024,
+        usedPct: 0,
+        nearLimit: false,
+        userEmail: null,
+        telegramMirrorEnabled,
+      };
+    }
+    const json = (await res.json()) as {
+      storageQuota?: { usage?: string; limit?: string };
+      user?: { emailAddress?: string };
+    };
+    const usedBytes = Math.max(0, Number(json.storageQuota?.usage) || 0);
+    const limitBytes = Math.max(1, Number(json.storageQuota?.limit) || 15 * 1024 * 1024 * 1024);
+    const usedPct = Math.min(100, Math.round((usedBytes / limitBytes) * 100));
+    const data: ServerDriveStorageQuota = {
+      available: true,
+      usedBytes,
+      limitBytes,
+      usedPct,
+      nearLimit: usedPct >= 80,
+      userEmail: json.user?.emailAddress || null,
+      telegramMirrorEnabled,
+    };
+    quotaCache = { data, expiresAt: Date.now() + 60_000 };
+    return data;
+  } catch {
+    return {
+      available: false,
+      usedBytes: 0,
+      limitBytes: 15 * 1024 * 1024 * 1024,
+      usedPct: 0,
+      nearLimit: false,
+      userEmail: null,
+      telegramMirrorEnabled,
+    };
+  }
+}
+
+const LOCAL_PROJECTS_DIR = path.resolve(STORAGE_DIR, 'studio-projects');
+
+function sanitizeProjectId(raw: string): string {
+  const clean = String(raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 64);
+  return clean || `proj_${Date.now().toString(36)}`;
+}
+
+export async function saveStudioProjectCloud(opts: {
+  id?: string;
+  name: string;
+  payload: Record<string, unknown>;
+}): Promise<{
+  id: string;
+  name: string;
+  updatedAt: number;
+  syncedToDrive: boolean;
+  driveFileId?: string;
+}> {
+  await ensureStorageReady();
+  await fs.promises.mkdir(LOCAL_PROJECTS_DIR, { recursive: true });
+  const id = sanitizeProjectId(opts.id || `proj_${Date.now().toString(36)}`);
+  const name = String(opts.name || 'Proyecto Studio').trim().slice(0, 80) || 'Proyecto Studio';
+  const updatedAt = Date.now();
+  const envelope = {
+    id,
+    name,
+    updatedAt,
+    version: 2,
+    payload: opts.payload,
+  };
+  const jsonText = JSON.stringify(envelope, null, 2);
+  const localPath = path.resolve(LOCAL_PROJECTS_DIR, `${id}.riffan-project.json`);
+  if (!localPath.startsWith(LOCAL_PROJECTS_DIR + path.sep)) {
+    throw new Error('Ruta de proyecto inválida.');
+  }
+  await fs.promises.writeFile(localPath, jsonText, 'utf8');
+
+  let syncedToDrive = false;
+  let driveFileId: string | undefined;
+  const token = await resolveActiveDriveAccessToken(false);
+  if (token) {
+    try {
+      const folderId = await resolveTargetFolderId(token, 'studio_projects');
+      const fileName = normalizeFileName(`${name} [${id}].riffan-project.json`, `${id}.json`);
+      const existing = await findExistingFileInFolder(token, folderId, fileName, `proj_${id}`);
+      if (existing?.id) {
+        const updRes = await driveApiFetch(
+          token,
+          `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existing.id)}?uploadType=media&fields=id`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+            body: jsonText,
+          }
+        );
+        if (updRes.ok) {
+          syncedToDrive = true;
+          driveFileId = existing.id;
+        }
+      } else {
+        const boundary = `riffan_proj_${crypto.randomBytes(6).toString('hex')}`;
+        const metadata = JSON.stringify({
+          name: fileName,
+          mimeType: 'application/json',
+          parents: [folderId],
+          appProperties: {
+            riffanKind: 'studio_projects',
+            riffanRefId: `proj_${id}`,
+            riffanProjectId: id,
+            riffanProjectName: name.slice(0, 60),
+          },
+        });
+        const multipartBody =
+          `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n` +
+          `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${jsonText}\r\n` +
+          `--${boundary}--`;
+        const createRes = await driveApiFetch(
+          token,
+          'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+            body: multipartBody,
+          }
+        );
+        if (createRes.ok) {
+          const created = (await createRes.json()) as { id?: string };
+          syncedToDrive = Boolean(created?.id);
+          driveFileId = created?.id;
+        }
+      }
+    } catch (err) {
+      logger.warn({ err: (err as Error)?.message, id }, 'studio_project_drive_save_failed');
+    }
+  }
+
+  return { id, name, updatedAt, syncedToDrive, driveFileId };
+}
+
+export async function listStudioProjectsCloud(): Promise<CloudStudioProjectSummary[]> {
+  await ensureStorageReady();
+  const byId = new Map<string, CloudStudioProjectSummary>();
+
+  // 1. Load local project files
+  try {
+    if (fs.existsSync(LOCAL_PROJECTS_DIR)) {
+      const files = await fs.promises.readdir(LOCAL_PROJECTS_DIR);
+      for (const f of files) {
+        if (!f.endsWith('.riffan-project.json')) continue;
+        const fp = path.resolve(LOCAL_PROJECTS_DIR, f);
+        if (!fp.startsWith(LOCAL_PROJECTS_DIR + path.sep)) continue;
+        try {
+          const parsed = JSON.parse(await fs.promises.readFile(fp, 'utf8')) as {
+            id?: string;
+            name?: string;
+            updatedAt?: number;
+            payload?: { clips?: unknown[] };
+          };
+          if (parsed?.id) {
+            byId.set(parsed.id, {
+              id: parsed.id,
+              name: parsed.name || parsed.id,
+              updatedAt: Number(parsed.updatedAt) || 0,
+              clipsCount: Array.isArray(parsed.payload?.clips) ? parsed.payload.clips.length : 0,
+              source: 'local',
+            });
+          }
+        } catch {
+          // ignore corrupted local file
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  // 2. Merge Google Drive cloud projects
+  const token = await resolveActiveDriveAccessToken(false);
+  if (token) {
+    try {
+      const folderId = await resolveTargetFolderId(token, 'studio_projects');
+      const q = `'${escapeDriveQueryValue(folderId)}' in parents and trashed=false`;
+      const res = await driveApiFetch(
+        token,
+        `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name,modifiedTime,appProperties)&orderBy=modifiedTime desc&pageSize=30`
+      );
+      if (res.ok) {
+        const json = (await res.json()) as {
+          files?: Array<{
+            id: string;
+            name: string;
+            modifiedTime?: string;
+            appProperties?: Record<string, string>;
+          }>;
+        };
+        for (const f of json.files || []) {
+          const projId = f.appProperties?.riffanProjectId || f.id;
+          const projName =
+            f.appProperties?.riffanProjectName ||
+            f.name.replace(/\.riffan-project\.json$/i, '').replace(/\s*\[[^\]]+\]$/, '');
+          const modMs = f.modifiedTime ? Date.parse(f.modifiedTime) || 0 : 0;
+          const existing = byId.get(projId);
+          if (!existing || modMs >= existing.updatedAt) {
+            byId.set(projId, {
+              id: projId,
+              name: projName,
+              updatedAt: modMs || existing?.updatedAt || Date.now(),
+              clipsCount: existing?.clipsCount || 0,
+              source: 'drive',
+              driveFileId: f.id,
+            });
+          } else {
+            existing.driveFileId = f.id;
+            existing.source = 'drive';
+          }
+        }
+      }
+    } catch (err) {
+      logger.warn({ err: (err as Error)?.message }, 'studio_projects_drive_list_failed');
+    }
+  }
+
+  return Array.from(byId.values()).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30);
+}
+
+export async function loadStudioProjectCloud(
+  projectId: string,
+  driveFileId?: string
+): Promise<{
+  id: string;
+  name: string;
+  updatedAt: number;
+  payload: Record<string, unknown>;
+} | null> {
+  await ensureStorageReady();
+  const cleanId = sanitizeProjectId(projectId);
+
+  // Try Drive first when driveFileId provided or available
+  const token = await resolveActiveDriveAccessToken(false);
+  if (token) {
+    try {
+      let targetFileId = driveFileId && /^[a-zA-Z0-9_-]{8,120}$/.test(driveFileId) ? driveFileId : '';
+      if (!targetFileId) {
+        const folderId = await resolveTargetFolderId(token, 'studio_projects');
+        const found = await findExistingFileInFolder(token, folderId, `${cleanId}.riffan-project.json`, `proj_${cleanId}`);
+        targetFileId = found?.id || '';
+      }
+      if (targetFileId) {
+        const res = await driveApiFetch(
+          token,
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(targetFileId)}?alt=media`
+        );
+        if (res.ok) {
+          const parsed = (await res.json()) as {
+            id?: string;
+            name?: string;
+            updatedAt?: number;
+            payload?: Record<string, unknown>;
+          };
+          if (parsed?.payload && typeof parsed.payload === 'object') {
+            return {
+              id: parsed.id || cleanId,
+              name: parsed.name || cleanId,
+              updatedAt: Number(parsed.updatedAt) || Date.now(),
+              payload: parsed.payload,
+            };
+          }
+        }
+      }
+    } catch {
+      // fall through to local cache
+    }
+  }
+
+  const localPath = path.resolve(LOCAL_PROJECTS_DIR, `${cleanId}.riffan-project.json`);
+  if (localPath.startsWith(LOCAL_PROJECTS_DIR + path.sep) && fs.existsSync(localPath)) {
+    try {
+      const parsed = JSON.parse(await fs.promises.readFile(localPath, 'utf8')) as {
+        id?: string;
+        name?: string;
+        updatedAt?: number;
+        payload?: Record<string, unknown>;
+      };
+      if (parsed?.payload && typeof parsed.payload === 'object') {
+        return {
+          id: parsed.id || cleanId,
+          name: parsed.name || cleanId,
+          updatedAt: Number(parsed.updatedAt) || Date.now(),
+          payload: parsed.payload,
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export async function initServerGoogleDriveSync(): Promise<void> {

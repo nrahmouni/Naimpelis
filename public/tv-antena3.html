@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Antena 3 — Directo Smart TV</title>
+    <link rel="icon" type="image/png" href="/antena3-icon-512.png" />
+    <script src="/vendor/hls.min.js"></script>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #000000;
+        color: #ffffff;
+        font-family: Arial, Helvetica, sans-serif;
+        overflow: hidden;
+      }
+      #stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background: #000000;
+      }
+      #video-el {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        background: #000000;
+      }
+      #splash {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 42%, rgba(255, 94, 26, 0.22) 0%, #090A0E 65%);
+        transition: opacity 0.28s ease;
+      }
+      #splash.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .splash-logo {
+        width: 156px;
+        height: 156px;
+        border-radius: 32px;
+        box-shadow: 0 24px 70px rgba(255, 94, 26, 0.35);
+        margin-bottom: 24px;
+      }
+      .splash-title {
+        font-size: 38px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        margin: 0 0 10px 0;
+      }
+      .splash-status {
+        font-size: 22px;
+        color: #fed7aa;
+        margin: 0;
+      }
+      .splash-bar {
+        width: 280px;
+        height: 5px;
+        border-radius: 99px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+        margin-top: 24px;
+      }
+      .splash-bar-fill {
+        width: 42%;
+        height: 100%;
+        background: #FF5E1A;
+        animation: a3slide 1.1s infinite ease-in-out;
+      }
+      @keyframes a3slide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(260%); }
+      }
+      #osd {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 30;
+        padding: 36px 56px 42px;
+        background: linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 62%, rgba(0, 0, 0, 0) 100%);
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 28px;
+        opacity: 1;
+        transition: opacity 0.28s ease;
+      }
+      #osd.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .osd-left {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        min-width: 0;
+      }
+      .osd-logo {
+        width: 78px;
+        height: 78px;
+        border-radius: 18px;
+        border: 2px solid rgba(255, 94, 26, 0.45);
+        flex-shrink: 0;
+      }
+      .osd-meta {
+        min-width: 0;
+      }
+      .osd-top-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 6px;
+      }
+      .live-dot {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 6px;
+        background: #FF5E1A;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+      }
+      .signal-badge {
+        font-size: 15px;
+        font-weight: 700;
+        color: #d4d4d8;
+      }
+      .lock-badge {
+        font-size: 14px;
+        font-weight: 700;
+        color: #4ade80;
+      }
+      .osd-title {
+        font-size: 32px;
+        font-weight: 800;
+        margin: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .osd-epg {
+        font-size: 20px;
+        color: #e4e4e7;
+        margin: 4px 0 0 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .osd-right {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 10px;
+        flex-shrink: 0;
+      }
+      .osd-clock {
+        font-size: 26px;
+        font-weight: 800;
+        color: #ffffff;
+        font-variant-numeric: tabular-nums;
+      }
+      .osd-hints {
+        font-size: 15px;
+        color: #a1a1aa;
+      }
+      #error-box {
+        position: absolute;
+        inset: 0;
+        z-index: 40;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: rgba(8, 9, 13, 0.94);
+        text-align: center;
+        padding: 40px;
+      }
+      #error-box.visible {
+        display: flex;
+      }
+      #error-msg {
+        font-size: 24px;
+        color: #fecaca;
+        margin: 16px 0 26px;
+        max-width: 720px;
+      }
+      .err-btn {
+        min-width: 240px;
+        height: 60px;
+        padding: 0 28px;
+        border-radius: 14px;
+        border: 2px solid #fb923c;
+        background: #FF5E1A;
+        color: #ffffff;
+        font-size: 20px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .err-btn:focus {
+        outline: 3px solid #ffffff;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <video id="video-el" autoplay playsinline webkit-playsinline></video>
+
+      <div id="splash">
+        <img src="/antena3-icon-512.png" alt="Antena 3" class="splash-logo" />
+        <h1 class="splash-title">Antena 3 HD</h1>
+        <p id="splash-status" class="splash-status">Sintonizando señal en directo...</p>
+        <div class="splash-bar"><div class="splash-bar-fill"></div></div>
+      </div>
+
+      <div id="osd">
+        <div class="osd-left">
+          <img src="/antena3-icon-512.png" alt="Antena 3" class="osd-logo" />
+          <div class="osd-meta">
+            <div class="osd-top-row">
+              <span class="live-dot">EN DIRECTO</span>
+              <span id="osd-signal" class="signal-badge">Señal principal</span>
+              <span id="osd-lock" class="lock-badge"></span>
+            </div>
+            <h2 class="osd-title">Antena 3 HD</h2>
+            <p id="osd-epg" class="osd-epg">Emisión en directo · España TDT</p>
+          </div>
+        </div>
+        <div class="osd-right">
+          <div id="osd-clock" class="osd-clock">--:--</div>
+          <div class="osd-hints">OK Info · ◀ ▶ Cambiar señal · 0 Reconectar · BACK Salir</div>
+        </div>
+      </div>
+
+      <div id="error-box">
+        <img src="/antena3-icon-512.png" alt="Antena 3" class="splash-logo" style="width:110px;height:110px;" />
+        <h2 style="font-size:32px;margin:0;">Antena 3 · Reconectando señal</h2>
+        <p id="error-msg">Buscando la mejor señal disponible...</p>
+        <button id="btn-retry" class="err-btn" tabindex="0">Reintentar ahora (OK)</button>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var videoEl = document.getElementById('video-el');
+        var splashEl = document.getElementById('splash');
+        var splashStatusEl = document.getElementById('splash-status');
+        var osdEl = document.getElementById('osd');
+        var osdSignalEl = document.getElementById('osd-signal');
+        var osdLockEl = document.getElementById('osd-lock');
+        var osdEpgEl = document.getElementById('osd-epg');
+        var osdClockEl = document.getElementById('osd-clock');
+        var errorBoxEl = document.getElementById('error-box');
+        var errorMsgEl = document.getElementById('error-msg');
+        var btnRetryEl = document.getElementById('btn-retry');
+
+        var tracks = [];
+        var activeIdx = 0;
+        var hls = null;
+        var osdTimer = null;
+        var stallTimer = null;
+        var progressTimer = null;
+        var signalLocked = false;
+        var lastVideoTime = 0;
+        var lastAdvanceAt = 0;
+        var consecutiveFailovers = 0;
+
+        try {
+          if (window.tizen && window.tizen.tvinputdevice && window.tizen.tvinputdevice.registerKeyBatch) {
+            window.tizen.tvinputdevice.registerKeyBatch([
+              'MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop',
+              'ChannelUp', 'ChannelDown', '0', 'ColorF0Red'
+            ]);
+          }
+        } catch (e) {}
+
+        function updateClock() {
+          var d = new Date();
+          var hh = String(d.getHours());
+          var mm = String(d.getMinutes());
+          if (hh.length < 2) hh = '0' + hh;
+          if (mm.length < 2) mm = '0' + mm;
+          if (osdClockEl) osdClockEl.textContent = hh + ':' + mm;
+        }
+        updateClock();
+        setInterval(updateClock, 15000);
+
+        function showOsd(durationMs) {
+          if (!osdEl) return;
+          osdEl.className = '';
+          if (osdTimer) clearTimeout(osdTimer);
+          osdTimer = setTimeout(function () {
+            if (osdEl) osdEl.className = 'hidden';
+          }, durationMs || 4200);
+        }
+
+        function setSplash(visible, text) {
+          if (text && splashStatusEl) splashStatusEl.textContent = text;
+          if (splashEl) splashEl.className = visible ? '' : 'hidden';
+        }
+
+        function setError(visible, text) {
+          if (text && errorMsgEl) errorMsgEl.textContent = text;
+          if (errorBoxEl) errorBoxEl.className = visible ? 'visible' : '';
+          if (visible && btnRetryEl && btnRetryEl.focus) btnRetryEl.focus();
+        }
+
+        function clearTimers() {
+          if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+          if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
+        }
+
+        function destroyHls() {
+          if (hls) {
+            try { hls.destroy(); } catch (e) {}
+            hls = null;
+          }
+        }
+
+        function xhrJson(url, cb) {
+          var xhr = new XMLHttpRequest();
+          xhr.open('GET', url, true);
+          xhr.timeout = 12000;
+          xhr.onreadystatechange = function () {
+            if (xhr.readyState !== 4) return;
+            if (xhr.status >= 200 && xhr.status < 300) {
+              try { cb(null, JSON.parse(xhr.responseText)); }
+              catch (err) { cb(err); }
+            } else {
+              cb(new Error('HTTP ' + xhr.status));
+            }
+          };
+          xhr.onerror = function () { cb(new Error('network')); };
+          xhr.ontimeout = function () { cb(new Error('timeout')); };
+          xhr.send();
+        }
+
+        function normalizePlayableUrl(rawUrl, track) {
+          var u = String(rawUrl || '').trim();
+          if (!u) return '';
+          if (u.indexOf('/api/') === 0) return u;
+          if (u.indexOf('http://') === 0 || u.indexOf('https://') === 0) {
+            var ref = track && track.referer ? '&referer=' + encodeURIComponent(track.referer) : '';
+            return '/api/hls-proxy?url=' + encodeURIComponent(u) + ref;
+          }
+          return u;
+        }
+
+        function startProgressWatch() {
+          clearTimers();
+          lastVideoTime = videoEl.currentTime || 0;
+          lastAdvanceAt = Date.now();
+          signalLocked = false;
+          if (osdLockEl) osdLockEl.textContent = '';
+
+          // Initial tune-in timeout before failover (14s)
+          stallTimer = setTimeout(function () {
+            if (!signalLocked) {
+              failoverNext('Tiempo de espera agotado en esta señal');
+            }
+          }, 14000);
+
+          progressTimer = setInterval(function () {
+            if (!videoEl || videoEl.paused) return;
+            var cur = videoEl.currentTime || 0;
+            var hasFrame = (videoEl.videoWidth || 0) > 0;
+            if (cur > lastVideoTime + 0.15 && hasFrame) {
+              lastVideoTime = cur;
+              lastAdvanceAt = Date.now();
+              consecutiveFailovers = 0;
+              if (!signalLocked) {
+                signalLocked = true;
+                if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+                setSplash(false);
+                setError(false);
+                if (osdLockEl) osdLockEl.textContent = '● Señal estable fijada';
+                showOsd(3800);
+              }
+            } else if (signalLocked && Date.now() - lastAdvanceAt > 18000) {
+              // Strictly wait 18s of true freeze before switching a locked signal
+              failoverNext('Corte prolongado detectado');
+            }
+          }, 1500);
+        }
+
+        function failoverNext(reason) {
+          if (!tracks.length) {
+            setError(true, 'No se encontraron señales activas de Antena 3. Pulsa OK para reintentar.');
+            return;
+          }
+          consecutiveFailovers += 1;
+          if (consecutiveFailovers > tracks.length) {
+            clearTimers();
+            destroyHls();
+            setSplash(false);
+            setError(true, 'Todas las señales de Antena 3 están ocupadas (' + reason + '). Reintentando en 5s...');
+            setTimeout(function () {
+              consecutiveFailovers = 0;
+              bootstrapAntena3();
+            }, 5000);
+            return;
+          }
+          activeIdx = (activeIdx + 1) % tracks.length;
+          playTrackAt(activeIdx);
+        }
+
+        function playTrackAt(idx) {
+          if (!tracks[idx]) return;
+          activeIdx = idx;
+          var tr = tracks[idx];
+          var playUrl = tr.playUrl;
+          var label = tr.label || ('Señal ' + (idx + 1));
+
+          clearTimers();
+          destroyHls();
+          setError(false);
+          setSplash(true, 'Sintonizando Antena 3 · ' + label + ' (' + (idx + 1) + '/' + tracks.length + ')...');
+          if (osdSignalEl) osdSignalEl.textContent = label + ' (' + (idx + 1) + '/' + tracks.length + ')';
+
+          try {
+            videoEl.pause();
+            videoEl.removeAttribute('src');
+            videoEl.load();
+          } catch (e) {}
+
+          startProgressWatch();
+
+          var isHlsLike = playUrl.indexOf('.m3u8') !== -1 || playUrl.indexOf('/api/hls-proxy') === 0 || playUrl.indexOf('/api/dvb-live') === 0 || playUrl.indexOf('/api/providers/live/') === 0;
+
+          if (window.Hls && window.Hls.isSupported() && isHlsLike) {
+            hls = new window.Hls({
+              enableWorker: true,
+              lowLatencyMode: false,
+              maxBufferLength: 18,
+              maxMaxBufferLength: 36,
+              backBufferLength: 10,
+              manifestLoadingTimeOut: 11000,
+              levelLoadingTimeOut: 11000,
+              fragLoadingTimeOut: 12000,
+              fragLoadingMaxRetry: 3
+            });
+            hls.loadSource(playUrl);
+            hls.attachMedia(videoEl);
+            hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+              try {
+                var p = videoEl.play();
+                if (p && p.catch) p.catch(function () {});
+              } catch (e) {}
+            });
+            hls.on(window.Hls.Events.ERROR, function (_ev, data) {
+              if (!data || !data.fatal) return;
+              if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+                try { hls.recoverMediaError(); return; } catch (e) {}
+              }
+              failoverNext('Error HLS ' + (data.details || 'fatal'));
+            });
+          } else {
+            videoEl.src = playUrl;
+            try {
+              var np = videoEl.play();
+              if (np && np.catch) np.catch(function () {});
+            } catch (e) {}
+          }
+        }
+
+        videoEl.addEventListener('error', function () {
+          if (!signalLocked) failoverNext('Error de vídeo');
+        });
+
+        function loadEpg() {
+          xhrJson('/api/epg/now?channelId=tdt-antena3', function (err, data) {
+            if (err || !data) return;
+            var item = data.program || data.now || (data.channels && data.channels['tdt-antena3']);
+            if (item && item.title && osdEpgEl) {
+              osdEpgEl.textContent = 'Ahora: ' + String(item.title);
+            }
+          });
+        }
+
+        function bootstrapAntena3() {
+          setSplash(true, 'Conectando con Antena 3 HD...');
+          setError(false);
+          xhrJson('/api/tdt/channels?device=tv&platform=tizen&_t=' + Date.now(), function (err, data) {
+            if (err || !data) {
+              setError(true, 'Sin conexión con el servidor de TV. Pulsa OK para reintentar.');
+              return;
+            }
+            var list = data.channels || data || [];
+            var a3 = null;
+            for (var i = 0; i < list.length; i++) {
+              if (list[i] && list[i].id === 'tdt-antena3') {
+                a3 = list[i];
+                break;
+              }
+            }
+            if (!a3) {
+              setError(true, 'Canal Antena 3 no encontrado en la guía. Pulsa OK para reintentar.');
+              return;
+            }
+            var rawTracks = Array.isArray(a3.channels) ? a3.channels : [];
+            var built = [];
+            var seen = {};
+            for (var j = 0; j < rawTracks.length; j++) {
+              var t = rawTracks[j];
+              if (!t || !t.sourceUrl) continue;
+              if (t.streamType === 'iframe' || t.streamType === 'external') continue;
+              var pUrl = normalizePlayableUrl(t.sourceUrl, t);
+              if (!pUrl || seen[pUrl]) continue;
+              seen[pUrl] = true;
+              built.push({
+                label: t.label || t.quality || ('Señal ' + (built.length + 1)),
+                playUrl: pUrl
+              });
+            }
+            tracks = built;
+            if (!tracks.length) {
+              setError(true, 'No hay señales directas disponibles ahora mismo. Pulsa OK para reintentar.');
+              return;
+            }
+            activeIdx = 0;
+            consecutiveFailovers = 0;
+            playTrackAt(0);
+            loadEpg();
+          });
+        }
+
+        if (btnRetryEl) {
+          btnRetryEl.onclick = function () {
+            consecutiveFailovers = 0;
+            bootstrapAntena3();
+          };
+        }
+
+        document.addEventListener('keydown', function (e) {
+          var code = e.keyCode || e.which;
+          if (code === 13 || code === 23) {
+            if (errorBoxEl && errorBoxEl.className === 'visible') {
+              consecutiveFailovers = 0;
+              bootstrapAntena3();
+            } else if (osdEl && osdEl.className === 'hidden') {
+              showOsd(5000);
+            } else if (osdEl) {
+              osdEl.className = 'hidden';
+            }
+          } else if (code === 39 || code === 427) {
+            // Right / CH+ -> manual next Antena 3 signal
+            if (tracks.length > 1) {
+              consecutiveFailovers = 0;
+              playTrackAt((activeIdx + 1) % tracks.length);
+            }
+          } else if (code === 37 || code === 428) {
+            // Left / CH- -> manual previous Antena 3 signal
+            if (tracks.length > 1) {
+              consecutiveFailovers = 0;
+              playTrackAt((activeIdx - 1 + tracks.length) % tracks.length);
+            }
+          } else if (code === 48 || code === 403) {
+            // 0 or Red button -> reconnect current signal
+            consecutiveFailovers = 0;
+            playTrackAt(activeIdx);
+          } else if (code === 10252 || code === 415 || code === 19 || code === 32) {
+            if (videoEl.paused) {
+              try { videoEl.play(); } catch (err) {}
+            } else {
+              videoEl.pause();
+            }
+            showOsd(4000);
+          } else if (code === 10009 || code === 27) {
+            if (osdEl && osdEl.className !== 'hidden') {
+              osdEl.className = 'hidden';
+              return;
+            }
+            try {
+              if (window.tizen && window.tizen.application) {
+                window.tizen.application.getCurrentApplication().exit();
+              }
+            } catch (err) {}
+          }
+        });
+
+        bootstrapAntena3();
+        setInterval(loadEpg, 120000);
+      })();
+    </script>
+  </body>
+</html>

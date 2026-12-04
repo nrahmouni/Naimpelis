@@ -1,16 +1,86 @@
 import type { MovieRecapJobClient, ServerMatchRecapClient } from '../../store/useDriveStore';
 
 export type StudioAspectRatio = '16:9' | '9:16' | '1:1';
-export type StudioColorGrade = 'natural' | 'cinema' | 'vivid_sport' | 'noir';
+export type StudioColorGrade =
+  | 'natural'
+  | 'cinema'
+  | 'vivid_sport'
+  | 'noir'
+  | 'teal_orange'
+  | 'vhs_retro'
+  | 'warm_sunset'
+  | 'cold_thriller';
 export type StudioResolution = '576p' | '720p' | '1080p';
-export type StudioCropMode = 'letterbox' | 'smart_pan' | 'fill';
-export type StudioTransition = 'cut' | 'fade';
+export type StudioCropMode = 'letterbox' | 'smart_pan' | 'fill' | 'blur_fill';
+export type StudioTransition =
+  | 'cut'
+  | 'fade'
+  | 'fadeblack'
+  | 'fadewhite'
+  | 'wipeleft'
+  | 'wiperight'
+  | 'slideup'
+  | 'smoothleft'
+  | 'circleopen';
+export type StudioAudioCleanPreset = 'none' | 'voice_clarity' | 'stadium_epic' | 'denoise';
 export type StudioClipSourceKind =
   | 'studio'
   | 'shared_goal'
   | 'auto_goal'
   | 'match_recap'
   | 'movie_recap';
+
+export interface StudioScorebugOverlay {
+  enabled: boolean;
+  homeTeam: string;
+  awayTeam: string;
+  score: string;
+  minute: string;
+}
+
+export interface TimelineMarker {
+  id: string;
+  timeSec: number;
+  label: string;
+  color: 'emerald' | 'amber' | 'rose' | 'cyan' | 'violet';
+}
+
+export interface SubtitleCue {
+  index: number;
+  startSec: number;
+  endSec: number;
+  text: string;
+}
+
+export interface ZeroAiHighlightCandidate {
+  id: string;
+  label: string;
+  inSec: number;
+  outSec: number;
+  durationSec: number;
+  score: number;
+  reason: 'audio_peak' | 'scene_burst' | 'combined_action';
+  suggestedGrade: StudioColorGrade;
+}
+
+export interface DriveQuotaInfo {
+  available: boolean;
+  usedBytes: number;
+  limitBytes: number;
+  usedPct: number;
+  nearLimit: boolean;
+  userEmail: string | null;
+  telegramMirrorEnabled: boolean;
+}
+
+export interface CloudStudioProjectSummary {
+  id: string;
+  name: string;
+  updatedAt: number;
+  clipsCount: number;
+  source: 'drive' | 'local';
+  driveFileId?: string;
+}
 
 export interface StudioAsset {
   id: string;
@@ -129,6 +199,9 @@ export interface TimelineClipItem {
   overlayTitle: string;
   subtitleText: string;
   volume: number;
+  kenBurns?: boolean;
+  fadeInSec?: number;
+  fadeOutSec?: number;
   previewVideoUrl: string;
   posterUrl?: string;
   analysis?: StudioClipAnalysis;
@@ -197,6 +270,11 @@ export interface StudioExportSettings {
   introTitleCard: string;
   audioTrackAssetId: string;
   audioMixVolume: number;
+  smartCopy?: boolean;
+  audioDucking?: boolean;
+  audioPreset?: StudioAudioCleanPreset;
+  splitPartSec?: 0 | 30 | 60;
+  scorebug?: StudioScorebugOverlay;
 }
 
 export function formatTimecode(totalSecRaw: number, includeFrames = true): string {
@@ -245,5 +323,33 @@ export const COLOR_GRADE_CSS: Record<StudioColorGrade, string> = {
   natural: 'none',
   cinema: 'contrast(1.12) saturate(1.16) brightness(0.98)',
   vivid_sport: 'contrast(1.08) saturate(1.28) brightness(1.03)',
-  noir: 'grayscale(1) contrast(1.22) brightness(0.96)',
+  noir: 'grayscale(1) contrast(1.24) brightness(0.96)',
+  teal_orange: 'contrast(1.12) saturate(1.22) sepia(0.14) hue-rotate(-8deg)',
+  vhs_retro: 'contrast(1.06) saturate(0.82) sepia(0.22) brightness(1.03)',
+  warm_sunset: 'contrast(1.08) saturate(1.2) sepia(0.18) brightness(1.02)',
+  cold_thriller: 'contrast(1.16) saturate(0.9) hue-rotate(14deg) brightness(0.96)',
 };
+
+export const COLOR_GRADE_LABELS: Record<StudioColorGrade, string> = {
+  natural: 'Natural',
+  cinema: 'Cine',
+  vivid_sport: 'Fútbol HD',
+  noir: 'Noir B/N',
+  teal_orange: 'Teal & Orange',
+  vhs_retro: 'VHS Retro',
+  warm_sunset: 'Atardecer',
+  cold_thriller: 'Thriller Frío',
+};
+
+export const TRANSITION_LABELS: Record<StudioTransition, string> = {
+  cut: 'Corte directo',
+  fade: 'Fundido suave',
+  fadeblack: 'Fundido a negro',
+  fadewhite: 'Flash blanco',
+  wipeleft: 'Barrido Izq.',
+  wiperight: 'Barrido Der.',
+  slideup: 'Deslizar Arriba',
+  smoothleft: 'Paneo Suave',
+  circleopen: 'Iris Cine',
+};
+

@@ -109,19 +109,39 @@ var videoAudioOnlyStartedAt = 0;
 var videoStableAnchorTime = -1;
 var videoStableAnchorSince = 0;
 var videoStableTrackSaved = false;
+var tvSignalLocked = false;
+var tvSignalLockedUrl = '';
 var tvLastPairedSourceUrl = '';
 var tvPairedChannelFailoverKey = '';
+
+function updateTvSignalLockBadge(locked) {
+  var sigMeta = document.getElementById('zap-signal-meta');
+  if (!sigMeta) return;
+  if (locked) {
+    sigMeta.className = 'zap-signal-meta locked';
+    var baseTxt = String(sigMeta.textContent || 'Señal 1').replace(/\s*·\s*●\s*Señal fijada/g, '').trim();
+    if (!baseTxt) baseTxt = 'Señal 1';
+    sigMeta.textContent = baseTxt + ' · ● Señal fijada';
+  } else {
+    sigMeta.className = 'zap-signal-meta';
+    var cleaned = String(sigMeta.textContent || '').replace(/\s*·\s*●\s*Señal fijada/g, '').trim();
+    if (cleaned) sigMeta.textContent = cleaned;
+  }
+}
 
 function resetStablePlaybackTracker() {
   videoStableAnchorTime = -1;
   videoStableAnchorSince = 0;
   videoStableTrackSaved = false;
+  tvSignalLocked = false;
+  tvSignalLockedUrl = '';
+  updateTvSignalLockBadge(false);
 }
 
 var videoNoAudioStartedAt = 0;
 var videoNoAudioAnchorTime = 0;
 var videoNoAudioTranscodeRetriedUrl = '';
-var videoStallReconnectTried = false;
+var videoStallReconnectCount = 0;
 
 function stopLiveStallMonitor() {
   if (videoStallWatchInterval) {
@@ -133,7 +153,7 @@ function stopLiveStallMonitor() {
   videoAudioOnlyStartedAt = 0;
   videoNoAudioStartedAt = 0;
   videoNoAudioAnchorTime = 0;
-  videoStallReconnectTried = false;
+  videoStallReconnectCount = 0;
 }
 
 function startLiveStallMonitor() {
@@ -150,15 +170,17 @@ function startLiveStallMonitor() {
       videoStallStartedAt = 0;
       videoAudioOnlyStartedAt = 0;
       videoNoAudioStartedAt = 0;
-      videoStallReconnectTried = false;
+      videoStallReconnectCount = 0;
       return;
     }
     var nowMs = Date.now();
+    var isCurrentSignalLocked = !!(tvSignalLocked && tvSignalLockedUrl && tvSignalLockedUrl === currentUrl);
+
     // Detect audio-playing with black screen (videoWidth === 0) on Tizen / Smart TV
     if (videoEl.readyState >= 2 && (!videoEl.videoWidth || videoEl.videoWidth === 0)) {
       if (!videoAudioOnlyStartedAt) {
         videoAudioOnlyStartedAt = nowMs;
-      } else if (nowMs - videoAudioOnlyStartedAt >= 6500) {
+      } else if (nowMs - videoAudioOnlyStartedAt >= (isCurrentSignalLocked ? 14000 : 7500)) {
         videoAudioOnlyStartedAt = 0;
         triggerPlaybackFailover('Sin vídeo (solo audio)');
       }
@@ -169,64 +191,68 @@ function startLiveStallMonitor() {
       return;
     }
     var curT = Number(videoEl.currentTime || 0);
-    // Conservative silent-audio check: only act when real Chromium decoder reports 0 audio bytes across >=5.5s of moving video
-    var hasAudioCounter = typeof videoEl.webkitAudioDecodedByteCount === 'number';
-    var audioBytes = hasAudioCounter ? Number(videoEl.webkitAudioDecodedByteCount) : -1;
-    if (hasAudioCounter && !videoEl.muted && videoEl.volume > 0 && curT > 2) {
-      if (audioBytes === 0) {
-        if (!videoNoAudioStartedAt) {
-          videoNoAudioStartedAt = nowMs;
-          videoNoAudioAnchorTime = curT;
-        } else if (curT - videoNoAudioAnchorTime >= 5.5 && nowMs - videoNoAudioStartedAt >= 6500) {
+
+    // STRICT SIGNAL-LOCK: Never drop or reload a locked live signal due to webkitAudioDecodedByteCount===0
+    // (Tizen & Google TV MSE decoders frequently report 0 even while audio plays cleanly).
+    if (!isCurrentSignalLocked) {
+      var hasAudioCounter = typeof videoEl.webkitAudioDecodedByteCount === 'number';
+      var audioBytes = hasAudioCounter ? Number(videoEl.webkitAudioDecodedByteCount) : -1;
+      if (hasAudioCounter && !videoEl.muted && videoEl.volume > 0 && curT > 2) {
+        if (audioBytes === 0) {
+          if (!videoNoAudioStartedAt) {
+            videoNoAudioStartedAt = nowMs;
+            videoNoAudioAnchorTime = curT;
+          } else if (curT - videoNoAudioAnchorTime >= 6.5 && nowMs - videoNoAudioStartedAt >= 8000) {
+            videoNoAudioStartedAt = 0;
+            if (
+              currentUrl &&
+              currentUrl.indexOf('/api/providers/live/') !== -1 &&
+              currentUrl.indexOf('transcode=1') === -1 &&
+              videoNoAudioTranscodeRetriedUrl !== currentUrl
+            ) {
+              videoNoAudioTranscodeRetriedUrl = currentUrl;
+              var aacUrl = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'aac=1&transcode=1';
+              applyVideoState(
+                {
+                  mode: currentMode,
+                  url: aacUrl,
+                  title: hudTitle ? hudTitle.textContent : '',
+                  subtitle: hudSub ? hudSub.textContent : '',
+                  isPlaying: true,
+                  isLive: true,
+                  currentTime: 0,
+                  _internalFailover: true
+                },
+                true
+              );
+              return;
+            }
+            if (
+              currentUrl &&
+              currentUrl.indexOf('/api/hls-proxy') !== -1 &&
+              currentUrl.indexOf('aac=1') === -1 &&
+              videoNoAudioTranscodeRetriedUrl !== currentUrl
+            ) {
+              videoNoAudioTranscodeRetriedUrl = currentUrl;
+              var proxyAacUrl = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'aac=1';
+              applyVideoState(
+                {
+                  mode: currentMode,
+                  url: proxyAacUrl,
+                  title: hudTitle ? hudTitle.textContent : '',
+                  subtitle: hudSub ? hudSub.textContent : '',
+                  isPlaying: true,
+                  isLive: true,
+                  currentTime: 0,
+                  _internalFailover: true
+                },
+                true
+              );
+              return;
+            }
+          }
+        } else {
           videoNoAudioStartedAt = 0;
-          if (
-            currentUrl &&
-            currentUrl.indexOf('/api/providers/live/') !== -1 &&
-            currentUrl.indexOf('transcode=1') === -1 &&
-            videoNoAudioTranscodeRetriedUrl !== currentUrl
-          ) {
-            videoNoAudioTranscodeRetriedUrl = currentUrl;
-            var aacUrl = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'aac=1&transcode=1';
-            applyVideoState(
-              {
-                mode: currentMode,
-                url: aacUrl,
-                title: hudTitle ? hudTitle.textContent : '',
-                subtitle: hudSub ? hudSub.textContent : '',
-                isPlaying: true,
-                isLive: true,
-                currentTime: 0,
-                _internalFailover: true
-              },
-              true
-            );
-            return;
-          }
-          if (
-            currentUrl &&
-            currentUrl.indexOf('/api/hls-proxy') !== -1 &&
-            currentUrl.indexOf('aac=1') === -1 &&
-            videoNoAudioTranscodeRetriedUrl !== currentUrl
-          ) {
-            videoNoAudioTranscodeRetriedUrl = currentUrl;
-            var proxyAacUrl = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'aac=1';
-            applyVideoState(
-              {
-                mode: currentMode,
-                url: proxyAacUrl,
-                title: hudTitle ? hudTitle.textContent : '',
-                subtitle: hudSub ? hudSub.textContent : '',
-                isPlaying: true,
-                isLive: true,
-                currentTime: 0,
-                _internalFailover: true
-              },
-              true
-            );
-            return;
-          }
-          triggerPlaybackFailover('Vídeo sin audio en TV');
-          return;
         }
       } else {
         videoNoAudioStartedAt = 0;
@@ -238,12 +264,18 @@ function startLiveStallMonitor() {
     if (videoLastProgressTime < 0 || Math.abs(curT - videoLastProgressTime) >= 0.05) {
       videoLastProgressTime = curT;
       videoStallStartedAt = 0;
-      videoStallReconnectTried = false;
-      if (!videoStableTrackSaved && activeLiveChannel && activeLiveChannel.id && typeof saveTvGoodTrackIndex === 'function') {
-        if (videoStableAnchorTime < 0) {
-          videoStableAnchorTime = curT;
-          videoStableAnchorSince = nowMs;
-        } else if (curT - videoStableAnchorTime >= 1.5 && nowMs - videoStableAnchorSince >= 3500) {
+      videoStallReconnectCount = 0;
+      if (videoStableAnchorTime < 0) {
+        videoStableAnchorTime = curT;
+        videoStableAnchorSince = nowMs;
+      } else if (curT - videoStableAnchorTime >= 2.5 && nowMs - videoStableAnchorSince >= 3000) {
+        if (!tvSignalLocked || tvSignalLockedUrl !== currentUrl) {
+          tvSignalLocked = true;
+          tvSignalLockedUrl = currentUrl;
+          stopLiveVisualWatchdog();
+          updateTvSignalLockBadge(true);
+        }
+        if (!videoStableTrackSaved && activeLiveChannel && activeLiveChannel.id && typeof saveTvGoodTrackIndex === 'function') {
           videoStableTrackSaved = true;
           if (activeLiveTrackIdx >= 0) {
             saveTvGoodTrackIndex(activeLiveChannel.id, activeLiveTrackIdx);
@@ -257,16 +289,28 @@ function startLiveStallMonitor() {
       return;
     }
     var stalledElapsedMs = nowMs - videoStallStartedAt;
-    if (stalledElapsedMs >= 5500 && !videoStallReconnectTried) {
-      videoStallReconnectTried = true;
+    // Two gentle in-place HLS startLoad retries before ever switching away from a working channel
+    if (stalledElapsedMs >= 7000 && videoStallReconnectCount === 0) {
+      videoStallReconnectCount = 1;
       if (hlsInstance && typeof hlsInstance.startLoad === 'function') {
-        try { hlsInstance.startLoad(); } catch (eLoad) {}
+        try { hlsInstance.startLoad(); } catch (eLoad1) {}
       }
       return;
     }
-    if (stalledElapsedMs >= 12500) {
+    if (stalledElapsedMs >= 14000 && videoStallReconnectCount === 1) {
+      videoStallReconnectCount = 2;
+      if (hlsInstance && typeof hlsInstance.startLoad === 'function') {
+        try { hlsInstance.startLoad(); } catch (eLoad2) {}
+      }
+      return;
+    }
+    var hardFreezeMs = isCurrentSignalLocked ? 22000 : 14000;
+    if (stalledElapsedMs >= hardFreezeMs) {
       videoStallStartedAt = 0;
-      videoStallReconnectTried = false;
+      videoStallReconnectCount = 0;
+      tvSignalLocked = false;
+      tvSignalLockedUrl = '';
+      updateTvSignalLockBadge(false);
       triggerPlaybackFailover('Señal congelada');
     }
   }, 1500);
@@ -311,6 +355,8 @@ function isTvVisualInspectableChannel() {
 
 function startLiveVisualWatchdog() {
   stopLiveVisualWatchdog();
+  // STRICT SIGNAL-LOCK: Once a signal is locked and playing cleanly, NEVER auto-switch away via visual heuristics.
+  if (tvSignalLocked && tvSignalLockedUrl === currentUrl) return;
   if (!isTvVisualInspectableChannel() || !currentUrl) return;
   if (tvVisualConfirmedUrl === currentUrl) return;
 
@@ -322,12 +368,14 @@ function startLiveVisualWatchdog() {
 
   var scheduleCheck = function (delayMs) {
     if (watchSeq !== tvVisualWatchdogSeq) return;
+    if (tvSignalLocked && tvSignalLockedUrl === watchUrl) return;
     if (tvVisualWatchdogTimer) clearTimeout(tvVisualWatchdogTimer);
     tvVisualWatchdogTimer = setTimeout(runCheck, delayMs);
   };
 
   var runCheck = function () {
     if (watchSeq !== tvVisualWatchdogSeq || currentUrl !== watchUrl || activeScreen !== 'player') return;
+    if (tvSignalLocked && tvSignalLockedUrl === watchUrl) return;
     if (Date.now() - tvVisualWatchdogStartedAt > 35000) return;
 
     var ch = activeLiveChannel;
@@ -365,6 +413,7 @@ function startLiveVisualWatchdog() {
       function (err, data) {
         tvVisualWatchdogXhr = null;
         if (watchSeq !== tvVisualWatchdogSeq || currentUrl !== watchUrl || activeScreen !== 'player') return;
+        if (tvSignalLocked && tvSignalLockedUrl === watchUrl) return;
         if (err || !data || !data.success) {
           if (Date.now() - tvVisualWatchdogStartedAt <= 35000) scheduleCheck(8000);
           return;
@@ -421,10 +470,6 @@ function startLiveVisualWatchdog() {
               return;
             }
           }
-          showStandbyError(
-            (ch && ch.name) || hudTitle.textContent || 'RIFFAN TV',
-            'Esta señal muestra el cartel de espera («La transmisión comenzará pronto») sin emisión en directo.'
-          );
           return;
         }
         tvVisualSlateCount = 0;

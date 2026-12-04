@@ -171,13 +171,13 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     movies.length === 0 && series.length === 0 && featuredFootballMatches.length === 0;
 
   return (
-    <div className="w-full bg-[#000000] overflow-x-clip">
+    <div className="w-full bg-[var(--bg-obsidian)] overflow-x-clip">
       <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-4 pb-12 space-y-8">
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
           <div
             aria-hidden="true"
-            className="w-full min-h-[260px] sm:min-h-[340px] rounded-[var(--radius-lg)] bg-[#0D0D12] border border-white/[0.08] animate-pulse"
+            className="w-full min-h-[260px] sm:min-h-[340px] rounded-[var(--radius-lg)] bg-[var(--bg-surface)] border border-white/[0.08] animate-pulse"
           />
         ) : (
           <HomeHeroSpotlight

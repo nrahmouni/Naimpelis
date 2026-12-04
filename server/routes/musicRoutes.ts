@@ -1,8 +1,7 @@
 import type express from 'express';
 import { Readable } from 'node:stream';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -39,29 +38,10 @@ import {
   validateSafeOutboundUrl,
 } from '../utils/ssrfGuard.ts';
 
-let cachedFfmpegBin: string | null = null;
+import { FFMPEG_BIN } from './proxies/proxyUtils.ts';
+
 function resolveFfmpegBin(): string {
-  if (cachedFfmpegBin) return cachedFfmpegBin;
-  const envBin = String(process.env.FFMPEG_PATH || '').trim();
-  if (envBin && existsSync(envBin)) {
-    cachedFfmpegBin = envBin;
-    return cachedFfmpegBin;
-  }
-  if (existsSync('/usr/bin/ffmpeg')) {
-    cachedFfmpegBin = '/usr/bin/ffmpeg';
-    return cachedFfmpegBin;
-  }
-  try {
-    const sysCheck = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore', timeout: 2500 });
-    if (sysCheck.status === 0) {
-      cachedFfmpegBin = 'ffmpeg';
-      return cachedFfmpegBin;
-    }
-  } catch {
-    // fallback to PATH name
-  }
-  cachedFfmpegBin = 'ffmpeg';
-  return cachedFfmpegBin;
+  return FFMPEG_BIN;
 }
 
 // Per-IP sliding window rate limiter & max-3 concurrent FFmpeg job semaphore

@@ -1,8 +1,532 @@
-@import "tailwindcss";
+@import "./design-system/tokens.css";
 
-body {
-  margin: 0;
-  background-color: #090A0F;
-  color: #F5F5F5;
-  font-family: system-ui, -apple-system, sans-serif;
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    background-color: var(--bg-obsidian);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.smooth-scroll-area {
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+
+.nc-specular-surface {
+  box-shadow: var(--shadow-elevation-2), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.rtv-cta-primary {
+  background: linear-gradient(135deg, #9146ff 0%, #7c3aed 100%);
+  color: #ffffff;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  box-shadow: 0 8px 24px rgba(145, 70, 255, 0.34);
+}
+
+.rtv-cta-primary:hover {
+  background: linear-gradient(135deg, #9d5cff 0%, #8b5cf6 100%);
+}
+
+.ambient-poster-aura {
+  background: radial-gradient(circle at 50% 0%, var(--ambient-poster-glow, rgba(145, 70, 255, 0.24)) 0%, transparent 72%);
+}
+
+@keyframes rtvFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rtvSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rtvScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rtvPopSpring {
+  0% {
+    transform: scale(0.8);
+  }
+  60% {
+    transform: scale(1.16);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rtvWorldTouchdown {
+  from {
+    opacity: 0.72;
+    transform: translateY(8px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-fade-in {
+  animation: rtvFadeIn 180ms var(--ease-riffan, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+.animate-sheet-up {
+  animation: rtvSheetUp 240ms var(--ease-spring, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.animate-scale-in {
+  animation: rtvScaleIn 200ms var(--ease-spring, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.animate-room-warp {
+  animation: rtvFadeIn 220ms ease-out both;
+}
+
+.nc-pop-spring {
+  animation: rtvPopSpring 280ms var(--ease-spring, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.rtv-world-touchdown {
+  animation: rtvWorldTouchdown 240ms var(--ease-spring, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.game-touch-surface {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+@keyframes rtvKenBurns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.065) translate3d(-1.2%, -0.6%, 0);
+  }
+}
+
+.rtv-ken-burns {
+  animation: rtvKenBurns 14s ease-out forwards;
+  will-change: transform;
+}
+
+@keyframes rtvSignalSweep {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.rtv-signal-sweep {
+  animation: rtvSignalSweep 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* ============================================================================
+ * RIFFAN INFINITE R LOADER, ANIMATED LOGO & MICRO-INTERACTION ICON SYSTEM
+ * ============================================================================ */
+
+@keyframes rtvLoaderStem {
+  0%, 6% {
+    stroke-dashoffset: 1;
+  }
+  26%, 72% {
+    stroke-dashoffset: 0;
+  }
+  92%, 100% {
+    stroke-dashoffset: -1;
+  }
+}
+
+@keyframes rtvLoaderBow {
+  0%, 16% {
+    stroke-dashoffset: 1;
+  }
+  42%, 76% {
+    stroke-dashoffset: 0;
+  }
+  94%, 100% {
+    stroke-dashoffset: -1;
+  }
+}
+
+@keyframes rtvLoaderLeg {
+  0%, 30% {
+    stroke-dashoffset: 1;
+  }
+  52%, 80% {
+    stroke-dashoffset: 0;
+  }
+  96%, 100% {
+    stroke-dashoffset: -1;
+  }
+}
+
+@keyframes rtvLoaderComet {
+  0%, 36% {
+    stroke-dashoffset: 1.05;
+    opacity: 0;
+  }
+  44% {
+    opacity: 0.95;
+  }
+  72% {
+    stroke-dashoffset: -0.22;
+    opacity: 0.85;
+  }
+  80%, 100% {
+    stroke-dashoffset: -0.35;
+    opacity: 0;
+  }
+}
+
+@keyframes rtvLoaderBreath {
+  0%, 100% {
+    transform: scale(0.96);
+    opacity: 0.88;
+  }
+  50% {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+}
+
+@keyframes rtvLogoDraw {
+  0% {
+    stroke-dashoffset: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rtvLogoTextIn {
+  0% {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes rtvSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rtvDotBounce {
+  0%, 80%, 100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  40% {
+    transform: translateY(-9px);
+    opacity: 1;
+  }
+}
+
+@keyframes rtvBarSweep {
+  0% {
+    transform: translateX(-76px);
+  }
+  100% {
+    transform: translateX(160px);
+  }
+}
+
+@keyframes rtvSkelSweep {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(220px);
+  }
+}
+
+@keyframes rtvPulseScale {
+  0%, 100% {
+    transform: scale(0.92);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes rtvWavePulse {
+  0%, 100% {
+    opacity: 0.32;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes rtvBellSwing {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(12deg);
+  }
+  40% {
+    transform: rotate(-10deg);
+  }
+  60% {
+    transform: rotate(6deg);
+  }
+  80% {
+    transform: rotate(-4deg);
+  }
+}
+
+@keyframes rtvNudgeRight {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes rtvNudgeLeft {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(-3px);
+  }
+}
+
+@keyframes rtvNudgeUp {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes rtvNudgeDown {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(3px);
+  }
+}
+
+@keyframes rtvStrokeDraw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-loader-all {
+  transform-origin: 256px 256px;
+  animation: rtvLoaderBreath 2.1s ease-in-out infinite;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-loader-stem {
+  animation: rtvLoaderStem 2.1s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-loader-bow {
+  animation: rtvLoaderBow 2.1s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-loader-leg {
+  animation: rtvLoaderLeg 2.1s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-loader-cm {
+  animation: rtvLoaderComet 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-logo-stem {
+  animation: rtvLogoDraw 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-logo-bow {
+  animation: rtvLogoDraw 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-logo-leg {
+  animation: rtvLogoDraw 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.34s both;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-logo-cm {
+  animation: rtvLoaderComet 3.2s cubic-bezier(0.4, 0, 0.2, 1) 0.5s infinite;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-logo-t1 {
+  animation: rtvLogoTextIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-logo-t2 {
+  animation: rtvLogoTextIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.42s both;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-spinner,
+.rtv-ico[data-anim="always"] .rtv-k-vid-rot,
+.rtv-ico[data-anim="always"] .rtv-k-sync,
+.rtv-ico[data-anim="always"] .rtv-k-gear,
+.rtv-ico[data-anim="always"] .rtv-k-search-scan {
+  animation: rtvSpin 1.05s linear infinite;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-dot,
+.rtv-ico[data-anim="always"] .rtv-k-chat-dot {
+  animation: rtvDotBounce 1.15s ease-in-out infinite;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-bar {
+  animation: rtvBarSweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-skel {
+  animation: rtvSkelSweep 1.6s ease-in-out infinite;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-vid-pl,
+.rtv-ico[data-anim="always"] .rtv-k-heart {
+  animation: rtvPulseScale 1.4s ease-in-out infinite;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-wave {
+  animation: rtvWavePulse 1.5s ease-in-out infinite;
+}
+
+.rtv-ico[data-anim="always"] .rtv-k-bell,
+.rtv-ico[data-anim="always"] .rtv-k-alert {
+  animation: rtvBellSwing 1.8s ease-in-out infinite;
+}
+
+.rtv-ico[data-anim="hover"]:hover .rtv-k-gear,
+.group:hover .rtv-ico[data-anim="hover"] .rtv-k-gear,
+.rtv-ico[data-anim="hover"]:hover .rtv-k-sync,
+.group:hover .rtv-ico[data-anim="hover"] .rtv-k-sync {
+  animation: rtvSpin 1.2s linear infinite;
+}
+
+.rtv-ico[data-anim="hover"]:hover .rtv-k-nudge-right,
+.group:hover .rtv-ico[data-anim="hover"] .rtv-k-nudge-right {
+  animation: rtvNudgeRight 0.6s ease-in-out infinite;
+}
+
+.rtv-ico[data-anim="hover"]:hover .rtv-k-nudge-left,
+.group:hover .rtv-ico[data-anim="hover"] .rtv-k-nudge-left {
+  animation: rtvNudgeLeft 0.6s ease-in-out infinite;
+}
+
+.rtv-ico[data-anim="hover"]:hover .rtv-k-nudge-up,
+.group:hover .rtv-ico[data-anim="hover"] .rtv-k-nudge-up {
+  animation: rtvNudgeUp 0.6s ease-in-out infinite;
+}
+
+.rtv-ico[data-anim="hover"]:hover .rtv-k-nudge-down,
+.group:hover .rtv-ico[data-anim="hover"] .rtv-k-nudge-down {
+  animation: rtvNudgeDown 0.6s ease-in-out infinite;
+}
+
+.rtv-ico[data-anim="hover"]:hover .rtv-k-draw,
+.group:hover .rtv-ico[data-anim="hover"] .rtv-k-draw {
+  stroke-dasharray: 1;
+  animation: rtvStrokeDraw 0.45s ease-out forwards;
+}
+
+:root[data-reduced-motion="true"] .animate-fade-in,
+:root[data-reduced-motion="true"] .animate-sheet-up,
+:root[data-reduced-motion="true"] .animate-scale-in,
+:root[data-reduced-motion="true"] .animate-room-warp,
+:root[data-reduced-motion="true"] .nc-pop-spring,
+:root[data-reduced-motion="true"] .rtv-world-touchdown,
+:root[data-reduced-motion="true"] .rtv-ken-burns {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-sheet-up,
+  .animate-scale-in,
+  .animate-room-warp,
+  .nc-pop-spring,
+  .rtv-world-touchdown,
+  .rtv-ken-burns {
+    animation: none !important;
+  }
 }

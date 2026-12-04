@@ -399,7 +399,7 @@ export function useTacticalVideoAnalysis({
         geminiCalibration: geminiCalibrationRef.current,
       });
 
-      if (!optResult.ok) {
+      if (optResult.ok === false) {
         if (optResult.reason === 'cors_blocked') {
           setCaptureStatus('cors_blocked');
           setAnalysis((prev) => prev || buildBaselineAnalysis());

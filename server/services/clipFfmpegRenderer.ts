@@ -1,18 +1,20 @@
-import { execFile, spawn } from 'child_process';
+import { execFile, spawn, type ChildProcess } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
+import {
+  ensureRuntimeFfmpegBinaries,
+  FFMPEG_BIN,
+  FFPROBE_BIN,
+} from '../routes/proxies/proxyUtils.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '../..');
 
 export const LOGO_MARK_PATH = path.resolve(ROOT_DIR, 'public', 'logo-mark.png');
-export const FFPROBE_BIN = FFMPEG_BIN.endsWith('ffmpeg')
-  ? `${FFMPEG_BIN.slice(0, -'ffmpeg'.length)}ffprobe`
-  : 'ffprobe';
+export { FFMPEG_BIN, FFPROBE_BIN };
 
 const BUNDLED_FONT_DIR = path.resolve(ROOT_DIR, 'server', 'assets', 'fonts');
 const BUNDLED_FONTCONFIG_PATH = path.resolve(BUNDLED_FONT_DIR, 'fonts.conf');
@@ -36,10 +38,51 @@ let cachedRuntimeFontconfigPath: string | null = null;
 
 export type ClipInputFormat = 'ts' | 'fmp4' | 'mp4' | 'webm';
 export type ClipCropMode = 'letterbox' | 'smart_pan';
+export type ClipRenderPriority = 'interactive' | 'normal' | 'background';
 
 const MAX_CONCURRENT_RENDERS = 1;
 let activeRenderJobs = 0;
-const renderWaitQueue: Array<() => void> = [];
+
+interface RenderQueueEntry {
+  priority: ClipRenderPriority;
+  resolve: () => void;
+  reject: (err: Error) => void;
+  cleanup: () => void;
+}
+
+const renderWaitLanes: Record<ClipRenderPriority, RenderQueueEntry[]> = {
+  interactive: [],
+  normal: [],
+  background: [],
+};
+
+const activeFfmpegChildren = new Set<ChildProcess>();
+
+export function getActiveFfmpegProcessCount(): number {
+  return activeFfmpegChildren.size;
+}
+
+export function killAllActiveFfmpegProcesses(): number {
+  let killed = 0;
+  for (const child of Array.from(activeFfmpegChildren)) {
+    try {
+      child.kill('SIGKILL');
+      killed += 1;
+    } catch {
+      // ignore already exited child
+    }
+    activeFfmpegChildren.delete(child);
+  }
+  return killed;
+}
+
+function dequeueNextRenderWaiter(): RenderQueueEntry | undefined {
+  return (
+    renderWaitLanes.interactive.shift() ||
+    renderWaitLanes.normal.shift() ||
+    renderWaitLanes.background.shift()
+  );
+}
 
 function applyLowCpuPriority(pid: number | undefined, priority = 15): void {
   if (!pid || !Number.isFinite(pid)) return;
@@ -50,26 +93,71 @@ function applyLowCpuPriority(pid: number | undefined, priority = 15): void {
   }
 }
 
-export async function runWithClipRenderQueue<T>(task: () => Promise<T>): Promise<T> {
+export async function runWithClipRenderQueue<T>(
+  task: () => Promise<T>,
+  opts?: { priority?: ClipRenderPriority; signal?: AbortSignal }
+): Promise<T> {
+  if (opts?.signal?.aborted) {
+    throw new Error('FFmpeg render cancelled while queued');
+  }
+  const priority: ClipRenderPriority = opts?.priority || 'normal';
   if (activeRenderJobs >= MAX_CONCURRENT_RENDERS) {
-    await new Promise<void>((resolve) => {
-      renderWaitQueue.push(resolve);
+    await new Promise<void>((resolve, reject) => {
+      const entry: RenderQueueEntry = {
+        priority,
+        resolve,
+        reject,
+        cleanup: () => {
+          opts?.signal?.removeEventListener('abort', onAbort);
+        },
+      };
+      const onAbort = () => {
+        const lane = renderWaitLanes[priority];
+        const idx = lane.indexOf(entry);
+        if (idx !== -1) {
+          lane.splice(idx, 1);
+          entry.cleanup();
+          reject(new Error('FFmpeg render cancelled while queued'));
+        }
+      };
+      opts?.signal?.addEventListener('abort', onAbort, { once: true });
+      renderWaitLanes[priority].push(entry);
     });
+  }
+  if (opts?.signal?.aborted) {
+    const next = dequeueNextRenderWaiter();
+    if (next) {
+      next.cleanup();
+      next.resolve();
+    }
+    throw new Error('FFmpeg render cancelled');
   }
   activeRenderJobs += 1;
   try {
     return await task();
   } finally {
     activeRenderJobs = Math.max(0, activeRenderJobs - 1);
-    const next = renderWaitQueue.shift();
-    if (next) next();
+    const next = dequeueNextRenderWaiter();
+    if (next) {
+      next.cleanup();
+      next.resolve();
+    }
   }
 }
 
 export function getClipRenderQueueStats() {
   return {
     active: activeRenderJobs,
-    queued: renderWaitQueue.length,
+    queued:
+      renderWaitLanes.interactive.length +
+      renderWaitLanes.normal.length +
+      renderWaitLanes.background.length,
+    queuedByPriority: {
+      interactive: renderWaitLanes.interactive.length,
+      normal: renderWaitLanes.normal.length,
+      background: renderWaitLanes.background.length,
+    },
+    activeFfmpegProcesses: activeFfmpegChildren.size,
     maxConcurrent: MAX_CONCURRENT_RENDERS,
   };
 }
@@ -272,12 +360,13 @@ export function parseDemuxedAvPacket(rawBuffer: Buffer): {
   return { videoBuffer: rawBuffer, audioBuffer: null };
 }
 
-export function probeClipDurationSec(filePath: string): Promise<number | null> {
+export async function probeClipDurationSec(filePath: string): Promise<number | null> {
+  if (!FFPROBE_BIN.includes('/')) await ensureRuntimeFfmpegBinaries();
   return new Promise((resolve) => {
     const child = execFile(
       FFPROBE_BIN,
       ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', filePath],
-      { timeout: 3500 },
+      { timeout: 8000 },
       (err, stdout) => {
         if (err) {
           resolve(null);
@@ -295,24 +384,35 @@ export interface ClipVideoSpec {
   codec: string;
   width: number;
   height: number;
+  pixFmt: string;
+  sar: string;
+  hasRotation: boolean;
   audioCodec: string;
   hasAudio: boolean;
 }
 
-export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | null> {
+export function isBrowserSafeMp4Spec(
+  spec: ClipVideoSpec | null,
+  opts?: { requireSquareSar?: boolean }
+): boolean {
+  if (!spec || spec.codec !== 'h264') return false;
+  if (spec.pixFmt !== 'yuv420p') return false;
+  if (spec.hasRotation) return false;
+  if (spec.hasAudio && spec.audioCodec !== 'aac') return false;
+  if (opts?.requireSquareSar) {
+    const sar = spec.sar || '1:1';
+    if (sar !== '1:1' && sar !== 'N/A' && sar !== '0:1') return false;
+  }
+  return true;
+}
+
+export async function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | null> {
+  if (!FFPROBE_BIN.includes('/')) await ensureRuntimeFfmpegBinaries();
   return new Promise((resolve) => {
     const child = execFile(
       FFPROBE_BIN,
-      [
-        '-v',
-        'error',
-        '-show_entries',
-        'stream=codec_type,codec_name,width,height',
-        '-of',
-        'json',
-        filePath,
-      ],
-      { timeout: 3500 },
+      ['-v', 'error', '-show_streams', '-of', 'json', filePath],
+      { timeout: 8000, maxBuffer: 2 * 1024 * 1024 },
       (err, stdout) => {
         if (err) {
           resolve(null);
@@ -325,6 +425,10 @@ export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | nu
               codec_name?: string;
               width?: number;
               height?: number;
+              pix_fmt?: string;
+              sample_aspect_ratio?: string;
+              tags?: { rotate?: string };
+              side_data_list?: Array<{ rotation?: number }>;
             }>;
           };
           const v = parsed.streams?.find((s) => s.codec_type === 'video');
@@ -333,10 +437,20 @@ export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | nu
             resolve(null);
             return;
           }
+          const rotTag = Number(v.tags?.rotate || 0);
+          const rotSide = Array.isArray(v.side_data_list)
+            ? v.side_data_list.some(
+                (sd) => typeof sd?.rotation === 'number' && Math.abs(sd.rotation) > 1
+              )
+            : false;
+          const hasRotation = (Number.isFinite(rotTag) && Math.abs(rotTag) > 1) || rotSide;
           resolve({
             codec: String(v.codec_name).toLowerCase(),
             width: Number(v.width),
             height: Number(v.height),
+            pixFmt: String(v.pix_fmt || '').toLowerCase(),
+            sar: String(v.sample_aspect_ratio || '1:1'),
+            hasRotation,
             audioCodec: String(a?.codec_name || '').toLowerCase(),
             hasAudio: Boolean(a?.codec_name),
           });
@@ -349,14 +463,15 @@ export function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpec | nu
   });
 }
 
-export function runFfmpegClipRender(
+export async function runFfmpegClipRender(
   args: string[],
   timeoutMs = 75_000,
-  opts?: { signal?: AbortSignal }
+  opts?: { signal?: AbortSignal; stallTimeoutMs?: number }
 ): Promise<void> {
   if (opts?.signal?.aborted) {
-    return Promise.reject(new Error('FFmpeg render cancelled'));
+    throw new Error('FFmpeg render cancelled');
   }
+  if (!FFMPEG_BIN.includes('/')) await ensureRuntimeFfmpegBinaries();
 
   return new Promise((resolve, reject) => {
     const child = spawn(FFMPEG_BIN, args, {
@@ -366,9 +481,25 @@ export function runFfmpegClipRender(
         ...resolveFontconfigEnv(),
       },
     });
+    activeFfmpegChildren.add(child);
     applyLowCpuPriority(child.pid, 15);
     let stderr = '';
     let settled = false;
+    let stallTimer: ReturnType<typeof setTimeout> | null = null;
+    const effectiveStallMs =
+      opts?.stallTimeoutMs === undefined
+        ? Math.min(Math.max(30_000, Math.floor(timeoutMs * 0.75)), 90_000)
+        : opts.stallTimeoutMs;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (stallTimer) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+      opts?.signal?.removeEventListener('abort', onAbort);
+      activeFfmpegChildren.delete(child);
+    };
 
     const killChild = () => {
       try {
@@ -378,10 +509,22 @@ export function runFfmpegClipRender(
       }
     };
 
+    const resetStallTimer = () => {
+      if (effectiveStallMs <= 0 || effectiveStallMs >= timeoutMs) return;
+      if (stallTimer) clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        killChild();
+        reject(new Error(`FFmpeg render stalled (no progress for ${Math.round(effectiveStallMs / 1000)}s)`));
+      }, effectiveStallMs);
+    };
+
     const onAbort = () => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup();
       killChild();
       reject(new Error('FFmpeg render cancelled'));
     };
@@ -391,12 +534,15 @@ export function runFfmpegClipRender(
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      opts?.signal?.removeEventListener('abort', onAbort);
+      cleanup();
       killChild();
       reject(new Error('FFmpeg render timeout'));
     }, timeoutMs);
 
+    resetStallTimer();
+
     child.stderr?.on('data', (chunk: Buffer) => {
+      resetStallTimer();
       stderr += chunk.toString('utf8');
       if (stderr.length > 4000) stderr = stderr.slice(-4000);
     });
@@ -404,16 +550,14 @@ export function runFfmpegClipRender(
     child.on('error', (err) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      opts?.signal?.removeEventListener('abort', onAbort);
+      cleanup();
       reject(err);
     });
 
     child.on('close', (code) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      opts?.signal?.removeEventListener('abort', onAbort);
+      cleanup();
       if (code === 0) {
         resolve();
       } else {
@@ -739,8 +883,8 @@ export async function compileHighlightsConcat(
   const threads = options?.threads ?? 1;
   const specs = await Promise.all(safeList.map((p) => probeClipVideoSpec(p)));
   const durations = await Promise.all(safeList.map((p) => probeClipDurationSec(p)));
-  const allHaveAudio = specs.every((s) => s !== null && s.hasAudio);
-  const useLoudnorm = (options?.loudnorm ?? true) && allHaveAudio;
+  const anyHasAudio = specs.some((s) => s !== null && s.hasAudio);
+  const useLoudnorm = (options?.loudnorm ?? true) && anyHasAudio;
   const useTitleCards = Boolean(options?.insertTitleCards && options?.chapterLabels?.some(Boolean));
   const titleCardDur = Math.max(1.0, Math.min(2.5, Number(options?.titleCardDurationSec ?? 1.5)));
   const transitionSec =
@@ -776,11 +920,11 @@ export async function compileHighlightsConcat(
           shadowy: 2,
         });
         segFilters.push(
-          `color=c=#05060C:s=${outW}x${outH}:r=30:d=${titleCardDur.toFixed(2)},setsar=1,${cardDraw}[tcv${i}]`
+          `color=c=#05060C:s=${outW}x${outH}:r=30:d=${titleCardDur.toFixed(2)},settb=1/30,format=yuv420p,setsar=1,${cardDraw}[tcv${i}]`
         );
-        if (allHaveAudio) {
+        if (anyHasAudio) {
           segFilters.push(
-            `anullsrc=r=44100:cl=stereo:d=${titleCardDur.toFixed(2)}[tca${i}]`
+            `anullsrc=r=44100:cl=stereo:d=${titleCardDur.toFixed(2)},asetpts=PTS-STARTPTS[tca${i}]`
           );
           sequenceItems.push({ vNode: `tcv${i}`, aNode: `tca${i}`, durSec: titleCardDur });
         } else {
@@ -803,46 +947,53 @@ export async function compileHighlightsConcat(
           })}`
         : '';
 
+      const clipDur = Math.max(2, durations[i] || 20);
       segFilters.push(
-        `[${i}:v]scale=${outW}:${outH}:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=30,setsar=1${chapDraw}[v${i}]`
+        `[${i}:v]scale=${outW}:${outH}:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=30,settb=1/30,format=yuv420p,setsar=1,setpts=PTS-STARTPTS${chapDraw}[v${i}]`
       );
 
-      if (allHaveAudio) {
-        const loudChain = withLoudnorm ? ',loudnorm=I=-16:TP=-1.5:LRA=11' : '';
-        segFilters.push(
-          `[${i}:a]aformat=sample_rates=44100:channel_layouts=stereo${loudChain}[a${i}]`
-        );
+      if (anyHasAudio) {
+        if (specs[i]?.hasAudio) {
+          const loudChain = withLoudnorm ? ',loudnorm=I=-16:TP=-1.5:LRA=11' : '';
+          segFilters.push(
+            `[${i}:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo${loudChain},asetpts=PTS-STARTPTS[a${i}]`
+          );
+        } else {
+          segFilters.push(
+            `anullsrc=r=44100:cl=stereo:d=${clipDur.toFixed(2)},asetpts=PTS-STARTPTS[a${i}]`
+          );
+        }
         sequenceItems.push({
           vNode: `v${i}`,
           aNode: `a${i}`,
-          durSec: Math.max(2, durations[i] || 20),
+          durSec: clipDur,
         });
       } else {
         sequenceItems.push({
           vNode: `v${i}`,
           aNode: null,
-          durSec: Math.max(2, durations[i] || 20),
+          durSec: clipDur,
         });
       }
     }
 
     let filterComplex = `${segFilters.join(';')};`;
 
-    if (withXfade && allHaveAudio && sequenceItems.length >= 2) {
+    if (withXfade && anyHasAudio && sequenceItems.length >= 2) {
       let curV = sequenceItems[0].vNode;
       let curA = sequenceItems[0].aNode!;
       let accDur = sequenceItems[0].durSec;
       for (let i = 1; i < sequenceItems.length; i += 1) {
-        const offset = Math.max(0.4, Number((accDur - transitionSec).toFixed(3)));
+        const offset = Math.max(0.4, Number(Math.max(0.4, accDur - transitionSec).toFixed(3)));
         const nextV = i === sequenceItems.length - 1 ? 'vc' : `xv${i}`;
         const nextA = i === sequenceItems.length - 1 ? 'ac' : `xa${i}`;
-        filterComplex += `[${curV}][${sequenceItems[i].vNode}]xfade=transition=fade:duration=${transitionSec.toFixed(2)}:offset=${offset}[${nextV}];`;
+        filterComplex += `[${curV}][${sequenceItems[i].vNode}]xfade=transition=fade:duration=${transitionSec.toFixed(2)}:offset=${offset},format=yuv420p[${nextV}];`;
         filterComplex += `[${curA}][${sequenceItems[i].aNode}]acrossfade=d=${transitionSec.toFixed(2)}[${nextA}];`;
         curV = nextV;
         curA = nextA;
         accDur = offset + sequenceItems[i].durSec;
       }
-    } else if (allHaveAudio) {
+    } else if (anyHasAudio) {
       const concatInputs = sequenceItems.map((it) => `[${it.vNode}][${it.aNode}]`).join('');
       filterComplex += `${concatInputs}concat=n=${sequenceItems.length}:v=1:a=1[vc][ac];`;
     } else {
@@ -862,10 +1013,10 @@ export async function compileHighlightsConcat(
       boxcolor: 'black@0.65',
       boxborderw: 7,
     });
-    filterComplex += `[vc]${bannerDraw}[vout]`;
+    filterComplex += `[vc]${bannerDraw},format=yuv420p[vout]`;
 
     ffArgs.push('-filter_complex', filterComplex, '-map', '[vout]');
-    if (allHaveAudio) {
+    if (anyHasAudio) {
       ffArgs.push('-map', '[ac]');
     }
     ffArgs.push(
@@ -880,8 +1031,8 @@ export async function compileHighlightsConcat(
       '-pix_fmt',
       'yuv420p'
     );
-    if (allHaveAudio) {
-      ffArgs.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100');
+    if (anyHasAudio) {
+      ffArgs.push('-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2');
     } else {
       ffArgs.push('-an');
     }
@@ -908,8 +1059,8 @@ export async function compileHighlightsConcat(
 }
 
 /**
- * Ultra-fast sub-second highlight compiler using FFmpeg `-c copy` concat when all clips share H.264/AAC geometry,
- * transparently falling back to unified re-encode when aspect ratios, codecs, transitions, resolution, cards, or chapter labels require it.
+ * Ultra-fast sub-second highlight compiler using FFmpeg `-c copy` concat when all clips share browser-safe H.264/yuv420p/AAC geometry,
+ * transparently falling back to unified re-encode when aspect ratios, codecs, pixel formats, transitions, resolution, cards, or chapter labels require it.
  */
 export async function compileHighlightsConcatTurbo(
   inputPaths: string[],
@@ -934,14 +1085,15 @@ export async function compileHighlightsConcatTurbo(
     const specs = await Promise.all(safeList.map((p) => probeClipVideoSpec(p)));
     const first = specs[0];
     const canStreamCopy =
-      Boolean(first && first.codec === 'h264') &&
+      Boolean(first && isBrowserSafeMp4Spec(first, { requireSquareSar: true })) &&
       specs.every(
         (s) =>
           s !== null &&
-          s.codec === first!.codec &&
+          isBrowserSafeMp4Spec(s, { requireSquareSar: true }) &&
           s.width === first!.width &&
           s.height === first!.height &&
-          s.audioCodec === first!.audioCodec
+          s.audioCodec === first!.audioCodec &&
+          (s.sar || '1:1') === (first!.sar || '1:1')
       );
 
     if (canStreamCopy) {
@@ -954,11 +1106,25 @@ export async function compileHighlightsConcatTurbo(
           45_000,
           { signal: options?.signal }
         );
-        if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 16_384) {
+        const [outSpec, outDur] = await Promise.all([
+          probeClipVideoSpec(outputPath),
+          probeClipDurationSec(outputPath),
+        ]);
+        const anyInputHasAudio = specs.some((s) => Boolean(s?.hasAudio));
+        if (
+          fs.existsSync(outputPath) &&
+          fs.statSync(outputPath).size > 16_384 &&
+          isBrowserSafeMp4Spec(outSpec) &&
+          (!anyInputHasAudio || Boolean(outSpec?.hasAudio)) &&
+          outDur !== null &&
+          outDur >= 1.5
+        ) {
           return;
         }
+        await fs.promises.rm(outputPath, { force: true }).catch(() => {});
       } catch (copyErr) {
         if (options?.signal?.aborted) throw copyErr;
+        await fs.promises.rm(outputPath, { force: true }).catch(() => {});
         // Fall back to unified transcode below if container timestamps are incompatible
       } finally {
         await fs.promises.rm(listFile, { force: true }).catch(() => {});
@@ -1039,7 +1205,7 @@ export function buildClipFfmpegArgs(opts: {
   alreadyWatermarked: boolean;
   hasLogoMark: boolean;
   clipTitle: string;
-  scoreLabel: string;
+  scoreLabel?: string;
   sseofSec: number | null;
   startOffsetSec?: number | null;
   durationSec?: number | null;
@@ -1056,7 +1222,7 @@ export function buildClipFfmpegArgs(opts: {
     alreadyWatermarked,
     hasLogoMark,
     clipTitle,
-    scoreLabel,
+    scoreLabel = '',
     sseofSec,
     startOffsetSec,
     durationSec,
@@ -1101,7 +1267,7 @@ export function buildClipFfmpegArgs(opts: {
   }
 
   if (alreadyWatermarked) {
-    const aspectFilter = `scale=${outW}:${outH}:force_original_aspect_ratio=decrease,pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=#05060A,setsar=1`;
+    const aspectFilter = `scale=${outW}:${outH}:force_original_aspect_ratio=decrease,pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=30,format=yuv420p,setsar=1`;
     ffArgs.push(
       '-vf',
       aspectFilter,
@@ -1125,6 +1291,8 @@ export function buildClipFfmpegArgs(opts: {
       '128k',
       '-ar',
       '44100',
+      '-ac',
+      '2',
       '-movflags',
       '+faststart',
       '-shortest',
@@ -1143,15 +1311,15 @@ export function buildClipFfmpegArgs(opts: {
   let filterComplex = '';
 
   if (aspect === '9:16' && cropMode === 'smart_pan') {
-    filterComplex = `[0:v]scale=-2:1024:flags=bilinear,crop=576:1024:max(0\\,min(iw-576\\,(iw-576)*${clampedPan.toFixed(3)})):0,setsar=1[base]`;
+    filterComplex = `[0:v]scale=576:1024:flags=bilinear:force_original_aspect_ratio=increase,crop=576:1024:max(0\\,min(iw-576\\,(iw-576)*${clampedPan.toFixed(3)})):(ih-1024)/2,fps=30,format=yuv420p,setsar=1[base]`;
   } else if (aspect === '9:16') {
     filterComplex =
       '[0:v]split=2[bg][fg];' +
-      '[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=6:1,eq=brightness=-0.24,scale=576:1024:flags=bilinear,setsar=1[bgblur];' +
-      '[fg]scale=576:-2:force_original_aspect_ratio=decrease,setsar=1[fgscaled];' +
-      '[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,setsar=1[base]';
+      '[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=6:1,eq=brightness=-0.24,scale=576:1024:flags=bilinear,format=yuv420p,setsar=1[bgblur];' +
+      '[fg]scale=576:-2:force_original_aspect_ratio=decrease,format=yuv420p,setsar=1[fgscaled];' +
+      '[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,fps=30,format=yuv420p,setsar=1[base]';
   } else {
-    filterComplex = `[0:v]scale=${outW}:${outH}:force_original_aspect_ratio=decrease,pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=#05060A,setsar=1[base]`;
+    filterComplex = `[0:v]scale=${outW}:${outH}:force_original_aspect_ratio=decrease,pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=30,format=yuv420p,setsar=1[base]`;
   }
 
   if (hasLogoMark) {
@@ -1219,7 +1387,7 @@ export function buildClipFfmpegArgs(opts: {
     });
     filterComplex += `,${subDraw}`;
   }
-  filterComplex += ',null[vout]';
+  filterComplex += ',format=yuv420p[vout]';
 
   ffArgs.push('-filter_complex', filterComplex, '-map', '[vout]', '-map', audioMap);
   if (loudnorm) {
@@ -1242,6 +1410,8 @@ export function buildClipFfmpegArgs(opts: {
     '128k',
     '-ar',
     '44100',
+    '-ac',
+    '2',
     '-movflags',
     '+faststart',
     '-shortest',

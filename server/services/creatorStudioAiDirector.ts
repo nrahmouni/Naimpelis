@@ -63,7 +63,7 @@ export async function generateStudioDirectorPlan(input: {
 
   try {
     const response = await generateContentWithResilience(ai, {
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-3.1-flash-lite',
       contents:
         `Crea un guion de montaje profesional listo para editar en un NLE.\n` +
         `Categoría: ${input.category}. Tono narrativo: ${input.tone}. Formato objetivo: ${input.aspectRatio}. Duración total aproximada: ${targetDur} segundos.\n` +

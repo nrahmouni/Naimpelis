@@ -7,7 +7,8 @@ import type {
   VoiceChatHistoryTurn,
 } from './types.ts';
 import { detectOrdinalSelection, normalizeSearchStr } from './parsers.ts';
-import { getGeminiClient, parseIntentWithGemini } from './geminiPlanner.ts';
+import { getGeminiClient, getTtsGeminiClient, parseIntentWithGemini } from './geminiPlanner.ts';
+import { extractErrorDetails, isPaidAiFeaturesEnabled } from '../aiStudio/shared.ts';
 import { searchMusicCatalog } from '../../services/riffanMusicService.ts';
 import { findUpcomingMatchInFotmob, resolveTmdbRecommendations } from './tmdbSearch.ts';
 
@@ -504,6 +505,9 @@ export function registerVoiceAssistantRoutes(app: Express, deps: RegisterVoiceAs
   // High-accuracy server-side audio transcription via Gemini (works in all browsers & iframes)
   app.post('/api/ai/transcribe', async (req: Request, res: Response) => {
     try {
+      if (!isPaidAiFeaturesEnabled()) {
+        return res.json({ success: false, transcript: '', reason: 'low_cost_mode' });
+      }
       const body = (req.body || {}) as {
         audioBase64?: unknown;
         mimeType?: unknown;
@@ -557,14 +561,24 @@ export function registerVoiceAssistantRoutes(app: Express, deps: RegisterVoiceAs
         transcript,
       });
     } catch (err) {
-      logger.warn({ err }, 'voice_transcribe_error');
-      return res.json({ success: false, transcript: '', reason: 'transcribe_failed' });
+      const details = extractErrorDetails(err);
+      logger.warn({ err, code: details.code }, 'voice_transcribe_error');
+      return res.status(details.status >= 400 ? details.status : 500).json({
+        success: false,
+        transcript: '',
+        reason: 'transcribe_failed',
+        code: details.code,
+        error: details.message,
+      });
     }
   });
 
   // Natural neural Text-to-Speech via Gemini TTS (returns base64 24kHz WAV binary)
   app.post('/api/ai/tts', async (req: Request, res: Response) => {
     try {
+      if (!isPaidAiFeaturesEnabled()) {
+        return res.json({ success: false, reason: 'low_cost_mode' });
+      }
       const body = (req.body || {}) as {
         text?: unknown;
         lang?: unknown;
@@ -584,7 +598,7 @@ export function registerVoiceAssistantRoutes(app: Express, deps: RegisterVoiceAs
           (lang === 'en' ? 'Kore' : lang === 'zh' ? 'Aoede' : lang === 'ca' ? 'Leda' : 'Zephyr')
       ).trim();
 
-      const ai = getGeminiClient();
+      const ai = getTtsGeminiClient();
       if (!ai) {
         return res.json({ success: false, reason: 'no_api_key' });
       }
@@ -635,8 +649,14 @@ export function registerVoiceAssistantRoutes(app: Express, deps: RegisterVoiceAs
         mimeType: synthesized.mimeType,
       });
     } catch (err) {
-      logger.warn({ err }, 'voice_tts_error');
-      return res.json({ success: false, reason: 'tts_failed' });
+      const details = extractErrorDetails(err);
+      logger.warn({ err, code: details.code }, 'voice_tts_error');
+      return res.status(details.status >= 400 ? details.status : 500).json({
+        success: false,
+        reason: 'tts_failed',
+        code: details.code,
+        error: details.message,
+      });
     }
   });
 }

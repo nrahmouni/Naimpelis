@@ -2,15 +2,23 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from 'firebase/auth';
 import {
   ArrowLeft,
+  Check,
   Clapperboard,
   Download,
+  FolderOpen,
+  HardDrive,
+  Keyboard,
   Lock,
   LogOut,
+  Redo2,
   RefreshCw,
+  Save,
+  Undo2,
+  X,
 } from 'lucide-react';
 import { isCreatorStudioOwner } from '../../shared/adminAccess';
 import { useDriveStore, type MovieRecapJobClient } from '../../store/useDriveStore';
-import type { CatalogMovie } from '../../types';
+import type { CatalogMovie, TvEpisodeItem } from '../../types';
 import { StudioSourceBrowser } from './StudioSourceBrowser';
 import { StudioProgramMonitor } from './StudioProgramMonitor';
 import { StudioTimelineDock } from './StudioTimelineDock';
@@ -20,19 +28,28 @@ import {
 } from './StudioInspectorAndRecaps';
 import {
   analyzeStudioClip,
+  batchExportStudioShorts,
   buildStudioMediaUrl,
   captureLiveMoment,
   deleteStudioMediaAsset,
+  detectZeroAiHighlights,
   exchangeStudioSession,
+  exportStudioGif,
   fetchActiveRecordings,
   fetchStudioBootstrap,
+  fetchStudioDriveQuota,
   generateAiDirectorScript,
+  importVodClipToStudio,
   launchStudioMatchRecap,
   launchStudioMovieRecap,
+  listCloudStudioProjects,
+  loadCloudStudioProject,
   publishStudioAssetShare,
   registerStudioTokenRefresher,
   renderStudioProject,
   resolveStudioLiveStream,
+  saveCloudStudioProject,
+  saveStudioSnapshot,
   startStudioRecording,
   stopStudioRecording,
   synthesizeAiDirectorVoiceover,
@@ -40,9 +57,12 @@ import {
   type StudioAuthSession,
 } from './studioApi';
 import {
+  formatBytesCompact,
   formatTimecode,
   getClipTrimmedDuration,
   type AiDirectorPlan,
+  type CloudStudioProjectSummary,
+  type DriveQuotaInfo,
   type MonitorLiveSource,
   type StudioAsset,
   type StudioBootstrapResponse,
@@ -50,8 +70,11 @@ import {
   type StudioColorGrade,
   type StudioExportSettings,
   type TimelineClipItem,
+  type TimelineMarker,
   type VodRecapSeed,
+  type ZeroAiHighlightCandidate,
 } from './studioTypes';
+import type { ZeroAiMontageTemplate } from './studioZeroAiTools';
 
 interface CreatorStudioPageProps {
   authUser: User | null;
@@ -78,6 +101,8 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     null
   );
   const [busyActionLabel, setBusyActionLabel] = useState<string | null>(null);
+  const [lastDraftSavedAt, setLastDraftSavedAt] = useState<number | null>(null);
+  const [showShortcutsPopover, setShowShortcutsPopover] = useState(false);
 
   // Mobile responsive column switcher
   const [mobilePane, setMobilePane] = useState<'sources' | 'monitor' | 'inspector'>('monitor');
@@ -99,6 +124,62 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
 
   const [clips, setClips] = useState<TimelineClipItem[]>([]);
   const [selectedClipUid, setSelectedClipUid] = useState<string | null>(null);
+  const [historyState, setHistoryState] = useState<{
+    past: TimelineClipItem[][];
+    future: TimelineClipItem[][];
+  }>({ past: [], future: [] });
+  const clipsRef = useRef<TimelineClipItem[]>(clips);
+  clipsRef.current = clips;
+  const historyRef = useRef(historyState);
+  historyRef.current = historyState;
+  const draftRestoredRef = useRef(false);
+
+  const commitClips = useCallback(
+    (updater: (prev: TimelineClipItem[]) => TimelineClipItem[]) => {
+      const prev = clipsRef.current;
+      const next = updater(prev);
+      if (next === prev) return;
+      clipsRef.current = next;
+      setClips(next);
+      setHistoryState((h) => ({
+        past: [...h.past.slice(-39), prev],
+        future: [],
+      }));
+    },
+    []
+  );
+
+  const handleUndo = useCallback(() => {
+    const h = historyRef.current;
+    if (h.past.length === 0) return;
+    const previous = h.past[h.past.length - 1];
+    const current = clipsRef.current;
+    clipsRef.current = previous;
+    setClips(previous);
+    setSelectedClipUid((sel) =>
+      previous.some((c) => c.uid === sel) ? sel : previous[0]?.uid || null
+    );
+    setHistoryState({
+      past: h.past.slice(0, -1),
+      future: [current, ...h.future].slice(0, 40),
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    const h = historyRef.current;
+    if (h.future.length === 0) return;
+    const next = h.future[0];
+    const current = clipsRef.current;
+    clipsRef.current = next;
+    setClips(next);
+    setSelectedClipUid((sel) =>
+      next.some((c) => c.uid === sel) ? sel : next[0]?.uid || null
+    );
+    setHistoryState({
+      past: [...h.past, current].slice(-40),
+      future: h.future.slice(1),
+    });
+  }, []);
 
   // AI Director + Recap seeds
   const [aiPlan, setAiPlan] = useState<AiDirectorPlan | null>(null);
@@ -130,10 +211,27 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     introTitleCard: '',
     audioTrackAssetId: '',
     audioMixVolume: 0.25,
+    smartCopy: false,
+    audioDucking: false,
+    audioPreset: 'none',
+    splitPartSec: 0,
   });
   const [renderBusy, setRenderBusy] = useState(false);
   const [lastExportedAsset, setLastExportedAsset] = useState<StudioAsset | null>(null);
   const [publishedShareUrl, setPublishedShareUrl] = useState<string | null>(null);
+
+  // Zero-AI Pro Tools + Google Drive Cloud Projects & Quota state
+  const [markers, setMarkers] = useState<TimelineMarker[]>([]);
+  const [zeroAiHighlights, setZeroAiHighlights] = useState<ZeroAiHighlightCandidate[]>([]);
+  const [zeroAiDetectBusy, setZeroAiDetectBusy] = useState(false);
+  const [batchShortsBusy, setBatchShortsBusy] = useState(false);
+  const [gifExportBusy, setGifExportBusy] = useState(false);
+  const [driveQuota, setDriveQuota] = useState<DriveQuotaInfo | null>(null);
+  const [cloudProjects, setCloudProjects] = useState<CloudStudioProjectSummary[]>([]);
+  const [showProjectsModal, setShowProjectsModal] = useState(false);
+  const [loadingProjects, setLoadingProjects] = useState(false);
+  const [savingProject, setSavingProject] = useState(false);
+  const [activeProjectId, setActiveProjectId] = useState<string | undefined>(undefined);
 
   const isOwner = Boolean(authUser && !authUser.isAnonymous && isCreatorStudioOwner(authUser.email));
 
@@ -257,11 +355,25 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     }
   }, [studioSession?.token, attachRecapSubscription]);
 
+  const refreshDriveQuota = useCallback(
+    async (force = false) => {
+      if (!studioSession?.token) return;
+      try {
+        const res = await fetchStudioDriveQuota(studioSession.token, force);
+        setDriveQuota(res.quota);
+      } catch {
+        // ignore transient quota fetch error
+      }
+    },
+    [studioSession?.token]
+  );
+
   useEffect(() => {
     if (studioSession?.token) {
       void refreshWorkspace(studioSession.token);
+      void refreshDriveQuota(false);
     }
-  }, [studioSession?.token, refreshWorkspace]);
+  }, [studioSession?.token, refreshWorkspace, refreshDriveQuota]);
 
   // Poll live recording elapsedSec & bytesWritten while a recording is active
   const hasActiveRecording = Boolean(
@@ -284,6 +396,75 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
       buildStudioMediaUrl(assetId, studioSession?.mediaToken || '', kind, download),
     [studioSession?.mediaToken]
   );
+
+  // Automatic debounced draft persistence in localStorage
+  const STUDIO_DRAFT_STORAGE_KEY = 'riffan_studio_draft_v1';
+  useEffect(() => {
+    if (!studioSession?.token || !draftRestoredRef.current) return;
+    const timer = window.setTimeout(() => {
+      try {
+        const serializedClips = clips.map(({ analyzing: _a, analysis: _an, ...rest }) => rest);
+        const savedNow = Date.now();
+        window.localStorage.setItem(
+          STUDIO_DRAFT_STORAGE_KEY,
+          JSON.stringify({
+            clips: serializedClips,
+            exportSettings,
+            savedAt: savedNow,
+          })
+        );
+        setLastDraftSavedAt(savedNow);
+      } catch {
+        // ignore storage quota errors
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [clips, exportSettings, studioSession?.token]);
+
+  // Restore saved Studio draft once workspace assets and fresh mediaToken are ready
+  useEffect(() => {
+    if (draftRestoredRef.current || !workspace || !studioSession?.mediaToken) return;
+    draftRestoredRef.current = true;
+    if (clips.length > 0) return;
+    try {
+      const raw = window.localStorage.getItem(STUDIO_DRAFT_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        clips?: TimelineClipItem[];
+        exportSettings?: Partial<StudioExportSettings>;
+        savedAt?: number;
+      };
+      if (parsed.exportSettings && typeof parsed.exportSettings === 'object') {
+        setExportSettings((prev) => ({ ...prev, ...parsed.exportSettings }));
+      }
+      if (Array.isArray(parsed.clips) && parsed.clips.length > 0) {
+        const assetMap = new Map(workspace.assets.map((a) => [a.id, a]));
+        const restored = parsed.clips
+          .filter((c) => c && typeof c.uid === 'string' && typeof c.sourceId === 'string')
+          .map((c) => {
+            if (c.sourceKind === 'studio') {
+              const asset = assetMap.get(c.sourceId);
+              return {
+                ...c,
+                previewVideoUrl: buildAssetUrl(c.sourceId, 'video'),
+                posterUrl: asset?.hasPoster ? buildAssetUrl(c.sourceId, 'poster') : undefined,
+              };
+            }
+            return c;
+          });
+        if (restored.length > 0) {
+          setClips(restored);
+          setSelectedClipUid(restored[0].uid);
+          setStatusNotice({
+            type: 'info',
+            text: `Borrador restaurado automáticamente (${restored.length} clip${restored.length === 1 ? '' : 's'}).`,
+          });
+        }
+      }
+    } catch {
+      // ignore corrupted draft payload
+    }
+  }, [workspace, studioSession?.mediaToken, clips.length, buildAssetUrl]);
 
   const selectedClip = useMemo(
     () => clips.find((c) => c.uid === selectedClipUid) || null,
@@ -351,23 +532,23 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
         previewVideoUrl: opts.previewVideoUrl,
         posterUrl: opts.posterUrl,
       };
-      setClips((prev) => [...prev, newClip]);
+      commitClips((prev) => [...prev, newClip]);
       setSelectedClipUid(uid);
       setPreviewAsset(null);
       setMonitorMode('timeline');
       setMobilePane('monitor');
     },
-    []
+    [commitClips]
   );
 
   const handleUpdateSelectedClip = useCallback(
     (patch: Partial<TimelineClipItem>) => {
       if (!selectedClipUid) return;
-      setClips((prev) =>
+      commitClips((prev) =>
         prev.map((c) => (c.uid === selectedClipUid ? { ...c, ...patch } : c))
       );
     },
-    [selectedClipUid]
+    [selectedClipUid, commitClips]
   );
 
   const handleMarkIn = useCallback(
@@ -402,7 +583,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
         Math.max(selectedClip.inSec + 0.5, Math.min(selectedClip.outSec - 0.5, sec)).toFixed(1)
       );
       const rightUid = `clip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
-      setClips((prev) => {
+      commitClips((prev) => {
         const idx = prev.findIndex((c) => c.uid === selectedClip.uid);
         if (idx < 0) return prev;
         const orig = prev[idx];
@@ -435,8 +616,56 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
       });
       setSelectedClipUid(rightUid);
     },
-    [selectedClip]
+    [selectedClip, commitClips]
   );
+
+  // NLE Keyboard Shortcuts: Ctrl/Cmd+Z (Undo), Ctrl/Cmd+Y / Ctrl/Cmd+Shift+Z (Redo), I (Mark In), O (Mark Out), S (Split)
+  useEffect(() => {
+    if (!studioSession?.token) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+        return;
+      }
+      if ((mod && key === 'z' && e.shiftKey) || (mod && key === 'y')) {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (!mod && !e.altKey && monitorMode === 'timeline' && selectedClip) {
+        if (key === 'i') {
+          e.preventDefault();
+          handleMarkIn(currentTimeSec);
+        } else if (key === 'o') {
+          e.preventDefault();
+          handleMarkOut(currentTimeSec);
+        } else if (key === 's') {
+          e.preventDefault();
+          handleSplitAtPlayhead(currentTimeSec);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    studioSession?.token,
+    monitorMode,
+    selectedClip,
+    currentTimeSec,
+    handleUndo,
+    handleRedo,
+    handleMarkIn,
+    handleMarkOut,
+    handleSplitAtPlayhead,
+  ]);
 
   const handleClipEndedAdvance = useCallback(() => {
     if (!selectedClipUid) return;
@@ -639,15 +868,411 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     [studioSession?.token, refreshWorkspace, handleAddClipToTimeline, buildAssetUrl]
   );
 
+  const handleImportVodClipToTimeline = useCallback(
+    async (opts: { item: CatalogMovie; episode?: TvEpisodeItem; streamUrl: string }) => {
+      if (!studioSession?.token) return;
+      setBusyActionLabel('Importando escena a Timeline V1...');
+      try {
+        const title = opts.episode
+          ? `${opts.item.title} - T${opts.episode.seasonNumber}E${opts.episode.episodeNumber} · ${opts.episode.title || 'Escena'}`
+          : `${opts.item.title} · Escena`;
+        const asset = await importVodClipToStudio(studioSession.token, {
+          streamUrl: opts.streamUrl,
+          title,
+          startSec: 60,
+          durationSec: 35,
+          aspectRatio: exportSettings.aspectRatio === '9:16' ? '9:16' : '16:9',
+          category: 'cine',
+        });
+        await refreshWorkspace();
+        handleAddClipToTimeline({
+          sourceKind: 'studio',
+          sourceId: asset.id,
+          label: asset.title,
+          durationSec: asset.durationSec,
+          previewVideoUrl: buildAssetUrl(asset.id, 'video'),
+          posterUrl: asset.hasPoster ? buildAssetUrl(asset.id, 'poster') : undefined,
+        });
+        setStatusNotice({
+          type: 'info',
+          text: `Escena "${title}" importada y colocada en Timeline V1`,
+        });
+      } catch (err) {
+        setStatusNotice({
+          type: 'error',
+          text: (err as Error)?.message || 'No se pudo importar la escena de vídeo.',
+        });
+      } finally {
+        setBusyActionLabel(null);
+      }
+    },
+    [
+      studioSession?.token,
+      exportSettings.aspectRatio,
+      refreshWorkspace,
+      handleAddClipToTimeline,
+      buildAssetUrl,
+    ]
+  );
+
+  const handleImportVodSceneFromLive = useCallback(
+    async (source: MonitorLiveSource, playheadSec: number) => {
+      if (!studioSession?.token || !source.streamUrl) return;
+      setBusyActionLabel('Importando escena 35s a Timeline V1...');
+      try {
+        const startSec = Math.max(0, Math.round(playheadSec || 0));
+        const asset = await importVodClipToStudio(studioSession.token, {
+          streamUrl: source.streamUrl,
+          title: `${source.title || 'Escena'} (Min ${Math.round(startSec / 60)})`,
+          startSec,
+          durationSec: 35,
+          aspectRatio: exportSettings.aspectRatio === '9:16' ? '9:16' : '16:9',
+          category: source.category || 'cine',
+        });
+        await refreshWorkspace();
+        handleAddClipToTimeline({
+          sourceKind: 'studio',
+          sourceId: asset.id,
+          label: asset.title,
+          durationSec: asset.durationSec,
+          previewVideoUrl: buildAssetUrl(asset.id, 'video'),
+          posterUrl: asset.hasPoster ? buildAssetUrl(asset.id, 'poster') : undefined,
+        });
+        setStatusNotice({
+          type: 'info',
+          text: `Escena de "${source.title}" añadida a Timeline V1`,
+        });
+      } catch (err) {
+        setStatusNotice({
+          type: 'error',
+          text: (err as Error)?.message || 'No se pudo importar la escena.',
+        });
+      } finally {
+        setBusyActionLabel(null);
+      }
+    },
+    [
+      studioSession?.token,
+      exportSettings.aspectRatio,
+      refreshWorkspace,
+      handleAddClipToTimeline,
+      buildAssetUrl,
+    ]
+  );
+
   const handleRenderMaster = useCallback(async () => {
     if (!studioSession?.token || clips.length === 0) return;
     setRenderBusy(true);
     setStatusNotice(null);
     setPublishedShareUrl(null);
+    setBusyActionLabel('Renderizando Master MP4 + Backup Drive (5%)...');
     try {
-      const exported = await renderStudioProject(studioSession.token, {
-        ...exportSettings,
-        clips: clips.map((c) => ({
+      const exported = await renderStudioProject(
+        studioSession.token,
+        {
+          ...exportSettings,
+          clips: clips.map((c) => ({
+            sourceKind: c.sourceKind,
+            sourceId: c.sourceId,
+            partKey: c.partKey,
+            label: c.label,
+            inSec: c.inSec,
+            outSec: c.outSec,
+            speed: c.speed,
+            colorGrade: c.colorGrade,
+            overlayTitle: c.overlayTitle,
+            subtitleText: c.subtitleText,
+            volume: c.volume,
+            kenBurns: c.kenBurns,
+            fadeInSec: c.fadeInSec,
+            fadeOutSec: c.fadeOutSec,
+          })),
+        },
+        (pct, msg) => setBusyActionLabel(`${msg} (${pct}%)`)
+      );
+      setLastExportedAsset(exported);
+      setPreviewAsset({
+        label: exported.title,
+        videoUrl: buildAssetUrl(exported.id, 'video'),
+        posterUrl: exported.hasPoster ? buildAssetUrl(exported.id, 'poster') : undefined,
+        durationSec: exported.durationSec,
+      });
+      setMonitorMode('timeline');
+      await refreshWorkspace();
+      void refreshDriveQuota(true);
+      setStatusNotice({
+        type: 'info',
+        text: `Master MP4 exportado (${formatTimecode(exported.durationSec, false)}) y enviado automáticamente a Google Drive.`,
+      });
+    } catch (err) {
+      setStatusNotice({
+        type: 'error',
+        text: (err as Error)?.message || 'No se pudo renderizar el proyecto MP4.',
+      });
+    } finally {
+      setRenderBusy(false);
+      setBusyActionLabel(null);
+    }
+  }, [studioSession?.token, clips, exportSettings, buildAssetUrl, refreshWorkspace, refreshDriveQuota]);
+
+  // ── Zero-AI Pro Tools & Cloud Project Handlers ──────────────────────────
+  const handleSaveCloudProject = useCallback(async () => {
+    if (!studioSession?.token || savingProject) return;
+    setSavingProject(true);
+    try {
+      const serializedClips = clips.map(({ analyzing: _a, analysis: _an, ...rest }) => rest);
+      const saved = await saveCloudStudioProject(studioSession.token, {
+        id: activeProjectId,
+        name: exportSettings.title || 'Proyecto Riffan Studio',
+        payload: {
+          clips: serializedClips,
+          exportSettings,
+          markers,
+        },
+      });
+      setActiveProjectId(saved.id);
+      setLastDraftSavedAt(saved.updatedAt);
+      setStatusNotice({
+        type: 'info',
+        text: saved.syncedToDrive
+          ? `Proyecto "${saved.name}" guardado en Google Drive (Proyectos JSON).`
+          : `Proyecto "${saved.name}" guardado localmente (se subirá a Drive al conectar).`,
+      });
+    } catch (err) {
+      setStatusNotice({
+        type: 'error',
+        text: (err as Error)?.message || 'No se pudo guardar el proyecto en la nube.',
+      });
+    } finally {
+      setSavingProject(false);
+    }
+  }, [studioSession?.token, savingProject, clips, activeProjectId, exportSettings, markers]);
+
+  const handleOpenCloudProjectsModal = useCallback(async () => {
+    if (!studioSession?.token) return;
+    setShowProjectsModal(true);
+    setLoadingProjects(true);
+    try {
+      const list = await listCloudStudioProjects(studioSession.token);
+      setCloudProjects(list);
+    } catch (err) {
+      setStatusNotice({
+        type: 'error',
+        text: (err as Error)?.message || 'No se pudieron cargar tus proyectos de Drive.',
+      });
+    } finally {
+      setLoadingProjects(false);
+    }
+  }, [studioSession?.token]);
+
+  const handleLoadCloudProject = useCallback(
+    async (proj: CloudStudioProjectSummary) => {
+      if (!studioSession?.token) return;
+      setBusyActionLabel(`Abriendo proyecto "${proj.name}"...`);
+      try {
+        const loaded = await loadCloudStudioProject(studioSession.token, proj.id, proj.driveFileId);
+        const p = loaded.payload as {
+          clips?: TimelineClipItem[];
+          exportSettings?: Partial<StudioExportSettings>;
+          markers?: TimelineMarker[];
+        };
+        if (p.exportSettings) {
+          setExportSettings((prev) => ({ ...prev, ...p.exportSettings }));
+        }
+        if (Array.isArray(p.markers)) {
+          setMarkers(p.markers);
+        }
+        if (Array.isArray(p.clips)) {
+          const assetMap = new Map((workspace?.assets || []).map((a) => [a.id, a]));
+          const hydrated = p.clips.map((c) => {
+            if (c.sourceKind === 'studio') {
+              const asset = assetMap.get(c.sourceId);
+              return {
+                ...c,
+                previewVideoUrl: buildAssetUrl(c.sourceId, 'video'),
+                posterUrl: asset?.hasPoster ? buildAssetUrl(c.sourceId, 'poster') : undefined,
+              };
+            }
+            return c;
+          });
+          setClips(hydrated);
+          setSelectedClipUid(hydrated[0]?.uid || null);
+        }
+        setActiveProjectId(loaded.id);
+        setShowProjectsModal(false);
+        setStatusNotice({
+          type: 'info',
+          text: `Proyecto "${loaded.name}" cargado desde ${proj.source === 'drive' ? 'Google Drive' : 'caché local'}.`,
+        });
+      } catch (err) {
+        setStatusNotice({
+          type: 'error',
+          text: (err as Error)?.message || 'No se pudo abrir el proyecto.',
+        });
+      } finally {
+        setBusyActionLabel(null);
+      }
+    },
+    [studioSession?.token, workspace?.assets, buildAssetUrl]
+  );
+
+  const handleAddMarker = useCallback((sec: number, customLabel?: string) => {
+    const palette: TimelineMarker['color'][] = ['amber', 'emerald', 'cyan', 'rose', 'violet'];
+    setMarkers((prev) => {
+      const nextIdx = prev.length + 1;
+      return [
+        ...prev,
+        {
+          id: `mk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+          timeSec: Number(Math.max(0, sec).toFixed(1)),
+          label: customLabel || `Marca #${nextIdx}`,
+          color: palette[prev.length % palette.length],
+        },
+      ]
+        .sort((a, b) => a.timeSec - b.timeSec)
+        .slice(0, 32);
+    });
+  }, []);
+
+  const handleInsertInstantReplay = useCallback(
+    (uid: string) => {
+      commitClips((prev) => {
+        const idx = prev.findIndex((c) => c.uid === uid);
+        if (idx < 0) return prev;
+        const src = prev[idx];
+        const span = Math.min(8, Math.max(2, src.outSec - src.inSec));
+        const replayIn = Number(Math.max(src.inSec, src.outSec - span).toFixed(1));
+        const replayClip: TimelineClipItem = {
+          ...src,
+          uid: `clip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+          label: `${src.label} · Replay 0.5x`,
+          inSec: replayIn,
+          outSec: src.outSec,
+          speed: 0.5,
+          overlayTitle: src.overlayTitle || 'REPETICIÓN · 0.5x',
+        };
+        return [...prev.slice(0, idx + 1), replayClip, ...prev.slice(idx + 1)];
+      });
+      setStatusNotice({
+        type: 'info',
+        text: 'Repetición instantánea 0.5x insertada detrás del clip.',
+      });
+    },
+    [commitClips]
+  );
+
+  const handleDetectZeroAiHighlights = useCallback(
+    async (mode: 'football' | 'movie' | 'viral', clipDurationSec: number, maxHighlights: number) => {
+      if (!studioSession?.token || !selectedClip) return;
+      setZeroAiDetectBusy(true);
+      setStatusNotice(null);
+      try {
+        const res = await detectZeroAiHighlights(studioSession.token, {
+          sourceKind: selectedClip.sourceKind,
+          sourceId: selectedClip.sourceId,
+          partKey: selectedClip.partKey,
+          mode,
+          clipDurationSec,
+          maxHighlights,
+        });
+        setZeroAiHighlights(res.highlights);
+        setStatusNotice({
+          type: 'info',
+          text: `Detectados ${res.highlights.length} momentos clave (${res.sceneCutsCount} cambios de escena) sin IA de pago.`,
+        });
+      } catch (err) {
+        setStatusNotice({
+          type: 'error',
+          text: (err as Error)?.message || 'No se pudieron detectar momentos clave.',
+        });
+      } finally {
+        setZeroAiDetectBusy(false);
+      }
+    },
+    [studioSession?.token, selectedClip]
+  );
+
+  const handleAddZeroAiHighlightToTimeline = useCallback(
+    (hl: ZeroAiHighlightCandidate) => {
+      if (!selectedClip) return;
+      const newClip: TimelineClipItem = {
+        ...selectedClip,
+        uid: `clip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        label: hl.label,
+        inSec: hl.inSec,
+        outSec: hl.outSec,
+        colorGrade: hl.suggestedGrade,
+        speed: 1,
+      };
+      commitClips((prev) => [...prev, newClip]);
+      setSelectedClipUid(newClip.uid);
+    },
+    [selectedClip, commitClips]
+  );
+
+  const handleAddAllZeroAiHighlights = useCallback(
+    (hls: ZeroAiHighlightCandidate[]) => {
+      if (!selectedClip || hls.length === 0) return;
+      const created: TimelineClipItem[] = hls.map((hl, i) => ({
+        ...selectedClip,
+        uid: `clip-${Date.now().toString(36)}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+        label: hl.label,
+        inSec: hl.inSec,
+        outSec: hl.outSec,
+        colorGrade: hl.suggestedGrade,
+        speed: 1,
+      }));
+      commitClips((prev) => [...prev, ...created]);
+      setSelectedClipUid(created[0].uid);
+      setStatusNotice({
+        type: 'info',
+        text: `${created.length} auto-clips añadidos a tu Timeline V1.`,
+      });
+    },
+    [selectedClip, commitClips]
+  );
+
+  const handleApplyZeroAiTemplate = useCallback(
+    (tpl: ZeroAiMontageTemplate) => {
+      setExportSettings((prev) => ({
+        ...prev,
+        aspectRatio: tpl.aspectRatio,
+        cropMode: tpl.cropMode,
+        transition: tpl.transition,
+        audioPreset: tpl.audioPreset,
+        introTitleCard: prev.introTitleCard.trim() ? prev.introTitleCard : tpl.introTitleCard,
+      }));
+      commitClips((prev) =>
+        prev.map((c, idx) => ({
+          ...c,
+          colorGrade: tpl.colorGrade,
+          kenBurns: tpl.kenBurns,
+          speed: tpl.defaultClipSpeed,
+          overlayTitle: c.overlayTitle.trim() ? c.overlayTitle : `${tpl.overlayPrefix} #${idx + 1}`,
+        }))
+      );
+      setStatusNotice({
+        type: 'info',
+        text: `Plantilla "${tpl.name}" aplicada (0 € sin IA).`,
+      });
+    },
+    [commitClips]
+  );
+
+  const handleBatchExportShorts = useCallback(async () => {
+    if (!studioSession?.token || clips.length === 0) return;
+    setBatchShortsBusy(true);
+    setBusyActionLabel('Exportando Pack de Shorts 9:16 y subiendo a Google Drive...');
+    try {
+      const assets = await batchExportStudioShorts(studioSession.token, {
+        title: exportSettings.title || 'Pack Shorts',
+        aspectRatio: '9:16',
+        resolution: exportSettings.resolution,
+        cropMode: 'blur_fill',
+        watermark: exportSettings.watermark,
+        audioPreset: exportSettings.audioPreset,
+        scorebug: exportSettings.scorebug,
+        clips: clips.slice(0, 6).map((c) => ({
           sourceKind: c.sourceKind,
           sourceId: c.sourceId,
           partKey: c.partKey,
@@ -659,30 +1284,94 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
           overlayTitle: c.overlayTitle,
           subtitleText: c.subtitleText,
           volume: c.volume,
+          kenBurns: c.kenBurns,
+          fadeInSec: c.fadeInSec,
+          fadeOutSec: c.fadeOutSec,
         })),
       });
-      setLastExportedAsset(exported);
-      setPreviewAsset({
-        label: exported.title,
-        videoUrl: buildAssetUrl(exported.id, 'video'),
-        posterUrl: exported.hasPoster ? buildAssetUrl(exported.id, 'poster') : undefined,
-        durationSec: exported.durationSec,
-      });
-      setMonitorMode('timeline');
       await refreshWorkspace();
+      void refreshDriveQuota(true);
       setStatusNotice({
         type: 'info',
-        text: `Master MP4 exportado (${formatTimecode(exported.durationSec, false)}) y guardado en Biblioteca.`,
+        text: `Pack listo: ${assets.length} Shorts renderizados y enviados automáticamente a Google Drive.`,
       });
     } catch (err) {
       setStatusNotice({
         type: 'error',
-        text: (err as Error)?.message || 'No se pudo renderizar el proyecto MP4.',
+        text: (err as Error)?.message || 'No se pudo exportar el lote de Shorts.',
       });
     } finally {
-      setRenderBusy(false);
+      setBatchShortsBusy(false);
+      setBusyActionLabel(null);
     }
-  }, [studioSession?.token, clips, exportSettings, buildAssetUrl, refreshWorkspace]);
+  }, [studioSession?.token, clips, exportSettings, refreshWorkspace, refreshDriveQuota]);
+
+  const handleExportSelectedClipGif = useCallback(async () => {
+    if (!studioSession?.token || !selectedClip) return null;
+    setGifExportBusy(true);
+    try {
+      const res = await exportStudioGif(studioSession.token, {
+        sourceKind: selectedClip.sourceKind,
+        sourceId: selectedClip.sourceId,
+        partKey: selectedClip.partKey,
+        inSec: selectedClip.inSec,
+        outSec: Math.min(selectedClip.outSec, selectedClip.inSec + 10),
+        title: selectedClip.label,
+        width: 480,
+        fps: 12,
+      });
+      const qs = studioSession.mediaToken ? `?mt=${encodeURIComponent(studioSession.mediaToken)}` : '';
+      setStatusNotice({
+        type: 'info',
+        text: `GIF 2-Pass creado (${formatBytesCompact(res.sizeBytes)}) y subido a Drive.`,
+      });
+      return { ...res, gifUrl: `${res.gifUrl}${qs}` };
+    } catch (err) {
+      setStatusNotice({
+        type: 'error',
+        text: (err as Error)?.message || 'No se pudo exportar el GIF.',
+      });
+      return null;
+    } finally {
+      setGifExportBusy(false);
+    }
+  }, [studioSession?.token, studioSession?.mediaToken, selectedClip]);
+
+  const handleCaptureSnapshot = useCallback(
+    async (dataUrl: string, title: string) => {
+      if (!studioSession?.token) return;
+      try {
+        await saveStudioSnapshot(studioSession.token, { dataUrl, title });
+        setStatusNotice({
+          type: 'info',
+          text: `Miniatura PNG descargada y respaldada en Google Drive (Miniaturas).`,
+        });
+      } catch {
+        // local download already succeeded
+      }
+    },
+    [studioSession?.token]
+  );
+
+  // Global Studio hotkeys: Ctrl+S (Cloud Save), M (Marker), S (Split)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleSaveCloudProject();
+        return;
+      }
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.key.toLowerCase() === 'm' && selectedClip) {
+        handleAddMarker(currentTimeSec);
+      } else if (e.key.toLowerCase() === 's' && selectedClip && !e.ctrlKey && !e.metaKey) {
+        handleSplitAtPlayhead(currentTimeSec);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handleSaveCloudProject, handleAddMarker, handleSplitAtPlayhead, selectedClip, currentTimeSec]);
 
   // Auth / Access Gate
   if (authLoading || authExchanging) {
@@ -815,6 +1504,61 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
 
         {/* Right Actions */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="hidden sm:inline-flex items-center bg-[#090A0F] p-0.5 rounded-lg border border-white/[0.08]">
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={historyState.past.length === 0}
+              title="Deshacer (Ctrl+Z)"
+              aria-label="Deshacer"
+              className="h-7 w-7 rounded text-zinc-300 hover:text-white hover:bg-white/[0.08] disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-default"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={historyState.future.length === 0}
+              title="Rehacer (Ctrl+Y)"
+              aria-label="Rehacer"
+              className="h-7 w-7 rounded text-zinc-300 hover:text-white hover:bg-white/[0.08] disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-default"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleSaveCloudProject()}
+            disabled={savingProject}
+            title="Guardar proyecto en Google Drive (Ctrl+S)"
+            aria-label="Guardar proyecto en Google Drive"
+            className="hidden sm:inline-flex h-8 px-2 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-400/30 text-[11px] font-semibold text-sky-100 items-center gap-1 cursor-pointer disabled:opacity-45"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Guardar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleOpenCloudProjectsModal()}
+            title="Abrir proyectos guardados en Google Drive"
+            aria-label="Abrir proyectos de Drive"
+            className="hidden sm:flex h-8 w-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 items-center justify-center cursor-pointer"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+          </button>
+          {driveQuota?.available && (
+            <span
+              title={`Google Drive: ${formatBytesCompact(driveQuota.usedBytes)} / ${formatBytesCompact(driveQuota.limitBytes)}`}
+              className={`hidden xl:inline-flex items-center gap-1 h-8 px-2 rounded-lg border text-[10px] font-mono tabular-nums ${
+                driveQuota.nearLimit
+                  ? 'bg-amber-500/15 border-amber-400/35 text-amber-200'
+                  : 'bg-sky-500/10 border-sky-400/25 text-sky-200'
+              }`}
+            >
+              <HardDrive className="w-3 h-3" />
+              <span>{driveQuota.usedPct}%</span>
+            </span>
+          )}
           <button
             type="button"
             onClick={() => void refreshWorkspace()}
@@ -838,6 +1582,71 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             <Download className="w-3.5 h-3.5 shrink-0" />
             <span>Exportar MP4</span>
           </button>
+          {lastDraftSavedAt && (
+            <span
+              title="Borrador guardado automáticamente en este navegador"
+              className="hidden md:inline-flex items-center gap-1 h-8 px-2 rounded-lg bg-emerald-500/10 border border-emerald-400/25 text-[11px] font-medium text-emerald-300 whitespace-nowrap"
+            >
+              <Check className="w-3 h-3 shrink-0" />
+              <span>Guardado</span>
+            </span>
+          )}
+          <div className="relative hidden sm:block">
+            <button
+              type="button"
+              onClick={() => setShowShortcutsPopover((v) => !v)}
+              title="Atajos de teclado NLE"
+              aria-label="Atajos de teclado NLE"
+              aria-expanded={showShortcutsPopover}
+              className={`h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+                showShortcutsPopover
+                  ? 'bg-violet-600/25 border-violet-400/50 text-violet-200'
+                  : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-400 hover:text-white'
+              }`}
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+            </button>
+            {showShortcutsPopover && (
+              <div className="absolute right-0 top-10 z-50 w-64 p-3 rounded-xl bg-[#0F111A] border border-white/15 shadow-2xl space-y-2 text-[11px]">
+                <div className="flex items-center justify-between border-b border-white/[0.08] pb-1.5">
+                  <span className="font-bold text-white">Atajos NLE Pro</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowShortcutsPopover(false)}
+                    className="text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+                <div className="space-y-1.5 text-zinc-300">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Play / Pausa</span>
+                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10px] text-white">Espacio</kbd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Retroceder / Parar / Avanzar</span>
+                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10px] text-white">J / K / L</kbd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Marcar Entrada / Salida</span>
+                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10px] text-white">I / O</kbd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Dividir / Marcador</span>
+                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10px] text-white">S / M</kbd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Guardar en Drive</span>
+                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10px] text-white">Ctrl+S</kbd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Deshacer / Rehacer</span>
+                    <kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10px] text-white">Ctrl+Z / Y</kbd>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => void onGoogleSignOut()}
@@ -856,7 +1665,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
           [
             ['sources', 'Fuentes'],
             ['monitor', 'Monitor y Timeline'],
-            ['inspector', 'Edición / IA'],
+            ['inspector', 'Edición Pro'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -1028,6 +1837,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
               setInspectorTab('recaps');
               setMobilePane('inspector');
             }}
+            onImportVodClipToTimeline={handleImportVodClipToTimeline}
             onUploadFile={handleUploadFile}
             onDeleteStudioAsset={async (assetId) => {
               await deleteStudioMediaAsset(studioSession.token, assetId);
@@ -1059,10 +1869,14 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             onStartRecordingFromLive={(src) => void handleStartRecording(src)}
             onStopRecording={(recId) => void handleStopRecording(recId)}
             onCaptureMomentFromLive={(src) => void handleCaptureMoment(src)}
+            onImportVodSceneFromLive={handleImportVodSceneFromLive}
             bgmAudioUrl={bgmAudioUrl}
             audioMixVolume={exportSettings.audioMixVolume}
             seekRequest={seekRequest}
             onClipEndedAdvance={handleClipEndedAdvance}
+            cropMode={exportSettings.cropMode}
+            scorebug={exportSettings.scorebug}
+            onCaptureSnapshot={handleCaptureSnapshot}
           />
 
           <StudioTimelineDock
@@ -1071,13 +1885,14 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             audioTrackAsset={attachedAudioAsset}
             audioMixVolume={exportSettings.audioMixVolume}
             currentTimeSec={currentTimeSec}
+            markers={markers}
             onSelectClip={(uid) => {
               setSelectedClipUid(uid);
               setPreviewAsset(null);
               setMonitorMode('timeline');
             }}
             onMoveClip={(uid, dir) => {
-              setClips((prev) => {
+              commitClips((prev) => {
                 const idx = prev.findIndex((c) => c.uid === uid);
                 const next = idx + dir;
                 if (idx < 0 || next < 0 || next >= prev.length) return prev;
@@ -1088,7 +1903,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
               });
             }}
             onDuplicateClip={(uid) => {
-              setClips((prev) => {
+              commitClips((prev) => {
                 const idx = prev.findIndex((c) => c.uid === uid);
                 if (idx < 0) return prev;
                 const dup: TimelineClipItem = {
@@ -1100,7 +1915,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
               });
             }}
             onRemoveClip={(uid) => {
-              setClips((prev) => {
+              commitClips((prev) => {
                 const next = prev.filter((c) => c.uid !== uid);
                 if (selectedClipUid === uid) {
                   setSelectedClipUid(next[0]?.uid || null);
@@ -1110,7 +1925,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             }}
             onAnalyzeClip={(clip) => void handleAnalyzeClip(clip)}
             onUpdateClipTrim={(uid, patch) => {
-              setClips((prev) =>
+              commitClips((prev) =>
                 prev.map((c) => (c.uid === uid ? { ...c, ...patch } : c))
               );
             }}
@@ -1121,6 +1936,10 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             onSeekToTime={(sec) =>
               setSeekRequest((prev) => ({ sec, seq: (prev?.seq || 0) + 1 }))
             }
+            onSplitAtPlayhead={handleSplitAtPlayhead}
+            onInsertInstantReplay={handleInsertInstantReplay}
+            onAddMarker={(sec) => handleAddMarker(sec)}
+            onRemoveMarker={(id) => setMarkers((prev) => prev.filter((m) => m.id !== id))}
           />
         </div>
 
@@ -1130,10 +1949,47 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             onChangeTab={setInspectorTab}
             selectedClip={selectedClip}
             clipsCount={clips.length}
+            totalTimelineSec={totalTimelineSec}
             onUpdateSelectedClip={handleUpdateSelectedClip}
             onApplyGradeToAllClips={(grade: StudioColorGrade) =>
-              setClips((prev) => prev.map((c) => ({ ...c, colorGrade: grade })))
+              commitClips((prev) => prev.map((c) => ({ ...c, colorGrade: grade })))
             }
+            zeroAiHighlights={zeroAiHighlights}
+            zeroAiDetectBusy={zeroAiDetectBusy}
+            onDetectZeroAiHighlights={handleDetectZeroAiHighlights}
+            onAddZeroAiHighlightToTimeline={handleAddZeroAiHighlightToTimeline}
+            onAddAllZeroAiHighlights={handleAddAllZeroAiHighlights}
+            onApplyZeroAiTemplate={handleApplyZeroAiTemplate}
+            onSeekToTime={(sec) =>
+              setSeekRequest((prev) => ({ sec, seq: (prev?.seq || 0) + 1 }))
+            }
+            onAddBeatMarkers={(beats, bpm) => {
+              const step = Math.max(1, Math.floor(beats.length / 12));
+              const picked = beats.filter((_, idx) => idx % step === 0).slice(0, 12);
+              setMarkers((prev) => [
+                ...prev,
+                ...picked.map((t, i) => ({
+                  id: `beat_${Date.now().toString(36)}_${i}`,
+                  timeSec: t,
+                  label: `Beat ${i + 1} (${bpm})`,
+                  color: 'emerald' as const,
+                })),
+              ].slice(0, 32));
+              setStatusNotice({
+                type: 'info',
+                text: `Ritmo detectado: ${bpm} BPM · ${picked.length} marcadores de beat añadidos al Timeline.`,
+              });
+            }}
+            onUploadVoiceRecording={handleUploadFile}
+            onBatchExportShorts={handleBatchExportShorts}
+            batchShortsBusy={batchShortsBusy}
+            onExportSelectedClipGif={handleExportSelectedClipGif}
+            gifExportBusy={gifExportBusy}
+            driveQuota={driveQuota}
+            onRefreshDriveQuota={() => refreshDriveQuota(true)}
+            onSaveCloudProject={handleSaveCloudProject}
+            onOpenCloudProjects={() => void handleOpenCloudProjectsModal()}
+            savingProject={savingProject}
             aiPlan={aiPlan}
             aiLoading={aiLoading}
             aiSeedTitle={vodRecapSeed?.title || liveSource?.title || selectedClip?.label || ''}
@@ -1335,6 +2191,61 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
           />
         </div>
       </main>
+
+      {/* Google Drive Cloud Projects Modal */}
+      {showProjectsModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#11131C] border border-white/15 shadow-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FolderOpen className="w-4 h-4 text-sky-400" />
+                <h3 className="text-sm font-bold text-white">Proyectos en Google Drive</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowProjectsModal(false)}
+                className="text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 max-h-80 overflow-y-auto space-y-2 custom-scrollbar">
+              {loadingProjects ? (
+                <p className="text-xs text-zinc-400 text-center py-6">Cargando proyectos de Drive...</p>
+              ) : cloudProjects.length === 0 ? (
+                <p className="text-xs text-zinc-400 text-center py-6">
+                  Aún no hay proyectos guardados. Pulsa Guardar (Ctrl+S) para subir tu proyecto actual a Google Drive.
+                </p>
+              ) : (
+                cloudProjects.map((proj) => (
+                  <button
+                    key={proj.id}
+                    type="button"
+                    onClick={() => void handleLoadCloudProject(proj)}
+                    className="w-full p-2.5 rounded-lg bg-[#090A0F] hover:bg-violet-600/20 border border-white/[0.08] hover:border-violet-400/50 text-left flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white truncate">{proj.name}</p>
+                      <p className="text-[10px] font-mono text-zinc-400">
+                        {new Date(proj.updatedAt).toLocaleString()}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 ${
+                        proj.source === 'drive'
+                          ? 'bg-sky-500/20 text-sky-300'
+                          : 'bg-zinc-700 text-zinc-300'
+                      }`}
+                    >
+                      {proj.source === 'drive' ? 'Drive' : 'Local'}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

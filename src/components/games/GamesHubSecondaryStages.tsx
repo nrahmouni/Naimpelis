@@ -420,7 +420,7 @@ export const GamesHubSecondaryStages: React.FC<GamesHubSecondaryStagesProps> = (
           const activeSeat = localBoardGame.players[localBoardGame.turn];
           if (activeSeat?.userId !== currentUser.id) return;
           const res = applyBoardMove(localBoardGame, currentUser.id, from, to, promo || 'Q');
-          if (!res.ok) {
+          if (res.ok === false) {
             setLocalMoveErr(res.error);
             return;
           }

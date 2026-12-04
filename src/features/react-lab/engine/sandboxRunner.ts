@@ -396,7 +396,8 @@ export class LabExecutionController {
     };
 
     const iframe = recreateIframe();
-    this.lastHeartbeatAt = Date.now();
+    const tSuiteWallStart = Date.now();
+    this.lastHeartbeatAt = tSuiteWallStart;
 
     return new Promise<LabExecutionOutcome>((resolve, reject) => {
       let settled = false;
@@ -496,7 +497,7 @@ export class LabExecutionController {
       const checkWatchdog = () => {
         if (settled) return;
         const now = Date.now();
-        const totalElapsed = now - tTotalStart;
+        const totalElapsed = now - tSuiteWallStart;
         const heartbeatLag = now - this.lastHeartbeatAt;
         const isStalled = this.lastHeartbeatAt > 0 && heartbeatLag > WATCHDOG_HEARTBEAT_MAX_LAG_MS;
         const isTotalExpired = totalElapsed >= SANDBOX_WATCHDOG_MS;

@@ -59,6 +59,7 @@ import { handleArcadeGameMessage } from './handlers/arcadeGameHandlers.ts';
 import { handleCasinoAndVoiceMessage } from './handlers/casinoAndVoiceHandlers.ts';
 import { handleRacingGyroMessage } from './handlers/racingGyroHandlers.ts';
 import { handleCastMessage } from './handlers/castHandlers.ts';
+import { handleMagicCamMessage } from './handlers/magicCamHandlers.ts';
 import type { OnlineUserSnapshot, RoomHubContext, WsMessageHandler } from './handlers/types.ts';
 
 const MESSAGE_HANDLERS: WsMessageHandler[] = [
@@ -69,6 +70,7 @@ const MESSAGE_HANDLERS: WsMessageHandler[] = [
   handleCasinoAndVoiceMessage,
   handleRacingGyroMessage,
   handleCastMessage,
+  handleMagicCamMessage,
 ];
 
 export function createRoomHub(app: express.Express, wss: WebSocketServer) {

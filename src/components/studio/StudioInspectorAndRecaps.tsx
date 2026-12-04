@@ -1,20 +1,30 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Check,
   ChevronDown,
   CloudUpload,
   Download,
+  FileText,
   Film,
+  FolderOpen,
+  HardDrive,
+  Layers,
   Link2,
   Loader2,
+  Mic,
+  Music,
   RotateCcw,
+  Save,
+  Search,
   Share2,
   Sliders,
   Sparkles,
   Square,
   Trophy,
   Wand2,
+  Zap,
 } from 'lucide-react';
 import {
   buildMp4DownloadUrl,
@@ -23,18 +33,33 @@ import {
   type MovieRecapJobClient,
 } from '../../store/useDriveStore';
 import {
+  COLOR_GRADE_LABELS,
+  TRANSITION_LABELS,
   formatBytesCompact,
   formatTimecode,
   type AiDirectorPlan,
+  type DriveQuotaInfo,
   type MonitorLiveSource,
   type StudioAiDirectorCategory,
   type StudioAiDirectorTone,
   type StudioAsset,
+  type StudioAudioCleanPreset,
   type StudioColorGrade,
   type StudioExportSettings,
+  type SubtitleCue,
   type TimelineClipItem,
   type VodRecapSeed,
+  type ZeroAiHighlightCandidate,
 } from './studioTypes';
+import {
+  PLATFORM_EXPORT_PRESETS,
+  ZERO_AI_MONTAGE_TEMPLATES,
+  detectAudioBpmAndBeats,
+  estimateExportSizeMb,
+  parseSubtitleText,
+  searchSubtitleCues,
+  type ZeroAiMontageTemplate,
+} from './studioZeroAiTools';
 
 export type InspectorTab = 'clip' | 'director' | 'recaps' | 'export';
 
@@ -43,10 +68,11 @@ interface StudioInspectorAndRecapsProps {
   onChangeTab: (tab: InspectorTab) => void;
   selectedClip: TimelineClipItem | null;
   clipsCount: number;
+  totalTimelineSec?: number;
   onUpdateSelectedClip: (patch: Partial<TimelineClipItem>) => void;
   onApplyGradeToAllClips: (grade: StudioColorGrade) => void;
 
-  // AI Director
+  // Legacy AI Director (kept compatible, zero paid AI by default)
   aiPlan: AiDirectorPlan | null;
   aiLoading: boolean;
   aiSeedTitle: string;
@@ -59,6 +85,28 @@ interface StudioInspectorAndRecapsProps {
   onApplyAiPlanToTimeline: (plan: AiDirectorPlan, opts?: { preserveManualText?: boolean }) => void;
   onSynthesizeAiVoiceover?: (text: string, title?: string) => Promise<void>;
   aiVoiceoverBusy?: boolean;
+
+  // Zero-AI Pro Tools (0€ cost)
+  zeroAiHighlights?: ZeroAiHighlightCandidate[];
+  zeroAiDetectBusy?: boolean;
+  onDetectZeroAiHighlights?: (mode: 'football' | 'movie' | 'viral', clipDurationSec: number, maxHighlights: number) => Promise<void>;
+  onAddZeroAiHighlightToTimeline?: (hl: ZeroAiHighlightCandidate) => void;
+  onAddAllZeroAiHighlights?: (hls: ZeroAiHighlightCandidate[]) => void;
+  onApplyZeroAiTemplate?: (tpl: ZeroAiMontageTemplate) => void;
+  onSeekToTime?: (sec: number) => void;
+  onAddBeatMarkers?: (beats: number[], bpm: number) => void;
+  onUploadVoiceRecording?: (file: File) => Promise<void>;
+  onBatchExportShorts?: () => Promise<void>;
+  batchShortsBusy?: boolean;
+  onExportSelectedClipGif?: () => Promise<{ gifUrl: string; fileName: string; sizeBytes: number } | null>;
+  gifExportBusy?: boolean;
+
+  // Drive Cloud Projects & Quota
+  driveQuota?: DriveQuotaInfo | null;
+  onRefreshDriveQuota?: () => Promise<void>;
+  onSaveCloudProject?: () => Promise<void>;
+  onOpenCloudProjects?: () => void;
+  savingProject?: boolean;
 
   // Recaps
   vodRecapSeed: VodRecapSeed | null;
@@ -125,15 +173,27 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
   onChangeTab,
   selectedClip,
   clipsCount,
+  totalTimelineSec = 0,
   onUpdateSelectedClip,
   onApplyGradeToAllClips,
-  aiPlan,
-  aiLoading,
-  aiSeedTitle,
-  onGenerateAiDirector,
-  onApplyAiPlanToTimeline,
-  onSynthesizeAiVoiceover,
-  aiVoiceoverBusy = false,
+  zeroAiHighlights = [],
+  zeroAiDetectBusy = false,
+  onDetectZeroAiHighlights,
+  onAddZeroAiHighlightToTimeline,
+  onAddAllZeroAiHighlights,
+  onApplyZeroAiTemplate,
+  onSeekToTime,
+  onAddBeatMarkers,
+  onUploadVoiceRecording,
+  onBatchExportShorts,
+  batchShortsBusy = false,
+  onExportSelectedClipGif,
+  gifExportBusy = false,
+  driveQuota = null,
+  onRefreshDriveQuota,
+  onSaveCloudProject,
+  onOpenCloudProjects,
+  savingProject = false,
   vodRecapSeed,
   activeMonitorLiveSource = null,
   activeMovieRecapJob,
@@ -165,12 +225,31 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
   React.useEffect(() => {
     void refreshServerSyncStatus();
   }, [refreshServerSyncStatus]);
-  // AI Director local state
-  const [aiCategory, setAiCategory] = useState<StudioAiDirectorCategory>('custom_video');
-  const [aiTone, setAiTone] = useState<StudioAiDirectorTone>('epic');
-  const [aiDuration, setAiDuration] = useState(60);
-  const [aiPrompt, setAiPrompt] = useState('');
-  const [preserveManualText, setPreserveManualText] = useState(true);
+
+  // Zero-AI Highlight detector local state
+  const [hlMode, setHlMode] = useState<'football' | 'movie' | 'viral'>('football');
+  const [hlDuration, setHlDuration] = useState(16);
+  const [hlMaxCount, setHlMaxCount] = useState(5);
+
+  // .SRT / .VTT Dialogue Search state
+  const [srtCues, setSrtCues] = useState<SubtitleCue[]>([]);
+  const [srtQuery, setSrtQuery] = useState('');
+  const [srtOpen, setSrtOpen] = useState(false);
+
+  // Local Free Microphone Voiceover Recorder state
+  const [recordingMic, setRecordingMic] = useState(false);
+  const [micSec, setMicSec] = useState(0);
+  const [micUploading, setMicUploading] = useState(false);
+  const mediaRecRef = useRef<MediaRecorder | null>(null);
+  const micChunksRef = useRef<Blob[]>([]);
+  const micTimerRef = useRef<number | null>(null);
+
+  // Web Audio BPM Detector state
+  const [bpmBusy, setBpmBusy] = useState(false);
+  const [detectedBpm, setDetectedBpm] = useState<number | null>(null);
+
+  // GIF result state
+  const [lastGif, setLastGif] = useState<{ gifUrl: string; fileName: string; sizeBytes: number } | null>(null);
 
   // Movie/Series recap form state
   const [recapTitle, setRecapTitle] = useState(vodRecapSeed?.title || '');
@@ -179,7 +258,6 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
   const [recapAspect, setRecapAspect] = useState<'16:9' | '9:16'>('16:9');
   const [recapSpeed, setRecapSpeed] = useState<'turbo' | 'hd'>('turbo');
   const [recapSpoilerFree, setRecapSpoilerFree] = useState(true);
-  const [recapNarration, setRecapNarration] = useState(true);
   const [recapSubmitting, setRecapSubmitting] = useState(false);
   const [recapDetailsOpen, setRecapDetailsOpen] = useState(false);
   const [showSourceOverride, setShowSourceOverride] = useState(false);
@@ -207,6 +285,62 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
     if (matchRecapSeed?.awayTeam) setAwayTeam(matchRecapSeed.awayTeam);
     if (matchRecapSeed?.scoreLabel !== undefined) setScoreLabel(matchRecapSeed.scoreLabel);
   }, [matchRecapSeed?.homeTeam, matchRecapSeed?.awayTeam, matchRecapSeed?.scoreLabel]);
+
+  const startMicVoiceover = async () => {
+    if (recordingMic || !navigator.mediaDevices?.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+      const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      micChunksRef.current = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) micChunksRef.current.push(ev.data);
+      };
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (micTimerRef.current) window.clearInterval(micTimerRef.current);
+        setRecordingMic(false);
+        const blob = new Blob(micChunksRef.current, { type: mimeType || 'audio/webm' });
+        if (blob.size > 512 && onUploadVoiceRecording) {
+          setMicUploading(true);
+          try {
+            const file = new File([blob], `voz_studio_${Date.now().toString(36)}.webm`, {
+              type: blob.type,
+            });
+            await onUploadVoiceRecording(file);
+          } finally {
+            setMicUploading(false);
+          }
+        }
+      };
+      mediaRecRef.current = rec;
+      setMicSec(0);
+      setRecordingMic(true);
+      rec.start(250);
+      micTimerRef.current = window.setInterval(() => setMicSec((s) => s + 1), 1000);
+    } catch {
+      setRecordingMic(false);
+    }
+  };
+
+  const stopMicVoiceover = () => {
+    mediaRecRef.current?.stop();
+  };
+
+  const handleAnalyzeBpm = async () => {
+    if (!exportSettings.audioTrackAssetId || bpmBusy) return;
+    setBpmBusy(true);
+    try {
+      const url = buildAssetUrl(exportSettings.audioTrackAssetId, 'video');
+      const res = await detectAudioBpmAndBeats(url);
+      setDetectedBpm(res.bpm);
+      onAddBeatMarkers?.(res.beats, res.bpm);
+    } catch {
+      setDetectedBpm(null);
+    } finally {
+      setBpmBusy(false);
+    }
+  };
 
   const formatStageBadge = (stage?: MovieRecapFailedStage): string | null => {
     if (!stage) return null;
@@ -262,11 +396,26 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
         aspectRatio: recapAspect,
         speedMode: recapSpeed,
         spoilerFree: recapSpoilerFree,
-        narrationEnabled: recapNarration,
+        narrationEnabled: false,
       });
     } finally {
       setRecapSubmitting(false);
     }
+  };
+
+  const filteredSrtCues = searchSubtitleCues(srtCues, srtQuery);
+  const estMb = estimateExportSizeMb(
+    totalTimelineSec || 30,
+    exportSettings.resolution,
+    exportSettings.smartCopy
+  );
+
+  const scorebug = exportSettings.scorebug || {
+    enabled: false,
+    homeTeam: homeTeam.slice(0, 12),
+    awayTeam: awayTeam.slice(0, 12),
+    score: scoreLabel || '1-0',
+    minute: "74'",
   };
 
   return (
@@ -280,7 +429,7 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
           {(
             [
               { id: 'clip', label: 'Edición', Icon: Sliders },
-              { id: 'director', label: 'Director IA', Icon: Wand2 },
+              { id: 'director', label: 'Auto-Clips', Icon: Zap },
               { id: 'recaps', label: 'Resúmenes', Icon: Sparkles },
               { id: 'export', label: 'Exportar', Icon: Download },
             ] as const
@@ -306,11 +455,13 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 custom-scrollbar">
+        {/* ══ TAB 1: EDICIÓN PRO (8 LUTs, Ken Burns, Fades, Scorebug, SRT, Voz Local) ══ */}
         {activeTab === 'clip' && (
           <>
             {!selectedClip ? (
               <div className="p-4 rounded-lg bg-[#090A0F] border border-white/[0.07] text-xs text-zinc-400">
-                Selecciona un clip en la línea de tiempo V1 para ajustar velocidad, colorimetría, rótulos, subtítulos y volumen.
+                Selecciona un clip en la línea de tiempo V1 para ajustar velocidad, 8 LUTs de color,
+                Ken Burns, marcador de fútbol, buscador .SRT y voz en off gratis.
               </div>
             ) : (
               <div className="space-y-3">
@@ -344,9 +495,12 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                   </div>
                 </div>
 
+                {/* 8 Cinematic LUTs */}
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-zinc-400">Gradación de Color</span>
+                    <span className="text-[11px] font-medium text-zinc-400">
+                      Gradación LUT (8 Estilos)
+                    </span>
                     <button
                       type="button"
                       onClick={() => onApplyGradeToAllClips(selectedClip.colorGrade)}
@@ -356,27 +510,69 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        ['natural', 'Natural'],
-                        ['cinema', 'Cine / Film'],
-                        ['vivid_sport', 'Deporte Vivo'],
-                        ['noir', 'Blanco y Negro'],
-                      ] as const
-                    ).map(([grade, label]) => (
+                    {(Object.keys(COLOR_GRADE_LABELS) as StudioColorGrade[]).map((grade) => (
                       <button
                         key={grade}
                         type="button"
                         onClick={() => onUpdateSelectedClip({ colorGrade: grade })}
-                        className={`h-8 px-2.5 rounded-md text-xs font-medium text-left cursor-pointer border ${
+                        className={`h-7.5 px-2 rounded-md text-[11px] font-medium text-left cursor-pointer border truncate ${
                           selectedClip.colorGrade === grade
                             ? 'bg-violet-600/25 border-violet-400 text-white'
                             : 'bg-[#090A0F] border-white/[0.08] text-zinc-300'
                         }`}
                       >
-                        {label}
+                        {COLOR_GRADE_LABELS[grade]}
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                {/* Motion & Audio Fades */}
+                <div className="p-2.5 rounded-lg bg-[#090A0F] border border-white/[0.07] space-y-2">
+                  <label className="flex items-center justify-between text-xs text-zinc-200 cursor-pointer">
+                    <span>Efecto Ken Burns (Zoom Cine Suave)</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedClip.kenBurns)}
+                      onChange={(e) => onUpdateSelectedClip({ kenBurns: e.target.checked })}
+                      className="accent-violet-500"
+                    />
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-0.5">
+                      <span className="flex justify-between text-[10px] text-zinc-400">
+                        <span>Fade In Audio</span>
+                        <span className="font-mono">{(selectedClip.fadeInSec || 0).toFixed(1)}s</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={3}
+                        step={0.2}
+                        value={selectedClip.fadeInSec || 0}
+                        onChange={(e) =>
+                          onUpdateSelectedClip({ fadeInSec: Number(e.target.value) })
+                        }
+                        className="w-full accent-violet-500 cursor-pointer"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="flex justify-between text-[10px] text-zinc-400">
+                        <span>Fade Out Audio</span>
+                        <span className="font-mono">{(selectedClip.fadeOutSec || 0).toFixed(1)}s</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={3}
+                        step={0.2}
+                        value={selectedClip.fadeOutSec || 0}
+                        onChange={(e) =>
+                          onUpdateSelectedClip({ fadeOutSec: Number(e.target.value) })
+                        }
+                        className="w-full accent-violet-500 cursor-pointer"
+                      />
+                    </label>
                   </div>
                 </div>
 
@@ -403,7 +599,7 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                     maxLength={140}
                     value={selectedClip.subtitleText}
                     onChange={(e) => onUpdateSelectedClip({ subtitleText: e.target.value })}
-                    placeholder="Frase o narración incrustada en pantalla..."
+                    placeholder="Frase o diálogo incrustado en pantalla..."
                     className="w-full p-2 rounded-lg bg-[#090A0F] border border-white/[0.08] text-xs text-white placeholder:text-zinc-600 outline-none focus:border-violet-500/60 resize-none"
                   />
                 </label>
@@ -411,7 +607,9 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                 <label className="block space-y-1">
                   <span className="flex justify-between text-[11px] text-zinc-400">
                     <span>Volumen del Clip</span>
-                    <span className="font-mono tabular-nums">{Math.round(selectedClip.volume * 100)}%</span>
+                    <span className="font-mono tabular-nums">
+                      {Math.round(selectedClip.volume * 100)}%
+                    </span>
                   </span>
                   <input
                     type="range"
@@ -423,172 +621,412 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                     className="w-full accent-violet-500 cursor-pointer"
                   />
                 </label>
+
+                {/* Broadcast Football Scorebug Overlay */}
+                <div className="p-2.5 rounded-lg bg-[#090A0F] border border-white/[0.07] space-y-2">
+                  <label className="flex items-center justify-between text-xs font-semibold text-zinc-200 cursor-pointer">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Trophy className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Marcador TV Fútbol (Scorebug)</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(scorebug.enabled)}
+                      onChange={(e) =>
+                        onUpdateExportSettings({
+                          scorebug: { ...scorebug, enabled: e.target.checked },
+                        })
+                      }
+                      className="accent-emerald-500"
+                    />
+                  </label>
+                  {scorebug.enabled && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        maxLength={12}
+                        value={scorebug.homeTeam}
+                        onChange={(e) =>
+                          onUpdateExportSettings({
+                            scorebug: { ...scorebug, homeTeam: e.target.value },
+                          })
+                        }
+                        placeholder="Local (BAR)"
+                        className="h-7 px-2 rounded bg-[#11131C] border border-white/[0.08] text-[11px] text-white outline-none"
+                      />
+                      <input
+                        type="text"
+                        maxLength={12}
+                        value={scorebug.awayTeam}
+                        onChange={(e) =>
+                          onUpdateExportSettings({
+                            scorebug: { ...scorebug, awayTeam: e.target.value },
+                          })
+                        }
+                        placeholder="Visit. (RMA)"
+                        className="h-7 px-2 rounded bg-[#11131C] border border-white/[0.08] text-[11px] text-white outline-none"
+                      />
+                      <input
+                        type="text"
+                        maxLength={8}
+                        value={scorebug.score}
+                        onChange={(e) =>
+                          onUpdateExportSettings({
+                            scorebug: { ...scorebug, score: e.target.value },
+                          })
+                        }
+                        placeholder="2-1"
+                        className="h-7 px-2 rounded bg-[#11131C] border border-white/[0.08] text-[11px] text-white outline-none"
+                      />
+                      <input
+                        type="text"
+                        maxLength={8}
+                        value={scorebug.minute}
+                        onChange={(e) =>
+                          onUpdateExportSettings({
+                            scorebug: { ...scorebug, minute: e.target.value },
+                          })
+                        }
+                        placeholder="74'"
+                        className="h-7 px-2 rounded bg-[#11131C] border border-white/[0.08] text-[11px] text-white outline-none"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Buscador de Escenas por .SRT / .VTT (0% AI) */}
+                <div className="p-2.5 rounded-lg bg-[#090A0F] border border-white/[0.07] space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setSrtOpen((v) => !v)}
+                    className="w-full flex items-center justify-between text-xs font-semibold text-zinc-200 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Buscador Escenas .SRT / .VTT (Gratis)</span>
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                        srtOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {srtOpen && (
+                    <div className="space-y-2 pt-1">
+                      <label className="block">
+                        <span className="text-[10px] text-zinc-400 block mb-1">
+                          Sube un archivo .srt o .vtt de la película para buscar diálogos exactos:
+                        </span>
+                        <input
+                          type="file"
+                          accept=".srt,.vtt,text/plain"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            const txt = await f.text();
+                            setSrtCues(parseSubtitleText(txt));
+                          }}
+                          className="w-full text-[10px] text-zinc-300 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-violet-600/30 file:text-violet-100 file:cursor-pointer"
+                        />
+                      </label>
+                      {srtCues.length > 0 && (
+                        <>
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2 top-2" />
+                            <input
+                              type="text"
+                              value={srtQuery}
+                              onChange={(e) => setSrtQuery(e.target.value)}
+                              placeholder={`Buscar frase en ${srtCues.length} líneas...`}
+                              className="w-full h-7.5 pl-7 pr-2 rounded bg-[#11131C] border border-white/[0.08] text-[11px] text-white outline-none"
+                            />
+                          </div>
+                          <div className="max-h-36 overflow-y-auto space-y-1 custom-scrollbar">
+                            {filteredSrtCues.map((cue) => (
+                              <button
+                                key={cue.index}
+                                type="button"
+                                onClick={() => {
+                                  onSeekToTime?.(cue.startSec);
+                                  onUpdateSelectedClip({
+                                    inSec: Math.max(0, Number((cue.startSec - 1).toFixed(1))),
+                                    outSec: Math.min(
+                                      selectedClip.durationSec,
+                                      Number((cue.endSec + 2).toFixed(1))
+                                    ),
+                                    subtitleText: cue.text.slice(0, 120),
+                                  });
+                                }}
+                                className="w-full text-left p-1.5 rounded bg-[#11131C] hover:bg-violet-600/20 border border-white/[0.06] cursor-pointer"
+                              >
+                                <span className="text-[9px] font-mono text-cyan-300 block">
+                                  {formatTimecode(cue.startSec, false)} → {formatTimecode(cue.endSec, false)}
+                                </span>
+                                <span className="text-[11px] text-zinc-200 line-clamp-2">
+                                  {cue.text}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Grabador de Voz Local Gratis (MediaRecorder -> A1 & Drive) */}
+                {onUploadVoiceRecording && (
+                  <div className="p-2.5 rounded-lg bg-[#090A0F] border border-white/[0.07] space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5">
+                        <Mic className="w-3.5 h-3.5 text-rose-400" />
+                        <span>Grabador de Voz Local (0 €)</span>
+                      </span>
+                      {recordingMic && (
+                        <span className="text-[10px] font-mono text-rose-300 animate-pulse">
+                          REC {formatTimecode(micSec, false)}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-zinc-400">
+                      Graba tu narración desde el micrófono: se añade a la pista A1 y se respalda en Drive.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={micUploading}
+                      onClick={() => (recordingMic ? stopMicVoiceover() : void startMicVoiceover())}
+                      className={`w-full h-8 rounded-md text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                        recordingMic
+                          ? 'bg-rose-600 hover:bg-rose-500'
+                          : 'bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1]'
+                      }`}
+                    >
+                      {micUploading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : recordingMic ? (
+                        <Square className="w-3 h-3 fill-current" />
+                      ) : (
+                        <Mic className="w-3.5 h-3.5 text-rose-300" />
+                      )}
+                      <span>
+                        {micUploading
+                          ? 'Subiendo locución a A1 + Drive...'
+                          : recordingMic
+                            ? 'Detener y añadir a Pista A1'
+                            : 'Grabar mi Voz en Off'}
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </>
         )}
 
+        {/* ══ TAB 2: AUTO-CLIPS & PLANTILLAS SIN IA (0 €) ══ */}
         {activeTab === 'director' && (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-1">
-                <span className="text-[11px] text-zinc-400">Formato IA</span>
-                <select
-                  value={aiCategory}
-                  onChange={(e) => setAiCategory(e.target.value as StudioAiDirectorCategory)}
-                  className="w-full h-8 px-2 rounded-lg bg-[#090A0F] border border-white/[0.08] text-xs text-white outline-none"
-                >
-                  <option value="custom_video">Vídeo Libre / Todo</option>
-                  <option value="movie_recap">Resumen Película</option>
-                  <option value="series_recap">Resumen Serie</option>
-                  <option value="football_highlights">Goles y Partido</option>
-                  <option value="viral_reel">Reel / TikTok / Short</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-[11px] text-zinc-400">Tono</span>
-                <select
-                  value={aiTone}
-                  onChange={(e) => setAiTone(e.target.value as StudioAiDirectorTone)}
-                  className="w-full h-8 px-2 rounded-lg bg-[#090A0F] border border-white/[0.08] text-xs text-white outline-none"
-                >
-                  <option value="epic">Épico / Cine</option>
-                  <option value="fast_reel">Ritmo Viral Rápido</option>
-                  <option value="analytical">Análisis Táctico</option>
-                  <option value="entertaining">Entretenido</option>
-                  <option value="documentary">Documental</option>
-                </select>
-              </label>
-            </div>
+          <div className="space-y-3.5">
+            {/* FFmpeg Zero-AI Highlight Detector */}
+            <div className="p-3 rounded-lg bg-[#090A0F] border border-emerald-500/30 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-white inline-flex items-center gap-1.5">
+                  <Activity className="w-4 h-4 text-emerald-400" />
+                  <span>Detector Auto-Clips FFmpeg</span>
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold">
+                  0 € SIN IA
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-400 leading-snug">
+                Analiza picos de volumen (grada/explosiones) y cortes de escena reales del clip
+                seleccionado para sacar los mejores momentos automáticamente.
+              </p>
 
-            <label className="block space-y-1">
-              <span className="flex justify-between text-[11px] text-zinc-400">
-                <span>Duración Objetivo</span>
-                <span className="font-mono tabular-nums">{aiDuration}s</span>
-              </span>
-              <input
-                type="range"
-                min={15}
-                max={300}
-                step={15}
-                value={aiDuration}
-                onChange={(e) => setAiDuration(Number(e.target.value))}
-                className="w-full accent-violet-500 cursor-pointer"
-              />
-            </label>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    ['football', '⚽ Fútbol'],
+                    ['movie', '🎬 Película'],
+                    ['viral', '🔥 Viral'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setHlMode(m)}
+                    className={`h-7 rounded text-[11px] font-medium cursor-pointer border ${
+                      hlMode === m
+                        ? 'bg-emerald-600/25 border-emerald-400 text-emerald-100'
+                        : 'bg-[#11131C] border-white/[0.08] text-zinc-400'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
 
-            <label className="block space-y-1">
-              <span className="text-[11px] text-zinc-400">
-                Describe exactamente qué vídeo quieres crear
-              </span>
-              <textarea
-                rows={4}
-                value={aiPrompt}
-                onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder={
-                  aiSeedTitle
-                    ? `Ej: Hazme un montaje brutal de "${aiSeedTitle}" con gancho de 3 segundos, rótulos de momentos clave y cierre épico...`
-                    : 'Ej: Montaje vertical con los 3 goles de ayer, ritmo rápido, subtítulos grandes y título de portada...'
-                }
-                className="w-full p-2.5 rounded-lg bg-[#090A0F] border border-white/[0.08] text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-500/60 resize-none"
-              />
-            </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-0.5">
+                  <span className="flex justify-between text-[10px] text-zinc-400">
+                    <span>Duración clip</span>
+                    <span className="font-mono">{hlDuration}s</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={8}
+                    max={30}
+                    step={2}
+                    value={hlDuration}
+                    onChange={(e) => setHlDuration(Number(e.target.value))}
+                    className="w-full accent-emerald-500 cursor-pointer"
+                  />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="flex justify-between text-[10px] text-zinc-400">
+                    <span>Máx. clips</span>
+                    <span className="font-mono">{hlMaxCount}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={2}
+                    max={8}
+                    step={1}
+                    value={hlMaxCount}
+                    onChange={(e) => setHlMaxCount(Number(e.target.value))}
+                    className="w-full accent-emerald-500 cursor-pointer"
+                  />
+                </label>
+              </div>
 
-            <button
-              type="button"
-              disabled={aiLoading || aiPrompt.trim().length < 3}
-              onClick={() =>
-                void onGenerateAiDirector({
-                  prompt: aiPrompt,
-                  category: aiCategory,
-                  tone: aiTone,
-                  targetDurationSec: aiDuration,
-                })
-              }
-              className="w-full h-9 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              {aiLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-              <span>{aiLoading ? 'Generando guion técnico...' : 'Generar Guion y Montaje IA'}</span>
-            </button>
-
-            {aiPlan && (
-              <div className="p-2.5 rounded-lg bg-[#090A0F] border border-violet-500/35 space-y-2.5">
-                <div className="space-y-1">
-                  <p className="text-xs font-bold text-white">{aiPlan.projectTitle}</p>
-                  <p className="text-[11px] text-violet-300">Gancho: {aiPlan.hookLine}</p>
-                </div>
-
-                {clipsCount > 0 && (
-                  <div className="space-y-1.5">
-                    <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={preserveManualText}
-                        onChange={(e) => setPreserveManualText(e.target.checked)}
-                        className="accent-violet-500"
-                      />
-                      <span>Conservar rótulos/subtítulos manuales existentes</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => onApplyAiPlanToTimeline(aiPlan, { preserveManualText })}
-                      className="w-full h-8 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
-                    >
-                      Aplicar Rótulos, Color y Ritmo a Timeline ({clipsCount})
-                    </button>
-                  </div>
+              <button
+                type="button"
+                disabled={!selectedClip || zeroAiDetectBusy || !onDetectZeroAiHighlights}
+                onClick={() => void onDetectZeroAiHighlights?.(hlMode, hlDuration, hlMaxCount)}
+                className="w-full h-9 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {zeroAiDetectBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Zap className="w-4 h-4" />
                 )}
+                <span>
+                  {zeroAiDetectBusy
+                    ? 'Escaneando audio y escenas...'
+                    : selectedClip
+                      ? 'Detectar Mejores Momentos'
+                      : 'Selecciona un clip primero'}
+                </span>
+              </button>
 
-                {onSynthesizeAiVoiceover &&
-                  aiPlan.scenes.some((s) => Boolean(s.voiceoverScript?.trim())) && (
+              {zeroAiHighlights.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  {onAddAllZeroAiHighlights && (
                     <button
                       type="button"
-                      disabled={aiVoiceoverBusy}
-                      onClick={() => {
-                        const script = aiPlan.scenes
-                          .map((s) => s.voiceoverScript?.trim())
-                          .filter(Boolean)
-                          .join('. ');
-                        if (script) {
-                          void onSynthesizeAiVoiceover(script, aiPlan.projectTitle);
-                        }
-                      }}
-                      className="w-full h-8 rounded-md bg-violet-600/25 hover:bg-violet-600/40 border border-violet-500/35 disabled:opacity-45 text-xs font-semibold text-violet-100 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      onClick={() => onAddAllZeroAiHighlights(zeroAiHighlights)}
+                      className="w-full h-8 rounded-md bg-violet-600 hover:bg-violet-500 text-[11px] font-bold text-white cursor-pointer"
                     >
-                      {aiVoiceoverBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      <span>
-                        {aiVoiceoverBusy ? 'Sintetizando voz IA...' : '+ Sintetizar Locución IA (A1)'}
-                      </span>
+                      + Añadir los {zeroAiHighlights.length} momentos al Timeline
                     </button>
                   )}
-
-                <div className="space-y-1.5 max-h-64 overflow-y-auto custom-scrollbar">
-                  {aiPlan.scenes.map((sc) => (
-                    <div
-                      key={sc.order}
-                      className="p-2 rounded bg-[#11131C] border border-white/[0.06] space-y-1"
-                    >
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-semibold text-white">
-                          #{sc.order} {sc.label}
-                        </span>
-                        <span className="font-mono text-zinc-400">
-                          {sc.durationSec}s · {sc.suggestedSpeed}x
-                        </span>
+                  <div className="space-y-1 max-h-44 overflow-y-auto custom-scrollbar">
+                    {zeroAiHighlights.map((hl) => (
+                      <div
+                        key={hl.id}
+                        className="p-2 rounded bg-[#11131C] border border-white/[0.07] flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold text-white truncate">
+                            {hl.label}
+                          </p>
+                          <p className="text-[10px] font-mono text-zinc-400">
+                            {formatTimecode(hl.inSec, false)} → {formatTimecode(hl.outSec, false)} ·
+                            Energía {hl.score}%
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onAddZeroAiHighlightToTimeline?.(hl)}
+                          className="h-7 px-2 rounded bg-white/[0.08] hover:bg-emerald-600/35 text-[10px] font-semibold text-white shrink-0 cursor-pointer"
+                        >
+                          + Clip
+                        </button>
                       </div>
-                      <p className="text-[10px] text-amber-200">{sc.overlayTitle}</p>
-                      <p className="text-[11px] text-zinc-300">{sc.subtitleLine}</p>
-                      <p className="text-[10px] text-zinc-500">Locución: {sc.voiceoverScript}</p>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
+              )}
+            </div>
+
+            {/* Zero-AI Pro Montage Templates */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5">
+                  <Wand2 className="w-3.5 h-3.5 text-violet-400" />
+                  <span>Plantillas Pro Express (Sin IA)</span>
+                </h4>
               </div>
-            )}
+              <div className="space-y-1.5">
+                {ZERO_AI_MONTAGE_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => onApplyZeroAiTemplate?.(tpl)}
+                    className="w-full text-left p-2.5 rounded-lg bg-[#090A0F] hover:bg-[#141726] border border-white/[0.08] hover:border-violet-400/50 transition-colors cursor-pointer space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-white">{tpl.name}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-violet-600/25 text-violet-200 text-[9px] font-semibold shrink-0">
+                        {tpl.badge}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-zinc-400 leading-snug">{tpl.description}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
+        {/* ══ TAB 3: RESÚMENES AUTOMÁTICOS + PACK BATCH SHORTS ══ */}
         {activeTab === 'recaps' && (
           <div className="space-y-4">
+            {/* Batch Shorts Pack Exporter */}
+            {onBatchExportShorts && (
+              <div className="p-3 rounded-lg bg-gradient-to-br from-violet-950/45 to-[#090A0F] border border-violet-500/35 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-violet-300" />
+                    <h4 className="text-xs font-semibold text-white">Pack Shorts en Lote → Drive</h4>
+                  </div>
+                  <span className="text-[9px] font-mono text-violet-200">
+                    {Math.min(6, clipsCount)} clips
+                  </span>
+                </div>
+                <p className="text-[10px] text-zinc-300 leading-snug">
+                  Exporta cada clip de tu Timeline como un Short 9:16 Blur-Fill independiente y sube
+                  todos automáticamente a Google Drive.
+                </p>
+                <button
+                  type="button"
+                  disabled={batchShortsBusy || clipsCount === 0}
+                  onClick={() => void onBatchExportShorts()}
+                  className="w-full h-8 rounded-md bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {batchShortsBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Layers className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {batchShortsBusy
+                      ? 'Renderizando Shorts + Drive...'
+                      : `Exportar ${Math.min(6, clipsCount)} Shorts a Drive`}
+                  </span>
+                </button>
+              </div>
+            )}
+
             {/* Movie & Series Auto Recap Generator */}
             <div className="p-3 rounded-lg bg-[#090A0F] border border-white/[0.08] space-y-2.5">
               <div className="flex items-center gap-2">
@@ -655,15 +1093,9 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                   />
                   <span>Sin Spoilers</span>
                 </label>
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={recapNarration}
-                    onChange={(e) => setRecapNarration(e.target.checked)}
-                    className="accent-violet-500"
-                  />
-                  <span>Voz Narradora IA</span>
-                </label>
+                <span className="text-[10px] font-medium text-emerald-300">
+                  Audio original (0 €)
+                </span>
               </div>
               {activeMonitorLiveSource?.streamUrl &&
                 customDirectUrl.trim() !== activeMonitorLiveSource.streamUrl && (
@@ -714,27 +1146,14 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                               {formatStageBadge(activeMovieRecapJob.failedStage)}
                             </span>
                           )}
-                          {typeof activeMovieRecapJob.failureHttpStatus === 'number' &&
-                            activeMovieRecapJob.failureHttpStatus > 0 && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] font-mono">
-                                HTTP {activeMovieRecapJob.failureHttpStatus}
-                              </span>
-                            )}
-                          {typeof activeMovieRecapJob.failureFfmpegCode === 'number' && (
-                            <span className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 text-[10px] font-mono">
-                              FFmpeg #{activeMovieRecapJob.failureFfmpegCode}
-                            </span>
-                          )}
                         </div>
                       </div>
-
                       <p
                         data-testid="movie-recap-error-message"
                         className="text-[11px] leading-relaxed text-rose-100 break-words"
                       >
                         {activeMovieRecapJob.error || activeMovieRecapJob.statusMessage}
                       </p>
-
                       {(activeMovieRecapJob.failureDetail ||
                         activeMovieRecapJob.failureCandidateLabel ||
                         activeMovieRecapJob.failedStage) && (
@@ -766,7 +1185,6 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                           )}
                         </div>
                       )}
-
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
                         <button
                           type="button"
@@ -786,7 +1204,6 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                           <span>Cambiar fuente</span>
                         </button>
                       </div>
-
                       {showSourceOverride && (
                         <div className="pt-1 space-y-1.5">
                           <input
@@ -955,8 +1372,27 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
           </div>
         )}
 
+        {/* ══ TAB 4: EXPORTAR PRO + GOOGLE DRIVE OBLIGATORIO ══ */}
         {activeTab === 'export' && (
           <div className="space-y-3">
+            {/* 1-Click Platform Presets */}
+            <div className="space-y-1">
+              <span className="text-[11px] font-medium text-zinc-400">Presets 1-Clic</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {PLATFORM_EXPORT_PRESETS.map((pr) => (
+                  <button
+                    key={pr.id}
+                    type="button"
+                    onClick={() => onUpdateExportSettings(pr.patch)}
+                    className="p-2 rounded-lg bg-[#090A0F] hover:bg-violet-600/20 border border-white/[0.08] hover:border-violet-400/50 text-left cursor-pointer transition-colors"
+                  >
+                    <span className="text-[11px] font-semibold text-white block">{pr.label}</span>
+                    <span className="text-[9px] font-mono text-violet-300">{pr.badge}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <label className="block space-y-1">
               <span className="text-[11px] text-zinc-400">Título del Master MP4</span>
               <input
@@ -1027,14 +1463,15 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                   }
                   className="w-full h-8 px-2 rounded-lg bg-[#090A0F] border border-white/[0.08] text-xs text-white outline-none"
                 >
+                  <option value="blur_fill">Blur-Fill 9:16 (Sin recorte)</option>
                   <option value="letterbox">Ajustar sin recortar</option>
-                  <option value="smart_pan">Seguimiento Inteligente</option>
+                  <option value="smart_pan">Seguimiento Acción</option>
                   <option value="fill">Llenar Pantalla</option>
                 </select>
               </label>
 
               <label className="space-y-1">
-                <span className="text-[11px] text-zinc-400">Transición</span>
+                <span className="text-[11px] text-zinc-400">Transición (8 Pro)</span>
                 <select
                   value={exportSettings.transition}
                   onChange={(e) =>
@@ -1044,20 +1481,60 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                   }
                   className="w-full h-8 px-2 rounded-lg bg-[#090A0F] border border-white/[0.08] text-xs text-white outline-none"
                 >
-                  <option value="cut">Corte Directo</option>
-                  <option value="fade">Fundido Cruzado</option>
+                  {(Object.keys(TRANSITION_LABELS) as StudioExportSettings['transition'][]).map((tr) => (
+                    <option key={tr} value={tr}>
+                      {TRANSITION_LABELS[tr]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-[11px] text-zinc-400">Audio Master</span>
+                <select
+                  value={exportSettings.audioPreset || 'none'}
+                  onChange={(e) =>
+                    onUpdateExportSettings({
+                      audioPreset: e.target.value as StudioAudioCleanPreset,
+                    })
+                  }
+                  className="w-full h-8 px-2 rounded-lg bg-[#090A0F] border border-white/[0.08] text-xs text-white outline-none"
+                >
+                  <option value="none">Original</option>
+                  <option value="voice_clarity">Claridad Voz / Cine</option>
+                  <option value="stadium_epic">Estadio Épico</option>
+                  <option value="denoise">Reducir Ruido Fondo</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] text-zinc-400">Auto-Partes Reels</span>
+                <select
+                  value={exportSettings.splitPartSec || 0}
+                  onChange={(e) =>
+                    onUpdateExportSettings({
+                      splitPartSec: Number(e.target.value) as 0 | 30 | 60,
+                    })
+                  }
+                  className="w-full h-8 px-2 rounded-lg bg-[#090A0F] border border-white/[0.08] text-xs text-white outline-none"
+                >
+                  <option value={0}>Vídeo único</option>
+                  <option value={60}>Partes de 60s → Drive</option>
+                  <option value={30}>Partes de 30s → Drive</option>
                 </select>
               </label>
             </div>
 
             <label className="block space-y-1">
-              <span className="text-[11px] text-zinc-400">Pista de Audio / Música (A1)</span>
+              <span className="text-[11px] text-zinc-400">Pista de Audio / Música / Voz (A1)</span>
               <select
                 value={exportSettings.audioTrackAssetId}
                 onChange={(e) => onUpdateExportSettings({ audioTrackAssetId: e.target.value })}
                 className="w-full h-8 px-2 rounded-lg bg-[#090A0F] border border-white/[0.08] text-xs text-white outline-none"
               >
-                <option value="">Sin música de fondo</option>
+                <option value="">Sin pista secundaria</option>
                 {audioAssets.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.title} ({formatTimecode(a.durationSec, false)})
@@ -1067,28 +1544,56 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
             </label>
 
             {exportSettings.audioTrackAssetId && (
-              <label className="block space-y-1">
-                <span className="flex justify-between text-[11px] text-zinc-400">
-                  <span>Nivel Música A1</span>
-                  <span className="font-mono tabular-nums">
-                    {Math.round(exportSettings.audioMixVolume * 100)}%
+              <div className="p-2 rounded-lg bg-[#090A0F] border border-white/[0.07] space-y-2">
+                <label className="block space-y-1">
+                  <span className="flex justify-between text-[11px] text-zinc-400">
+                    <span>Nivel Música A1</span>
+                    <span className="font-mono tabular-nums">
+                      {Math.round(exportSettings.audioMixVolume * 100)}%
+                    </span>
                   </span>
-                </span>
-                <input
-                  type="range"
-                  min={0.05}
-                  max={1}
-                  step={0.05}
-                  value={exportSettings.audioMixVolume}
-                  onChange={(e) =>
-                    onUpdateExportSettings({ audioMixVolume: Number(e.target.value) })
-                  }
-                  className="w-full accent-violet-500 cursor-pointer"
-                />
-              </label>
+                  <input
+                    type="range"
+                    min={0.05}
+                    max={1}
+                    step={0.05}
+                    value={exportSettings.audioMixVolume}
+                    onChange={(e) =>
+                      onUpdateExportSettings({ audioMixVolume: Number(e.target.value) })
+                    }
+                    className="w-full accent-violet-500 cursor-pointer"
+                  />
+                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(exportSettings.audioDucking)}
+                      onChange={(e) => onUpdateExportSettings({ audioDucking: e.target.checked })}
+                      className="accent-emerald-500"
+                    />
+                    <span>Auto-Ducking (Bajar música al hablar)</span>
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  disabled={bpmBusy}
+                  onClick={() => void handleAnalyzeBpm()}
+                  className="w-full h-7 rounded bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[10px] font-semibold text-emerald-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {bpmBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Music className="w-3 h-3" />}
+                  <span>
+                    {bpmBusy
+                      ? 'Detectando ritmo BPM...'
+                      : detectedBpm
+                        ? `Ritmo: ${detectedBpm} BPM · Marcadores añadidos`
+                        : 'Detectar BPM y marcar golpes en Timeline'}
+                  </span>
+                </button>
+              </div>
             )}
 
-            <div className="flex items-center justify-between text-xs text-zinc-300 pt-1">
+            <div className="grid grid-cols-2 gap-y-1.5 gap-x-2 text-[11px] text-zinc-300 pt-0.5">
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1107,6 +1612,15 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                 />
                 <span>Loudnorm Broadcast</span>
               </label>
+              <label className="flex items-center gap-1.5 cursor-pointer col-span-2">
+                <input
+                  type="checkbox"
+                  checked={Boolean(exportSettings.smartCopy)}
+                  onChange={(e) => onUpdateExportSettings({ smartCopy: e.target.checked })}
+                  className="accent-cyan-500"
+                />
+                <span>Smart Copy Sin Pérdida (10x rápido si no hay filtros)</span>
+              </label>
             </div>
 
             {hasMissingClips && (
@@ -1115,21 +1629,70 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={renderBusy || clipsCount === 0 || hasMissingClips}
-              onClick={() => void onRenderMaster()}
-              className="w-full h-10 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-xs font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              {renderBusy ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Download className="w-4 h-4" />
+            <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 px-1">
+              <span>Peso estimado: ~{estMb} MB</span>
+              <span className="text-emerald-300">Auto-Backup Drive ON</span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5">
+              <button
+                type="button"
+                disabled={renderBusy || clipsCount === 0 || hasMissingClips}
+                onClick={() => void onRenderMaster()}
+                className="w-full h-10 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-xs font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {renderBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                <span>
+                  {renderBusy ? 'Renderizando Master + Drive...' : 'Exportar MP4 y Guardar en Drive'}
+                </span>
+              </button>
+
+              {onExportSelectedClipGif && (
+                <button
+                  type="button"
+                  disabled={gifExportBusy || !selectedClip}
+                  onClick={async () => {
+                    const res = await onExportSelectedClipGif();
+                    if (res) setLastGif(res);
+                  }}
+                  className="w-full h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-40 border border-white/[0.1] text-[11px] font-semibold text-zinc-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {gifExportBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  )}
+                  <span>
+                    {gifExportBusy ? 'Creando GIF 2-Pass...' : 'Exportar Clip Seleccionado a GIF → Drive'}
+                  </span>
+                </button>
               )}
-              <span>
-                {renderBusy ? 'Renderizando Master FFmpeg...' : 'Renderizar y Exportar MP4'}
-              </span>
-            </button>
+            </div>
+
+            {lastGif && (
+              <div className="p-2 rounded-lg bg-amber-950/30 border border-amber-500/35 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-amber-100 truncate">
+                    GIF listo y enviado a Drive
+                  </p>
+                  <p className="text-[10px] font-mono text-amber-300/80">
+                    {formatBytesCompact(lastGif.sizeBytes)}
+                  </p>
+                </div>
+                <a
+                  href={lastGif.gifUrl}
+                  download={lastGif.fileName}
+                  className="h-7 px-2.5 rounded bg-amber-600 hover:bg-amber-500 text-[11px] font-semibold text-white inline-flex items-center gap-1 shrink-0"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>GIF</span>
+                </a>
+              </div>
+            )}
 
             {lastExportedAsset && (
               <div className="p-2.5 rounded-lg bg-emerald-950/35 border border-emerald-500/35 space-y-2">
@@ -1181,10 +1744,12 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
               </div>
             )}
 
+            {/* Google Drive Obligatorio + Cuota + Proyectos JSON + Telegram Mirror */}
             <div className="p-2.5 rounded-lg bg-[#090A0F] border border-white/[0.08] space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-zinc-200">
-                  Google Drive Servidor 24/7
+                <span className="text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5">
+                  <HardDrive className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Google Drive Obligatorio 24/7</span>
                 </span>
                 <span
                   className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
@@ -1202,13 +1767,66 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                       : `${serverSyncStatus?.pendingOutboxCount || 0} en cola`}
                 </span>
               </div>
-              <p className="text-[10px] text-zinc-400 leading-relaxed">
-                {serverSyncStatus?.mode === 'permanent_refresh_token'
-                  ? 'El servidor sube automáticamente goles, resúmenes y exportaciones aunque no abras la app.'
-                  : serverSyncStatus?.mode === 'live_session'
-                    ? 'Sesión activa en servidor: las capturas y exportaciones se sincronizan en segundo plano.'
-                    : 'Conecta Drive para enviar tu sesión al servidor y vaciar la cola pendiente automáticamente.'}
-              </p>
+
+              {/* Live Drive Quota Meter */}
+              {driveQuota && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
+                    <span>
+                      Espacio Drive: {formatBytesCompact(driveQuota.usedBytes)} /{' '}
+                      {formatBytesCompact(driveQuota.limitBytes)}
+                    </span>
+                    <span className={driveQuota.nearLimit ? 'text-amber-300 font-bold' : 'text-emerald-300'}>
+                      {driveQuota.usedPct}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded bg-white/[0.08] overflow-hidden">
+                    <div
+                      style={{ width: `${Math.max(3, driveQuota.usedPct)}%` }}
+                      className={`h-full transition-all ${
+                        driveQuota.nearLimit ? 'bg-amber-400' : 'bg-sky-400'
+                      }`}
+                    />
+                  </div>
+                  {driveQuota.telegramMirrorEnabled && (
+                    <p className="text-[9px] text-emerald-300">
+                      ✓ Espejo gratis de Telegram activo (backup ilimitado adicional).
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Cloud Project Save/Load */}
+              {(onSaveCloudProject || onOpenCloudProjects) && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {onSaveCloudProject && (
+                    <button
+                      type="button"
+                      disabled={savingProject}
+                      onClick={() => void onSaveCloudProject()}
+                      className="h-7.5 rounded bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/35 text-[10px] font-semibold text-sky-100 inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      {savingProject ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Save className="w-3 h-3" />
+                      )}
+                      <span>Guardar Proyecto</span>
+                    </button>
+                  )}
+                  {onOpenCloudProjects && (
+                    <button
+                      type="button"
+                      onClick={onOpenCloudProjects}
+                      className="h-7.5 rounded bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10px] font-semibold text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <FolderOpen className="w-3 h-3" />
+                      <span>Abrir de Drive</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               <button
                 type="button"
                 disabled={syncingOutbox}
@@ -1218,6 +1836,7 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                     if (!ok) return;
                   }
                   await flushServerOutbox();
+                  await onRefreshDriveQuota?.();
                 }}
                 className="w-full h-8 rounded bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.1] text-[11px] font-semibold text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >

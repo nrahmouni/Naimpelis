@@ -123,8 +123,8 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
       }>('/api/ai/chat', {
         method: 'POST',
         body: JSON.stringify({
-          model: 'gemini-4-hydrogen',
-          grounding: 'search',
+          model: 'gemini-3.1-flash-lite',
+          grounding: 'none',
           lang,
           messages: [
             {

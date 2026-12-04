@@ -8,7 +8,7 @@ import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
-import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
+import { ensureRuntimeFfmpegBinaries, FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
 import {
   buildClipFfmpegArgs,
   buildDrawtextFilter,
@@ -19,6 +19,7 @@ import {
   extractClipFilmstripAndPeaks,
   extractClipPosterBuffer,
   type HighlightsResolution,
+  isBrowserSafeMp4Spec,
   LOGO_MARK_PATH,
   probeClipDurationSec,
   probeClipVideoSpec,
@@ -28,7 +29,27 @@ import {
   sanitizeClipText,
 } from './clipFfmpegRenderer.ts';
 import { getMovieRecapFile } from './movieRecapService.ts';
-import { enqueueServerDriveUpload, type ServerDriveFolderKind } from './serverGoogleDriveSync.ts';
+import {
+  enqueueServerDriveUpload,
+  mirrorFileToTelegramFreeArchive,
+  type ServerDriveFolderKind,
+} from './serverGoogleDriveSync.ts';
+import {
+  buildBlurFillFilterChain,
+  buildScorebugDrawtextChain,
+  detectZeroAiHighlightsForFile,
+  renderOptimizedGifFromFile,
+  renderSmartCopyLossless,
+  resolveAudioCleanFilter,
+  resolveExtendedColorGradeFilter,
+  resolveXfadeName,
+  splitMp4IntoShortParts,
+  type ExtendedStudioColorGrade,
+  type ExtendedStudioTransition,
+  type StudioAudioCleanPreset,
+  type StudioScorebugOverlay,
+  type ZeroAiHighlightCandidate,
+} from './studioZeroAiEngine.ts';
 import { getSharedGoalVideoFile, normalizeSafeClipId, publishSharedGoalClip } from './sharedGoalsStore.ts';
 import {
   getMatchRecapVideoFile,
@@ -39,6 +60,7 @@ function resolveStudioDriveFolderKind(
   asset: Pick<StudioAssetRecord, 'kind' | 'category'>
 ): ServerDriveFolderKind {
   if (asset.kind === 'goal_capture') return 'goals';
+  if (asset.kind === 'export') return 'studio_exports';
   const cat = String(asset.category || '').toLowerCase();
   if (cat.includes('cine') || cat.includes('serie') || cat.includes('peli')) {
     return 'movie_recaps';
@@ -68,9 +90,12 @@ const INTERNAL_LIVE_PREFIXES = [
 ];
 
 export type StudioAspectRatio = '16:9' | '9:16' | '1:1';
-export type StudioColorGrade = 'natural' | 'cinema' | 'vivid_sport' | 'noir';
+export type StudioColorGrade = ExtendedStudioColorGrade;
+export type StudioTransition = ExtendedStudioTransition;
+export type StudioCropMode = 'letterbox' | 'smart_pan' | 'fill' | 'blur_fill';
 export type StudioAssetKind = 'recording' | 'goal_capture' | 'export' | 'upload' | 'audio';
 export type StudioClipSourceKind = 'studio' | 'shared_goal' | 'auto_goal' | 'match_recap' | 'movie_recap';
+export type { StudioAudioCleanPreset, StudioScorebugOverlay, ZeroAiHighlightCandidate };
 
 export interface StudioAssetRecord {
   id: string;
@@ -118,19 +143,27 @@ export interface StudioTimelineClipInput {
   overlayTitle?: string;
   subtitleText?: string;
   volume?: number;
+  kenBurns?: boolean;
+  fadeInSec?: number;
+  fadeOutSec?: number;
 }
 
 export interface StudioProjectRenderInput {
   title: string;
   aspectRatio?: StudioAspectRatio;
   resolution?: HighlightsResolution;
-  cropMode?: 'letterbox' | 'smart_pan' | 'fill';
-  transition?: 'cut' | 'fade';
+  cropMode?: StudioCropMode;
+  transition?: StudioTransition;
   watermark?: boolean;
   loudnorm?: boolean;
   introTitleCard?: string;
   audioTrackAssetId?: string;
   audioMixVolume?: number;
+  smartCopy?: boolean;
+  audioDucking?: boolean;
+  audioPreset?: StudioAudioCleanPreset;
+  scorebug?: StudioScorebugOverlay;
+  splitPartSec?: number;
   clips: StudioTimelineClipInput[];
 }
 
@@ -285,8 +318,15 @@ export async function resolveStudioStreamSource(
     if (!allowedInternal) {
       throw new Error('Ruta interna no válida para captura de vídeo.');
     }
+    let targetPath = clean;
+    if (
+      (targetPath.includes('/api/providers/vod/') || targetPath.includes('/api/providers/series-stream/')) &&
+      !targetPath.includes('raw=1')
+    ) {
+      targetPath += targetPath.includes('?') ? '&raw=1' : '?raw=1';
+    }
     return {
-      ffmpegUrl: `${getLocalOrigin()}${clean}`,
+      ffmpegUrl: `${getLocalOrigin()}${targetPath}`,
       headersArgs: ['-user_agent', CHROME_UA],
       fetchHeaders: { 'User-Agent': CHROME_UA, Accept: '*/*' },
       isLocal: true,
@@ -368,37 +408,75 @@ async function finalizeRecordingToAsset(handle: ActiveRecordingHandle): Promise<
       }
 
       const spec = await probeClipVideoSpec(handle.tempPath);
+      const targetDims = resolveStudioExportDimensions(
+        handle.aspectRatio,
+        handle.aspectRatio === '9:16' ? '576p' : handle.aspectRatio === '1:1' ? '720p' : '576p'
+      );
       const canCopy =
-        spec?.codec === 'h264' &&
-        (spec.audioCodec === 'aac' || !spec.hasAudio);
+        handle.aspectRatio === '16:9' &&
+        isBrowserSafeMp4Spec(spec, { requireSquareSar: true }) &&
+        Boolean(spec && spec.width >= spec.height);
 
       if (canCopy) {
         try {
           await runFfmpegClipRender(
-            ['-y', '-i', handle.tempPath, '-c', 'copy', '-movflags', '+faststart', outPath],
+            [
+              '-y',
+              '-i',
+              handle.tempPath,
+              '-map',
+              '0:v:0',
+              '-map',
+              '0:a:0?',
+              '-c',
+              'copy',
+              '-movflags',
+              '+faststart',
+              outPath,
+            ],
             60_000
           );
+          const copiedSpec = await probeClipVideoSpec(outPath);
+          const copiedDur = await probeClipDurationSec(outPath);
+          if (
+            !isBrowserSafeMp4Spec(copiedSpec, { requireSquareSar: true }) ||
+            !copiedDur ||
+            copiedDur < 0.5
+          ) {
+            await fs.promises.rm(outPath, { force: true }).catch(() => {});
+          }
         } catch {
-          // Fall through to normalize transcode below
+          await fs.promises.rm(outPath, { force: true }).catch(() => {});
         }
       }
 
       if (!fs.existsSync(outPath) || fs.statSync(outPath).size < 8192) {
+        const vfNorm = `scale=${targetDims.width}:${targetDims.height}:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=${targetDims.width}:${targetDims.height}:(ow-iw)/2:(oh-ih)/2:color=#06080F,fps=30,format=yuv420p,setsar=1`;
         const args = [
           '-y',
           '-threads',
           '2',
           '-i',
           handle.tempPath,
+          '-map',
+          '0:v:0',
+          '-vf',
+          vfNorm,
+          ...(spec?.hasAudio
+            ? ['-map', '0:a:0', '-af', 'aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo', '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2']
+            : ['-an']),
           '-c:v',
           'libx264',
+          '-profile:v',
+          'high',
+          '-level:v',
+          '4.1',
           '-preset',
           'ultrafast',
           '-crf',
           '22',
           '-pix_fmt',
           'yuv420p',
-          ...(spec?.hasAudio ? ['-c:a', 'aac', '-b:a', '128k', '-ar', '44100'] : ['-an']),
           '-movflags',
           '+faststart',
           outPath,
@@ -406,7 +484,13 @@ async function finalizeRecordingToAsset(handle: ActiveRecordingHandle): Promise<
         await runWithClipRenderQueue(() => runFfmpegClipRender(args, 180_000));
       }
 
-      const dur = (await probeClipDurationSec(outPath)) || handle.record.elapsedSec || 5;
+      const [finalSpec, dur] = await Promise.all([
+        probeClipVideoSpec(outPath),
+        probeClipDurationSec(outPath),
+      ]);
+      if (!isBrowserSafeMp4Spec(finalSpec) || !dur || dur < 0.5) {
+        throw new Error('El vídeo grabado no generó un MP4 compatible.');
+      }
       const posterBuf = await extractClipPosterBuffer(outPath, posterPath, dur);
       const stat = fs.statSync(outPath);
 
@@ -416,7 +500,12 @@ async function finalizeRecordingToAsset(handle: ActiveRecordingHandle): Promise<
         title: handle.record.title,
         category: handle.record.category,
         aspectRatio: handle.aspectRatio,
-        resolutionLabel: spec?.height ? `${spec.height}p` : 'HD',
+        resolutionLabel:
+          handle.aspectRatio === '9:16'
+            ? `${targetDims.width}x${targetDims.height}`
+            : finalSpec?.height
+              ? `${finalSpec.height}p`
+              : 'HD',
         durationSec: Math.max(1, Math.round(dur)),
         sizeBytes: stat.size,
         fileName: outFileName,
@@ -522,6 +611,9 @@ export async function startLiveStudioRecording(params: {
     tempPath,
   ];
 
+  if (!FFMPEG_BIN.includes('/')) {
+    await ensureRuntimeFfmpegBinaries();
+  }
   const child = spawn(FFMPEG_BIN, ffArgs, {
     stdio: ['pipe', 'ignore', 'pipe'],
   });
@@ -789,7 +881,7 @@ async function captureDirectStreamTailToFile(params: {
     '-c',
     'copy',
     '-f',
-    'mpegts',
+    'matroska',
     params.outPath,
   ];
   try {
@@ -837,6 +929,8 @@ export async function captureLiveMomentToStudio(params: {
       inputPath = path.join(jobDir, `input.${tail.inputFormat === 'ts' ? 'ts' : 'mp4'}`);
       await fs.promises.writeFile(inputPath, tail.buffer);
     } else {
+      inputFormat = 'mp4';
+      inputPath = path.join(jobDir, 'input.mkv');
       const okDirect = await captureDirectStreamTailToFile({
         streamUrl: params.streamUrl,
         fetchWindowSec: fetchWindow,
@@ -891,9 +985,16 @@ export async function captureLiveMomentToStudio(params: {
         loudnorm: true,
       });
       await runFfmpegClipRenderWithTextFallback(args);
-    });
+    }, { priority: 'interactive' });
 
-    const dur = (await probeClipDurationSec(outputPath)) || targetDuration;
+    const [outSpec, dur] = await Promise.all([
+      probeClipVideoSpec(outputPath),
+      probeClipDurationSec(outputPath),
+    ]);
+    if (!isBrowserSafeMp4Spec(outSpec) || !dur || dur < 1) {
+      await fs.promises.rm(outputPath, { force: true }).catch(() => {});
+      throw new Error('La captura no generó un MP4 compatible (H.264 + AAC).');
+    }
     const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, dur, 14);
     const stat = fs.statSync(outputPath);
 
@@ -924,6 +1025,167 @@ export async function captureLiveMomentToStudio(params: {
       folderKind: resolveStudioDriveFolderKind(record),
       mimeType: record.mimeType,
     });
+    return record;
+  } finally {
+    await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+export async function importVodClipToStudio(params: {
+  streamUrl: string;
+  title: string;
+  startSec?: number;
+  durationSec?: number;
+  aspectRatio?: '16:9' | '9:16';
+  cropMode?: ClipCropMode;
+  category?: string;
+  allowLoopbackForTest?: boolean;
+}): Promise<StudioAssetRecord> {
+  await ensureStorage();
+  const resolved = await resolveStudioStreamSource(params.streamUrl, {
+    allowLoopbackForTest: params.allowLoopbackForTest,
+  });
+  const startSec = Math.max(0, Math.round(Number(params.startSec) || 60));
+  const durationSec = Math.max(10, Math.min(90, Math.round(Number(params.durationSec) || 35)));
+  const aspect: '16:9' | '9:16' = params.aspectRatio === '9:16' ? '9:16' : '16:9';
+  const cropMode: ClipCropMode = params.cropMode === 'smart_pan' ? 'smart_pan' : 'letterbox';
+  const title = sanitizeClipText(params.title || 'Escena Cine/Series · Studio', 56);
+  const category = sanitizeClipText(params.category || 'cine', 32) || 'cine';
+  const hasLogoMark = fs.existsSync(LOGO_MARK_PATH);
+
+  const assetId = `vod_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const outFileName = `${assetId}.mp4`;
+  const outputPath = resolveSafeAssetPath(outFileName)!;
+  const posterPath = resolveSafePosterPath(assetId)!;
+  const jobDir = path.join(os.tmpdir(), `riffan-studio-vod-${crypto.randomUUID()}`);
+
+  try {
+    await fs.promises.mkdir(jobDir, { recursive: true });
+    const rawTrimmedPath = path.join(jobDir, 'vod_raw.mkv');
+
+    const pullArgs = [
+      '-y',
+      '-loglevel',
+      'error',
+      '-err_detect',
+      'ignore_err',
+      ...(resolved.isLocal
+        ? []
+        : [
+            ...resolved.headersArgs,
+            '-reconnect',
+            '1',
+            '-reconnect_streamed',
+            '1',
+            '-reconnect_delay_max',
+            '3',
+          ]),
+      '-ss',
+      String(startSec),
+      '-i',
+      resolved.ffmpegUrl,
+      '-t',
+      String(durationSec),
+      '-map',
+      '0:v:0',
+      '-map',
+      '0:a:0?',
+      '-ignore_unknown',
+      '-dn',
+      '-sn',
+      '-c',
+      'copy',
+      '-f',
+      'matroska',
+      rawTrimmedPath,
+    ];
+    await runFfmpegClipRender(pullArgs, 75_000).catch(async () => {
+      if (startSec > 0) {
+        const retryArgs = [
+          '-y',
+          '-loglevel',
+          'error',
+          ...(resolved.isLocal ? [] : [...resolved.headersArgs, '-reconnect', '1', '-reconnect_streamed', '1']),
+          '-i',
+          resolved.ffmpegUrl,
+          '-t',
+          String(durationSec),
+          '-map',
+          '0:v:0',
+          '-map',
+          '0:a:0?',
+          '-dn',
+          '-sn',
+          '-c',
+          'copy',
+          '-f',
+          'matroska',
+          rawTrimmedPath,
+        ];
+        await runFfmpegClipRender(retryArgs, 75_000);
+      } else {
+        throw new Error('No se pudo extraer la escena desde el servidor VOD.');
+      }
+    });
+
+    if (!fs.existsSync(rawTrimmedPath) || fs.statSync(rawTrimmedPath).size < 8192) {
+      throw new Error('No se pudieron descargar datos de vídeo desde esta película/serie.');
+    }
+
+    const panRatio =
+      aspect === '9:16' && cropMode === 'smart_pan'
+        ? await detectHorizontalActionPanRatio(rawTrimmedPath, 'mp4').catch(() => 0.5)
+        : 0.5;
+
+    await runWithClipRenderQueue(async () => {
+      const renderArgs = buildClipFfmpegArgs({
+        inputPath: rawTrimmedPath,
+        inputFormat: 'mp4',
+        outputPath,
+        aspect,
+        cropMode,
+        panRatio,
+        alreadyWatermarked: false,
+        hasLogoMark,
+        clipTitle: title,
+        scoreLabel: '',
+        sseofSec: null,
+        startOffsetSec: 0,
+        durationSec,
+        loudnorm: true,
+      });
+      await runFfmpegClipRenderWithTextFallback(renderArgs, 90_000);
+    }, { priority: 'interactive' });
+
+    const [outSpec, dur] = await Promise.all([
+      probeClipVideoSpec(outputPath),
+      probeClipDurationSec(outputPath),
+    ]);
+    if (!isBrowserSafeMp4Spec(outSpec) || !dur || dur < 1) {
+      await fs.promises.rm(outputPath, { force: true }).catch(() => {});
+      throw new Error('La escena importada no generó un MP4 compatible.');
+    }
+
+    const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, dur, Math.min(8, dur * 0.4));
+    const stat = fs.statSync(outputPath);
+
+    const record: StudioAssetRecord = {
+      id: assetId,
+      kind: 'upload',
+      title,
+      category,
+      aspectRatio: aspect,
+      resolutionLabel: aspect === '9:16' ? '576x1024' : '576p',
+      durationSec: Math.max(1, Math.round(dur)),
+      sizeBytes: stat.size,
+      fileName: outFileName,
+      mimeType: 'video/mp4',
+      hasPoster: Boolean(posterBuf),
+      createdAt: Date.now(),
+      sourceMeta: { channelName: 'Cine / Series' },
+    };
+    assetsCache.unshift(record);
+    await persistAssetsIndex();
     return record;
   } finally {
     await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
@@ -979,14 +1241,39 @@ export async function saveUploadedStudioAsset(params: {
     await fs.promises.mkdir(jobDir, { recursive: true });
     await fs.promises.writeFile(tempIn, params.buffer);
     const spec = await probeClipVideoSpec(tempIn);
-    const isDirectMp4 =
+    const isDirectSafeMp4 =
       params.mimeType.includes('mp4') &&
-      spec?.codec === 'h264' &&
-      (!spec.hasAudio || spec.audioCodec === 'aac');
+      isBrowserSafeMp4Spec(spec, { requireSquareSar: true });
 
-    if (isDirectMp4) {
-      await fs.promises.copyFile(tempIn, outPath);
-    } else {
+    if (isDirectSafeMp4) {
+      try {
+        await runFfmpegClipRender(
+          [
+            '-y',
+            '-i',
+            tempIn,
+            '-map',
+            '0:v:0',
+            '-map',
+            '0:a:0?',
+            '-c',
+            'copy',
+            '-movflags',
+            '+faststart',
+            outPath,
+          ],
+          45_000
+        );
+        const copiedSpec = await probeClipVideoSpec(outPath);
+        if (!isBrowserSafeMp4Spec(copiedSpec, { requireSquareSar: true })) {
+          await fs.promises.rm(outPath, { force: true }).catch(() => {});
+        }
+      } catch {
+        await fs.promises.rm(outPath, { force: true }).catch(() => {});
+      }
+    }
+
+    if (!fs.existsSync(outPath) || fs.statSync(outPath).size < 512) {
       await runWithClipRenderQueue(() =>
         runFfmpegClipRender(
           [
@@ -995,27 +1282,43 @@ export async function saveUploadedStudioAsset(params: {
             '2',
             '-i',
             tempIn,
+            '-map',
+            '0:v:0',
+            '-vf',
+            'scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=30,format=yuv420p,setsar=1',
+            ...(spec?.hasAudio
+              ? ['-map', '0:a:0', '-af', 'aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo', '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2']
+              : ['-an']),
             '-c:v',
             'libx264',
+            '-profile:v',
+            'high',
+            '-level:v',
+            '4.1',
             '-preset',
             'ultrafast',
             '-crf',
             '22',
             '-pix_fmt',
             'yuv420p',
-            ...(spec?.hasAudio ? ['-c:a', 'aac', '-b:a', '128k', '-ar', '44100'] : ['-an']),
             '-movflags',
             '+faststart',
             outPath,
           ],
-          120_000
+          150_000
         )
       );
     }
 
-    const dur = (await probeClipDurationSec(outPath)) || 10;
+    const [finalSpec, dur] = await Promise.all([
+      probeClipVideoSpec(outPath),
+      probeClipDurationSec(outPath),
+    ]);
+    if (!isBrowserSafeMp4Spec(finalSpec) || !dur || dur < 0.3) {
+      await fs.promises.rm(outPath, { force: true }).catch(() => {});
+      throw new Error('El vídeo subido no pudo convertirse a formato MP4 compatible (H.264/AAC).');
+    }
     const posterBuf = await extractClipPosterBuffer(outPath, posterPath, dur);
-    const finalSpec = await probeClipVideoSpec(outPath);
     const stat = fs.statSync(outPath);
     const aspectRatio: StudioAspectRatio =
       finalSpec && finalSpec.height > finalSpec.width
@@ -1144,16 +1447,7 @@ export function resolveStudioExportDimensions(
 }
 
 export function resolveColorGradeFilter(grade?: StudioColorGrade): string {
-  switch (grade) {
-    case 'cinema':
-      return ',eq=contrast=1.12:saturation=1.16:brightness=-0.02';
-    case 'vivid_sport':
-      return ',eq=contrast=1.08:saturation=1.28:brightness=0.03';
-    case 'noir':
-      return ',hue=s=0,eq=contrast=1.22:brightness=-0.04';
-    default:
-      return '';
-  }
+  return resolveExtendedColorGradeFilter(grade);
 }
 
 function buildAtempoChain(speed: number): string {
@@ -1185,7 +1479,8 @@ function wrapSubtitleTwoLines(rawText: string, maxCharsPerLine = 42): string[] {
 }
 
 export async function renderStudioTimelineProject(
-  input: StudioProjectRenderInput
+  input: StudioProjectRenderInput,
+  onProgress?: (pct: number, message: string) => void
 ): Promise<StudioAssetRecord> {
   await ensureStorage();
   if (!Array.isArray(input.clips) || input.clips.length === 0) {
@@ -1197,13 +1492,32 @@ export async function renderStudioTimelineProject(
     input.aspectRatio === '9:16' || input.aspectRatio === '1:1' ? input.aspectRatio : '16:9';
   const resolution: HighlightsResolution =
     input.resolution === '1080p' || input.resolution === '576p' ? input.resolution : '720p';
-  const cropMode = input.cropMode === 'fill' || input.cropMode === 'smart_pan' ? input.cropMode : 'letterbox';
+  const cropMode: StudioCropMode =
+    input.cropMode === 'fill' ||
+    input.cropMode === 'smart_pan' ||
+    input.cropMode === 'blur_fill'
+      ? input.cropMode
+      : 'letterbox';
   const { width: outW, height: outH } = resolveStudioExportDimensions(aspectRatio, resolution);
   const projectTitle = sanitizeClipText(input.title || 'Proyecto Studio · RiffanTV', 56);
-  const transition: 'cut' | 'fade' = input.transition === 'fade' ? 'fade' : 'cut';
+  const xfadeName = resolveXfadeName(input.transition);
   const watermark = input.watermark !== false;
   const loudnorm = input.loudnorm !== false;
   const introTitleCard = sanitizeClipText(input.introTitleCard || '', 48);
+  const audioDucking = Boolean(input.audioDucking);
+  const audioPreset: StudioAudioCleanPreset =
+    input.audioPreset === 'voice_clarity' ||
+    input.audioPreset === 'stadium_epic' ||
+    input.audioPreset === 'denoise'
+      ? input.audioPreset
+      : 'none';
+  const scorebug = input.scorebug?.enabled ? input.scorebug : undefined;
+  const splitPartSec =
+    Number(input.splitPartSec) >= 15 && Number(input.splitPartSec) <= 180
+      ? Math.round(Number(input.splitPartSec))
+      : 0;
+
+  onProgress?.(6, 'Verificando archivos de la línea de tiempo...');
 
   const audioTrackFound = input.audioTrackAssetId
     ? await getStudioAssetFile(input.audioTrackAssetId)
@@ -1241,298 +1555,446 @@ export async function renderStudioTimelineProject(
 
   try {
     await fs.promises.mkdir(jobDir, { recursive: true });
-    const segmentFiles: Array<{ path: string; durSec: number }> = [];
 
-    // Optional 2.2s Intro Title Slate (matches UI copy "Cartela Intro (Opcional 2.2s)")
-    if (introTitleCard) {
-      const introPath = path.join(jobDir, 'seg_intro.mp4');
-      const cardFs = outH >= 1080 ? 44 : outH >= 720 ? 32 : 24;
-      const drawIntro = buildDrawtextFilter({
-        text: introTitleCard,
-        x: '(w-text_w)/2',
-        y: '(h-text_h)/2',
-        fontsize: cardFs,
-        fontcolor: 'white@0.98',
-        bold: true,
-        shadowcolor: 'black@0.85',
-        shadowx: 2,
-        shadowy: 2,
-      });
-      await runWithClipRenderQueue(() =>
-        runFfmpegClipRenderWithTextFallback([
+    // Optional Ultra-Fast Lossless Smart-Copy path (0% re-encoding when no visual filters are active)
+    const canTrySmartCopy =
+      Boolean(input.smartCopy) &&
+      aspectRatio === '16:9' &&
+      !introTitleCard &&
+      !watermark &&
+      !audioTrackPath &&
+      !xfadeName &&
+      !scorebug?.enabled &&
+      audioPreset === 'none' &&
+      safeClips.every(
+        (c) =>
+          (!c.colorGrade || c.colorGrade === 'natural') &&
+          !c.overlayTitle &&
+          !c.subtitleText &&
+          !c.kenBurns &&
+          Math.abs(Number(c.speed ?? 1) - 1) < 0.02 &&
+          Math.abs(Number(c.volume ?? 1) - 1) < 0.02 &&
+          !c.fadeInSec &&
+          !c.fadeOutSec
+      );
+
+    let smartCopySucceeded = false;
+    if (canTrySmartCopy) {
+      try {
+        onProgress?.(35, 'Exportación Smart Copy sin recompresión (10x)...');
+        const smartSegments: Array<{ path: string; inSec: number; outSec: number }> = [];
+        for (let idx = 0; idx < safeClips.length; idx += 1) {
+          const srcPath = resolvedClipPaths[idx];
+          const fullDur = Math.max(2, (await probeClipDurationSec(srcPath)) || 30);
+          const inSec = Math.max(0, Math.min(fullDur - 1, Number(safeClips[idx].inSec ?? 0)));
+          const rawOut = Number(safeClips[idx].outSec ?? fullDur);
+          const outSec = Math.max(
+            inSec + 1,
+            Math.min(fullDur, Number.isFinite(rawOut) && rawOut > inSec ? rawOut : fullDur)
+          );
+          smartSegments.push({ path: srcPath, inSec, outSec });
+        }
+        await renderSmartCopyLossless({ segments: smartSegments, outputPath });
+        const scSpec = await probeClipVideoSpec(outputPath);
+        const scDur = await probeClipDurationSec(outputPath);
+        if (isBrowserSafeMp4Spec(scSpec) && scDur && scDur >= 0.8) {
+          smartCopySucceeded = true;
+        } else {
+          await fs.promises.rm(outputPath, { force: true }).catch(() => {});
+        }
+      } catch {
+        await fs.promises.rm(outputPath, { force: true }).catch(() => {});
+      }
+    }
+
+    if (!smartCopySucceeded) {
+      const segmentFiles: Array<{ path: string; durSec: number }> = [];
+
+      // Optional 2.2s Intro Title Slate
+      if (introTitleCard) {
+        onProgress?.(12, 'Generando cartela introductoria...');
+        const introPath = path.join(jobDir, 'seg_intro.mp4');
+        const cardFs = outH >= 1080 ? 44 : outH >= 720 ? 32 : 24;
+        const drawIntro = buildDrawtextFilter({
+          text: introTitleCard,
+          x: '(w-text_w)/2',
+          y: '(h-text_h)/2',
+          fontsize: cardFs,
+          fontcolor: 'white@0.98',
+          bold: true,
+          shadowcolor: 'black@0.85',
+          shadowx: 2,
+          shadowy: 2,
+        });
+        await runWithClipRenderQueue(() =>
+          runFfmpegClipRenderWithTextFallback([
+            '-y',
+            '-f',
+            'lavfi',
+            '-i',
+            `color=c=#070910:s=${outW}x${outH}:r=30:d=2.20`,
+            '-f',
+            'lavfi',
+            '-i',
+            'anullsrc=r=44100:cl=stereo:d=2.20',
+            '-vf',
+            `fps=30,settb=1/30,format=yuv420p,setsar=1,setpts=PTS-STARTPTS,${drawIntro}`,
+            '-af',
+            'aformat=sample_rates=44100:channel_layouts=stereo,asetpts=PTS-STARTPTS',
+            '-c:v',
+            'libx264',
+            '-profile:v',
+            'high',
+            '-level:v',
+            '4.1',
+            '-preset',
+            'ultrafast',
+            '-crf',
+            '21',
+            '-pix_fmt',
+            'yuv420p',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-ar',
+            '44100',
+            '-ac',
+            '2',
+            '-shortest',
+            introPath,
+          ])
+        );
+        segmentFiles.push({ path: introPath, durSec: 2.2 });
+      }
+
+      // Prepare normalized segment MP4 for each timeline clip
+      for (let idx = 0; idx < safeClips.length; idx += 1) {
+        const pct = Math.min(72, 16 + Math.round((idx / Math.max(1, safeClips.length)) * 56));
+        onProgress?.(pct, `Procesando clip ${idx + 1}/${safeClips.length}...`);
+
+        const clip = safeClips[idx];
+        const srcPath = resolvedClipPaths[idx];
+
+        const [spec, fullDur] = await Promise.all([
+          probeClipVideoSpec(srcPath),
+          probeClipDurationSec(srcPath),
+        ]);
+        const sourceDur = Math.max(2, fullDur || 30);
+        const inSec = Math.max(0, Math.min(sourceDur - 1, Number(clip.inSec ?? 0)));
+        const rawOut = Number(clip.outSec ?? sourceDur);
+        const outSec = Math.max(
+          inSec + 1,
+          Math.min(sourceDur, Number.isFinite(rawOut) && rawOut > inSec ? rawOut : sourceDur)
+        );
+        const sliceDur = Math.min(300, Math.max(1, outSec - inSec));
+
+        const speed = Math.max(0.5, Math.min(2.0, Number(clip.speed ?? 1)));
+        const vol = Math.max(0, Math.min(2.0, Number(clip.volume ?? 1)));
+        const segOut = path.join(jobDir, `seg_${idx}.mp4`);
+
+        let vFilter = '';
+        if (cropMode === 'blur_fill') {
+          vFilter = `[0:v]${buildBlurFillFilterChain(outW, outH)}`;
+        } else if (cropMode === 'fill' || cropMode === 'smart_pan') {
+          const pan =
+            cropMode === 'smart_pan'
+              ? await detectHorizontalActionPanRatio(srcPath, 'mp4').catch(() => 0.5)
+              : 0.5;
+          vFilter = `[0:v]scale=${outW}:${outH}:force_original_aspect_ratio=increase,crop=${outW}:${outH}:max(0\\,min(iw-${outW}\\,(iw-${outW})*${pan.toFixed(3)})):max(0\\,(ih-${outH})/2),fps=30,settb=1/30,format=yuv420p,setsar=1,setpts=PTS-STARTPTS`;
+        } else {
+          vFilter = `[0:v]scale=${outW}:${outH}:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=#06080F,fps=30,settb=1/30,format=yuv420p,setsar=1,setpts=PTS-STARTPTS`;
+        }
+
+        const effectiveDur = Math.max(0.8, sliceDur / speed);
+
+        // Smooth Ken Burns drift without expensive zoompan
+        if (clip.kenBurns) {
+          const kbW = Math.round(outW * 1.08);
+          const kbH = Math.round(outH * 1.08);
+          vFilter += `,scale=${kbW}:${kbH}:flags=fast_bilinear,crop=${outW}:${outH}:(iw-ow)*min(1\\,t/${Math.max(2, effectiveDur).toFixed(2)}):(ih-oh)/2`;
+        }
+
+        const speedFactor = 1 / speed;
+        vFilter += `${Math.abs(speed - 1) >= 0.02 ? `,setpts=${speedFactor.toFixed(3)}*PTS` : ''}${resolveExtendedColorGradeFilter(clip.colorGrade)}`;
+
+        if (scorebug?.enabled) {
+          vFilter += buildScorebugDrawtextChain(scorebug, outH);
+        }
+
+        const safeTitle = sanitizeClipText(clip.overlayTitle || '', 42);
+        if (safeTitle) {
+          vFilter += `,${buildDrawtextFilter({
+            text: safeTitle,
+            x: 20,
+            y: scorebug?.enabled ? 68 : 22,
+            fontsize: outH >= 1080 ? 26 : outH >= 720 ? 20 : 16,
+            fontcolor: 'white@0.97',
+            bold: true,
+            box: true,
+            boxcolor: 'black@0.72',
+            boxborderw: 7,
+          })}`;
+        }
+
+        const subLines = wrapSubtitleTwoLines(clip.subtitleText || '', aspectRatio === '9:16' ? 28 : 42);
+        if (subLines.length === 1) {
+          vFilter += `,${buildDrawtextFilter({
+            text: subLines[0],
+            x: '(w-text_w)/2',
+            y: aspectRatio === '9:16' ? 'h-120' : 'h-78',
+            fontsize: outH >= 1080 ? 28 : outH >= 720 ? 22 : 18,
+            fontcolor: 'white@0.98',
+            bold: true,
+            box: true,
+            boxcolor: 'black@0.78',
+            boxborderw: 8,
+          })}`;
+        } else if (subLines.length === 2) {
+          vFilter += `,${buildDrawtextFilter({
+            text: subLines[0],
+            x: '(w-text_w)/2',
+            y: aspectRatio === '9:16' ? 'h-152' : 'h-108',
+            fontsize: outH >= 1080 ? 26 : outH >= 720 ? 20 : 17,
+            fontcolor: 'white@0.98',
+            bold: true,
+            box: true,
+            boxcolor: 'black@0.78',
+            boxborderw: 7,
+          })},${buildDrawtextFilter({
+            text: subLines[1],
+            x: '(w-text_w)/2',
+            y: aspectRatio === '9:16' ? 'h-116' : 'h-74',
+            fontsize: outH >= 1080 ? 26 : outH >= 720 ? 20 : 17,
+            fontcolor: 'white@0.98',
+            bold: true,
+            box: true,
+            boxcolor: 'black@0.78',
+            boxborderw: 7,
+          })}`;
+        }
+
+        vFilter += ',format=yuv420p,settb=1/30[vseg]';
+
+        const segArgs: string[] = [
           '-y',
-          '-f',
-          'lavfi',
+          '-threads',
+          '1',
+          '-ss',
+          inSec.toFixed(2),
+          '-t',
+          sliceDur.toFixed(2),
           '-i',
-          `color=c=#070910:s=${outW}x${outH}:r=30:d=2.20`,
-          '-f',
-          'lavfi',
-          '-i',
-          'anullsrc=r=44100:cl=stereo:d=2.20',
-          '-vf',
-          `setsar=1,${drawIntro}`,
+          srcPath,
+        ];
+
+        let filterComplex = vFilter;
+        if (spec?.hasAudio && vol > 0.01) {
+          const loud = loudnorm ? ',loudnorm=I=-16:TP=-1.5:LRA=11' : '';
+          const volStr = Math.abs(vol - 1) >= 0.02 ? `,volume=${vol.toFixed(2)}` : '';
+          const cleanAudio = resolveAudioCleanFilter(audioPreset);
+          const fadeIn = Math.max(0, Math.min(3, Number(clip.fadeInSec || 0)));
+          const fadeOut = Math.max(0, Math.min(3, Number(clip.fadeOutSec || 0)));
+          const fadeInStr = fadeIn >= 0.1 ? `,afade=t=in:st=0:d=${fadeIn.toFixed(2)}` : '';
+          const fadeOutStart = Math.max(0.1, effectiveDur - fadeOut);
+          const fadeOutStr =
+            fadeOut >= 0.1 && effectiveDur > fadeOut + 0.2
+              ? `,afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)}`
+              : '';
+          filterComplex += `;[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo${buildAtempoChain(speed)}${cleanAudio}${volStr}${fadeInStr}${fadeOutStr}${loud},asetpts=PTS-STARTPTS[aseg]`;
+        } else {
+          segArgs.push('-f', 'lavfi', '-t', effectiveDur.toFixed(2), '-i', 'anullsrc=r=44100:cl=stereo');
+          filterComplex += ';[1:a]aformat=sample_rates=44100:channel_layouts=stereo,asetpts=PTS-STARTPTS[aseg]';
+        }
+
+        segArgs.push(
+          '-filter_complex',
+          filterComplex,
+          '-map',
+          '[vseg]',
+          '-map',
+          '[aseg]',
           '-c:v',
           'libx264',
+          '-profile:v',
+          'high',
+          '-level:v',
+          '4.1',
           '-preset',
           'ultrafast',
           '-crf',
-          '21',
+          resolution === '1080p' ? '20' : '22',
           '-pix_fmt',
           'yuv420p',
           '-c:a',
           'aac',
           '-b:a',
           '128k',
+          '-ar',
+          '44100',
+          '-ac',
+          '2',
           '-shortest',
-          introPath,
-        ])
-      );
-      segmentFiles.push({ path: introPath, durSec: 2.2 });
-    }
+          segOut
+        );
 
-    // Prepare normalized segment MP4 for each timeline clip
-    for (let idx = 0; idx < safeClips.length; idx += 1) {
-      const clip = safeClips[idx];
-      const srcPath = resolvedClipPaths[idx];
-
-      const [spec, fullDur] = await Promise.all([
-        probeClipVideoSpec(srcPath),
-        probeClipDurationSec(srcPath),
-      ]);
-      const sourceDur = Math.max(2, fullDur || 30);
-      const inSec = Math.max(0, Math.min(sourceDur - 1, Number(clip.inSec ?? 0)));
-      const rawOut = Number(clip.outSec ?? sourceDur);
-      const outSec = Math.max(inSec + 1, Math.min(sourceDur, Number.isFinite(rawOut) && rawOut > inSec ? rawOut : sourceDur));
-      const sliceDur = Math.min(300, Math.max(1, outSec - inSec));
-
-      const speed = Math.max(0.5, Math.min(2.0, Number(clip.speed ?? 1)));
-      const vol = Math.max(0, Math.min(2.0, Number(clip.volume ?? 1)));
-      const segOut = path.join(jobDir, `seg_${idx}.mp4`);
-
-      let baseScale = '';
-      if (cropMode === 'fill' || cropMode === 'smart_pan') {
-        const pan =
-          cropMode === 'smart_pan'
-            ? await detectHorizontalActionPanRatio(srcPath, 'mp4').catch(() => 0.5)
-            : 0.5;
-        baseScale = `scale=${outW}:${outH}:force_original_aspect_ratio=increase,crop=${outW}:${outH}:max(0\\,min(iw-${outW}\\,(iw-${outW})*${pan.toFixed(3)})):(ih-${outH})/2,fps=30,setsar=1`;
-      } else {
-        baseScale = `scale=${outW}:${outH}:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=${outW}:${outH}:(ow-iw)/2:(oh-ih)/2:color=#06080F,fps=30,setsar=1`;
+        await runWithClipRenderQueue(() => runFfmpegClipRenderWithTextFallback(segArgs, 120_000));
+        const realSegDur = (await probeClipDurationSec(segOut)) || effectiveDur;
+        segmentFiles.push({ path: segOut, durSec: realSegDur });
       }
 
-      const speedFactor = 1 / speed;
-      let vFilter = `[0:v]${baseScale}${Math.abs(speed - 1) >= 0.02 ? `,setpts=${speedFactor.toFixed(3)}*PTS` : ''}${resolveColorGradeFilter(clip.colorGrade)}`;
+      onProgress?.(78, 'Ensamblando vídeo final MP4 H.264/AAC...');
 
-      const safeTitle = sanitizeClipText(clip.overlayTitle || '', 42);
-      if (safeTitle) {
-        vFilter += `,${buildDrawtextFilter({
-          text: safeTitle,
-          x: 20,
-          y: 22,
-          fontsize: outH >= 1080 ? 26 : outH >= 720 ? 20 : 16,
-          fontcolor: 'white@0.97',
-          bold: true,
-          box: true,
-          boxcolor: 'black@0.72',
-          boxborderw: 7,
-        })}`;
+      const buildAssembleArgs = (tryXfade: boolean, tryDucking: boolean): string[] => {
+        const assembleArgs: string[] = ['-y', '-threads', '2'];
+        for (const seg of segmentFiles) {
+          assembleArgs.push('-i', seg.path);
+        }
+        const audioInputIdx = audioTrackPath ? segmentFiles.length : -1;
+        if (audioTrackPath) {
+          assembleArgs.push('-stream_loop', '-1', '-i', audioTrackPath);
+        }
+        const hasLogo = watermark && fs.existsSync(LOGO_MARK_PATH);
+        const logoInputIdx = hasLogo ? segmentFiles.length + (audioTrackPath ? 1 : 0) : -1;
+        if (hasLogo) {
+          assembleArgs.push('-i', LOGO_MARK_PATH);
+        }
+
+        const normParts = segmentFiles.map(
+          (_, i) =>
+            `[${i}:v]fps=30,settb=1/30,format=yuv420p,setsar=1,setpts=PTS-STARTPTS[nv${i}];` +
+            `[${i}:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,asetpts=PTS-STARTPTS[na${i}]`
+        );
+        let masterGraph = normParts.join(';');
+
+        const useXfade =
+          tryXfade &&
+          Boolean(xfadeName) &&
+          segmentFiles.length >= 2 &&
+          segmentFiles.every((s) => s.durSec >= 1.4);
+        const fadeDur = 0.4;
+
+        if (segmentFiles.length === 1) {
+          masterGraph += ';[nv0]null[vc];[na0]anull[ac]';
+        } else if (useXfade && xfadeName) {
+          let curV = 'nv0';
+          let curA = 'na0';
+          let acc = segmentFiles[0].durSec;
+          const parts: string[] = [];
+          for (let i = 1; i < segmentFiles.length; i += 1) {
+            const offset = Math.max(0.2, Number((acc - fadeDur).toFixed(3)));
+            const nextV = i === segmentFiles.length - 1 ? 'vc' : `xv${i}`;
+            const nextA = i === segmentFiles.length - 1 ? 'ac' : `xa${i}`;
+            parts.push(
+              `[${curV}][nv${i}]xfade=transition=${xfadeName}:duration=${fadeDur}:offset=${offset}[${nextV}]`
+            );
+            parts.push(`[${curA}][na${i}]acrossfade=d=${fadeDur}[${nextA}]`);
+            curV = nextV;
+            curA = nextA;
+            acc = offset + segmentFiles[i].durSec;
+          }
+          masterGraph += `;${parts.join(';')}`;
+        } else {
+          const concatIn = segmentFiles.map((_, i) => `[nv${i}][na${i}]`).join('');
+          masterGraph += `;${concatIn}concat=n=${segmentFiles.length}:v=1:a=1[vc][ac]`;
+        }
+
+        if (watermark) {
+          const wmText = buildDrawtextFilter({
+            text: 'RIFFAN STUDIO',
+            x: hasLogo ? outW - 166 : outW - 148,
+            y: 26,
+            fontsize: outH >= 1080 ? 18 : 15,
+            fontcolor: 'white@0.88',
+            bold: true,
+            shadowcolor: 'black@0.8',
+            shadowx: 1,
+            shadowy: 1,
+          });
+          if (hasLogo && logoInputIdx >= 0) {
+            masterGraph +=
+              `;[${logoInputIdx}:v]scale=24:24,format=rgba[lg];` +
+              `[vc][lg]overlay=W-198:20[vlg];[vlg]${wmText},format=yuv420p[vout]`;
+          } else {
+            masterGraph += `;[vc]${wmText},format=yuv420p[vout]`;
+          }
+        } else {
+          masterGraph += ';[vc]format=yuv420p[vout]';
+        }
+
+        if (audioTrackPath && audioInputIdx >= 0) {
+          if (tryDucking && audioDucking) {
+            masterGraph +=
+              `;[ac]asplit=2[ac_main][ac_sc];` +
+              `[${audioInputIdx}:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=${audioMixVol.toFixed(2)}[bgm_raw];` +
+              `[bgm_raw][ac_sc]sidechaincompress=threshold=0.05:ratio=6:attack=40:release=450[bgm_duck];` +
+              `[ac_main][bgm_duck]amix=inputs=2:duration=first:dropout_transition=2,volume=1.8,alimiter=limit=0.95[aout]`;
+          } else {
+            masterGraph += `;[${audioInputIdx}:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=${audioMixVol.toFixed(2)}[bgm];[ac][bgm]amix=inputs=2:duration=first:dropout_transition=2,volume=2.0,alimiter=limit=0.95[aout]`;
+          }
+        } else {
+          masterGraph += ';[ac]anull[aout]';
+        }
+
+        assembleArgs.push(
+          '-filter_complex',
+          masterGraph,
+          '-map',
+          '[vout]',
+          '-map',
+          '[aout]',
+          '-c:v',
+          'libx264',
+          '-profile:v',
+          'high',
+          '-level:v',
+          '4.1',
+          '-preset',
+          'ultrafast',
+          '-crf',
+          resolution === '1080p' ? '20' : '22',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '128k',
+          '-ar',
+          '44100',
+          '-ac',
+          '2',
+          '-movflags',
+          '+faststart',
+          outputPath
+        );
+        return assembleArgs;
+      };
+
+      try {
+        await runWithClipRenderQueue(() =>
+          runFfmpegClipRenderWithTextFallback(buildAssembleArgs(true, true), 240_000)
+        );
+      } catch (firstErr) {
+        if ((xfadeName && segmentFiles.length >= 2) || (audioDucking && audioTrackPath)) {
+          await fs.promises.rm(outputPath, { force: true }).catch(() => {});
+          await runWithClipRenderQueue(() =>
+            runFfmpegClipRenderWithTextFallback(buildAssembleArgs(false, false), 240_000)
+          );
+        } else {
+          throw firstErr;
+        }
       }
-
-      const subLines = wrapSubtitleTwoLines(clip.subtitleText || '', aspectRatio === '9:16' ? 28 : 42);
-      if (subLines.length === 1) {
-        vFilter += `,${buildDrawtextFilter({
-          text: subLines[0],
-          x: '(w-text_w)/2',
-          y: aspectRatio === '9:16' ? 'h-120' : 'h-78',
-          fontsize: outH >= 1080 ? 28 : outH >= 720 ? 22 : 18,
-          fontcolor: 'white@0.98',
-          bold: true,
-          box: true,
-          boxcolor: 'black@0.78',
-          boxborderw: 8,
-        })}`;
-      } else if (subLines.length === 2) {
-        vFilter += `,${buildDrawtextFilter({
-          text: subLines[0],
-          x: '(w-text_w)/2',
-          y: aspectRatio === '9:16' ? 'h-152' : 'h-108',
-          fontsize: outH >= 1080 ? 26 : outH >= 720 ? 20 : 17,
-          fontcolor: 'white@0.98',
-          bold: true,
-          box: true,
-          boxcolor: 'black@0.78',
-          boxborderw: 7,
-        })},${buildDrawtextFilter({
-          text: subLines[1],
-          x: '(w-text_w)/2',
-          y: aspectRatio === '9:16' ? 'h-116' : 'h-74',
-          fontsize: outH >= 1080 ? 26 : outH >= 720 ? 20 : 17,
-          fontcolor: 'white@0.98',
-          bold: true,
-          box: true,
-          boxcolor: 'black@0.78',
-          boxborderw: 7,
-        })}`;
-      }
-
-      vFilter += '[vseg]';
-
-      const segArgs: string[] = [
-        '-y',
-        '-threads',
-        '1',
-        '-ss',
-        inSec.toFixed(2),
-        '-t',
-        sliceDur.toFixed(2),
-        '-i',
-        srcPath,
-      ];
-
-      const effectiveDur = Math.max(0.8, sliceDur / speed);
-      let filterComplex = vFilter;
-      if (spec?.hasAudio && vol > 0.01) {
-        const loud = loudnorm ? ',loudnorm=I=-16:TP=-1.5:LRA=11' : '';
-        const volStr = Math.abs(vol - 1) >= 0.02 ? `,volume=${vol.toFixed(2)}` : '';
-        filterComplex += `;[0:a]aformat=sample_rates=44100:channel_layouts=stereo${buildAtempoChain(speed)}${volStr}${loud}[aseg]`;
-      } else {
-        segArgs.push('-f', 'lavfi', '-t', effectiveDur.toFixed(2), '-i', 'anullsrc=r=44100:cl=stereo');
-        filterComplex += ';[1:a]aformat=sample_rates=44100:channel_layouts=stereo[aseg]';
-      }
-
-      segArgs.push(
-        '-filter_complex',
-        filterComplex,
-        '-map',
-        '[vseg]',
-        '-map',
-        '[aseg]',
-        '-c:v',
-        'libx264',
-        '-preset',
-        'ultrafast',
-        '-crf',
-        resolution === '1080p' ? '20' : '22',
-        '-pix_fmt',
-        'yuv420p',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '128k',
-        '-ar',
-        '44100',
-        '-shortest',
-        segOut
-      );
-
-      await runWithClipRenderQueue(() => runFfmpegClipRenderWithTextFallback(segArgs, 120_000));
-      const realSegDur = (await probeClipDurationSec(segOut)) || effectiveDur;
-      segmentFiles.push({ path: segOut, durSec: realSegDur });
     }
 
-    // Master assembly (concat or fade + optional watermark + optional background music track)
-    const assembleArgs: string[] = ['-y', '-threads', '2'];
-    for (const seg of segmentFiles) {
-      assembleArgs.push('-i', seg.path);
+    onProgress?.(92, 'Verificando formato compatible y copia en Google Drive...');
+    const [outSpec, dur] = await Promise.all([
+      probeClipVideoSpec(outputPath),
+      probeClipDurationSec(outputPath),
+    ]);
+    if (!isBrowserSafeMp4Spec(outSpec) || !dur || dur < 0.8) {
+      await fs.promises.rm(outputPath, { force: true }).catch(() => {});
+      throw new Error('La exportación final no superó la verificación de formato MP4 H.264/AAC.');
     }
-    const audioInputIdx = audioTrackPath ? segmentFiles.length : -1;
-    if (audioTrackPath) {
-      assembleArgs.push('-stream_loop', '-1', '-i', audioTrackPath);
-    }
-    const hasLogo = watermark && fs.existsSync(LOGO_MARK_PATH);
-    const logoInputIdx = hasLogo ? segmentFiles.length + (audioTrackPath ? 1 : 0) : -1;
-    if (hasLogo) {
-      assembleArgs.push('-i', LOGO_MARK_PATH);
-    }
-
-    const useXfade =
-      transition === 'fade' &&
-      segmentFiles.length >= 2 &&
-      segmentFiles.every((s) => s.durSec >= 1.4);
-    const fadeDur = 0.4;
-
-    let masterGraph = '';
-    if (segmentFiles.length === 1) {
-      masterGraph = '[0:v]null[vc];[0:a]anull[ac]';
-    } else if (useXfade) {
-      let curV = '0:v';
-      let curA = '0:a';
-      let acc = segmentFiles[0].durSec;
-      const parts: string[] = [];
-      for (let i = 1; i < segmentFiles.length; i += 1) {
-        const offset = Math.max(0.2, Number((acc - fadeDur).toFixed(3)));
-        const nextV = i === segmentFiles.length - 1 ? 'vc' : `xv${i}`;
-        const nextA = i === segmentFiles.length - 1 ? 'ac' : `xa${i}`;
-        parts.push(`[${curV}][${i}:v]xfade=transition=fade:duration=${fadeDur}:offset=${offset}[${nextV}]`);
-        parts.push(`[${curA}][${i}:a]acrossfade=d=${fadeDur}[${nextA}]`);
-        curV = nextV;
-        curA = nextA;
-        acc = offset + segmentFiles[i].durSec;
-      }
-      masterGraph = parts.join(';');
-    } else {
-      const concatIn = segmentFiles.map((_, i) => `[${i}:v][${i}:a]`).join('');
-      masterGraph = `${concatIn}concat=n=${segmentFiles.length}:v=1:a=1[vc][ac]`;
-    }
-
-    if (watermark) {
-      const wmText = buildDrawtextFilter({
-        text: 'RIFFAN STUDIO',
-        x: hasLogo ? outW - 166 : outW - 148,
-        y: 26,
-        fontsize: outH >= 1080 ? 18 : 15,
-        fontcolor: 'white@0.88',
-        bold: true,
-        shadowcolor: 'black@0.8',
-        shadowx: 1,
-        shadowy: 1,
-      });
-      if (hasLogo && logoInputIdx >= 0) {
-        masterGraph +=
-          `;[${logoInputIdx}:v]scale=24:24,format=rgba[lg];` +
-          `[vc][lg]overlay=W-198:20[vlg];[vlg]${wmText}[vout]`;
-      } else {
-        masterGraph += `;[vc]${wmText}[vout]`;
-      }
-    } else {
-      masterGraph += ';[vc]null[vout]';
-    }
-
-    if (audioTrackPath && audioInputIdx >= 0) {
-      masterGraph += `;[${audioInputIdx}:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=${audioMixVol.toFixed(2)}[bgm];[ac][bgm]amix=inputs=2:duration=first:dropout_transition=2,volume=2.0,alimiter=limit=0.95[aout]`;
-    } else {
-      masterGraph += ';[ac]anull[aout]';
-    }
-
-    assembleArgs.push(
-      '-filter_complex',
-      masterGraph,
-      '-map',
-      '[vout]',
-      '-map',
-      '[aout]',
-      '-c:v',
-      'libx264',
-      '-preset',
-      'ultrafast',
-      '-crf',
-      resolution === '1080p' ? '20' : '22',
-      '-pix_fmt',
-      'yuv420p',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '128k',
-      '-ar',
-      '44100',
-      '-movflags',
-      '+faststart',
-      outputPath
-    );
-
-    await runWithClipRenderQueue(() => runFfmpegClipRenderWithTextFallback(assembleArgs, 240_000));
-
-    const dur = (await probeClipDurationSec(outputPath)) || 10;
     const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, dur);
     const stat = fs.statSync(outputPath);
 
@@ -1542,7 +2004,7 @@ export async function renderStudioTimelineProject(
       title: projectTitle,
       category: 'montaje',
       aspectRatio,
-      resolutionLabel: resolution,
+      resolutionLabel: smartCopySucceeded ? `${resolution} · Copy` : resolution,
       durationSec: Math.max(1, Math.round(dur)),
       sizeBytes: stat.size,
       fileName: outFileName,
@@ -1563,10 +2025,114 @@ export async function renderStudioTimelineProject(
       folderKind: resolveStudioDriveFolderKind(record),
       mimeType: record.mimeType,
     });
+    void mirrorFileToTelegramFreeArchive(outputPath, record.fileName, `🎬 ${record.title}`);
+
+    // Optional Auto-Split into TikTok/Reels/Shorts parts -> all auto-backed up to Google Drive!
+    if (splitPartSec >= 15 && dur > splitPartSec + 3) {
+      onProgress?.(96, `Dividiendo en partes de ${splitPartSec}s para TikTok/Reels + Drive...`);
+      try {
+        const partFiles = await splitMp4IntoShortParts({
+          sourcePath: outputPath,
+          partSec: splitPartSec,
+          outDir: ASSETS_DIR,
+          baseName: `${assetId}_s`,
+        });
+        for (let p = 0; p < partFiles.length; p += 1) {
+          const pPath = partFiles[p];
+          const pFileName = path.basename(pPath);
+          const pStat = fs.statSync(pPath);
+          const pId = `${assetId}_p${p + 1}`;
+          const pRecord: StudioAssetRecord = {
+            id: pId,
+            kind: 'export',
+            title: `${projectTitle} (Parte ${p + 1}/${partFiles.length})`,
+            category: 'shorts',
+            aspectRatio,
+            resolutionLabel: resolution,
+            durationSec: Math.max(1, Math.round((await probeClipDurationSec(pPath)) || splitPartSec)),
+            sizeBytes: pStat.size,
+            fileName: pFileName,
+            mimeType: 'video/mp4',
+            hasPoster: false,
+            createdAt: Date.now() - (partFiles.length - p),
+          };
+          assetsCache.unshift(pRecord);
+          void enqueueServerDriveUpload({
+            riffanRefId: `studio_${pId}`,
+            filePath: pPath,
+            fileName: pFileName,
+            title: pRecord.title,
+            folderKind: 'studio_exports',
+            subfolderName: `${projectTitle.slice(0, 44)} · Partes`,
+            mimeType: 'video/mp4',
+          });
+        }
+        if (partFiles.length > 0) {
+          await persistAssetsIndex();
+        }
+      } catch (splitErr) {
+        logger.warn({ err: (splitErr as Error)?.message }, 'studio_auto_split_failed');
+      }
+    }
+
+    onProgress?.(100, 'MP4 listo y enviado automáticamente a Google Drive.');
     return record;
   } finally {
     await fs.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+export interface StudioProjectRenderJobStatus {
+  id: string;
+  status: 'running' | 'completed' | 'failed';
+  progressPct: number;
+  statusMessage: string;
+  createdAt: number;
+  asset?: StudioAssetRecord;
+  error?: string;
+}
+
+const projectRenderJobs = new Map<string, StudioProjectRenderJobStatus>();
+
+export function startStudioProjectRenderJob(
+  input: StudioProjectRenderInput
+): StudioProjectRenderJobStatus {
+  const cutoff = Date.now() - 30 * 60_000;
+  for (const [id, j] of projectRenderJobs.entries()) {
+    if (j.createdAt < cutoff) projectRenderJobs.delete(id);
+  }
+  const jobId = `sjob_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const job: StudioProjectRenderJobStatus = {
+    id: jobId,
+    status: 'running',
+    progressPct: 3,
+    statusMessage: 'Iniciando renderizado del proyecto...',
+    createdAt: Date.now(),
+  };
+  projectRenderJobs.set(jobId, job);
+
+  void renderStudioTimelineProject(input, (pct, message) => {
+    job.progressPct = Math.max(job.progressPct, Math.min(99, pct));
+    job.statusMessage = message;
+  })
+    .then((asset) => {
+      job.status = 'completed';
+      job.progressPct = 100;
+      job.statusMessage = 'Proyecto exportado en MP4 compatible.';
+      job.asset = asset;
+    })
+    .catch((err) => {
+      job.status = 'failed';
+      job.error = (err as Error)?.message || 'No se pudo renderizar el proyecto en MP4.';
+      job.statusMessage = job.error;
+    });
+
+  return { ...job };
+}
+
+export function getStudioProjectRenderJob(jobId: string): StudioProjectRenderJobStatus | null {
+  const job = projectRenderJobs.get(jobId);
+  return job ? { ...job } : null;
 }
 
 export async function publishStudioAssetToSharedLink(
@@ -1602,3 +2168,189 @@ export async function publishStudioAssetToSharedLink(
     sharePath: `/gol/${encodeURIComponent(published.id)}`,
   };
 }
+
+export async function detectZeroAiClipHighlights(opts: {
+  sourceKind: StudioClipSourceKind;
+  sourceId: string;
+  partKey?: string;
+  mode: 'football' | 'movie' | 'viral';
+  maxHighlights?: number;
+  clipDurationSec?: number;
+}): Promise<{
+  durationSec: number;
+  sceneCutsCount: number;
+  highlights: ZeroAiHighlightCandidate[];
+}> {
+  await ensureStorage();
+  const srcPath = await resolveClipSourceFilePath({
+    sourceKind: opts.sourceKind,
+    sourceId: opts.sourceId,
+    partKey: opts.partKey,
+  });
+  if (!srcPath || !fs.existsSync(srcPath)) {
+    throw new Error('Archivo de vídeo no encontrado para analizar.');
+  }
+  return detectZeroAiHighlightsForFile({
+    filePath: srcPath,
+    mode: opts.mode,
+    maxHighlights: opts.maxHighlights,
+    clipDurationSec: opts.clipDurationSec,
+  });
+}
+
+export async function exportStudioClipToGif(opts: {
+  sourceKind: StudioClipSourceKind;
+  sourceId: string;
+  partKey?: string;
+  inSec: number;
+  outSec: number;
+  title?: string;
+  width?: number;
+  fps?: number;
+}): Promise<{
+  id: string;
+  fileName: string;
+  gifUrl: string;
+  sizeBytes: number;
+  queuedToDrive: boolean;
+}> {
+  await ensureStorage();
+  const srcPath = await resolveClipSourceFilePath({
+    sourceKind: opts.sourceKind,
+    sourceId: opts.sourceId,
+    partKey: opts.partKey,
+  });
+  if (!srcPath || !fs.existsSync(srcPath)) {
+    throw new Error('Clip fuente no disponible para exportar GIF.');
+  }
+  const gifId = `gif_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const fileName = `${gifId}.gif`;
+  const outputPath = resolveSafeAssetPath(fileName);
+  if (!outputPath) {
+    throw new Error('Nombre de archivo GIF inválido.');
+  }
+
+  await renderOptimizedGifFromFile({
+    sourcePath: srcPath,
+    inSec: Math.max(0, Number(opts.inSec || 0)),
+    outSec: Math.max(Number(opts.inSec || 0) + 1, Number(opts.outSec || 6)),
+    outputPath,
+    width: opts.width,
+    fps: opts.fps,
+  });
+
+  const stat = fs.statSync(outputPath);
+  const title = sanitizeClipText(opts.title || 'GIF Studio', 48);
+  void enqueueServerDriveUpload({
+    riffanRefId: `studio_${gifId}`,
+    filePath: outputPath,
+    fileName,
+    title: `${title} (GIF)`,
+    folderKind: 'studio_exports',
+    subfolderName: 'GIFs',
+    mimeType: 'image/gif',
+  });
+  void mirrorFileToTelegramFreeArchive(outputPath, fileName, `🎞️ ${title}`);
+
+  return {
+    id: gifId,
+    fileName,
+    gifUrl: `/api/studio/media/${encodeURIComponent(gifId)}/clip.gif`,
+    sizeBytes: stat.size,
+    queuedToDrive: true,
+  };
+}
+
+export function getStudioGifFile(gifId: string): { filePath: string; fileName: string } | null {
+  if (!isValidStudioAssetId(gifId) || !gifId.startsWith('gif_')) return null;
+  const fileName = `${gifId}.gif`;
+  const filePath = resolveSafeAssetPath(fileName);
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  return { filePath, fileName };
+}
+
+export async function batchExportClipsAsShorts(opts: {
+  title: string;
+  aspectRatio?: StudioAspectRatio;
+  resolution?: HighlightsResolution;
+  cropMode?: StudioCropMode;
+  watermark?: boolean;
+  audioPreset?: StudioAudioCleanPreset;
+  scorebug?: StudioScorebugOverlay;
+  clips: StudioTimelineClipInput[];
+}): Promise<StudioAssetRecord[]> {
+  const safeClips = (Array.isArray(opts.clips) ? opts.clips : []).slice(0, 6);
+  if (safeClips.length === 0) {
+    throw new Error('Añade al menos 1 clip en la línea de tiempo para exportar Shorts en lote.');
+  }
+  const results: StudioAssetRecord[] = [];
+  const baseTitle = sanitizeClipText(opts.title || 'Short Studio', 36);
+  for (let i = 0; i < safeClips.length; i += 1) {
+    const clip = safeClips[i];
+    const shortTitle = `${baseTitle} · Short #${i + 1}`;
+    const asset = await renderStudioTimelineProject({
+      title: shortTitle,
+      aspectRatio: opts.aspectRatio || '9:16',
+      resolution: opts.resolution || '720p',
+      cropMode: opts.cropMode || 'blur_fill',
+      transition: 'cut',
+      watermark: opts.watermark !== false,
+      loudnorm: true,
+      audioPreset: opts.audioPreset,
+      scorebug: opts.scorebug,
+      clips: [clip],
+    });
+    results.push(asset);
+  }
+  return results;
+}
+
+export async function saveStudioSnapshotThumbnail(opts: {
+  dataUrl: string;
+  title?: string;
+}): Promise<{
+  id: string;
+  fileName: string;
+  sizeBytes: number;
+  queuedToDrive: boolean;
+}> {
+  await ensureStorage();
+  const raw = String(opts.dataUrl || '').trim();
+  const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(raw);
+  if (!match) {
+    throw new Error('Imagen de miniatura no válida (usa PNG/JPEG).');
+  }
+  const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
+  const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+  const buf = Buffer.from(match[2], 'base64');
+  if (buf.length < 512 || buf.length > 4 * 1024 * 1024) {
+    throw new Error('Tamaño de miniatura fuera de rango (máx. 4 MB).');
+  }
+
+  const snapId = `snap_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const fileName = `${snapId}.${ext}`;
+  const outPath = resolveSafeAssetPath(fileName);
+  if (!outPath) {
+    throw new Error('Ruta de miniatura inválida.');
+  }
+  await fs.promises.writeFile(outPath, buf);
+
+  const title = sanitizeClipText(opts.title || 'Miniatura Studio', 52);
+  void enqueueServerDriveUpload({
+    riffanRefId: `studio_${snapId}`,
+    filePath: outPath,
+    fileName,
+    title,
+    folderKind: 'thumbnails',
+    mimeType,
+  });
+  void mirrorFileToTelegramFreeArchive(outPath, fileName, `🖼️ ${title}`);
+
+  return {
+    id: snapId,
+    fileName,
+    sizeBytes: buf.length,
+    queuedToDrive: true,
+  };
+}
+

@@ -620,7 +620,7 @@ export async function buildWebOsPackageArchive(
   if (archiveFormat === 'zip') {
     onProgress?.('Comprimiendo proyecto webOS (.zip para ares-package)...', 88);
     const JSZipMod = await import('jszip');
-    const JSZip = JSZipMod.default || JSZipMod;
+    const JSZip = (JSZipMod.default ?? JSZipMod) as unknown as typeof import('jszip');
     const zip = new JSZip();
     for (const f of files) {
       zip.file(f.relPath, f.bytes);

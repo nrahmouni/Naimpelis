@@ -392,6 +392,145 @@ export function buildHostedTizenLauncherAssets(
   return { indexHtml, appCss, mainJs };
 }
 
+/**
+ * Generates an ES5-safe Samsung Tizen launcher specifically for Antena 3 Direct
+ * (official Antena 3 orange branding, launches straight into /tv/antena3?platform=tizen).
+ */
+export function buildAntena3TizenLauncherAssets(
+  targetOrigin: string
+): HostedTizenLauncherAssets {
+  const safeOrigin = String(targetOrigin || 'https://tvriffan.ai.studio').replace(/\/+$/, '');
+  const directUrl = `${safeOrigin}/tv/antena3?platform=tizen`;
+  const healthUrl = `${safeOrigin}/api/health`;
+
+  const appCss = [
+    'html, body {',
+    '  margin: 0; padding: 0; width: 100%; height: 100%;',
+    '  background-color: #0B0C10; color: #ffffff;',
+    '  font-family: Arial, Helvetica, sans-serif; overflow: hidden;',
+    '}',
+    '.wrap {',
+    '  display: -webkit-flex; display: flex;',
+    '  -webkit-flex-direction: column; flex-direction: column;',
+    '  -webkit-align-items: center; align-items: center;',
+    '  -webkit-justify-content: center; justify-content: center;',
+    '  width: 100%; height: 100%; text-align: center; padding: 48px; box-sizing: border-box;',
+    '  background: radial-gradient(circle at 50% 38%, rgba(255, 94, 26, 0.24) 0%, #0B0C10 65%);',
+    '}',
+    '.logo {',
+    '  width: 148px; height: 148px; border-radius: 30px; margin-bottom: 24px;',
+    '  box-shadow: 0 22px 64px rgba(255, 94, 26, 0.4);',
+    '}',
+    'h1 { font-size: 42px; margin: 0 0 10px 0; color: #ffffff; }',
+    '#status-msg { font-size: 22px; color: #fed7aa; margin: 0 0 28px 0; max-width: 760px; }',
+    'button {',
+    '  min-width: 280px; height: 64px; padding: 0 32px; font-size: 22px; font-weight: 700;',
+    '  border-radius: 14px; border: 2px solid #fb923c; background-color: #FF5E1A; color: #ffffff; cursor: pointer;',
+    '}',
+    'button:focus { outline: 3px solid #ffffff; background-color: #ea580c; }',
+  ].join('\n');
+
+  const mainJs = [
+    'window.onload = function () {',
+    `  var baseOrigin = ${JSON.stringify(safeOrigin)};`,
+    `  var targetUrl = ${JSON.stringify(directUrl)};`,
+    '  var manifestUrl = baseOrigin + "/api/tv/bootstrap-manifest";',
+    `  var healthUrl = ${JSON.stringify(healthUrl)};`,
+    '  var statusEl = document.getElementById("status-msg");',
+    '  var btn = document.getElementById("btn-open");',
+    '  var attempts = 0;',
+    '  var maxAttempts = 4;',
+    '  var launched = false;',
+    '',
+    '  function goNow() {',
+    '    if (launched) return;',
+    '    launched = true;',
+    '    var sep = targetUrl.indexOf("?") === -1 ? "?_t=" : "&_t=";',
+    '    window.location.replace(targetUrl + sep + Date.now());',
+    '  }',
+    '',
+    '  try {',
+    '    if (window.tizen && window.tizen.tvinputdevice && window.tizen.tvinputdevice.registerKeyBatch) {',
+    '      window.tizen.tvinputdevice.registerKeyBatch(["MediaPlayPause","MediaPlay","MediaPause","ChannelUp","ChannelDown"]);',
+    '    }',
+    '  } catch (e) {}',
+    '',
+    '  if (btn) { btn.onclick = goNow; if (btn.focus) btn.focus(); }',
+    '  document.addEventListener("keydown", function (e) {',
+    '    var code = e.keyCode || e.which;',
+    '    if (code === 13 || code === 23) goNow();',
+    '    else if (code === 10009) {',
+    '      try { window.tizen && window.tizen.application && window.tizen.application.getCurrentApplication().exit(); } catch (err) {}',
+    '    }',
+    '  });',
+    '',
+    '  function probeServer() {',
+    '    if (launched) return;',
+    '    attempts += 1;',
+    '    if (statusEl) statusEl.textContent = attempts === 1 ? "Sintonizando Antena 3 HD..." : "Reconectando Wi-Fi TV (" + attempts + "/" + maxAttempts + ")...";',
+    '    var probeUrl = attempts === 1 ? manifestUrl : healthUrl;',
+    '    try {',
+    '      var xhr = new XMLHttpRequest();',
+    '      xhr.open("GET", probeUrl + "?_=" + Date.now(), true);',
+    '      xhr.timeout = 5500;',
+    '      xhr.onreadystatechange = function () {',
+    '        if (xhr.readyState !== 4 || launched) return;',
+    '        if (xhr.status >= 200 && xhr.status < 400) {',
+    '          try {',
+    '            if (xhr.responseText && xhr.responseText.indexOf("publishedOrigin") !== -1) {',
+    '              var cfg = JSON.parse(xhr.responseText);',
+    '              if (cfg && cfg.publishedOrigin) {',
+    '                targetUrl = String(cfg.publishedOrigin).replace(/\\/+$/, "") + "/tv/antena3?platform=tizen";',
+    '              }',
+    '            }',
+    '          } catch (pe) {}',
+    '          if (statusEl) statusEl.textContent = "Conectado. Abriendo Antena 3...";',
+    '          setTimeout(goNow, 150);',
+    '        } else if (attempts < maxAttempts) {',
+    '          setTimeout(probeServer, 1100);',
+    '        } else {',
+    '          goNow();',
+    '        }',
+    '      };',
+    '      xhr.onerror = function () {',
+    '        if (attempts < maxAttempts) setTimeout(probeServer, 1200);',
+    '        else if (statusEl) statusEl.textContent = "Sin conexion. Revisa el Wi-Fi de la TV y pulsa OK.";',
+    '      };',
+    '      xhr.ontimeout = function () {',
+    '        if (attempts < maxAttempts) setTimeout(probeServer, 1000);',
+    '        else goNow();',
+    '      };',
+    '      xhr.send();',
+    '    } catch (err) { goNow(); }',
+    '  }',
+    '  probeServer();',
+    '};',
+  ].join('\n');
+
+  const indexHtml = [
+    '<!DOCTYPE html>',
+    '<html lang="es">',
+    '<head>',
+    '  <meta charset="UTF-8" />',
+    '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+    '  <title>Antena 3</title>',
+    '  <link rel="stylesheet" href="app.css" />',
+    '  <script src="main.js"></script>',
+    '</head>',
+    '<body bgcolor="#0B0C10" text="#FFFFFF">',
+    '  <div class="wrap">',
+    '    <img src="icon.png" alt="Antena 3" class="logo" />',
+    '    <h1>Antena 3 HD</h1>',
+    '    <p id="status-msg">Iniciando emisión directa...</p>',
+    '    <button id="btn-open" autofocus>Ver Antena 3 ahora</button>',
+    '  </div>',
+    '</body>',
+    '</html>',
+  ].join('\n');
+
+  return { indexHtml, appCss, mainJs };
+}
+
 // Fallback minimal valid 1x1 dark purple PNG (base64 decoded cleanly without Canvas/DOM if running in Node)
 const MINIMAL_FALLBACK_PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAALElEQVQYV2N8//79fwYGBgZGRkZGBhQAF0NWDWQ2VjV4Q0NDBY4U7hSgAwAA3h0M7M7uU2QAAAAASUVORK5CYII=';
@@ -516,7 +655,7 @@ export async function buildTizenWgtArchive(
 
   onProgress?.('Inicializando empaquetador JSZip...', 8);
   const JSZipMod = await import('jszip');
-  const JSZip = JSZipMod.default || JSZipMod;
+  const JSZip = (JSZipMod.default ?? JSZipMod) as unknown as typeof import('jszip');
   const zip = new JSZip();
 
   onProgress?.('Generando manifiesto config.xml...', 18);

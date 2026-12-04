@@ -1,7 +1,6 @@
 import type { IncomingMessage, Server as HttpServer } from 'http';
 import type { Duplex } from 'stream';
 import {
-  GoogleGenAI,
   Modality,
   Type,
   type FunctionDeclaration,
@@ -16,6 +15,7 @@ import {
   searchTmdbTitlesRanked,
 } from './voiceAssistant.ts';
 import { searchMusicCatalog } from '../services/riffanMusicService.ts';
+import { getLiveGenAiClient, isPaidAiFeaturesEnabled } from './aiStudio/shared.ts';
 import { logger } from '../utils/logger.ts';
 
 export interface GeminiLiveDeps {
@@ -126,18 +126,7 @@ const LIVE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   },
 ];
 
-function createGeminiClient(): GoogleGenAI | null {
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
+const GEMINI_LIVE_MODEL = 'gemini-4-live';
 
 function sendJson(ws: WebSocket, payload: Record<string, unknown>) {
   if (ws.readyState === WebSocket.OPEN) {
@@ -157,8 +146,17 @@ export function setupGeminiLiveWebSocket(
     const lang = String(reqUrl.searchParams.get('lang') || 'es').toLowerCase().slice(0, 2);
     const activeMedia = String(reqUrl.searchParams.get('activeMedia') || '').slice(0, 120);
 
-    const ai = createGeminiClient();
-    if (!ai) {
+    if (!isPaidAiFeaturesEnabled()) {
+      sendJson(clientWs, {
+        error: 'Modo ahorro activo: usando asistente de voz local gratuito.',
+        fallback: true,
+      });
+      clientWs.close();
+      return;
+    }
+
+    const liveAi = getLiveGenAiClient();
+    if (!liveAi) {
       sendJson(clientWs, {
         error: 'GEMINI_API_KEY missing on server; fallback REST voice mode active.',
         fallback: true,
@@ -392,8 +390,8 @@ export function setupGeminiLiveWebSocket(
     };
 
     try {
-      liveSession = await ai.live.connect({
-        model: 'gemini-3.8-live',
+      liveSession = await liveAi.live.connect({
+        model: GEMINI_LIVE_MODEL,
         config: {
           responseModalities: [Modality.AUDIO],
           speechConfig: {
@@ -417,7 +415,7 @@ Reglas clave de herramientas:
         callbacks: {
           onopen: () => {
             if (!isClosed) {
-              sendJson(clientWs, { ready: true, model: 'gemini-3.8-live' });
+              sendJson(clientWs, { ready: true, model: GEMINI_LIVE_MODEL });
             }
           },
           onmessage: async (message: LiveServerMessage) => {

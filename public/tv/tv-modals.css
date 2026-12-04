@@ -22,15 +22,16 @@
 }
 .tv-card:focus,
 .tv-card:hover {
-  -webkit-transform: scale(1.05);
-  transform: scale(1.05);
+  -webkit-transform: translate3d(0, -4px, 0) scale(1.038);
+  transform: translate3d(0, -4px, 0) scale(1.038);
   border-color: #FFFFFF;
+  background: #161124;
   z-index: 6;
 }
 html.is-smart-tv .tv-card:focus,
 html.is-smart-tv .tv-card:hover {
-  -webkit-transform: none !important;
-  transform: none !important;
+  -webkit-transform: translate3d(0, -3px, 0) scale(1.028) !important;
+  transform: translate3d(0, -3px, 0) scale(1.028) !important;
   border-color: #FFFFFF;
   background: #171226;
 }
