@@ -22,6 +22,7 @@ import {
 import { computeBootcampDayStages } from '../engine/guidanceEngine';
 import { stripBootcampSessionPrefix } from '../engine/navigationModel';
 import type { LabExecutionController } from '../engine/sandboxRunner';
+import type { CompilerDiagnostic, ConsoleLogEntry, TestCaseResult } from '../types';
 import { withLearningActivity, withStudyTimeAdded } from '../hooks/useReactLabSync';
 import { BootcampExamStage } from './bootcamp/BootcampExamStage';
 import { BootcampOverview } from './bootcamp/BootcampOverview';
@@ -65,8 +66,23 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
     const [quizAnswers, setQuizAnswers] = useState<Record<string, string>>({});
     const [writtenAnswer, setWrittenAnswer] = useState<string>('');
     const [codeFiles, setCodeFiles] = useState<Record<string, string>>({});
-    const [activeCodeFile, setActiveCodeFile] = useState<string>('domain/orders.ts');
+    const [activeCodeFile, setActiveCodeFile] = useState<string>('App.tsx');
     const [runningSandbox, setRunningSandbox] = useState<boolean>(false);
+    const [sandboxResults, setSandboxResults] = useState<
+      Record<
+        string,
+        {
+          passed: boolean;
+          tests: TestCaseResult[];
+          logs: ConsoleLogEntry[];
+          diagnostics: CompilerDiagnostic[];
+          errorMessage?: string;
+        }
+      >
+    >({});
+    const [miniGameCompletedByDay, setMiniGameCompletedByDay] = useState<Record<number, boolean>>({});
+    const [resetNonce, setResetNonce] = useState<number>(0);
+    const loadedActivityKeyRef = useRef<string | null>(null);
     const [localError, setLocalError] = useState<string | null>(null);
     const [examQuestionIdx, setExamQuestionIdx] = useState<number>(0);
 
@@ -170,6 +186,12 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
     }, [activeStage, currentLesson, readLessonIds]);
 
     useEffect(() => {
+      const restoreKey = `${selectedDay}:${activeActivity.id}:${resetNonce}`;
+      if (loadedActivityKeyRef.current === restoreKey) {
+        return;
+      }
+      loadedActivityKeyRef.current = restoreKey;
+
       const saved = sessionRecord.activities?.[activeActivity.id];
       setHintsShown(0);
       setLocalError(null);
@@ -189,6 +211,7 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
             : activeActivity.starterFiles || {};
         setCodeFiles(files);
         const first =
+          (files['App.tsx'] ? 'App.tsx' : undefined) ||
           Object.keys(files).find((k) => k.startsWith('domain/')) ||
           Object.keys(files)[0] ||
           'App.tsx';
@@ -196,12 +219,11 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
       } else {
         setWrittenAnswer(saved?.lastAnswerText || '');
       }
-    }, [activeActivity, sessionRecord.activities]);
+    }, [activeActivity, resetNonce, selectedDay, sessionRecord.activities]);
 
     useEffect(() => {
       if (
         viewMode !== 'session' ||
-        !bootcamp.enrolled ||
         !sessionRecord.unlocked ||
         sessionRecord.paused
       ) {
@@ -236,7 +258,6 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
       }, 10_000);
       return () => clearInterval(timer);
     }, [
-      bootcamp.enrolled,
       selectedDay,
       sessionRecord.paused,
       sessionRecord.unlocked,
@@ -365,7 +386,22 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
         const now = Date.now();
         updateLabState(
           (prev) => {
-            const curSession = prev.bootcamp.sessions[String(selectedDay)]!;
+            const curSession: BootcampSessionRecord = prev.bootcamp.sessions[String(selectedDay)] || {
+              day: selectedDay,
+              unlocked: true,
+              startedAt: now,
+              completedAt: null,
+              paused: false,
+              timeSpentSec: 0,
+              theoryScore: null,
+              practiceScore: null,
+              examScore: null,
+              overallScore: null,
+              passed: false,
+              currentActivityId: activity.id,
+              activities: {},
+              updatedAt: now,
+            };
             const prevAct = curSession.activities[activity.id] || {
               activityId: activity.id,
               phase: activity.phase,
@@ -517,6 +553,16 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
             networkMode: 'fast',
             iframeContainer: sandboxHostRef.current,
           });
+          setSandboxResults((prev) => ({
+            ...prev,
+            [activeActivity.id]: {
+              passed: outcome.ok,
+              tests: outcome.tests,
+              logs: outcome.logs,
+              diagnostics: outcome.diagnostics,
+              errorMessage: outcome.errorMessage,
+            },
+          }));
           const evaluation = evaluateCodeExecutionOutcome({
             ok: outcome.ok,
             tests: outcome.tests,
@@ -587,8 +633,21 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
     }, []);
 
     const handleResetStarterCode = useCallback(() => {
-      setCodeFiles(activeActivity.starterFiles || {});
-    }, [activeActivity.starterFiles]);
+      const starter = activeActivity.starterFiles || {};
+      setCodeFiles(starter);
+      setSandboxResults((prev) => {
+        const next = { ...prev };
+        delete next[activeActivity.id];
+        return next;
+      });
+      setResetNonce((n) => n + 1);
+    }, [activeActivity.id, activeActivity.starterFiles]);
+
+    const handleCompleteMiniGame = useCallback((day: number, passed: boolean) => {
+      if (passed) {
+        setMiniGameCompletedByDay((prev) => ({ ...prev, [day]: true }));
+      }
+    }, []);
 
     const handleLoadReferenceAndRun = useCallback(
       (refFiles: Record<string, string>) => {
@@ -732,6 +791,8 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
                 codeFiles={codeFiles}
                 activeCodeFile={activeCodeFile}
                 runningSandbox={runningSandbox}
+                sandboxResult={sandboxResults[activeActivity.id] || null}
+                miniGameCompleted={Boolean(miniGameCompletedByDay[selectedDay])}
                 writtenAnswer={writtenAnswer}
                 quizAnswers={quizAnswers}
                 sandboxHostRef={sandboxHostRef}
@@ -744,6 +805,7 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
                 onResetStarterCode={handleResetStarterCode}
                 onLoadReferenceAndRun={handleLoadReferenceAndRun}
                 onRunCoding={() => void handleRunCodingActivity()}
+                onCompleteMiniGame={(passed) => handleCompleteMiniGame(selectedDay, passed)}
                 onSetWrittenAnswer={setWrittenAnswer}
                 onSubmitWritten={handleSubmitWrittenActivity}
                 onSelectQuizOption={handleSelectQuizOption}

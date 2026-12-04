@@ -44,7 +44,7 @@ export const BootcampReviewStage: React.FC<BootcampReviewStageProps> = memo(
             <p className="mt-1 text-xs rl-text-secondary">
               {sessionRecord.passed
                 ? 'Has superado el umbral mínimo (≥ 65/100) en todas las áreas del día.'
-                : 'Completa las etapas pendientes con una media ≥ 65/100 para desbloquear el siguiente día.'}
+                : 'Completa las etapas pendientes con una media ≥ 65/100 (exploración abierta: puedes saltar a cualquier otro día cuando quieras).'}
             </p>
           </div>
 
@@ -149,22 +149,25 @@ export const BootcampReviewStage: React.FC<BootcampReviewStageProps> = memo(
             <AcademyButton variant="primary" size="md" onClick={onGenerateFinalReport}>
               Emitir Informe Final (14 Dimensiones)
             </AcademyButton>
-          ) : sessionRecord.passed ? (
-            <AcademyButton
-              variant="primary"
-              size="md"
-              onClick={() => onAdvanceNextDay((selectedDay + 1) as 1 | 2 | 3 | 4 | 5 | 6)}
-            >
-              Continuar al Día {selectedDay + 1} →
-            </AcademyButton>
           ) : (
-            <AcademyButton
-              variant="primary"
-              size="md"
-              onClick={() => onSwitchStage(dayStages.recommendedStage)}
-            >
-              Volver a etapa recomendada
-            </AcademyButton>
+            <div className="flex flex-wrap items-center gap-2">
+              {!sessionRecord.passed && (
+                <AcademyButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onSwitchStage(dayStages.recommendedStage)}
+                >
+                  Volver a etapa recomendada
+                </AcademyButton>
+              )}
+              <AcademyButton
+                variant="primary"
+                size="md"
+                onClick={() => onAdvanceNextDay((selectedDay + 1) as 1 | 2 | 3 | 4 | 5 | 6)}
+              >
+                Continuar al Día {selectedDay + 1} →
+              </AcademyButton>
+            </div>
           )}
         </div>
       </AcademyCard>

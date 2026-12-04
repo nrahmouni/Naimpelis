@@ -328,6 +328,56 @@
   color: var(--rl-danger-text);
 }
 
+/* Crisp WCAG AA+ syntax token colors inside CodeViewer on light surfaces */
+.rtv-react-lab-root.rl-theme-light .rl-code-surface .text-pink-400 {
+  color: #be185d;
+}
+.rtv-react-lab-root.rl-theme-light .rl-code-surface .text-cyan-300 {
+  color: #0e7490;
+}
+.rtv-react-lab-root.rl-theme-light .rl-code-surface .text-red-400 {
+  color: #b91c1c;
+}
+.rtv-react-lab-root.rl-theme-light .rl-code-surface .text-amber-300 {
+  color: #b45309;
+}
+.rtv-react-lab-root.rl-theme-light .rl-code-surface .text-violet-400 {
+  color: #6d28d9;
+}
+.rtv-react-lab-root.rl-theme-light .rl-code-surface .text-emerald-300,
+.rtv-react-lab-root.rl-theme-light .rl-code-surface .text-emerald-400 {
+  color: #047857;
+}
+.rtv-react-lab-root.rl-theme-light .rl-code-surface .text-blue-300 {
+  color: #1d4ed8;
+}
+.rtv-react-lab-root.rl-theme-light .rl-code-surface .text-gray-500 {
+  color: #475569;
+}
+
+/* Preserve dark VS Code workbench contrast even when page theme is light */
+.rtv-react-lab-root.rl-theme-light .rl-vscode-shell .text-emerald-300 {
+  color: #6ee7b7;
+}
+.rtv-react-lab-root.rl-theme-light .rl-vscode-shell .text-emerald-400 {
+  color: #34d399;
+}
+.rtv-react-lab-root.rl-theme-light .rl-vscode-shell .text-red-300 {
+  color: #fca5a5;
+}
+.rtv-react-lab-root.rl-theme-light .rl-vscode-shell .text-amber-300 {
+  color: #fcd34d;
+}
+.rtv-react-lab-root.rl-theme-light .rl-vscode-shell .text-amber-200 {
+  color: #fde68a;
+}
+.rtv-react-lab-root.rl-theme-light .rl-vscode-shell .text-cyan-300 {
+  color: #67e8f9;
+}
+.rtv-react-lab-root.rl-theme-light .rl-vscode-shell .text-purple-300 {
+  color: #d8b4fe;
+}
+
 .rtv-react-lab-root .font-mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }

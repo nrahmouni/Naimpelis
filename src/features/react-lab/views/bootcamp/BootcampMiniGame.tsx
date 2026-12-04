@@ -1,21 +1,27 @@
-import React, { memo, useState } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import { AcademyButton, AcademyCard, StatusLabel } from '../../components/ui';
 import { CodeViewer } from '../../components/CodeViewer';
 import type { CognitiveMiniGame } from '../../data/angularBridgeCurriculum';
 
 interface BootcampMiniGameProps {
   game: CognitiveMiniGame;
+  initialPassed?: boolean;
   onCompleted?: (passed: boolean) => void;
   className?: string;
 }
 
 export const BootcampMiniGame: React.FC<BootcampMiniGameProps> = memo(
-  ({ game, onCompleted, className = '' }) => {
+  ({ game, initialPassed = false, onCompleted, className = '' }) => {
     const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
     const [submitted, setSubmitted] = useState<boolean>(false);
 
+    useEffect(() => {
+      setSelectedOptionId(null);
+      setSubmitted(false);
+    }, [game.id]);
+
     const selectedOption = game.options.find(o => o.id === selectedOptionId);
-    const isPassed = Boolean(submitted && selectedOption?.isCorrect);
+    const isPassed = Boolean((submitted && selectedOption?.isCorrect) || initialPassed);
 
     const handleSelectOption = (id: string) => {
       if (submitted) return;
@@ -25,9 +31,8 @@ export const BootcampMiniGame: React.FC<BootcampMiniGameProps> = memo(
     const handleSubmit = () => {
       if (!selectedOptionId) return;
       setSubmitted(true);
-      if (selectedOption?.isCorrect && onCompleted) {
-        onCompleted(true);
-      }
+      const passedNow = Boolean(selectedOption?.isCorrect);
+      onCompleted?.(passedNow);
     };
 
     const handleReset = () => {
@@ -38,29 +43,29 @@ export const BootcampMiniGame: React.FC<BootcampMiniGameProps> = memo(
     return (
       <div className={`space-y-4 ${className}`}>
         <AcademyCard className="p-5 md:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--rl-border)] pb-3">
+          <div className="rl-border-b flex flex-wrap items-center justify-between gap-2 pb-3">
             <div>
-              <div className="flex items-center gap-2 text-xs font-semibold text-purple-400">
+              <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--rl-accent-text)' }}>
                 <span>🎮 Bloque 4 · Mini-Juego de Fijación Cognitiva</span>
                 <span>·</span>
                 <span className="font-mono">{game.category}</span>
               </div>
-              <h3 className="text-base font-bold text-[var(--rl-text-primary)] mt-0.5">
+              <h3 className="text-base font-bold rl-text-primary mt-0.5">
                 {game.title}
               </h3>
             </div>
 
-            <StatusLabel tone={submitted ? (isPassed ? 'success' : 'warning') : 'neutral'}>
-              {submitted ? (isPassed ? 'Superado ✓' : 'Respuesta Incorrecta') : 'En curso'}
+            <StatusLabel tone={isPassed ? 'success' : submitted ? 'warning' : 'neutral'}>
+              {isPassed ? 'Superado ✓' : submitted ? 'Respuesta Incorrecta' : 'En curso'}
             </StatusLabel>
           </div>
 
-          <p className="text-xs text-[var(--rl-text-primary)] leading-relaxed">
+          <p className="text-xs rl-text-primary leading-relaxed">
             {game.scenario}
           </p>
 
           <div>
-            <span className="text-[11px] font-semibold text-red-400 block mb-1">
+            <span className="text-[11px] font-semibold block mb-1" style={{ color: 'var(--rl-danger-text)' }}>
               Código con Defecto Oculto:
             </span>
             <CodeViewer
@@ -72,23 +77,23 @@ export const BootcampMiniGame: React.FC<BootcampMiniGameProps> = memo(
           </div>
 
           <div className="space-y-2 pt-2">
-            <span className="text-xs font-semibold text-[var(--rl-text-primary)] block">
+            <span className="text-xs font-semibold rl-text-primary block">
               {game.question}
             </span>
 
             <div className="space-y-2">
               {game.options.map(opt => {
                 const isSelected = selectedOptionId === opt.id;
-                let optionClasses = 'border-[var(--rl-border)] hover:border-[var(--rl-border-strong)]';
+                let optionClasses = 'rl-interactive-tile rl-text-primary';
 
                 if (submitted) {
                   if (opt.isCorrect) {
-                    optionClasses = 'border-emerald-500 bg-emerald-950/20 text-emerald-300';
+                    optionClasses = 'rl-tone-success';
                   } else if (isSelected && !opt.isCorrect) {
-                    optionClasses = 'border-red-500 bg-red-950/20 text-red-300';
+                    optionClasses = 'rl-tone-danger';
                   }
                 } else if (isSelected) {
-                  optionClasses = 'border-[var(--rl-accent)] bg-[var(--rl-accent-soft)] text-[var(--rl-accent-text)]';
+                  optionClasses = 'rl-interactive-tile-active rl-text-primary';
                 }
 
                 return (
@@ -106,9 +111,8 @@ export const BootcampMiniGame: React.FC<BootcampMiniGameProps> = memo(
                       <div>{opt.text}</div>
                       {submitted && (isSelected || opt.isCorrect) && (
                         <div
-                          className={`text-[11px] ${
-                            opt.isCorrect ? 'text-emerald-400 font-medium' : 'text-red-400'
-                          }`}
+                          className="text-[11px] font-medium"
+                          style={{ color: opt.isCorrect ? 'var(--rl-success-text)' : 'var(--rl-danger-text)' }}
                         >
                           {opt.explanation}
                         </div>
@@ -134,15 +138,15 @@ export const BootcampMiniGame: React.FC<BootcampMiniGameProps> = memo(
           ) : (
             <div className="space-y-4 pt-2">
               {isPassed ? (
-                <div className="bg-emerald-950/20 border border-emerald-500/30 rounded-xl p-4 space-y-3">
-                  <div className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                <div className="rl-tone-success rounded-xl border p-4 space-y-3">
+                  <div className="text-xs font-bold flex items-center gap-1.5">
                     <span>🎉</span> ¡Diagnóstico Correcto! Has cazado el bug.
                   </div>
-                  <p className="text-xs text-gray-300">
+                  <p className="text-xs rl-text-primary">
                     {game.architecturalTakeaway}
                   </p>
                   <div>
-                    <span className="text-[11px] font-semibold text-emerald-400 block mb-1">
+                    <span className="text-[11px] font-semibold block mb-1" style={{ color: 'var(--rl-success-text)' }}>
                       Solución Refactorizada Canónica:
                     </span>
                     <CodeViewer
@@ -154,8 +158,8 @@ export const BootcampMiniGame: React.FC<BootcampMiniGameProps> = memo(
                   </div>
                 </div>
               ) : (
-                <div className="bg-red-950/20 border border-red-500/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-xs text-red-300">
+                <div className="rl-tone-danger rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs">
                     No es la causa raíz del problema. Analiza el ciclo de render o estabilidad referencial e inténtalo de nuevo.
                   </div>
                   <AcademyButton variant="secondary" size="sm" onClick={handleReset}>

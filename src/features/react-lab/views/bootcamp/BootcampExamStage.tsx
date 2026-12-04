@@ -181,6 +181,7 @@ export const BootcampExamStage: React.FC<BootcampExamStageProps> = memo(
                         <button
                           key={opt.id}
                           type="button"
+                          aria-pressed={selected}
                           onClick={() => onSelectQuizOption(q.id, opt.id)}
                           className={`w-full rounded-lg border px-4 py-2.5 text-left text-xs rl-text-primary transition-colors ${
                             selected ? 'rl-interactive-tile-active' : 'rl-interactive-tile'

@@ -1,5 +1,5 @@
 import React, { memo, useMemo, useState } from 'react';
-import type { LabChallengeProgress } from '../../../../shared/reactLabMerge';
+import type { ChallengeProgressRecord } from '../../../../shared/reactLabMerge';
 import { DependencyGraphSvg } from '../../components/DependencyGraphSvg';
 import { PanelErrorBoundary } from '../../components/PanelErrorBoundary';
 import { AcademyButton, AcademyCard } from '../../components/ui';
@@ -10,7 +10,7 @@ interface WorkspaceLeftPanelProps {
   activeChallenge: ChallengeScenario;
   activeFile: string;
   currentAudit: AstAuditReport;
-  challengeProgress: LabChallengeProgress | undefined;
+  challengeProgress: ChallengeProgressRecord | undefined;
   leftTab: LeftPanelTab;
   onChangeLeftTab: (tab: LeftPanelTab) => void;
   onCollapse: () => void;

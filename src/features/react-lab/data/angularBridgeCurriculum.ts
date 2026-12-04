@@ -56,6 +56,7 @@ export interface TieredChallengeSpec {
   hints: [string, string, string]; // Hint 1: Concept, Hint 2: Skeleton, Hint 3: Full Annotated Code
   starterCode: string;
   solutionCode: string;
+  testCode: string;
   testCases: { name: string; assertion: string }[];
 }
 
@@ -287,39 +288,93 @@ export const SearchPage = () => {
       architecturalTakeaway: 'En React, cualquier objeto o función literal dentro de la función componente es una NUEVA instancia en cada render. Si pasas props a hijos optimizados, asegúrate de que tengan estabilidad referencial.',
     },
     safetyNets: {
-      'd1-c1': {
-        challengeId: 'd1-c1',
-        angularSolution: `// Solución Mental en Angular
+      'd1-p1': {
+        challengeId: 'd1-p1',
+        angularSolution: `// Solución Mental en Angular (Signals)
 @Component({
+  standalone: true,
   template: \`
-    <div>
-      <button (click)="toggle()">Alternar</button>
-      @if (isOpen()) { <p>Visible</p> }
-    </div>
+    <div>Total tareas: {{ tasks().length }}</div>
+    <input [value]="text()" (input)="text.set($any($event.target).value)" />
+    <button (click)="addTask()">Añadir</button>
+    @for (t of tasks(); track t.id) { <li>{{ t.title }}</li> }
   \`
 })
-export class ToggleComp {
-  isOpen = signal(false);
-  toggle() { this.isOpen.update(v => !v); }
+export class TaskListComp {
+  tasks = signal<{ id: string; title: string }[]>([]);
+  text = signal('');
+  addTask() {
+    this.tasks.update(prev => [...prev, { id: crypto.randomUUID(), title: this.text().trim() }]);
+    this.text.set('');
+  }
 }`,
         mentalTranspilationSteps: [
-          'Paso 1: Reemplazar el decorador @Component por un componente funcional: export const Toggle: React.FC = () => { ... }',
-          'Paso 2: Reemplazar el signal `isOpen` por `const [isOpen, setIsOpen] = useState(false)`',
-          'Paso 3: Convertir el método toggle() en una arrow function: const handleToggle = () => setIsOpen(prev => !prev)',
-          'Paso 4: En el retorno JSX, sustituir @if por `{isOpen && <p>Visible</p>}`',
+          'Paso 1: Reemplazar los signals `tasks` y `text` por `useState<Task[]>([])` y `useState("")`',
+          'Paso 2: Convertir `@for (...; track t.id)` en `tasks.map(t => <li key={t.id}>{t.title}</li>)`',
+          'Paso 3: En el submit del formulario usar `e.preventDefault()` y actualización inmutable `[...prev, nuevo]`',
         ],
-        reactIdiomaticSolution: `export const Toggle: React.FC = () => {
-  const [isOpen, setIsOpen] = useState(false);
-  return (
-    <div>
-      <button type="button" onClick={() => setIsOpen(prev => !prev)}>Alternar</button>
-      {isOpen && <p>Visible</p>}
-    </div>
-  );
+        reactIdiomaticSolution: `const [tasks, setTasks] = useState<Task[]>([]);
+const [text, setText] = useState('');
+const handleAddTask = (e: React.FormEvent) => {
+  e.preventDefault();
+  if (!text.trim()) return;
+  setTasks(prev => [...prev, { id: crypto.randomUUID(), title: text.trim() }]);
+  setText('');
 };`,
         keyDifferencesExplained: [
-          'No hay clase ni `this.`',
-          'Las actualizaciones de estado funcionales (prev => !prev) garantizan consistencia en concurrencia',
+          'No existe `this.` ni decoradores `@Component`; la función retorna JSX directamente.',
+          'Cada mutación de array debe crear una nueva referencia para que React reconcilie la lista.',
+        ],
+      },
+      'd1-p2': {
+        challengeId: 'd1-p2',
+        angularSolution: `// Angular Signals + computed()
+export class CatalogComp {
+  search = signal('');
+  category = signal('ALL');
+  sortBy = signal<'name' | 'price'>('name');
+  filtered = computed(() =>
+    this.products().filter(p => p.name.toLowerCase().includes(this.search().toLowerCase()))
+  );
+}`,
+        mentalTranspilationSteps: [
+          'Paso 1: Sustituir los tres `signal(...)` por tres `useState(...)`',
+          'Paso 2: Sustituir `computed(...)` por `useMemo(() => ..., [initialProducts, search, category, sortBy])`',
+          'Paso 3: Renderizar estado vacío con operador ternario `filteredProducts.length === 0 ? ... : ...`',
+        ],
+        reactIdiomaticSolution: `const filteredProducts = useMemo(() => {
+  const q = search.toLowerCase().trim();
+  return initialProducts
+    .filter(p => p.name.toLowerCase().includes(q) && (category === 'ALL' || p.category === category))
+    .sort((a, b) => sortBy === 'name' ? a.name.localeCompare(b.name) : a.price - b.price);
+}, [initialProducts, search, category, sortBy]);`,
+        keyDifferencesExplained: [
+          'Jamás sincronices una lista filtrada dentro de un `useEffect`; calcúlala siempre durante el render.',
+        ],
+      },
+      'd1-p3': {
+        challengeId: 'd1-p3',
+        angularSolution: `// Angular OnPush TreeNode
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: '<input type="checkbox" [checked]="isSelected()" (change)="toggle.emit(node.id)" />'
+})
+export class TreeNodeComp { ... }`,
+        mentalTranspilationSteps: [
+          'Paso 1: Envolver `TreeNode` en `React.memo(...)` (homólogo de `OnPush`)',
+          'Paso 2: Estabilizar `handleToggle` con `useCallback(..., [])` usando actualización funcional',
+          'Paso 3: Devolver siempre un `new Set(prev)` inmutable para que `React.memo` compare referencias correctamente',
+        ],
+        reactIdiomaticSolution: `const handleToggle = useCallback((id: string) => {
+  setSelectedIds(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+}, []);`,
+        keyDifferencesExplained: [
+          '`useCallback(..., [])` conserva la misma identidad de función entre renders.',
         ],
       },
     },
@@ -345,10 +400,10 @@ export class ToggleComp {
         starterCode: `import React, { useState } from 'react';
 
 export const TaskList: React.FC = () => {
-  // TODO: Define el estado para la lista de tareas y para el texto actual
+  // Paso 1: Define el estado para la lista de tareas y para el texto actual
   return (
     <div className="p-4">
-      {/* TODO: Implementa el input, botón y lista */}
+      {/* Implementa el input, botón y lista */}
     </div>
   );
 };`,
@@ -392,6 +447,46 @@ export const TaskList: React.FC = () => {
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { TaskList } from './App';
+
+describe('Día 1 Nivel 1 · TaskList Inmutable', () => {
+  it('renderiza el contador inicial en 0 y añade una tarea sin mutar', async () => {
+    const view = render(React.createElement(TaskList));
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('0');
+    });
+    const input = view.container.querySelector('input');
+    const form = view.container.querySelector('form');
+    expect(input).toBeTruthy();
+    expect(form).toBeTruthy();
+    fireEvent.change(input, { target: { value: 'Dominar JSX' } });
+    fireEvent.submit(form);
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('Dominar JSX');
+      expect(view.container.textContent).toContain('1');
+    });
+  });
+
+  it('ignora envíos vacíos y limpia el input tras añadir', async () => {
+    const view = render(React.createElement(TaskList));
+    await waitFor(() => expect(view.container.querySelector('input')).toBeTruthy());
+    const input = view.container.querySelector('input');
+    const form = view.container.querySelector('form');
+    fireEvent.change(input, { target: { value: '   ' } });
+    fireEvent.submit(form);
+    await waitFor(() => {
+      expect(view.container.querySelectorAll('li').length).toBe(0);
+    });
+    fireEvent.change(input, { target: { value: 'Repasar keys' } });
+    fireEvent.submit(form);
+    await waitFor(() => {
+      expect(view.container.querySelectorAll('li').length).toBe(1);
+      expect(input.value).toBe('');
+    });
+  });
+});`,
         testCases: [
           { name: 'Añade nueva tarea sin mutar array', assertion: 'tasks.length incrementa en 1 y no comparte referencia previa' },
           { name: 'Keys estables', assertion: 'Cada li cuenta con id único determinista' },
@@ -419,7 +514,7 @@ export const TaskList: React.FC = () => {
 export interface Product { id: string; name: string; category: string; price: number; }
 
 export const ProductCatalog: React.FC<{ initialProducts: Product[] }> = ({ initialProducts }) => {
-  // TODO: Implementar filtros y estado derivado
+  // Paso 1: Implementar filtros y estado derivado
   return <div>Catálogo</div>;
 };`,
         solutionCode: `import React, { useState, useMemo } from 'react';
@@ -482,6 +577,45 @@ export const ProductCatalog: React.FC<{ initialProducts: Product[] }> = ({ initi
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { ProductCatalog } from './App';
+
+const SAMPLE = [
+  { id: '1', name: 'Teclado Mecánico', category: 'TECH', price: 120 },
+  { id: '2', name: 'Lámpara Escritorio', category: 'HOME', price: 45 },
+  { id: '3', name: 'Monitor 4K', category: 'TECH', price: 320 },
+];
+
+describe('Día 1 Nivel 2 · ProductCatalog Derivado', () => {
+  it('filtra en vivo por texto y actualiza el conteo mostrado', async () => {
+    const view = render(React.createElement(ProductCatalog, { initialProducts: SAMPLE }));
+    await waitFor(() => expect(view.container.textContent).toContain('3'));
+    const input = view.container.querySelector('input');
+    expect(input).toBeTruthy();
+    fireEvent.change(input, { target: { value: 'monitor' } });
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('Monitor 4K');
+      expect(view.container.textContent).not.toContain('Teclado Mecánico');
+    });
+  });
+
+  it('filtra por categoría y muestra estado vacío si no hay coincidencias', async () => {
+    const view = render(React.createElement(ProductCatalog, { initialProducts: SAMPLE }));
+    await waitFor(() => expect(view.container.querySelector('select')).toBeTruthy());
+    const select = view.container.querySelectorAll('select')[0];
+    fireEvent.change(select, { target: { value: 'HOME' } });
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('Lámpara Escritorio');
+      expect(view.container.textContent).not.toContain('Monitor 4K');
+    });
+    const input = view.container.querySelector('input');
+    fireEvent.change(input, { target: { value: 'inexistente-xyz' } });
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('0');
+    });
+  });
+});`,
         testCases: [
           { name: 'Filtrado en render sin re-renders fantasma', assertion: 'Cálculo reactivo instantáneo vía useMemo' },
           { name: 'Comportamiento ante lista vacía', assertion: 'Renderiza estado de vacío amigable' },
@@ -513,7 +647,7 @@ export interface CategoryNode {
 }
 
 export const CategoryTree: React.FC<{ data: CategoryNode[] }> = ({ data }) => {
-  // TODO: Implementar árbol optimizado
+  // Paso 1: Implementar árbol optimizado
   return <div>Árbol</div>;
 };`,
         solutionCode: `import React, { memo, useCallback, useState } from 'react';
@@ -588,6 +722,45 @@ export const CategoryTree: React.FC<{ data: CategoryNode[] }> = ({ data }) => {
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { CategoryTree } from './App';
+
+const TREE = [
+  {
+    id: 'fe',
+    name: 'Frontend',
+    children: [
+      { id: 'react', name: 'React 19' },
+      { id: 'angular', name: 'Angular Signals' },
+    ],
+  },
+];
+
+describe('Día 1 Nivel 3 · CategoryTree Recursivo', () => {
+  it('renderiza nodos raíz y descendientes recursivamente', async () => {
+    const view = render(React.createElement(CategoryTree, { data: TREE }));
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('Frontend');
+      expect(view.container.textContent).toContain('React 19');
+      expect(view.container.textContent).toContain('Angular Signals');
+    });
+  });
+
+  it('alterna selección de nodos y actualiza el contador inmutable', async () => {
+    const view = render(React.createElement(CategoryTree, { data: TREE }));
+    await waitFor(() => expect(view.container.querySelectorAll('input[type="checkbox"]').length).toBe(3));
+    const boxes = view.container.querySelectorAll('input[type="checkbox"]');
+    fireEvent.click(boxes[1]);
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('1');
+    });
+    fireEvent.click(boxes[1]);
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('0');
+    });
+  });
+});`,
         testCases: [
           { name: 'Memoización recursiva', assertion: 'Hijos no modificados conservan render' },
           { name: 'Estabilidad de callbacks', assertion: 'handleToggle no cambia entre renders' },
@@ -603,7 +776,7 @@ export const CategoryTree: React.FC<{ data: CategoryNode[] }> = ({ data }) => {
     day: 2,
     title: 'Día 2: Reactividad, Estado Derivado y Gestión de Efectos · useState, useMemo vs computed(), useEffect vs effect()',
     subtitle: 'El Pecado de Sincronizar Estado en useEffect, Closures Estables y Cancelación Asíncrona con AbortController',
-    targetMinutes: 105,
+    targetMinutes: 115,
     blockTimes: { theory: 25, bridge: 20, practice: 45, miniGame: 10, exam: 15 },
     asciiDiagram: `
 +-----------------------------------------------------------------------------------------+
@@ -763,26 +936,69 @@ export const UserSearch: React.FC = () => {
       architecturalTakeaway: 'Cuando el nuevo estado dependa del estado anterior y se actualice dentro de callbacks o efectos con dependencias vacías, usa SIEMPRE la forma funcional `setState(prev => ...)`.',
     },
     safetyNets: {
-      'd2-c1': {
-        challengeId: 'd2-c1',
+      'd2-p1': {
+        challengeId: 'd2-p1',
         angularSolution: `// Angular con computed()
 export class CartComp {
   items = signal<CartItem[]>([]);
-  total = computed(() => this.items().reduce((acc, i) => acc + i.price * i.qty, 0));
+  coupon = signal('');
+  subtotal = computed(() => this.items().reduce((acc, i) => acc + i.price * i.qty, 0));
+  total = computed(() => (this.subtotal() * (this.coupon() === 'VIP20' ? 0.8 : 1)) * 1.21);
 }`,
         mentalTranspilationSteps: [
-          'Paso 1: items pasa de signal a useState: const [items, setItems] = useState<CartItem[]>([])',
-          'Paso 2: En vez de computed(), calcula el total directamente en el cuerpo del componente: const total = items.reduce(...)',
-          'Paso 3: Si la lista fuera inmensa (miles de items), envuélvelo en useMemo(() => items.reduce(...), [items])',
+          'Paso 1: `coupon` pasa a `const [coupon, setCoupon] = useState("")`',
+          'Paso 2: Sustituir los `computed()` por constantes síncronas derivadas en el render',
+          'Paso 3: Evitar `useEffect` para recalcular subtotal/IVA; el cálculo ocurre al vuelo en cada render',
         ],
-        reactIdiomaticSolution: `export const Cart: React.FC = () => {
-  const [items, setItems] = useState<CartItem[]>([]);
-  const total = useMemo(() => items.reduce((acc, i) => acc + i.price * i.qty, 0), [items]);
-  return <div>Total: \${total}</div>;
-};`,
+        reactIdiomaticSolution: `const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
+const discountRate = coupon.toUpperCase() === 'VIP20' ? 0.2 : 0;
+const taxableAmount = subtotal * (1 - discountRate);
+const grandTotal = taxableAmount * 1.21;`,
         keyDifferencesExplained: [
-          'No duplicar estado en otro useState.',
-          'El cálculo es reactivo sin necesidad de un useEffect.',
+          'No dupliques totales en `useState` ni los sincronices con `useEffect`.',
+        ],
+      },
+      'd2-p2': {
+        challengeId: 'd2-p2',
+        angularSolution: `// Angular RxJS timer + takeUntilDestroyed
+effect((onCleanup) => {
+  if (!this.isRunning()) return;
+  const id = setInterval(() => this.ms.update(v => v + 50), 50);
+  onCleanup(() => clearInterval(id));
+});`,
+        mentalTranspilationSteps: [
+          'Paso 1: Convertir `effect(onCleanup)` en `useEffect(() => { ... return () => clearInterval(id); }, [isRunning])`',
+          'Paso 2: Usar `setMs(prev => prev + 50)` para evitar stale closures sobre `ms`',
+          'Paso 3: Retornar `undefined` de forma temprana si `!isRunning`',
+        ],
+        reactIdiomaticSolution: `useEffect(() => {
+  if (!isRunning) return undefined;
+  const interval = setInterval(() => setMs(prev => prev + 50), 50);
+  return () => clearInterval(interval);
+}, [isRunning]);`,
+        keyDifferencesExplained: [
+          'El retorno de `useEffect` actúa como `ngOnDestroy` cada vez que cambia `isRunning` o se desmonta el componente.',
+        ],
+      },
+      'd2-p3': {
+        challengeId: 'd2-p3',
+        angularSolution: `// Angular switchMap + shareReplay
+results$ = toObservable(this.query).pipe(
+  debounceTime(250),
+  switchMap(q => of(cache.get(q) ?? fetchSuggestions(q)))
+);`,
+        mentalTranspilationSteps: [
+          'Paso 1: Guardar la caché en `useRef(new Map())` para que sobreviva entre renders sin provocar re-renders',
+          'Paso 2: Usar `AbortController` y `clearTimeout` en el cleanup de `useEffect` para emular `switchMap`',
+        ],
+        reactIdiomaticSolution: `useEffect(() => {
+  if (cacheRef.current.has(q)) { setResults(cacheRef.current.get(q)!); return undefined; }
+  const controller = new AbortController();
+  const timer = setTimeout(() => { /* fetch({ signal: controller.signal }) */ }, 250);
+  return () => { clearTimeout(timer); controller.abort(); };
+}, [query]);`,
+        keyDifferencesExplained: [
+          '`useRef` equivale a una propiedad privada mutable de instancia en Angular que no dispara detección de cambios.',
         ],
       },
     },
@@ -807,7 +1023,7 @@ export class CartComp {
         starterCode: `import React, { useState } from 'react';
 
 export const InvoiceBreakdown: React.FC = () => {
-  // TODO: Implementar estado derivado
+  // Paso 1: Implementar estado derivado
   return <div>Factura</div>;
 };`,
         solutionCode: `import React, { useState } from 'react';
@@ -849,6 +1065,31 @@ export const InvoiceBreakdown: React.FC = () => {
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { InvoiceBreakdown } from './App';
+
+describe('Día 2 Nivel 1 · InvoiceBreakdown Derivado', () => {
+  it('calcula subtotal, IVA 21% y total inicial sin cupón', async () => {
+    const view = render(React.createElement(InvoiceBreakdown));
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('180.00');
+      expect(view.container.textContent).toContain('37.80');
+      expect(view.container.textContent).toContain('217.80');
+    });
+  });
+
+  it('aplica 20% de descuento al introducir VIP20 y recalcula IVA al vuelo', async () => {
+    const view = render(React.createElement(InvoiceBreakdown));
+    await waitFor(() => expect(view.container.querySelector('input')).toBeTruthy());
+    const input = view.container.querySelector('input');
+    fireEvent.change(input, { target: { value: 'vip20' } });
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('36.00');
+      expect(view.container.textContent).toContain('174.24');
+    });
+  });
+});`,
         testCases: [
           { name: 'Cálculo derivado instantáneo', assertion: 'grandTotal refleja cambios de cupón sin useEffect' },
         ],
@@ -873,7 +1114,7 @@ export const InvoiceBreakdown: React.FC = () => {
         starterCode: `import React, { useState, useEffect, useRef } from 'react';
 
 export const Stopwatch: React.FC = () => {
-  // TODO: Implementar cronómetro con cleanup
+  // Paso 1: Implementar cronómetro con cleanup
   return <div>Stopwatch</div>;
 };`,
         solutionCode: `import React, { useState, useEffect } from 'react';
@@ -953,6 +1194,31 @@ export const Stopwatch: React.FC = () => {
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { Stopwatch } from './App';
+
+describe('Día 2 Nivel 2 · Stopwatch con Cleanup', () => {
+  it('inicia el conteo, registra vueltas y reinicia limpio a 0.00s', async () => {
+    const view = render(React.createElement(Stopwatch));
+    await waitFor(() => expect(view.container.textContent).toContain('0.00s'));
+    const startBtn = view.getByText('Iniciar');
+    fireEvent.click(startBtn);
+    await waitFor(() => {
+      expect(view.container.textContent).not.toContain('0.00s');
+    });
+    const lapBtn = view.getByText('Vuelta');
+    fireEvent.click(lapBtn);
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('Vuelta #1');
+    });
+    fireEvent.click(view.getByText('Reiniciar'));
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('0.00s');
+      expect(view.container.textContent).not.toContain('Vuelta #1');
+    });
+  });
+});`,
         testCases: [
           { name: 'Cleanup al pausar', assertion: 'El intervalo se destruye inmediatamente al pausar' },
         ],
@@ -977,7 +1243,7 @@ export const Stopwatch: React.FC = () => {
         starterCode: `import React, { useState, useEffect, useRef } from 'react';
 
 export const CachedAutocomplete: React.FC = () => {
-  // TODO: Autocomplete con cache y AbortController
+  // Paso 1: Autocomplete con cache y AbortController
   return <div>Autocomplete</div>;
 };`,
         solutionCode: `import React, { useState, useEffect, useRef } from 'react';
@@ -1012,8 +1278,8 @@ export const CachedAutocomplete: React.FC = () => {
 
         cacheRef.current.set(q, mockData);
         setResults(mockData);
-      } catch (err: any) {
-        if (err.name !== 'AbortError') {
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name !== 'AbortError') {
           console.error(err);
         }
       } finally {
@@ -1049,6 +1315,29 @@ export const CachedAutocomplete: React.FC = () => {
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { CachedAutocomplete } from './App';
+
+describe('Día 2 Nivel 3 · CachedAutocomplete', () => {
+  it('filtra tras el debounce y reutiliza la caché en búsquedas repetidas', async () => {
+    const view = render(React.createElement(CachedAutocomplete));
+    await waitFor(() => expect(view.container.querySelector('input')).toBeTruthy());
+    const input = view.container.querySelector('input');
+    fireEvent.change(input, { target: { value: 'react' } });
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('React 19');
+      expect(view.container.textContent).toContain('React Router');
+    });
+    // Limpiar y consultar de nuevo 'react' debe resolver al instante desde Map cacheRef
+    fireEvent.change(input, { target: { value: '' } });
+    await waitFor(() => expect(view.container.textContent).not.toContain('React 19'));
+    fireEvent.change(input, { target: { value: 'react' } });
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('React 19');
+    }, { timeout: 120 });
+  });
+});`,
         testCases: [
           { name: 'Caché en memoria', assertion: 'Queries repetidas no re-disparan temporizadores de red' },
           { name: 'Cancelación limpia', assertion: 'AbortController aborta peticiones intermedias' },
@@ -1064,7 +1353,7 @@ export const CachedAutocomplete: React.FC = () => {
     day: 3,
     title: 'Día 3: Formularios, Comunicación entre Componentes e Inversión de Control · @Input/@Output vs Props/Callbacks, Controlados vs Incontrolados',
     subtitle: 'De [(ngModel)] y Reactive Forms a Componentes Controlados, Compound Components y Elevación de Estado',
-    targetMinutes: 105,
+    targetMinutes: 115,
     blockTimes: { theory: 25, bridge: 20, practice: 45, miniGame: 10, exam: 15 },
     asciiDiagram: `
 +-----------------------------------------------------------------------------------------+
@@ -1210,22 +1499,64 @@ export const ChildModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
       architecturalTakeaway: 'En React, los componentes son cajas puras: reciben datos por props y notifican intenciones mediante callbacks. Jamás intentes escribir sobre las props recibidas.',
     },
     safetyNets: {
-      'd3-c1': {
-        challengeId: 'd3-c1',
-        angularSolution: `// Angular Two-way binding
+      'd3-p1': {
+        challengeId: 'd3-p1',
+        angularSolution: `// Angular Two-way binding / CVA
 @Component({
-  template: '<input [(ngModel)]="text" />'
+  template: '<label>{{ label }}</label><input [value]="value" (input)="onChange.emit($any($event.target).value)" />'
 })
-export class InputComp { text = ''; }`,
+export class TextInputComp { @Input() label = ''; @Input() value = ''; @Output() onChange = new EventEmitter<string>(); }`,
         mentalTranspilationSteps: [
-          'Paso 1: Identificar que [(ngModel)] son dos cosas: un bindeo de entrada [value] y un evento de salida (input)',
-          'Paso 2: En React escribir explícitamente: value={text} y onChange={e => setText(e.target.value)}',
+          'Paso 1: Unificar `@Input()` y `@Output()` en una única interfaz `TextInputProps`',
+          'Paso 2: Usar `React.useId()` para vincular `<label htmlFor={id}>` y `<input id={id}>` de forma accesible',
+          'Paso 3: Exponer `aria-invalid={Boolean(error)}` y mostrar `<p>` cuando exista error',
         ],
-        reactIdiomaticSolution: `const [text, setText] = useState('');
-<input value={text} onChange={e => setText(e.target.value)} />`,
+        reactIdiomaticSolution: `const id = React.useId();
+return (
+  <div>
+    <label htmlFor={id}>{label}</label>
+    <input id={id} value={value} onChange={e => onChange(e.target.value)} aria-invalid={Boolean(error)} />
+    {error && <p>{error}</p>}
+  </div>
+);`,
         keyDifferencesExplained: [
-          'Mayor explicitud.',
-          'Fácil interceptar o transformar el texto antes de actualizar el estado.',
+          'Sin boilerplate de ControlValueAccessor: un input controlado en React es solo `value` + `onChange`.',
+        ],
+      },
+      'd3-p2': {
+        challengeId: 'd3-p2',
+        angularSolution: `// Angular Stepper + FormGroup
+step = signal<1 | 2 | 3>(1);
+form = this.fb.group({ name: ['', Validators.required], email: ['', Validators.email] });`,
+        mentalTranspilationSteps: [
+          'Paso 1: Elevar `step` y `data` al componente padre `MultiStepWizard`',
+          'Paso 2: Derivar `isStep1Valid` puramente sin `useEffect`',
+          'Paso 3: Dividir cada paso en subcomponentes puros (`WizardStep1..3`) manteniendo funciones pequeñas',
+        ],
+        reactIdiomaticSolution: `const [step, setStep] = useState<1 | 2 | 3>(1);
+const [data, setData] = useState<WizardData>({ name: '', email: '', plan: 'free' });
+const isStep1Valid = data.name.trim().length > 0 && data.email.includes('@');`,
+        keyDifferencesExplained: [
+          'Como el estado `data` reside en el padre, retroceder de paso preserva el borrador automáticamente.',
+        ],
+      },
+      'd3-p3': {
+        challengeId: 'd3-p3',
+        angularSolution: `// Angular @ContentChildren + TabPanel
+@Component({ selector: 'app-tabs', template: '<ng-content></ng-content>' })
+export class TabsComp { activeTab = signal('general'); }`,
+        mentalTranspilationSteps: [
+          'Paso 1: Reemplazar la inyección jerárquica de `@ContentChildren` por `createContext<TabsContextValue | null>(null)`',
+          'Paso 2: Exponer un custom hook `useTabs()` que lance error descriptivo si falta `<Tabs>`',
+          'Paso 3: Asignar roles WAI-ARIA `tablist`, `tab` (`aria-selected`) y `tabpanel`',
+        ],
+        reactIdiomaticSolution: `const TabsContext = createContext<TabsContextValue | null>(null);
+export const Tabs: React.FC<{ defaultTab: string; children: React.ReactNode }> = ({ defaultTab, children }) => {
+  const [activeTab, setActiveTab] = useState(defaultTab);
+  return <TabsContext.Provider value={{ activeTab, setActiveTab }}>{children}</TabsContext.Provider>;
+};`,
+        keyDifferencesExplained: [
+          'Los Compound Components logran inversión de control sin acoplar el markup hijo.',
         ],
       },
     },
@@ -1243,8 +1574,9 @@ export class InputComp { text = ''; }`,
         ],
         angularPerspective: 'En Angular crearías un ControlValueAccessor (CVA). En React un input reutilizable es simplemente un componente de 15 líneas con props estándar.',
         hints: [
-          'Extiende React.InputHTMLAttributes<HTMLInputElement> si quieres soportar props nativas.',
-          'Pasa value y onChange directamente al <input /> nativo.',
+          'Asocia siempre el `<label htmlFor={id}>` con `<input id={id}>` usando `React.useId()` para accesibilidad real.',
+          'Pasa `value` y `onChange={e => onChange(e.target.value)}` al `<input />` nativo y marca `aria-invalid={Boolean(error)}`.',
+          'Renderiza `{error && <p role="alert">{error}</p>}` debajo del input solo cuando exista mensaje de error.',
         ],
         starterCode: `import React from 'react';
 
@@ -1296,6 +1628,40 @@ export const TextInput: React.FC<TextInputProps> = ({
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { TextInput } from './App';
+
+describe('Día 3 Nivel 1 · TextInput Controlado', () => {
+  it('asocia label con input y propaga cambios hacia el padre', async () => {
+    let lastVal = '';
+    const view = render(React.createElement(TextInput, {
+      label: 'Correo',
+      value: 'ana@dev.es',
+      onChange: (v) => { lastVal = v; },
+    }));
+    await waitFor(() => expect(view.getByLabelText('Correo')).toBeTruthy());
+    const input = view.getByLabelText('Correo');
+    expect(input.value).toBe('ana@dev.es');
+    expect(input.getAttribute('aria-invalid')).toBe('false');
+    fireEvent.change(input, { target: { value: 'nuevo@dev.es' } });
+    expect(lastVal).toBe('nuevo@dev.es');
+  });
+
+  it('marca aria-invalid="true" y muestra el mensaje de error', async () => {
+    const view = render(React.createElement(TextInput, {
+      label: 'Nombre',
+      value: '',
+      onChange: () => {},
+      error: 'Campo obligatorio',
+    }));
+    await waitFor(() => {
+      const input = view.getByLabelText('Nombre');
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(view.container.textContent).toContain('Campo obligatorio');
+    });
+  });
+});`,
         testCases: [
           { name: 'Flujo de valor unidireccional', assertion: 'onChange notifica cada pulsación de tecla al padre' },
         ],
@@ -1313,13 +1679,14 @@ export const TextInput: React.FC<TextInputProps> = ({
         ],
         angularPerspective: 'En Angular tendrías un stepper con formGroups anidados. En React, el padre gestiona `{ step, formData }` y renderiza condicionalmente el sub-formulario.',
         hints: [
-          'Usa una unión discriminada o type para el paso: 1 | 2 | 3.',
-          'Renderiza el paso según el número: {step === 1 && <Step1 ... />}',
+          'Usa una unión discriminada o type para el paso: `1 | 2 | 3` y estado compartido `{ name, email, plan }`.',
+          'Deriva `isStep1Valid = data.name.trim().length > 0 && data.email.includes("@")` para deshabilitar "Siguiente".',
+          'Divide cada paso en subcomponentes puros (`WizardStep1`, `WizardStep2`, `WizardStep3`) manteniendo la verdad en el padre.',
         ],
         starterCode: `import React, { useState } from 'react';
 
 export const MultiStepWizard: React.FC = () => {
-  // TODO: Implementar wizard de 3 pasos
+  // Paso 1: Implementar wizard de 3 pasos
   return <div>Wizard</div>;
 };`,
         solutionCode: `import React, { useState } from 'react';
@@ -1330,91 +1697,155 @@ interface WizardData {
   plan: 'free' | 'pro';
 }
 
+const WizardStep1: React.FC<{
+  data: WizardData;
+  isValid: boolean;
+  onChange: (patch: Partial<WizardData>) => void;
+  onNext: () => void;
+}> = ({ data, isValid, onChange, onNext }) => (
+  <div className="space-y-2">
+    <input
+      value={data.name}
+      onChange={e => onChange({ name: e.target.value })}
+      placeholder="Nombre completo"
+      className="w-full border rounded px-2 py-1 text-xs"
+    />
+    <input
+      value={data.email}
+      onChange={e => onChange({ email: e.target.value })}
+      placeholder="Correo electrónico"
+      className="w-full border rounded px-2 py-1 text-xs"
+    />
+    <button
+      type="button"
+      disabled={!isValid}
+      onClick={onNext}
+      className="bg-blue-600 text-white px-3 py-1 rounded disabled:opacity-50"
+    >
+      Siguiente →
+    </button>
+  </div>
+);
+
+const WizardStep2: React.FC<{
+  plan: 'free' | 'pro';
+  onChangePlan: (plan: 'free' | 'pro') => void;
+  onBack: () => void;
+  onNext: () => void;
+}> = ({ plan, onChangePlan, onBack, onNext }) => (
+  <div className="space-y-2">
+    <label className="block">Elige tu plan:</label>
+    <select
+      value={plan}
+      onChange={e => onChangePlan(e.target.value as 'free' | 'pro')}
+      className="w-full border rounded px-2 py-1 text-xs"
+    >
+      <option value="free">Gratuito (0€/mes)</option>
+      <option value="pro">Profesional (29€/mes)</option>
+    </select>
+    <div className="flex gap-2">
+      <button type="button" onClick={onBack} className="border px-3 py-1 rounded">
+        ← Atrás
+      </button>
+      <button type="button" onClick={onNext} className="bg-blue-600 text-white px-3 py-1 rounded">
+        Revisar →
+      </button>
+    </div>
+  </div>
+);
+
+const WizardStep3: React.FC<{
+  data: WizardData;
+  completed: boolean;
+  onBack: () => void;
+  onComplete: () => void;
+}> = ({ data, completed, onBack, onComplete }) => (
+  <div className="space-y-2">
+    <div className="bg-gray-800 p-2 rounded space-y-1">
+      <div><strong>Nombre:</strong> {data.name}</div>
+      <div><strong>Email:</strong> {data.email}</div>
+      <div><strong>Plan:</strong> {data.plan.toUpperCase()}</div>
+    </div>
+    {completed && (
+      <div className="text-emerald-400 font-semibold">¡Inscripción completada!</div>
+    )}
+    <div className="flex gap-2">
+      <button type="button" onClick={onBack} className="border px-3 py-1 rounded">
+        ← Atrás
+      </button>
+      <button
+        type="button"
+        onClick={onComplete}
+        className="bg-green-600 text-white px-3 py-1 rounded font-semibold"
+      >
+        Completar Inscripción ✓
+      </button>
+    </div>
+  </div>
+);
+
+const STEP_LABELS: Array<{ num: 1 | 2 | 3; label: string }> = [
+  { num: 1, label: '1. Datos' },
+  { num: 2, label: '2. Plan' },
+  { num: 3, label: '3. Confirmar' },
+];
+
+const WizardHeader: React.FC<{ step: 1 | 2 | 3 }> = ({ step }) => (
+  <div className="flex justify-between border-b pb-2">
+    {STEP_LABELS.map(item => (
+      <span key={item.num} className={step === item.num ? 'font-bold text-blue-400' : 'text-gray-500'}>
+        {item.label}
+      </span>
+    ))}
+  </div>
+);
+
 export const MultiStepWizard: React.FC = () => {
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [completed, setCompleted] = useState(false);
   const [data, setData] = useState<WizardData>({ name: '', email: '', plan: 'free' });
 
-  const isStep1Valid = data.name.trim().length > 0 && data.email.includes('@');
+  const isStep1Valid = Boolean(data.name.trim()) && data.email.includes('@');
+  const patchData = (patch: Partial<WizardData>) => setData(prev => ({ ...prev, ...patch }));
 
   return (
     <div className="p-4 border rounded space-y-4 max-w-md text-xs">
-      <div className="flex justify-between border-b pb-2">
-        <span className={step === 1 ? 'font-bold text-blue-400' : 'text-gray-500'}>1. Datos</span>
-        <span className={step === 2 ? 'font-bold text-blue-400' : 'text-gray-500'}>2. Plan</span>
-        <span className={step === 3 ? 'font-bold text-blue-400' : 'text-gray-500'}>3. Confirmar</span>
-      </div>
-
-      {step === 1 && (
-        <div className="space-y-2">
-          <input
-            value={data.name}
-            onChange={e => setData(d => ({ ...d, name: e.target.value }))}
-            placeholder="Nombre completo"
-            className="w-full border rounded px-2 py-1 text-xs"
-          />
-          <input
-            value={data.email}
-            onChange={e => setData(d => ({ ...d, email: e.target.value }))}
-            placeholder="Correo electrónico"
-            className="w-full border rounded px-2 py-1 text-xs"
-          />
-          <button
-            type="button"
-            disabled={!isStep1Valid}
-            onClick={() => setStep(2)}
-            className="bg-blue-600 text-white px-3 py-1 rounded disabled:opacity-50"
-          >
-            Siguiente →
-          </button>
-        </div>
-      )}
-
-      {step === 2 && (
-        <div className="space-y-2">
-          <label className="block">Elige tu plan:</label>
-          <select
-            value={data.plan}
-            onChange={e => setData(d => ({ ...d, plan: e.target.value as 'free' | 'pro' }))}
-            className="w-full border rounded px-2 py-1 text-xs"
-          >
-            <option value="free">Gratuito (0€/mes)</option>
-            <option value="pro">Profesional (29€/mes)</option>
-          </select>
-          <div className="flex gap-2">
-            <button type="button" onClick={() => setStep(1)} className="border px-3 py-1 rounded">
-              ← Atrás
-            </button>
-            <button type="button" onClick={() => setStep(3)} className="bg-blue-600 text-white px-3 py-1 rounded">
-              Revisar →
-            </button>
-          </div>
-        </div>
-      )}
-
-      {step === 3 && (
-        <div className="space-y-2">
-          <div className="bg-gray-800 p-2 rounded space-y-1">
-            <div><strong>Nombre:</strong> {data.name}</div>
-            <div><strong>Email:</strong> {data.email}</div>
-            <div><strong>Plan:</strong> {data.plan.toUpperCase()}</div>
-          </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={() => setStep(2)} className="border px-3 py-1 rounded">
-              ← Atrás
-            </button>
-            <button
-              type="button"
-              onClick={() => alert('¡Inscrito!')}
-              className="bg-green-600 text-white px-3 py-1 rounded font-semibold"
-            >
-              Completar Inscripción ✓
-            </button>
-          </div>
-        </div>
-      )}
+      <WizardHeader step={step} />
+      {step === 1 && <WizardStep1 data={data} isValid={isStep1Valid} onChange={patchData} onNext={() => setStep(2)} />}
+      {step === 2 && <WizardStep2 plan={data.plan} onChangePlan={plan => patchData({ plan })} onBack={() => setStep(1)} onNext={() => setStep(3)} />}
+      {step === 3 && <WizardStep3 data={data} completed={completed} onBack={() => setStep(2)} onComplete={() => setCompleted(true)} />}
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { MultiStepWizard } from './App';
+
+describe('Día 3 Nivel 2 · MultiStepWizard', () => {
+  it('bloquea avanzar en Paso 1 sin datos válidos y preserva borrador al navegar', async () => {
+    const view = render(React.createElement(MultiStepWizard));
+    await waitFor(() => expect(view.getByPlaceholderText('Nombre completo')).toBeTruthy());
+    const nextBtn = view.getByText('Siguiente');
+    expect(nextBtn.disabled).toBe(true);
+
+    fireEvent.change(view.getByPlaceholderText('Nombre completo'), { target: { value: 'Laura' } });
+    fireEvent.change(view.getByPlaceholderText('Correo electrónico'), { target: { value: 'laura@acme.dev' } });
+    await waitFor(() => expect(nextBtn.disabled).toBe(false));
+
+    fireEvent.click(nextBtn);
+    await waitFor(() => expect(view.container.querySelector('select')).toBeTruthy());
+    fireEvent.change(view.container.querySelector('select'), { target: { value: 'pro' } });
+    fireEvent.click(view.getByText('Revisar'));
+
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('Laura');
+      expect(view.container.textContent).toContain('PRO');
+    });
+
+    fireEvent.click(view.getByText('Atrás'));
+    await waitFor(() => expect(view.container.querySelector('select').value).toBe('pro'));
+  });
+});`,
         testCases: [
           { name: 'Navegación multi-paso', assertion: 'Permite avanzar y retroceder sin perder información' },
         ],
@@ -1432,8 +1863,9 @@ export const MultiStepWizard: React.FC = () => {
         ],
         angularPerspective: 'En Angular usarías @ContentChildren() y QueryList. En React, el patrón Compound Components con Context interno es el estándar de librerías como Radix UI o Headless UI.',
         hints: [
-          'Crea un TabsContext con `{ activeId, onSelect }`.',
-          'Los subcomponentes consumen el contexto mediante un custom hook `useTabsContext()`.',
+          'Crea un `TabsContext` con `{ activeTab, setActiveTab }` sin acoplar la posición de los hijos.',
+          'Los subcomponentes (`Tab`, `TabPanel`) consumen el contexto mediante un custom hook `useTabs()` con guarda de error.',
+          'Añade roles `tablist`, `tab` con `aria-selected={activeTab === id}` y `tabpanel` para accesibilidad.',
         ],
         starterCode: `import React, { createContext, useContext, useState } from 'react';
 
@@ -1517,6 +1949,27 @@ export const TabsExample: React.FC = () => (
     <TabPanel id="security">Configuración de contraseñas y 2FA</TabPanel>
   </Tabs>
 );`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { TabsExample } from './App';
+
+describe('Día 3 Nivel 3 · Compound Tabs', () => {
+  it('muestra el panel por defecto y cambia al hacer clic en otra pestaña', async () => {
+    const view = render(React.createElement(TabsExample));
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('configuración general');
+      expect(view.container.textContent).not.toContain('2FA');
+    });
+    const secTab = view.getByText('Seguridad');
+    expect(secTab.getAttribute('aria-selected')).toBe('false');
+    fireEvent.click(secTab);
+    await waitFor(() => {
+      expect(secTab.getAttribute('aria-selected')).toBe('true');
+      expect(view.container.textContent).toContain('2FA');
+      expect(view.container.textContent).not.toContain('configuración general');
+    });
+  });
+});`,
         testCases: [
           { name: 'Inversión de control', assertion: 'Permite componer pestañas con marcado libre' },
         ],
@@ -1531,7 +1984,7 @@ export const TabsExample: React.FC = () => (
     day: 4,
     title: 'Día 4: Estado Global y Arquitectura sin Inyección de Dependencias (DI) · De Servicios Injectables a Context API, Reducers y Zustand',
     subtitle: 'La Trampa de Context como State Manager, Máquinas de Estado Predecibles y Suscripciones Atómicas',
-    targetMinutes: 105,
+    targetMinutes: 115,
     blockTimes: { theory: 25, bridge: 20, practice: 45, miniGame: 10, exam: 15 },
     asciiDiagram: `
 +-----------------------------------------------------------------------------------------+
@@ -1661,39 +2114,71 @@ export const Navbar = () => {
       architecturalTakeaway: 'Separa el estado que cambia frecuentemente de las acciones estables cuando uses React Context.',
     },
     safetyNets: {
-      'd4-c1': {
-        challengeId: 'd4-c1',
-        angularSolution: `// Angular Service
+      'd4-p1': {
+        challengeId: 'd4-p1',
+        angularSolution: `// Angular Service inyectable con Signals
 @Injectable({ providedIn: 'root' })
-export class ThemeService {
-  theme = signal<'dark' | 'light'>('dark');
-  toggle() { this.theme.update(t => t === 'dark' ? 'light' : 'dark'); }
+export class PreferencesService {
+  theme = signal<'light' | 'dark'>('dark');
+  fontSize = signal<'sm' | 'md' | 'lg'>('md');
+  setTheme(t: 'light' | 'dark') { this.theme.set(t); }
+  setFontSize(s: 'sm' | 'md' | 'lg') { this.fontSize.set(s); }
 }`,
         mentalTranspilationSteps: [
-          'Paso 1: Crear ThemeContext = createContext<{ theme: string; toggle: () => void }>(null)',
-          'Paso 2: Crear un ThemeProvider que envuelva a la app con un useState("dark")',
-          'Paso 3: Exponer un custom hook `useTheme()` que haga useContext(ThemeContext)',
+          'Paso 1: Crear PreferencesContext = createContext<PreferencesContextValue | null>(null)',
+          'Paso 2: Envolver el árbol con PreferencesProvider y memoizar `value` con useMemo',
+          'Paso 3: Exponer usePreferences() validando que `ctx !== null` dentro del Provider',
         ],
-        reactIdiomaticSolution: `const ThemeContext = createContext<{ theme: string; toggle: () => void } | null>(null);
-
-export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const toggle = useCallback(() => setTheme(t => t === 'dark' ? 'light' : 'dark'), []);
-  return (
-    <ThemeContext.Provider value={{ theme, toggle }}>
-      {children}
-    </ThemeContext.Provider>
-  );
-};
-
-export const useTheme = () => {
-  const ctx = useContext(ThemeContext);
-  if (!ctx) throw new Error('useTheme debe estar dentro de ThemeProvider');
+        reactIdiomaticSolution: `export const usePreferences = () => {
+  const ctx = useContext(PreferencesContext);
+  if (!ctx) throw new Error('usePreferences must be used within PreferencesProvider');
   return ctx;
 };`,
         keyDifferencesExplained: [
-          'El proveedor delimita el alcance (scope) del estado.',
-          'El custom hook valida que el consumidor no esté huérfano fuera del Provider.',
+          'El Provider delimita el alcance del servicio en el árbol React sin contenedor DI global.',
+          'Memoizar `value` evita re-renders innecesarios de consumidores cuando el padre re-renderiza por otro motivo.',
+        ],
+      },
+      'd4-p2': {
+        challengeId: 'd4-p2',
+        angularSolution: `// Angular NgRx ComponentStore / Signal Store
+addOrIncrement(item: { id: string; name: string; price: number }) {
+  this.items.update(list => list.some(i => i.id === item.id)
+    ? list.map(i => i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i)
+    : [...list, { ...item, quantity: 1 }]);
+}`,
+        mentalTranspilationSteps: [
+          'Paso 1: Modelar CartAction como Unión Discriminada TypeScript',
+          'Paso 2: Extraer funciones puras addCartItem / setCartItemQty para mantener baja complejidad',
+          'Paso 3: Conectar `useReducer(cartReducer, [])` dentro de ShoppingCartReducerDemo',
+        ],
+        reactIdiomaticSolution: `const [items, dispatch] = useReducer(cartReducer, []);
+// Despacho declarativo:
+dispatch({ type: 'ADD', payload: { id: 'p1', name: 'Teclado', price: 50 } });`,
+        keyDifferencesExplained: [
+          'useReducer centraliza invariantes de dominio en funciones puras sin depender de librerías externas.',
+        ],
+      },
+      'd4-p3': {
+        challengeId: 'd4-p3',
+        angularSolution: `// Angular BehaviorSubject / Signal Store con selectores
+private state$ = new BehaviorSubject<T>(initialState);
+select<S>(selector: (s: T) => S) {
+  return this.state$.pipe(map(selector), distinctUntilChanged());
+}`,
+        mentalTranspilationSteps: [
+          'Paso 1: Mantener `state` en closure y un `Set<() => void>` de listeners',
+          'Paso 2: Soportar `Partial<T>` o función updater tipada sin usar `any`',
+          'Paso 3: Conectar `useSimpleStore` con `useSyncExternalStore(store.subscribe, () => selector(store.getState()))`',
+        ],
+        reactIdiomaticSolution: `export function useSimpleStore<T, S>(
+  store: ReturnType<typeof createSimpleStore<T>>,
+  selector: (state: T) => S
+): S {
+  return useSyncExternalStore(store.subscribe, () => selector(store.getState()), () => selector(store.getState()));
+}`,
+        keyDifferencesExplained: [
+          'useSyncExternalStore suscribe el componente al store externo evitando Context waterfall y tearing concurrente.',
         ],
       },
     },
@@ -1703,17 +2188,31 @@ export const useTheme = () => {
         tierName: 'Calentamiento',
         title: 'Nivel 1: Proveedor de Tema y Preferencias con Context',
         estimatedMinutes: 15,
-        description: 'Construye un `PreferencesContext` que exponga tema (claro/oscuro), tamaño de fuente y una función para actualizar preferencias.',
+        description: 'Construye un `PreferencesContext` que exponga tema (claro/oscuro), tamaño de fuente y funciones para actualizar preferencias, montado en `PreferencesTest`.',
         instructions: [
-          'Define la interfaz de preferencias.',
-          'Implementa `PreferencesProvider` con validación de hook.',
-          'Consúmelo en dos componentes hermanos.',
+          'Define la interfaz de preferencias (`theme` y `fontSize`).',
+          'Implementa `PreferencesProvider` y `usePreferences` con validación fuera del Provider.',
+          'Conecta dos componentes hermanos dentro de `PreferencesTest` que compartan el estado.',
         ],
-        angularPerspective: 'En Angular inyectarías un PreferencesService. En React usas un Provider envolvente.',
+        angularPerspective: 'En Angular inyectarías un PreferencesService. En React usas un Provider envolvente + useContext.',
         hints: [
-          'Memoiza el objeto `value` que pasas al Provider con useMemo para que no se recree en cada render.',
+          'Crea `PreferencesContext = createContext<PreferencesContextValue | null>(null)` y verifica `if (!ctx) throw new Error(...)` dentro de `usePreferences`.',
+          'Envuelve los setters y `preferences` en `useMemo` dentro de `PreferencesProvider` para estabilizar la referencia de `value`.',
+          'Angular `@Injectable({ providedIn: "root" })` -> React `<PreferencesProvider>{children}</PreferencesProvider>` + `usePreferences()`.',
         ],
         starterCode: `import React, { createContext, useContext, useState } from 'react';
+
+export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <>{children}</>
+);
+
+export function usePreferences() {
+  return {
+    preferences: { theme: 'dark' as const, fontSize: 'md' as const },
+    setTheme: (_t: 'light' | 'dark') => {},
+    setFontSize: (_s: 'sm' | 'md' | 'lg') => {},
+  };
+}
 
 export const PreferencesTest: React.FC = () => {
   return <div>Preferences</div>;
@@ -1759,7 +2258,83 @@ export const usePreferences = () => {
   const ctx = useContext(PreferencesContext);
   if (!ctx) throw new Error('usePreferences must be used within PreferencesProvider');
   return ctx;
-};`,
+};
+
+const PreferencesControls: React.FC = () => {
+  const { preferences, setTheme, setFontSize } = usePreferences();
+  return (
+    <div className="flex gap-2">
+      <button
+        type="button"
+        onClick={() => setTheme(preferences.theme === 'dark' ? 'light' : 'dark')}
+        className="border px-2 py-1 rounded"
+      >
+        Cambiar tema
+      </button>
+      <button
+        type="button"
+        onClick={() => setFontSize(preferences.fontSize === 'md' ? 'lg' : 'md')}
+        className="border px-2 py-1 rounded"
+      >
+        Cambiar fuente
+      </button>
+    </div>
+  );
+};
+
+const PreferencesSummary: React.FC = () => {
+  const { preferences } = usePreferences();
+  return (
+    <div data-testid="prefs-summary">
+      Tema: {preferences.theme} | Fuente: {preferences.fontSize}
+    </div>
+  );
+};
+
+export const PreferencesTest: React.FC = () => (
+  <PreferencesProvider>
+    <div className="p-4 border rounded space-y-2 text-xs">
+      <PreferencesSummary />
+      <PreferencesControls />
+    </div>
+  </PreferencesProvider>
+);`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { PreferencesProvider, usePreferences, PreferencesTest } from './App';
+
+describe('Día 4 Nivel 1 · PreferencesContext', () => {
+  it('sincroniza preferencias entre componentes hermanos dentro del Provider', async () => {
+    const view = render(React.createElement(PreferencesTest));
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('dark');
+      expect(view.container.textContent).toContain('md');
+    });
+    fireEvent.click(view.getByText('Cambiar tema'));
+    fireEvent.click(view.getByText('Cambiar fuente'));
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('light');
+      expect(view.container.textContent).toContain('lg');
+    });
+  });
+
+  it('comparte el mismo estado cuando se usa PreferencesProvider personalizado', async () => {
+    const Probe: React.FC = () => {
+      const ctx = usePreferences();
+      return React.createElement(
+        'button',
+        { type: 'button', onClick: () => ctx.setTheme('light') },
+        'Tema actual: ' + ctx.preferences.theme
+      );
+    };
+    const view = render(
+      React.createElement(PreferencesProvider, null, React.createElement(Probe))
+    );
+    await waitFor(() => expect(view.container.textContent).toContain('Tema actual: dark'));
+    fireEvent.click(view.getByRole('button'));
+    await waitFor(() => expect(view.container.textContent).toContain('Tema actual: light'));
+  });
+});`,
         testCases: [
           { name: 'Provider Context', assertion: 'Expone estado y setters a cualquier profundidad' },
         ],
@@ -1769,7 +2344,7 @@ export const usePreferences = () => {
         tierName: 'Producción',
         title: 'Nivel 2: Carrito con useReducer y Transiciones Atómicas',
         estimatedMinutes: 20,
-        description: 'Diseña una máquina de estado completa para un carrito de compras usando `useReducer` con acciones estrictas: ADD_ITEM, REMOVE_ITEM, UPDATE_QUANTITY, APPLY_DISCOUNT y CLEAR.',
+        description: 'Diseña una máquina de estado completa para un carrito de compras usando `useReducer` con acciones estrictas: ADD, REMOVE, SET_QTY y CLEAR.',
         instructions: [
           'Acciones modeladas como Unión Discriminada en TypeScript.',
           'Invariante: La cantidad nunca puede ser inferior a 1; si llega a 0, se elimina.',
@@ -1777,14 +2352,26 @@ export const usePreferences = () => {
         ],
         angularPerspective: 'En Angular se suele hacer en un servicio NgRx ComponentStore. En React, useReducer es nativo del core sin librerías externas.',
         hints: [
-          'Escribe la función pura `cartReducer(state, action)` fuera del componente.',
-          'Comprueba si el item ya existe con `state.findIndex(...)`.',
+          'Escribe la función pura `cartReducer(state, action)` fuera del componente con helpers puros para ADD y SET_QTY.',
+          'Comprueba si el item ya existe con `state.some(i => i.id === payload.id)` antes de mapear o anexar.',
+          'NgRx Reducer -> `export function cartReducer(state: CartItem[], action: CartAction): CartItem[]` + `useReducer(cartReducer, [])`.',
         ],
         starterCode: `import React, { useReducer } from 'react';
 
+export interface CartItem { id: string; name: string; price: number; quantity: number; }
+export type CartAction =
+  | { type: 'ADD'; payload: { id: string; name: string; price: number } }
+  | { type: 'REMOVE'; payload: { id: string } }
+  | { type: 'SET_QTY'; payload: { id: string; quantity: number } }
+  | { type: 'CLEAR' };
+
+export function cartReducer(state: CartItem[], _action: CartAction): CartItem[] {
+  return state;
+}
+
 export const ShoppingCartReducerDemo: React.FC = () => {
-  // TODO: Implementar reducer
-  return <div>Cart</div>;
+  const [items] = useReducer(cartReducer, []);
+  return <div>Cart ({items.length})</div>;
 };`,
         solutionCode: `import React, { useReducer } from 'react';
 
@@ -1796,32 +2383,27 @@ export type CartAction =
   | { type: 'SET_QTY'; payload: { id: string; quantity: number } }
   | { type: 'CLEAR' };
 
-export function cartReducer(state: CartItem[], action: CartAction): CartItem[] {
-  switch (action.type) {
-    case 'ADD': {
-      const idx = state.findIndex(i => i.id === action.payload.id);
-      if (idx >= 0) {
-        return state.map((item, i) =>
-          i === idx ? { ...item, quantity: item.quantity + 1 } : item
-        );
-      }
-      return [...state, { ...action.payload, quantity: 1 }];
-    }
-    case 'REMOVE':
-      return state.filter(i => i.id !== action.payload.id);
-    case 'SET_QTY': {
-      if (action.payload.quantity <= 0) {
-        return state.filter(i => i.id !== action.payload.id);
-      }
-      return state.map(item =>
-        item.id === action.payload.id ? { ...item, quantity: action.payload.quantity } : item
-      );
-    }
-    case 'CLEAR':
-      return [];
-    default:
-      return state;
+function addCartItem(state: CartItem[], payload: { id: string; name: string; price: number }): CartItem[] {
+  const exists = state.some(i => i.id === payload.id);
+  if (exists) {
+    return state.map(item => (item.id === payload.id ? { ...item, quantity: item.quantity + 1 } : item));
   }
+  return [...state, { ...payload, quantity: 1 }];
+}
+
+function setCartItemQty(state: CartItem[], payload: { id: string; quantity: number }): CartItem[] {
+  if (payload.quantity <= 0) {
+    return state.filter(i => i.id !== payload.id);
+  }
+  return state.map(item => (item.id === payload.id ? { ...item, quantity: payload.quantity } : item));
+}
+
+export function cartReducer(state: CartItem[], action: CartAction): CartItem[] {
+  if (action.type === 'ADD') return addCartItem(state, action.payload);
+  if (action.type === 'REMOVE') return state.filter(i => i.id !== action.payload.id);
+  if (action.type === 'SET_QTY') return setCartItemQty(state, action.payload);
+  if (action.type === 'CLEAR') return [];
+  return state;
 }
 
 export const ShoppingCartReducerDemo: React.FC = () => {
@@ -1866,6 +2448,35 @@ export const ShoppingCartReducerDemo: React.FC = () => {
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { cartReducer, ShoppingCartReducerDemo } from './App';
+
+describe('Día 4 Nivel 2 · ShoppingCart useReducer', () => {
+  it('incrementa cantidad en ADD repetido y elimina si SET_QTY <= 0', () => {
+    const s1 = cartReducer([], { type: 'ADD', payload: { id: 'a', name: 'Mouse', price: 30 } });
+    const s2 = cartReducer(s1, { type: 'ADD', payload: { id: 'a', name: 'Mouse', price: 30 } });
+    expect(s2).toHaveLength(1);
+    expect(s2[0]?.quantity).toBe(2);
+    const s3 = cartReducer(s2, { type: 'SET_QTY', payload: { id: 'a', quantity: 0 } });
+    expect(s3).toHaveLength(0);
+  });
+
+  it('permite añadir y vaciar productos en el componente interactivo', async () => {
+    const view = render(React.createElement(ShoppingCartReducerDemo));
+    await waitFor(() => expect(view.getByText('Vaciar')).toBeTruthy());
+    fireEvent.click(view.getByText('+ Teclado (50€)'));
+    fireEvent.click(view.getByText('+ Teclado (50€)'));
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('Teclado x 2');
+      expect(view.container.textContent).toContain('$100');
+    });
+    fireEvent.click(view.getByText('Vaciar'));
+    await waitFor(() => {
+      expect(view.container.textContent).not.toContain('Teclado');
+    });
+  });
+});`,
         testCases: [
           { name: 'Transiciones puras de reducer', assertion: 'cartReducer no tiene efectos secundarios y es determinista' },
         ],
@@ -1877,21 +2488,37 @@ export const ShoppingCartReducerDemo: React.FC = () => {
         estimatedMinutes: 25,
         description: 'Construye desde cero un micro-store pub/sub con suscripción por selector, lectura síncrona sin React Context y actualización sin re-renders fantasma.',
         instructions: [
-          'Clase o función `createStore(initialState)`.',
-          'Métodos `getState()`, `setState(updater)` y `subscribe(listener)`.',
-          'Hook `useStore(store, selector)` usando `React.useSyncExternalStore`.',
+          'Implementa `createSimpleStore<T>(initialState)`.',
+          'Expón los métodos `getState()`, `setState(updater)` y `subscribe(listener)`.',
+          'Hook `useSimpleStore(store, selector)` usando `React.useSyncExternalStore`.',
         ],
         angularPerspective: 'Es exactamente la arquitectura detrás de NgRx ComponentStore y Zustand: un store desacoplado del árbol de componentes.',
         hints: [
-          'Usa useSyncExternalStore(store.subscribe, () => selector(store.getState())) para integrar con React 18/19 concurrent.',
+          'Mantén `let state = initialState` y `const listeners = new Set<() => void>()` dentro del closure de `createSimpleStore`.',
+          'En `setState`, comprueba `typeof updater === "function"` y notifica a cada listener registrado en el Set.',
+          'Usa `useSyncExternalStore(store.subscribe, () => selector(store.getState()), () => selector(store.getState()))` como puente React 19.',
         ],
-        starterCode: `import React, { useSyncExternalStore } from 'react';
+        starterCode: `import { useSyncExternalStore } from 'react';
 
 export function createSimpleStore<T>(initialState: T) {
-  // TODO: Implementar store
+  return {
+    getState: () => initialState,
+    setState: (_updater: Partial<T> | ((prev: T) => T)) => {},
+    subscribe: (_listener: () => void) => () => false,
+  };
 }
-`,
-        solutionCode: `import React, { useSyncExternalStore } from 'react';
+
+export function useSimpleStore<T, S>(
+  store: ReturnType<typeof createSimpleStore<T>>,
+  selector: (state: T) => S
+): S {
+  return useSyncExternalStore(
+    store.subscribe,
+    () => selector(store.getState()),
+    () => selector(store.getState())
+  );
+}`,
+        solutionCode: `import { useSyncExternalStore } from 'react';
 
 export function createSimpleStore<T>(initialState: T) {
   let state = initialState;
@@ -1900,7 +2527,10 @@ export function createSimpleStore<T>(initialState: T) {
   const getState = () => state;
 
   const setState = (updater: Partial<T> | ((prev: T) => T)) => {
-    state = typeof updater === 'function' ? (updater as any)(state) : { ...state, ...updater };
+    state =
+      typeof updater === 'function'
+        ? (updater as (prev: T) => T)(state)
+        : { ...state, ...updater };
     listeners.forEach(fn => fn());
   };
 
@@ -1922,6 +2552,37 @@ export function useSimpleStore<T, S>(
     () => selector(store.getState())
   );
 }`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { createSimpleStore, useSimpleStore } from './App';
+
+describe('Día 4 Nivel 3 · Micro-Store Observable (Zustand Pattern)', () => {
+  it('actualiza estado inmutablemente y notifica a los suscriptores por selector', async () => {
+    const store = createSimpleStore({ count: 0, label: 'Alpha' });
+    let countRenders = 0;
+
+    const CounterBadge: React.FC = () => {
+      countRenders += 1;
+      const count = useSimpleStore(store, s => s.count);
+      return React.createElement(
+        'button',
+        { type: 'button', onClick: () => store.setState(p => ({ ...p, count: p.count + 1 })) },
+        'Count: ' + count
+      );
+    };
+
+    const view = render(React.createElement(CounterBadge));
+    await waitFor(() => expect(view.container.textContent).toContain('Count: 0'));
+    const rendersBefore = countRenders;
+
+    store.setState({ label: 'Beta' });
+    await waitFor(() => expect(store.getState().label).toBe('Beta'));
+    expect(countRenders).toBe(rendersBefore);
+
+    fireEvent.click(view.getByRole('button'));
+    await waitFor(() => expect(view.container.textContent).toContain('Count: 1'));
+  });
+});`,
         testCases: [
           { name: 'Suscripción fina', assertion: 'Solo se re-renderiza cuando el valor derivado por selector cambia' },
         ],
@@ -1936,7 +2597,7 @@ export function useSimpleStore<T, S>(
     day: 5,
     title: 'Día 5: Rendimiento, Reconciliación y Profiling · OnPush vs React.memo, useCallback, Profiler y Eliminación de Re-renders',
     subtitle: 'Coste Real de la Memoización, Comparación Referencial Superficial y Optimización de Listas Masivas',
-    targetMinutes: 105,
+    targetMinutes: 115,
     blockTimes: { theory: 25, bridge: 20, practice: 45, miniGame: 10, exam: 15 },
     asciiDiagram: `
 +-----------------------------------------------------------------------------------------+
@@ -2090,25 +2751,58 @@ export const ListParent: React.FC<{ items: Item[] }> = ({ items }) => {
       architecturalTakeaway: 'Todo efecto secundario que cree suscripciones, WebSockets, timeouts o listeners de DOM DEBE retornar una función de limpieza para evitar fugas de memoria.',
     },
     safetyNets: {
-      'd5-c1': {
-        challengeId: 'd5-c1',
+      'd5-p1': {
+        challengeId: 'd5-p1',
         angularSolution: `// Angular OnPush List
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: '<div>{{ item.name }}</div>'
+  template: '<button (click)="toggle.emit(item.id)">{{ item.fav }}</button>'
 })
-export class Row { @Input() item!: Item; }`,
+export class Row { @Input() item!: ListItem; @Output() toggle = new EventEmitter<string>(); }`,
         mentalTranspilationSteps: [
-          'Paso 1: Envolver el componente funcional en React.memo: const Row = React.memo(({ item }) => ...)',
-          'Paso 2: Asegurar que el padre pase referencias inmutables.',
-          'Paso 3: Si pasa callbacks, estabilizarlos con useCallback.',
+          'Paso 1: Envolver `Row` con `memo(...)` para que solo re-renderice si `item` o `onToggle` cambian',
+          'Paso 2: Estabilizar `handleToggle` en el padre con `useCallback(..., [])`',
+          'Paso 3: Usar `setItems(prev => prev.map(...))` para mantener el array de dependencias vacío',
         ],
-        reactIdiomaticSolution: `export const Row: React.FC<{ item: Item }> = React.memo(({ item }) => {
-  return <div>{item.name}</div>;
-});
-Row.displayName = 'Row';`,
+        reactIdiomaticSolution: `const handleToggle = useCallback((id: string) => {
+  setItems(prev => prev.map(item => (item.id === id ? { ...item, fav: !item.fav } : item)));
+}, []);`,
         keyDifferencesExplained: [
-          'React.memo compara props superficialmente con Object.is.',
+          'Sin `useCallback`, cada click en una fila recrearía la prop `onToggle` y anularía `React.memo` en las 49 filas restantes.',
+        ],
+      },
+      'd5-p2': {
+        challengeId: 'd5-p2',
+        angularSolution: `// Angular: mover el control reactivo a un subcomponente OnPush aislado
+@Component({ selector: 'app-search-box', changeDetection: ChangeDetectionStrategy.OnPush })
+export class SearchBoxComponent { query = ''; }`,
+        mentalTranspilationSteps: [
+          'Paso 1: Mover el estado volátil del `<input>` a un hijo `SearchInputBox`',
+          'Paso 2: Envolver el gráfico pesado `HeavyChart` en `React.memo`',
+          'Paso 3: Solo propagar `activeQuery` al padre al pulsar Buscar (colocación de estado)',
+        ],
+        reactIdiomaticSolution: `// SearchInputBox maneja su propio useState(val)
+// HeavyDashboardColocation solo actualiza activeQuery en submit`,
+        keyDifferencesExplained: [
+          'La colocación de estado reduce el radio de render sin añadir memoización innecesaria al input.',
+        ],
+      },
+      'd5-p3': {
+        challengeId: 'd5-p3',
+        angularSolution: `// Angular CDK Virtual Scroll
+<cdk-virtual-scroll-viewport itemSize="35" style="height: 280px">
+  <div *cdkVirtualFor="let row of items">{{ row }}</div>
+</cdk-virtual-scroll-viewport>`,
+        mentalTranspilationSteps: [
+          'Paso 1: Guardar `scrollTop` en estado vía evento `onScroll`',
+          'Paso 2: Calcular `startIndex`, `visibleCount` y `endIndex` según `itemHeight` y `viewportHeight`',
+          'Paso 3: Desplazar la ventana visible usando `translateY(startIndex * itemHeight)`',
+        ],
+        reactIdiomaticSolution: `const startIndex = Math.max(0, Math.floor(scrollTop / itemHeight) - buffer);
+const visibleCount = Math.ceil(viewportHeight / itemHeight) + 2 * buffer;
+const endIndex = Math.min(totalItems, startIndex + visibleCount);`,
+        keyDifferencesExplained: [
+          'Solo se montan en el DOM ~14 filas visibles en vez de los 1,000 nodos totales.',
         ],
       },
     },
@@ -2118,15 +2812,17 @@ Row.displayName = 'Row';`,
         tierName: 'Calentamiento',
         title: 'Nivel 1: Lista Memoizada con Callback Estable',
         estimatedMinutes: 15,
-        description: 'Optimiza una lista de 500 elementos para que hacer click en un botón de favorito no re-renderice al resto de los 499 elementos.',
+        description: 'Optimiza una lista de elementos para que hacer click en el botón de favorito solo actualice la fila seleccionada sin recrear el callback del padre.',
         instructions: [
-          'Usa `React.memo` en el componente de fila.',
-          'Usa `useCallback` en el manejador del padre.',
-          'Valida con un log que solo la fila afectada se ejecute.',
+          'Usa `React.memo` en el componente `Row`.',
+          'Usa `useCallback` con `setItems(prev => ...)` en `FastListDemo`.',
+          'Muestra `★ Favorito` cuando esté marcado y `☆ Marcar` cuando no.',
         ],
-        angularPerspective: 'Es el homólogo de tener una lista OnPush en Angular.',
+        angularPerspective: 'Es el homólogo de tener una lista OnPush en Angular con trackBy estable.',
         hints: [
-          'El callback del padre no debe tener a la lista completa en sus dependencias.',
+          'El callback `handleToggle` no debe incluir `items` en sus dependencias: usa `setItems(prev => ...)`.',
+          'Envuelve `Row` en `memo(...)` asignando `Row.displayName = "Row"` para facilitar el profiling.',
+          'Angular `ChangeDetectionStrategy.OnPush` -> React `memo(Row)` + `useCallback(fn, [])`.',
         ],
         starterCode: `import React, { useState, memo, useCallback } from 'react';
 
@@ -2159,7 +2855,7 @@ export const FastListDemo: React.FC = () => {
   );
 
   const handleToggle = useCallback((id: string) => {
-    setItems(prev => prev.map(item => item.id === id ? { ...item, fav: !item.fav } : item));
+    setItems(prev => prev.map(item => (item.id === id ? { ...item, fav: !item.fav } : item)));
   }, []);
 
   return (
@@ -2170,6 +2866,23 @@ export const FastListDemo: React.FC = () => {
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { FastListDemo } from './App';
+
+describe('Día 5 Nivel 1 · FastListDemo Memoizada', () => {
+  it('renderiza filas y alterna favorito de forma aislada', async () => {
+    const view = render(React.createElement(FastListDemo));
+    await waitFor(() => expect(view.container.textContent).toContain('Elemento 1'));
+    const buttons = view.container.querySelectorAll('button');
+    expect(buttons.length).toBeGreaterThan(10);
+    fireEvent.click(buttons[0]);
+    await waitFor(() => {
+      expect(buttons[0].textContent).toContain('★ Favorito');
+      expect(buttons[1].textContent).toContain('☆ Marcar');
+    });
+  });
+});`,
         testCases: [
           { name: 'Memoización de fila', assertion: 'Solo la fila modificada se re-renderiza' },
         ],
@@ -2179,26 +2892,26 @@ export const FastListDemo: React.FC = () => {
         tierName: 'Producción',
         title: 'Nivel 2: Colocación de Estado para Aislar Inputs Volátiles',
         estimatedMinutes: 20,
-        description: 'Refactoriza una vista donde un input de texto tecleado a alta velocidad causaba lag porque estaba ubicado en el componente raíz que contenía gráficos pesados.',
+        description: 'Refactoriza una vista donde un input de texto tecleado a alta velocidad causaba lag porque estaba ubicado en el componente raíz junto a gráficos pesados.',
         instructions: [
-          'Aplica el principio de "State Colocation".',
-          'Mueve el estado del input a un subcomponente especializado.',
-          'Pasa los datos del gráfico pesados como props o `children` memoizados.',
+          'Aplica el principio de "State Colocation" creando `SearchInputBox`.',
+          'Aísla el texto temporal del input en el subcomponente y notifica con `onSearchSubmit`.',
+          'Mantén `HeavyChart` envuelto en `React.memo`.',
         ],
         angularPerspective: 'En Angular OnPush a veces maquilla este problema. En React, la colocación de estado es la solución más limpia y con cero sobrecarga.',
         hints: [
-          'Si un componente solo se encarga de teclear texto para buscar, haz que gestione su propio useState.',
+          'Si un componente solo gestiona lo que el usuario escribe antes de confirmar, mueve ese `useState("")` dentro de `SearchInputBox`.',
+          'Envuelve `HeavyChart` en `React.memo` para blindarlo ante actualizaciones de `activeQuery`.',
+          'Angular child FormControl + `@Output() submitted` -> `SearchInputBox` con estado local + callback `onSearchSubmit(val)`.',
         ],
-        starterCode: `import React, { useState } from 'react';
+        starterCode: `import React from 'react';
 
 export const HeavyDashboardColocation: React.FC = () => {
-  // TODO: Refactorizar
   return <div>Dashboard</div>;
 };`,
         solutionCode: `import React, { useState } from 'react';
 
 const HeavyChart: React.FC = React.memo(() => {
-  // Simulación de componente pesado
   return (
     <div className="p-4 bg-gray-900 border rounded text-xs">
       <div className="font-semibold text-gray-300">Gráfico de Rendimiento (Pesado)</div>
@@ -2210,7 +2923,6 @@ const HeavyChart: React.FC = React.memo(() => {
 });
 HeavyChart.displayName = 'HeavyChart';
 
-// El estado del input vive aislado en este componente
 const SearchInputBox: React.FC<{ onSearchSubmit: (q: string) => void }> = ({ onSearchSubmit }) => {
   const [val, setVal] = useState('');
 
@@ -2244,6 +2956,23 @@ export const HeavyDashboardColocation: React.FC = () => {
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { HeavyDashboardColocation } from './App';
+
+describe('Día 5 Nivel 2 · State Colocation Dashboard', () => {
+  it('mantiene aislamiento al teclear y actualiza filtro al confirmar búsqueda', async () => {
+    const view = render(React.createElement(HeavyDashboardColocation));
+    await waitFor(() => expect(view.container.querySelector('input')).toBeTruthy());
+    const input = view.container.querySelector('input');
+    fireEvent.change(input, { target: { value: 'latencia p99' } });
+    expect(view.container.textContent).not.toContain('Filtrando por:');
+    fireEvent.click(view.getByText('Buscar'));
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('Filtrando por: latencia p99');
+    });
+  });
+});`,
         testCases: [
           { name: 'Aislamiento de render', assertion: 'Escribir en el input no re-renderiza HeavyChart' },
         ],
@@ -2255,25 +2984,32 @@ export const HeavyDashboardColocation: React.FC = () => {
         estimatedMinutes: 25,
         description: 'Crea una lista virtualizada que solo renderice en el DOM los elementos visibles en el viewport más un buffer de seguridad de 3 elementos superior e inferior.',
         instructions: [
-          'Calcula `startIndex` y `endIndex` a partir de `scrollTop`, `itemHeight` y `containerHeight`.',
-          'Aplica padding o transformación CSS superior e inferior para mantener el scrollbar nativo.',
+          'Calcula `startIndex` y `endIndex` a partir de `scrollTop`, `itemHeight` y `viewportHeight`.',
+          'Aplica `translateY(offsetY)` dentro de un contenedor de altura `totalItems * itemHeight`.',
         ],
         angularPerspective: 'En Angular usarías el CDK Virtual Scroll. Aquí aprenderás el modelo matemático interno de virtualización.',
         hints: [
-          'startIndex = Math.max(0, Math.floor(scrollTop / itemHeight) - buffer)',
-          'endIndex = Math.min(total, Math.ceil((scrollTop + containerHeight) / itemHeight) + buffer)',
+          '`startIndex = Math.max(0, Math.floor(scrollTop / itemHeight) - buffer)`',
+          '`visibleCount = Math.ceil(viewportHeight / itemHeight) + 2 * buffer` y `endIndex = Math.min(totalItems, startIndex + visibleCount)`',
+          'Angular `<cdk-virtual-scroll-viewport itemSize="35">` -> React `onScroll` + ventana calculada en render con `translateY`.',
         ],
-        starterCode: `import React, { useState } from 'react';
+        starterCode: `import React from 'react';
 
-export const VirtualListMathDemo: React.FC = () => {
+interface VirtualProps {
+  totalItems?: number;
+  itemHeight?: number;
+  viewportHeight?: number;
+}
+
+export const VirtualListMathDemo: React.FC<VirtualProps> = () => {
   return <div>Virtual List</div>;
 };`,
         solutionCode: `import React, { useState } from 'react';
 
 interface VirtualProps {
-  totalItems: number;
-  itemHeight: number;
-  viewportHeight: number;
+  totalItems?: number;
+  itemHeight?: number;
+  viewportHeight?: number;
 }
 
 export const VirtualListMathDemo: React.FC<VirtualProps> = ({
@@ -2288,7 +3024,7 @@ export const VirtualListMathDemo: React.FC<VirtualProps> = ({
   const visibleCount = Math.ceil(viewportHeight / itemHeight) + 2 * buffer;
   const endIndex = Math.min(totalItems, startIndex + visibleCount);
 
-  const visibleItems = [];
+  const visibleItems: number[] = [];
   for (let i = startIndex; i < endIndex; i += 1) {
     visibleItems.push(i);
   }
@@ -2298,6 +3034,7 @@ export const VirtualListMathDemo: React.FC<VirtualProps> = ({
 
   return (
     <div
+      data-testid="virtual-scroller"
       onScroll={e => setScrollTop((e.target as HTMLDivElement).scrollTop)}
       style={{ height: viewportHeight }}
       className="overflow-y-auto border rounded relative font-mono text-xs"
@@ -2307,6 +3044,7 @@ export const VirtualListMathDemo: React.FC<VirtualProps> = ({
           {visibleItems.map(idx => (
             <div
               key={idx}
+              data-virtual-row="true"
               style={{ height: itemHeight }}
               className="flex items-center px-3 border-b border-gray-800"
             >
@@ -2318,6 +3056,32 @@ export const VirtualListMathDemo: React.FC<VirtualProps> = ({
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { VirtualListMathDemo } from './App';
+
+describe('Día 5 Nivel 3 · VirtualListMathDemo', () => {
+  it('renderiza solo una ventana acotada del DOM para 1000 elementos y actualiza al hacer scroll', async () => {
+    const view = render(
+      React.createElement(VirtualListMathDemo, {
+        totalItems: 1000,
+        itemHeight: 35,
+        viewportHeight: 280,
+      })
+    );
+    await waitFor(() => expect(view.container.textContent).toContain('Fila #1'));
+    const rowsInitial = view.container.querySelectorAll('[data-virtual-row]');
+    expect(rowsInitial.length).toBeGreaterThan(5);
+    expect(rowsInitial.length).toBeLessThan(25);
+
+    const scroller = view.getByTestId('virtual-scroller');
+    fireEvent.scroll(scroller, { target: { scrollTop: 700 } });
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('Fila #20');
+      expect(view.container.textContent).not.toContain('Fila #1 ');
+    });
+  });
+});`,
         testCases: [
           { name: 'Cálculo de slice virtual', assertion: 'Solo mantiene ~15 nodos en el DOM para 1,000 elementos' },
         ],
@@ -2332,7 +3096,7 @@ export const VirtualListMathDemo: React.FC<VirtualProps> = ({
     day: 6,
     title: 'Día 6: Patrones Avanzados, Testing y Mock Interview de Élite · Custom Hooks, Composición, TDD con React Testing Library',
     subtitle: 'Simulacro de Entrevista Técnica Senior, Principios de RTL y Certificación Frontend Architect',
-    targetMinutes: 105,
+    targetMinutes: 115,
     blockTimes: { theory: 25, bridge: 20, practice: 45, miniGame: 10, exam: 15 },
     asciiDiagram: `
 +-----------------------------------------------------------------------------------------+
@@ -2482,43 +3246,60 @@ export function useFetchWithRetry<T>(url: string, maxRetries = 3) {
       architecturalTakeaway: 'Los Hooks de React se ejecutan siempre en el nivel superior de la función. Jamás los anides en condicionales, bucles ni funciones anidadas.',
     },
     safetyNets: {
-      'd6-c1': {
-        challengeId: 'd6-c1',
-        angularSolution: `// Angular Service
-@Injectable()
+      'd6-p1': {
+        challengeId: 'd6-p1',
+        angularSolution: `// Angular Service con fromEvent(window, 'storage')
+@Injectable({ providedIn: 'root' })
 export class StorageService {
-  get(k: string) { return localStorage.getItem(k); }
-  set(k: string, v: string) { localStorage.setItem(k, v); }
+  watch(key: string) {
+    return fromEvent<StorageEvent>(window, 'storage').pipe(filter(e => e.key === key));
+  }
 }`,
         mentalTranspilationSteps: [
-          'Paso 1: Crear useLocalStorage(key, initialValue)',
-          'Paso 2: Inicializar el useState con una función perezosa (lazy initializer): useState(() => { return localStorage.getItem(...) || initialValue })',
-          'Paso 3: Sincronizar en un useEffect o en el setter',
+          'Paso 1: Inicializar `useState` con función perezosa leyendo `localStorage.getItem(key)`',
+          'Paso 2: Suscribirse al evento `storage` en `useEffect` filtrando `e.key === key && e.newValue`',
+          'Paso 3: Devolver `() => window.removeEventListener("storage", handleStorage)` como cleanup',
         ],
-        reactIdiomaticSolution: `export function useLocalStorage<T>(key: string, initialValue: T) {
-  const [storedValue, setStoredValue] = useState<T>(() => {
-    try {
-      const item = window.localStorage.getItem(key);
-      return item ? JSON.parse(item) : initialValue;
-    } catch {
-      return initialValue;
-    }
-  });
-
-  const setValue = (value: T | ((val: T) => T)) => {
-    try {
-      const valueToStore = value instanceof Function ? value(storedValue) : value;
-      setStoredValue(valueToStore);
-      window.localStorage.setItem(key, JSON.stringify(valueToStore));
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  return [storedValue, setValue] as const;
+        reactIdiomaticSolution: `export function useSyncedLocalStorage<T>(key: string, fallback: T): [T, (val: T) => void] {
+  // Inicialización perezosa + useEffect listener "storage" + cleanup
 }`,
         keyDifferencesExplained: [
           'La inicialización perezosa (() => ...) solo lee localStorage en el primer montaje, no en cada render.',
+        ],
+      },
+      'd6-p2': {
+        challengeId: 'd6-p2',
+        angularSolution: `// Angular RxJS switchMap con cancelación automática
+private trigger$ = new Subject<() => Observable<T>>();
+data$ = this.trigger$.pipe(switchMap(fn => fn()));`,
+        mentalTranspilationSteps: [
+          'Paso 1: Incrementar un contador `activeId.current` en cada `run()` y `cancel()`',
+          'Paso 2: Verificar `if (currentId === activeId.current)` antes de hacer `setData` o `setError`',
+          'Paso 3: Capturar `catch (err: unknown)` y normalizar con `err instanceof Error`',
+        ],
+        reactIdiomaticSolution: `const currentId = ++activeId.current;
+const res = await asyncFn();
+if (currentId === activeId.current) { setData(res); setLoading(false); }`,
+        keyDifferencesExplained: [
+          '`activeId.current` (useRef) actúa igual que `switchMap`: invalida respuestas de promesas anteriores obsoletas.',
+        ],
+      },
+      'd6-p3': {
+        challengeId: 'd6-p3',
+        angularSolution: `// Angular Material MatTable + SelectionModel + MatPaginator
+selection = new SelectionModel<RowData>(true, []);`,
+        mentalTranspilationSteps: [
+          'Paso 1: Derivar `filtered`, `totalPages` y `paginated` con `useMemo` sin efectos secundarios',
+          'Paso 2: Usar un `Set<string>` inmutable para la selección múltiple de filas visibles',
+          'Paso 3: Garantizar atributos semánticos `aria-label` en todos los checkboxes para RTL/WCAG',
+        ],
+        reactIdiomaticSolution: `const toggleSelect = (id: string) => setSelectedIds(prev => {
+  const next = new Set(prev);
+  next.has(id) ? next.delete(id) : next.add(id);
+  return next;
+});`,
+        keyDifferencesExplained: [
+          'Los tests RTL buscan controles por accesibilidad real (`getByRole`, `getByLabelText`) igual que un usuario.',
         ],
       },
     },
@@ -2528,21 +3309,25 @@ export class StorageService {
         tierName: 'Calentamiento',
         title: 'Nivel 1: useLocalStorage con Sincronización entre Pestañas',
         estimatedMinutes: 15,
-        description: 'Construye un hook `useLocalStorage` que escuche el evento `window.addEventListener("storage", ...)` para que cuando otra pestaña modifique la clave, el estado local se actualice al instante.',
+        description: 'Construye un hook `useSyncedLocalStorage` que escuche el evento `window.addEventListener("storage", ...)` para actualizar el estado cuando otra pestaña modifique la clave.',
         instructions: [
-          'Inicialización perezosa segura.',
-          'Listener de "storage" con cleanup en useEffect.',
+          'Inicialización perezosa segura leyendo `localStorage.getItem(key)`.',
+          'Listener de "storage" con cleanup en `useEffect`.',
+          'Setter `update` que actualiza el estado y persiste JSON en `localStorage`.',
         ],
         angularPerspective: 'En Angular tendrías un servicio singleton con BehaviorSubject y StorageEvent.',
         hints: [
-          'Comprueba e.key === key antes de actualizar.',
+          'Usa `useState<T>(() => { ... })` para leer `localStorage` solo al montar el hook.',
+          'Dentro de `useEffect`, comprueba `e.key === key && e.newValue` antes de parsear e invocar `setValue`.',
+          'Angular `fromEvent(window, "storage")` -> React `useEffect` con `addEventListener("storage", ...)` y cleanup `removeEventListener`.',
         ],
-        starterCode: `import { useState, useEffect } from 'react';
+        starterCode: `import { useState, useCallback } from 'react';
 
-export function useSyncedLocalStorage<T>(key: string, fallback: T) {
-  // TODO: Hook sincronizado
-}
-`,
+export function useSyncedLocalStorage<T>(_key: string, fallback: T): [T, (val: T) => void] {
+  const [value] = useState<T>(fallback);
+  const update = useCallback((_next: T) => {}, []);
+  return [value, update];
+}`,
         solutionCode: `import { useState, useEffect, useCallback } from 'react';
 
 export function useSyncedLocalStorage<T>(key: string, fallback: T): [T, (val: T) => void] {
@@ -2561,7 +3346,7 @@ export function useSyncedLocalStorage<T>(key: string, fallback: T): [T, (val: T)
         try {
           setValue(JSON.parse(e.newValue));
         } catch {
-          // Ignore
+          // Ignore malformed JSON
         }
       }
     };
@@ -2581,6 +3366,34 @@ export function useSyncedLocalStorage<T>(key: string, fallback: T): [T, (val: T)
 
   return [value, update];
 }`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { useSyncedLocalStorage } from './App';
+
+describe('Día 6 Nivel 1 · useSyncedLocalStorage', () => {
+  it('persiste cambios en localStorage y reacciona a StorageEvent externo', async () => {
+    localStorage.removeItem('lab-sync-key');
+    const Host: React.FC = () => {
+      const [theme, setTheme] = useSyncedLocalStorage('lab-sync-key', 'dark');
+      return React.createElement(
+        'button',
+        { type: 'button', onClick: () => setTheme('light') },
+        'Tema: ' + theme
+      );
+    };
+    const view = render(React.createElement(Host));
+    await waitFor(() => expect(view.container.textContent).toContain('Tema: dark'));
+    fireEvent.click(view.getByRole('button'));
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('Tema: light');
+      expect(localStorage.getItem('lab-sync-key')).toContain('light');
+    });
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: 'lab-sync-key', newValue: JSON.stringify('system') })
+    );
+    await waitFor(() => expect(view.container.textContent).toContain('Tema: system'));
+  });
+});`,
         testCases: [
           { name: 'Sincronización multi-tab', assertion: 'Reacciona al evento storage de ventana' },
         ],
@@ -2588,23 +3401,30 @@ export function useSyncedLocalStorage<T>(key: string, fallback: T): [T, (val: T)
       {
         tier: 2,
         tierName: 'Producción',
-        title: 'Nivel 2: Hook useAsyncState con Cancelación y Retry',
+        title: 'Nivel 2: Hook useAsyncState con Cancelación y Race Protection',
         estimatedMinutes: 20,
-        description: 'Desarrolla un hook `useAsyncState` que gestione `{ data, loading, error, run, cancel }` con un ciclo de vida limpio y cancelación de promesas.',
+        description: 'Desarrolla un hook `useAsyncState` que gestione `{ data, loading, error, run, cancel }` descartando resultados de promesas obsoletas.',
         instructions: [
-          'Permite ejecutar una función asíncrona bajo demanda.',
-          'Si se vuelve a ejecutar antes de que termine, la anterior se cancela.',
+          'Permite ejecutar una función asíncrona bajo demanda mediante `run(asyncFn)`.',
+          'Si se vuelve a ejecutar antes de que termine o se llama a `cancel()`, la anterior se descarta.',
+          'Tipado estricto en `catch (err: unknown)` sin usar `any`.',
         ],
         angularPerspective: 'Equivalente a una suscripción RxJS con switchMap.',
         hints: [
-          'Usa un contador de requestId o AbortController.',
+          'Usa un contador `const activeId = useRef(0)` para identificar el último request válido.',
+          'Al entrar en `run`, incrementa `const currentId = ++activeId.current` y comprueba `currentId === activeId.current` tras el `await`.',
+          'Angular `switchMap` -> React `useRef` con ID incremental o `AbortController` en `useCallback`.',
         ],
-        starterCode: `import { useState, useRef, useCallback } from 'react';
+        starterCode: `import { useState, useCallback } from 'react';
 
 export function useAsyncState<T>() {
-  // TODO: Implementar
-}
-`,
+  const [data] = useState<T | null>(null);
+  const [loading] = useState(false);
+  const [error] = useState<Error | null>(null);
+  const run = useCallback(async (_asyncFn: () => Promise<T>) => {}, []);
+  const cancel = useCallback(() => {}, []);
+  return { data, loading, error, run, cancel };
+}`,
         solutionCode: `import { useState, useRef, useCallback } from 'react';
 
 export function useAsyncState<T>() {
@@ -2624,7 +3444,7 @@ export function useAsyncState<T>() {
         setData(res);
         setLoading(false);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (currentId === activeId.current) {
         setError(err instanceof Error ? err : new Error(String(err)));
         setLoading(false);
@@ -2639,6 +3459,49 @@ export function useAsyncState<T>() {
 
   return { data, loading, error, run, cancel };
 }`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { useAsyncState } from './App';
+
+describe('Día 6 Nivel 2 · useAsyncState con Cancelación', () => {
+  it('descarta respuestas obsoletas y preserva únicamente la última llamada', async () => {
+    const Harness: React.FC = () => {
+      const state = useAsyncState<string>();
+      return React.createElement(
+        'div',
+        null,
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () =>
+              void state.run(() => new Promise(r => setTimeout(() => r('Lenta'), 35))),
+          },
+          'Lanzar Lenta'
+        ),
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () =>
+              void state.run(() => new Promise(r => setTimeout(() => r('Rápida'), 5))),
+          },
+          'Lanzar Rápida'
+        ),
+        React.createElement('span', { 'data-testid': 'out' }, state.data || (state.loading ? 'loading' : 'idle'))
+      );
+    };
+    const view = render(React.createElement(Harness));
+    await waitFor(() => expect(view.getByText('Lanzar Lenta')).toBeTruthy());
+    fireEvent.click(view.getByText('Lanzar Lenta'));
+    fireEvent.click(view.getByText('Lanzar Rápida'));
+    await waitFor(() => {
+      expect(view.getByTestId('out').textContent).toBe('Rápida');
+    });
+    await new Promise(r => setTimeout(r, 45));
+    expect(view.getByTestId('out').textContent).toBe('Rápida');
+  });
+});`,
         testCases: [
           { name: 'Control de peticiones concurrentes', assertion: 'Solo la última ejecución exitosa actualiza el estado' },
         ],
@@ -2648,26 +3511,30 @@ export function useAsyncState<T>() {
         tierName: 'Optimización',
         title: 'Nivel 3: Simulacro de Entrevista Técnica Senior (Live Coding Test Suite)',
         estimatedMinutes: 25,
-        description: 'Supera el simulacro de entrevista técnica sénior implementando un `PaginatedTable` con selección múltiple accesible, debounce de búsqueda y pruebas de accesibilidad WCAG.',
+        description: 'Supera el simulacro de entrevista técnica sénior implementando `SeniorInterviewTable` con selección múltiple accesible, paginación y filtrado derivado.',
         instructions: [
-          'Roles de tabla semántica: table, row, cell, checkbox.',
-          'Navegación por páginas sin bugs de índices fuera de rango.',
-          'Explicación en voz alta de trade-offs en las notas de entrega.',
+          'Roles y checkboxes accesibles (`aria-label`) para seleccionar fila o todas las visibles.',
+          'Reinicia a página 0 cuando cambie el texto de búsqueda y evita páginas fuera de rango.',
+          'Calcula `filtered` y `paginated` con `useMemo` sin efectos secundarios.',
         ],
         angularPerspective: 'En una entrevista sénior para React, los evaluadores se fijan en cómo piensas en componentes, inmutabilidad y accesibilidad, valorando tu trasfondo sólido en Angular.',
         hints: [
-          'Muestra maestría en TypeScript, tipando las props y los generics.',
+          'Al cambiar el filtro de búsqueda, llama también a `setPage(0)` para no quedar en una página vacía.',
+          'Guarda `selectedIds` en un `Set<string>` inmutable creando `new Set(prev)` en cada actualización.',
+          'Angular `MatTable + SelectionModel` -> React `useMemo` (filtro + slice) + `Set<string>` inmutable con `aria-label` en cada checkbox.',
         ],
-        starterCode: `import React, { useState, useMemo } from 'react';
+        starterCode: `import React from 'react';
 
-export const SeniorInterviewTable: React.FC = () => {
+export interface RowData { id: string; name: string; role: string; department: string; }
+
+export const SeniorInterviewTable: React.FC<{ rows?: RowData[] }> = () => {
   return <div>Table</div>;
 };`,
         solutionCode: `import React, { useState, useMemo } from 'react';
 
 export interface RowData { id: string; name: string; role: string; department: string; }
 
-export const SeniorInterviewTable: React.FC<{ rows: RowData[] }> = ({ rows }) => {
+export const SeniorInterviewTable: React.FC<{ rows?: RowData[] }> = ({ rows = [] }) => {
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(0);
@@ -2785,6 +3652,33 @@ export const SeniorInterviewTable: React.FC<{ rows: RowData[] }> = ({ rows }) =>
     </div>
   );
 };`,
+        testCode: `import React from 'react';
+import { describe, it, expect, render, fireEvent, waitFor } from '@lab/test';
+import { SeniorInterviewTable } from './App';
+
+const ROWS = Array.from({ length: 7 }, (_, i) => ({
+  id: String(i + 1),
+  name: 'Persona ' + (i + 1),
+  role: i % 2 === 0 ? 'Staff Engineer' : 'UI Architect',
+  department: 'Core',
+}));
+
+describe('Día 6 Nivel 3 · SeniorInterviewTable Accesible', () => {
+  it('pagina en lotes de 5, filtra por búsqueda y soporta selección accesible', async () => {
+    const view = render(React.createElement(SeniorInterviewTable, { rows: ROWS }));
+    await waitFor(() => expect(view.container.textContent).toContain('Página 1 de 2'));
+    fireEvent.click(view.getByLabelText('Seleccionar todos visibles'));
+    await waitFor(() => expect(view.container.textContent).toContain('Seleccionados: 5 de 7'));
+    fireEvent.click(view.getByText('Siguiente →'));
+    await waitFor(() => expect(view.container.textContent).toContain('Persona 7'));
+    const input = view.getByPlaceholderText('Buscar empleado o rol...');
+    fireEvent.change(input, { target: { value: 'Persona 6' } });
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('Página 1 de 1');
+      expect(view.container.textContent).toContain('Persona 6');
+    });
+  });
+});`,
         testCases: [
           { name: 'Simulacro sénior completo', assertion: 'Cumple criterios de rendimiento, paginación y accesibilidad' },
         ],

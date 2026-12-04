@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ANGULAR_REACT_6_DAYS_CURRICULUM } from '../../src/features/react-lab/data/angularBridgeCurriculum';
 import { BOOTCAMP_SESSIONS } from '../../src/features/react-lab/data/bootcampCurriculum';
+import { auditProjectAst } from '../../src/features/react-lab/engine/astAuditor';
 
 describe('Angular-to-React 6-Day Curriculum & Mental Bridge Verification', () => {
   it('defines strictly 6 structured days with durations between 60 and 120 minutes', () => {
@@ -30,7 +31,7 @@ describe('Angular-to-React 6-Day Curriculum & Mental Bridge Verification', () =>
     });
   });
 
-  it('provides 3 progressive practice tiers per day (Calentamiento, Producción, Optimización)', () => {
+  it('provides 3 progressive practice tiers per day with safetyNets, testCode, and AST-clean reference solutions', () => {
     ANGULAR_REACT_6_DAYS_CURRICULUM.forEach((dayBridge) => {
       assert.equal(dayBridge.tieredChallenges.length, 3);
       const [t1, t2, t3] = dayBridge.tieredChallenges;
@@ -42,10 +43,28 @@ describe('Angular-to-React 6-Day Curriculum & Mental Bridge Verification', () =>
       assert.equal(t3?.tierName, 'Optimización');
 
       dayBridge.tieredChallenges.forEach((tc) => {
+        const expectedKey = `d${dayBridge.day}-p${tc.tier}`;
+        assert.ok(
+          dayBridge.safetyNets[expectedKey],
+          `Missing safetyNet entry for ${expectedKey}`
+        );
         assert.ok(tc.angularPerspective.length > 20);
-        assert.equal(tc.hints.length, 3);
+        assert.equal(tc.hints.length, 3, `${expectedKey} must have 3 hints`);
         assert.ok(tc.starterCode.length > 20);
         assert.ok(tc.solutionCode.length > 20);
+        assert.ok(tc.testCode.includes('@lab/test'), `${expectedKey} testCode must import @lab/test`);
+        assert.ok(!/:\s*any\b/.test(tc.solutionCode), `${expectedKey} solutionCode contains explicit any`);
+        assert.ok(!/\balert\s*\(/.test(tc.solutionCode), `${expectedKey} solutionCode contains alert()`);
+
+        const audit = auditProjectAst({
+          'App.tsx': tc.solutionCode,
+          'suite.test.ts': tc.testCode,
+        });
+        assert.equal(
+          audit.blockers.length,
+          0,
+          `${expectedKey} failed AST audit: ${audit.blockers.map((b) => `${b.rule}:${b.line}:${b.message}`).join(' | ')}`
+        );
       });
     });
   });
@@ -63,12 +82,19 @@ describe('Angular-to-React 6-Day Curriculum & Mental Bridge Verification', () =>
     });
   });
 
-  it('populates BOOTCAMP_SESSIONS with 6 unlocked days and matching activities', () => {
+  it('populates BOOTCAMP_SESSIONS with 6 unlocked days and suite.test.ts wired', () => {
     assert.equal(BOOTCAMP_SESSIONS.length, 6);
     BOOTCAMP_SESSIONS.forEach((ses, idx) => {
       assert.equal(ses.day, idx + 1);
       assert.ok(ses.activities.some((a) => a.phase === 'theory'));
-      assert.ok(ses.activities.some((a) => a.phase === 'practice'));
+      const practices = ses.activities.filter((a) => a.phase === 'practice');
+      assert.equal(practices.length, 3);
+      practices.forEach((p) => {
+        assert.ok(p.starterFiles?.['App.tsx']);
+        assert.ok(p.starterFiles?.['suite.test.ts']);
+        assert.ok(p.referenceFiles?.['App.tsx']);
+        assert.ok(p.referenceFiles?.['suite.test.ts']);
+      });
       assert.ok(ses.activities.some((a) => a.phase === 'exam'));
       assert.equal(ses.formalExamActivityId, `d${idx + 1}-exam`);
     });

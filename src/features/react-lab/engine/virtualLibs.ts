@@ -427,6 +427,16 @@ interface Event {
   preventDefault(): void;
   stopPropagation(): void;
 }
+declare var Event: { new (type: string, eventInitDict?: { bubbles?: boolean; cancelable?: boolean }): Event };
+interface StorageEvent extends Event {
+  readonly key: string | null;
+  readonly oldValue: string | null;
+  readonly newValue: string | null;
+  readonly storageArea: Storage | null;
+}
+declare var StorageEvent: {
+  new (type: string, eventInitDict?: { key?: string | null; newValue?: string | null; oldValue?: string | null }): StorageEvent;
+};
 interface CustomEvent<T = any> extends Event {
   readonly detail: T;
 }
@@ -507,6 +517,10 @@ interface Storage {
 }
 declare var localStorage: Storage;
 declare var sessionStorage: Storage;
+interface Crypto {
+  randomUUID(): string;
+}
+declare var crypto: Crypto;
 
 interface Node extends EventTarget {
   textContent: string | null;
@@ -709,6 +723,11 @@ declare module 'react' {
   export function useMemo<T>(factory: () => T, deps: readonly any[]): T;
   export function useCallback<T extends (...args: any[]) => any>(callback: T, deps: readonly any[]): T;
   export function useId(): string;
+  export function useSyncExternalStore<Snapshot>(
+    subscribe: (onStoreChange: () => void) => () => void,
+    getSnapshot: () => Snapshot,
+    getServerSnapshot?: () => Snapshot
+  ): Snapshot;
   export function useTransition(): [boolean, (callback: () => void) => void];
   export function useDeferredValue<T>(value: T): T;
   export function startTransition(callback: () => void): void;
@@ -735,6 +754,7 @@ declare module 'react' {
     useMemo: typeof useMemo;
     useCallback: typeof useCallback;
     useId: typeof useId;
+    useSyncExternalStore: typeof useSyncExternalStore;
     useTransition: typeof useTransition;
     useDeferredValue: typeof useDeferredValue;
     startTransition: typeof startTransition;

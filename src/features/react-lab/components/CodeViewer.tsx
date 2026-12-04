@@ -10,7 +10,7 @@ interface CodeViewerProps {
   className?: string;
 }
 
-interface Token {
+export interface CodeToken {
   type:
     | 'keyword'
     | 'hook'
@@ -116,8 +116,8 @@ const TYPES = new Set([
   'ChangeEvent',
 ]);
 
-function tokenizeLine(line: string): Token[] {
-  const tokens: Token[] = [];
+export function tokenizeCodeLine(line: string): CodeToken[] {
+  const tokens: CodeToken[] = [];
   let i = 0;
 
   while (i < line.length) {
@@ -247,7 +247,7 @@ export const CodeViewer: React.FC<CodeViewerProps> = memo(
 
     const tokenizedLines = useMemo(() => {
       if (language === 'ascii') return null;
-      return lines.map(line => tokenizeLine(line));
+      return lines.map(line => tokenizeCodeLine(line));
     }, [language, lines]);
 
     return (

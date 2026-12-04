@@ -97,7 +97,6 @@ export const BootcampSessionHeader: React.FC<BootcampSessionHeaderProps> = memo(
           <div className="flex flex-wrap items-center gap-1.5">
             {BOOTCAMP_SESSIONS.map((s) => {
               const rec = bootcampSessions?.[String(s.day)];
-              const isUnlocked = Boolean(rec?.unlocked);
               const isCurrent = s.day === selectedDay;
               return (
                 <button
@@ -107,7 +106,7 @@ export const BootcampSessionHeader: React.FC<BootcampSessionHeaderProps> = memo(
                   className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
                     isCurrent
                       ? 'rl-pill-btn-active'
-                      : 'rl-pill-btn rl-text-primary hover:border-gray-400'
+                      : 'rl-pill-btn rl-text-primary hover:border-[var(--rl-border-strong)]'
                   }`}
                 >
                   Día {s.day}

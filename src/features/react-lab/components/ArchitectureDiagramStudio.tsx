@@ -13,7 +13,7 @@ export interface ArchitectureChallenge {
   id: string;
   title: string;
   mission: string;
-  correctSequence: string[]; // Node IDs in correct architectural order
+  correctSequence: string[];
   availableNodes: ArchitectureNode[];
   explanation: string;
   asciiSolution: string;
@@ -23,7 +23,8 @@ export const ARCHITECTURE_CHALLENGES: ArchitectureChallenge[] = [
   {
     id: 'arch-c1',
     title: 'Desafío 1: Flujo Unidireccional de React 19 (Render Loop)',
-    mission: 'Ordena la secuencia exacta que sigue React 19 desde que el usuario interactúa hasta que el navegador actualiza los píxeles.',
+    mission:
+      'Ordena la secuencia exacta que sigue React 19 desde que el usuario interactúa hasta que el navegador actualiza los píxeles.',
     correctSequence: ['evt', 'setter', 'reexec', 'fiber', 'commit'],
     availableNodes: [
       { id: 'evt', label: '1. Evento de Usuario (onClick)', category: 'ui', description: 'El usuario presiona un botón en el navegador.' },
@@ -33,7 +34,8 @@ export const ARCHITECTURE_CHALLENGES: ArchitectureChallenge[] = [
       { id: 'commit', label: '5. Commit Phase (Mutación DOM)', category: 'ui', description: 'React aplica el mínimo parche al DOM real del navegador.' },
       { id: 'zone', label: 'X. Zone.js Dirty Checking', category: 'angular', description: 'Antipatrón / Inexistente en React.' },
     ],
-    explanation: 'En React 19, el flujo es estrictamente unidireccional y se divide en Render Phase (pura, sin efectos) y Commit Phase (síncrona).',
+    explanation:
+      'En React 19, el flujo es estrictamente unidireccional y se divide en Render Phase (pura, sin efectos) y Commit Phase (síncrona).',
     asciiSolution: `[Usuario: Click] --> [setState()] --> [Re-ejecuta Función] --> [Diffing Fiber O(N)] --> [Commit al DOM]`,
   },
   {
@@ -48,7 +50,8 @@ export const ARCHITECTURE_CHALLENGES: ArchitectureChallenge[] = [
       { id: 'cache', label: '4. Verificación en Caché (Map)', category: 'cache', description: 'Si la query ya existe en memoria, devuelve instantáneo.' },
       { id: 'fetch', label: '5. Petición fetch(signal) al Backend', category: 'backend', description: 'Lanza llamada de red vinculada al signal de aborto.' },
     ],
-    explanation: 'AbortController en cleanup + debounce + in-memory cache previene race conditions y reduce el 80% de llamadas al servidor.',
+    explanation:
+      'AbortController en cleanup + debounce + in-memory cache previene race conditions y reduce el 80% de llamadas al servidor.',
     asciiSolution: `[Tecla] --> [Debounce 300ms] --> [Abort Prev Request] --> [Check Map Cache] --> [fetch(url, {signal})]`,
   },
   {
@@ -63,9 +66,17 @@ export const ARCHITECTURE_CHALLENGES: ArchitectureChallenge[] = [
       { id: 'domain_entity', label: '4. Entidad de Dominio Pura (Value Objects)', category: 'backend', description: 'Núcleo inmutable que no conoce frameworks.' },
       { id: 'sql_direct', label: 'X. Query SQL Directa en JSX', category: 'backend', description: 'Violación crítica de Clean Architecture.' },
     ],
-    explanation: 'Las dependencias solo apuntan hacia el interior. El dominio es 100% independiente de React, HTTP y librerías externas.',
+    explanation:
+      'Las dependencias solo apuntan hacia el interior. El dominio es 100% independiente de React, HTTP y librerías externas.',
     asciiSolution: `[React UI] --> [Custom Hook UseCase] --> [IRepository Port] --> [Entidad de Dominio Pura]`,
   },
+];
+
+const INITIAL_FREEFORM_NODES: Array<{ id: string; title: string; type: ArchitectureNode['category'] }> = [
+  { id: 'f1', title: 'Componente React', type: 'ui' },
+  { id: 'f2', title: 'Custom Hook useCart', type: 'state' },
+  { id: 'f3', title: 'Zustand Store', type: 'cache' },
+  { id: 'f4', title: 'REST API Backend', type: 'backend' },
 ];
 
 export const ArchitectureDiagramStudio: React.FC<{ className?: string }> = memo(({ className = '' }) => {
@@ -75,13 +86,9 @@ export const ArchitectureDiagramStudio: React.FC<{ className?: string }> = memo(
   const [studioMode, setStudioMode] = useState<'challenge' | 'freeform'>('challenge');
 
   // Freeform canvas state
-  const [freeformNodes, setFreeformNodes] = useState<{ id: string; title: string; type: string }[]>([
-    { id: 'f1', title: 'Componente React', type: 'ui' },
-    { id: 'f2', title: 'Custom Hook useCart', type: 'state' },
-    { id: 'f3', title: 'Zustand Store', type: 'cache' },
-    { id: 'f4', title: 'REST API Backend', type: 'backend' },
-  ]);
+  const [freeformNodes, setFreeformNodes] = useState(INITIAL_FREEFORM_NODES);
   const [newNodeTitle, setNewNodeTitle] = useState('');
+  const [newNodeType, setNewNodeType] = useState<ArchitectureNode['category']>('state');
 
   const currentChallenge = ARCHITECTURE_CHALLENGES[activeChallengeIdx]!;
 
@@ -109,17 +116,15 @@ export const ArchitectureDiagramStudio: React.FC<{ className?: string }> = memo(
       setEvaluation({
         evaluated: true,
         passed: false,
-        message: 'La secuencia no coincide con el orden arquitectónico óptimo o incluye nodos antipatrón. Revisa el flujo y vuelve a intentarlo.',
+        message:
+          'La secuencia no coincide con el orden arquitectónico óptimo o incluye nodos antipatrón. Revisa el flujo y vuelve a intentarlo.',
       });
     }
   };
 
   const handleAddFreeformNode = () => {
     if (!newNodeTitle.trim()) return;
-    setFreeformNodes(prev => [
-      ...prev,
-      { id: `fn-${Date.now()}`, title: newNodeTitle.trim(), type: 'state' },
-    ]);
+    setFreeformNodes(prev => [...prev, { id: `fn-${Date.now()}`, title: newNodeTitle.trim(), type: newNodeType }]);
     setNewNodeTitle('');
   };
 
@@ -127,18 +132,29 @@ export const ArchitectureDiagramStudio: React.FC<{ className?: string }> = memo(
     setFreeformNodes(prev => prev.filter(n => n.id !== id));
   };
 
+  const handleMoveFreeformNode = (index: number, delta: -1 | 1) => {
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= freeformNodes.length) return;
+    setFreeformNodes(prev => {
+      const copy = [...prev];
+      const item = copy[index]!;
+      copy[index] = copy[targetIdx]!;
+      copy[targetIdx] = item;
+      return copy;
+    });
+  };
+
   return (
     <div className={`space-y-4 ${className}`}>
-      {/* Studio Header */}
       <AcademyCard className="p-5 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--rl-border)] pb-3">
           <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-600/20 text-violet-300 font-bold text-base border border-violet-500/30">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl rl-tone-accent font-bold text-base border">
               📐
             </span>
             <div>
               <h3 className="text-base font-bold text-[var(--rl-text-primary)]">
-                Architecture & Diagram Studio (Mini-App)
+                Architecture & Diagram Studio
               </h3>
               <p className="text-xs text-[var(--rl-text-secondary)]">
                 Diseña, conecta y valida pipelines arquitectónicos de frontend y clean architecture
@@ -153,24 +169,20 @@ export const ArchitectureDiagramStudio: React.FC<{ className?: string }> = memo(
                 setStudioMode('challenge');
                 setEvaluation(null);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                studioMode === 'challenge'
-                  ? 'bg-blue-600 text-white'
-                  : 'border border-[var(--rl-border)] text-gray-400 hover:text-white'
+              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                studioMode === 'challenge' ? 'rl-pill-btn-active' : 'rl-pill-btn hover:text-[var(--rl-text-primary)]'
               }`}
             >
-              🎯 Retos de Arquitectura ({ARCHITECTURE_CHALLENGES.length})
+              Retos de Arquitectura ({ARCHITECTURE_CHALLENGES.length})
             </button>
             <button
               type="button"
               onClick={() => setStudioMode('freeform')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                studioMode === 'freeform'
-                  ? 'bg-blue-600 text-white'
-                  : 'border border-[var(--rl-border)] text-gray-400 hover:text-white'
+              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                studioMode === 'freeform' ? 'rl-pill-btn-active' : 'rl-pill-btn hover:text-[var(--rl-text-primary)]'
               }`}
             >
-              ✏️ Creador Libre de Diagramas
+              Creador Libre
             </button>
           </div>
         </div>
@@ -190,8 +202,8 @@ export const ArchitectureDiagramStudio: React.FC<{ className?: string }> = memo(
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors border ${
                     activeChallengeIdx === idx
-                      ? 'border-blue-500 bg-blue-950/20 text-blue-300'
-                      : 'border-[var(--rl-border)] text-gray-400 hover:text-white'
+                      ? 'rl-tone-accent font-semibold'
+                      : 'rl-pill-btn hover:text-[var(--rl-text-primary)]'
                   }`}
                 >
                   {ch.title.split(':')[0]}
@@ -200,29 +212,25 @@ export const ArchitectureDiagramStudio: React.FC<{ className?: string }> = memo(
             </div>
 
             {/* Active Challenge Mission */}
-            <div className="bg-[var(--rl-bg-elevated)] p-4 rounded-xl border border-[var(--rl-border)] space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[var(--rl-text-primary)]">
-                  {currentChallenge.title}
-                </span>
+            <div className="rl-surface-elevated p-4 rounded-xl space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[var(--rl-text-primary)]">{currentChallenge.title}</span>
                 <StatusLabel tone={evaluation?.passed ? 'success' : 'accent'}>
                   {evaluation?.passed ? 'Reto Superado ✓' : 'En Construcción'}
                 </StatusLabel>
               </div>
-              <p className="text-xs text-[var(--rl-text-secondary)] leading-relaxed">
-                {currentChallenge.mission}
-              </p>
+              <p className="text-xs text-[var(--rl-text-secondary)] leading-relaxed">{currentChallenge.mission}</p>
             </div>
 
-            {/* Sequence Builder Box (Current Flow) */}
+            {/* Sequence Builder Box */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-semibold text-gray-300">
+              <div className="flex items-center justify-between text-xs font-semibold text-[var(--rl-text-primary)]">
                 <span>Tu Diagrama Arquitectónico ({selectedSequence.length} nodos conectados):</span>
                 {selectedSequence.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setSelectedSequence([])}
-                    className="text-[11px] text-red-400 hover:underline"
+                    className="text-[11px] rl-tone-danger border px-2 py-0.5 rounded hover:opacity-80"
                   >
                     Reiniciar secuencia
                   </button>
@@ -230,27 +238,28 @@ export const ArchitectureDiagramStudio: React.FC<{ className?: string }> = memo(
               </div>
 
               {selectedSequence.length === 0 ? (
-                <div className="border border-dashed border-[var(--rl-border-strong)] rounded-xl p-6 text-center text-xs text-gray-500">
+                <div className="border border-dashed border-[var(--rl-border-strong)] rounded-xl p-6 text-center text-xs text-[var(--rl-text-muted)]">
                   Haz click en los bloques de abajo en el orden arquitectónico correcto para conectarlos.
                 </div>
               ) : (
-                <div className="flex flex-wrap items-center gap-2 p-3 bg-gray-950/40 border border-[var(--rl-border)] rounded-xl">
+                <div className="flex flex-wrap items-center gap-2 p-3 rl-surface-elevated rounded-xl">
                   {selectedSequence.map((id, sIdx) => {
                     const node = currentChallenge.availableNodes.find(n => n.id === id);
                     return (
                       <React.Fragment key={id}>
-                        <div className="flex items-center gap-1.5 bg-blue-900/30 border border-blue-500/40 px-3 py-1.5 rounded-lg text-xs font-mono text-blue-200 shadow-sm animate-fadeIn">
+                        <div className="flex items-center gap-1.5 rl-tone-accent border px-3 py-1.5 rounded-lg text-xs font-mono shadow-sm">
                           <span>{node?.label}</span>
                           <button
                             type="button"
+                            aria-label={`Quitar ${node?.label}`}
                             onClick={() => handleToggleNode(id)}
-                            className="text-gray-400 hover:text-red-300 ml-1 text-xs"
+                            className="opacity-75 hover:opacity-100 ml-1 text-xs"
                           >
                             ✕
                           </button>
                         </div>
                         {sIdx < selectedSequence.length - 1 && (
-                          <span className="text-gray-400 font-bold text-sm">➔</span>
+                          <span className="text-[var(--rl-text-muted)] font-bold text-sm">➔</span>
                         )}
                       </React.Fragment>
                     );
@@ -261,7 +270,7 @@ export const ArchitectureDiagramStudio: React.FC<{ className?: string }> = memo(
 
             {/* Available Building Blocks */}
             <div className="space-y-2">
-              <span className="text-xs font-semibold text-gray-300 block">
+              <span className="text-xs font-semibold text-[var(--rl-text-primary)] block">
                 Bloques Arquitectónicos Disponibles (Haz click para añadir):
               </span>
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
@@ -273,14 +282,10 @@ export const ArchitectureDiagramStudio: React.FC<{ className?: string }> = memo(
                       type="button"
                       onClick={() => handleToggleNode(node.id)}
                       className={`text-left p-2.5 rounded-xl border text-xs transition-all space-y-1 ${
-                        isSelected
-                          ? 'border-blue-500 bg-blue-950/20 opacity-60'
-                          : 'border-[var(--rl-border)] bg-[var(--rl-bg-elevated)] hover:border-gray-500'
+                        isSelected ? 'rl-interactive-tile-active opacity-65' : 'rl-interactive-tile'
                       }`}
                     >
-                      <div className="font-semibold text-[var(--rl-text-primary)] truncate">
-                        {node.label}
-                      </div>
+                      <div className="font-semibold text-[var(--rl-text-primary)] truncate">{node.label}</div>
                       <div className="text-[11px] text-[var(--rl-text-secondary)] line-clamp-2">
                         {node.description}
                       </div>
@@ -304,9 +309,7 @@ export const ArchitectureDiagramStudio: React.FC<{ className?: string }> = memo(
               {evaluation && (
                 <div
                   className={`text-xs px-3 py-1.5 rounded-lg border flex-1 ${
-                    evaluation.passed
-                      ? 'border-emerald-500 bg-emerald-950/20 text-emerald-300'
-                      : 'border-red-500 bg-red-950/20 text-red-300'
+                    evaluation.passed ? 'rl-tone-success' : 'rl-tone-danger'
                   }`}
                 >
                   {evaluation.message}
@@ -315,65 +318,107 @@ export const ArchitectureDiagramStudio: React.FC<{ className?: string }> = memo(
             </div>
 
             {evaluation?.passed && (
-              <div className="space-y-2 pt-2 animate-fadeIn">
-                <span className="text-xs font-semibold text-emerald-400 block">
+              <div className="space-y-2 pt-2">
+                <span className="text-xs font-semibold text-[var(--rl-success-text)] block">
                   Diagrama Oficial de Referencia:
                 </span>
-                <CodeViewer
-                  code={currentChallenge.asciiSolution}
-                  language="ascii"
-                  showLineNumbers={false}
-                />
+                <CodeViewer code={currentChallenge.asciiSolution} language="ascii" showLineNumbers={false} />
               </div>
             )}
           </div>
         ) : (
           /* Freeform Diagram Mode */
           <div className="space-y-4">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input
                 type="text"
+                aria-label="Nombre del nodo libre"
                 value={newNodeTitle}
                 onChange={e => setNewNodeTitle(e.target.value)}
                 placeholder="Nombre del componente o módulo (ej: useUserQuery)..."
-                className="flex-1 rounded-lg border border-[var(--rl-border)] bg-[var(--rl-bg-elevated)] px-3 py-1.5 text-xs text-[var(--rl-text-primary)]"
+                className="flex-1 min-w-[200px] rounded-lg rl-input px-3 py-1.5 text-xs focus:outline-none"
                 onKeyDown={e => e.key === 'Enter' && handleAddFreeformNode()}
               />
+              <select
+                aria-label="Capa arquitectónica del nodo"
+                value={newNodeType}
+                onChange={e => setNewNodeType(e.target.value as ArchitectureNode['category'])}
+                className="rounded-lg rl-input px-2.5 py-1.5 text-xs focus:outline-none"
+              >
+                <option value="ui">UI</option>
+                <option value="state">State</option>
+                <option value="effect">Effect</option>
+                <option value="async">Async</option>
+                <option value="cache">Cache</option>
+                <option value="backend">Backend</option>
+                <option value="angular">Angular</option>
+              </select>
               <AcademyButton variant="primary" size="sm" onClick={handleAddFreeformNode}>
                 + Añadir Nodo
+              </AcademyButton>
+              <AcademyButton variant="secondary" size="sm" onClick={() => setFreeformNodes(INITIAL_FREEFORM_NODES)}>
+                Restaurar plantilla
+              </AcademyButton>
+              <AcademyButton variant="ghost" size="sm" onClick={() => setFreeformNodes([])}>
+                Limpiar
               </AcademyButton>
             </div>
 
             {/* Freeform Canvas View */}
-            <div className="border border-[var(--rl-border)] rounded-xl p-4 bg-gray-950/30 min-h-[220px] flex flex-wrap items-center gap-3">
-              {freeformNodes.map((fn, idx) => (
-                <React.Fragment key={fn.id}>
-                  <div className="bg-[var(--rl-bg-elevated)] border border-[var(--rl-border-strong)] rounded-xl p-3 shadow-md space-y-1 min-w-[140px] text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-mono uppercase text-cyan-400">
-                        {fn.type}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveFreeformNode(fn.id)}
-                        className="text-gray-500 hover:text-red-400"
-                      >
-                        ✕
-                      </button>
+            <div className="rl-surface-elevated rounded-xl p-4 min-h-[200px] flex flex-wrap items-center gap-3">
+              {freeformNodes.length === 0 ? (
+                <div className="w-full text-center text-xs text-[var(--rl-text-muted)] py-8">
+                  Lienzo vacío. Añade nodos arriba para diseñar tu pipeline React 19.
+                </div>
+              ) : (
+                freeformNodes.map((fn, idx) => (
+                  <React.Fragment key={fn.id}>
+                    <div className="rl-card rounded-xl p-3 space-y-2 min-w-[155px] text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded rl-tone-accent border">
+                          {fn.type}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-label={`Mover ${fn.title} a la izquierda`}
+                            disabled={idx === 0}
+                            onClick={() => handleMoveFreeformNode(idx, -1)}
+                            className="px-1 text-[var(--rl-text-muted)] hover:text-[var(--rl-text-primary)] disabled:opacity-30"
+                          >
+                            ←
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Mover ${fn.title} a la derecha`}
+                            disabled={idx === freeformNodes.length - 1}
+                            onClick={() => handleMoveFreeformNode(idx, 1)}
+                            className="px-1 text-[var(--rl-text-muted)] hover:text-[var(--rl-text-primary)] disabled:opacity-30"
+                          >
+                            →
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Eliminar nodo ${fn.title}`}
+                            onClick={() => handleRemoveFreeformNode(fn.id)}
+                            className="px-1 text-[var(--rl-text-muted)] hover:text-[var(--rl-danger-text)]"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                      <div className="font-semibold text-[var(--rl-text-primary)]">{fn.title}</div>
                     </div>
-                    <div className="font-semibold text-[var(--rl-text-primary)]">
-                      {fn.title}
-                    </div>
-                  </div>
-                  {idx < freeformNodes.length - 1 && (
-                    <span className="text-gray-500 font-bold text-base">➔</span>
-                  )}
-                </React.Fragment>
-              ))}
+                    {idx < freeformNodes.length - 1 && (
+                      <span className="text-[var(--rl-text-muted)] font-bold text-base">➔</span>
+                    )}
+                  </React.Fragment>
+                ))
+              )}
             </div>
 
-            <div className="text-[11px] text-gray-400">
-              💡 Puedes usar este generador para bocetar la arquitectura de tu solución antes de programar en el editor.
+            <div className="text-[11px] text-[var(--rl-text-secondary)]">
+              Usa este generador para bocetar y reordenar la arquitectura de tu solución antes de programar en el editor.
             </div>
           </div>
         )}

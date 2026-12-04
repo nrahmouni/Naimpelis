@@ -27,9 +27,11 @@ export const BOOTCAMP_SESSIONS: BootcampSessionSpec[] = ANGULAR_REACT_6_DAYS_CUR
       ],
       starterFiles: {
         'App.tsx': tc.starterCode,
+        'suite.test.ts': tc.testCode,
       },
       referenceFiles: {
         'App.tsx': tc.solutionCode,
+        'suite.test.ts': tc.testCode,
       },
       entryFile: 'App.tsx',
       testFile: 'suite.test.ts',

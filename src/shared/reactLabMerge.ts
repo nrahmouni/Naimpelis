@@ -478,7 +478,7 @@ export function createEmptyBootcampState(timestamp = Date.now()): BootcampPersis
   for (const day of [1, 2, 3, 4, 5, 6] as const) {
     sessions[String(day)] = {
       day,
-      unlocked: false,
+      unlocked: true,
       startedAt: null,
       completedAt: null,
       paused: false,

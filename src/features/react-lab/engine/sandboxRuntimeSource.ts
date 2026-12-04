@@ -643,7 +643,7 @@ export function buildSandboxSrcDoc(params: {
     '@lab/vendor': vendorUrl,
   };
 
-  const reactShim = "import { React } from '@lab/vendor'; export default React; export const { useState, useEffect, useReducer, useRef, useMemo, useCallback, useContext, createContext, memo, Fragment, createElement, Children, cloneElement, isValidElement, StrictMode, startTransition, useId } = React;";
+  const reactShim = "import { React } from '@lab/vendor'; export default React; export const { useState, useEffect, useReducer, useRef, useMemo, useCallback, useContext, createContext, memo, Fragment, createElement, Children, cloneElement, isValidElement, StrictMode, startTransition, useId, useSyncExternalStore } = React;";
   const reactDomClientShim = "import { ReactDOMClient } from '@lab/vendor'; export default ReactDOMClient; export const { createRoot, hydrateRoot } = ReactDOMClient;";
   imports['react'] = makeModuleUrl(reactShim);
   imports['react-dom/client'] = makeModuleUrl(reactDomClientShim);

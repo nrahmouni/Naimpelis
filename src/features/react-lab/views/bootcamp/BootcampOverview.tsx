@@ -1,6 +1,5 @@
 import React, { memo, useMemo } from 'react';
 import type { BootcampPersistedState } from '../../../../shared/reactLabMerge';
-import { STAGE_STATUS_META } from '../../components/AcademyWidgets';
 import { AcademyButton, AcademyCard, ProgressBar, StatusLabel } from '../../components/ui';
 import { BOOTCAMP_SESSIONS } from '../../data/bootcampCurriculum';
 import { computeBootcampDayStages } from '../../engine/guidanceEngine';
@@ -87,7 +86,6 @@ export const BootcampOverview: React.FC<BootcampOverviewProps> = memo(
         {/* 6 Unlocked Day Cards */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {dayCards.map(({ ses, rec, passed, stages: st, cleanTitle }) => {
-            const stMeta = STAGE_STATUS_META[st.overallStatus];
             return (
               <AcademyCard
                 key={ses.day}
@@ -133,6 +131,13 @@ export const BootcampOverview: React.FC<BootcampOverviewProps> = memo(
                     variant={st.overallStatus === 'in_progress' ? 'primary' : 'secondary'}
                     size="sm"
                     className="w-full"
+                    aria-label={`${
+                      passed
+                        ? 'Repasar Día'
+                        : st.overallStatus === 'in_progress'
+                          ? 'Continuar Día'
+                          : 'Iniciar Día'
+                    } ${ses.day}: ${cleanTitle}`}
                     onClick={() => onOpenDaySession(ses.day, st.recommendedStage)}
                   >
                     {passed

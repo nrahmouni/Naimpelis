@@ -1,10 +1,14 @@
 import React, { memo, useMemo } from 'react';
 import type { BootcampActivityRecord } from '../../../../shared/reactLabMerge';
+import { CodeViewer } from '../../components/CodeViewer';
+import { FloatingYouTubeHelper } from '../../components/FloatingYouTubeHelper';
 import { AcademyButton, AcademyCard, ProgressBar, StatusLabel } from '../../components/ui';
+import { ANGULAR_REACT_6_DAYS_CURRICULUM } from '../../data/angularBridgeCurriculum';
 import type {
   BootcampActivitySpec,
   BootcampTopicLesson,
 } from '../../data/bootcampCurriculum';
+import { AngularReactBridge } from './AngularReactBridge';
 import { EvaluationResultBox, type BootcampStageId } from './bootcampShared';
 
 interface BootcampTheoryStageProps {
@@ -29,10 +33,151 @@ interface BootcampTheoryStageProps {
   onSetShowTheoryCheckpoint: (open: boolean) => void;
   onSelectQuizOption: (questionId: string, optionId: string) => void;
   onSetWrittenAnswer: (val: string) => void;
-  onSubmitQuiz: (goToReviewOnExam: boolean) => void;
+  onSubmitQuiz: () => void;
   onSubmitWritten: () => void;
   onSwitchStage: (stage: BootcampStageId) => void;
 }
+
+const DAY_MENTAL_SVG_NODES: Record<
+  number,
+  { title: string; angularBoxes: [string, string, string]; reactBoxes: [string, string, string] }
+> = {
+  1: {
+    title: 'Render Loop: Zone / Signal Graph vs React Re-Execution + Fiber Diffing',
+    angularBoxes: ['signal() Update', 'Graph Notification', 'Targeted DOM Patch'],
+    reactBoxes: ['setState(next)', 'Re-Run Function -> VDOM', 'Fiber Diff -> Commit'],
+  },
+  2: {
+    title: 'Reactividad y Efectos: computed() & RxJS switchMap vs Render Sync & AbortController',
+    angularBoxes: ['computed() / effect()', 'RxJS switchMap', 'Automatic Unsubscribe'],
+    reactBoxes: ['useMemo / Const in Render', 'useEffect(..., [deps])', 'return () => abort()'],
+  },
+  3: {
+    title: 'Formularios y Control: [(ngModel)] & @Output vs Controlled Props & Compound Trees',
+    angularBoxes: ['Two-Way [(ngModel)]', '@Input / @Output', 'Reactive FormGroup'],
+    reactBoxes: ['value + onChange', 'Props + Callbacks', 'Shared Context Children'],
+  },
+  4: {
+    title: 'Estado Global sin DI: @Injectable Service vs Context / Reducer / External Store',
+    angularBoxes: ['@Injectable(root)', 'inject(Service)', 'BehaviorSubject / Store'],
+    reactBoxes: ['<Provider value>', 'useReducer Dispatch', 'useSyncExternalStore'],
+  },
+  5: {
+    title: 'Rendimiento: OnPush + TrackBy vs State Colocation + React.memo + Virtualization',
+    angularBoxes: ['ChangeDetection.OnPush', 'trackBy Function', 'CDK Virtual Scroll'],
+    reactBoxes: ['State Colocation', 'React.memo + useCallback', 'Windowed Slice Math'],
+  },
+  6: {
+    title: 'Arquitectura y TDD: TestBed Implementation Tests vs Custom Hooks & User-Centric RTL',
+    angularBoxes: ['Injectable Services', 'TestBed Component Spy', 'Zone Async FakeTimer'],
+    reactBoxes: ['Composable useHooks', 'RTL getByRole / Actions', 'User Behavior Assertions'],
+  },
+};
+
+const DayMentalModelSvg: React.FC<{ day: number }> = memo(({ day }) => {
+  const spec = DAY_MENTAL_SVG_NODES[day] || DAY_MENTAL_SVG_NODES[1]!;
+  return (
+    <div className="rl-surface-elevated rounded-xl p-3.5 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold rl-text-primary">
+          Diagrama Visual de Modelo Mental · Día {day}
+        </span>
+        <span className="font-mono text-[10px] rl-text-secondary">{spec.title}</span>
+      </div>
+      <svg
+        viewBox="0 0 760 132"
+        className="w-full h-auto"
+        role="img"
+        aria-label={`Diagrama arquitectónico Día ${day}: ${spec.title}`}
+      >
+        <text x="16" y="20" fill="var(--rl-danger-text)" fontSize="11" fontWeight="700" fontFamily="monospace">
+          ANGULAR MODEL
+        </text>
+        {spec.angularBoxes.map((label, idx) => {
+          const x = 16 + idx * 252;
+          return (
+            <g key={`ng-${idx}`}>
+              <rect
+                x={x}
+                y="28"
+                width="216"
+                height="32"
+                rx="8"
+                fill="var(--rl-danger-soft)"
+                stroke="var(--rl-danger)"
+                strokeWidth="1.2"
+              />
+              <text
+                x={x + 108}
+                y="48"
+                textAnchor="middle"
+                fill="var(--rl-text-primary)"
+                fontSize="11"
+                fontFamily="monospace"
+              >
+                {label}
+              </text>
+              {idx < 2 && (
+                <text
+                  x={x + 234}
+                  y="48"
+                  textAnchor="middle"
+                  fill="var(--rl-text-secondary)"
+                  fontSize="13"
+                >
+                  ➔
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        <text x="16" y="84" fill="var(--rl-accent-text)" fontSize="11" fontWeight="700" fontFamily="monospace">
+          REACT 19 MODEL
+        </text>
+        {spec.reactBoxes.map((label, idx) => {
+          const x = 16 + idx * 252;
+          return (
+            <g key={`re-${idx}`}>
+              <rect
+                x={x}
+                y="92"
+                width="216"
+                height="32"
+                rx="8"
+                fill="var(--rl-accent-soft)"
+                stroke="var(--rl-accent)"
+                strokeWidth="1.2"
+              />
+              <text
+                x={x + 108}
+                y="112"
+                textAnchor="middle"
+                fill="var(--rl-text-primary)"
+                fontSize="11"
+                fontFamily="monospace"
+              >
+                {label}
+              </text>
+              {idx < 2 && (
+                <text
+                  x={x + 234}
+                  y="112"
+                  textAnchor="middle"
+                  fill="var(--rl-text-secondary)"
+                  fontSize="13"
+                >
+                  ➔
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+});
+DayMentalModelSvg.displayName = 'DayMentalModelSvg';
 
 export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
   ({
@@ -61,6 +206,13 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
     onSubmitWritten,
     onSwitchStage,
   }) => {
+    const dayBridge = useMemo(
+      () =>
+        ANGULAR_REACT_6_DAYS_CURRICULUM.find((d) => d.day === selectedDay) ||
+        ANGULAR_REACT_6_DAYS_CURRICULUM[0]!,
+      [selectedDay]
+    );
+
     const lessonIndexById = useMemo(() => {
       const map = new Map<string, number>();
       for (let i = 0; i < allLessons.length; i += 1) {
@@ -94,12 +246,14 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
 
     return (
       <div className="space-y-5">
+        {/* Bloque 1: Teoría Profunda & Modelos Mentales */}
         <AcademyCard className="p-5 md:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs font-medium rl-text-secondary">
-                Etapa A · Lección {lessonIndex + 1} de {allLessons.length} · {lessonsReadCount}/
-                {allLessons.length} leídas
+                Bloque 1 · Teoría Profunda ({dayBridge.blockTimes.theory} min) · Lección{' '}
+                {lessonIndex + 1} de {allLessons.length} · {lessonsReadCount}/{allLessons.length}{' '}
+                leídas
               </div>
               <h3 className="mt-0.5 text-base font-bold rl-text-primary">
                 {currentLesson?.number
@@ -110,6 +264,7 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <FloatingYouTubeHelper day={selectedDay} topicKeyword={currentLesson?.title} />
               <AcademyButton variant="secondary" size="sm" onClick={onToggleTopicsDrawer}>
                 {showAllTopicsDrawer
                   ? 'Cerrar índice de temas'
@@ -178,12 +333,20 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
 
           {!showTheoryCheckpoint && currentLesson && (
             <div className="space-y-5">
-              <p className="text-sm leading-relaxed rl-text-primary">{currentLesson.summary}</p>
+              <DayMentalModelSvg day={selectedDay} />
+
+              <p className="text-sm leading-relaxed rl-text-primary whitespace-pre-line">
+                {currentLesson.summary}
+              </p>
 
               {currentLesson.codeExample && (
-                <pre className="rl-code-surface overflow-x-auto rounded-xl p-4 font-mono text-xs leading-relaxed">
-                  {currentLesson.codeExample}
-                </pre>
+                <CodeViewer
+                  code={currentLesson.codeExample}
+                  language="tsx"
+                  title="Patrón de Referencia React 19"
+                  badge="TSX"
+                  maxHeight="max-h-[420px]"
+                />
               )}
 
               <div className="rl-surface-elevated rounded-xl p-4 space-y-2">
@@ -297,11 +460,7 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
                     </div>
                   ))}
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <AcademyButton
-                      variant="primary"
-                      size="md"
-                      onClick={() => onSubmitQuiz(false)}
-                    >
+                    <AcademyButton variant="primary" size="md" onClick={onSubmitQuiz}>
                       Evaluar verificación teórica
                     </AcademyButton>
                     <AcademyButton
@@ -347,6 +506,9 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
             </div>
           )}
         </AcademyCard>
+
+        {/* Bloque 2: El Puente Angular -> React (Decodificador Mental) */}
+        {!showTheoryCheckpoint && <AngularReactBridge dayBridge={dayBridge} />}
       </div>
     );
   }
