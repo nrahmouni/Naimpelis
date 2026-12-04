@@ -1,148 +1,16 @@
 <!doctype html>
-<html lang="es" class="dark" data-theme="oled">
+<html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      id="naim-viewport"
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
-    />
-    <title>RiffanTV — Cine, Directos y Sala Privada</title>
-    <meta
-      name="description"
-      content="RiffanTV (RTV): tu plataforma multiplataforma en directo para ver películas, series, anime, fútbol y TV con amigos en tiempo real."
-    />
-    <meta property="og:title" content="RiffanTV — Cine, Directos y Sala Privada" />
-    <meta
-      property="og:description"
-      content="RiffanTV (RTV): tu plataforma multiplataforma en directo para ver películas, series, anime, fútbol y TV con amigos en tiempo real."
-    />
-    <meta property="og:url" content="https://tvriffan.ai.studio/" />
-    <link rel="canonical" href="https://tvriffan.ai.studio/" />
-    <meta name="theme-color" content="#000000" />
-    <meta name="color-scheme" content="dark light" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="RiffanTV" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="icon" href="/favicon.ico" sizes="any" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="dns-prefetch" href="https://image.tmdb.org" />
-    <link rel="dns-prefetch" href="https://media.api-sports.io" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="preload"
-      as="style"
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;600;700&family=Outfit:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-    />
-    <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;600;700&family=Outfit:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-      media="print"
-      onload="this.media='all'"
-    />
-    <noscript>
-      <link
-        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;600;700&family=Outfit:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-        rel="stylesheet"
-      />
-    </noscript>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Riffan TV & React Lab Pro</title>
+    <meta name="description" content="Plataforma avanzada de streaming IPTV multicanal TDT, Smart TV Tizen/WebOS, reproductor HLS, Studio de Recaps IA y Entorno de Entrevista React Lab 20 Puntos." />
+    <meta property="og:title" content="Riffan TV & React Lab Pro" />
+    <meta property="og:description" content="Plataforma avanzada de streaming IPTV multicanal TDT, Smart TV Tizen/WebOS, reproductor HLS, Studio de Recaps IA y Entorno de Entrevista React Lab 20 Puntos." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
-  <body class="bg-[#000000] text-[#F4F5F8] antialiased">
-    <div id="root">
-      <div
-        id="rtv-boot-shell"
-        style="min-height:100vh;background:#05060A;color:#F4F5F8;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif;"
-      >
-        <div
-          id="rtv-boot-logo"
-          style="font-size:20px;font-weight:800;letter-spacing:-0.02em;color:#F4F5F8;margin-bottom:14px;"
-        >
-          RiffanTV
-        </div>
-        <div
-          id="rtv-boot-spinner"
-          style="width:28px;height:28px;border:2.5px solid rgba(255,255,255,0.14);border-top-color:#22D3EE;border-radius:50%;animation:rtvSpin 0.8s linear infinite;margin-bottom:12px;"
-        ></div>
-        <div id="rtv-boot-msg" style="font-size:13px;color:rgba(244,245,248,0.68);">
-          Cargando reproductor y señales en directo...
-        </div>
-        <div id="rtv-boot-actions" style="display:none;gap:10px;margin-top:16px;flex-wrap:wrap;justify-content:center;">
-          <button
-            type="button"
-            onclick="window.location.reload()"
-            style="background:#22D3EE;color:#05060A;border:none;border-radius:10px;padding:10px 18px;font-weight:700;font-size:13px;cursor:pointer;"
-          >
-            Reintentar
-          </button>
-          <button
-            type="button"
-            onclick="window.__rtvHardReset && window.__rtvHardReset()"
-            style="background:rgba(255,255,255,0.09);color:#F4F5F8;border:1px solid rgba(255,255,255,0.18);border-radius:10px;padding:10px 18px;font-weight:600;font-size:13px;cursor:pointer;"
-          >
-            Limpiar caché
-          </button>
-        </div>
-      </div>
-    </div>
-    <style>
-      @keyframes rtvSpin {
-        to {
-          transform: rotate(360deg);
-        }
-      }
-    </style>
-    <script>
-      window.__rtvHardReset = async function () {
-        try {
-          if ('serviceWorker' in navigator) {
-            var regs = await navigator.serviceWorker.getRegistrations();
-            await Promise.all(regs.map(function (r) { return r.unregister(); }));
-          }
-          if ('caches' in window) {
-            var keys = await caches.keys();
-            await Promise.all(keys.map(function (k) { return caches.delete(k); }));
-          }
-        } catch (e) {}
-        var u = new URL(window.location.href);
-        u.searchParams.set('_rtv', String(Date.now()));
-        window.location.replace(u.toString());
-      };
-      window.setTimeout(function () {
-        if (window.__riffanBootMounted) return;
-        var spinner = document.getElementById('rtv-boot-spinner');
-        var msg = document.getElementById('rtv-boot-msg');
-        var actions = document.getElementById('rtv-boot-actions');
-        if (spinner) spinner.style.display = 'none';
-        if (msg) {
-          msg.style.maxWidth = '340px';
-          msg.style.lineHeight = '1.45';
-          msg.textContent = 'La carga está tardando más de lo habitual o hay caché antigua pendiente.';
-        }
-        if (actions) actions.style.display = 'flex';
-      }, 12000);
-      window.__onGCastApiAvailable = function (isAvailable) {
-        if (isAvailable) {
-          window.__naimCastApiReady = true;
-          window.dispatchEvent(new Event('naim-cast-api-ready'));
-        }
-      };
-      (function () {
-        var ua = (navigator && navigator.userAgent) || '';
-        var isAppleMobile =
-          /iPad|iPhone|iPod/i.test(ua) ||
-          (navigator && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-        if (isAppleMobile) return;
-        var s = document.createElement('script');
-        s.defer = true;
-        s.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
-        document.head.appendChild(s);
-      })();
-    </script>
+  <body class="bg-[#090A0F] text-white min-h-screen selection:bg-violet-600 selection:text-white">
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

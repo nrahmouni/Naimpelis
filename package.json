@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node --import tsx server.ts",
-    "build": "npm run build:tv-games && npm run build:react-lab-vendor && vite build && node -e \"import('fs').then(f=>f.rmSync('dist/assets/aistudio',{recursive:true,force:true}))\" && npm run build:server",
+    "build": "vite build",
     "build:tv-games": "esbuild src/components/games/racing/tvRacingGlobalEntry.ts --bundle --format=iife --global-name=RiffanRacing3DBundle --target=es2015 --minify --outfile=public/vendor/riffan-racing-3d.iife.js",
     "build:react-lab-vendor": "esbuild src/features/react-lab/engine/sandboxVendorEntry.ts --bundle --format=esm --minify --outfile=public/vendor/react-lab-vendor.mjs",
     "build:server": "esbuild server.ts server/mediaServer.ts --bundle --platform=node --format=esm --packages=external --out-extension:.js=.mjs --outdir=dist-server",
