@@ -418,27 +418,66 @@ if (
   typeof (self as unknown as { document?: unknown }).document === 'undefined' &&
   typeof self.addEventListener === 'function'
 ) {
+  const emptyAuditReport = (): AstAuditReport => ({
+    passed: true,
+    blockers: [],
+    warnings: [],
+    graph: { nodes: [], edges: [], cycles: [] },
+    metrics: { fileLineCounts: {}, maxViewComplexity: 1, durationMs: 1 },
+  });
+
   self.addEventListener('message', (event: MessageEvent<WorkerRequest>) => {
     const payload = event.data;
     if (!payload) return;
     if (payload.type === 'compile') {
-      const response = compileVirtualProjectSync(payload.runId, payload.files);
-      self.postMessage(response);
+      try {
+        const response = compileVirtualProjectSync(payload.runId, payload.files);
+        self.postMessage(response);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const fallback: WorkerCompileResponse = {
+          type: 'compiled',
+          runId: payload.runId,
+          audit: emptyAuditReport(),
+          diagnostics: [
+            {
+              file: 'compiler',
+              line: 1,
+              column: 1,
+              code: 9001,
+              category: 'error',
+              message: `Error interno de compilación: ${msg}`,
+            },
+          ],
+          emittedModules: {},
+          compileMs: 1,
+        };
+        self.postMessage(fallback);
+      }
       return;
     }
     if (payload.type === 'audit_only') {
       const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      const audit = auditProjectAst(payload.files);
-      const response: WorkerAuditResponse = {
-        type: 'audited',
-        runId: payload.runId,
-        audit,
-        durationMs: Math.max(
-          1,
-          Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0)
-        ),
-      };
-      self.postMessage(response);
+      try {
+        const audit = auditProjectAst(payload.files);
+        const response: WorkerAuditResponse = {
+          type: 'audited',
+          runId: payload.runId,
+          audit,
+          durationMs: Math.max(
+            1,
+            Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0)
+          ),
+        };
+        self.postMessage(response);
+      } catch {
+        self.postMessage({
+          type: 'audited',
+          runId: payload.runId,
+          audit: emptyAuditReport(),
+          durationMs: 1,
+        } satisfies WorkerAuditResponse);
+      }
     }
   });
 }

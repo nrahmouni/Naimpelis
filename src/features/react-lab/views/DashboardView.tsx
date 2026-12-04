@@ -15,7 +15,7 @@ import {
 import { BOOTCAMP_SESSIONS } from '../data/bootcampCurriculum';
 import { computeRealAnalyticsSummary } from '../engine/analyticsAggregator';
 import { buildHomeGuidance } from '../engine/guidanceEngine';
-import { stripBootcampSessionPrefix } from '../engine/navigationModel';
+import { stripBootcampSessionPrefix, type BootcampStageSlug } from '../engine/navigationModel';
 import type { ChallengeScenario, LabTabId } from '../types';
 
 interface DashboardViewProps {
@@ -23,6 +23,8 @@ interface DashboardViewProps {
   challenges: ChallengeScenario[];
   onNavigateTab: (tab: LabTabId) => void;
   onOpenChallenge: (challengeId: string) => void;
+  onOpenBootcampDay?: (day: 1 | 2 | 3 | 4 | 5 | 6, stage?: BootcampStageSlug) => void;
+  onOpenSimulacro?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = memo(({
@@ -30,6 +32,8 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
   challenges,
   onNavigateTab,
   onOpenChallenge,
+  onOpenBootcampDay,
+  onOpenSimulacro,
 }) => {
   const analytics = useMemo(
     () => computeRealAnalyticsSummary(labState, challenges),
@@ -51,26 +55,61 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
       onOpenChallenge(guidance.primaryAction.challengeId);
       return;
     }
+    if (guidance.primaryAction.targetTab === 'bootcamp' && onOpenBootcampDay) {
+      onOpenBootcampDay(guidance.activeBootcampDay, guidance.activeDayBreakdown.recommendedStage);
+      return;
+    }
     onNavigateTab(guidance.primaryAction.targetTab);
-  }, [guidance.primaryAction, onNavigateTab, onOpenChallenge]);
+  }, [guidance, onNavigateTab, onOpenBootcampDay, onOpenChallenge]);
 
   const handleOpenBootcamp = useCallback(() => {
     onNavigateTab('bootcamp');
   }, [onNavigateTab]);
+
+  const handleOpenBootcampDay = useCallback(
+    (day: 1 | 2 | 3 | 4 | 5 | 6, stage?: BootcampStageSlug) => {
+      if (onOpenBootcampDay) {
+        onOpenBootcampDay(day, stage);
+        return;
+      }
+      onNavigateTab('bootcamp');
+    },
+    [onNavigateTab, onOpenBootcampDay]
+  );
+
+  const handleOpenSimulacro = useCallback(() => {
+    if (onOpenSimulacro) {
+      onOpenSimulacro();
+      return;
+    }
+    onNavigateTab('simulacro');
+  }, [onNavigateTab, onOpenSimulacro]);
 
   const dailyGoalPct = Math.min(
     100,
     Math.round((analytics.todayStudyMinutes / Math.max(1, analytics.dailyGoalMinutes)) * 100)
   );
 
+  const simulacroHistoryCount = useMemo(
+    () => (labState.simulacroHistory || []).length,
+    [labState.simulacroHistory]
+  );
+
   return (
     <div className="mx-auto max-w-[1160px] space-y-6" data-testid="dashboard-view">
       {/* 1. PROMINENT CONTINUE LEARNING CARD */}
-      <AcademyCard className="p-6 md:p-8">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+      <AcademyCard className="p-6 md:p-8 relative overflow-hidden border-violet-500/40 bg-gradient-to-br from-[#131024] via-[#0D121F] to-[#0A0E18]">
+        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-violet-600/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between relative z-10">
           <div className="max-w-2xl space-y-2.5">
-            <div className="text-xs font-medium rl-text-secondary">
-              {guidance.whereAmI} · {guidance.overallCompletionPct}% progreso global
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/30">
+                <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse" />
+                Tu Siguiente Paso
+              </span>
+              <span className="text-xs font-mono rl-text-secondary">
+                {guidance.overallCompletionPct}% maestría global
+              </span>
             </div>
             <h1 className="text-2xl font-bold tracking-tight rl-text-primary md:text-3xl">
               {guidance.primaryAction.title}
@@ -81,19 +120,123 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
           </div>
 
           <div className="flex flex-col items-stretch gap-2.5 sm:items-end shrink-0">
-            <AcademyButton variant="primary" size="lg" onClick={handlePrimaryCta}>
-              {guidance.primaryAction.ctaLabel}
-            </AcademyButton>
+            <button
+              type="button"
+              onClick={handlePrimaryCta}
+              className="px-6 py-3.5 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-violet-600 via-indigo-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 shadow-lg shadow-violet-600/30 transition-all transform active:scale-98 flex items-center justify-center gap-2 whitespace-nowrap"
+            >
+              <span>{guidance.primaryAction.ctaLabel}</span>
+              <span className="text-base">→</span>
+            </button>
             <button
               type="button"
               onClick={handleOpenBootcamp}
-              className="text-xs font-medium rl-text-secondary underline-offset-4 hover:underline"
+              className="text-xs font-medium text-slate-400 hover:text-slate-200 underline-offset-4 hover:underline"
             >
-              Explorar ruta Bootcamp 6D →
+              Ver programa completo Bootcamp 6D ({guidance.bootcampDaysPassed}/6 días) →
             </button>
           </div>
         </div>
       </AcademyCard>
+
+      {/* 1B. THREE CORE FLAGSHIP PILLARS */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        {/* Pillar 1: Campus Bootcamp 6D */}
+        <AcademyCard className="p-5 flex flex-col justify-between gap-4 border-violet-500/20 hover:border-violet-500/40 transition-colors">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+              <span className="text-violet-400">
+                Pilar 1 · Campus 6 Días
+              </span>
+              <span className="font-mono rl-text-secondary">
+                {guidance.bootcampDaysPassed}/6 días
+              </span>
+            </div>
+            <h2 className="text-base font-bold rl-text-primary">
+              Campus Bootcamp 6D
+            </h2>
+            <p className="text-xs leading-relaxed rl-text-secondary">
+              Ruta estructurada: teoría enfocada, puente Angular ➔ React, 3 niveles de código en sandbox y certificación diaria.
+            </p>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/60">
+            <AcademyButton
+              variant="secondary"
+              size="sm"
+              onClick={() => handleOpenBootcampDay(guidance.activeBootcampDay)}
+            >
+              Abrir Día {guidance.activeBootcampDay} →
+            </AcademyButton>
+            <button
+              type="button"
+              onClick={handleOpenBootcamp}
+              className="text-xs font-medium rl-text-secondary hover:underline"
+            >
+              Temario 6D
+            </button>
+          </div>
+        </AcademyCard>
+
+        {/* Pillar 2: Simulador 3h */}
+        <AcademyCard className="p-5 flex flex-col justify-between gap-4 border-cyan-500/20 hover:border-cyan-500/40 transition-colors">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+              <span className="text-cyan-400">
+                Pilar 2 · Examen 180 min
+              </span>
+              <span className="font-mono rl-text-secondary">
+                {simulacroHistoryCount > 0 ? `${simulacroHistoryCount} intento(s)` : '3 bloques'}
+              </span>
+            </div>
+            <h2 className="text-base font-bold rl-text-primary">
+              Simulador Entrevista 3h
+            </h2>
+            <p className="text-xs leading-relaxed rl-text-secondary">
+              Estación de examen cerrada estilo HackerRank: fundamentos TypeScript, feature completa, pivote y debugging crítico.
+            </p>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/60">
+            <AcademyButton variant="secondary" size="sm" onClick={handleOpenSimulacro}>
+              Iniciar Simulacro →
+            </AcademyButton>
+            <span className="font-mono text-[10px] rl-text-muted">
+              Anti-spoilers
+            </span>
+          </div>
+        </AcademyCard>
+
+        {/* Pillar 3: Biblioteca & Práctica Libre */}
+        <AcademyCard className="p-5 flex flex-col justify-between gap-4 border-emerald-500/20 hover:border-emerald-500/40 transition-colors">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+              <span className="text-emerald-400">
+                Pilar 3 · Práctica Libre
+              </span>
+              <span className="font-mono rl-text-secondary">
+                {challenges.length} retos
+              </span>
+            </div>
+            <h2 className="text-base font-bold rl-text-primary">
+              Biblioteca de Retos & Proyectos
+            </h2>
+            <p className="text-xs leading-relaxed rl-text-secondary">
+              Entrena a tu ritmo: retos "A Mano", refactorings de arquitectura, proyectos integradores y matriz de repaso espaciado.
+            </p>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/60">
+            <AcademyButton
+              variant="secondary"
+              size="sm"
+              onClick={() => onNavigateTab('challenges')}
+            >
+              Explorar Retos →
+            </AcademyButton>
+            <span className="font-mono text-[10px] rl-text-muted">
+              Auto-calibrado
+            </span>
+          </div>
+        </AcademyCard>
+      </div>
 
       {/* 2. CURRENT BOOTCAMP DAY & PROGRESS */}
       <AcademyCard className="p-5 md:p-6 space-y-5">
@@ -126,7 +269,7 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
               <button
                 key={stage.id}
                 type="button"
-                onClick={handleOpenBootcamp}
+                onClick={() => handleOpenBootcampDay(guidance.activeBootcampDay, stage.id)}
                 style={{ borderColor: isRecommended ? 'var(--rl-accent)' : 'var(--rl-border)' }}
                 className="rl-interactive-tile rounded-xl border p-3.5 text-left space-y-2"
               >
@@ -157,7 +300,7 @@ export const DashboardView: React.FC<DashboardViewProps> = memo(({
               <button
                 key={ses.day}
                 type="button"
-                onClick={handleOpenBootcamp}
+                onClick={() => handleOpenBootcampDay(ses.day)}
                 className={`rounded-lg border px-3 py-2 text-left transition-colors ${
                   active ? 'rl-tab-btn-active' : 'rl-interactive-tile bg-transparent'
                 }`}

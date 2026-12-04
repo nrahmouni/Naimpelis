@@ -218,8 +218,12 @@ export const ShortExercisesView: React.FC<ShortExercisesViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Hidden sandbox host */}
-      <div ref={sandboxHostRef} style={{ display: 'none' }} />
+      {/* Active sandbox host kept off-screen without throttling */}
+      <div
+        ref={sandboxHostRef}
+        className="fixed -left-[9999px] -top-[9999px] w-1 h-1 opacity-0 pointer-events-none"
+        aria-hidden="true"
+      />
 
       {/* Header Summary */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-800 bg-zinc-950/80 p-5 backdrop-blur-sm">

@@ -435,7 +435,7 @@ export async function curlGetText(
       '-k',
       '--compressed',
       '--connect-timeout',
-      String(Math.min(3, Math.max(2, maxTimeSec))),
+      String(Math.min(5, Math.max(3, maxTimeSec))),
       '--max-time',
       String(maxTimeSec),
       ...(spainProxy ? ['--proxy', spainProxy] : []),
@@ -472,10 +472,20 @@ export async function curlGetBufferWithStatus(
   maxTimeSec = 7,
   forceIpv4 = true
 ): Promise<{ buf: Buffer; status: number }> {
+  const effectiveHeaders: Record<string, string> = { ...headers };
+  const refVal = effectiveHeaders.Referer || effectiveHeaders.referer;
+  if (refVal && !effectiveHeaders.Origin && !effectiveHeaders.origin) {
+    try {
+      effectiveHeaders.Origin = new URL(refVal).origin;
+    } catch {
+      // ignore invalid referer
+    }
+  }
+
   const spainProxy = getSpainProxyUrlForTarget(targetUrl);
   if (!spainProxy) {
     try {
-      const h2 = await h2GetRaw(targetUrl, headers, maxTimeSec);
+      const h2 = await h2GetRaw(targetUrl, effectiveHeaders, maxTimeSec);
       if (h2.buf.length > 0 && h2.status >= 200 && h2.status < 400) {
         return { buf: h2.buf, status: h2.status };
       }
@@ -493,7 +503,7 @@ export async function curlGetBufferWithStatus(
         '-L',
         '-k',
         '--connect-timeout',
-        String(Math.min(3, Math.max(2, maxTimeSec))),
+        String(Math.min(7, Math.max(4, maxTimeSec))),
         '--max-time',
         String(maxTimeSec),
         ...(spainProxy ? ['--proxy', spainProxy] : []),

@@ -441,7 +441,11 @@ export const ReactLabSelfCheckView: React.FC<ReactLabSelfCheckViewProps> = ({
         ))}
       </div>
 
-      <div ref={sandboxHostRef} className="hidden" aria-hidden="true" />
+      <div
+        ref={sandboxHostRef}
+        className="fixed -left-[9999px] -top-[9999px] w-1 h-1 opacity-0 pointer-events-none"
+        aria-hidden="true"
+      />
     </div>
   );
 };

@@ -6,7 +6,7 @@ import http from 'http';
 import os from 'os';
 import path from 'path';
 import { Readable } from 'stream';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { ENV } from '../config/env.ts';
 import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
 import { generateContentWithResilience, getGenAiClient, parseGeminiJson } from '../routes/aiStudio/shared.ts';
@@ -26,20 +26,28 @@ import {
 } from './clipFfmpegRenderer.ts';
 import { enqueueServerDriveUpload } from './serverGoogleDriveSync.ts';
 
+let cachedTtsClient: { apiKey: string; client: GoogleGenAI } | null = null;
+
 function getTtsGenAiClient(): GoogleGenAI {
   const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY no está configurada en el servidor.');
   }
-  return new GoogleGenAI({
-    apiKey,
-    apiVersion: 'v1beta',
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  if (!cachedTtsClient || cachedTtsClient.apiKey !== apiKey) {
+    cachedTtsClient = {
+      apiKey,
+      client: new GoogleGenAI({
+        apiKey,
+        apiVersion: 'v1beta',
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      }),
+    };
+  }
+  return cachedTtsClient.client;
 }
 
 export function ensureWavHeaderBuffer(rawBytes: Buffer, mimeType?: string): Buffer {
@@ -89,29 +97,38 @@ export async function synthesizeSpanishVoiceoverWav(params: {
 
   for (const model of ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'] as const) {
     if (params.signal?.aborted) return null;
+    const timeoutSig = AbortSignal.timeout(11_000);
+    const attemptSig = params.signal ? AbortSignal.any([params.signal, timeoutSig]) : timeoutSig;
+    let timer: NodeJS.Timeout | undefined;
     try {
-      const ttsRes = await ttsAi.models.generateContent({
-        model,
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: cleanText,
-                speechMetadata: { style },
-              } as Record<string, unknown>,
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName },
+      const ttsRes = await Promise.race([
+        ttsAi.models.generateContent({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: cleanText,
+                  speechMetadata: { style },
+                } as Record<string, unknown>,
+              ],
+            },
+          ],
+          config: {
+            abortSignal: attemptSig,
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
+              },
             },
           },
-        },
-      });
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`Gemini TTS timeout (${model})`)), 11_500);
+        }),
+      ]);
       const inline = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData;
       if (!inline?.data) continue;
       const raw = Buffer.from(inline.data, 'base64');
@@ -119,6 +136,8 @@ export async function synthesizeSpanishVoiceoverWav(params: {
       return ensureWavHeaderBuffer(raw, inline.mimeType);
     } catch (err) {
       logger.warn({ model, err: (err as Error)?.message }, 'gemini_tts_attempt_failed');
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   return null;
@@ -738,19 +757,32 @@ export async function probeRecapStreamCandidateHealth(
     const probeIndices = Array.from(
       new Set([0, Math.floor(len * 0.45), Math.floor(len * 0.78)])
     );
-    const probeResults = await Promise.all(
-      probeIndices.map((idx) =>
-        fetchBinaryWithStatus(
-          timeline.segments[idx].url,
-          timeline.headers,
-          timeline.segments[idx].url.startsWith(getLocalOrigin()),
-          7500
-        )
-      )
-    );
-    for (let i = 0; i < probeResults.length; i += 1) {
-      const res = probeResults[i];
+    for (let i = 0; i < probeIndices.length; i += 1) {
+      if (signal?.aborted) {
+        return { healthy: false, hlsTimeline: null, durationSec: null, reason: 'aborted' };
+      }
       const segIdx = probeIndices[i];
+      let res = await fetchBinaryWithStatus(
+        timeline.segments[segIdx].url,
+        timeline.headers,
+        timeline.segments[segIdx].url.startsWith(getLocalOrigin()),
+        9500,
+        undefined,
+        3
+      );
+      if (
+        (!res.ok || !res.data || res.data.length < 512 || res.contentType.includes('text/html') || isLikelyHtmlBuffer(res.data)) &&
+        segIdx + 1 < len
+      ) {
+        res = await fetchBinaryWithStatus(
+          timeline.segments[segIdx + 1].url,
+          timeline.headers,
+          timeline.segments[segIdx + 1].url.startsWith(getLocalOrigin()),
+          9500,
+          undefined,
+          2
+        );
+      }
       if (!res.ok || !res.data || res.data.length < 512 || res.contentType.includes('text/html') || isLikelyHtmlBuffer(res.data)) {
         return {
           healthy: false,
@@ -768,7 +800,25 @@ export async function probeRecapStreamCandidateHealth(
     };
   }
 
-  // Probe duration AND HTTP parity across start + mid-file byte ranges so 403/502 on mid-seek fails here, not at Scene 1 20%
+  // Fast initial byte-range probe BEFORE slow 12s ffprobe so dead 502/403 MKV mirrors fail in <3.5s
+  const headRange = await fetchBinaryWithStatus(
+    cand.streamUrl,
+    cand.headers,
+    cand.streamUrl.startsWith(getLocalOrigin()),
+    3500,
+    'bytes=0-2047',
+    1
+  );
+  if (!headRange.ok || !headRange.data || headRange.contentType.includes('text/html') || isLikelyHtmlBuffer(headRange.data)) {
+    return {
+      healthy: false,
+      hlsTimeline: null,
+      durationSec: null,
+      httpStatus: headRange.status || undefined,
+      reason: `head_range_failed_${headRange.status || 'network'}`,
+    };
+  }
+
   const probeDurRes = await probeRemoteStreamDurationDetailed(cand.streamUrl, cand.headersArgs);
   const dur = probeDurRes.durationSec;
   if (dur !== null && dur < 300) {
@@ -777,23 +827,6 @@ export async function probeRecapStreamCandidateHealth(
       hlsTimeline: null,
       durationSec: null,
       reason: `duration_too_short_${Math.round(dur)}s`,
-    };
-  }
-
-  const headRange = await fetchBinaryWithStatus(
-    cand.streamUrl,
-    cand.headers,
-    cand.streamUrl.startsWith(getLocalOrigin()),
-    6500,
-    'bytes=0-2047'
-  );
-  if (!headRange.ok || !headRange.data || headRange.contentType.includes('text/html') || isLikelyHtmlBuffer(headRange.data)) {
-    return {
-      healthy: false,
-      hlsTimeline: null,
-      durationSec: null,
-      httpStatus: headRange.status || probeDurRes.httpStatus,
-      reason: `head_range_failed_${headRange.status || probeDurRes.httpStatus || 'network'}`,
     };
   }
 
@@ -811,7 +844,8 @@ export async function probeRecapStreamCandidateHealth(
       cand.headers,
       isLocalStream,
       7500,
-      `bytes=${qOffset}-${qEnd}`
+      `bytes=${qOffset}-${qEnd}`,
+      2
     );
     if (
       sustainedRange.status !== 206 ||
@@ -837,7 +871,8 @@ export async function probeRecapStreamCandidateHealth(
       cand.headers,
       isLocalStream,
       6500,
-      `bytes=${midOffset}-${midEnd}`
+      `bytes=${midOffset}-${midEnd}`,
+      2
     );
     if (
       midRange.status !== 206 ||
@@ -872,11 +907,36 @@ export async function probeRecapStreamCandidateHealth(
   };
 }
 
-async function resolveMovieStreamCandidatesForRecap(
-  params: StartMovieRecapParams,
-  signal?: AbortSignal
-): Promise<ResolvedRecapStreamCandidate[]> {
-  if (signal?.aborted) return [];
+export interface ExtractedTrackInput {
+  id?: string;
+  label?: string;
+  lang?: string;
+  sourceUrl?: string;
+  resolvedStreamUrl?: string;
+  streamUrl?: string;
+  url?: string;
+  resolverType?: string;
+  headers?: Record<string, string>;
+}
+
+export function buildOrderedRecapCandidatesFromExtraction(opts: {
+  directUrl?: string;
+  preferLang?: string;
+  title: string;
+  extracted?: {
+    streamUrl?: string;
+    resolvedLang?: string;
+    headers?: Record<string, string>;
+    tracks?: ExtractedTrackInput[];
+  } | null;
+  preplay?: {
+    success?: boolean;
+    resolvedStreamUrl?: string;
+    backupStreamUrl?: string | null;
+    healthyBackupUrls?: string[];
+  } | null;
+}): ResolvedRecapStreamCandidate[] {
+  const preferLang = String(opts.preferLang || 'ES').toUpperCase();
   const candidates: ResolvedRecapStreamCandidate[] = [];
   const seenUrls = new Set<string>();
   const pushCandidate = (c: ResolvedRecapStreamCandidate | null) => {
@@ -885,16 +945,109 @@ async function resolveMovieStreamCandidatesForRecap(
     candidates.push(c);
   };
 
-  const rawDirect = String(params.directUrl || '').trim();
+  const rawDirect = String(opts.directUrl || '').trim();
   if (rawDirect) {
-    pushCandidate(buildStreamCandidateFromUrl(rawDirect, params.preferLang || 'ES'));
+    pushCandidate(buildStreamCandidateFromUrl(rawDirect, preferLang));
   }
+
+  const tracks = Array.isArray(opts.extracted?.tracks) ? opts.extracted.tracks : [];
+  const resolveHeadersForUrl = (targetUrl: string): Record<string, string> | undefined => {
+    const matched = tracks.find((t) => {
+      const candidatesForTrack = [t.resolvedStreamUrl, t.sourceUrl, t.streamUrl, t.url].filter(
+        Boolean
+      ) as string[];
+      return candidatesForTrack.some(
+        (trUrl) => trUrl === targetUrl || targetUrl.includes(encodeURIComponent(trUrl))
+      );
+    });
+    return matched?.headers || opts.extracted?.headers;
+  };
+
+  const trackUrlOf = (t: ExtractedTrackInput): string =>
+    String(t.resolvedStreamUrl || t.sourceUrl || t.streamUrl || t.url || '').trim();
+
+  // 1) If primary extracted stream matches preferred language (or HLS), prioritize it ahead of fallback foreign MKVs
+  const primaryStream = String(opts.extracted?.streamUrl || '').trim();
+  const primaryLang = String(opts.extracted?.resolvedLang || preferLang).toUpperCase();
+  if (primaryStream && (primaryLang === preferLang || isHlsCandidateUrl(primaryStream))) {
+    pushCandidate(
+      buildStreamCandidateFromUrl(primaryStream, primaryLang, opts.extracted?.headers)
+    );
+  }
+
+  // 2) Add tracks matching requested language first (e.g. ES Movidy HLS ahead of AR/FR MKVs)
+  for (const tr of tracks) {
+    const trUrl = trackUrlOf(tr);
+    const trLang = String(tr.lang || opts.extracted?.resolvedLang || preferLang).toUpperCase();
+    if (trUrl && trLang === preferLang) {
+      pushCandidate(
+        buildStreamCandidateFromUrl(trUrl, trLang, tr.headers || opts.extracted?.headers)
+      );
+    }
+  }
+
+  // 3) Verified preplay primary & healthy backups
+  if (opts.preplay?.success) {
+    if (opts.preplay.resolvedStreamUrl) {
+      pushCandidate(
+        buildStreamCandidateFromUrl(
+          opts.preplay.resolvedStreamUrl,
+          preferLang,
+          resolveHeadersForUrl(opts.preplay.resolvedStreamUrl)
+        )
+      );
+    }
+    if (opts.preplay.backupStreamUrl) {
+      pushCandidate(
+        buildStreamCandidateFromUrl(
+          opts.preplay.backupStreamUrl,
+          preferLang,
+          resolveHeadersForUrl(opts.preplay.backupStreamUrl)
+        )
+      );
+    }
+    if (Array.isArray(opts.preplay.healthyBackupUrls)) {
+      for (const u of opts.preplay.healthyBackupUrls) {
+        pushCandidate(buildStreamCandidateFromUrl(u, preferLang, resolveHeadersForUrl(u)));
+      }
+    }
+  }
+
+  // 4) Remaining primary stream & fallback language/mirror tracks
+  if (primaryStream) {
+    pushCandidate(
+      buildStreamCandidateFromUrl(primaryStream, primaryLang, opts.extracted?.headers)
+    );
+  }
+  for (const tr of tracks) {
+    const trUrl = trackUrlOf(tr);
+    if (trUrl) {
+      pushCandidate(
+        buildStreamCandidateFromUrl(
+          trUrl,
+          tr.lang || opts.extracted?.resolvedLang || preferLang,
+          tr.headers || opts.extracted?.headers
+        )
+      );
+    }
+  }
+
+  return candidates;
+}
+
+export async function resolveMovieStreamCandidatesForRecap(
+  params: StartMovieRecapParams,
+  signal?: AbortSignal
+): Promise<ResolvedRecapStreamCandidate[]> {
+  if (signal?.aborted) return [];
+  const preferLang = String(params.preferLang || 'ES').toUpperCase();
 
   const qs = new URLSearchParams({
     mediaType: 'movie',
     title: params.title,
-    preferLang: params.preferLang || 'ES',
+    preferLang,
     directOnly: '1',
+    prefetch: '1',
   });
   if (params.tmdbId && params.tmdbId > 0) qs.set('tmdbId', String(params.tmdbId));
   if (params.origTitle) qs.set('origTitle', params.origTitle);
@@ -905,7 +1058,7 @@ async function resolveMovieStreamCandidatesForRecap(
   if (params.directUrl) qs.set('directUrl', params.directUrl);
 
   const tryExtract = async (query: URLSearchParams) => {
-    const timeoutSig = AbortSignal.timeout(22_000);
+    const timeoutSig = AbortSignal.timeout(15_000);
     const mergedSig = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
     const res = await fetch(`${getLocalOrigin()}/api/extract/stream?${query.toString()}`, {
       headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
@@ -917,109 +1070,69 @@ async function resolveMovieStreamCandidatesForRecap(
       streamUrl?: string;
       resolvedLang?: string;
       headers?: Record<string, string>;
-      tracks?: Array<{
-        url?: string;
-        streamUrl?: string;
-        lang?: string;
-        headers?: Record<string, string>;
-      }>;
+      tracks?: ExtractedTrackInput[];
     } | null;
   };
 
   let extracted = await tryExtract(qs).catch(() => null);
   if ((!extracted || !extracted.streamUrl) && !signal?.aborted) {
     qs.delete('directOnly');
+    qs.delete('movidyUrl');
     extracted = await tryExtract(qs).catch(() => null);
   }
 
-  // Verify and prioritize playable tracks with /api/verify/preplay while preserving track headers
-  if (Array.isArray(extracted?.tracks) && extracted.tracks.length > 0) {
-    const resolveHeadersForUrl = (targetUrl: string): Record<string, string> | undefined => {
-      const matched = extracted?.tracks?.find((t) => {
-        const trUrl = (t as { sourceUrl?: string }).sourceUrl || t.streamUrl || t.url || '';
-        return trUrl && (trUrl === targetUrl || targetUrl.includes(encodeURIComponent(trUrl)));
-      });
-      return matched?.headers || extracted?.headers;
-    };
+  let preData: {
+    success?: boolean;
+    resolvedStreamUrl?: string;
+    backupStreamUrl?: string | null;
+    healthyBackupUrls?: string[];
+  } | null = null;
 
+  const hasExtractedHls = Boolean(
+    (extracted?.streamUrl && isHlsCandidateUrl(extracted.streamUrl)) ||
+      (Array.isArray(extracted?.tracks) &&
+        extracted.tracks.some((t) => Boolean(t.resolvedStreamUrl && isHlsCandidateUrl(t.resolvedStreamUrl))))
+  );
+
+  if (Array.isArray(extracted?.tracks) && extracted.tracks.length > 0) {
     try {
       const preplayRes = await fetch(`${getLocalOrigin()}/api/verify/preplay`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           channelName: params.title,
-          preferLang: params.preferLang || 'ES',
-          tracks: extracted.tracks.map((t: { id?: string; label?: string; lang?: string; sourceUrl?: string; streamUrl?: string; url?: string; resolverType?: string }, idx: number) => ({
-            id: t.id || `track_${idx}`,
-            label: t.label || params.title,
-            lang: t.lang || params.preferLang || 'ES',
-            sourceUrl: t.sourceUrl || t.streamUrl || t.url || '',
-            resolverType: t.resolverType || 'direct_mp4',
-          })),
+          preferLang,
+          tracks: extracted.tracks.map((t, idx) => {
+            const bestUrl = String(t.resolvedStreamUrl || t.sourceUrl || t.streamUrl || t.url || '').trim();
+            return {
+              id: t.id || `track_${idx}`,
+              label: t.label || params.title,
+              lang: t.lang || preferLang,
+              sourceUrl: bestUrl,
+              resolverType:
+                t.resolvedStreamUrl && isHlsCandidateUrl(t.resolvedStreamUrl)
+                  ? 'direct_hls'
+                  : t.resolverType || 'direct_mp4',
+            };
+          }),
         }),
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(hasExtractedHls ? 5_000 : 9_000),
       });
-      const preData = (await preplayRes.json().catch(() => null)) as {
-        success?: boolean;
-        resolvedStreamUrl?: string;
-        backupStreamUrl?: string | null;
-        healthyBackupUrls?: string[];
-      } | null;
-      if (preplayRes.ok && preData?.success) {
-        if (preData.resolvedStreamUrl) {
-          pushCandidate(
-            buildStreamCandidateFromUrl(
-              preData.resolvedStreamUrl,
-              params.preferLang || 'ES',
-              resolveHeadersForUrl(preData.resolvedStreamUrl)
-            )
-          );
-        }
-        if (preData.backupStreamUrl) {
-          pushCandidate(
-            buildStreamCandidateFromUrl(
-              preData.backupStreamUrl,
-              params.preferLang || 'ES',
-              resolveHeadersForUrl(preData.backupStreamUrl)
-            )
-          );
-        }
-        if (Array.isArray(preData.healthyBackupUrls)) {
-          for (const u of preData.healthyBackupUrls) {
-            pushCandidate(
-              buildStreamCandidateFromUrl(u, params.preferLang || 'ES', resolveHeadersForUrl(u))
-            );
-          }
-        }
+      if (preplayRes.ok) {
+        preData = (await preplayRes.json().catch(() => null)) as typeof preData;
       }
     } catch {
-      // ignore preplay error, fall through to track URLs
-    }
-
-    for (const tr of extracted.tracks) {
-      const trUrl = (tr as { sourceUrl?: string }).sourceUrl || tr.streamUrl || tr.url;
-      if (trUrl) {
-        pushCandidate(
-          buildStreamCandidateFromUrl(
-            trUrl,
-            tr.lang || extracted?.resolvedLang || params.preferLang || 'ES',
-            tr.headers || extracted?.headers
-          )
-        );
-      }
+      // ignore preplay error, fall through to extracted URLs
     }
   }
 
-  if (extracted?.streamUrl) {
-    pushCandidate(
-      buildStreamCandidateFromUrl(
-        extracted.streamUrl,
-        extracted.resolvedLang || params.preferLang || 'ES',
-        extracted.headers
-      )
-    );
-  }
-  return candidates;
+  return buildOrderedRecapCandidatesFromExtraction({
+    directUrl: params.directUrl,
+    preferLang,
+    title: params.title,
+    extracted,
+    preplay: preData,
+  });
 }
 
 async function resolveMovieStreamForRecap(
@@ -1100,9 +1213,11 @@ async function fetchTextSafeWithStatus(
   url: string,
   headers: Record<string, string>,
   isLocal: boolean,
-  timeoutMs = 5500
+  timeoutMs = 7000,
+  maxAttempts = 3
 ): Promise<{ ok: boolean; status: number; text: string; finalUrl: string }> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  let lastStatus = 0;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       const r = await fetchWithOutboundPolicy(url, headers, isLocal, timeoutMs);
       if (!r) return { ok: false, status: 403, text: '', finalUrl: url };
@@ -1110,30 +1225,33 @@ async function fetchTextSafeWithStatus(
       if (r.ok) {
         return { ok: true, status: r.status, text, finalUrl: r.url || url };
       }
-      if ((r.status === 502 || r.status === 503 || r.status === 504) && attempt === 0) {
-        await new Promise((res) => setTimeout(res, 220));
+      lastStatus = r.status;
+      if ((r.status === 429 || r.status === 502 || r.status === 503 || r.status === 504) && attempt + 1 < maxAttempts) {
+        await new Promise((res) => setTimeout(res, 250 * (attempt + 1)));
         continue;
       }
       return { ok: false, status: r.status, text, finalUrl: r.url || url };
     } catch {
-      if (attempt === 0) {
-        await new Promise((res) => setTimeout(res, 220));
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((res) => setTimeout(res, 250 * (attempt + 1)));
         continue;
       }
     }
   }
-  return { ok: false, status: 0, text: '', finalUrl: url };
+  return { ok: false, status: lastStatus, text: '', finalUrl: url };
 }
 
 async function fetchBinaryWithStatus(
   url: string,
   headers: Record<string, string>,
   isLocal: boolean,
-  timeoutMs = 8500,
-  rangeHeader?: string
+  timeoutMs = 10_500,
+  rangeHeader?: string,
+  maxAttempts = 3
 ): Promise<FetchBinaryResult> {
   const reqHeaders = rangeHeader ? { ...headers, Range: rangeHeader } : headers;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  let lastStatus = 0;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       const r = await fetchWithOutboundPolicy(url, reqHeaders, isLocal, timeoutMs);
       if (!r) {
@@ -1143,8 +1261,9 @@ async function fetchBinaryWithStatus(
       const contentRange = r.headers.get('content-range') || '';
       const contentLength = Number(r.headers.get('content-length') || 0);
       if (!r.ok && r.status !== 206) {
-        if ((r.status === 502 || r.status === 503 || r.status === 504) && attempt === 0) {
-          await new Promise((res) => setTimeout(res, 220));
+        lastStatus = r.status;
+        if ((r.status === 429 || r.status === 502 || r.status === 503 || r.status === 504) && attempt + 1 < maxAttempts) {
+          await new Promise((res) => setTimeout(res, 280 * (attempt + 1)));
           continue;
         }
         return {
@@ -1157,7 +1276,11 @@ async function fetchBinaryWithStatus(
         };
       }
       const ab = await r.arrayBuffer();
-      if (ab.byteLength === 0 || ab.byteLength > 20 * 1024 * 1024) {
+      if (ab.byteLength === 0 || ab.byteLength > 32 * 1024 * 1024) {
+        if (attempt + 1 < maxAttempts) {
+          await new Promise((res) => setTimeout(res, 280 * (attempt + 1)));
+          continue;
+        }
         return {
           ok: false,
           status: r.status,
@@ -1176,13 +1299,13 @@ async function fetchBinaryWithStatus(
         contentLength,
       };
     } catch {
-      if (attempt === 0) {
-        await new Promise((res) => setTimeout(res, 220));
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((res) => setTimeout(res, 280 * (attempt + 1)));
         continue;
       }
     }
   }
-  return { ok: false, status: 0, data: null, contentType: '', contentRange: '', contentLength: 0 };
+  return { ok: false, status: lastStatus, data: null, contentType: '', contentRange: '', contentLength: 0 };
 }
 
 async function parseHlsMovieTimelineWithStatus(
@@ -1206,6 +1329,11 @@ async function parseHlsMovieTimelineWithStatus(
     (!isLocal ? resolveKnownUpstreamReferer(streamUrl) || `${new URL(streamUrl).origin}/` : '');
   if (resolvedRef) {
     headers.Referer = resolvedRef;
+    try {
+      headers.Origin = new URL(resolvedRef).origin;
+    } catch {
+      // ignore invalid referer
+    }
   }
 
   try {
@@ -1581,47 +1709,59 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
       ? 'REGLA ESTRICTA: MODO SIN SPOILERS. No excedas startPct/endPct de 0.68 ni reveles el final.'
       : 'Cubre los 4 actos dramáticos reales: Planteamiento, Detonante y Nudo, Giro Argumental y Clímax en orden cronológico real.';
 
-    const response = await generateContentWithResilience(ai, {
-      model: 'gemini-4-hydrogen',
-      contents:
-        `Película: "${opts.title}"${opts.origTitle ? ` (${opts.origTitle})` : ''}${opts.year ? ` [${opts.year}]` : ''}. ` +
-        `Duración del resumen: ${opts.targetDurationMin} minutos en ${opts.parts.length} actos (${partsPrompt}). ` +
-        `Diseña capítulos narrativos coherentes (rangos porcentuales cronológicos startPct..endPct entre 0.04 y ${opts.spoilerFree ? '0.68' : '0.94'}), ` +
-        `un resumen breve (summary), y 3 subtítulos explicativos en español por acto (subtitles: máximo 82 caracteres por frase) que cuenten qué ocurre en pantalla, motivaciones y giros clave.` +
-        `${opts.narrationEnabled ? ' Incluye también una narración hablada breve (máximo 24 palabras).' : ''}`,
-      config: {
-        systemInstruction:
-          `Eres un guionista y editor profesional de resúmenes cinematográficos guiados en español neutro. ${spoilerInstruction}`,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            chapters: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  partKey: { type: Type.STRING },
-                  actTitle: { type: Type.STRING },
-                  startPct: { type: Type.NUMBER },
-                  endPct: { type: Type.NUMBER },
-                  summary: { type: Type.STRING },
-                  subtitles: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        text: { type: Type.STRING },
+    const timeoutSig = AbortSignal.timeout(14_000);
+    const aiSig = opts.signal ? AbortSignal.any([opts.signal, timeoutSig]) : timeoutSig;
+    let aiTimer: NodeJS.Timeout | undefined;
+    const response = await Promise.race([
+      generateContentWithResilience(ai, {
+        model: 'gemini-4-hydrogen',
+        contents:
+          `Película: "${opts.title}"${opts.origTitle ? ` (${opts.origTitle})` : ''}${opts.year ? ` [${opts.year}]` : ''}. ` +
+          `Duración del resumen: ${opts.targetDurationMin} minutos en ${opts.parts.length} actos (${partsPrompt}). ` +
+          `Diseña capítulos narrativos coherentes (rangos porcentuales cronológicos startPct..endPct entre 0.04 y ${opts.spoilerFree ? '0.68' : '0.94'}), ` +
+          `un resumen breve (summary), y 3 subtítulos explicativos en español por acto (subtitles: máximo 82 caracteres por frase) que cuenten qué ocurre en pantalla, motivaciones y giros clave.` +
+          `${opts.narrationEnabled ? ' Incluye también una narración hablada breve (máximo 24 palabras).' : ''}`,
+        config: {
+          abortSignal: aiSig,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction:
+            `Eres un guionista y editor profesional de resúmenes cinematográficos guiados en español neutro. ${spoilerInstruction}`,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              chapters: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    partKey: { type: Type.STRING },
+                    actTitle: { type: Type.STRING },
+                    startPct: { type: Type.NUMBER },
+                    endPct: { type: Type.NUMBER },
+                    summary: { type: Type.STRING },
+                    subtitles: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          text: { type: Type.STRING },
+                        },
                       },
                     },
+                    narration: { type: Type.STRING },
                   },
-                  narration: { type: Type.STRING },
                 },
               },
             },
           },
         },
-      },
+      }),
+      new Promise<never>((_, reject) => {
+        aiTimer = setTimeout(() => reject(new Error('Gemini narrative plan timeout')), 14_500);
+      }),
+    ]).finally(() => {
+      if (aiTimer) clearTimeout(aiTimer);
     });
 
     const parsed = parseGeminiJson<{
@@ -2022,43 +2162,80 @@ async function runSceneTranscodeFfmpeg(opts: {
 
   vf += '[vout]';
 
-  args.push(
-    '-t',
-    String(durationSec),
-    '-filter_complex',
-    vf,
-    '-map',
-    '[vout]',
-    '-map',
-    '0:a?',
-    '-af',
-    'volume=0.82,loudnorm=I=-16:TP=-1.5:LRA=11',
-    '-c:v',
-    'libx264',
-    '-preset',
-    'ultrafast',
-    '-tune',
-    'zerolatency',
-    '-crf',
-    '23',
-    '-pix_fmt',
-    'yuv420p',
-    '-c:a',
-    'aac',
-    '-b:a',
-    '128k',
-    '-ar',
-    '44100',
-    '-ac',
-    '2',
-    '-movflags',
-    '+faststart',
-    '-shortest',
-    outputPath
-  );
+  const buildArgs = (audioFilter: string): string[] => {
+    const cmd: string[] = [
+      '-y',
+      '-threads',
+      '1',
+      ...(isLocalInput
+        ? []
+        : [
+            ...headersArgs,
+            '-reconnect',
+            '1',
+            '-reconnect_streamed',
+            '1',
+            '-reconnect_delay_max',
+            '3',
+          ]),
+      '-ss',
+      String(startSec),
+      '-i',
+      inputPath,
+    ];
+    if (hasLogo) {
+      cmd.push('-i', LOGO_MARK_PATH);
+    }
+    cmd.push(
+      '-t',
+      String(durationSec),
+      '-filter_complex',
+      vf,
+      '-map',
+      '[vout]',
+      '-map',
+      '0:a?',
+      '-af',
+      audioFilter,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-tune',
+      'zerolatency',
+      '-crf',
+      '23',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '128k',
+      '-ar',
+      '44100',
+      '-ac',
+      '2',
+      '-movflags',
+      '+faststart',
+      '-shortest',
+      outputPath
+    );
+    return cmd;
+  };
 
   const renderTimeoutMs = opts.timeoutMs ?? (isLocalInput ? 45_000 : 120_000);
-  await runFfmpegClipRenderWithTextFallback(args, renderTimeoutMs, { signal });
+  try {
+    await runFfmpegClipRenderWithTextFallback(
+      buildArgs('volume=0.82,loudnorm=I=-16:TP=-1.5:LRA=11'),
+      renderTimeoutMs,
+      { signal }
+    );
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    await runFfmpegClipRenderWithTextFallback(buildArgs('volume=0.92'), renderTimeoutMs, {
+      signal,
+    });
+  }
 }
 
 interface LocalRangeProxyTracker {
@@ -2289,25 +2466,23 @@ export async function renderSceneSegmentFast(opts: {
       });
     }
 
-    const initPromise = hlsTimeline.initUrl
-      ? fetchBinaryWithStatus(
+    const initRes = hlsTimeline.initUrl
+      ? await fetchBinaryWithStatus(
           hlsTimeline.initUrl,
           hlsTimeline.headers,
           hlsTimeline.initUrl.startsWith(getLocalOrigin()),
-          8500
+          11_500,
+          undefined,
+          3
         )
-      : Promise.resolve<FetchBinaryResult>({
+      : {
           ok: true,
           status: 200,
           data: null,
           contentType: '',
           contentRange: '',
           contentLength: 0,
-        });
-    const segPromises = chosen.map((s) =>
-      fetchBinaryWithStatus(s.url, hlsTimeline.headers, s.url.startsWith(getLocalOrigin()), 8500)
-    );
-    const [initRes, ...segResults] = await Promise.all([initPromise, ...segPromises]);
+        };
 
     if (hlsTimeline.initUrl && (!initRes.ok || !initRes.data || isLikelyHtmlBuffer(initRes.data))) {
       throw new RecapStageError('hls_prefetch', `Fallo descargando segmento init HLS (HTTP ${initRes.status || 502})`, {
@@ -2316,18 +2491,44 @@ export async function renderSceneSegmentFast(opts: {
       });
     }
 
+    // Bounded concurrency (2 workers) with 4 retries avoids saturating CDN/curl proxy with parallel bursts
+    const segResults: FetchBinaryResult[] = new Array(chosen.length);
+    let nextSegIdx = 0;
+    const workerCount = Math.min(2, chosen.length);
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (true) {
+          const curIdx = nextSegIdx;
+          nextSegIdx += 1;
+          if (curIdx >= chosen.length || signal?.aborted) break;
+          const seg = chosen[curIdx];
+          segResults[curIdx] = await fetchBinaryWithStatus(
+            seg.url,
+            hlsTimeline.headers,
+            seg.url.startsWith(getLocalOrigin()),
+            12_000,
+            undefined,
+            4
+          );
+        }
+      })
+    );
+    if (signal?.aborted) {
+      throw new Error('FFmpeg render cancelled');
+    }
+
     const bufs: Buffer[] = [];
     if (initRes.data && initRes.data.length > 0) bufs.push(initRes.data);
     for (let i = 0; i < segResults.length; i += 1) {
       const sr = segResults[i];
-      if (!sr.ok || !sr.data || sr.data.length < 512 || sr.contentType.includes('text/html') || isLikelyHtmlBuffer(sr.data)) {
+      if (!sr || !sr.ok || !sr.data || sr.data.length < 512 || sr.contentType.includes('text/html') || isLikelyHtmlBuffer(sr.data)) {
         throw new RecapStageError(
           'hls_prefetch',
-          `Segmento HLS ${i + 1} devolvió HTTP ${sr.status || 502}`,
+          `Segmento HLS ${i + 1} devolvió HTTP ${sr?.status || 502}`,
           {
-            httpStatus: sr.status || 502,
+            httpStatus: sr?.status || 502,
             candidateLabel,
-            detail: `HLS segment prefetch failed with status ${sr.status || 502}`,
+            detail: `HLS segment prefetch failed with status ${sr?.status || 502}`,
           }
         );
       }
@@ -2399,6 +2600,23 @@ export async function renderSceneSegmentFast(opts: {
         });
         if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 4096) {
           return;
+        }
+        if (localStart > 0) {
+          await runSceneTranscodeFfmpeg({
+            inputPath: rawPath,
+            isLocalInput: true,
+            headersArgs: [],
+            startSec: 0,
+            durationSec,
+            aspectRatio,
+            badgeText,
+            subtitleCues: speedMode === 'turbo' ? undefined : subtitleCues,
+            outputPath,
+            signal,
+          });
+          if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 4096) {
+            return;
+          }
         }
         throw new RecapStageError('scene_transcode', 'Escena HLS generada vacía tras transcodificación', {
           candidateLabel,
@@ -2687,8 +2905,12 @@ async function processMovieRecapJob(
       durationSec: number | null;
     }> = [];
     let lastProbeFailure: { status?: number; reason?: string; label?: string } | null = null;
-    for (const cand of allCandidates.slice(0, 8)) {
+    let firstHealthyAt = 0;
+    for (const cand of allCandidates.slice(0, 6)) {
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
+      if (firstHealthyAt > 0 && Date.now() - firstHealthyAt > 10_000) {
+        break;
+      }
       currentCandidateLabel = cand.candidateLabel;
       const health = await probeRecapStreamCandidateHealth(cand, ctrl.abortController.signal);
       if (health.healthy) {
@@ -2697,7 +2919,10 @@ async function processMovieRecapJob(
           hlsTimeline: health.hlsTimeline,
           durationSec: health.durationSec,
         });
-        if (healthyEntries.length >= 3) break;
+        if (!firstHealthyAt) firstHealthyAt = Date.now();
+        // A verified HLS timeline already validates manifest + 3 distributed segments and has per-segment retries.
+        // Stop probing slower fallback MKV mirrors immediately once HLS succeeds or 2 healthy entries are ready.
+        if (health.hlsTimeline || healthyEntries.length >= 2) break;
       } else {
         lastProbeFailure = {
           status: health.httpStatus,

@@ -205,6 +205,9 @@ export async function generateContentWithResilience(
         return response;
       } catch (err) {
         lastError = err;
+        if (params.config?.abortSignal?.aborted) {
+          throw err;
+        }
         const details = extractErrorDetails(err);
         if (details.status === 429) runtimeMetrics.recordAiOutcome('429');
         else if (details.status === 503) runtimeMetrics.recordAiOutcome('503');

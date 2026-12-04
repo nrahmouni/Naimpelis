@@ -572,7 +572,7 @@ export async function handleCatalogMediaExtract(
       new Promise<void>((resolve) => setTimeout(resolve, 280)),
     ]);
   } else {
-    // Allow Movidy (movies) & Gnula/Spanish HLS (series) up to 2.2s grace if warm Xtream finished early
+    // Allow Movidy (movies, ~3.4s cold) & Gnula/Spanish HLS (series) up to 4.5s grace before falling back to slower MKV mirrors
     await Promise.race([
       primaryAllPromise,
       fastDirectReadyPromise.then(() =>
@@ -584,7 +584,7 @@ export async function handleCatalogMediaExtract(
               setTimeout(resolve, isSpanishNativePreferred ? 350 : 280)
             )
       ),
-      new Promise<void>((resolve) => setTimeout(resolve, 2600)),
+      new Promise<void>((resolve) => setTimeout(resolve, 4500)),
     ]);
   }
 

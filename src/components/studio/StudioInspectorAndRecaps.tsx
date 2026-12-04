@@ -229,7 +229,22 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
     if (!cleanTitle || recapSubmitting) return;
     setRecapSubmitting(true);
     try {
-      const urlCandidate = (opts?.directUrlOverride ?? customDirectUrl).trim() || vodRecapSeed?.directUrl;
+      const normTitle = (v?: string) => String(v || '').trim().toLowerCase();
+      const monitorTitle = normTitle(activeMonitorLiveSource?.title);
+      const cleanLower = normTitle(cleanTitle);
+      const matchingMonitorUrl =
+        activeMonitorLiveSource?.streamUrl &&
+        monitorTitle &&
+        cleanLower &&
+        (monitorTitle === cleanLower ||
+          monitorTitle.startsWith(`${cleanLower} ·`) ||
+          monitorTitle.includes(cleanLower))
+          ? activeMonitorLiveSource.streamUrl
+          : undefined;
+      const urlCandidate =
+        (opts?.directUrlOverride ?? customDirectUrl).trim() ||
+        vodRecapSeed?.directUrl ||
+        matchingMonitorUrl;
       await onLaunchMovieRecap({
         tmdbId: vodRecapSeed?.tmdbId,
         title: cleanTitle,

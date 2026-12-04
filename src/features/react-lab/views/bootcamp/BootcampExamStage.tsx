@@ -368,7 +368,11 @@ export const BootcampExamStage: React.FC<BootcampExamStageProps> = memo(
                 </AcademyButton>
               )}
             </div>
-            <div ref={sandboxHostRef} className="hidden" aria-hidden="true" />
+            <div
+              ref={sandboxHostRef}
+              className="fixed -left-[9999px] -top-[9999px] w-1 h-1 opacity-0 pointer-events-none"
+              aria-hidden="true"
+            />
           </div>
         )}
 

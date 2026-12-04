@@ -286,6 +286,9 @@ export default defineConfig(() => {
         },
       }),
     ],
+    worker: {
+      format: 'es',
+    },
     build: {
       target: ['es2018', 'chrome69'],
       minify: 'esbuild',

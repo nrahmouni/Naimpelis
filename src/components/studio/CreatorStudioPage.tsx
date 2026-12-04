@@ -875,18 +875,20 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
       {/* Inline Action Feedback Bar */}
       {(busyActionLabel || statusNotice) && (
         <div
-          className={`shrink-0 px-4 py-1.5 text-xs flex items-center justify-between gap-3 border-b ${
+          className={`shrink-0 px-3 sm:px-4 py-1.5 text-xs flex items-start justify-between gap-2.5 border-b ${
             statusNotice?.type === 'error'
               ? 'bg-red-950/50 border-red-500/35 text-red-100'
               : 'bg-violet-950/40 border-violet-500/25 text-violet-100'
           }`}
         >
-          <span>{busyActionLabel || statusNotice?.text}</span>
+          <span className="min-w-0 flex-1 break-words leading-snug">
+            {busyActionLabel || statusNotice?.text}
+          </span>
           {statusNotice && !busyActionLabel && (
             <button
               type="button"
               onClick={() => setStatusNotice(null)}
-              className="text-[11px] opacity-75 hover:opacity-100 cursor-pointer"
+              className="shrink-0 text-[11px] opacity-75 hover:opacity-100 cursor-pointer"
             >
               Cerrar
             </button>
@@ -969,17 +971,40 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             onStartLiveRecord={(source) => void handleStartRecording(source)}
             onCaptureLiveMoment={(source) => void handleCaptureMoment(source)}
             onSelectVodForRecap={(item: CatalogMovie, streamUrl?: string, runtimeMin?: number) => {
-              setVodRecapSeed({
-                tmdbId: item.tmdbId,
-                title: item.title,
-                origTitle: item.originalTitle,
-                year: item.year,
-                poster: item.poster,
-                runtimeMin,
-                movidyUrl: item.movidyUrl,
-                gnulaUrl: item.gnulaUrl,
-                vestUrl: item.vestUrl,
-                directUrl: streamUrl || item.directPlaybackUrl,
+              const norm = (v?: string) => String(v || '').trim().toLowerCase();
+              const itemTitleNorm = norm(item.title);
+              const liveTitleNorm = norm(liveSource?.title);
+              const matchingLiveUrl =
+                liveSource?.streamUrl &&
+                liveTitleNorm &&
+                itemTitleNorm &&
+                (liveTitleNorm === itemTitleNorm ||
+                  liveTitleNorm.startsWith(`${itemTitleNorm} ·`) ||
+                  liveTitleNorm.includes(itemTitleNorm))
+                  ? liveSource.streamUrl
+                  : undefined;
+
+              setVodRecapSeed((prev) => {
+                const samePrev =
+                  Boolean(prev) &&
+                  ((item.tmdbId && prev?.tmdbId === item.tmdbId) ||
+                    (itemTitleNorm && norm(prev?.title) === itemTitleNorm));
+                return {
+                  tmdbId: item.tmdbId,
+                  title: item.title,
+                  origTitle: item.originalTitle,
+                  year: item.year,
+                  poster: item.poster,
+                  runtimeMin: runtimeMin ?? (samePrev ? prev?.runtimeMin : undefined),
+                  movidyUrl: item.movidyUrl,
+                  gnulaUrl: item.gnulaUrl,
+                  vestUrl: item.vestUrl,
+                  directUrl:
+                    streamUrl ||
+                    item.directPlaybackUrl ||
+                    matchingLiveUrl ||
+                    (samePrev ? prev?.directUrl : undefined),
+                };
               });
               setInspectorTab('recaps');
               setMobilePane('inspector');

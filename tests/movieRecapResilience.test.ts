@@ -7,10 +7,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FFMPEG_BIN } from '../server/routes/proxies/proxyUtils';
 import { FFPROBE_BIN } from '../server/services/clipFfmpegRenderer';
 import {
+  buildOrderedRecapCandidatesFromExtraction,
   buildStreamCandidateFromUrl,
   extractRecapFailureDiagnostics,
   probeRecapStreamCandidateHealth,
   RecapStageError,
+  renderSceneSegmentFast,
   renderSceneWithSourceFailover,
   sanitizeUserFacingMovieRecapError,
 } from '../server/services/movieRecapService';
@@ -491,5 +493,127 @@ describe('Movie Recap Resilience, Probe-to-Render Parity & Mobile Studio UI', ()
     );
     expect(creatorPage).toContain('<span className="sm:hidden">Estudio Pro</span>');
     expect(creatorPage).toContain('attachRecapSubscription');
+    expect(creatorPage).toContain('matchingLiveUrl');
   });
+
+  it('prioritizes ES resolvedStreamUrl and extracted HLS ahead of foreign MKVs and ignores raw base64 tracks', () => {
+    const ordered = buildOrderedRecapCandidatesFromExtraction({
+      title: 'En busca del saco mágico',
+      preferLang: 'ES',
+      extracted: {
+        streamUrl: '/api/hls-proxy/stream.m3u8?url=https%3A%2F%2Fsv5.ibra.lat%2Fmaster.m3u8',
+        resolvedLang: 'ES',
+        tracks: [
+          {
+            id: 'movidy-es',
+            lang: 'ES',
+            resolverType: 'movidy_embed',
+            sourceUrl: 'aHR0cHM6Ly9udXBsb2FkLm15L3dhdGNoL2FiYzEyMw==',
+            resolvedStreamUrl: '/api/hls-proxy/stream.m3u8?url=https%3A%2F%2Fsv5.ibra.lat%2Fmaster.m3u8',
+          },
+          {
+            id: 'movidy-lat',
+            lang: 'LAT',
+            resolverType: 'movidy_embed',
+            sourceUrl: 'aHR0cHM6Ly9udXBsb2FkLm15L3dhdGNoL2Zha2Ux',
+            resolvedStreamUrl: '',
+          },
+          {
+            id: 'provider-vod4k-ar',
+            lang: 'AR',
+            resolverType: 'direct_mp4',
+            sourceUrl: '/api/providers/vod/vod-4k/530850.mkv',
+            resolvedStreamUrl: '/api/providers/vod/vod-4k/530850.mkv',
+          },
+        ],
+      },
+      preplay: {
+        success: true,
+        resolvedStreamUrl: '/api/providers/vod/vod-4k/530850.mkv',
+        backupStreamUrl: '/api/providers/vod/vod-4k/1058590.mkv',
+      },
+    });
+
+    expect(ordered.length).toBe(3);
+    expect(ordered[0].streamUrl).toContain('/api/hls-proxy/stream.m3u8');
+    expect(ordered[0].resolvedLang).toBe('ES');
+    expect(ordered.some((c) => c.streamUrl.includes('aHR0cHM6'))).toBe(false);
+    expect(ordered[1].streamUrl).toContain('/api/providers/vod/vod-4k/530850.mkv');
+  });
+
+  it('recovers from transient 502s during HLS segment prefetch and renders valid scene MP4s in both turbo and hd modes', async () => {
+    const segHits: Record<number, number> = {};
+    const hlsSrv = await startFixtureServer((req, res) => {
+      const m = req.url?.match(/\/seg(\d+)\.ts/);
+      if (m) {
+        const idx = Number(m[1]);
+        segHits[idx] = (segHits[idx] || 0) + 1;
+        // Inject transient 502 on first 2 attempts of seg1 to prove bounded-concurrency 4x retry recovers
+        if (idx === 1 && segHits[idx] <= 2) {
+          res.writeHead(502, { 'Content-Type': 'text/plain' });
+          res.end('502 Bad Gateway');
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': String(sampleTsSegBuf.length) });
+        res.end(sampleTsSegBuf);
+        return;
+      }
+      if (req.url === '/master.m3u8') {
+        const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:9'];
+        for (let i = 0; i < 20; i += 1) {
+          lines.push('#EXTINF:8.000,', `/seg${i}.ts`);
+        }
+        lines.push('#EXT-X-ENDLIST');
+        res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' });
+        res.end(lines.join('\n'));
+        return;
+      }
+      res.writeHead(404).end();
+    });
+
+    try {
+      const cand = buildStreamCandidateFromUrl(`${hlsSrv.origin}/master.m3u8`, 'ES');
+      expect(cand).not.toBeNull();
+      const probe = await probeRecapStreamCandidateHealth(cand!);
+      expect(probe.healthy).toBe(true);
+      expect(probe.hlsTimeline).not.toBeNull();
+
+      const outTurbo = path.join(tmpDir, 'hls_retry_turbo.mp4');
+      await renderSceneSegmentFast({
+        streamUrl: cand!.streamUrl,
+        headers: cand!.headers,
+        headersArgs: cand!.headersArgs,
+        hlsTimeline: probe.hlsTimeline,
+        speedMode: 'turbo',
+        aspectRatio: '16:9',
+        startSec: 4,
+        durationSec: 8,
+        outputPath: outTurbo,
+        workDir: tmpDir,
+        badgeText: 'Acto 1/3 · Inicio',
+      });
+      expect(segHits[1]).toBeGreaterThanOrEqual(3);
+      expect(fs.existsSync(outTurbo)).toBe(true);
+      expect(fs.statSync(outTurbo).size).toBeGreaterThan(4096);
+
+      const outHd = path.join(tmpDir, 'hls_retry_hd.mp4');
+      await renderSceneSegmentFast({
+        streamUrl: cand!.streamUrl,
+        headers: cand!.headers,
+        headersArgs: cand!.headersArgs,
+        hlsTimeline: probe.hlsTimeline,
+        speedMode: 'hd',
+        aspectRatio: '16:9',
+        startSec: 4,
+        durationSec: 8,
+        outputPath: outHd,
+        workDir: tmpDir,
+        badgeText: 'Acto 1/3 · Inicio',
+      });
+      expect(fs.existsSync(outHd)).toBe(true);
+      expect(fs.statSync(outHd).size).toBeGreaterThan(4096);
+    } finally {
+      await hlsSrv.close();
+    }
+  }, 45_000);
 });

@@ -421,7 +421,10 @@ export const TaskList: React.FC = () => {
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
-    setTasks(prev => [...prev, { id: crypto.randomUUID(), title: text.trim() }]);
+    const newId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : 'task-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+    setTasks(prev => [...prev, { id: newId, title: text.trim() }]);
     setText('');
   };
 

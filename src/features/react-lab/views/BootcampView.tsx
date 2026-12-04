@@ -5,7 +5,6 @@ import {
   type BootcampSessionRecord,
   type ReactLabPersistedState,
 } from '../../../shared/reactLabMerge';
-import { AcademyButton } from '../components/ui';
 import {
   BOOTCAMP_SESSIONS,
   type BootcampActivitySpec,
@@ -32,7 +31,18 @@ import { BootcampSessionHeader } from './bootcamp/BootcampSessionHeader';
 import type { BootcampStageId } from './bootcamp/bootcampShared';
 import { BootcampTheoryStage } from './bootcamp/BootcampTheoryStage';
 
-interface BootcampViewProps {
+export interface BootcampViewRouteProps {
+  routeMode?: 'overview' | 'session' | 'report';
+  routeDay?: 1 | 2 | 3 | 4 | 5 | 6;
+  routeStage?: BootcampStageId;
+  onRouteChange?: (next: {
+    mode: 'overview' | 'session' | 'report';
+    day?: 1 | 2 | 3 | 4 | 5 | 6;
+    stage?: BootcampStageId;
+  }) => void;
+}
+
+interface BootcampViewProps extends BootcampViewRouteProps {
   labState: ReactLabPersistedState;
   updateLabState: (
     updater: (prev: ReactLabPersistedState) => ReactLabPersistedState,
@@ -42,16 +52,52 @@ interface BootcampViewProps {
 }
 
 export const BootcampView: React.FC<BootcampViewProps> = memo(
-  ({ labState, updateLabState, executionController }) => {
+  ({
+    labState,
+    updateLabState,
+    executionController,
+    routeMode,
+    routeDay,
+    routeStage,
+    onRouteChange,
+  }) => {
     const bootcamp = labState.bootcamp || createEmptyBootcampState();
     const [viewMode, setViewMode] = useState<'overview' | 'session' | 'report'>(() =>
-      bootcamp.enrolled ? 'session' : 'overview'
+      routeMode || (bootcamp.enrolled ? 'session' : 'overview')
     );
     const [selectedDay, setSelectedDay] = useState<1 | 2 | 3 | 4 | 5 | 6>(
-      bootcamp.activeSessionDay || 1
+      routeDay || bootcamp.activeSessionDay || 1
     );
-    const [activeStage, setActiveStage] = useState<BootcampStageId>('theory');
+    const [activeStage, setActiveStage] = useState<BootcampStageId>(routeStage || 'theory');
+    const [syllabusOpen, setSyllabusOpen] = useState<boolean>(true);
+    const [mobileSyllabusDrawerOpen, setMobileSyllabusDrawerOpen] = useState<boolean>(false);
     const [showObjectives, setShowObjectives] = useState<boolean>(false);
+
+    // Sync from URL route props when browser Back/Forward or external link changes
+    useEffect(() => {
+      if (routeMode && routeMode !== viewMode) {
+        setViewMode(routeMode);
+      }
+      if (routeDay && routeDay !== selectedDay) {
+        setSelectedDay(routeDay);
+        setSelectedActivityId(null);
+      }
+      if (routeStage && routeStage !== activeStage) {
+        setActiveStage(routeStage);
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [routeMode, routeDay, routeStage]);
+
+    const pushBootcampRoute = useCallback(
+      (
+        nextMode: 'overview' | 'session' | 'report',
+        nextDay?: 1 | 2 | 3 | 4 | 5 | 6,
+        nextStage?: BootcampStageId
+      ) => {
+        onRouteChange?.({ mode: nextMode, day: nextDay, stage: nextStage });
+      },
+      [onRouteChange]
+    );
 
     // Stage A (Theory) state
     const [lessonIndex, setLessonIndex] = useState<number>(0);
@@ -111,7 +157,7 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
           activities: {},
           updatedAt: 0,
         },
-      [bootcamp.enrolled, bootcamp.sessions, selectedDay]
+      [bootcamp.sessions, selectedDay]
     );
 
     const dayStages = useMemo(
@@ -220,6 +266,58 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
         setWrittenAnswer(saved?.lastAnswerText || '');
       }
     }, [activeActivity, resetNonce, selectedDay, sessionRecord.activities]);
+
+    // Persist active code drafts automatically so Browser Back never loses user edits
+    const draftSignatureRef = useRef<string>('');
+    useEffect(() => {
+      if (viewMode !== 'session' || activeActivity.kind !== 'coding') return undefined;
+      if (Object.keys(codeFiles).length === 0) return undefined;
+      const sig = `${selectedDay}:${activeActivity.id}:${JSON.stringify(codeFiles)}`;
+      if (sig === draftSignatureRef.current) return undefined;
+      draftSignatureRef.current = sig;
+
+      const timer = setTimeout(() => {
+        updateLabState(
+          (prev) => {
+            const curSession = prev.bootcamp.sessions[String(selectedDay)];
+            if (!curSession) return prev;
+            const prevAct = curSession.activities?.[activeActivity.id] || {
+              activityId: activeActivity.id,
+              phase: activeActivity.phase,
+              status: 'pending' as const,
+              score: null,
+              attempts: 0,
+              timeSpentSec: 0,
+              attemptHistory: [],
+              updatedAt: Date.now(),
+            };
+            return {
+              ...prev,
+              bootcamp: {
+                ...prev.bootcamp,
+                activeSessionDay: selectedDay,
+                sessions: {
+                  ...prev.bootcamp.sessions,
+                  [String(selectedDay)]: {
+                    ...curSession,
+                    activities: {
+                      ...curSession.activities,
+                      [activeActivity.id]: {
+                        ...prevAct,
+                        lastFiles: { ...codeFiles },
+                        updatedAt: Date.now(),
+                      },
+                    },
+                  },
+                },
+              },
+            };
+          },
+          { syncCloud: false }
+        );
+      }, 450);
+      return () => clearTimeout(timer);
+    }, [activeActivity, codeFiles, selectedDay, updateLabState, viewMode]);
 
     useEffect(() => {
       if (
@@ -332,8 +430,9 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
         setSelectedActivityId(null);
         setActiveStage('theory');
         setViewMode('session');
+        pushBootcampRoute('session', 1, 'theory');
       },
-      [updateLabState]
+      [pushBootcampRoute, updateLabState]
     );
 
     const handleOpenDaySession = useCallback(
@@ -342,14 +441,19 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
         setSelectedActivityId(null);
         setActiveStage(recommendedStage);
         setViewMode('session');
+        pushBootcampRoute('session', day, recommendedStage);
       },
-      []
+      [pushBootcampRoute]
     );
 
-    const handleSelectDay = useCallback((day: 1 | 2 | 3 | 4 | 5 | 6) => {
-      setSelectedDay(day);
-      setSelectedActivityId(null);
-    }, []);
+    const handleSelectDay = useCallback(
+      (day: 1 | 2 | 3 | 4 | 5 | 6) => {
+        setSelectedDay(day);
+        setSelectedActivityId(null);
+        pushBootcampRoute('session', day, activeStage);
+      },
+      [activeStage, pushBootcampRoute]
+    );
 
     const togglePauseSession = useCallback(() => {
       const now = Date.now();
@@ -608,7 +712,8 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
         { immediate: true }
       );
       setViewMode('report');
-    }, [bootcamp.sessions, updateLabState]);
+      pushBootcampRoute('report');
+    }, [bootcamp.sessions, pushBootcampRoute, updateLabState]);
 
     const switchToStage = useCallback(
       (stage: BootcampStageId) => {
@@ -620,8 +725,9 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
         } else if (stage === 'exam' && examActivities[0]) {
           setSelectedActivityId(examActivities[0].id);
         }
+        pushBootcampRoute('session', selectedDay, stage);
       },
-      [examActivities, practiceActivities, theoryActivities]
+      [examActivities, practiceActivities, pushBootcampRoute, selectedDay, theoryActivities]
     );
 
     const handleSelectQuizOption = useCallback((questionId: string, optionId: string) => {
@@ -657,74 +763,143 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
       [handleRunCodingActivity]
     );
 
-    const handleResolveActivity = useCallback((activityId: string, phase: BootcampStageId) => {
-      setSelectedActivityId(activityId);
-      setActiveStage(phase);
-      if (phase === 'theory') setShowTheoryCheckpoint(true);
-    }, []);
+    const handleResolveActivity = useCallback(
+      (activityId: string, phase: BootcampStageId) => {
+        setSelectedActivityId(activityId);
+        setActiveStage(phase);
+        if (phase === 'theory') setShowTheoryCheckpoint(true);
+        pushBootcampRoute('session', selectedDay, phase);
+      },
+      [pushBootcampRoute, selectedDay]
+    );
 
-    const handleAdvanceNextDay = useCallback((nextDay: 1 | 2 | 3 | 4 | 5 | 6) => {
-      setSelectedDay(nextDay);
-      setSelectedActivityId(null);
-      setActiveStage('theory');
-    }, []);
+    const handleAdvanceNextDay = useCallback(
+      (nextDay: 1 | 2 | 3 | 4 | 5 | 6) => {
+        setSelectedDay(nextDay);
+        setSelectedActivityId(null);
+        setActiveStage('theory');
+        pushBootcampRoute('session', nextDay, 'theory');
+      },
+      [pushBootcampRoute]
+    );
 
     const currentActivityState = sessionRecord.activities?.[activeActivity.id];
     const strictNoSpoilerActive =
       Boolean(activeActivity.noSpoilerUntilSubmit || sessionSpec.noSpoilerExam) &&
       currentActivityState?.status !== 'passed';
 
-    const completedSessionsCount = useMemo(
-      () =>
-        BOOTCAMP_SESSIONS.filter((s) => bootcamp.sessions?.[String(s.day)]?.passed).length,
-      [bootcamp.sessions]
-    );
-
     const latestReport = bootcamp.finalReports?.[0] || null;
     const cleanTitle = stripBootcampSessionPrefix(sessionSpec.title);
 
-    return (
-      <div className="mx-auto max-w-[1160px] space-y-5" data-testid="bootcamp-view">
-        {/* Compact Header Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-xs rl-text-secondary">
-              Bootcamp intensivo de 6 días · {completedSessionsCount}/6 días aprobados
-            </div>
-            <h1 className="text-xl font-bold tracking-tight rl-text-primary">
-              Ruta Guiada de Preparación Senior
-            </h1>
+    const renderSyllabusBody = () => (
+      <div className="space-y-4">
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider rl-text-muted px-1">
+            Etapa A · Lecciones ({allLessons.length})
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <AcademyButton
-              variant={viewMode === 'overview' ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => setViewMode('overview')}
-            >
-              Roadmap 6 Días
-            </AcademyButton>
-            {bootcamp.enrolled && (
-              <AcademyButton
-                variant={viewMode === 'session' ? 'primary' : 'secondary'}
-                size="sm"
-                onClick={() => setViewMode('session')}
-              >
-                Día {selectedDay} Activo
-              </AcademyButton>
-            )}
-            {latestReport && (
-              <AcademyButton
-                variant={viewMode === 'report' ? 'primary' : 'secondary'}
-                size="sm"
-                onClick={() => setViewMode('report')}
-              >
-                Informe Final ({latestReport.overallScore}/100)
-              </AcademyButton>
-            )}
+          <div className="max-h-56 overflow-y-auto space-y-1 pr-1">
+            {allLessons.map((lesson, idx) => {
+              const isCurrent = activeStage === 'theory' && idx === lessonIndex;
+              const isRead = Boolean(readLessonIds[lesson.id]);
+              return (
+                <button
+                  key={lesson.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveStage('theory');
+                    setShowTheoryCheckpoint(false);
+                    setLessonIndex(idx);
+                    setMobileSyllabusDrawerOpen(false);
+                    pushBootcampRoute('session', selectedDay, 'theory');
+                  }}
+                  className={`w-full rounded-lg px-2.5 py-2 text-left text-xs transition-colors flex items-center justify-between gap-2 ${
+                    isCurrent ? 'rl-tab-btn-active border' : 'rl-btn-ghost'
+                  }`}
+                >
+                  <span className="truncate">
+                    {idx + 1}. {lesson.title}
+                  </span>
+                  <span className="font-mono text-[10px] shrink-0 opacity-75">
+                    {isRead ? '✓' : ''}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
+        <div className="rl-border-t pt-3 space-y-1.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider rl-text-muted px-1">
+            Etapa B · Práctica IDE ({practiceActivities.length})
+          </div>
+          <div className="space-y-1">
+            {practiceActivities.map((act, idx) => {
+              const rec = sessionRecord.activities?.[act.id];
+              const isCurrent = activeStage === 'practice' && activeActivity.id === act.id;
+              return (
+                <button
+                  key={act.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveStage('practice');
+                    setSelectedActivityId(act.id);
+                    setMobileSyllabusDrawerOpen(false);
+                    pushBootcampRoute('session', selectedDay, 'practice');
+                  }}
+                  className={`w-full rounded-lg px-2.5 py-2 text-left text-xs transition-colors flex items-center justify-between gap-2 ${
+                    isCurrent ? 'rl-tab-btn-active border' : 'rl-btn-ghost'
+                  }`}
+                >
+                  <span className="truncate">
+                    N{idx + 1}. {act.title}
+                  </span>
+                  <span className="font-mono text-[10px] shrink-0 tabular-nums">
+                    {typeof rec?.score === 'number' ? `${rec.score}` : '—'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="rl-border-t pt-3 space-y-1">
+          <button
+            type="button"
+            onClick={() => {
+              switchToStage('exam');
+              setMobileSyllabusDrawerOpen(false);
+            }}
+            className={`w-full rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors flex items-center justify-between ${
+              activeStage === 'exam' ? 'rl-tab-btn-active border' : 'rl-btn-ghost'
+            }`}
+          >
+            <span>Etapa C · Examen Día {selectedDay}</span>
+            <span className="font-mono text-[10px] tabular-nums">
+              {sessionRecord.examScore ?? '—'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              switchToStage('review');
+              setMobileSyllabusDrawerOpen(false);
+            }}
+            className={`w-full rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors flex items-center justify-between ${
+              activeStage === 'review' ? 'rl-tab-btn-active border' : 'rl-btn-ghost'
+            }`}
+          >
+            <span>Etapa D · Revisión Final</span>
+            <span className="font-mono text-[10px] tabular-nums">
+              {sessionRecord.overallScore ?? '—'}
+            </span>
+          </button>
+        </div>
+      </div>
+    );
+
+    return (
+      <div className="mx-auto max-w-[1320px] space-y-5" data-testid="bootcamp-view">
         {viewMode === 'overview' && (
           <BootcampOverview
             bootcamp={bootcamp}
@@ -734,7 +909,7 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
         )}
 
         {viewMode === 'session' && (
-          <div className="space-y-5">
+          <div className="space-y-4">
             <BootcampSessionHeader
               bootcampSessions={bootcamp.sessions}
               selectedDay={selectedDay}
@@ -744,116 +919,188 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
               dayStages={dayStages}
               activeStage={activeStage}
               showObjectives={showObjectives}
+              syllabusOpen={syllabusOpen}
+              onToggleSyllabus={() => {
+                if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                  setMobileSyllabusDrawerOpen((v) => !v);
+                } else {
+                  setSyllabusOpen((v) => !v);
+                }
+              }}
+              onBackToOverview={() => {
+                setViewMode('overview');
+                pushBootcampRoute('overview');
+              }}
               onTogglePause={togglePauseSession}
               onToggleObjectives={() => setShowObjectives((v) => !v)}
               onSelectDay={handleSelectDay}
               onSwitchStage={switchToStage}
             />
 
-            {activeStage === 'theory' && (
-              <BootcampTheoryStage
-                selectedDay={selectedDay}
-                allLessons={allLessons}
-                lessonIndex={lessonIndex}
-                readLessonIds={readLessonIds}
-                topicFilter={topicFilter}
-                showAllTopicsDrawer={showAllTopicsDrawer}
-                showTheoryCheckpoint={showTheoryCheckpoint}
-                theoryActivities={theoryActivities}
-                activeActivity={activeActivity}
-                currentActivityState={currentActivityState}
-                quizAnswers={quizAnswers}
-                writtenAnswer={writtenAnswer}
-                localError={localError}
-                onSetLessonIndex={setLessonIndex}
-                onSetTopicFilter={setTopicFilter}
-                onToggleTopicsDrawer={() => setShowAllTopicsDrawer((v) => !v)}
-                onSetShowTopicsDrawer={setShowAllTopicsDrawer}
-                onToggleTheoryCheckpoint={() => setShowTheoryCheckpoint((v) => !v)}
-                onSetShowTheoryCheckpoint={setShowTheoryCheckpoint}
-                onSelectQuizOption={handleSelectQuizOption}
-                onSetWrittenAnswer={setWrittenAnswer}
-                onSubmitQuiz={handleSubmitQuizActivity}
-                onSubmitWritten={handleSubmitWrittenActivity}
-                onSwitchStage={switchToStage}
-              />
+            {/* Mobile Syllabus Slide-Over Drawer */}
+            {mobileSyllabusDrawerOpen && (
+              <div className="fixed inset-0 z-50 lg:hidden flex">
+                <div
+                  className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+                  onClick={() => setMobileSyllabusDrawerOpen(false)}
+                />
+                <aside
+                  style={{
+                    backgroundColor: 'var(--rl-bg-surface)',
+                    borderRight: '1px solid var(--rl-border)',
+                  }}
+                  className="relative z-10 w-80 max-w-[85vw] h-full overflow-y-auto p-4 space-y-4 shadow-2xl"
+                >
+                  <div className="rl-border-b flex items-center justify-between pb-3">
+                    <span className="text-sm font-bold rl-text-primary">
+                      Temario · Día {selectedDay}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMobileSyllabusDrawerOpen(false)}
+                      className="rl-btn-ghost rounded-lg px-2.5 py-1 text-xs"
+                    >
+                      Cerrar ✕
+                    </button>
+                  </div>
+                  {renderSyllabusBody()}
+                </aside>
+              </div>
             )}
 
-            {activeStage === 'practice' && (
-              <BootcampPracticeStage
-                practiceActivities={practiceActivities}
-                sessionRecord={sessionRecord}
-                activeActivity={activeActivity}
-                currentActivityState={currentActivityState}
-                strictNoSpoilerActive={strictNoSpoilerActive}
-                hintsShown={hintsShown}
-                localError={localError}
-                codeFiles={codeFiles}
-                activeCodeFile={activeCodeFile}
-                runningSandbox={runningSandbox}
-                sandboxResult={sandboxResults[activeActivity.id] || null}
-                miniGameCompleted={Boolean(miniGameCompletedByDay[selectedDay])}
-                writtenAnswer={writtenAnswer}
-                quizAnswers={quizAnswers}
-                sandboxHostRef={sandboxHostRef}
-                onSelectActivity={setSelectedActivityId}
-                onRevealNextHint={() =>
-                  setHintsShown((h) => Math.min(activeActivity.hints.length, h + 1))
-                }
-                onSelectCodeFile={setActiveCodeFile}
-                onUpdateCodeFile={handleUpdateCodeFile}
-                onResetStarterCode={handleResetStarterCode}
-                onLoadReferenceAndRun={handleLoadReferenceAndRun}
-                onRunCoding={() => void handleRunCodingActivity()}
-                onCompleteMiniGame={(passed) => handleCompleteMiniGame(selectedDay, passed)}
-                onSetWrittenAnswer={setWrittenAnswer}
-                onSubmitWritten={handleSubmitWrittenActivity}
-                onSelectQuizOption={handleSelectQuizOption}
-                onSubmitQuiz={handleSubmitQuizActivity}
-                onSwitchStage={switchToStage}
-              />
-            )}
+            {/* 2-Column Udemy Course Player Workspace */}
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
+              {syllabusOpen && (
+                <aside className="hidden lg:block lg:col-span-3 rl-card rounded-2xl p-4 sticky top-20">
+                  <div className="rl-border-b pb-2.5 mb-3 flex items-center justify-between">
+                    <span className="text-xs font-bold rl-text-primary">
+                      Temario · Día {selectedDay}
+                    </span>
+                    {latestReport && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setViewMode('report');
+                          pushBootcampRoute('report');
+                        }}
+                        className="text-[11px] font-medium hover:underline"
+                        style={{ color: 'var(--rl-accent-text)' }}
+                      >
+                        Informe ({latestReport.overallScore})
+                      </button>
+                    )}
+                  </div>
+                  {renderSyllabusBody()}
+                </aside>
+              )}
 
-            {activeStage === 'exam' && (
-              <BootcampExamStage
-                selectedDay={selectedDay}
-                examDurationMinutes={sessionSpec.breakdown.examMin || 30}
-                sessionPaused={sessionRecord.paused}
-                activeActivity={activeActivity}
-                currentActivityState={currentActivityState}
-                strictNoSpoilerActive={strictNoSpoilerActive}
-                examQuestionIdx={examQuestionIdx}
-                quizAnswers={quizAnswers}
-                writtenAnswer={writtenAnswer}
-                codeFiles={codeFiles}
-                activeCodeFile={activeCodeFile}
-                runningSandbox={runningSandbox}
-                localError={localError}
-                sandboxHostRef={sandboxHostRef}
-                onSetExamQuestionIdx={setExamQuestionIdx}
-                onSelectQuizOption={handleSelectQuizOption}
-                onSubmitQuiz={handleSubmitQuizActivity}
-                onSetWrittenAnswer={setWrittenAnswer}
-                onSubmitWritten={handleSubmitWrittenActivity}
-                onSelectCodeFile={setActiveCodeFile}
-                onUpdateCodeFile={handleUpdateCodeFile}
-                onRunCoding={() => void handleRunCodingActivity()}
-                onSwitchStage={switchToStage}
-              />
-            )}
+              <div className={syllabusOpen ? 'lg:col-span-9 min-w-0' : 'lg:col-span-12 min-w-0'}>
+                {activeStage === 'theory' && (
+                  <BootcampTheoryStage
+                    selectedDay={selectedDay}
+                    allLessons={allLessons}
+                    lessonIndex={lessonIndex}
+                    readLessonIds={readLessonIds}
+                    topicFilter={topicFilter}
+                    showAllTopicsDrawer={showAllTopicsDrawer}
+                    showTheoryCheckpoint={showTheoryCheckpoint}
+                    theoryActivities={theoryActivities}
+                    activeActivity={activeActivity}
+                    currentActivityState={currentActivityState}
+                    quizAnswers={quizAnswers}
+                    writtenAnswer={writtenAnswer}
+                    localError={localError}
+                    onSetLessonIndex={setLessonIndex}
+                    onSetTopicFilter={setTopicFilter}
+                    onToggleTopicsDrawer={() => setShowAllTopicsDrawer((v) => !v)}
+                    onSetShowTopicsDrawer={setShowAllTopicsDrawer}
+                    onToggleTheoryCheckpoint={() => setShowTheoryCheckpoint((v) => !v)}
+                    onSetShowTheoryCheckpoint={setShowTheoryCheckpoint}
+                    onSelectQuizOption={handleSelectQuizOption}
+                    onSetWrittenAnswer={setWrittenAnswer}
+                    onSubmitQuiz={handleSubmitQuizActivity}
+                    onSubmitWritten={handleSubmitWrittenActivity}
+                    onSwitchStage={switchToStage}
+                  />
+                )}
 
-            {activeStage === 'review' && (
-              <BootcampReviewStage
-                selectedDay={selectedDay}
-                sessionSpec={sessionSpec}
-                sessionRecord={sessionRecord}
-                dayStages={dayStages}
-                onResolveActivity={handleResolveActivity}
-                onAdvanceNextDay={handleAdvanceNextDay}
-                onSwitchStage={switchToStage}
-                onGenerateFinalReport={handleGenerateFinalReport}
-              />
-            )}
+                {activeStage === 'practice' && (
+                  <BootcampPracticeStage
+                    practiceActivities={practiceActivities}
+                    sessionRecord={sessionRecord}
+                    activeActivity={activeActivity}
+                    currentActivityState={currentActivityState}
+                    strictNoSpoilerActive={strictNoSpoilerActive}
+                    hintsShown={hintsShown}
+                    localError={localError}
+                    codeFiles={codeFiles}
+                    activeCodeFile={activeCodeFile}
+                    runningSandbox={runningSandbox}
+                    sandboxResult={sandboxResults[activeActivity.id] || null}
+                    miniGameCompleted={Boolean(miniGameCompletedByDay[selectedDay])}
+                    writtenAnswer={writtenAnswer}
+                    quizAnswers={quizAnswers}
+                    sandboxHostRef={sandboxHostRef}
+                    onSelectActivity={setSelectedActivityId}
+                    onRevealNextHint={() =>
+                      setHintsShown((h) => Math.min(activeActivity.hints.length, h + 1))
+                    }
+                    onSelectCodeFile={setActiveCodeFile}
+                    onUpdateCodeFile={handleUpdateCodeFile}
+                    onResetStarterCode={handleResetStarterCode}
+                    onLoadReferenceAndRun={handleLoadReferenceAndRun}
+                    onRunCoding={() => void handleRunCodingActivity()}
+                    onCompleteMiniGame={(passed) => handleCompleteMiniGame(selectedDay, passed)}
+                    onSetWrittenAnswer={setWrittenAnswer}
+                    onSubmitWritten={handleSubmitWrittenActivity}
+                    onSelectQuizOption={handleSelectQuizOption}
+                    onSubmitQuiz={handleSubmitQuizActivity}
+                    onSwitchStage={switchToStage}
+                  />
+                )}
+
+                {activeStage === 'exam' && (
+                  <BootcampExamStage
+                    selectedDay={selectedDay}
+                    examDurationMinutes={sessionSpec.breakdown.examMin || 30}
+                    sessionPaused={sessionRecord.paused}
+                    activeActivity={activeActivity}
+                    currentActivityState={currentActivityState}
+                    strictNoSpoilerActive={strictNoSpoilerActive}
+                    examQuestionIdx={examQuestionIdx}
+                    quizAnswers={quizAnswers}
+                    writtenAnswer={writtenAnswer}
+                    codeFiles={codeFiles}
+                    activeCodeFile={activeCodeFile}
+                    runningSandbox={runningSandbox}
+                    localError={localError}
+                    sandboxHostRef={sandboxHostRef}
+                    onSetExamQuestionIdx={setExamQuestionIdx}
+                    onSelectQuizOption={handleSelectQuizOption}
+                    onSubmitQuiz={handleSubmitQuizActivity}
+                    onSetWrittenAnswer={setWrittenAnswer}
+                    onSubmitWritten={handleSubmitWrittenActivity}
+                    onSelectCodeFile={setActiveCodeFile}
+                    onUpdateCodeFile={handleUpdateCodeFile}
+                    onRunCoding={() => void handleRunCodingActivity()}
+                    onSwitchStage={switchToStage}
+                  />
+                )}
+
+                {activeStage === 'review' && (
+                  <BootcampReviewStage
+                    selectedDay={selectedDay}
+                    sessionSpec={sessionSpec}
+                    sessionRecord={sessionRecord}
+                    dayStages={dayStages}
+                    onResolveActivity={handleResolveActivity}
+                    onAdvanceNextDay={handleAdvanceNextDay}
+                    onSwitchStage={switchToStage}
+                    onGenerateFinalReport={handleGenerateFinalReport}
+                  />
+                )}
+              </div>
+            </div>
           </div>
         )}
 

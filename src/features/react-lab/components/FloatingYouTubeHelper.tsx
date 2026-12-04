@@ -291,8 +291,8 @@ export const FloatingYouTubeHelper: React.FC<FloatingYouTubeHelperProps> = memo(
         <div
           className={`fixed z-50 transition-all duration-200 shadow-2xl border border-[var(--rl-border-strong)] rounded-2xl overflow-hidden bg-[var(--rl-bg-surface)] ${
             isMinimized
-              ? 'bottom-4 right-4 w-72 p-2'
-              : 'bottom-4 right-4 w-[92vw] sm:w-[480px] md:w-[560px] max-h-[85vh] flex flex-col'
+              ? 'bottom-16 right-3 sm:bottom-5 sm:right-5 w-72 p-2'
+              : 'bottom-16 left-3 right-3 sm:left-auto sm:bottom-5 sm:right-5 sm:w-[480px] md:w-[560px] max-h-[78vh] flex flex-col'
           }`}
           role="dialog"
           aria-label="Reproductor explicativo de YouTube"
@@ -303,7 +303,7 @@ export const FloatingYouTubeHelper: React.FC<FloatingYouTubeHelperProps> = memo(
               <span className="flex h-4 w-5 shrink-0 items-center justify-center rounded bg-red-600 text-white text-[10px]">
                 ▶
               </span>
-              <span className="font-semibold text-[var(--rl-text-primary)] truncate max-w-[260px]">
+              <span className="font-semibold text-[var(--rl-text-primary)] truncate max-w-[220px] sm:max-w-[320px]">
                 {currentVideo.title}
               </span>
             </div>

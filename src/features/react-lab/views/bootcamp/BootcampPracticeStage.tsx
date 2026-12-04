@@ -1,11 +1,11 @@
-import React, { memo, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import type {
   BootcampActivityRecord,
   BootcampSessionRecord,
 } from '../../../../shared/reactLabMerge';
 import { ArchitectureDiagramStudio } from '../../components/ArchitectureDiagramStudio';
 import { FloatingYouTubeHelper } from '../../components/FloatingYouTubeHelper';
-import { AcademyButton, AcademyCard, StatusLabel } from '../../components/ui';
+import { AcademyButton, AcademyCard } from '../../components/ui';
 import { VsCodeIdeWorkspace } from '../../components/VsCodeIdeWorkspace';
 import { ANGULAR_REACT_6_DAYS_CURRICULUM } from '../../data/angularBridgeCurriculum';
 import type { BootcampActivitySpec } from '../../data/bootcampCurriculum';
@@ -83,6 +83,7 @@ export const BootcampPracticeStage: React.FC<BootcampPracticeStageProps> = memo(
     onSwitchStage,
   }) => {
     const [practiceToolTab, setPracticeToolTab] = useState<'ide' | 'minigame' | 'diagram'>('ide');
+    const [mobileFocusPane, setMobileFocusPane] = useState<'prompt' | 'code' | 'results'>('code');
     const [showAngularSafetyNetModal, setShowAngularSafetyNetModal] = useState(false);
 
     const dayBridge = useMemo(
@@ -94,7 +95,6 @@ export const BootcampPracticeStage: React.FC<BootcampPracticeStageProps> = memo(
 
     const wordCount = writtenAnswer.trim() ? writtenAnswer.trim().split(/\s+/).length : 0;
 
-    // Real Vitest sandbox test output — zero fabricated placeholders
     const testOutput = useMemo(() => {
       if (!sandboxResult) return null;
       const realTests = sandboxResult.tests.map((t) => ({
@@ -127,183 +127,243 @@ export const BootcampPracticeStage: React.FC<BootcampPracticeStageProps> = memo(
       };
     }, [sandboxResult]);
 
+    // When test results arrive on mobile, switch cleanly to the results summary if failing, or keep feedback clear
+    useEffect(() => {
+      if (sandboxResult) {
+        setMobileFocusPane('results');
+      }
+    }, [sandboxResult]);
+
+    const handleRunAndShowResults = () => {
+      onRunCoding();
+    };
+
     return (
-      <div className="space-y-5">
-        {/* Sub-navigation bar inside Practice Stage */}
-        <div className="rl-card flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setPracticeToolTab('ide')}
-              className={`px-3.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap ${
-                practiceToolTab === 'ide' ? 'rl-pill-btn-active' : 'rl-pill-btn'
-              }`}
-            >
-              <span>💻</span>
-              <span>Bloque 3 · VS Code IDE ({practiceActivities.length} niveles)</span>
-            </button>
+      <div className="space-y-4">
+        {/* Clean Toolbar: Tool Mode + Tier Selector + Helpers */}
+        <AcademyCard className="p-3.5 sm:p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <button
+                type="button"
+                onClick={() => setPracticeToolTab('ide')}
+                className={`px-3.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  practiceToolTab === 'ide' ? 'rl-tab-btn-active' : 'rl-tab-btn'
+                }`}
+              >
+                IDE Sandbox ({practiceActivities.length} niveles)
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setPracticeToolTab('minigame')}
-              className={`px-3.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap ${
-                practiceToolTab === 'minigame' ? 'rl-pill-btn-active' : 'rl-pill-btn'
-              }`}
-            >
-              <span>🎮</span>
-              <span>
-                Bloque 4 · Mini-Juego {miniGameCompleted ? '✓' : ''}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setPracticeToolTab('minigame')}
+                className={`px-3.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  practiceToolTab === 'minigame' ? 'rl-tab-btn-active' : 'rl-tab-btn'
+                }`}
+              >
+                Mini-Juego {miniGameCompleted ? '✓' : ''}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setPracticeToolTab('diagram')}
-              className={`px-3.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap ${
-                practiceToolTab === 'diagram' ? 'rl-pill-btn-active' : 'rl-pill-btn'
-              }`}
-            >
-              <span>📐</span>
-              <span>Diagram Studio</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setPracticeToolTab('diagram')}
+                className={`px-3.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  practiceToolTab === 'diagram' ? 'rl-tab-btn-active' : 'rl-tab-btn'
+                }`}
+              >
+                Diagram Studio
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <AcademyButton
+                variant="secondary"
+                size="sm"
+                onClick={() => setShowAngularSafetyNetModal(true)}
+              >
+                Traductor Angular ➔ React
+              </AcademyButton>
+              <FloatingYouTubeHelper
+                day={activeActivity.day}
+                topicKeyword={activeActivity.title
+                  .replace(/^(Calentamiento|Producción|Optimización)\s*\(Nivel\s*\d+\)\s*·\s*/i, '')
+                  .replace(/^Nivel\s*\d+\s*:\s*/i, '')}
+              />
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <FloatingYouTubeHelper
-              day={activeActivity.day}
-              topicKeyword={activeActivity.title
-                .replace(/^(Calentamiento|Producción|Optimización)\s*\(Nivel\s*\d+\)\s*·\s*/i, '')
-                .replace(/^Nivel\s*\d+\s*:\s*/i, '')}
-            />
-          </div>
-        </div>
+          {practiceToolTab === 'ide' && (
+            <div className="rl-border-t pt-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
+              {practiceActivities.map((act, idx) => {
+                const rec = sessionRecord.activities?.[act.id];
+                const isActive = act.id === activeActivity.id;
+                const tierLabel =
+                  idx === 0 ? 'Nivel 1 · Calentamiento' : idx === 1 ? 'Nivel 2 · Producción' : 'Nivel 3 · Optimización';
+                return (
+                  <button
+                    key={act.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectActivity(act.id);
+                      setMobileFocusPane('prompt');
+                    }}
+                    className={`rounded-lg border px-3 py-1.5 text-left text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-2 transition-colors ${
+                      isActive ? 'rl-pill-btn-active' : 'rl-pill-btn'
+                    }`}
+                  >
+                    <span>{tierLabel}</span>
+                    {typeof rec?.score === 'number' && (
+                      <span className="font-mono text-[11px] opacity-85 tabular-nums">
+                        {rec.score}/100
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </AcademyCard>
 
-        {/* Tab 1: VS Code IDE Workspace and Tiered Challenges */}
+        {/* IDE Workspace & Tiered Exercise */}
         {practiceToolTab === 'ide' && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            {/* Sidebar with 3 Tiers of Challenges */}
-            <aside className="lg:col-span-4 space-y-3">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-xs font-bold rl-text-primary">
-                  Retos Prácticos Progresivos ({practiceActivities.length})
-                </span>
-                <span className="text-[11px] rl-text-muted font-mono">
-                  Día {activeActivity.day}
-                </span>
-              </div>
+          <div className="space-y-4">
+            {/* Mobile Exclusive Sub-Tabs so code editor owns 100% viewport */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileFocusPane('prompt')}
+                className={`flex-1 rounded-lg border px-3 py-2 text-xs font-semibold whitespace-nowrap ${
+                  mobileFocusPane === 'prompt' ? 'rl-tab-btn-active' : 'rl-pill-btn'
+                }`}
+              >
+                Enunciado
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileFocusPane('code')}
+                className={`flex-1 rounded-lg border px-3 py-2 text-xs font-semibold whitespace-nowrap ${
+                  mobileFocusPane === 'code' ? 'rl-tab-btn-active' : 'rl-pill-btn'
+                }`}
+              >
+                Código IDE
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileFocusPane('results')}
+                className={`flex-1 rounded-lg border px-3 py-2 text-xs font-semibold whitespace-nowrap ${
+                  mobileFocusPane === 'results' ? 'rl-tab-btn-active' : 'rl-pill-btn'
+                }`}
+              >
+                Tests{' '}
+                {testOutput ? `(${testOutput.passedCount}/${testOutput.count})` : ''}
+              </button>
+            </div>
 
-              <div className="space-y-2">
-                {practiceActivities.map((act, idx) => {
-                  const rec = sessionRecord.activities?.[act.id];
-                  const isActive = act.id === activeActivity.id;
-                  const tierNum = idx + 1;
-                  const tierLabel =
-                    tierNum === 1
-                      ? 'Nivel 1: Calentamiento'
-                      : tierNum === 2
-                        ? 'Nivel 2: Producción'
-                        : 'Nivel 3: Optimización';
-
-                  return (
-                    <button
-                      key={act.id}
-                      type="button"
-                      onClick={() => onSelectActivity(act.id)}
-                      className={`w-full rounded-2xl border p-3.5 text-left transition-all space-y-2 ${
-                        isActive ? 'rl-interactive-tile-active' : 'rl-interactive-tile'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className="text-[10px] font-bold uppercase tracking-wider"
-                          style={{ color: 'var(--rl-accent-text)' }}
-                        >
-                          {tierLabel}
-                        </span>
-                        <StatusLabel
-                          tone={
-                            rec?.status === 'passed'
-                              ? 'success'
-                              : rec?.status === 'needs_review'
-                                ? 'warning'
-                                : 'neutral'
-                          }
-                        >
-                          {rec?.score !== null && rec?.score !== undefined
-                            ? `${rec.score}/100`
-                            : 'Pendiente'}
-                        </StatusLabel>
-                      </div>
-
-                      <div className="text-xs font-bold rl-text-primary leading-snug">
-                        {act.title}
-                      </div>
-
-                      <div className="flex items-center justify-between text-[11px] rl-text-secondary font-mono">
-                        <span>{act.estimatedMinutes} min</span>
-                        <span>{act.competencyTag}</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Angular Safety Net Button */}
-              <div className="rl-surface-elevated border rounded-2xl p-4 space-y-2">
-                <div className="text-xs font-bold flex items-center gap-1.5" style={{ color: 'var(--rl-warning-text)' }}>
-                  <span>🛡️</span>
-                  <span>¿Te has atascado en React?</span>
-                </div>
-                <p className="text-[11px] rl-text-secondary leading-relaxed">
-                  Plantea tu solución en Angular (Signals/TypeScript) y analiza la traducción paso a paso a React 19.
-                </p>
-                <AcademyButton
-                  variant="secondary"
-                  size="sm"
-                  className="w-full"
-                  onClick={() => setShowAngularSafetyNetModal(true)}
-                >
-                  Plantea tu solución en Angular ➔ React
-                </AcademyButton>
-              </div>
-            </aside>
-
-            {/* Main Center Area: Activity Prompt & VS Code IDE */}
-            <section className="lg:col-span-8 space-y-4">
-              {/* Exercise Card Description */}
+            {/* Exercise Prompt Card (Always visible on lg+, toggled on mobile) */}
+            <div className={mobileFocusPane === 'prompt' ? 'block' : 'hidden lg:block'}>
               <AcademyCard className="p-5 space-y-3">
                 <div className="rl-border-b flex flex-wrap items-start justify-between gap-3 pb-3">
-                  <div>
-                    <div className="text-xs font-mono" style={{ color: 'var(--rl-accent-text)' }}>
+                  <div className="min-w-0">
+                    <div className="text-xs font-mono rl-text-secondary">
                       {activeActivity.competencyTag} · {activeActivity.estimatedMinutes} min
                     </div>
-                    <h3 className="text-base font-bold rl-text-primary mt-0.5">
+                    <h2 className="text-base font-bold rl-text-primary mt-0.5">
                       {activeActivity.title}
-                    </h3>
+                    </h2>
                   </div>
 
-                  {!strictNoSpoilerActive && activeActivity.hints.length > 0 && (
-                    <AcademyButton variant="secondary" size="sm" onClick={onRevealNextHint}>
-                      💡 Pista ({hintsShown}/{activeActivity.hints.length})
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!strictNoSpoilerActive && activeActivity.hints.length > 0 && (
+                      <AcademyButton variant="secondary" size="sm" onClick={onRevealNextHint}>
+                        Ver pista ({hintsShown}/{activeActivity.hints.length})
+                      </AcademyButton>
+                    )}
+                    <AcademyButton
+                      variant="primary"
+                      size="sm"
+                      className="lg:hidden"
+                      onClick={() => setMobileFocusPane('code')}
+                    >
+                      Ir al editor →
                     </AcademyButton>
-                  )}
+                  </div>
                 </div>
 
                 <p className="text-xs rl-text-primary leading-relaxed whitespace-pre-line">
                   {activeActivity.prompt}
                 </p>
 
-                {/* Progressive 3-Level Hints Banner */}
-                {!strictNoSpoilerActive && hintsShown > 0 && (
-                  <div className="rl-tone-warning space-y-1.5 border rounded-xl p-3 text-xs">
-                    <span className="font-bold block text-[11px]">
-                      Pistas Progresivas Reveladas ({hintsShown}/3):
+                {/* Acceptance Criteria Checklist */}
+                {activeActivity.instructions && activeActivity.instructions.length > 0 && (
+                  <div className="space-y-1.5 pt-2">
+                    <span className="text-[11px] font-semibold text-slate-400 block uppercase tracking-wider">
+                      Criterios de Aceptación:
                     </span>
-                    {activeActivity.hints.slice(0, hintsShown).map((hint, idx) => (
-                      <div key={idx} className="leading-relaxed">
-                        {hint}
-                      </div>
-                    ))}
+                    <div className="space-y-1">
+                      {activeActivity.instructions.map((inst, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-start gap-2 text-xs text-slate-300 bg-black/20 p-2 rounded-lg border border-slate-800/60"
+                        >
+                          <span
+                            className={`font-bold shrink-0 ${
+                              testOutput?.passed ? 'text-emerald-400' : 'text-cyan-400'
+                            }`}
+                          >
+                            {testOutput?.passed ? '✓' : '•'}
+                          </span>
+                          <span className="leading-snug">{inst}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Stepped Progressive Hints */}
+                {!strictNoSpoilerActive && hintsShown > 0 && (
+                  <div className="rl-tone-warning space-y-2 border rounded-xl p-3 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[11px]">
+                        Pistas reveladas ({hintsShown}/{activeActivity.hints.length}):
+                      </span>
+                      {hintsShown < activeActivity.hints.length && (
+                        <button
+                          type="button"
+                          onClick={onRevealNextHint}
+                          className="text-[10px] font-semibold underline text-amber-300 hover:text-white"
+                        >
+                          + Siguiente pista
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      {activeActivity.hints.slice(0, hintsShown).map((hint, idx) => (
+                        <div
+                          key={idx}
+                          className="leading-relaxed p-2 rounded bg-black/25 border border-amber-500/20"
+                        >
+                          <span className="font-semibold text-amber-200 block text-[10px] mb-0.5">
+                            Paso {idx + 1} de {activeActivity.hints.length}:
+                          </span>
+                          {hint}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Success Milestone Celebration */}
+                {testOutput?.passed && (
+                  <div className="p-3 rounded-xl bg-emerald-950/50 border border-emerald-500/50 flex items-center justify-between gap-3 text-xs text-emerald-200">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base">🎉</span>
+                      <span className="font-semibold">
+                        ¡Reto superado al 100%! Todas las aserciones han pasado en verde.
+                      </span>
+                    </div>
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-900/60 text-emerald-300 shrink-0">
+                      Dominio Acreditado
+                    </span>
                   </div>
                 )}
 
@@ -312,44 +372,46 @@ export const BootcampPracticeStage: React.FC<BootcampPracticeStageProps> = memo(
                     {localError}
                   </div>
                 )}
-
-                <div className="text-[11px] rl-text-muted italic">
-                  ℹ️ Pulsa "Run Tests" (Ctrl+Enter) para ejecutar la suite Vitest real en el sandbox y registrar tu nota oficial.
-                </div>
               </AcademyCard>
+            </div>
 
-              {/* Coding IDE Surface (VS Code Mode) */}
-              {activeActivity.kind === 'coding' && (
-                <div className="space-y-4">
-                  <VsCodeIdeWorkspace
-                    files={codeFiles}
-                    activeFile={activeCodeFile}
-                    onSelectFile={onSelectCodeFile}
-                    onUpdateFile={onUpdateCodeFile}
-                    onResetStarter={onResetStarterCode}
-                    onLoadReference={
-                      !strictNoSpoilerActive && activeActivity.referenceFiles
-                        ? () => onLoadReferenceAndRun(activeActivity.referenceFiles!)
-                        : undefined
-                    }
-                    onRunTests={onRunCoding}
-                    runningTests={runningSandbox}
-                    referenceFilesAvailable={Boolean(
-                      !strictNoSpoilerActive && activeActivity.referenceFiles
-                    )}
-                    testOutput={testOutput}
-                    logs={sandboxResult?.logs}
-                    diagnostics={sandboxResult?.diagnostics}
-                  />
+            {/* Coding IDE Surface */}
+            {activeActivity.kind === 'coding' && (
+              <div className={mobileFocusPane === 'code' ? 'block' : 'hidden lg:block'}>
+                <VsCodeIdeWorkspace
+                  files={codeFiles}
+                  activeFile={activeCodeFile}
+                  onSelectFile={onSelectCodeFile}
+                  onUpdateFile={onUpdateCodeFile}
+                  onResetStarter={onResetStarterCode}
+                  onLoadReference={
+                    !strictNoSpoilerActive && activeActivity.referenceFiles
+                      ? () => onLoadReferenceAndRun(activeActivity.referenceFiles!)
+                      : undefined
+                  }
+                  onRunTests={handleRunAndShowResults}
+                  runningTests={runningSandbox}
+                  referenceFilesAvailable={Boolean(
+                    !strictNoSpoilerActive && activeActivity.referenceFiles
+                  )}
+                  testOutput={testOutput}
+                  logs={sandboxResult?.logs}
+                  diagnostics={sandboxResult?.diagnostics}
+                />
+              </div>
+            )}
 
-                  <div ref={sandboxHostRef} className="hidden" aria-hidden="true" />
-                </div>
-              )}
+            <div
+              ref={sandboxHostRef}
+              className="fixed -left-[9999px] -top-[9999px] w-1 h-1 opacity-0 pointer-events-none"
+              aria-hidden="true"
+            />
 
-              {/* Written or Architecture Question Mode */}
-              {(activeActivity.kind === 'written' ||
-                activeActivity.kind === 'state-decision' ||
-                activeActivity.kind === 'architecture') && (
+            {/* Written / Quiz Activity Fallbacks */}
+            {(activeActivity.kind === 'written' ||
+              activeActivity.kind === 'state-decision' ||
+              activeActivity.kind === 'architecture') && (
+              <div className={mobileFocusPane === 'code' ? 'block' : 'hidden lg:block'}>
                 <AcademyCard className="p-5 space-y-3">
                   <textarea
                     value={writtenAnswer}
@@ -372,14 +434,12 @@ export const BootcampPracticeStage: React.FC<BootcampPracticeStageProps> = memo(
                     </div>
                   </div>
                 </AcademyCard>
-              )}
+              </div>
+            )}
 
-              {/* Quiz in Practice Mode */}
-              {activeActivity.kind === 'quiz' && activeActivity.quizQuestions && (
+            {activeActivity.kind === 'quiz' && activeActivity.quizQuestions && (
+              <div className={mobileFocusPane === 'code' ? 'block' : 'hidden lg:block'}>
                 <AcademyCard className="p-5 space-y-4">
-                  <div className="text-xs rl-text-muted">
-                    Selecciona tus respuestas libremente. Se guardarán únicamente cuando pulses el botón de evaluar.
-                  </div>
                   {activeActivity.quizQuestions.map((q, qIdx) => (
                     <div key={q.id} className="rl-surface-elevated rounded-xl p-4 space-y-2.5">
                       <div className="text-xs font-semibold rl-text-primary">
@@ -411,20 +471,41 @@ export const BootcampPracticeStage: React.FC<BootcampPracticeStageProps> = memo(
                     </AcademyButton>
                   </div>
                 </AcademyCard>
+              </div>
+            )}
+
+            {/* Evaluation Results & Next Stage Action */}
+            <div className={mobileFocusPane === 'results' ? 'block space-y-4' : 'hidden lg:block space-y-4'}>
+              {mobileFocusPane === 'results' && !currentActivityState?.lastEvaluation && (
+                <AcademyCard className="p-5 text-center space-y-3 lg:hidden">
+                  <p className="text-xs rl-text-secondary">
+                    Ejecuta los tests en el editor para ver el resultado detallado aquí.
+                  </p>
+                  <AcademyButton variant="primary" size="sm" onClick={() => setMobileFocusPane('code')}>
+                    Volver al Código IDE
+                  </AcademyButton>
+                </AcademyCard>
               )}
 
               <EvaluationResultBox activityState={currentActivityState} />
 
-              <div className="flex justify-end pt-2">
-                <AcademyButton variant="secondary" size="md" onClick={() => onSwitchStage('exam')}>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <AcademyButton
+                  variant="secondary"
+                  size="sm"
+                  className="lg:hidden"
+                  onClick={() => setMobileFocusPane('code')}
+                >
+                  ← Editar código
+                </AcademyButton>
+                <AcademyButton variant="primary" size="md" onClick={() => onSwitchStage('exam')}>
                   Pasar a Etapa C · Examen de Certificación →
                 </AcademyButton>
               </div>
-            </section>
+            </div>
           </div>
         )}
 
-        {/* Tab 2: Cognitive Mini-Game */}
         {practiceToolTab === 'minigame' && (
           <BootcampMiniGame
             game={dayBridge.miniGame}
@@ -433,7 +514,6 @@ export const BootcampPracticeStage: React.FC<BootcampPracticeStageProps> = memo(
           />
         )}
 
-        {/* Tab 3: Interactive Architecture & Diagram Studio */}
         {practiceToolTab === 'diagram' && <ArchitectureDiagramStudio />}
 
         <AngularSafetyNetModal

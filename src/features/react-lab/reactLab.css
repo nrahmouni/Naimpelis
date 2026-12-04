@@ -1,21 +1,22 @@
 /* Scoped Design System for RiffanTV React Lab & Engineering Academy (/react) */
-/* Charcoal/Navy layered dark mode (default) + crisp accessible Light Mode (.rl-theme-light) */
+/* Authentic RiffanTV Obsidian + Violet/Indigo/Blue/Cyan brand palette (dark default + crisp accessible Light Mode) */
 
 .rtv-react-lab-root {
-  --rl-bg-canvas: #0b0e14;
-  --rl-bg-surface: #111622;
-  --rl-bg-elevated: #171e2e;
-  --rl-bg-code: #080b10;
+  --rl-bg-canvas: #07090f;
+  --rl-bg-surface: #0f1420;
+  --rl-bg-elevated: #161d2e;
+  --rl-bg-code: #06080d;
   --rl-border: rgba(148, 163, 184, 0.16);
   --rl-border-strong: rgba(148, 163, 184, 0.28);
-  --rl-text-primary: #f1f5f9;
-  --rl-text-secondary: #94a3b8;
+  --rl-text-primary: #f5f7ff;
+  --rl-text-secondary: #9aa5be;
   --rl-text-muted: #64748b;
-  --rl-accent: #3b82f6;
-  --rl-accent-hover: #2563eb;
+  --rl-accent: #7c3aed;
+  --rl-accent-hover: #6d28d9;
   --rl-accent-contrast: #ffffff;
-  --rl-accent-soft: rgba(59, 130, 246, 0.14);
-  --rl-accent-text: #93c5fd;
+  --rl-accent-soft: rgba(124, 58, 237, 0.16);
+  --rl-accent-text: #c4b5fd;
+  --rl-cyan: #4cc9f0;
   --rl-success: #10b981;
   --rl-success-soft: rgba(16, 185, 129, 0.12);
   --rl-success-text: #6ee7b7;
@@ -25,8 +26,8 @@
   --rl-danger: #ef4444;
   --rl-danger-soft: rgba(239, 68, 68, 0.12);
   --rl-danger-text: #fca5a5;
-  --rl-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
-  --rl-header-bg: rgba(11, 14, 20, 0.92);
+  --rl-shadow: 0 4px 20px rgba(0, 0, 0, 0.34);
+  --rl-header-bg: rgba(7, 9, 15, 0.94);
 
   background-color: var(--rl-bg-canvas);
   color: var(--rl-text-primary);
@@ -45,11 +46,12 @@
   --rl-text-primary: #0f172a;
   --rl-text-secondary: #475569;
   --rl-text-muted: #64748b;
-  --rl-accent: #2563eb;
-  --rl-accent-hover: #1d4ed8;
+  --rl-accent: #6d28d9;
+  --rl-accent-hover: #5b21b6;
   --rl-accent-contrast: #ffffff;
-  --rl-accent-soft: rgba(37, 99, 235, 0.1);
-  --rl-accent-text: #1d4ed8;
+  --rl-accent-soft: rgba(109, 40, 217, 0.1);
+  --rl-accent-text: #5b21b6;
+  --rl-cyan: #0284c7;
   --rl-success: #059669;
   --rl-success-soft: rgba(5, 150, 105, 0.1);
   --rl-success-text: #047857;
@@ -88,6 +90,10 @@
   border-bottom: 1px solid var(--rl-border);
 }
 
+.rtv-react-lab-root .rl-brand-gradient {
+  background: linear-gradient(135deg, #7c3aed 0%, #4f46e5 52%, #3b82f6 82%, #4cc9f0 100%);
+}
+
 .rtv-react-lab-root .rl-text-primary {
   color: var(--rl-text-primary);
 }
@@ -101,13 +107,14 @@
 }
 
 .rtv-react-lab-root .rl-btn-primary {
-  background-color: var(--rl-accent);
+  background: linear-gradient(135deg, #7c3aed 0%, #4f46e5 58%, #3b82f6 100%);
   color: var(--rl-accent-contrast);
-  transition: background-color 150ms ease, opacity 150ms ease;
+  box-shadow: 0 2px 10px rgba(124, 58, 237, 0.28);
+  transition: filter 150ms ease, opacity 150ms ease;
 }
 
 .rtv-react-lab-root .rl-btn-primary:hover:not(:disabled) {
-  background-color: var(--rl-accent-hover);
+  filter: brightness(1.09);
 }
 
 .rtv-react-lab-root .rl-btn-secondary {

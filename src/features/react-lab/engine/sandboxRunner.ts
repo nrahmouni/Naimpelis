@@ -10,7 +10,8 @@ import type { DomainWorkerResponse } from './domainWorker';
 import type { WorkerAuditResponse, WorkerCompileResponse } from './labCompilerWorker';
 import { buildSandboxSrcDoc } from './sandboxRuntimeSource';
 
-export const SANDBOX_WATCHDOG_MS = 1500;
+export const SANDBOX_WATCHDOG_MS = 12000;
+const WATCHDOG_HEARTBEAT_MAX_LAG_MS = 4000;
 const COMPILE_WATCHDOG_MS = 6500;
 const MAX_RUNS_PER_WORKER = 15;
 
@@ -257,9 +258,15 @@ export class LabExecutionController {
       throw new Error('Cancelled');
     }
 
-    // Step 1: Compile & AST audit in Web Worker with watchdog guard + 15-run auto-recycle
+    // Step 1: Compile & AST audit in Web Worker with watchdog guard + 15-run auto-recycle + safe fallback
     const compiled = await new Promise<WorkerCompileResponse>((resolve, reject) => {
-      const worker = this.ensureWorker();
+      let worker: Worker;
+      try {
+        worker = this.ensureWorker();
+      } catch (initErr) {
+        reject(initErr);
+        return;
+      }
       this.workerRunCount += 1;
 
       const onAbort = () => {
@@ -290,18 +297,23 @@ export class LabExecutionController {
         worker.removeEventListener('message', onMsg);
         worker.removeEventListener('error', onErr);
         this.terminateCompilerWorker();
-        reject(new Error(ev.message || 'Worker compiler crash'));
+        reject(new Error(ev.message || 'WORKER_FALLBACK_NEEDED'));
       };
 
       worker.addEventListener('message', onMsg);
       worker.addEventListener('error', onErr);
       worker.postMessage({ type: 'compile', runId: params.runId, files: filesRecord });
-    }).catch((err: unknown) => {
+    }).catch(async (err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
+      if (msg === 'Cancelled') {
+        throw err;
+      }
       if (msg === 'WATCHDOG_1500MS_COMPILE') {
         return null;
       }
-      throw err;
+      // Graceful in-process fallback when Worker script/chunk fails in restricted mobile webviews
+      const { compileVirtualProjectSync } = await import('./labCompilerWorker');
+      return compileVirtualProjectSync(params.runId, filesRecord);
     });
 
     if (abortCtrl.signal.aborted || this.activeRunId !== params.runId) {
@@ -479,37 +491,52 @@ export class LabExecutionController {
       this.activeMessageHandler = onMessage;
       window.addEventListener('message', onMessage);
 
-      // Strict 1,500ms Watchdog: terminate worker + destroy & recreate clean sandbox iframe immediately
-      this.activeTimer = setTimeout(() => {
+      // Adaptive Heartbeat Watchdog: allows healthy multi-test suites to run smoothly up to 12s,
+      // but detects and terminates true thread freezes (>4s without heartbeat) or hard limit expiration
+      const checkWatchdog = () => {
         if (settled) return;
-        this.terminateActiveWorker();
-        recreateIframe();
-        const totalMs = Math.max(SANDBOX_WATCHDOG_MS, Math.round(performance.now() - tTotalStart));
-        const heartbeatLag = Date.now() - this.lastHeartbeatAt;
-        finish({
-          ok: false,
-          reason: 'watchdog_1500ms',
-          errorMessage: `Watchdog activado (>1.500 ms, sin respuesta durante ${heartbeatLag} ms): posible bucle infinito. Worker terminado y sandbox regenerado.`,
-          audit: compiled.audit,
-          diagnostics: compiled.diagnostics,
-          tests: [],
-          logs: [
-            {
-              id: `watchdog-${Date.now()}`,
-              level: 'error',
-              text: 'TIMEOUT_1500MS: ejecución interrumpida por seguridad.',
-              timestamp: Date.now(),
+        const now = Date.now();
+        const totalElapsed = now - tTotalStart;
+        const heartbeatLag = now - this.lastHeartbeatAt;
+        const isStalled = this.lastHeartbeatAt > 0 && heartbeatLag > WATCHDOG_HEARTBEAT_MAX_LAG_MS;
+        const isTotalExpired = totalElapsed >= SANDBOX_WATCHDOG_MS;
+
+        if (isStalled || isTotalExpired) {
+          this.terminateActiveWorker();
+          recreateIframe();
+          const reasonMsg = isStalled
+            ? `Sandbox bloqueado: sin latido durante ${heartbeatLag} ms (bucle sincrónico o cuelgue de hilo).`
+            : `Tiempo límite de suite excedido (>12.000 ms).`;
+          finish({
+            ok: false,
+            reason: 'watchdog_1500ms',
+            errorMessage: reasonMsg,
+            audit: compiled.audit,
+            diagnostics: compiled.diagnostics,
+            tests: [],
+            logs: [
+              {
+                id: `watchdog-${Date.now()}`,
+                level: 'error',
+                text: `TIMEOUT_WATCHDOG: ${reasonMsg}`,
+                timestamp: Date.now(),
+              },
+            ],
+            telemetry: {
+              compileMs: compiled.compileMs,
+              testMs: Math.round(totalElapsed),
+              totalMs: Math.round(totalElapsed),
+              renderCounts: {},
+              networkMode: params.networkMode,
             },
-          ],
-          telemetry: {
-            compileMs: compiled.compileMs,
-            testMs: SANDBOX_WATCHDOG_MS,
-            totalMs,
-            renderCounts: {},
-            networkMode: params.networkMode,
-          },
-        });
-      }, SANDBOX_WATCHDOG_MS);
+          });
+          return;
+        }
+
+        this.activeTimer = setTimeout(checkWatchdog, 500);
+      };
+
+      this.activeTimer = setTimeout(checkWatchdog, 1500);
 
       iframe.srcdoc = srcdoc;
     });

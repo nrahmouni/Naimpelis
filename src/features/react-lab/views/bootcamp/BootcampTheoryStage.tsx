@@ -1,4 +1,4 @@
-import React, { memo, useMemo } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import type { BootcampActivityRecord } from '../../../../shared/reactLabMerge';
 import { CodeViewer } from '../../components/CodeViewer';
 import { FloatingYouTubeHelper } from '../../components/FloatingYouTubeHelper';
@@ -198,7 +198,6 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
     onSetTopicFilter,
     onToggleTopicsDrawer,
     onSetShowTopicsDrawer,
-    onToggleTheoryCheckpoint,
     onSetShowTheoryCheckpoint,
     onSelectQuizOption,
     onSetWrittenAnswer,
@@ -206,6 +205,8 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
     onSubmitWritten,
     onSwitchStage,
   }) => {
+    const [theorySubMode, setTheorySubMode] = useState<'lesson' | 'bridge'>('lesson');
+
     const dayBridge = useMemo(
       () =>
         ANGULAR_REACT_6_DAYS_CURRICULUM.find((d) => d.day === selectedDay) ||
@@ -244,42 +245,73 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
     const lessonReadingPct =
       allLessons.length > 0 ? Math.round((lessonsReadCount / allLessons.length) * 100) : 100;
 
+    const activePane: 'lesson' | 'bridge' | 'checkpoint' = showTheoryCheckpoint
+      ? 'checkpoint'
+      : theorySubMode;
+
     return (
-      <div className="space-y-5">
-        {/* Bloque 1: Teoría Profunda & Modelos Mentales */}
+      <div className="space-y-4">
+        {/* Focused Stage A Header & Exclusive Sub-View Switch */}
         <AcademyCard className="p-5 md:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <div className="text-xs font-medium rl-text-secondary">
-                Bloque 1 · Teoría Profunda ({dayBridge.blockTimes.theory} min) · Lección{' '}
-                {lessonIndex + 1} de {allLessons.length} · {lessonsReadCount}/{allLessons.length}{' '}
-                leídas
+                Lección {lessonIndex + 1} de {allLessons.length} · {lessonsReadCount}/
+                {allLessons.length} leídas · {dayBridge.blockTimes.theory} min
               </div>
-              <h3 className="mt-0.5 text-base font-bold rl-text-primary">
+              <h2 className="mt-0.5 text-lg font-bold rl-text-primary leading-snug">
                 {currentLesson?.number
                   ? `#${String(currentLesson.number).padStart(2, '0')} `
                   : ''}
                 {currentLesson?.title}
-              </h3>
+              </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <FloatingYouTubeHelper day={selectedDay} topicKeyword={currentLesson?.title} />
               <AcademyButton variant="secondary" size="sm" onClick={onToggleTopicsDrawer}>
-                {showAllTopicsDrawer
-                  ? 'Cerrar índice de temas'
-                  : `Índice (${allLessons.length} temas)`}
+                {showAllTopicsDrawer ? 'Cerrar índice' : `Índice (${allLessons.length})`}
               </AcademyButton>
-              {theoryActivities.length > 0 && (
-                <AcademyButton
-                  variant={showTheoryCheckpoint ? 'primary' : 'secondary'}
-                  size="sm"
-                  onClick={onToggleTheoryCheckpoint}
-                >
-                  {showTheoryCheckpoint ? 'Volver a la lectura' : 'Evaluar comprensión teórica'}
-                </AcademyButton>
-              )}
             </div>
+          </div>
+
+          {/* Clean Exclusive Segmented Bar (Separates Lesson vs Angular Bridge vs Checkpoint) */}
+          <div className="rl-border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-3">
+            <button
+              type="button"
+              onClick={() => {
+                setTheorySubMode('lesson');
+                onSetShowTheoryCheckpoint(false);
+              }}
+              className={`rounded-lg border px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                activePane === 'lesson' ? 'rl-tab-btn-active' : 'rl-tab-btn'
+              }`}
+            >
+              Lectura y Diagrama
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTheorySubMode('bridge');
+                onSetShowTheoryCheckpoint(false);
+              }}
+              className={`rounded-lg border px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                activePane === 'bridge' ? 'rl-tab-btn-active' : 'rl-tab-btn'
+              }`}
+            >
+              Puente Angular ➔ React
+            </button>
+            {theoryActivities.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onSetShowTheoryCheckpoint(true)}
+                className={`rounded-lg border px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  activePane === 'checkpoint' ? 'rl-tab-btn-active' : 'rl-tab-btn'
+                }`}
+              >
+                Evaluar Comprensión
+              </button>
+            )}
           </div>
 
           <ProgressBar value={lessonReadingPct} heightClass="h-1.5" />
@@ -288,7 +320,7 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
             <div className="rl-surface-elevated rounded-xl p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold rl-text-primary">
-                  Explorar índice de lecciones del Día {selectedDay}
+                  Índice de lecciones del Día {selectedDay}
                 </span>
                 <input
                   type="search"
@@ -310,6 +342,7 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
                         if (realIdx >= 0) onSetLessonIndex(realIdx);
                         onSetShowTopicsDrawer(false);
                         onSetShowTheoryCheckpoint(false);
+                        setTheorySubMode('lesson');
                       }}
                       className={`rounded-lg border p-2.5 text-left text-xs transition-colors ${
                         selected ? 'rl-tab-btn-active' : 'rl-interactive-tile bg-transparent'
@@ -320,7 +353,7 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
                           {lesson.number ? `#${lesson.number} ` : ''}
                           {lesson.title}
                         </span>
-                        <span className="text-[11px] rl-text-secondary">
+                        <span className="text-[11px] rl-text-secondary shrink-0">
                           {readLessonIds[lesson.id] ? 'Leída' : ''}
                         </span>
                       </div>
@@ -331,13 +364,13 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
             </div>
           )}
 
-          {!showTheoryCheckpoint && currentLesson && (
-            <div className="space-y-5">
+          {activePane === 'lesson' && currentLesson && (
+            <div className="space-y-6">
               <DayMentalModelSvg day={selectedDay} />
 
-              <p className="text-sm leading-relaxed rl-text-primary whitespace-pre-line">
+              <div className="max-w-3xl text-sm leading-relaxed rl-text-primary whitespace-pre-line">
                 {currentLesson.summary}
-              </p>
+              </div>
 
               {currentLesson.codeExample && (
                 <CodeViewer
@@ -345,7 +378,7 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
                   language="tsx"
                   title="Patrón de Referencia React 19"
                   badge="TSX"
-                  maxHeight="max-h-[420px]"
+                  maxHeight="max-h-[440px]"
                 />
               )}
 
@@ -390,7 +423,7 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
                       size="md"
                       onClick={() => onSetShowTheoryCheckpoint(true)}
                     >
-                      Completar verificación teórica →
+                      Evaluar comprensión teórica →
                     </AcademyButton>
                   ) : (
                     <AcademyButton
@@ -398,7 +431,7 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
                       size="md"
                       onClick={() => onSwitchStage('practice')}
                     >
-                      Continuar a Etapa B · Práctica →
+                      Ir a Etapa B · Práctica IDE →
                     </AcademyButton>
                   )}
                 </div>
@@ -406,14 +439,16 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
             </div>
           )}
 
-          {showTheoryCheckpoint && activeActivity.phase === 'theory' && (
+          {activePane === 'bridge' && <AngularReactBridge dayBridge={dayBridge} />}
+
+          {activePane === 'checkpoint' && activeActivity.phase === 'theory' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-medium" style={{ color: 'var(--rl-accent-text)' }}>
-                    Verificación de conocimiento teórico · {activeActivity.estimatedMinutes} min
+                    Verificación teórica · {activeActivity.estimatedMinutes} min
                   </div>
-                  <h4 className="text-sm font-bold rl-text-primary">{activeActivity.title}</h4>
+                  <h3 className="text-base font-bold rl-text-primary">{activeActivity.title}</h3>
                 </div>
                 <StatusLabel tone={currentActivityState?.status === 'passed' ? 'success' : 'neutral'}>
                   {currentActivityState?.score !== null && currentActivityState?.score !== undefined
@@ -422,7 +457,7 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
                 </StatusLabel>
               </div>
 
-              <p className="text-xs rl-text-secondary">{activeActivity.prompt}</p>
+              <p className="text-xs rl-text-secondary leading-relaxed">{activeActivity.prompt}</p>
 
               {localError && (
                 <div className="rl-tone-danger rounded-lg border px-3 py-2 text-xs">
@@ -468,7 +503,7 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
                       size="sm"
                       onClick={() => onSwitchStage('practice')}
                     >
-                      Ir a Etapa B · Práctica →
+                      Pasar a Etapa B · Práctica IDE →
                     </AcademyButton>
                   </div>
                 </div>
@@ -496,7 +531,7 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
                       size="sm"
                       onClick={() => onSwitchStage('practice')}
                     >
-                      Ir a Etapa B · Práctica →
+                      Pasar a Etapa B · Práctica IDE →
                     </AcademyButton>
                   </div>
                 </div>
@@ -506,9 +541,6 @@ export const BootcampTheoryStage: React.FC<BootcampTheoryStageProps> = memo(
             </div>
           )}
         </AcademyCard>
-
-        {/* Bloque 2: El Puente Angular -> React (Decodificador Mental) */}
-        {!showTheoryCheckpoint && <AngularReactBridge dayBridge={dayBridge} />}
       </div>
     );
   }

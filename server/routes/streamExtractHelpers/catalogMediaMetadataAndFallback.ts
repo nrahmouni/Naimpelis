@@ -178,10 +178,16 @@ export async function resolveCatalogMediaMetadata(opts: {
   let isUnreleasedEpisode = false;
   const tmdbAltTitles: string[] = [];
 
+  const withMetaTimeout = <T>(p: Promise<T>, ms = 3500): Promise<T | null> =>
+    Promise.race([
+      p.catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
+    ]);
+
   await Promise.all([
     (async () => {
       if (!effectiveMovidyUrl) return;
-      extractedMovidyMeta = await fetchMovidyPageMetadata(effectiveMovidyUrl);
+      extractedMovidyMeta = await withMetaTimeout(fetchMovidyPageMetadata(effectiveMovidyUrl), 3500);
       if (extractedMovidyMeta) {
         if (!mediaTypeParam && extractedMovidyMeta.isTvShow) {
           effectiveMediaType = 'tv';
@@ -192,7 +198,7 @@ export async function resolveCatalogMediaMetadata(opts: {
     })(),
     (async () => {
       if (!effectiveGnulaUrl) return;
-      extractedGnulaMeta = await fetchGnulaPageMetadata(effectiveGnulaUrl);
+      extractedGnulaMeta = await withMetaTimeout(fetchGnulaPageMetadata(effectiveGnulaUrl), 3500);
       if (extractedGnulaMeta) {
         if (!mediaTypeParam && extractedGnulaMeta.isTvShow) {
           effectiveMediaType = 'tv';
@@ -203,9 +209,12 @@ export async function resolveCatalogMediaMetadata(opts: {
     })(),
     (async () => {
       if (!effectiveVestUrl) return;
-      extractedVestDetail = await fetchVestDetailPage(
-        effectiveVestUrl,
-        episodeParam && episodeParam > 0 ? episodeParam : undefined
+      extractedVestDetail = await withMetaTimeout(
+        fetchVestDetailPage(
+          effectiveVestUrl,
+          episodeParam && episodeParam > 0 ? episodeParam : undefined
+        ),
+        3500
       );
       if (extractedVestDetail) {
         if (!mediaTypeParam) effectiveMediaType = extractedVestDetail.mediaType;

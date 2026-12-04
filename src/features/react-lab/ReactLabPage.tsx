@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { RiffanAnimatedLogo } from '../../components/ui/icons/brandAndLoadersIcons';
 import type { LabCommitSnapshot } from '../../shared/reactLabMerge';
 import { CommandPaletteModal, type CommandPaletteItem } from './components/CommandPaletteModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
@@ -6,13 +7,14 @@ import { AcademyButton, ContextualTabs, StatusLabel } from './components/ui';
 import { CHALLENGES_CATALOG } from './data/challengesPart2';
 import { createInitialLabState, labExecutionReducer } from './engine/labReducer';
 import {
-  LAB_SUBVIEWS,
-  LEARNING_SUBVIEWS,
-  PRIMARY_NAV_SECTIONS,
-  PROGRESS_SUBVIEWS,
-  resolveInitialTabFromSearch,
-  resolveNavigationDestination,
-  type PrimarySectionId,
+  buildReactLabUrl,
+  LIBRARY_PRACTICE_ITEMS,
+  parseReactLabPath,
+  resolveTopAcademyPage,
+  TOP_ACADEMY_NAV,
+  type BootcampRouteMode,
+  type BootcampStageSlug,
+  type TopAcademyPageId,
 } from './engine/navigationModel';
 import { LabExecutionController } from './engine/sandboxRunner';
 import {
@@ -103,19 +105,48 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
   });
   const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<LabTabId>(() => {
-    if (typeof window === 'undefined') return 'dashboard';
-    return resolveInitialTabFromSearch(window.location.search, initialChallengeId);
-  });
-  const [subRoute, setSubRoute] = useState<'lab' | 'selfcheck'>(initialSubRoute);
+
+  const initialRoute = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return parseReactLabPath('/react', '', initialChallengeId);
+    }
+    return parseReactLabPath(
+      window.location.pathname,
+      window.location.search,
+      initialChallengeId
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const [activeTab, setActiveTab] = useState<LabTabId>(() => initialRoute.tab);
+  const [subRoute, setSubRoute] = useState<'lab' | 'selfcheck'>(() =>
+    initialSubRoute === 'selfcheck' ? 'selfcheck' : initialRoute.subRoute
+  );
+  const [bootcampMode, setBootcampMode] = useState<BootcampRouteMode>(
+    () => initialRoute.bootcampMode
+  );
+  const [bootcampDay, setBootcampDay] = useState<(1 | 2 | 3 | 4 | 5 | 6) | undefined>(
+    () => initialRoute.bootcampDay
+  );
+  const [bootcampStage, setBootcampStage] = useState<BootcampStageSlug | undefined>(
+    () => initialRoute.bootcampStage
+  );
+
   useEffect(() => {
-    setSubRoute(initialSubRoute);
+    if (initialSubRoute === 'selfcheck') {
+      setSubRoute('selfcheck');
+    }
   }, [initialSubRoute]);
 
   const [activeChallengeId, setActiveChallengeId] = useState<string>(
-    () => resolveChallenge(initialChallengeId).id
+    () => resolveChallenge(initialRoute.challengeId || initialChallengeId).id
   );
   const [networkMode, setNetworkMode] = useState<NetworkSimulationMode>('fast');
+
+  const labStateRef = useRef(labState);
+  labStateRef.current = labState;
+  const activeChallengeIdRef = useRef(activeChallengeId);
+  activeChallengeIdRef.current = activeChallengeId;
 
   const activeChallenge = useMemo(
     () => resolveChallenge(activeChallengeId),
@@ -223,32 +254,140 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
     });
   }, [execState, updateLabState]);
 
-  const navigateToTab = useCallback((tab: LabTabId) => {
-    setSubRoute('lab');
-    setActiveTab(tab);
-    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/react')) {
-      const params = new URLSearchParams(window.location.search);
-      params.set('tab', tab);
-      if (tab !== 'lab') params.delete('challenge');
-      window.history.replaceState({}, '', `/react?${params.toString()}`);
-    }
-  }, []);
+  const navigateReactRoute = useCallback(
+    (
+      next: {
+        tab: LabTabId;
+        subRoute?: 'lab' | 'selfcheck';
+        bootcampMode?: BootcampRouteMode;
+        bootcampDay?: 1 | 2 | 3 | 4 | 5 | 6;
+        bootcampStage?: BootcampStageSlug;
+        challengeId?: string;
+      },
+      opts?: { replace?: boolean }
+    ) => {
+      const nextSubRoute = next.subRoute ?? 'lab';
+      const nextMode = next.bootcampMode ?? 'overview';
+      setSubRoute(nextSubRoute);
+      setActiveTab(next.tab);
+      setBootcampMode(nextMode);
+      setBootcampDay(next.bootcampDay);
+      setBootcampStage(next.bootcampStage);
 
-  const navigateToSelfCheck = useCallback(() => {
-    setSubRoute('selfcheck');
-    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/react')) {
-      window.history.replaceState({}, '', '/react/selfcheck');
-    }
-  }, []);
-
-  const navigateToSection = useCallback(
-    (sectionId: PrimarySectionId) => {
-      const meta = PRIMARY_NAV_SECTIONS.find((s) => s.id === sectionId);
-      if (meta) {
-        navigateToTab(meta.defaultTab);
+      if (typeof window !== 'undefined' && window.location.pathname.startsWith('/react')) {
+        const targetUrl = buildReactLabUrl({
+          tab: next.tab,
+          subRoute: nextSubRoute,
+          bootcampMode: nextMode,
+          bootcampDay: next.bootcampDay,
+          bootcampStage: next.bootcampStage,
+          challengeId: next.challengeId,
+        });
+        const currentUrl = `${window.location.pathname}${window.location.search}`;
+        if (currentUrl !== targetUrl) {
+          if (opts?.replace) {
+            window.history.replaceState({}, '', targetUrl);
+          } else {
+            window.history.pushState({}, '', targetUrl);
+          }
+        }
       }
     },
-    [navigateToTab]
+    []
+  );
+
+  // Sync browser Back / Forward across /react/* sub-pages without leaving /react
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onPopState = () => {
+      if (!window.location.pathname.startsWith('/react')) return;
+      const parsed = parseReactLabPath(
+        window.location.pathname,
+        window.location.search,
+        activeChallengeIdRef.current
+      );
+      setSubRoute(parsed.subRoute);
+      setActiveTab(parsed.tab);
+      setBootcampMode(parsed.bootcampMode);
+      setBootcampDay(parsed.bootcampDay);
+      setBootcampStage(parsed.bootcampStage);
+      if (parsed.challengeId && parsed.challengeId !== activeChallengeIdRef.current) {
+        const target = resolveChallenge(parsed.challengeId);
+        setActiveChallengeId(target.id);
+        const saved = labStateRef.current.challengeProgress[target.id]?.lastFiles;
+        const files = saved && Object.keys(saved).length > 0 ? saved : target.starterFiles;
+        const firstEditable =
+          Object.keys(files).find((k) => k.startsWith('domain/')) ||
+          Object.keys(files)[0] ||
+          'App.tsx';
+        dispatch({
+          type: 'LOAD_CHALLENGE',
+          challengeId: target.id,
+          files,
+          activeFile: firstEditable,
+        });
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateToTab = useCallback(
+    (tab: LabTabId) => {
+      navigateReactRoute({
+        tab,
+        subRoute: 'lab',
+        challengeId: tab === 'lab' ? activeChallengeIdRef.current : undefined,
+      });
+    },
+    [navigateReactRoute]
+  );
+
+  const navigateToSelfCheck = useCallback(() => {
+    navigateReactRoute({ tab: 'lab', subRoute: 'selfcheck' });
+  }, [navigateReactRoute]);
+
+  const navigateToTopPage = useCallback(
+    (pageId: TopAcademyPageId) => {
+      if (pageId === 'home') {
+        navigateReactRoute({ tab: 'dashboard' });
+      } else if (pageId === 'bootcamp') {
+        navigateReactRoute({ tab: 'bootcamp', bootcampMode: 'overview' });
+      } else if (pageId === 'simulacro') {
+        navigateReactRoute({ tab: 'simulacro' });
+      } else {
+        navigateReactRoute({ tab: 'challenges' });
+      }
+    },
+    [navigateReactRoute]
+  );
+
+  const handleOpenBootcampDay = useCallback(
+    (day: 1 | 2 | 3 | 4 | 5 | 6, stage?: BootcampStageSlug) => {
+      navigateReactRoute({
+        tab: 'bootcamp',
+        bootcampMode: 'session',
+        bootcampDay: day,
+        bootcampStage: stage,
+      });
+    },
+    [navigateReactRoute]
+  );
+
+  const handleBootcampRouteChange = useCallback(
+    (next: {
+      mode: BootcampRouteMode;
+      day?: 1 | 2 | 3 | 4 | 5 | 6;
+      stage?: BootcampStageSlug;
+    }) => {
+      navigateReactRoute({
+        tab: 'bootcamp',
+        bootcampMode: next.mode,
+        bootcampDay: next.day,
+        bootcampStage: next.stage,
+      });
+    },
+    [navigateReactRoute]
   );
 
   const handleSelectChallenge = useCallback(
@@ -268,12 +407,9 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
         files,
         activeFile: firstEditable,
       });
-      if (typeof window !== 'undefined' && window.location.pathname.startsWith('/react')) {
-        const nextUrl = `/react?tab=lab&challenge=${encodeURIComponent(target.id)}`;
-        window.history.replaceState({}, '', nextUrl);
-      }
+      navigateReactRoute({ tab: 'lab', challengeId: target.id });
     },
-    [labState.challengeProgress]
+    [labState.challengeProgress, navigateReactRoute]
   );
 
   const handleResetStarter = useCallback(() => {
@@ -595,24 +731,30 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
         id: 'nav-home',
         group: 'Sección',
         label: 'Ir a Inicio',
-        onSelect: () => navigateToTab('dashboard'),
+        onSelect: () => navigateToTopPage('home'),
       },
       {
         id: 'nav-bootcamp',
         group: 'Sección',
-        label: 'Ir a Mi Aprendizaje · Bootcamp 6 Días',
-        onSelect: () => navigateToTab('bootcamp'),
+        label: 'Ir a Campus Bootcamp 6 Días',
+        onSelect: () => navigateToTopPage('bootcamp'),
+      },
+      {
+        id: 'nav-simulacro',
+        group: 'Sección',
+        label: 'Ir a Simulacro Técnico 3 Horas',
+        onSelect: () => navigateToTopPage('simulacro'),
       },
       {
         id: 'nav-learn',
         group: 'Sección',
-        label: 'Ir a Currículo y Teoría (Playbooks & Flashcards)',
+        label: 'Ir a Playbooks y Flashcards',
         onSelect: () => navigateToTab('learn'),
       },
       {
         id: 'nav-challenges',
         group: 'Sección',
-        label: 'Ir a Laboratorio · Catálogo de 30 Retos',
+        label: 'Ir a Catálogo de 30 Retos',
         onSelect: () => navigateToTab('challenges'),
       },
       {
@@ -702,17 +844,19 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
     handleSelectChallenge,
     navigateToSelfCheck,
     navigateToTab,
+    navigateToTopPage,
   ]);
 
-  const solvedChallengesCount = useMemo(
-    () => CHALLENGES_CATALOG.filter((c) => labState.challengeProgress[c.id]?.passed).length,
-    [labState.challengeProgress]
-  );
-
-  const destination = useMemo(
-    () => resolveNavigationDestination(activeTab, subRoute),
+  const topPage = useMemo(
+    () => resolveTopAcademyPage(activeTab, subRoute),
     [activeTab, subRoute]
   );
+
+  const activeLibraryItemId = useMemo(() => {
+    if (subRoute === 'selfcheck') return 'selfcheck';
+    const match = LIBRARY_PRACTICE_ITEMS.find((item) => item.tab === activeTab);
+    return match ? match.id : 'challenges';
+  }, [activeTab, subRoute]);
 
   const syncTone =
     syncStatus.mode === 'saved' || syncStatus.mode === 'cloud'
@@ -732,38 +876,36 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
         theme === 'light' ? 'rl-theme-light' : ''
       }`}
     >
-      {/* Clean Single-Row Minimal Top Navigation */}
-      <header className="rl-header sticky top-0 z-30 px-4 py-2.5 backdrop-blur sm:px-6">
-        <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-4">
-          {/* Left: Brand Wordmark + Concise Context */}
-          <div className="flex items-center gap-3 min-w-0">
-            <a
-              href="/react"
-              onClick={(e) => {
-                e.preventDefault();
-                navigateToTab('dashboard');
-              }}
-              className="whitespace-nowrap shrink-0 text-sm font-bold tracking-tight rl-text-primary sm:text-base"
-            >
-              RiffanTV React Lab
-            </a>
-            <span className="hidden lg:inline font-mono text-[11px] rl-text-secondary">
-              {solvedChallengesCount}/{CHALLENGES_CATALOG.length} retos
+      {/* Clean 3-Zone RiffanTV Academy Header */}
+      <header className="rl-header sticky top-0 z-30 px-3 py-2 backdrop-blur sm:px-6">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3">
+          {/* Zone 1: Authentic RiffanTV Logo + React Lab Context */}
+          <a
+            href="/react"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateToTopPage('home');
+            }}
+            className="inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+          >
+            <RiffanAnimatedLogo width={114} height={32} animate="none" />
+            <span className="text-sm font-bold tracking-tight rl-text-primary sm:text-base">
+              React Lab
             </span>
-          </div>
+          </a>
 
-          {/* Center: Four-Section Primary Navigation (Desktop & Tablet) */}
+          {/* Zone 2: 4 Clean Top-Level Academy Pages */}
           <nav
             aria-label="Navegación principal"
-            className="hidden md:flex items-center gap-1"
+            className="hidden md:flex items-center gap-1.5"
           >
-            {PRIMARY_NAV_SECTIONS.map((sec) => {
-              const isActive = destination.section === sec.id;
+            {TOP_ACADEMY_NAV.map((item) => {
+              const isActive = topPage === item.id;
               return (
                 <button
-                  key={sec.id}
+                  key={item.id}
                   type="button"
-                  onClick={() => navigateToSection(sec.id)}
+                  onClick={() => navigateToTopPage(item.id)}
                   style={
                     isActive
                       ? {
@@ -779,15 +921,15 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
                   }
                   className="whitespace-nowrap shrink-0 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors hover:opacity-95"
                 >
-                  {sec.label}
+                  {item.label}
                 </button>
               );
             })}
           </nav>
 
-          {/* Right: Discreet Utilities (Theme Toggle, ⌘K, Sync Status, Exit) */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div data-testid="lab-sync-status" className="hidden sm:inline-flex items-center gap-1.5">
+          {/* Zone 3: Discreet Utilities */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div data-testid="lab-sync-status" className="hidden xl:inline-flex items-center gap-1.5">
               <StatusLabel tone={syncTone}>{syncStatus.label}</StatusLabel>
               {syncStatus.mode === 'error' && (
                 <button
@@ -835,7 +977,11 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1400px] px-4 py-5 pb-24 md:pb-8 sm:px-6 space-y-5">
+      <main
+        className={`mx-auto max-w-[1440px] px-3 sm:px-6 py-5 space-y-5 ${
+          topPage === 'simulacro' ? 'pb-8' : 'pb-24 md:pb-8'
+        }`}
+      >
         {/* Safe Mode Banner */}
         {isSafeMode && (
           <div
@@ -882,41 +1028,17 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
           </div>
         )}
 
-        {/* Contextual Sub-Navigation Inside Modules (Progressive Disclosure) */}
-        {destination.section === 'learning' && (
+        {/* Contextual Sub-Navigation ONLY inside Biblioteca y Progreso (Bootcamp & Simulacro run distraction-free) */}
+        {topPage === 'library' && (
           <ContextualTabs
-            ariaLabel="Módulos de Mi Aprendizaje"
-            items={LEARNING_SUBVIEWS.map((s) => ({ id: s.id, label: s.label }))}
-            activeId={destination.subView}
-            onSelect={(subId) => {
-              const target = LEARNING_SUBVIEWS.find((s) => s.id === subId);
-              if (target) navigateToTab(target.tab);
-            }}
-          />
-        )}
-
-        {destination.section === 'lab' && (
-          <ContextualTabs
-            ariaLabel="Herramientas de Ingeniería"
-            items={LAB_SUBVIEWS.map((s) => ({ id: s.id, label: s.label }))}
-            activeId={destination.subView}
-            onSelect={(subId) => {
-              const target = LAB_SUBVIEWS.find((s) => s.id === subId);
+            ariaLabel="Herramientas de Biblioteca y Progreso"
+            items={LIBRARY_PRACTICE_ITEMS.map((item) => ({ id: item.id, label: item.label }))}
+            activeId={activeLibraryItemId}
+            onSelect={(itemId) => {
+              const target = LIBRARY_PRACTICE_ITEMS.find((item) => item.id === itemId);
               if (!target) return;
               if (target.tab === 'selfcheck') navigateToSelfCheck();
               else navigateToTab(target.tab);
-            }}
-          />
-        )}
-
-        {destination.section === 'progress' && (
-          <ContextualTabs
-            ariaLabel="Secciones de Mi Progreso"
-            items={PROGRESS_SUBVIEWS.map((s) => ({ id: s.id, label: s.label }))}
-            activeId={destination.subView}
-            onSelect={(subId) => {
-              const target = PROGRESS_SUBVIEWS.find((s) => s.id === subId);
-              if (target) navigateToTab(target.tab);
             }}
           />
         )}
@@ -934,9 +1056,10 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
                 labState={labState}
                 challenges={CHALLENGES_CATALOG}
                 onNavigateTab={navigateToTab}
+                onOpenBootcampDay={handleOpenBootcampDay}
+                onOpenSimulacro={() => navigateToTopPage('simulacro')}
                 onOpenChallenge={(cid) => {
                   handleSelectChallenge(cid);
-                  navigateToTab('lab');
                 }}
               />
             )}
@@ -947,7 +1070,6 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
                 labState={labState}
                 onOpenChallenge={(cid) => {
                   handleSelectChallenge(cid);
-                  navigateToTab('lab');
                 }}
               />
             )}
@@ -957,6 +1079,10 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
                 labState={labState}
                 updateLabState={updateLabState}
                 executionController={controllerRef.current}
+                routeMode={bootcampMode}
+                routeDay={bootcampDay}
+                routeStage={bootcampStage}
+                onRouteChange={handleBootcampRouteChange}
               />
             )}
 
@@ -1001,7 +1127,6 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
                 onImportJson={importJsonState}
                 onOpenChallenge={(cid) => {
                   handleSelectChallenge(cid);
-                  navigateToTab('lab');
                 }}
               />
             )}
@@ -1013,7 +1138,6 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
                 executionController={controllerRef.current}
                 onOpenLabChallenge={(cid) => {
                   handleSelectChallenge(cid);
-                  navigateToTab('lab');
                 }}
               />
             )}
@@ -1065,11 +1189,9 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
               <Simulacro3hView
                 challenges={CHALLENGES_CATALOG}
                 labState={labState}
+                executionController={controllerRef.current}
                 updateLabState={updateLabState}
-                onJumpToChallenge={(cid) => {
-                  handleSelectChallenge(cid);
-                  navigateToTab('lab');
-                }}
+                onExitSimulacro={() => navigateToTopPage('home')}
               />
             )}
 
@@ -1088,7 +1210,6 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
                 onImportJson={importJsonState}
                 onOpenChallenge={(cid) => {
                   handleSelectChallenge(cid);
-                  navigateToTab('lab');
                 }}
               />
             )}
@@ -1096,33 +1217,35 @@ export const ReactLabPage: React.FC<ReactLabPageProps> = ({
         )}
       </main>
 
-      {/* Mobile 4-Item Bottom Navigation Bar */}
-      <nav
-        aria-label="Navegación móvil"
-        style={{
-          backgroundColor: 'var(--rl-header-bg)',
-          borderTop: '1px solid var(--rl-border)',
-        }}
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 backdrop-blur md:hidden"
-      >
-        {PRIMARY_NAV_SECTIONS.map((sec) => {
-          const isActive = destination.section === sec.id;
-          return (
-            <button
-              key={sec.id}
-              type="button"
-              onClick={() => navigateToSection(sec.id)}
-              style={{
-                color: isActive ? 'var(--rl-accent-text)' : 'var(--rl-text-secondary)',
-                borderTop: isActive ? '2px solid var(--rl-accent)' : '2px solid transparent',
-              }}
-              className="flex min-h-[48px] flex-col items-center justify-center px-1 py-2 text-[11px] font-semibold"
-            >
-              {sec.mobileLabel}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Mobile 4-Item Bottom Navigation Bar (hidden during 3h exam workstation for full-screen focus) */}
+      {topPage !== 'simulacro' && (
+        <nav
+          aria-label="Navegación móvil"
+          style={{
+            backgroundColor: 'var(--rl-header-bg)',
+            borderTop: '1px solid var(--rl-border)',
+          }}
+          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 backdrop-blur md:hidden"
+        >
+          {TOP_ACADEMY_NAV.map((item) => {
+            const isActive = topPage === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateToTopPage(item.id)}
+                style={{
+                  color: isActive ? 'var(--rl-accent-text)' : 'var(--rl-text-secondary)',
+                  borderTop: isActive ? '2px solid var(--rl-accent)' : '2px solid transparent',
+                }}
+                className="flex min-h-[48px] flex-col items-center justify-center px-1 py-2 text-[11px] font-semibold"
+              >
+                {item.mobileLabel}
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       <CommandPaletteModal
         open={paletteOpen}

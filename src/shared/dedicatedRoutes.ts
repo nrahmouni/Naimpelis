@@ -845,12 +845,27 @@ export function parseAppRoute(pathname: string, search = ''): AppRouteTarget {
   }
   if (seg0 === 'react') {
     const isSelfCheck = seg1 === 'selfcheck' || params.get('selfcheck') === '1';
-    const challengeParam = isSelfCheck ? undefined : params.get('challenge')?.trim() || seg1 || undefined;
+    const semanticSubPages = new Set([
+      'bootcamp',
+      'simulacro',
+      'practica',
+      'progreso',
+      'selfcheck',
+      'reto',
+    ]);
+    let challengeParam = params.get('challenge')?.trim() || undefined;
+    if (!isSelfCheck && !challengeParam) {
+      if (seg1 === 'reto' && segments[2]) {
+        challengeParam = segments[2];
+      } else if (seg1 && !semanticSubPages.has(seg1)) {
+        challengeParam = segments[1];
+      }
+    }
     return {
       kind: 'system',
       systemType: 'react',
       roomId: queryRoomId,
-      challengeId: challengeParam,
+      challengeId: isSelfCheck ? undefined : challengeParam,
       reactSubRoute: isSelfCheck ? 'selfcheck' : 'lab',
     };
   }
