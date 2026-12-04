@@ -103,14 +103,11 @@ export const BootcampSessionHeader: React.FC<BootcampSessionHeaderProps> = memo(
                 <button
                   key={s.day}
                   type="button"
-                  disabled={!isUnlocked}
                   onClick={() => onSelectDay(s.day)}
-                  className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-medium disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
                     isCurrent
                       ? 'rl-pill-btn-active'
-                      : isUnlocked
-                        ? 'rl-pill-btn rl-text-primary'
-                        : 'rl-pill-btn'
+                      : 'rl-pill-btn rl-text-primary hover:border-gray-400'
                   }`}
                 >
                   Día {s.day}

@@ -7,6 +7,7 @@ import {
   formatCountdown,
   type BootcampStageId,
 } from './bootcampShared';
+import { FloatingYouTubeHelper } from '../../components/FloatingYouTubeHelper';
 
 /**
  * Isolated 1-second exam countdown badge so timer ticks never re-render the question/editor form.
@@ -108,7 +109,8 @@ export const BootcampExamStage: React.FC<BootcampExamStageProps> = memo(
             <h3 className="text-base font-bold rl-text-primary">{activeActivity.title}</h3>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <FloatingYouTubeHelper day={selectedDay} topicKeyword={activeActivity.competencyTag} />
             <ExamCountdownBadge
               initialSeconds={(examDurationMinutes || 30) * 60}
               paused={sessionPaused || Boolean(currentActivityState?.lastEvaluation)}

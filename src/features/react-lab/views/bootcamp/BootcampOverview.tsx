@@ -22,7 +22,6 @@ export const BootcampOverview: React.FC<BootcampOverviewProps> = memo(
           return {
             ses,
             rec,
-            unlocked: Boolean(rec?.unlocked),
             passed: Boolean(rec?.passed),
             stages: computeBootcampDayStages(ses, rec),
             cleanTitle: stripBootcampSessionPrefix(ses.title),
@@ -34,14 +33,20 @@ export const BootcampOverview: React.FC<BootcampOverviewProps> = memo(
     return (
       <div className="space-y-5">
         <AcademyCard className="p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
-          <div className="max-w-2xl space-y-1">
-            <div className="text-sm font-semibold rl-text-primary">
-              {bootcamp.enrolled
-                ? `Curso activo · Sesión recomendada: Día ${bootcamp.activeSessionDay || 1}`
-                : 'Empieza tu itinerario guiado de 6 días'}
+          <div className="max-w-2xl space-y-1.5">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">
+                Bootcamp de Élite · React 19 para Expertos en Angular
+              </span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950/40 text-emerald-300 border border-emerald-500/30">
+                Acceso 100% Abierto
+              </span>
             </div>
-            <p className="text-xs rl-text-secondary leading-relaxed">
-              Cada día guía tu progreso por 4 etapas claras: Teoría (60m) → Práctica en Sandbox (120m) → Examen cronometrado (30m) → Revisión y siguiente paso. Supera 65/100 para desbloquear el siguiente día.
+            <h2 className="text-base font-bold text-[var(--rl-text-primary)]">
+              Ruta Guiada de 6 Días (60 - 120 min por Día)
+            </h2>
+            <p className="text-xs text-[var(--rl-text-secondary)] leading-relaxed">
+              Estructura diaria en 5 bloques: 1. Teoría & Modelos Mentales → 2. El Puente Angular ➔ React → 3. Práctica Progresiva en 3 Niveles (IDE VS Code) → 4. Mini-Juego de Depuración → 5. Examen de Certificación. Sin bloqueos forzados: explora cualquier día a tu ritmo.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -65,7 +70,7 @@ export const BootcampOverview: React.FC<BootcampOverviewProps> = memo(
                     onOpenDaySession(activeDay, card?.stages.recommendedStage || 'theory');
                   }}
                 >
-                  Reanudar Día {bootcamp.activeSessionDay || 1}
+                  Continuar Día {bootcamp.activeSessionDay || 1}
                 </AcademyButton>
                 <AcademyButton
                   variant="ghost"
@@ -79,66 +84,62 @@ export const BootcampOverview: React.FC<BootcampOverviewProps> = memo(
           </div>
         </AcademyCard>
 
+        {/* 6 Unlocked Day Cards */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {dayCards.map(({ ses, rec, unlocked, passed, stages: st, cleanTitle }) => {
+          {dayCards.map(({ ses, rec, passed, stages: st, cleanTitle }) => {
             const stMeta = STAGE_STATUS_META[st.overallStatus];
             return (
               <AcademyCard
                 key={ses.day}
-                className={`p-5 flex flex-col justify-between gap-4 ${
-                  !unlocked ? 'opacity-75' : ''
-                }`}
+                className="p-5 flex flex-col justify-between gap-4 border-[var(--rl-border)] hover:border-[var(--rl-border-strong)] transition-all shadow-md"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold rl-text-secondary">
-                      Día {ses.day} · {ses.targetMinutes} min
+                    <span className="font-mono text-xs font-semibold text-cyan-400">
+                      Día {ses.day} · 60-120 min
                     </span>
-                    <StatusLabel tone={passed ? 'success' : unlocked ? stMeta.tone : 'neutral'}>
-                      {passed ? 'Aprobado' : unlocked ? stMeta.label : 'Bloqueado'}
+                    <StatusLabel tone={passed ? 'success' : st.overallStatus === 'in_progress' ? 'accent' : 'neutral'}>
+                      {passed ? 'Aprobado ✓' : st.overallStatus === 'in_progress' ? 'En curso' : 'Disponible'}
                     </StatusLabel>
                   </div>
-                  <h2 className="text-sm font-bold rl-text-primary">{cleanTitle}</h2>
-                  <p className="text-xs rl-text-secondary leading-relaxed">{ses.subtitle}</p>
+                  <h3 className="text-sm font-bold text-[var(--rl-text-primary)]">{cleanTitle}</h3>
+                  <p className="text-xs text-[var(--rl-text-secondary)] leading-relaxed">{ses.subtitle}</p>
                   <ProgressBar value={st.completionPct} heightClass="h-1.5" />
                 </div>
 
-                <div className="rl-border-t space-y-3 pt-3">
+                <div className="border-t border-[var(--rl-border)] space-y-3 pt-3">
                   <div className="grid grid-cols-3 gap-2 text-center font-mono text-[11px]">
-                    <div className="rl-surface-elevated rounded-lg p-1.5">
-                      <div className="rl-text-secondary">Teoría</div>
-                      <div className="font-semibold rl-text-primary">
+                    <div className="bg-[var(--rl-bg-elevated)] rounded-lg p-1.5">
+                      <div className="text-[var(--rl-text-secondary)]">Teoría</div>
+                      <div className="font-semibold text-[var(--rl-text-primary)]">
                         {rec?.theoryScore ?? '—'}
                       </div>
                     </div>
-                    <div className="rl-surface-elevated rounded-lg p-1.5">
-                      <div className="rl-text-secondary">Práctica</div>
-                      <div className="font-semibold rl-text-primary">
+                    <div className="bg-[var(--rl-bg-elevated)] rounded-lg p-1.5">
+                      <div className="text-[var(--rl-text-secondary)]">Práctica</div>
+                      <div className="font-semibold text-[var(--rl-text-primary)]">
                         {rec?.practiceScore ?? '—'}
                       </div>
                     </div>
-                    <div className="rl-surface-elevated rounded-lg p-1.5">
-                      <div className="rl-text-secondary">Examen</div>
-                      <div className="font-semibold rl-text-primary">
+                    <div className="bg-[var(--rl-bg-elevated)] rounded-lg p-1.5">
+                      <div className="text-[var(--rl-text-secondary)]">Examen</div>
+                      <div className="font-semibold text-[var(--rl-text-primary)]">
                         {rec?.examScore ?? '—'}
                       </div>
                     </div>
                   </div>
 
                   <AcademyButton
-                    variant={unlocked ? 'primary' : 'secondary'}
+                    variant={st.overallStatus === 'in_progress' ? 'primary' : 'secondary'}
                     size="sm"
-                    disabled={!unlocked}
                     className="w-full"
                     onClick={() => onOpenDaySession(ses.day, st.recommendedStage)}
                   >
-                    {unlocked
-                      ? passed
-                        ? 'Revisar Día'
-                        : st.overallStatus === 'in_progress'
-                          ? 'Continuar Día'
-                          : 'Iniciar Día'
-                      : `Completa Día ${ses.day - 1} (≥ 65/100)`}
+                    {passed
+                      ? 'Repasar Día'
+                      : st.overallStatus === 'in_progress'
+                        ? 'Continuar Día'
+                        : 'Iniciar Día'}
                   </AcademyButton>
                 </div>
               </AcademyCard>

@@ -114,7 +114,8 @@ export const SOFTWARE_ARCHITECTURE_24_CURRICULUM: BootcampTopicLesson[] = [
   { number: 24, id: 'sa-24', title: 'Pragmatic Trade-offs and Anti-Overengineering', summary: 'Elegir la arquitectura mínima suficiente para los requisitos y el tamaño del equipo actual.', keyTakeaways: ['Toda abstracción extra tiene coste cognitivo.', 'Justifica cada capa con un problema real presente.'] },
 ];
 
-export const BOOTCAMP_SESSIONS: BootcampSessionSpec[] = [
+export { BOOTCAMP_SESSIONS } from './bootcampSessionsData';
+const UNUSED_LEGACY_BOOTCAMP_SESSIONS: BootcampSessionSpec[] = [
   {
     day: 1,
     title: 'Sesión 1 · Fundamentos y Resolución de Problemas',

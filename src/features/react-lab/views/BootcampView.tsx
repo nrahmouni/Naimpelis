@@ -81,7 +81,7 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
       () =>
         bootcamp.sessions?.[String(selectedDay)] || {
           day: selectedDay,
-          unlocked: selectedDay === 1 && bootcamp.enrolled,
+          unlocked: true,
           startedAt: null,
           completedAt: null,
           paused: false,
@@ -271,13 +271,17 @@ export const BootcampView: React.FC<BootcampViewProps> = memo(
             const sessions = newAttempt
               ? base.sessions
               : { ...base.sessions, ...prev.bootcamp?.sessions };
-            sessions['1'] = {
-              ...sessions['1']!,
-              unlocked: true,
-              startedAt: sessions['1']?.startedAt ?? now,
-              paused: false,
-              updatedAt: now,
-            };
+            (['1', '2', '3', '4', '5', '6'] as const).forEach((d) => {
+              if (sessions[d]) {
+                sessions[d] = {
+                  ...sessions[d],
+                  unlocked: true,
+                  startedAt: d === '1' ? (sessions[d]?.startedAt ?? now) : sessions[d]?.startedAt,
+                  paused: false,
+                  updatedAt: now,
+                };
+              }
+            });
             return {
               ...prev,
               bootcamp: {
