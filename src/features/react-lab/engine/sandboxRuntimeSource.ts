@@ -375,6 +375,31 @@ export const fireEvent = {
   submit(element) {
     element.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   },
+  scroll(element, init) {
+    if (init && init.target) {
+      if (init.target.scrollTop !== undefined) {
+        try {
+          if (getComputedStyle(element).overflowY === 'visible') {
+            element.style.overflowY = 'auto';
+          }
+        } catch {}
+        element.scrollTop = init.target.scrollTop;
+        if (element.scrollTop !== init.target.scrollTop) {
+          try {
+            Object.defineProperty(element, 'scrollTop', {
+              value: init.target.scrollTop,
+              configurable: true,
+              writable: true,
+            });
+          } catch {}
+        }
+      }
+      if (init.target.scrollLeft !== undefined) {
+        element.scrollLeft = init.target.scrollLeft;
+      }
+    }
+    element.dispatchEvent(new Event('scroll', { bubbles: false, cancelable: false }));
+  },
 };
 
 export async function waitFor(callback, opts = {}) {
@@ -499,6 +524,36 @@ export function buildSandboxSrcDoc(params: {
       throw new Error('LoopGuardExceeded: >120.000 iteraciones síncronas bloqueadas para evitar cuelgue.');
     }
   };
+
+  try {
+    void window.localStorage;
+  } catch {
+    const __memStore = Object.create(null);
+    const __memStorage = {
+      getItem: function(k) {
+        return Object.prototype.hasOwnProperty.call(__memStore, String(k)) ? __memStore[String(k)] : null;
+      },
+      setItem: function(k, v) {
+        __memStore[String(k)] = String(v);
+      },
+      removeItem: function(k) {
+        delete __memStore[String(k)];
+      },
+      clear: function() {
+        for (const k in __memStore) delete __memStore[k];
+      },
+      key: function(i) {
+        const keys = Object.keys(__memStore);
+        return i >= 0 && i < keys.length ? keys[i] : null;
+      },
+      get length() {
+        return Object.keys(__memStore).length;
+      },
+    };
+    try {
+      Object.defineProperty(window, 'localStorage', { value: __memStorage, configurable: true });
+    } catch {}
+  }
 
   function postRpc(type, extra) {
     try {

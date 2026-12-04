@@ -8,6 +8,10 @@ import {
   formatBasicIndentation,
   type IdeDiffSummary,
 } from '../utils/ideCodeAssistant';
+import Editor from '@monaco-editor/react';
+import type * as MonacoType from 'monaco-editor';
+import { ensureMonacoConfigured, syncMonacoProjectModels } from '../engine/monacoSetup';
+import { AssessmentModeToggle, SlideDeckContainer } from './AssessmentSlideListViewer';
 import { tokenizeCodeLine } from './CodeViewer';
 
 interface VsCodeIdeWorkspaceProps {
@@ -97,11 +101,19 @@ export const VsCodeIdeWorkspace: React.FC<VsCodeIdeWorkspaceProps> = memo(
     const [copiedNotice, setCopiedNotice] = useState(false);
     const [cursor, setCursor] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
     const [baselineFiles, setBaselineFiles] = useState<Record<string, string>>(() => ({ ...files }));
+    const [editorEngine, setEditorEngine] = useState<'monaco' | 'lite'>(() => {
+      if (typeof window === 'undefined') return 'lite';
+      return ensureMonacoConfigured() ? 'monaco' : 'lite';
+    });
+    const [testViewMode, setTestViewMode] = useState<'slide' | 'list'>('slide');
+    const [activeTestSlideIdx, setActiveTestSlideIdx] = useState<number>(0);
 
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const highlightRef = useRef<HTMLPreElement | null>(null);
     const gutterRef = useRef<HTMLDivElement | null>(null);
     const pendingJumpRef = useRef<{ file: string; line: number; col: number } | null>(null);
+    const monacoEditorRef = useRef<MonacoType.editor.IStandaloneCodeEditor | null>(null);
+    const monacoApiRef = useRef<typeof MonacoType | null>(null);
 
     const fileList = useMemo(() => Object.keys(files), [files]);
     const currentCode = files[activeFile] || '';
@@ -118,6 +130,11 @@ export const VsCodeIdeWorkspace: React.FC<VsCodeIdeWorkspaceProps> = memo(
         setCursor({ line: 1, col: 1 });
       }
     }, [files, workspaceSignature]);
+
+    // Keep Monaco models synchronized across all project files
+    useEffect(() => {
+      syncMonacoProjectModels(files);
+    }, [files]);
 
     const jumpToLocationInTextarea = useCallback(
       (code: string, line: number, col: number) => {
@@ -140,21 +157,35 @@ export const VsCodeIdeWorkspace: React.FC<VsCodeIdeWorkspaceProps> = memo(
       if (pending && pending.file === activeFile) {
         pendingJumpRef.current = null;
         requestAnimationFrame(() => {
-          jumpToLocationInTextarea(files[activeFile] || '', pending.line, pending.col);
+          if (editorEngine === 'monaco' && monacoEditorRef.current) {
+            monacoEditorRef.current.revealPositionInCenter({ lineNumber: pending.line, column: pending.col });
+            monacoEditorRef.current.setPosition({ lineNumber: pending.line, column: pending.col });
+            monacoEditorRef.current.focus();
+            setCursor({ line: pending.line, col: pending.col });
+          } else {
+            jumpToLocationInTextarea(files[activeFile] || '', pending.line, pending.col);
+          }
         });
       }
-    }, [activeFile, files, jumpToLocationInTextarea]);
+    }, [activeFile, editorEngine, files, jumpToLocationInTextarea]);
 
     const handleNavigateToLocation = useCallback(
       (targetFile: string, line: number, col: number) => {
         if (targetFile === activeFile) {
-          jumpToLocationInTextarea(currentCode, line, col);
+          if (editorEngine === 'monaco' && monacoEditorRef.current) {
+            monacoEditorRef.current.revealPositionInCenter({ lineNumber: line, column: col });
+            monacoEditorRef.current.setPosition({ lineNumber: line, column: col });
+            monacoEditorRef.current.focus();
+            setCursor({ line, col });
+          } else {
+            jumpToLocationInTextarea(currentCode, line, col);
+          }
         } else {
           pendingJumpRef.current = { file: targetFile, line, col };
           onSelectFile(targetFile);
         }
       },
-      [activeFile, currentCode, jumpToLocationInTextarea, onSelectFile]
+      [activeFile, currentCode, editorEngine, jumpToLocationInTextarea, onSelectFile]
     );
 
     const handleScrollSync = useCallback((e: React.UIEvent<HTMLTextAreaElement>) => {
@@ -285,6 +316,26 @@ export const VsCodeIdeWorkspace: React.FC<VsCodeIdeWorkspaceProps> = memo(
       [problems]
     );
 
+    // Synchronize squiggles (error / warning markers) inside Monaco Editor
+    useEffect(() => {
+      if (!monacoApiRef.current || !monacoEditorRef.current) return;
+      const monaco = monacoApiRef.current;
+      const model = monacoEditorRef.current.getModel();
+      if (!model) return;
+
+      const fileProblems = problems.filter(p => p.file === activeFile);
+      const markers: MonacoType.editor.IMarkerData[] = fileProblems.map(p => ({
+        severity: p.severity === 'error' ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
+        startLineNumber: p.line,
+        startColumn: Math.max(1, p.col),
+        endLineNumber: p.line,
+        endColumn: Math.max(2, p.col + 15),
+        message: `[${p.code}] ${p.message}${p.hint ? ` (${p.hint})` : ''}`,
+      }));
+
+      monaco.editor.setModelMarkers(model, 'react-lab-linter', markers);
+    }, [activeFile, problems]);
+
     // Source Control diff summaries vs baseline
     const modifiedDiffs = useMemo<Array<{ file: string; diff: IdeDiffSummary }>>(() => {
       const changed: Array<{ file: string; diff: IdeDiffSummary }> = [];
@@ -358,8 +409,16 @@ export const VsCodeIdeWorkspace: React.FC<VsCodeIdeWorkspaceProps> = memo(
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             <button
               type="button"
+              onClick={() => setEditorEngine(e => (e === 'monaco' ? 'lite' : 'monaco'))}
+              title={editorEngine === 'monaco' ? 'Cambiar a editor ligero con textarea' : 'Cambiar a Monaco Editor real'}
+              className="px-2 py-0.5 rounded bg-[#1e2536] hover:bg-[#2b354d] text-cyan-300 border border-cyan-800/40 font-mono text-[10px] transition-colors flex items-center gap-1"
+            >
+              <span>{editorEngine === 'monaco' ? '⚡ Monaco' : '📝 Lite'}</span>
+            </button>
+            <button
+              type="button"
               onClick={handleFormatCode}
-              title="Formatear indentación (Ctrl+Shift+F)"
+              title="Formatear indentación (Shift+Alt+F)"
               className="px-2 py-0.5 rounded bg-[#232938] hover:bg-[#2d3548] text-gray-200 border border-[#323b4f] transition-colors"
             >
               Formatear
@@ -707,95 +766,169 @@ export const VsCodeIdeWorkspace: React.FC<VsCodeIdeWorkspaceProps> = memo(
               </div>
             </div>
 
-            {/* Editor Surface: Line Gutter + Syntax Overlay + Transparent Textarea */}
-            <div className="flex-1 flex overflow-hidden relative min-h-[260px]">
-              {/* Synchronized Line Numbers Gutter */}
-              <div
-                ref={gutterRef}
-                className="w-12 bg-[#0d1017] border-r border-[#2b3245] select-none text-right pr-3 pt-3 font-mono text-xs text-gray-600 overflow-hidden shrink-0"
-              >
-                {Array.from({ length: Math.max(15, lineCount) }).map((_, idx) => {
-                  const ln = idx + 1;
-                  const hasError = problems.some(p => p.file === activeFile && p.line === ln && p.severity === 'error');
-                  return (
-                    <div
-                      key={ln}
-                      style={{ height: '24px', lineHeight: '24px' }}
-                      className={
-                        hasError
-                          ? 'text-red-400 font-bold'
-                          : cursor.line === ln
-                            ? 'text-gray-200 font-semibold'
-                            : ''
-                      }
-                    >
-                      {ln}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Scroll-synchronized syntax highlighter + editable textarea */}
-              <div className="relative flex-1 overflow-hidden bg-[#0f131a]">
-                <pre
-                  ref={highlightRef}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 overflow-hidden m-0 p-3 font-mono text-xs whitespace-pre"
-                  style={{
-                    lineHeight: '24px',
-                    tabSize: 2,
-                    letterSpacing: 'normal',
-                    wordSpacing: 'normal',
-                  }}
-                >
-                  {highlightedLines.map((tokens, idx) => (
-                    <div
-                      key={idx}
-                      style={{ height: '24px', lineHeight: '24px' }}
-                      className={cursor.line === idx + 1 ? 'bg-white/[0.03]' : ''}
-                    >
-                      {tokens.length === 0
-                        ? '\u200B'
-                        : tokens.map((tok, tIdx) => (
-                            <span key={tIdx} className={TOKEN_CLASSES[tok.type] || 'text-[#e2e8f0]'}>
-                              {tok.value}
-                            </span>
-                          ))}
-                    </div>
-                  ))}
-                </pre>
-
-                <textarea
-                  ref={textareaRef}
-                  aria-label={`Editor VS Code ${activeFile}`}
+            {/* Editor Surface: Real Monaco Editor with Worker Language Services, falling back to Syntax Overlay + Textarea */}
+            {editorEngine === 'monaco' ? (
+              <div className="flex-1 flex overflow-hidden relative min-h-[260px] bg-[#090c12]">
+                <Editor
+                  height="100%"
+                  path={activeFile.startsWith('/') ? activeFile : `/${activeFile}`}
+                  defaultLanguage={
+                    activeFile.endsWith('.json')
+                      ? 'json'
+                      : activeFile.endsWith('.html')
+                        ? 'html'
+                        : activeFile.endsWith('.css')
+                          ? 'css'
+                          : 'typescript'
+                  }
                   value={currentCode}
-                  wrap="off"
-                  onChange={e => {
-                    onUpdateFile(activeFile, e.target.value);
-                    updateCursorFromTarget(e.currentTarget, e.target.value);
+                  theme="rl-oled-dark"
+                  onChange={value => {
+                    onUpdateFile(activeFile, value ?? '');
                   }}
-                  onKeyDown={handleKeyDown}
-                  onKeyUp={e => updateCursorFromTarget(e.currentTarget)}
-                  onClick={e => updateCursorFromTarget(e.currentTarget)}
-                  onSelect={e => updateCursorFromTarget(e.currentTarget)}
-                  onScroll={handleScrollSync}
-                  spellCheck={false}
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  className="relative z-10 w-full h-full p-3 m-0 bg-transparent font-mono text-xs text-transparent caret-[#f8fafc] selection:bg-blue-500/35 resize-none focus:outline-none overflow-auto border-0 whitespace-pre"
-                  style={{
-                    lineHeight: '24px',
+                  onMount={(editor, monaco) => {
+                    monacoEditorRef.current = editor;
+                    monacoApiRef.current = monaco;
+                    syncMonacoProjectModels(files);
+
+                    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+                      onRunTests();
+                    });
+                    editor.addCommand(
+                      monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF,
+                      () => {
+                        handleFormatCode();
+                      }
+                    );
+                    editor.onDidChangeCursorPosition(e => {
+                      setCursor({ line: e.position.lineNumber, col: e.position.column });
+                    });
+                  }}
+                  options={{
+                    fontSize: 13,
+                    lineHeight: 22,
                     tabSize: 2,
-                    letterSpacing: 'normal',
-                    wordSpacing: 'normal',
-                    WebkitTextFillColor: 'transparent',
+                    insertSpaces: true,
+                    fontFamily: "'Fira Code', 'Cascadia Code', Menlo, Monaco, Consolas, monospace",
+                    fontLigatures: true,
+                    minimap: { enabled: false },
+                    lineNumbers: 'on',
+                    scrollBeyondLastLine: false,
+                    wordWrap: 'off',
+                    automaticLayout: true,
+                    renderLineHighlight: 'all',
+                    inlineSuggest: {
+                      enabled: true,
+                      mode: 'subword',
+                    },
+                    suggest: {
+                      snippetsPreventQuickSuggestions: false,
+                      showWords: false,
+                      preview: true,
+                    },
+                    quickSuggestions: {
+                      other: true,
+                      comments: false,
+                      strings: true,
+                    },
+                    padding: { top: 8, bottom: 8 },
+                    smoothScrolling: true,
+                    cursorBlinking: 'smooth',
                   }}
                 />
               </div>
-            </div>
+            ) : (
+              <div className="flex-1 flex overflow-hidden relative min-h-[260px]">
+                {/* Synchronized Line Numbers Gutter */}
+                <div
+                  ref={gutterRef}
+                  className="w-12 bg-[#0d1017] border-r border-[#2b3245] select-none text-right pr-3 pt-3 font-mono text-xs text-gray-600 overflow-hidden shrink-0"
+                >
+                  {Array.from({ length: Math.max(15, lineCount) }).map((_, idx) => {
+                    const ln = idx + 1;
+                    const hasError = problems.some(
+                      p => p.file === activeFile && p.line === ln && p.severity === 'error'
+                    );
+                    return (
+                      <div
+                        key={ln}
+                        style={{ height: '24px', lineHeight: '24px' }}
+                        className={
+                          hasError
+                            ? 'text-red-400 font-bold'
+                            : cursor.line === ln
+                              ? 'text-gray-200 font-semibold'
+                              : ''
+                        }
+                      >
+                        {ln}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Scroll-synchronized syntax highlighter + editable textarea */}
+                <div className="relative flex-1 overflow-hidden bg-[#0f131a]">
+                  <pre
+                    ref={highlightRef}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 overflow-hidden m-0 p-3 font-mono text-xs whitespace-pre"
+                    style={{
+                      lineHeight: '24px',
+                      tabSize: 2,
+                      letterSpacing: 'normal',
+                      wordSpacing: 'normal',
+                    }}
+                  >
+                    {highlightedLines.map((tokens, idx) => (
+                      <div
+                        key={idx}
+                        style={{ height: '24px', lineHeight: '24px' }}
+                        className={cursor.line === idx + 1 ? 'bg-white/[0.03]' : ''}
+                      >
+                        {tokens.length === 0
+                          ? '\u200B'
+                          : tokens.map((tok, tIdx) => (
+                              <span key={tIdx} className={TOKEN_CLASSES[tok.type] || 'text-[#e2e8f0]'}>
+                                {tok.value}
+                              </span>
+                            ))}
+                      </div>
+                    ))}
+                  </pre>
+
+                  <textarea
+                    ref={textareaRef}
+                    aria-label={`Editor VS Code ${activeFile}`}
+                    value={currentCode}
+                    wrap="off"
+                    onChange={e => {
+                      onUpdateFile(activeFile, e.target.value);
+                      updateCursorFromTarget(e.currentTarget, e.target.value);
+                    }}
+                    onKeyDown={handleKeyDown}
+                    onKeyUp={e => updateCursorFromTarget(e.currentTarget)}
+                    onClick={e => updateCursorFromTarget(e.currentTarget)}
+                    onSelect={e => updateCursorFromTarget(e.currentTarget)}
+                    onScroll={handleScrollSync}
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    className="relative z-10 w-full h-full p-3 m-0 bg-transparent font-mono text-xs text-transparent caret-[#f8fafc] selection:bg-blue-500/35 resize-none focus:outline-none overflow-auto border-0 whitespace-pre"
+                    style={{
+                      lineHeight: '24px',
+                      tabSize: 2,
+                      letterSpacing: 'normal',
+                      wordSpacing: 'normal',
+                      WebkitTextFillColor: 'transparent',
+                    }}
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Bottom Integrated Terminal / Test / Problems Panel */}
-            <div className="border-t border-[#2b3245] bg-[#12161f] flex flex-col" style={{ height: '185px' }}>
+            <div className="border-t border-[#2b3245] bg-[#12161f] flex flex-col" style={{ height: '235px' }}>
               <div className="flex items-center justify-between gap-4 border-b border-[#2b3245] px-3 py-1 bg-[#161a24] text-xs select-none">
                 <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
                   <button
@@ -836,44 +969,89 @@ export const VsCodeIdeWorkspace: React.FC<VsCodeIdeWorkspaceProps> = memo(
 
               <div className="flex-1 p-3 font-mono text-xs overflow-y-auto bg-[#0d1017]">
                 {activeBottomTab === 'tests' && (
-                  <div className="space-y-1.5">
-                    {runningTests ? (
-                      <div className="text-cyan-300 animate-pulse">
-                        Ejecutando suite de pruebas unitarias en sandbox Vitest...
-                      </div>
-                    ) : testOutput ? (
-                      <div className="space-y-2">
+                  <div className="space-y-2">
+                    {testOutput && testOutput.tests.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2b3245] pb-2">
                         <div
-                          className={`flex items-center gap-2 font-bold ${
-                            testOutput.passed ? 'text-emerald-400' : 'text-red-300'
+                          className={`flex items-center gap-1.5 font-bold text-xs ${
+                            testOutput.passed ? 'text-emerald-400' : 'text-red-400'
                           }`}
                         >
                           <span>{testOutput.passed ? '✓ PASS' : '✗ FAIL'}</span>
                           <span>
-                            {testOutput.passedCount} pasadas, {testOutput.failedCount} fallidas de {testOutput.count}
+                            {testOutput.passedCount}/{testOutput.count} pruebas pasadas
                           </span>
                         </div>
-                        <div className="space-y-1">
+                        <AssessmentModeToggle
+                          mode={testViewMode}
+                          onChangeMode={setTestViewMode}
+                          compact
+                        />
+                      </div>
+                    )}
+
+                    {runningTests ? (
+                      <div className="text-cyan-300 animate-pulse py-2">
+                        Ejecutando suite de pruebas unitarias en sandbox Vitest...
+                      </div>
+                    ) : testOutput ? (
+                      testViewMode === 'slide' && testOutput.tests.length > 0 ? (
+                        <SlideDeckContainer
+                          items={testOutput.tests}
+                          activeIndex={activeTestSlideIdx}
+                          onChangeIndex={setActiveTestSlideIdx}
+                          getStatus={t => (t.passed ? 'passed' : 'failed')}
+                          itemLabel="Test"
+                          compact
+                          renderItem={(t, idx) => (
+                            <div className="rounded-xl border border-[#2b3245] bg-[#141822] p-3 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`text-xs font-bold font-mono px-2 py-0.5 rounded ${
+                                    t.passed
+                                      ? 'text-emerald-400 bg-emerald-950/60 border border-emerald-800/40'
+                                      : 'text-red-400 bg-red-950/60 border border-red-800/40'
+                                  }`}
+                                >
+                                  {t.passed ? '✓ PASS' : '✗ FAIL'}
+                                </span>
+                                <span className="font-mono text-[10px] text-gray-400">
+                                  Aserción #{idx + 1}
+                                </span>
+                              </div>
+                              <div className="text-xs font-semibold text-gray-100">{t.name}</div>
+                              {t.message && (
+                                <div className="p-2 rounded bg-[#0b0e14] border border-[#232938] font-mono text-[11px] text-red-300 whitespace-pre-wrap leading-relaxed max-h-24 overflow-y-auto">
+                                  {t.message}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        />
+                      ) : (
+                        <div className="space-y-1 max-h-44 overflow-y-auto pr-1">
                           {testOutput.tests.map((t, idx) => (
                             <div
                               key={idx}
-                              className={`flex items-start gap-2 ${
-                                t.passed ? 'text-emerald-300' : 'text-red-300'
+                              className={`flex items-start gap-2 p-1.5 rounded border border-[#232938] ${
+                                t.passed ? 'bg-[#0e161f] text-emerald-300' : 'bg-[#181116] text-red-300'
                               }`}
                             >
-                              <span>{t.passed ? '✓' : '✗'}</span>
-                              <div>
-                                <span>{t.name}</span>
+                              <span className="font-bold text-xs shrink-0">{t.passed ? '✓' : '✗'}</span>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold">{t.name}</div>
                                 {t.message && (
-                                  <div className="text-[11px] text-gray-400 pl-4">{t.message}</div>
+                                  <div className="text-[11px] text-gray-400 mt-0.5 whitespace-pre-wrap font-mono">
+                                    {t.message}
+                                  </div>
                                 )}
                               </div>
                             </div>
                           ))}
                         </div>
-                      </div>
+                      )
                     ) : (
-                      <div className="text-gray-400">
+                      <div className="text-gray-400 py-2">
                         Presiona "Run Tests" o Ctrl+Enter para compilar y ejecutar tus pruebas reales en vivo.
                       </div>
                     )}
@@ -964,7 +1142,9 @@ export const VsCodeIdeWorkspace: React.FC<VsCodeIdeWorkspaceProps> = memo(
               <span>⊗ {errorCount}</span>
               <span>⚠ {warningCount}</span>
             </button>
-            <span className="hidden sm:inline">TypeScript React (TSX)</span>
+            <span className="hidden sm:inline">
+              {editorEngine === 'monaco' ? '⚡ Monaco Engine' : '📝 Lite Mode'} · TypeScript React
+            </span>
           </div>
 
           <div className="flex items-center gap-3 font-mono text-[10px]">

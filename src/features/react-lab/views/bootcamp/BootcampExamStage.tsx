@@ -8,6 +8,7 @@ import {
   type BootcampStageId,
 } from './bootcampShared';
 import { FloatingYouTubeHelper } from '../../components/FloatingYouTubeHelper';
+import { AssessmentModeToggle } from '../../components/AssessmentSlideListViewer';
 
 /**
  * Isolated 1-second exam countdown badge so timer ticks never re-render the question/editor form.
@@ -96,6 +97,7 @@ export const BootcampExamStage: React.FC<BootcampExamStageProps> = memo(
     onRunCoding,
     onSwitchStage,
   }) => {
+    const [examViewMode, setExamViewMode] = useState<'slide' | 'list'>('slide');
     const wordCount = writtenAnswer.trim() ? writtenAnswer.trim().split(/\s+/).length : 0;
 
     return (
@@ -110,7 +112,7 @@ export const BootcampExamStage: React.FC<BootcampExamStageProps> = memo(
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <FloatingYouTubeHelper day={selectedDay} topicKeyword={activeActivity.competencyTag} />
+            <FloatingYouTubeHelper day={selectedDay} topicKeyword={activeActivity.title} />
             <ExamCountdownBadge
               initialSeconds={(examDurationMinutes || 30) * 60}
               paused={sessionPaused || Boolean(currentActivityState?.lastEvaluation)}
@@ -141,82 +143,132 @@ export const BootcampExamStage: React.FC<BootcampExamStageProps> = memo(
             return (
               <div className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="font-mono text-xs rl-text-secondary">
-                    Pregunta {safeIdx + 1} de {questions.length} · {answeredCount}/{questions.length}{' '}
-                    respondidas
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {questions.map((item, idx) => {
-                      const answered = Boolean(quizAnswers[item.id]);
-                      const current = idx === safeIdx;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => onSetExamQuestionIdx(idx)}
-                          className={`h-8 w-8 rounded-lg border font-mono text-xs font-semibold ${
-                            current
-                              ? 'rl-pill-btn-active'
-                              : answered
-                                ? 'rl-tone-success'
-                                : 'rl-pill-btn rl-text-primary'
-                          }`}
-                          aria-label={`Ir a pregunta ${idx + 1}`}
-                        >
-                          {idx + 1}
-                        </button>
-                      );
-                    })}
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-xs rl-text-secondary">
+                      {examViewMode === 'slide'
+                        ? `Pregunta ${safeIdx + 1} de ${questions.length}`
+                        : `Todas las preguntas (${questions.length})`}{' '}
+                      · {answeredCount}/{questions.length} respondidas
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <AssessmentModeToggle
+                      mode={examViewMode}
+                      onChangeMode={setExamViewMode}
+                      compact
+                    />
+                    {examViewMode === 'slide' && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {questions.map((item, idx) => {
+                          const answered = Boolean(quizAnswers[item.id]);
+                          const current = idx === safeIdx;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => onSetExamQuestionIdx(idx)}
+                              className={`h-8 w-8 rounded-lg border font-mono text-xs font-semibold ${
+                                current
+                                  ? 'rl-pill-btn-active'
+                                  : answered
+                                    ? 'rl-tone-success'
+                                    : 'rl-pill-btn rl-text-primary'
+                              }`}
+                              aria-label={`Ir a pregunta ${idx + 1}`}
+                            >
+                              {idx + 1}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <div className="rl-surface-elevated rounded-xl p-5 space-y-3">
-                  <div className="text-sm font-semibold rl-text-primary leading-relaxed">
-                    {safeIdx + 1}. {q.prompt}
+                {examViewMode === 'slide' ? (
+                  <div className="rl-surface-elevated rounded-xl p-5 space-y-3">
+                    <div className="text-sm font-semibold rl-text-primary leading-relaxed">
+                      {safeIdx + 1}. {q.prompt}
+                    </div>
+                    <div className="space-y-2">
+                      {q.options.map((opt) => {
+                        const selected = quizAnswers[q.id] === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => onSelectQuizOption(q.id, opt.id)}
+                            className={`w-full rounded-lg border px-4 py-2.5 text-left text-xs rl-text-primary transition-colors ${
+                              selected ? 'rl-interactive-tile-active' : 'rl-interactive-tile'
+                            }`}
+                          >
+                            <span className="font-mono font-bold mr-2">
+                              {opt.id.toUpperCase()}.
+                            </span>
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="space-y-2">
-                    {q.options.map((opt) => {
-                      const selected = quizAnswers[q.id] === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => onSelectQuizOption(q.id, opt.id)}
-                          className={`w-full rounded-lg border px-4 py-2.5 text-left text-xs rl-text-primary transition-colors ${
-                            selected ? 'rl-interactive-tile-active' : 'rl-interactive-tile'
-                          }`}
-                        >
-                          <span className="font-mono font-bold mr-2">
-                            {opt.id.toUpperCase()}.
-                          </span>
-                          {opt.label}
-                        </button>
-                      );
-                    })}
+                ) : (
+                  <div className="space-y-4">
+                    {questions.map((item, idx) => (
+                      <div key={item.id} className="rl-surface-elevated rounded-xl p-4 space-y-2.5">
+                        <div className="text-sm font-semibold rl-text-primary leading-relaxed">
+                          {idx + 1}. {item.prompt}
+                        </div>
+                        <div className="space-y-2">
+                          {item.options.map((opt) => {
+                            const selected = quizAnswers[item.id] === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => onSelectQuizOption(item.id, opt.id)}
+                                className={`w-full rounded-lg border px-4 py-2 text-left text-xs rl-text-primary transition-colors ${
+                                  selected ? 'rl-interactive-tile-active' : 'rl-interactive-tile'
+                                }`}
+                              >
+                                <span className="font-mono font-bold mr-2">
+                                  {opt.id.toUpperCase()}.
+                                </span>
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                </div>
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
-                    <AcademyButton
-                      variant="secondary"
-                      size="sm"
-                      disabled={safeIdx === 0}
-                      onClick={() => onSetExamQuestionIdx((i) => Math.max(0, i - 1))}
-                    >
-                      ← Anterior
-                    </AcademyButton>
-                    <AcademyButton
-                      variant="secondary"
-                      size="sm"
-                      disabled={safeIdx >= questions.length - 1}
-                      onClick={() =>
-                        onSetExamQuestionIdx((i) => Math.min(questions.length - 1, i + 1))
-                      }
-                    >
-                      Siguiente →
-                    </AcademyButton>
+                    {examViewMode === 'slide' && (
+                      <>
+                        <AcademyButton
+                          variant="secondary"
+                          size="sm"
+                          disabled={safeIdx === 0}
+                          onClick={() => onSetExamQuestionIdx((i) => Math.max(0, i - 1))}
+                        >
+                          ← Anterior
+                        </AcademyButton>
+                        <AcademyButton
+                          variant="secondary"
+                          size="sm"
+                          disabled={safeIdx >= questions.length - 1}
+                          onClick={() =>
+                            onSetExamQuestionIdx((i) => Math.min(questions.length - 1, i + 1))
+                          }
+                        >
+                          Siguiente →
+                        </AcademyButton>
+                      </>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">

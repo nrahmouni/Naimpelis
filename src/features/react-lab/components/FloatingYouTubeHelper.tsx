@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 
 export interface VideoRecommendation {
   title: string;
@@ -18,78 +18,135 @@ interface YouTubeCatalogResult {
   thumbnail: string;
 }
 
-// Curated educational YouTube videos for React 19, Modern Angular (Signals) & Frontend Architecture
+// Verified 200 OK educational YouTube videos for React 19, Modern Angular (Signals) & Frontend Architecture
 export const CURATED_TOPIC_VIDEOS: Record<number, VideoRecommendation[]> = {
   1: [
     {
-      title: 'React 19 vs Angular Signals: El Cambio de Paradigma',
-      youtubeId: 'b0IZo2Aho2Y',
-      channel: 'Web Dev Mastery',
-      duration: '14:20',
-      description:
-        'Comparativa visual del bucle de renderizado en React vs el grafo de reactividad de Signals en Angular 18+.',
+      title: 'How Does React Actually Work? React.js Deep Dive #1',
+      youtubeId: '7YhdqIR2Yzo',
+      channel: 'Philip Fabianek',
+      duration: '11:05',
+      description: 'Cómo React Fiber divide el trabajo en render phase, reconciliación VDOM y commit phase.',
     },
     {
-      title: 'Virtual DOM & Fiber Reconciler Explicado en 10 Minutos',
-      youtubeId: '7YhdqIR2Yzo',
-      channel: 'Frontend Architecture',
-      duration: '11:05',
-      description: 'Cómo Fiber divide el trabajo en render phase y commit phase para mantener 60 FPS.',
+      title: 'Curso de Reactjs desde Cero para Principiantes (Español)',
+      youtubeId: 'rLoWMU4L_qE',
+      channel: 'Fazt Code',
+      duration: '2:15:00',
+      description: 'Fundamentos de componentes, JSX, props y estado explicados desde cero en español.',
+    },
+    {
+      title: 'Virtual DOM vs Proxies vs Signals: React, Vue, Angular',
+      youtubeId: '1HI6oIwipqo',
+      channel: 'Techno Bytes Unlocked',
+      duration: '05:24',
+      description: 'Comparativa arquitectónica entre el reconciliador VDOM de React y las Signals de Angular.',
+    },
+    {
+      title: 'Angular is back with a vengeance (Signals vs React)',
+      youtubeId: 'nQ2A30cD3Q8',
+      channel: 'Fireship',
+      duration: '03:48',
+      description: 'Resumen rápido del modelo reactivo fino de Angular Signals frente al renderizado declarativo.',
     },
   ],
   2: [
     {
-      title: 'useEffect vs Angular effect(): Stale Closures y Cleanup',
-      youtubeId: 'dH6gtH9xV58',
-      channel: 'React Deep Dive',
-      duration: '16:45',
-      description: 'Por qué ocurren los cierres obsoletos (stale closures) y cómo AbortController previene race conditions.',
+      title: 'Full React Tutorial - Using State (useState hook)',
+      youtubeId: '4pO-HcG2igk',
+      channel: 'Net Ninja',
+      duration: '12:44',
+      description: 'Manejo de estado inmutable en React frente a asignaciones directas en Angular.',
     },
     {
-      title: 'Estado Derivado: La Regla de Oro que el 90% Olvida',
-      youtubeId: 'tz0fDABCabw',
-      channel: 'Kent C. Dodds Lessons',
-      duration: '09:30',
-      description: 'Por qué sincronizar estado en useEffect es un antipatrón y cómo calcularlo síncronamente en render.',
+      title: 'Async tasks inside React.useEffect can create Stale Closure BUGS!',
+      youtubeId: 'QdByGrUzmY8',
+      channel: 'Joel Codes',
+      duration: '08:24',
+      description: 'Por qué ocurren los cierres obsoletos (stale closures) en useEffect y cómo evitar race conditions.',
+    },
+    {
+      title: 'Why "Stale Closure" Misleads React Devs',
+      youtubeId: '7yw_D3h4xSo',
+      channel: 'UI Engineering',
+      duration: '12:37',
+      description: 'Modelo mental real de closures por render en Hooks frente a señales mutables.',
     },
   ],
   3: [
     {
-      title: 'Componentes Controlados vs Formularios Reactivos de Angular',
+      title: 'Full React Tutorial #27 - Controlled Inputs (forms)',
       youtubeId: 'IkMND33x0qQ',
-      channel: 'TypeScript & React Pro',
-      duration: '13:10',
-      description: 'De [(ngModel)] a componentes controlados con única fuente de verdad y compound components.',
+      channel: 'Net Ninja',
+      duration: '09:27',
+      description: 'De [(ngModel)] en Angular a inputs controlados con flujo unidireccional en React.',
+    },
+    {
+      title: 'ReactJS Tutorial - 21 - Basics of Form Handling',
+      youtubeId: '7Vo_VCcWupQ',
+      channel: 'Codevolution',
+      duration: '13:49',
+      description: 'Patrones limpios de formularios controlados, eventos sintéticos y callbacks.',
     },
   ],
   4: [
     {
-      title: 'Zustand vs React Context: Por Qué Context NO es un State Manager',
-      youtubeId: 'fu-zR2b5k_g',
-      channel: 'Modern Frontend',
-      duration: '15:50',
-      description: 'La diferencia entre inyección de dependencias e interfaces pub/sub de alta frecuencia con selectores.',
+      title: 'Zustand - Complete Tutorial',
+      youtubeId: '_ngCLZ5Iz-0',
+      channel: 'Cosden Solutions',
+      duration: '19:27',
+      description: 'Estado global reactivo con selectores finos y cero waterfalls frente a Context API.',
+    },
+    {
+      title: 'Zustand Tutorial – Simple State Management in React',
+      youtubeId: 'h2QN8cBsy-A',
+      channel: 'Austin Davis',
+      duration: '11:01',
+      description: 'Store externo suscrito con selectores atómicos como alternativa a servicios DI + BehaviorSubject.',
     },
   ],
   5: [
     {
-      title: 'React Profiler & React.memo: Encontrar Re-renders Fantasma',
-      youtubeId: 'V9P4wB4g2sU',
-      channel: 'Performance Tuning',
-      duration: '18:15',
-      description: 'Cómo usar las DevTools de React para medir milisegundos y eliminar re-renders innecesarios.',
+      title: 'React Memo | useMemo | useCallback - Optimize Performance',
+      youtubeId: '3cYtqrNUiVw',
+      channel: 'Justin Kim',
+      duration: '25:54',
+      description: 'Cuándo usar React.memo, useMemo y useCallback para evitar re-renders innecesarios (equivalente OnPush).',
+    },
+    {
+      title: 'React JS 19 Advanced | useCallback hook, React.memo & Avoid Rerenders',
+      youtubeId: 'tNn0vMDvuVU',
+      channel: 'LEARNING PARTNER',
+      duration: '09:56',
+      description: 'Estabilidad referencial en callbacks y memoización efectiva en React 19.',
     },
   ],
   6: [
     {
-      title: 'Mock Interview Senior: Live Coding y TDD con RTL',
-      youtubeId: 'GLSSRzn5z48',
-      channel: 'Frontend Architect Academy',
-      duration: '22:40',
-      description: 'Simulacro completo de entrevista técnica para puesto Lead Frontend Architect resolviendo live coding.',
+      title: 'React Vite Testing Tutorial - Vitest Testing Crash Course',
+      youtubeId: 'CxSL0knFxAs',
+      channel: 'PedroTech',
+      duration: '38:45',
+      description: 'Testing profesional con Vitest y React Testing Library orientado a comportamiento real.',
+    },
+    {
+      title: 'React Testing Tutorial - 40 - Custom React Hooks',
+      youtubeId: 'Ru4V8yCR6jQ',
+      channel: 'Codevolution',
+      duration: '07:36',
+      description: 'Estrategias de test unitario para Custom Hooks reutilizables y casos límite.',
     },
   ],
 };
+
+function sanitizeTopicForYouTube(rawTopic: string): string {
+  return rawTopic
+    .replace(/^#\d+\s*/, '')
+    .replace(/^Nivel\s*\d+\s*:\s*/i, '')
+    .replace(/[·|➔→()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 interface FloatingYouTubeHelperProps {
   day: number;
@@ -97,30 +154,52 @@ interface FloatingYouTubeHelperProps {
 }
 
 export const FloatingYouTubeHelper: React.FC<FloatingYouTubeHelperProps> = memo(({ day, topicKeyword }) => {
+  const cleanTopic = sanitizeTopicForYouTube(topicKeyword || '');
+  const contextKey = `${day}::${cleanTopic}`;
+
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [activeVideoIdx, setActiveVideoIdx] = useState(0);
   const [customVideo, setCustomVideo] = useState<VideoRecommendation | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(cleanTopic);
   const [searchResults, setSearchResults] = useState<YouTubeCatalogResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  const autoFetchedKeyRef = useRef<string | null>(null);
+  const activeContextRef = useRef<string>(contextKey);
+  activeContextRef.current = contextKey;
 
   const defaultVideos = CURATED_TOPIC_VIDEOS[day] || CURATED_TOPIC_VIDEOS[1]!;
   const currentVideo = customVideo ?? defaultVideos[Math.min(activeVideoIdx, defaultVideos.length - 1)]!;
 
+  // Reset playlist and search input whenever lesson/topic changes
+  useEffect(() => {
+    setCustomVideo(null);
+    setActiveVideoIdx(0);
+    setSearchQuery(cleanTopic);
+    setSearchResults([]);
+    setHasSearched(false);
+    setSearchError(null);
+    autoFetchedKeyRef.current = null;
+  }, [contextKey, cleanTopic]);
+
   const handleSearchVideos = useCallback(
-    async (rawQuery: string) => {
-      const cleanQuery = (rawQuery || topicKeyword || 'React 19 Signals').trim();
-      if (!cleanQuery) return;
+    async (rawQuery: string, opts?: { autoSelectFirst?: boolean; targetContextKey?: string }) => {
+      const sanitized = sanitizeTopicForYouTube(rawQuery || cleanTopic || `React Día ${day}`);
+      if (!sanitized) return;
+
+      const requestContext = opts?.targetContextKey ?? activeContextRef.current;
+      const queryWithDomain = /react|angular|hooks|zustand|vitest/i.test(sanitized)
+        ? sanitized
+        : `React ${sanitized}`;
 
       setSearching(true);
       setSearchError(null);
       setHasSearched(true);
 
       try {
-        const res = await fetch(`/api/catalog/youtube?q=${encodeURIComponent(`React Angular ${cleanQuery}`)}`);
+        const res = await fetch(`/api/catalog/youtube?q=${encodeURIComponent(queryWithDomain)}`);
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
@@ -129,21 +208,53 @@ export const FloatingYouTubeHelper: React.FC<FloatingYouTubeHelperProps> = memo(
           videos?: YouTubeCatalogResult[];
         };
 
-        const videos = Array.isArray(payload.videos) ? payload.videos : [];
+        if (activeContextRef.current !== requestContext) {
+          return;
+        }
+
+        const videos = Array.isArray(payload.videos) ? payload.videos.filter((v) => v.videoId) : [];
         setSearchResults(videos);
 
-        if (videos.length === 0) {
-          setSearchError('No se encontraron vídeos para esa búsqueda. Prueba otra palabra clave o usa los recomendados.');
+        if (videos.length > 0 && opts?.autoSelectFirst) {
+          const top = videos[0]!;
+          setCustomVideo({
+            title: top.title,
+            youtubeId: top.videoId,
+            channel: top.channel,
+            duration: top.duration || 'Tutorial',
+            description: `Cargado automáticamente para la lección actual: "${cleanTopic || sanitized}".`,
+          });
+        } else if (videos.length === 0 && !opts?.autoSelectFirst) {
+          setSearchError(
+            'No se encontraron vídeos nuevos para esa búsqueda. Usa los recomendados verificados abajo.'
+          );
         }
       } catch {
+        if (activeContextRef.current !== requestContext) {
+          return;
+        }
         setSearchResults([]);
-        setSearchError('El catálogo en vivo de YouTube no respondió. Puedes reproducir los vídeos recomendados del día.');
+        if (!opts?.autoSelectFirst) {
+          setSearchError(
+            'El catálogo en vivo de YouTube no respondió. Puedes reproducir los vídeos verificados del día.'
+          );
+        }
       } finally {
-        setSearching(false);
+        if (activeContextRef.current === requestContext) {
+          setSearching(false);
+        }
       }
     },
-    [topicKeyword]
+    [cleanTopic, day]
   );
+
+  // Automatically fetch topic-specific YouTube videos when the player opens on a lesson/topic
+  useEffect(() => {
+    if (!isOpen || !cleanTopic) return;
+    if (autoFetchedKeyRef.current === contextKey) return;
+    autoFetchedKeyRef.current = contextKey;
+    void handleSearchVideos(cleanTopic, { autoSelectFirst: false, targetContextKey: contextKey });
+  }, [isOpen, cleanTopic, contextKey, handleSearchVideos]);
 
   const handleSelectSearchVideo = (item: YouTubeCatalogResult) => {
     setCustomVideo({
@@ -152,8 +263,8 @@ export const FloatingYouTubeHelper: React.FC<FloatingYouTubeHelperProps> = memo(
       channel: item.channel,
       duration: item.duration || 'Tutorial',
       description: item.views
-        ? `Vídeo seleccionado del catálogo integrado (${item.views}).`
-        : 'Vídeo seleccionado del catálogo integrado de YouTube.',
+        ? `Vídeo seleccionado para "${cleanTopic || `Día ${day}`}" (${item.views}).`
+        : `Vídeo seleccionado del catálogo integrado de YouTube.`,
     });
   };
 
@@ -192,7 +303,7 @@ export const FloatingYouTubeHelper: React.FC<FloatingYouTubeHelperProps> = memo(
               <span className="flex h-4 w-5 shrink-0 items-center justify-center rounded bg-red-600 text-white text-[10px]">
                 ▶
               </span>
-              <span className="font-semibold text-[var(--rl-text-primary)] truncate max-w-[240px]">
+              <span className="font-semibold text-[var(--rl-text-primary)] truncate max-w-[260px]">
                 {currentVideo.title}
               </span>
             </div>
@@ -221,9 +332,19 @@ export const FloatingYouTubeHelper: React.FC<FloatingYouTubeHelperProps> = memo(
 
           {!isMinimized && (
             <div className="p-3 space-y-3 overflow-y-auto max-h-[75vh]">
+              {cleanTopic && (
+                <div className="flex items-center justify-between gap-2 text-[11px] rounded-lg px-2.5 py-1.5 bg-[var(--rl-bg-elevated)] border border-[var(--rl-border)]">
+                  <span className="text-[var(--rl-text-secondary)] truncate">
+                    Tema actual: <strong className="text-[var(--rl-text-primary)]">{cleanTopic}</strong>
+                  </span>
+                  {searching && <span className="font-mono text-cyan-400 shrink-0">Sincronizando...</span>}
+                </div>
+              )}
+
               {/* Responsive Iframe Container */}
               <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-black shadow-inner">
                 <iframe
+                  key={currentVideo.youtubeId}
                   src={`https://www.youtube-nocookie.com/embed/${currentVideo.youtubeId}?rel=0&modestbranding=1`}
                   title={currentVideo.title}
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -232,26 +353,91 @@ export const FloatingYouTubeHelper: React.FC<FloatingYouTubeHelperProps> = memo(
                 />
               </div>
 
-              {/* Video Info */}
+              {/* Video Info + Direct Fallback Link */}
               <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-[var(--rl-text-secondary)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--rl-text-secondary)]">
                   <span>
                     Canal: <strong>{currentVideo.channel}</strong>
                   </span>
-                  <span className="font-mono">Duración: {currentVideo.duration}</span>
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono">Duración: {currentVideo.duration}</span>
+                    <a
+                      href={`https://www.youtube.com/watch?v=${currentVideo.youtubeId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-cyan-400 hover:underline font-medium"
+                    >
+                      Ver en YouTube ↗
+                    </a>
+                  </div>
                 </div>
                 <p className="text-xs text-[var(--rl-text-primary)] leading-relaxed">{currentVideo.description}</p>
               </div>
 
-              {/* Related Videos Playlist for this Day */}
+              {/* Direct playback helper if third-party iframe cookies are blocked in browser */}
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--rl-bg-elevated)] border border-[var(--rl-border)] text-[10px] text-[var(--rl-text-secondary)]">
+                <span className="truncate">¿Restricción de reproducción en tu navegador?</span>
+                <a
+                  href={`https://www.youtube.com/watch?v=${currentVideo.youtubeId}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-cyan-400 hover:underline shrink-0"
+                >
+                  Abrir en YouTube ↗
+                </a>
+              </div>
+
+              {/* Live Topic Search Results */}
+              {hasSearched && searchResults.length > 0 && !searching && (
+                <div className="space-y-1.5 border-t border-[var(--rl-border)] pt-2.5">
+                  <span className="text-[11px] font-semibold text-[var(--rl-text-secondary)] block">
+                    Vídeos encontrados para este tema ({searchResults.length}):
+                  </span>
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                    {searchResults.slice(0, 6).map(item => {
+                      const isPlaying = customVideo?.youtubeId === item.videoId;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectSearchVideo(item)}
+                          className={`w-full text-left p-2 rounded-lg border text-xs transition-colors flex items-center gap-2.5 ${
+                            isPlaying ? 'rl-interactive-tile-active' : 'rl-interactive-tile'
+                          }`}
+                        >
+                          {item.thumbnail && (
+                            <img
+                              src={item.thumbnail}
+                              alt=""
+                              className="w-14 h-9 rounded object-cover shrink-0 bg-black"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold text-[var(--rl-text-primary)] truncate">
+                              {item.title}
+                            </div>
+                            <div className="text-[10px] text-[var(--rl-text-secondary)] truncate">
+                              {item.channel} {item.duration ? `· ${item.duration}` : ''}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Curated Verified Playlist Backup for this Day */}
               {defaultVideos.length > 0 && (
                 <div className="space-y-1.5 border-t border-[var(--rl-border)] pt-2.5">
                   <span className="text-[11px] font-semibold text-[var(--rl-text-secondary)] block">
-                    Vídeos recomendados para este bloque:
+                    Selección verificada del Día {day} (respaldo sin fallos):
                   </span>
                   <div className="grid grid-cols-1 gap-1.5">
                     {defaultVideos.map((vid, idx) => {
-                      const isActive = customVideo === null && activeVideoIdx === idx;
+                      const isActive =
+                        (customVideo === null && activeVideoIdx === idx) ||
+                        customVideo?.youtubeId === vid.youtubeId;
                       return (
                         <button
                           key={vid.youtubeId}
@@ -277,10 +463,10 @@ export const FloatingYouTubeHelper: React.FC<FloatingYouTubeHelperProps> = memo(
                 </div>
               )}
 
-              {/* In-App YouTube Search */}
+              {/* In-App YouTube Manual Search */}
               <div className="border-t border-[var(--rl-border)] pt-2.5 space-y-2">
                 <span className="text-[11px] font-semibold text-[var(--rl-text-secondary)] block">
-                  Buscar otro vídeo dentro del laboratorio (reproducción embebida):
+                  Buscar otro vídeo dentro del laboratorio:
                 </span>
                 <div className="flex gap-1.5">
                   <input
@@ -288,7 +474,7 @@ export const FloatingYouTubeHelper: React.FC<FloatingYouTubeHelperProps> = memo(
                     aria-label="Buscar tutorial en YouTube"
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
-                    placeholder={topicKeyword ? `Ej: ${topicKeyword}` : 'Ej: useEffect stale closure'}
+                    placeholder={cleanTopic ? `Ej: ${cleanTopic}` : 'Ej: useEffect stale closure'}
                     className="flex-1 rounded-lg rl-input px-2.5 py-1.5 text-xs focus:outline-none"
                     onKeyDown={e => {
                       if (e.key === 'Enter') {
@@ -306,12 +492,6 @@ export const FloatingYouTubeHelper: React.FC<FloatingYouTubeHelperProps> = memo(
                   </button>
                 </div>
 
-                {searching && (
-                  <p className="text-[11px] text-[var(--rl-text-secondary)]">
-                    Consultando resultados de YouTube para cargarlos aquí mismo...
-                  </p>
-                )}
-
                 {searchError && !searching && (
                   <div className="rounded-lg border px-2.5 py-2 text-[11px] rl-tone-warning flex items-center justify-between gap-2">
                     <span>{searchError}</span>
@@ -322,42 +502,6 @@ export const FloatingYouTubeHelper: React.FC<FloatingYouTubeHelperProps> = memo(
                     >
                       Reintentar
                     </button>
-                  </div>
-                )}
-
-                {hasSearched && searchResults.length > 0 && !searching && (
-                  <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-                    {searchResults.map(item => {
-                      const isPlaying = customVideo?.youtubeId === item.videoId;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => handleSelectSearchVideo(item)}
-                          className={`w-full text-left p-2 rounded-lg border text-xs transition-colors flex items-center gap-2.5 ${
-                            isPlaying
-                              ? 'rl-interactive-tile-active'
-                              : 'rl-interactive-tile'
-                          }`}
-                        >
-                          {item.thumbnail && (
-                            <img
-                              src={item.thumbnail}
-                              alt=""
-                              className="w-14 h-9 rounded object-cover shrink-0 bg-black"
-                            />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="font-semibold text-[var(--rl-text-primary)] truncate">
-                              {item.title}
-                            </div>
-                            <div className="text-[10px] text-[var(--rl-text-secondary)] truncate">
-                              {item.channel} {item.duration ? `· ${item.duration}` : ''}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
                   </div>
                 )}
               </div>

@@ -54,6 +54,21 @@ const ytSearchCache = new LruTtlCache<string, { videos: YouTubeCatalogItem[]; ts
   5 * 60 * 1000
 );
 
+async function isEmbeddableYouTubeVideo(videoId: string): Promise<boolean> {
+  try {
+    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+      `https://www.youtube.com/watch?v=${videoId}`
+    )}&format=json`;
+    const r = await fetch(oembedUrl, {
+      headers: { 'User-Agent': CHROME_UA },
+      signal: AbortSignal.timeout(3000),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
 export function registerYouTubeCatalogRoutes(app: express.Express) {
   app.get('/api/catalog/youtube', async (req, res) => {
     const q = String(req.query.q || '').trim() || 'trailers peliculas 2025 hd';
@@ -88,8 +103,10 @@ export function registerYouTubeCatalogRoutes(app: express.Express) {
           headers: {
             'User-Agent': CHROME_UA,
             'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+            Cookie:
+              'CONSENT=PENDING+987; SOCS=CAESHAgBEhJnd3NfMjAyNDAyMDctMF9SQzIaAmVzIAEaBgiA_LyuBg',
           },
-          signal: AbortSignal.timeout(5500),
+          signal: AbortSignal.timeout(7000),
         }
       );
       if (!ytRes.ok) return res.json({ success: true, videos: [] });
@@ -103,7 +120,7 @@ export function registerYouTubeCatalogRoutes(app: express.Express) {
         data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
           ?.contents || [];
 
-      const videos: YouTubeCatalogItem[] = [];
+      const candidates: YouTubeCatalogItem[] = [];
       for (const sec of sections) {
         const items = sec?.itemSectionRenderer?.contents || [];
         for (const item of items) {
@@ -114,7 +131,7 @@ export function registerYouTubeCatalogRoutes(app: express.Express) {
             vr.ownerText?.runs?.[0]?.text || vr.longBylineText?.runs?.[0]?.text || 'YouTube';
           const duration = vr.lengthText?.simpleText || 'LIVE';
           const views = vr.shortViewCountText?.simpleText || vr.viewCountText?.simpleText || '';
-          videos.push({
+          candidates.push({
             id: `yt-${vr.videoId}`,
             videoId: vr.videoId,
             title,
@@ -124,12 +141,26 @@ export function registerYouTubeCatalogRoutes(app: express.Express) {
             thumbnail: `https://i.ytimg.com/vi/${vr.videoId}/hqdefault.jpg`,
             url: `https://www.youtube.com/watch?v=${vr.videoId}`,
           });
-          if (videos.length >= 18) break;
+          if (candidates.length >= 8) break;
         }
-        if (videos.length >= 18) break;
+        if (candidates.length >= 8) break;
       }
 
-      ytSearchCache.set(q.toLowerCase(), { videos, ts: Date.now() });
+      const oembedChecks = await Promise.allSettled(
+        candidates.map((c) => isEmbeddableYouTubeVideo(c.videoId))
+      );
+      const verified = candidates
+        .filter((_, idx) => {
+          const check = oembedChecks[idx];
+          return check?.status === 'fulfilled' && check.value === true;
+        })
+        .slice(0, 6);
+
+      const videos = verified.length > 0 ? verified : candidates.slice(0, 6);
+
+      if (videos.length > 0) {
+        ytSearchCache.set(q.toLowerCase(), { videos, ts: Date.now() });
+      }
       res.json({ success: true, videos });
     } catch (err) {
       logger.warn({ err, q }, 'youtube_catalog_search_error');

@@ -11,6 +11,7 @@ import type { WorkerAuditResponse, WorkerCompileResponse } from './labCompilerWo
 import { buildSandboxSrcDoc } from './sandboxRuntimeSource';
 
 export const SANDBOX_WATCHDOG_MS = 1500;
+const COMPILE_WATCHDOG_MS = 6500;
 const MAX_RUNS_PER_WORKER = 15;
 
 let cachedVendorBundle: string | null = null;
@@ -273,7 +274,7 @@ export class LabExecutionController {
         abortCtrl.signal.removeEventListener('abort', onAbort);
         this.terminateCompilerWorker();
         reject(new Error('WATCHDOG_1500MS_COMPILE'));
-      }, SANDBOX_WATCHDOG_MS);
+      }, COMPILE_WATCHDOG_MS);
 
       const onMsg = (ev: MessageEvent<WorkerCompileResponse>) => {
         if (!ev.data || ev.data.type !== 'compiled' || ev.data.runId !== params.runId) return;
@@ -311,7 +312,7 @@ export class LabExecutionController {
       return {
         ok: false,
         reason: 'watchdog_1500ms',
-        errorMessage: 'Compilación abortada tras superar 1.500 ms.',
+        errorMessage: 'Compilación abortada tras superar 6.500 ms.',
         audit: {
           passed: false,
           blockers: [],

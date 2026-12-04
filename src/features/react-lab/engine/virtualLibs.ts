@@ -323,7 +323,7 @@ interface Map<K, V> {
   [Symbol.iterator](): IterableIterator<[K, V]>;
 }
 interface MapConstructor {
-  new <K = any, V = any>(entries?: readonly (readonly [K, V])[] | null): Map<K, V>;
+  new <K = any, V = any>(entries?: Iterable<readonly [K, V]> | null): Map<K, V>;
 }
 declare var Map: MapConstructor;
 
@@ -339,7 +339,7 @@ interface Set<T> {
   [Symbol.iterator](): IterableIterator<T>;
 }
 interface SetConstructor {
-  new <T = any>(values?: readonly T[] | null): Set<T>;
+  new <T = any>(values?: Iterable<T> | null): Set<T>;
 }
 declare var Set: SetConstructor;
 
@@ -628,7 +628,9 @@ declare namespace React {
     key: Key | null;
   }
   export type PropsWithChildren<P = {}> = P & { children?: ReactNode };
-  export type FC<P = {}> = (props: PropsWithChildren<P>) => ReactNode;
+  export type FC<P = {}> = ((props: PropsWithChildren<P>) => ReactNode) & {
+    displayName?: string;
+  };
   export type ComponentType<P = {}> = FC<P>;
   export type SetStateAction<S> = S | ((prevState: S) => S);
   export type Dispatch<A> = (value: A) => void;
@@ -860,6 +862,7 @@ declare module '@lab/test' {
     change(element: HTMLElement, init: { target: { value?: string; checked?: boolean } }): void;
     keyDown(element: HTMLElement, init: { key: string; code?: string; ctrlKey?: boolean; shiftKey?: boolean }): void;
     submit(element: HTMLElement): void;
+    scroll(element: HTMLElement, init?: { target?: { scrollTop?: number; scrollLeft?: number } }): void;
   };
   export function waitFor(callback: () => void | Promise<void>, opts?: { timeout?: number }): Promise<void>;
   export function cleanup(): void;

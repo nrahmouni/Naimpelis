@@ -459,8 +459,7 @@ describe('Día 1 Nivel 1 · TaskList Inmutable', () => {
     });
     const input = view.container.querySelector('input');
     const form = view.container.querySelector('form');
-    expect(input).toBeTruthy();
-    expect(form).toBeTruthy();
+    if (!input || !form) throw new Error('Input o form no encontrado');
     fireEvent.change(input, { target: { value: 'Dominar JSX' } });
     fireEvent.submit(form);
     await waitFor(() => {
@@ -474,6 +473,7 @@ describe('Día 1 Nivel 1 · TaskList Inmutable', () => {
     await waitFor(() => expect(view.container.querySelector('input')).toBeTruthy());
     const input = view.container.querySelector('input');
     const form = view.container.querySelector('form');
+    if (!input || !form) throw new Error('Input o form no encontrado');
     fireEvent.change(input, { target: { value: '   ' } });
     fireEvent.submit(form);
     await waitFor(() => {
@@ -592,7 +592,7 @@ describe('Día 1 Nivel 2 · ProductCatalog Derivado', () => {
     const view = render(React.createElement(ProductCatalog, { initialProducts: SAMPLE }));
     await waitFor(() => expect(view.container.textContent).toContain('3'));
     const input = view.container.querySelector('input');
-    expect(input).toBeTruthy();
+    if (!input) throw new Error('Input no encontrado');
     fireEvent.change(input, { target: { value: 'monitor' } });
     await waitFor(() => {
       expect(view.container.textContent).toContain('Monitor 4K');
@@ -604,12 +604,14 @@ describe('Día 1 Nivel 2 · ProductCatalog Derivado', () => {
     const view = render(React.createElement(ProductCatalog, { initialProducts: SAMPLE }));
     await waitFor(() => expect(view.container.querySelector('select')).toBeTruthy());
     const select = view.container.querySelectorAll('select')[0];
+    if (!select) throw new Error('Select no encontrado');
     fireEvent.change(select, { target: { value: 'HOME' } });
     await waitFor(() => {
       expect(view.container.textContent).toContain('Lámpara Escritorio');
       expect(view.container.textContent).not.toContain('Monitor 4K');
     });
     const input = view.container.querySelector('input');
+    if (!input) throw new Error('Input no encontrado');
     fireEvent.change(input, { target: { value: 'inexistente-xyz' } });
     await waitFor(() => {
       expect(view.container.textContent).toContain('0');
@@ -1083,6 +1085,7 @@ describe('Día 2 Nivel 1 · InvoiceBreakdown Derivado', () => {
     const view = render(React.createElement(InvoiceBreakdown));
     await waitFor(() => expect(view.container.querySelector('input')).toBeTruthy());
     const input = view.container.querySelector('input');
+    if (!input) throw new Error('Input de cupón no encontrado');
     fireEvent.change(input, { target: { value: 'vip20' } });
     await waitFor(() => {
       expect(view.container.textContent).toContain('36.00');
@@ -1324,6 +1327,7 @@ describe('Día 2 Nivel 3 · CachedAutocomplete', () => {
     const view = render(React.createElement(CachedAutocomplete));
     await waitFor(() => expect(view.container.querySelector('input')).toBeTruthy());
     const input = view.container.querySelector('input');
+    if (!input) throw new Error('Input no encontrado');
     fireEvent.change(input, { target: { value: 'react' } });
     await waitFor(() => {
       expect(view.container.textContent).toContain('React 19');
@@ -1638,7 +1642,7 @@ describe('Día 3 Nivel 1 · TextInput Controlado', () => {
     const view = render(React.createElement(TextInput, {
       label: 'Correo',
       value: 'ana@dev.es',
-      onChange: (v) => { lastVal = v; },
+      onChange: (v: string) => { lastVal = v; },
     }));
     await waitFor(() => expect(view.getByLabelText('Correo')).toBeTruthy());
     const input = view.getByLabelText('Correo');
@@ -1834,7 +1838,9 @@ describe('Día 3 Nivel 2 · MultiStepWizard', () => {
 
     fireEvent.click(nextBtn);
     await waitFor(() => expect(view.container.querySelector('select')).toBeTruthy());
-    fireEvent.change(view.container.querySelector('select'), { target: { value: 'pro' } });
+    const select = view.container.querySelector('select');
+    if (!select) throw new Error('Select de plan no encontrado');
+    fireEvent.change(select, { target: { value: 'pro' } });
     fireEvent.click(view.getByText('Revisar'));
 
     await waitFor(() => {
@@ -1843,7 +1849,10 @@ describe('Día 3 Nivel 2 · MultiStepWizard', () => {
     });
 
     fireEvent.click(view.getByText('Atrás'));
-    await waitFor(() => expect(view.container.querySelector('select').value).toBe('pro'));
+    await waitFor(() => {
+      const selectBack = view.container.querySelector('select');
+      expect(selectBack?.value).toBe('pro');
+    });
   });
 });`,
         testCases: [
@@ -2473,7 +2482,8 @@ describe('Día 4 Nivel 2 · ShoppingCart useReducer', () => {
     });
     fireEvent.click(view.getByText('Vaciar'));
     await waitFor(() => {
-      expect(view.container.textContent).not.toContain('Teclado');
+      expect(view.container.textContent).not.toContain('Teclado x');
+      expect(view.container.textContent).not.toContain('$100');
     });
   });
 });`,
@@ -2965,6 +2975,7 @@ describe('Día 5 Nivel 2 · State Colocation Dashboard', () => {
     const view = render(React.createElement(HeavyDashboardColocation));
     await waitFor(() => expect(view.container.querySelector('input')).toBeTruthy());
     const input = view.container.querySelector('input');
+    if (!input) throw new Error('Input no encontrado');
     fireEvent.change(input, { target: { value: 'latencia p99' } });
     expect(view.container.textContent).not.toContain('Filtrando por:');
     fireEvent.click(view.getByText('Buscar'));

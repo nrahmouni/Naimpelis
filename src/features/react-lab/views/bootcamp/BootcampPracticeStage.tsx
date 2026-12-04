@@ -169,7 +169,12 @@ export const BootcampPracticeStage: React.FC<BootcampPracticeStageProps> = memo(
           </div>
 
           <div className="flex items-center gap-2">
-            <FloatingYouTubeHelper day={activeActivity.day} topicKeyword={activeActivity.competencyTag} />
+            <FloatingYouTubeHelper
+              day={activeActivity.day}
+              topicKeyword={activeActivity.title
+                .replace(/^(Calentamiento|Producción|Optimización)\s*\(Nivel\s*\d+\)\s*·\s*/i, '')
+                .replace(/^Nivel\s*\d+\s*:\s*/i, '')}
+            />
           </div>
         </div>
 

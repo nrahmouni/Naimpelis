@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { ANGULAR_REACT_6_DAYS_CURRICULUM } from '../../src/features/react-lab/data/angularBridgeCurriculum';
 import { BOOTCAMP_SESSIONS } from '../../src/features/react-lab/data/bootcampCurriculum';
 import { auditProjectAst } from '../../src/features/react-lab/engine/astAuditor';
+import { compileVirtualProjectSync } from '../../src/features/react-lab/engine/labCompilerWorker';
 
 describe('Angular-to-React 6-Day Curriculum & Mental Bridge Verification', () => {
   it('defines strictly 6 structured days with durations between 60 and 120 minutes', () => {
@@ -56,14 +57,20 @@ describe('Angular-to-React 6-Day Curriculum & Mental Bridge Verification', () =>
         assert.ok(!/:\s*any\b/.test(tc.solutionCode), `${expectedKey} solutionCode contains explicit any`);
         assert.ok(!/\balert\s*\(/.test(tc.solutionCode), `${expectedKey} solutionCode contains alert()`);
 
-        const audit = auditProjectAst({
+        const compiled = compileVirtualProjectSync(expectedKey, {
           'App.tsx': tc.solutionCode,
           'suite.test.ts': tc.testCode,
         });
+        const tsErrors = compiled.diagnostics.filter((d) => d.category === 'error');
         assert.equal(
-          audit.blockers.length,
+          tsErrors.length,
           0,
-          `${expectedKey} failed AST audit: ${audit.blockers.map((b) => `${b.rule}:${b.line}:${b.message}`).join(' | ')}`
+          `${expectedKey} failed strict TypeScript compilation: ${tsErrors.map((e) => `${e.file}:${e.line}:${e.column} ${e.message}`).join(' | ')}`
+        );
+        assert.equal(
+          compiled.audit.blockers.length,
+          0,
+          `${expectedKey} failed AST audit: ${compiled.audit.blockers.map((b) => `${b.rule}:${b.line}:${b.message}`).join(' | ')}`
         );
       });
     });
