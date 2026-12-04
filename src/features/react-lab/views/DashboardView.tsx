@@ -1,5 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { memo, useCallback, useMemo } from 'react';
 import type { ReactLabPersistedState } from '../../../shared/reactLabMerge';
+import {
+  CompetencyMatrixList,
+  ImprovementAreaCallout,
+  STAGE_STATUS_META,
+} from '../components/AcademyWidgets';
 import {
   AcademyButton,
   AcademyCard,
@@ -9,7 +14,8 @@ import {
 } from '../components/ui';
 import { BOOTCAMP_SESSIONS } from '../data/bootcampCurriculum';
 import { computeRealAnalyticsSummary } from '../engine/analyticsAggregator';
-import { buildHomeGuidance, type StageCompletionStatus } from '../engine/guidanceEngine';
+import { buildHomeGuidance } from '../engine/guidanceEngine';
+import { stripBootcampSessionPrefix } from '../engine/navigationModel';
 import type { ChallengeScenario, LabTabId } from '../types';
 
 interface DashboardViewProps {
@@ -19,16 +25,7 @@ interface DashboardViewProps {
   onOpenChallenge: (challengeId: string) => void;
 }
 
-const STAGE_STATUS_META: Record<
-  StageCompletionStatus,
-  { label: string; tone: 'neutral' | 'accent' | 'success' }
-> = {
-  completed: { label: 'Completado', tone: 'success' },
-  in_progress: { label: 'En progreso', tone: 'accent' },
-  incomplete: { label: 'Pendiente', tone: 'neutral' },
-};
-
-export const DashboardView: React.FC<DashboardViewProps> = ({
+export const DashboardView: React.FC<DashboardViewProps> = memo(({
   labState,
   challenges,
   onNavigateTab,
@@ -49,13 +46,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [labState.learningHistory]
   );
 
-  const handlePrimaryCta = () => {
+  const handlePrimaryCta = useCallback(() => {
     if (guidance.primaryAction.challengeId) {
       onOpenChallenge(guidance.primaryAction.challengeId);
       return;
     }
     onNavigateTab(guidance.primaryAction.targetTab);
-  };
+  }, [guidance.primaryAction, onNavigateTab, onOpenChallenge]);
+
+  const handleOpenBootcamp = useCallback(() => {
+    onNavigateTab('bootcamp');
+  }, [onNavigateTab]);
 
   const dailyGoalPct = Math.min(
     100,
@@ -85,7 +86,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </AcademyButton>
             <button
               type="button"
-              onClick={() => onNavigateTab('bootcamp')}
+              onClick={handleOpenBootcamp}
               className="text-xs font-medium rl-text-secondary underline-offset-4 hover:underline"
             >
               Explorar ruta Bootcamp 6D →
@@ -125,12 +126,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 key={stage.id}
                 type="button"
-                onClick={() => onNavigateTab('bootcamp')}
-                style={{
-                  borderColor: isRecommended ? 'var(--rl-accent)' : 'var(--rl-border)',
-                  backgroundColor: 'var(--rl-bg-elevated)',
-                }}
-                className="rounded-xl border p-3.5 text-left transition-colors hover:opacity-95 space-y-2"
+                onClick={handleOpenBootcamp}
+                style={{ borderColor: isRecommended ? 'var(--rl-accent)' : 'var(--rl-border)' }}
+                className="rl-interactive-tile rounded-xl border p-3.5 text-left space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-xs font-semibold rl-text-primary">
@@ -148,26 +146,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Compact 6-Day Step Strip */}
-        <div
-          style={{ borderTop: '1px solid var(--rl-border)' }}
-          className="pt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
-        >
+        <div className="rl-border-t pt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {BOOTCAMP_SESSIONS.map((ses) => {
             const rec = labState.bootcamp?.sessions?.[String(ses.day)];
             const passed = Boolean(rec?.passed);
             const active = ses.day === guidance.activeBootcampDay;
             const unlocked = Boolean(rec?.unlocked) || ses.day === 1;
-            const shortTitle = ses.title.replace(/^Sesión \d+\s*·\s*/i, '');
+            const shortTitle = stripBootcampSessionPrefix(ses.title);
             return (
               <button
                 key={ses.day}
                 type="button"
-                onClick={() => onNavigateTab('bootcamp')}
-                style={{
-                  borderColor: active ? 'var(--rl-accent)' : 'var(--rl-border)',
-                  backgroundColor: active ? 'var(--rl-accent-soft)' : 'transparent',
-                }}
-                className="rounded-lg border px-3 py-2 text-left transition-colors hover:opacity-95"
+                onClick={handleOpenBootcamp}
+                className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                  active ? 'rl-tab-btn-active' : 'rl-interactive-tile bg-transparent'
+                }`}
               >
                 <div className="flex items-center justify-between font-mono text-[11px]">
                   <span className="font-semibold rl-text-primary">Día {ses.day}</span>
@@ -218,11 +211,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 key={obj.id}
                 type="button"
                 onClick={() => onNavigateTab(obj.targetTab)}
-                style={{
-                  borderColor: 'var(--rl-border)',
-                  backgroundColor: 'var(--rl-bg-elevated)',
-                }}
-                className="flex w-full items-start justify-between gap-3 rounded-lg border p-3 text-left transition-colors hover:opacity-95"
+                className="rl-interactive-tile flex w-full items-start justify-between gap-3 rounded-lg border p-3 text-left"
               >
                 <div className="space-y-0.5">
                   <div className="text-xs font-medium rl-text-primary">{obj.label}</div>
@@ -258,45 +247,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
 
-          {/* Highlighted Area to Improve */}
-          <div
-            style={{
-              backgroundColor: 'var(--rl-bg-elevated)',
-              borderColor: 'var(--rl-border-strong)',
-            }}
-            className="flex flex-col gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between"
-          >
-            <div className="space-y-1">
-              <div className="text-[11px] font-medium" style={{ color: 'var(--rl-warning-text)' }}>
-                {guidance.improvementArea.focusTag}
-              </div>
-              <div className="text-xs font-semibold rl-text-primary">
-                {guidance.improvementArea.title}
-              </div>
-              <p className="text-[11px] rl-text-secondary">
-                {guidance.improvementArea.explanation}
-              </p>
-            </div>
-            <AcademyButton
-              variant="secondary"
-              size="sm"
-              onClick={() => onNavigateTab(guidance.improvementArea.targetTab)}
-            >
-              {guidance.improvementArea.ctaLabel}
-            </AcademyButton>
-          </div>
+          <ImprovementAreaCallout
+            recommendation={guidance.improvementArea}
+            onNavigateTab={onNavigateTab}
+          />
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 pt-1">
-            {analytics.competencyBreakdown.map((comp) => (
-              <ProgressBar
-                key={comp.axis}
-                label={comp.label}
-                value={comp.score}
-                tone={comp.score >= 70 ? 'success' : comp.score >= 40 ? 'accent' : 'neutral'}
-                heightClass="h-1.5"
-              />
-            ))}
-          </div>
+          <CompetencyMatrixList
+            breakdown={analytics.competencyBreakdown}
+            heightClass="h-1.5"
+            className="grid grid-cols-1 gap-3 sm:grid-cols-2 pt-1"
+          />
         </AcademyCard>
       </div>
 
@@ -325,14 +285,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             title="Aún no hay actividad registrada"
             description="Cuando completes tu primera lección, diagnóstico o reto en sandbox verás aquí tus puntuaciones reales y tu evolución."
             actionLabel="Ir al Bootcamp Día 1"
-            onAction={() => onNavigateTab('bootcamp')}
+            onAction={handleOpenBootcamp}
           />
         ) : (
-          <div className="divide-y" style={{ borderColor: 'var(--rl-border)' }}>
+          <div className="rl-divide-y">
             {recentEvents.map((ev) => (
               <div
                 key={ev.id}
-                style={{ borderColor: 'var(--rl-border)' }}
                 className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
               >
                 <div className="min-w-0 space-y-0.5">
@@ -356,4 +315,5 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </AcademyCard>
     </div>
   );
-};
+});
+DashboardView.displayName = 'DashboardView';

@@ -142,6 +142,113 @@
   color: var(--rl-text-muted);
 }
 
+/* Zero-allocation semantic utility classes for tones, tabs, borders, and interactive tiles */
+.rtv-react-lab-root .rl-border-t {
+  border-top: 1px solid var(--rl-border);
+}
+
+.rtv-react-lab-root .rl-border-b {
+  border-bottom: 1px solid var(--rl-border);
+}
+
+.rtv-react-lab-root .rl-divide-y > :not(:first-child) {
+  border-top: 1px solid var(--rl-border);
+}
+
+.rtv-react-lab-root .rl-tone-neutral {
+  color: var(--rl-text-secondary);
+  background-color: var(--rl-bg-elevated);
+  border-color: var(--rl-border);
+}
+
+.rtv-react-lab-root .rl-tone-accent {
+  color: var(--rl-accent-text);
+  background-color: var(--rl-accent-soft);
+  border-color: var(--rl-accent);
+}
+
+.rtv-react-lab-root .rl-tone-success {
+  color: var(--rl-success-text);
+  background-color: var(--rl-success-soft);
+  border-color: var(--rl-success);
+}
+
+.rtv-react-lab-root .rl-tone-warning {
+  color: var(--rl-warning-text);
+  background-color: var(--rl-warning-soft);
+  border-color: var(--rl-warning);
+}
+
+.rtv-react-lab-root .rl-tone-danger {
+  color: var(--rl-danger-text);
+  background-color: var(--rl-danger-soft);
+  border-color: var(--rl-danger);
+}
+
+.rtv-react-lab-root .rl-progress-track {
+  background-color: var(--rl-bg-elevated);
+}
+
+.rtv-react-lab-root .rl-progress-fill-accent,
+.rtv-react-lab-root .rl-progress-fill-neutral {
+  background-color: var(--rl-accent);
+}
+
+.rtv-react-lab-root .rl-progress-fill-success {
+  background-color: var(--rl-success);
+}
+
+.rtv-react-lab-root .rl-progress-fill-warning {
+  background-color: var(--rl-warning);
+}
+
+.rtv-react-lab-root .rl-progress-fill-danger {
+  background-color: var(--rl-danger);
+}
+
+.rtv-react-lab-root .rl-tab-btn {
+  background-color: transparent;
+  color: var(--rl-text-secondary);
+  border-color: transparent;
+}
+
+.rtv-react-lab-root .rl-tab-btn:hover:not(:disabled) {
+  color: var(--rl-text-primary);
+}
+
+.rtv-react-lab-root .rl-tab-btn-active {
+  background-color: var(--rl-accent-soft);
+  color: var(--rl-accent-text);
+  border-color: var(--rl-accent);
+}
+
+.rtv-react-lab-root .rl-interactive-tile {
+  background-color: var(--rl-bg-elevated);
+  border-color: var(--rl-border);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.rtv-react-lab-root .rl-interactive-tile:hover:not(:disabled) {
+  border-color: var(--rl-border-strong);
+}
+
+.rtv-react-lab-root .rl-interactive-tile-active {
+  background-color: var(--rl-accent-soft);
+  border-color: var(--rl-accent);
+}
+
+.rtv-react-lab-root .rl-pill-btn {
+  background-color: var(--rl-bg-elevated);
+  color: var(--rl-text-secondary);
+  border-color: var(--rl-border);
+}
+
+.rtv-react-lab-root .rl-pill-btn-active {
+  background-color: var(--rl-accent);
+  color: var(--rl-accent-contrast);
+  border-color: var(--rl-accent);
+}
+
 /* Light-mode compatibility layer for legacy utility classes inside deep secondary views */
 .rtv-react-lab-root.rl-theme-light .text-slate-50,
 .rtv-react-lab-root.rl-theme-light .text-slate-100,

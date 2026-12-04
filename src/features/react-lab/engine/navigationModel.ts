@@ -173,82 +173,103 @@ export const PROGRESS_SUBVIEWS: ReadonlyArray<{
   },
 ];
 
+export interface SectionSubViewConfig {
+  ariaLabel: string;
+  items: ReadonlyArray<{
+    id: string;
+    tab: LabTabId | 'selfcheck';
+    label: string;
+    shortDesc: string;
+  }>;
+}
+
+export const SECTION_SUBVIEWS_CONFIG: Partial<
+  Record<PrimarySectionId, SectionSubViewConfig>
+> = {
+  learning: {
+    ariaLabel: 'Módulos de Mi Aprendizaje',
+    items: LEARNING_SUBVIEWS,
+  },
+  lab: {
+    ariaLabel: 'Herramientas de Ingeniería',
+    items: LAB_SUBVIEWS,
+  },
+  progress: {
+    ariaLabel: 'Secciones de Mi Progreso',
+    items: PROGRESS_SUBVIEWS,
+  },
+};
+
+export const SECTION_DEFAULT_TAB: Readonly<Record<PrimarySectionId, LabTabId>> = {
+  home: 'dashboard',
+  learning: 'bootcamp',
+  lab: 'lab',
+  progress: 'analytics',
+};
+
+const SELFCHECK_DESTINATION: NavigationDestination = {
+  section: 'lab',
+  subView: 'selfcheck',
+  legacyTab: 'lab',
+  isSelfCheck: true,
+};
+
+const TAB_TO_DESTINATION: Readonly<Record<LabTabId, NavigationDestination>> = {
+  dashboard: { section: 'home', subView: 'overview', legacyTab: 'dashboard' },
+  bootcamp: { section: 'learning', subView: 'bootcamp', legacyTab: 'bootcamp' },
+  learn: { section: 'learning', subView: 'curriculum', legacyTab: 'learn' },
+  drills: { section: 'learning', subView: 'drills', legacyTab: 'drills' },
+  quiz: { section: 'learning', subView: 'exams', legacyTab: 'quiz' },
+  interviewer: { section: 'learning', subView: 'interviews', legacyTab: 'interviewer' },
+  simulacro: { section: 'learning', subView: 'assessment', legacyTab: 'simulacro' },
+  lab: { section: 'lab', subView: 'workspace', legacyTab: 'lab' },
+  challenges: { section: 'lab', subView: 'challenges', legacyTab: 'challenges' },
+  'state-lab': { section: 'lab', subView: 'state-lab', legacyTab: 'state-lab' },
+  'architecture-lab': {
+    section: 'lab',
+    subView: 'architecture-lab',
+    legacyTab: 'architecture-lab',
+  },
+  analytics: { section: 'progress', subView: 'overview', legacyTab: 'analytics' },
+  history: { section: 'progress', subView: 'history', legacyTab: 'history' },
+  settings: { section: 'progress', subView: 'settings', legacyTab: 'settings' },
+  progress: { section: 'progress', subView: 'settings', legacyTab: 'settings' },
+};
+
+const KNOWN_TABS: ReadonlySet<string> = new Set<LabTabId>(
+  Object.keys(TAB_TO_DESTINATION) as LabTabId[]
+);
+
 export function resolveNavigationDestination(
   tab: LabTabId,
   subRoute: 'lab' | 'selfcheck' = 'lab'
 ): NavigationDestination {
   if (subRoute === 'selfcheck') {
-    return {
-      section: 'lab',
-      subView: 'selfcheck',
-      legacyTab: 'lab',
-      isSelfCheck: true,
-    };
+    return SELFCHECK_DESTINATION;
   }
-
-  switch (tab) {
-    case 'dashboard':
-      return { section: 'home', subView: 'overview', legacyTab: 'dashboard' };
-    case 'bootcamp':
-      return { section: 'learning', subView: 'bootcamp', legacyTab: 'bootcamp' };
-    case 'learn':
-      return { section: 'learning', subView: 'curriculum', legacyTab: 'learn' };
-    case 'drills':
-      return { section: 'learning', subView: 'drills', legacyTab: 'drills' };
-    case 'quiz':
-      return { section: 'learning', subView: 'exams', legacyTab: 'quiz' };
-    case 'interviewer':
-      return { section: 'learning', subView: 'interviews', legacyTab: 'interviewer' };
-    case 'simulacro':
-      return { section: 'learning', subView: 'assessment', legacyTab: 'simulacro' };
-    case 'lab':
-      return { section: 'lab', subView: 'workspace', legacyTab: 'lab' };
-    case 'challenges':
-      return { section: 'lab', subView: 'challenges', legacyTab: 'challenges' };
-    case 'state-lab':
-      return { section: 'lab', subView: 'state-lab', legacyTab: 'state-lab' };
-    case 'architecture-lab':
-      return { section: 'lab', subView: 'architecture-lab', legacyTab: 'architecture-lab' };
-    case 'analytics':
-      return { section: 'progress', subView: 'overview', legacyTab: 'analytics' };
-    case 'history':
-      return { section: 'progress', subView: 'history', legacyTab: 'history' };
-    case 'progress':
-    case 'settings':
-      return { section: 'progress', subView: 'settings', legacyTab: 'settings' };
-    default:
-      return { section: 'home', subView: 'overview', legacyTab: 'dashboard' };
-  }
+  return TAB_TO_DESTINATION[tab] || TAB_TO_DESTINATION.dashboard;
 }
 
 export function resolveInitialTabFromSearch(
   search: string,
   initialChallengeId?: string
 ): LabTabId {
-  const params = new URLSearchParams(search);
-  const tabParam = params.get('tab') as LabTabId | null;
-  const knownTabs: Set<LabTabId> = new Set([
-    'dashboard',
-    'challenges',
-    'bootcamp',
-    'lab',
-    'state-lab',
-    'architecture-lab',
-    'interviewer',
-    'analytics',
-    'history',
-    'settings',
-    'drills',
-    'quiz',
-    'simulacro',
-    'learn',
-    'progress',
-  ]);
-  if (tabParam && knownTabs.has(tabParam)) {
-    return tabParam;
+  if (search) {
+    const params = new URLSearchParams(search);
+    const tabParam = params.get('tab');
+    if (tabParam && KNOWN_TABS.has(tabParam)) {
+      return tabParam as LabTabId;
+    }
+    if (params.get('challenge')) {
+      return 'lab';
+    }
   }
-  if (params.get('challenge') || initialChallengeId) {
-    return 'lab';
-  }
-  return 'dashboard';
+  return initialChallengeId ? 'lab' : 'dashboard';
 }
+
+const SESSION_TITLE_PREFIX_RE = /^Sesión \d+\s*·\s*/i;
+
+export function stripBootcampSessionPrefix(title: string): string {
+  return title.replace(SESSION_TITLE_PREFIX_RE, '');
+}
+

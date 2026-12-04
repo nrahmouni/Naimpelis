@@ -1,8 +1,20 @@
-import React from 'react';
-import type { GoogleAccountBinding, ReactLabPersistedState } from '../../../shared/reactLabMerge';
+import React, { memo, useCallback } from 'react';
+import type {
+  GoogleAccountBinding,
+  LabUserSettings,
+  ReactLabPersistedState,
+} from '../../../shared/reactLabMerge';
 import { AcademyCard } from '../components/ui';
 import type { ChallengeScenario, SyncStatusBadge } from '../types';
 import { ProgressSyncView } from './ProgressSyncView';
+
+const DEFAULT_SETTINGS: LabUserSettings = {
+  dailyGoalMinutes: 90,
+  targetLevel: 'senior',
+  strictNoAiMode: false,
+  compactEditor: false,
+  updatedAt: 0,
+};
 
 interface SettingsViewProps {
   challenges: ChallengeScenario[];
@@ -26,7 +38,7 @@ interface SettingsViewProps {
   onOpenChallenge: (challengeId: string) => void;
 }
 
-export const SettingsView: React.FC<SettingsViewProps> = ({
+export const SettingsView: React.FC<SettingsViewProps> = memo(({
   challenges,
   labState,
   syncStatus,
@@ -42,28 +54,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onImportJson,
   onOpenChallenge,
 }) => {
-  const settings = labState.settings || {
-    dailyGoalMinutes: 90,
-    targetLevel: 'senior' as const,
-    strictNoAiMode: false,
-    compactEditor: false,
-    updatedAt: Date.now(),
-  };
+  const settings = labState.settings || DEFAULT_SETTINGS;
 
-  const patchSettings = (patch: Partial<typeof settings>) => {
-    const now = Date.now();
-    updateLabState(
-      (prev) => ({
-        ...prev,
-        settings: {
-          ...prev.settings,
-          ...patch,
-          updatedAt: now,
-        },
-      }),
-      { immediate: true }
-    );
-  };
+  const patchSettings = useCallback(
+    (patch: Partial<LabUserSettings>) => {
+      const now = Date.now();
+      updateLabState(
+        (prev) => ({
+          ...prev,
+          settings: {
+            ...DEFAULT_SETTINGS,
+            ...prev.settings,
+            ...patch,
+            updatedAt: now,
+          },
+        }),
+        { immediate: true }
+      );
+    },
+    [updateLabState]
+  );
 
   return (
     <div className="mx-auto max-w-[1160px] space-y-6" data-testid="settings-view">
@@ -80,28 +90,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           {onThemeChange && (
-            <div className="flex items-center gap-1.5 rl-surface-elevated rounded-lg p-1">
+            <div
+              role="group"
+              aria-label="Seleccionar tema visual"
+              className="flex items-center gap-1.5 rl-surface-elevated rounded-lg p-1"
+            >
               <button
                 type="button"
+                aria-pressed={theme === 'dark'}
                 onClick={() => onThemeChange('dark')}
-                style={
-                  theme === 'dark'
-                    ? { backgroundColor: 'var(--rl-accent)', color: 'var(--rl-accent-contrast)' }
-                    : { color: 'var(--rl-text-secondary)' }
-                }
-                className="rounded-md px-3 py-1.5 text-xs font-medium"
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  theme === 'dark' ? 'rl-pill-btn-active' : 'rl-btn-ghost'
+                }`}
               >
                 Modo Oscuro
               </button>
               <button
                 type="button"
+                aria-pressed={theme === 'light'}
                 onClick={() => onThemeChange('light')}
-                style={
-                  theme === 'light'
-                    ? { backgroundColor: 'var(--rl-accent)', color: 'var(--rl-accent-contrast)' }
-                    : { color: 'var(--rl-text-secondary)' }
-                }
-                className="rounded-md px-3 py-1.5 text-xs font-medium"
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  theme === 'light' ? 'rl-pill-btn-active' : 'rl-btn-ghost'
+                }`}
               >
                 Modo Claro
               </button>
@@ -109,10 +119,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
         </div>
 
-        <div
-          style={{ borderTop: '1px solid var(--rl-border)' }}
-          className="grid grid-cols-1 gap-4 pt-4 md:grid-cols-2 lg:grid-cols-4"
-        >
+        <div className="rl-border-t grid grid-cols-1 gap-4 pt-4 md:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5">
             <label htmlFor="rl-daily-goal" className="text-xs font-semibold rl-text-primary">
               Objetivo diario (minutos)
@@ -195,4 +202,5 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       />
     </div>
   );
-};
+});
+SettingsView.displayName = 'SettingsView';

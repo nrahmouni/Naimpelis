@@ -1,5 +1,6 @@
 import type {
   BootcampSessionRecord,
+  CompetencyAxis,
   ReactLabPersistedState,
 } from '../../../shared/reactLabMerge';
 import {
@@ -9,6 +10,7 @@ import {
 } from '../data/bootcampCurriculum';
 import type { ChallengeScenario, LabTabId } from '../types';
 import type { AnalyticsSummary } from './analyticsAggregator';
+import { stripBootcampSessionPrefix } from './navigationModel';
 
 export type StageCompletionStatus = 'incomplete' | 'in_progress' | 'completed';
 
@@ -63,17 +65,40 @@ export interface HomeGuidanceSummary {
   dailyObjectives: DailyObjectiveItem[];
 }
 
+interface StageCounters {
+  status: StageCompletionStatus;
+  passedCount: number;
+  attemptedCount: number;
+}
+
+const AXIS_BY_LABEL_FRAGMENT: ReadonlyArray<{ match: string; axis: CompetencyAxis }> = [
+  { match: 'Arquitectura', axis: 'cleanArchitecture' },
+  { match: 'Asincron', axis: 'asincronia' },
+  { match: 'TypeScript', axis: 'tsEstricto' },
+  { match: 'Testing', axis: 'testing' },
+  { match: 'Refactoring', axis: 'refactoring' },
+  { match: 'Auditor', axis: 'auditoriaIa' },
+];
+
+function resolveCompetencyAxis(label: string): CompetencyAxis | null {
+  for (let i = 0; i < AXIS_BY_LABEL_FRAGMENT.length; i += 1) {
+    const entry = AXIS_BY_LABEL_FRAGMENT[i]!;
+    if (label.includes(entry.match)) return entry.axis;
+  }
+  return null;
+}
+
 function summarizeActivityStageStatus(
   specs: BootcampActivitySpec[],
   session: BootcampSessionRecord | undefined
-): { status: StageCompletionStatus; passedCount: number; attemptedCount: number } {
+): StageCounters {
   if (specs.length === 0) {
     return { status: 'completed', passedCount: 0, attemptedCount: 0 };
   }
   let passedCount = 0;
   let attemptedCount = 0;
-  for (const spec of specs) {
-    const rec = session?.activities?.[spec.id];
+  for (let i = 0; i < specs.length; i += 1) {
+    const rec = session?.activities?.[specs[i]!.id];
     if (rec?.status === 'passed') {
       passedCount += 1;
       attemptedCount += 1;
@@ -94,9 +119,16 @@ export function computeBootcampDayStages(
   spec: BootcampSessionSpec,
   record?: BootcampSessionRecord
 ): BootcampDayStageBreakdown {
-  const theoryActs = spec.activities.filter((a) => a.phase === 'theory');
-  const practiceActs = spec.activities.filter((a) => a.phase === 'practice');
-  const examActs = spec.activities.filter((a) => a.phase === 'exam');
+  const theoryActs: BootcampActivitySpec[] = [];
+  const practiceActs: BootcampActivitySpec[] = [];
+  const examActs: BootcampActivitySpec[] = [];
+
+  for (let i = 0; i < spec.activities.length; i += 1) {
+    const act = spec.activities[i]!;
+    if (act.phase === 'theory') theoryActs.push(act);
+    else if (act.phase === 'practice') practiceActs.push(act);
+    else if (act.phase === 'exam') examActs.push(act);
+  }
 
   const theoryStat = summarizeActivityStageStatus(theoryActs, record);
   const practiceStat = summarizeActivityStageStatus(practiceActs, record);
@@ -166,20 +198,22 @@ export function computeBootcampDayStages(
     ? 100
     : Math.round((completedUnits / totalUnits) * 100);
 
-  let recommendedStage: 'theory' | 'practice' | 'exam' | 'review' = 'theory';
+  let recommendedStage: 'theory' | 'practice' | 'exam' | 'review' = 'review';
   if (theoryStat.status !== 'completed') {
     recommendedStage = 'theory';
   } else if (practiceStat.status !== 'completed') {
     recommendedStage = 'practice';
   } else if (examStat.status !== 'completed') {
     recommendedStage = 'exam';
-  } else {
-    recommendedStage = 'review';
   }
 
   const overallStatus: StageCompletionStatus = record?.passed
     ? 'completed'
-    : completedUnits > 0 || theoryStat.attemptedCount > 0 || practiceStat.attemptedCount > 0 || examStat.attemptedCount > 0 || Boolean(record?.startedAt)
+    : completedUnits > 0 ||
+        theoryStat.attemptedCount > 0 ||
+        practiceStat.attemptedCount > 0 ||
+        examStat.attemptedCount > 0 ||
+        Boolean(record?.startedAt)
       ? 'in_progress'
       : 'incomplete';
 
@@ -192,16 +226,37 @@ export function computeBootcampDayStages(
   };
 }
 
-export function computeNextStepRecommendation(
-  state: ReactLabPersistedState,
-  challenges: ChallengeScenario[],
-  analytics: AnalyticsSummary
-): GuidedRecommendation {
+interface ActiveDayContext {
+  activeDay: 1 | 2 | 3 | 4 | 5 | 6;
+  activeSpec: BootcampSessionSpec;
+  activeRecord: BootcampSessionRecord | undefined;
+  activeDayBreakdown: BootcampDayStageBreakdown;
+  cleanSessionTitle: string;
+}
+
+function resolveActiveDayContext(state: ReactLabPersistedState): ActiveDayContext {
   const bootcamp = state.bootcamp;
   const activeDay = (bootcamp?.activeSessionDay || 1) as 1 | 2 | 3 | 4 | 5 | 6;
   const activeSpec = BOOTCAMP_SESSIONS.find((s) => s.day === activeDay) || BOOTCAMP_SESSIONS[0]!;
   const activeRecord = bootcamp?.sessions?.[String(activeDay)];
-  const activeStages = computeBootcampDayStages(activeSpec, activeRecord);
+  const activeDayBreakdown = computeBootcampDayStages(activeSpec, activeRecord);
+  return {
+    activeDay,
+    activeSpec,
+    activeRecord,
+    activeDayBreakdown,
+    cleanSessionTitle: stripBootcampSessionPrefix(activeSpec.title),
+  };
+}
+
+function computeNextStepFromContext(
+  state: ReactLabPersistedState,
+  challenges: ChallengeScenario[],
+  analytics: AnalyticsSummary,
+  ctx: ActiveDayContext
+): GuidedRecommendation {
+  const bootcamp = state.bootcamp;
+  const { activeDay, activeRecord, activeDayBreakdown, cleanSessionTitle } = ctx;
 
   if (!bootcamp?.enrolled) {
     return {
@@ -214,15 +269,15 @@ export function computeNextStepRecommendation(
     };
   }
 
-  // If the current bootcamp day is still active and unfinished
   if (!activeRecord?.passed) {
-    const stageMeta = activeStages.stages.find((st) => st.id === activeStages.recommendedStage)!;
-    const isStarted = activeStages.overallStatus === 'in_progress';
-    const cleanTitle = activeSpec.title.replace(/^Sesión \d+\s*·\s*/i, '');
+    const stageMeta = activeDayBreakdown.stages.find(
+      (st) => st.id === activeDayBreakdown.recommendedStage
+    )!;
+    const isStarted = activeDayBreakdown.overallStatus === 'in_progress';
     return {
       title: `${isStarted ? 'Continúa' : 'Inicia'} Día ${activeDay}: ${stageMeta.title}`,
       explanation: isStarted
-        ? `Llevas un ${activeStages.completionPct}% del Día ${activeDay} (${cleanTitle}). Completar la etapa ${stageMeta.code} (${stageMeta.title}) desbloquea el siguiente tramo.`
+        ? `Llevas un ${activeDayBreakdown.completionPct}% del Día ${activeDay} (${cleanSessionTitle}). Completar la etapa ${stageMeta.code} (${stageMeta.title}) desbloquea el siguiente tramo.`
         : `El Día ${activeDay} está desbloqueado y listo. Empieza con la etapa de ${stageMeta.title} (${stageMeta.targetMinutes} min estimados).`,
       ctaLabel: isStarted
         ? `Reanudar Día ${activeDay} · ${stageMeta.title}`
@@ -232,12 +287,11 @@ export function computeNextStepRecommendation(
     };
   }
 
-  // All 6 days passed or current day passed -> inspect next challenge or weakest area
-  if ((state.adaptiveQuiz?.failedQueue?.length || 0) > 0) {
-    const n = state.adaptiveQuiz.failedQueue.length;
+  const failedCount = state.adaptiveQuiz?.failedQueue?.length || 0;
+  if (failedCount > 0) {
     return {
-      title: `Refuerza ${n} pregunta${n > 1 ? 's' : ''} pendiente${n > 1 ? 's' : ''} en el Quiz Adaptativo`,
-      explanation: `Tienes ${n} concepto${n > 1 ? 's' : ''} marcado${n > 1 ? 's' : ''} para repaso espaciado tras fallos anteriores.`,
+      title: `Refuerza ${failedCount} pregunta${failedCount > 1 ? 's' : ''} pendiente${failedCount > 1 ? 's' : ''} en el Quiz Adaptativo`,
+      explanation: `Tienes ${failedCount} concepto${failedCount > 1 ? 's' : ''} marcado${failedCount > 1 ? 's' : ''} para repaso espaciado tras fallos anteriores.`,
       ctaLabel: 'Repasar Fallos Ahora',
       targetTab: 'quiz',
       focusTag: 'Corrección de errores',
@@ -247,17 +301,13 @@ export function computeNextStepRecommendation(
   const nextChallenge = challenges.find((c) => !state.challengeProgress?.[c.id]?.passed);
   if (nextChallenge) {
     const weakest = analytics.weakestCompetency;
-    const targetedChallenge = weakest
-      ? challenges.find((c) => {
-          const axisMatch =
-            (weakest.label.includes('Arquitectura') && c.competencies.includes('cleanArchitecture')) ||
-            (weakest.label.includes('Asincron') && c.competencies.includes('asincronia')) ||
-            (weakest.label.includes('TypeScript') && c.competencies.includes('tsEstricto')) ||
-            (weakest.label.includes('Testing') && c.competencies.includes('testing')) ||
-            (weakest.label.includes('Refactoring') && c.competencies.includes('refactoring'));
-          return axisMatch && !state.challengeProgress?.[c.id]?.passed;
-        }) || nextChallenge
-      : nextChallenge;
+    const weakestAxis = weakest ? resolveCompetencyAxis(weakest.label) : null;
+    const targetedChallenge =
+      (weakestAxis &&
+        challenges.find(
+          (c) => c.competencies.includes(weakestAxis) && !state.challengeProgress?.[c.id]?.passed
+        )) ||
+      nextChallenge;
 
     return {
       title: `Resuelve el reto #${String(targetedChallenge.number).padStart(2, '0')}: ${targetedChallenge.title}`,
@@ -281,36 +331,36 @@ export function computeNextStepRecommendation(
   };
 }
 
-export function buildHomeGuidance(
+export function computeNextStepRecommendation(
   state: ReactLabPersistedState,
   challenges: ChallengeScenario[],
   analytics: AnalyticsSummary
-): HomeGuidanceSummary {
-  const bootcamp = state.bootcamp;
-  const activeDay = (bootcamp?.activeSessionDay || 1) as 1 | 2 | 3 | 4 | 5 | 6;
-  const activeSpec = BOOTCAMP_SESSIONS.find((s) => s.day === activeDay) || BOOTCAMP_SESSIONS[0]!;
-  const activeRecord = bootcamp?.sessions?.[String(activeDay)];
-  const activeDayBreakdown = computeBootcampDayStages(activeSpec, activeRecord);
+): GuidedRecommendation {
+  return computeNextStepFromContext(state, challenges, analytics, resolveActiveDayContext(state));
+}
 
-  const primaryAction = computeNextStepRecommendation(state, challenges, analytics);
-
-  const weakest = analytics.weakestCompetency;
-  let improvementArea: GuidedRecommendation;
-
-  if ((state.adaptiveQuiz?.failedQueue?.length || 0) > 0) {
-    const qCount = state.adaptiveQuiz.failedQueue.length;
-    improvementArea = {
-      title: `${qCount} concepto${qCount > 1 ? 's' : ''} por reforzar en Quiz`,
+function buildImprovementArea(
+  state: ReactLabPersistedState,
+  analytics: AnalyticsSummary
+): GuidedRecommendation {
+  const failedCount = state.adaptiveQuiz?.failedQueue?.length || 0;
+  if (failedCount > 0) {
+    return {
+      title: `${failedCount} concepto${failedCount > 1 ? 's' : ''} por reforzar en Quiz`,
       explanation:
         'Repasar los fallos pendientes consolida el criterio antes de avanzar a retos complejos.',
       ctaLabel: 'Ir al Quiz de Repaso',
       targetTab: 'quiz',
       focusTag: 'Debilidad detectada',
     };
-  } else if (weakest) {
-    const isState = weakest.label.includes('Asincron');
-    const isArch = weakest.label.includes('Arquitectura');
-    improvementArea = {
+  }
+
+  const weakest = analytics.weakestCompetency;
+  if (weakest) {
+    const axis = resolveCompetencyAxis(weakest.label);
+    const isArch = axis === 'cleanArchitecture';
+    const isState = axis === 'asincronia';
+    return {
       title: `${weakest.label} (${weakest.score}/100)`,
       explanation: isArch
         ? 'Refuerza fronteras de dominio, contratos y ADRs en el Architecture Lab.'
@@ -325,24 +375,43 @@ export function buildHomeGuidance(
       targetTab: isArch ? 'architecture-lab' : isState ? 'state-lab' : 'lab',
       focusTag: 'Competencia prioritaria',
     };
-  } else if (analytics.commonMistakes.length > 0) {
-    improvementArea = {
-      title: analytics.commonMistakes[0]!.label,
-      explanation: `Registrado ${analytics.commonMistakes[0]!.count} vez/veces en tu historial reciente.`,
+  }
+
+  if (analytics.commonMistakes.length > 0) {
+    const topMistake = analytics.commonMistakes[0]!;
+    return {
+      title: topMistake.label,
+      explanation: `Registrado ${topMistake.count} vez/veces en tu historial reciente.`,
       ctaLabel: 'Revisar historial y errores',
       targetTab: 'analytics',
       focusTag: 'Patrón a corregir',
     };
-  } else {
-    improvementArea = {
-      title: 'Sin brechas críticas registradas',
-      explanation:
-        'Completa actividades prácticas del Bootcamp o del State/Architecture Lab para calibrar tu matriz real de competencias.',
-      ctaLabel: 'Ver Matriz en Mi Progreso',
-      targetTab: 'analytics',
-      focusTag: 'Diagnóstico inicial',
-    };
   }
+
+  return {
+    title: 'Sin brechas críticas registradas',
+    explanation:
+      'Completa actividades prácticas del Bootcamp o del State/Architecture Lab para calibrar tu matriz real de competencias.',
+    ctaLabel: 'Ver Matriz en Mi Progreso',
+    targetTab: 'analytics',
+    focusTag: 'Diagnóstico inicial',
+  };
+}
+
+export function buildHomeGuidance(
+  state: ReactLabPersistedState,
+  challenges: ChallengeScenario[],
+  analytics: AnalyticsSummary
+): HomeGuidanceSummary {
+  const ctx = resolveActiveDayContext(state);
+  const { activeDay, activeSpec, activeRecord, activeDayBreakdown, cleanSessionTitle } = ctx;
+
+  const primaryAction = computeNextStepFromContext(state, challenges, analytics, ctx);
+  const improvementArea = buildImprovementArea(state, analytics);
+
+  const recommendedStageTitle =
+    activeDayBreakdown.stages.find((s) => s.id === activeDayBreakdown.recommendedStage)?.title ||
+    'Teoría';
 
   const dailyObjectives: DailyObjectiveItem[] = [
     {
@@ -354,9 +423,7 @@ export function buildHomeGuidance(
     },
     {
       id: 'obj-stage',
-      label: `Avanzar Día ${activeDay}: etapa ${
-        activeDayBreakdown.stages.find((s) => s.id === activeDayBreakdown.recommendedStage)?.title || 'Teoría'
-      }`,
+      label: `Avanzar Día ${activeDay}: etapa ${recommendedStageTitle}`,
       detail: `${activeDayBreakdown.completionPct}% del Día ${activeDay} completado`,
       done: Boolean(activeRecord?.passed),
       targetTab: 'bootcamp',
@@ -370,16 +437,19 @@ export function buildHomeGuidance(
     },
   ];
 
-  // Overall completion averages Bootcamp 6 days (50%) + 30 Challenges (50%)
   const bootcampPct = (analytics.bootcampDaysPassed / 6) * 50;
   const challengePct = (analytics.challengesCompleted / Math.max(1, analytics.challengesTotal)) * 50;
   const overallCompletionPct = Math.min(100, Math.round(bootcampPct + challengePct));
 
-  const cleanSessionTitle = activeSpec.title.replace(/^Sesión \d+\s*·\s*/i, '');
-
   return {
-    whereAmI: bootcamp?.enrolled
-      ? `Bootcamp Día ${activeDay} de 6 · ${activeRecord?.passed ? 'Aprobado' : activeDayBreakdown.overallStatus === 'in_progress' ? 'En progreso' : 'Listo para iniciar'}`
+    whereAmI: state.bootcamp?.enrolled
+      ? `Bootcamp Día ${activeDay} de 6 · ${
+          activeRecord?.passed
+            ? 'Aprobado'
+            : activeDayBreakdown.overallStatus === 'in_progress'
+              ? 'En progreso'
+              : 'Listo para iniciar'
+        }`
       : 'Inicio · Bootcamp de 6 días sin comenzar',
     whatAmILearning: cleanSessionTitle,
     overallCompletionPct,

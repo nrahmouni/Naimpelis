@@ -1,25 +1,42 @@
-import React from 'react';
+import React, { memo } from 'react';
 
 export type AcademyTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
+
+const TONE_CLASS: Readonly<Record<AcademyTone, string>> = {
+  neutral: 'rl-tone-neutral',
+  accent: 'rl-tone-accent',
+  success: 'rl-tone-success',
+  warning: 'rl-tone-warning',
+  danger: 'rl-tone-danger',
+};
+
+const PROGRESS_FILL_CLASS: Readonly<Record<AcademyTone, string>> = {
+  neutral: 'rl-progress-fill-neutral',
+  accent: 'rl-progress-fill-accent',
+  success: 'rl-progress-fill-success',
+  warning: 'rl-progress-fill-warning',
+  danger: 'rl-progress-fill-danger',
+};
+
+const DISPLAY_CLASS_RE = /(^|\s)(hidden|block|flex|inline-flex|grid|inline-block)\b/;
 
 export const AcademyCard: React.FC<{
   children: React.ReactNode;
   className?: string;
   elevated?: boolean;
-}> = ({ children, className = '', elevated = false }) => (
-  <div
-    className={`${elevated ? 'rl-surface-elevated' : 'rl-card'} rounded-xl ${className}`}
-  >
+}> = memo(({ children, className = '', elevated = false }) => (
+  <div className={`${elevated ? 'rl-surface-elevated' : 'rl-card'} rounded-xl ${className}`}>
     {children}
   </div>
-);
+));
+AcademyCard.displayName = 'AcademyCard';
 
 export const AcademyButton: React.FC<
   React.ButtonHTMLAttributes<HTMLButtonElement> & {
     variant?: 'primary' | 'secondary' | 'ghost';
     size?: 'sm' | 'md' | 'lg';
   }
-> = ({ variant = 'secondary', size = 'md', className = '', children, ...props }) => {
+> = memo(({ variant = 'secondary', size = 'md', className = '', children, ...props }) => {
   const variantClass =
     variant === 'primary'
       ? 'rl-btn-primary font-semibold'
@@ -32,78 +49,39 @@ export const AcademyButton: React.FC<
       : size === 'lg'
         ? 'px-5 py-3 text-sm'
         : 'px-4 py-2 text-xs';
-  const hasDisplayClass =
-    /(^|\s)(hidden|block|flex|inline-flex|grid|inline-block)\b/.test(className);
+  const displayPrefix = DISPLAY_CLASS_RE.test(className) ? '' : 'inline-flex ';
   return (
     <button
       type="button"
-      className={`${hasDisplayClass ? '' : 'inline-flex '}items-center justify-center gap-2 rounded-lg whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${variantClass} ${sizeClass} ${className}`}
+      className={`${displayPrefix}items-center justify-center gap-2 rounded-lg whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${variantClass} ${sizeClass} ${className}`}
       {...props}
     >
       {children}
     </button>
   );
-};
+});
+AcademyButton.displayName = 'AcademyButton';
 
 export const StatusLabel: React.FC<{
   tone?: AcademyTone;
   children: React.ReactNode;
   className?: string;
-}> = ({ tone = 'neutral', children, className = '' }) => {
-  const styleMap: Record<AcademyTone, React.CSSProperties> = {
-    neutral: {
-      color: 'var(--rl-text-secondary)',
-      backgroundColor: 'var(--rl-bg-elevated)',
-      borderColor: 'var(--rl-border)',
-    },
-    accent: {
-      color: 'var(--rl-accent-text)',
-      backgroundColor: 'var(--rl-accent-soft)',
-      borderColor: 'var(--rl-accent)',
-    },
-    success: {
-      color: 'var(--rl-success-text)',
-      backgroundColor: 'var(--rl-success-soft)',
-      borderColor: 'var(--rl-success)',
-    },
-    warning: {
-      color: 'var(--rl-warning-text)',
-      backgroundColor: 'var(--rl-warning-soft)',
-      borderColor: 'var(--rl-warning)',
-    },
-    danger: {
-      color: 'var(--rl-danger-text)',
-      backgroundColor: 'var(--rl-danger-soft)',
-      borderColor: 'var(--rl-danger)',
-    },
-  };
-
-  return (
-    <span
-      style={styleMap[tone]}
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${className}`}
-    >
-      {children}
-    </span>
-  );
-};
+}> = memo(({ tone = 'neutral', children, className = '' }) => (
+  <span
+    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${TONE_CLASS[tone]} ${className}`}
+  >
+    {children}
+  </span>
+));
+StatusLabel.displayName = 'StatusLabel';
 
 export const ProgressBar: React.FC<{
   value: number;
   tone?: AcademyTone;
   label?: string;
   heightClass?: string;
-}> = ({ value, tone = 'accent', label, heightClass = 'h-2' }) => {
+}> = memo(({ value, tone = 'accent', label, heightClass = 'h-2' }) => {
   const clamped = Math.max(0, Math.min(100, value));
-  const fillColor =
-    tone === 'success'
-      ? 'var(--rl-success)'
-      : tone === 'warning'
-        ? 'var(--rl-warning)'
-        : tone === 'danger'
-          ? 'var(--rl-danger)'
-          : 'var(--rl-accent)';
-
   return (
     <div className="space-y-1">
       {label && (
@@ -117,29 +95,28 @@ export const ProgressBar: React.FC<{
         aria-valuenow={clamped}
         aria-valuemin={0}
         aria-valuemax={100}
-        style={{ backgroundColor: 'var(--rl-bg-elevated)' }}
-        className={`w-full overflow-hidden rounded-full ${heightClass}`}
+        className={`rl-progress-track w-full overflow-hidden rounded-full ${heightClass}`}
       >
         <div
-          style={{ width: `${clamped}%`, backgroundColor: fillColor }}
-          className="h-full rounded-full transition-[width] duration-300"
+          style={{ width: `${clamped}%` }}
+          className={`h-full rounded-full transition-[width] duration-300 ${PROGRESS_FILL_CLASS[tone]}`}
         />
       </div>
     </div>
   );
-};
+});
+ProgressBar.displayName = 'ProgressBar';
 
 export const ContextualTabs: React.FC<{
   items: ReadonlyArray<{ id: string; label: string; badge?: string }>;
   activeId: string;
   onSelect: (id: string) => void;
   ariaLabel: string;
-}> = ({ items, activeId, onSelect, ariaLabel }) => (
+}> = memo(({ items, activeId, onSelect, ariaLabel }) => (
   <div
     role="tablist"
     aria-label={ariaLabel}
-    style={{ borderBottom: '1px solid var(--rl-border)' }}
-    className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-2"
+    className="rl-border-b flex items-center gap-1 overflow-x-auto no-scrollbar pb-2"
   >
     {items.map((item) => {
       const active = item.id === activeId;
@@ -150,20 +127,9 @@ export const ContextualTabs: React.FC<{
           role="tab"
           aria-selected={active}
           onClick={() => onSelect(item.id)}
-          style={
-            active
-              ? {
-                  backgroundColor: 'var(--rl-accent-soft)',
-                  color: 'var(--rl-accent-text)',
-                  borderColor: 'var(--rl-accent)',
-                }
-              : {
-                  backgroundColor: 'transparent',
-                  color: 'var(--rl-text-secondary)',
-                  borderColor: 'transparent',
-                }
-          }
-          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors hover:opacity-90"
+          className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+            active ? 'rl-tab-btn-active' : 'rl-tab-btn'
+          }`}
         >
           <span>{item.label}</span>
           {item.badge && (
@@ -173,20 +139,18 @@ export const ContextualTabs: React.FC<{
       );
     })}
   </div>
-);
+));
+ContextualTabs.displayName = 'ContextualTabs';
 
 export const EmptyStatePanel: React.FC<{
   title: string;
   description: string;
   actionLabel?: string;
   onAction?: () => void;
-}> = ({ title, description, actionLabel, onAction }) => (
+}> = memo(({ title, description, actionLabel, onAction }) => (
   <div
-    style={{
-      borderColor: 'var(--rl-border-strong)',
-      backgroundColor: 'var(--rl-bg-elevated)',
-    }}
-    className="rounded-xl border border-dashed p-6 text-center space-y-2.5"
+    style={{ borderColor: 'var(--rl-border-strong)' }}
+    className="rl-surface-elevated rounded-xl border border-dashed p-6 text-center space-y-2.5"
   >
     <div className="text-sm font-semibold rl-text-primary">{title}</div>
     <p className="mx-auto max-w-md text-xs rl-text-secondary leading-relaxed">
@@ -200,4 +164,5 @@ export const EmptyStatePanel: React.FC<{
       </div>
     )}
   </div>
-);
+));
+EmptyStatePanel.displayName = 'EmptyStatePanel';

@@ -653,15 +653,29 @@ export function migrateReactLabState(
   };
 }
 
-function canonicalString(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value);
-  }
+function canonicalString(value: unknown, depth = 0): string {
+  if (value === null) return 'null';
+  const t = typeof value;
+  if (t === 'string' || t === 'number' || t === 'boolean') return JSON.stringify(value);
+  if (t !== 'object') return 'null';
+  if (depth > 24) return '"[depth]"';
   if (Array.isArray(value)) {
-    return `[${value.map((v) => canonicalString(v)).join(',')}]`;
+    const parts: string[] = new Array(value.length);
+    for (let i = 0; i < value.length; i += 1) {
+      parts[i] = canonicalString(value[i], depth + 1);
+    }
+    return `[${parts.join(',')}]`;
   }
-  const keys = Object.keys(value as Record<string, unknown>).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalString((value as Record<string, unknown>)[k])}`).join(',')}}`;
+  const rec = value as Record<string, unknown>;
+  const keys = Object.keys(rec).sort();
+  const parts: string[] = [];
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = keys[i]!;
+    const v = rec[k];
+    if (v === undefined) continue;
+    parts.push(`${JSON.stringify(k)}:${canonicalString(v, depth + 1)}`);
+  }
+  return `{${parts.join(',')}}`;
 }
 
 /**
@@ -676,9 +690,103 @@ function pickWinnerByTimestamp<T>(
 ): { winner: T; loser: T } {
   if (tsA > tsB) return { winner: a, loser: b };
   if (tsB > tsA) return { winner: b, loser: a };
+  if (a === b) return { winner: a, loser: b };
   return canonicalString(a) >= canonicalString(b)
     ? { winner: a, loser: b }
     : { winner: b, loser: a };
+}
+
+function unionSortedKeys(
+  a?: Record<string, unknown>,
+  b?: Record<string, unknown>,
+  extraKeys?: readonly string[]
+): string[] {
+  const seen = new Set<string>();
+  if (a) {
+    for (const k in a) {
+      if (Object.prototype.hasOwnProperty.call(a, k)) seen.add(k);
+    }
+  }
+  if (b) {
+    for (const k in b) {
+      if (Object.prototype.hasOwnProperty.call(b, k)) seen.add(k);
+    }
+  }
+  if (extraKeys) {
+    for (let i = 0; i < extraKeys.length; i += 1) {
+      seen.add(extraKeys[i]!);
+    }
+  }
+  return Array.from(seen).sort();
+}
+
+function mergeRecordMap<T>(
+  a: Record<string, T> | undefined,
+  b: Record<string, T> | undefined,
+  mergeBoth: (left: T, right: T, key: string) => T
+): Record<string, T> {
+  const keys = unionSortedKeys(a, b);
+  const out: Record<string, T> = {};
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = keys[i]!;
+    const left = a?.[k];
+    const right = b?.[k];
+    if (left === undefined) {
+      if (right !== undefined) out[k] = right;
+    } else if (right === undefined) {
+      out[k] = left;
+    } else {
+      out[k] = mergeBoth(left, right, k);
+    }
+  }
+  return out;
+}
+
+function ingestUniqueById<T>(
+  map: Map<string, T>,
+  items: readonly T[] | undefined,
+  getId: (item: T) => unknown,
+  getTs: (item: T) => number
+): void {
+  if (!items) return;
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    if (!item) continue;
+    const id = getId(item);
+    if (typeof id !== 'string') continue;
+    const prev = map.get(id);
+    map.set(
+      id,
+      prev ? pickWinnerByTimestamp(item, prev, getTs(item) || 0, getTs(prev) || 0).winner : item
+    );
+  }
+}
+
+function maxNullableNumber(a: number | null | undefined, b: number | null | undefined): number | null {
+  const aOk = typeof a === 'number' && Number.isFinite(a);
+  const bOk = typeof b === 'number' && Number.isFinite(b);
+  if (aOk && bOk) return Math.max(a, b);
+  if (aOk) return a;
+  if (bOk) return b;
+  return null;
+}
+
+function minNullableNumber(a: number | null | undefined, b: number | null | undefined): number | null {
+  const aOk = typeof a === 'number' && Number.isFinite(a);
+  const bOk = typeof b === 'number' && Number.isFinite(b);
+  if (aOk && bOk) return Math.min(a, b);
+  if (aOk) return a;
+  if (bOk) return b;
+  return null;
+}
+
+function minPositiveNumber(a: number | null | undefined, b: number | null | undefined): number | null {
+  const aOk = typeof a === 'number' && Number.isFinite(a) && a > 0;
+  const bOk = typeof b === 'number' && Number.isFinite(b) && b > 0;
+  if (aOk && bOk) return Math.min(a, b);
+  if (aOk) return a;
+  if (bOk) return b;
+  return null;
 }
 
 function mergeCommits(
@@ -686,18 +794,10 @@ function mergeCommits(
   b: LabCommitSnapshot[] = []
 ): LabCommitSnapshot[] {
   const map = new Map<string, LabCommitSnapshot>();
-  for (const item of [...a, ...b]) {
-    if (!item || typeof item.id !== 'string') continue;
-    const prev = map.get(item.id);
-    if (!prev) {
-      map.set(item.id, item);
-    } else {
-      map.set(
-        item.id,
-        pickWinnerByTimestamp(item, prev, item.createdAt || 0, prev.createdAt || 0).winner
-      );
-    }
-  }
+  const getId = (x: LabCommitSnapshot) => x.id;
+  const getTs = (x: LabCommitSnapshot) => x.createdAt || 0;
+  ingestUniqueById(map, a, getId, getTs);
+  ingestUniqueById(map, b, getId, getTs);
   return Array.from(map.values())
     .sort((x, y) => (y.createdAt - x.createdAt) || x.id.localeCompare(y.id))
     .slice(0, 30);
@@ -707,35 +807,20 @@ function mergeChallengeProgress(
   a: Record<string, ChallengeProgressRecord>,
   b: Record<string, ChallengeProgressRecord>
 ): Record<string, ChallengeProgressRecord> {
-  const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)])).sort();
-  const out: Record<string, ChallengeProgressRecord> = {};
-  for (const key of keys) {
-    const left = a[key];
-    const right = b[key];
-    if (!left) {
-      out[key] = right;
-      continue;
-    }
-    if (!right) {
-      out[key] = left;
-      continue;
-    }
+  return mergeRecordMap(a, b, (left, right, key) => {
     const { winner: newer, loser: older } = pickWinnerByTimestamp(
       left,
       right,
       left.updatedAt || 0,
       right.updatedAt || 0
     );
-    const bestTimeCandidates = [left.bestTimeMs, right.bestTimeMs].filter(
-      (v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
-    );
     const newerFiles = newer.lastFiles || {};
     const olderFiles = older.lastFiles || {};
-    out[key] = {
+    return {
       challengeId: key,
       passed: Boolean(left.passed || right.passed),
       bestScore: Math.max(left.bestScore || 0, right.bestScore || 0),
-      bestTimeMs: bestTimeCandidates.length > 0 ? Math.min(...bestTimeCandidates) : null,
+      bestTimeMs: minPositiveNumber(left.bestTimeMs, right.bestTimeMs),
       attempts: Math.max(left.attempts || 0, right.attempts || 0),
       astWarnings: newer.astWarnings ?? older.astWarnings ?? 0,
       astBlockers: newer.astBlockers ?? older.astBlockers ?? 0,
@@ -743,33 +828,29 @@ function mergeChallengeProgress(
       commits: mergeCommits(left.commits, right.commits),
       updatedAt: Math.max(left.updatedAt || 0, right.updatedAt || 0),
     };
-  }
-  return out;
+  });
 }
 
 function mergeByUpdatedAt<T extends { updatedAt: number }>(
   a: Record<string, T>,
   b: Record<string, T>
 ): Record<string, T> {
-  const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)])).sort();
-  const out: Record<string, T> = {};
-  for (const k of keys) {
-    const left = a[k];
-    const right = b[k];
-    if (!left) out[k] = right;
-    else if (!right) out[k] = left;
-    else out[k] = pickWinnerByTimestamp(left, right, left.updatedAt || 0, right.updatedAt || 0).winner;
-  }
-  return out;
+  return mergeRecordMap(
+    a,
+    b,
+    (left, right) =>
+      pickWinnerByTimestamp(left, right, left.updatedAt || 0, right.updatedAt || 0).winner
+  );
 }
 
 function mergeNumberMaxMap(
   a: Record<string, number>,
   b: Record<string, number>
 ): Record<string, number> {
-  const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)])).sort();
+  const keys = unionSortedKeys(a, b);
   const out: Record<string, number> = {};
-  for (const k of keys) {
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = keys[i]!;
     out[k] = Math.max(a[k] || 0, b[k] || 0);
   }
   return out;
@@ -797,8 +878,10 @@ function mergeActiveSimulacro(
   if (!a) return b || null;
   if (!b) return a;
   const { winner, loser } = pickWinnerByTimestamp(a, b, a.updatedAt || 0, b.updatedAt || 0);
+  const checkKeys = unionSortedKeys(a.checks, b.checks);
   const mergedChecks: Record<string, boolean> = {};
-  for (const k of Array.from(new Set([...Object.keys(a.checks || {}), ...Object.keys(b.checks || {})])).sort()) {
+  for (let i = 0; i < checkKeys.length; i += 1) {
+    const k = checkKeys[i]!;
     mergedChecks[k] = Boolean(winner.checks?.[k] ?? loser.checks?.[k]);
   }
   return {
@@ -809,16 +892,6 @@ function mergeActiveSimulacro(
   };
 }
 
-function maxNullableNumber(a: number | null | undefined, b: number | null | undefined): number | null {
-  const vals = [a, b].filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  return vals.length > 0 ? Math.max(...vals) : null;
-}
-
-function minNullableNumber(a: number | null | undefined, b: number | null | undefined): number | null {
-  const vals = [a, b].filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  return vals.length > 0 ? Math.min(...vals) : null;
-}
-
 function mergeArrayById<T extends { id: string; updatedAt: number }>(
   a: T[] = [],
   b: T[] = [],
@@ -826,12 +899,10 @@ function mergeArrayById<T extends { id: string; updatedAt: number }>(
   cap = 50
 ): T[] {
   const map = new Map<string, T>();
-  for (const item of [...a, ...b]) {
-    if (!item || typeof item.id !== 'string') continue;
-    const prev = map.get(item.id);
-    if (!prev) map.set(item.id, item);
-    else map.set(item.id, pickWinnerByTimestamp(item, prev, item.updatedAt || 0, prev.updatedAt || 0).winner);
-  }
+  const getId = (x: T) => x.id;
+  const getTs = (x: T) => x.updatedAt || 0;
+  ingestUniqueById(map, a, getId, getTs);
+  ingestUniqueById(map, b, getId, getTs);
   return Array.from(map.values()).sort(sortFn).slice(0, cap);
 }
 
@@ -839,29 +910,15 @@ function mergeBootcampActivities(
   a: Record<string, BootcampActivityRecord> = {},
   b: Record<string, BootcampActivityRecord> = {}
 ): Record<string, BootcampActivityRecord> {
-  const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)])).sort();
-  const out: Record<string, BootcampActivityRecord> = {};
-  for (const k of keys) {
-    const left = a[k];
-    const right = b[k];
-    if (!left) {
-      out[k] = right;
-      continue;
-    }
-    if (!right) {
-      out[k] = left;
-      continue;
-    }
+  return mergeRecordMap(a, b, (left, right) => {
     const { winner: newer } = pickWinnerByTimestamp(left, right, left.updatedAt || 0, right.updatedAt || 0);
     const attemptMap = new Map<string, BootcampAttemptEntry>();
-    for (const att of [...(left.attemptHistory || []), ...(right.attemptHistory || [])]) {
-      if (!att || typeof att.id !== 'string') continue;
-      const prev = attemptMap.get(att.id);
-      if (!prev) attemptMap.set(att.id, att);
-      else attemptMap.set(att.id, pickWinnerByTimestamp(att, prev, att.timestamp || 0, prev.timestamp || 0).winner);
-    }
+    const getAttId = (att: BootcampAttemptEntry) => att.id;
+    const getAttTs = (att: BootcampAttemptEntry) => att.timestamp || 0;
+    ingestUniqueById(attemptMap, left.attemptHistory, getAttId, getAttTs);
+    ingestUniqueById(attemptMap, right.attemptHistory, getAttId, getAttTs);
     const passedAnywhere = left.status === 'passed' || right.status === 'passed';
-    out[k] = {
+    return {
       ...newer,
       status: passedAnywhere ? 'passed' : newer.status,
       score: maxNullableNumber(left.score, right.score),
@@ -872,9 +929,10 @@ function mergeBootcampActivities(
         .slice(0, 12),
       updatedAt: Math.max(left.updatedAt || 0, right.updatedAt || 0),
     };
-  }
-  return out;
+  });
 }
+
+const BOOTCAMP_DAY_KEYS = ['1', '2', '3', '4', '5', '6'] as const;
 
 function mergeBootcampState(
   a?: BootcampPersistedState,
@@ -884,11 +942,10 @@ function mergeBootcampState(
   const right = b || createEmptyBootcampState(0);
   const newer = pickWinnerByTimestamp(left, right, left.updatedAt || 0, right.updatedAt || 0).winner;
 
-  const sessionKeys = Array.from(
-    new Set([...Object.keys(left.sessions || {}), ...Object.keys(right.sessions || {}), '1', '2', '3', '4', '5', '6'])
-  ).sort();
+  const sessionKeys = unionSortedKeys(left.sessions, right.sessions, BOOTCAMP_DAY_KEYS);
   const sessions: Record<string, BootcampSessionRecord> = {};
-  for (const key of sessionKeys) {
+  for (let i = 0; i < sessionKeys.length; i += 1) {
+    const key = sessionKeys[i]!;
     const ls = left.sessions?.[key];
     const rs = right.sessions?.[key];
     if (!ls && !rs) continue;
@@ -944,40 +1001,25 @@ function mergeStateLab(
 ): StateLabPersistedState {
   const left = a || { learningPathsCompleted: {}, scenarios: {}, updatedAt: 0 };
   const right = b || { learningPathsCompleted: {}, scenarios: {}, updatedAt: 0 };
-  const keys = Array.from(
-    new Set([...Object.keys(left.scenarios || {}), ...Object.keys(right.scenarios || {})])
-  ).sort();
-  const scenarios: Record<string, StateLabScenarioRecord> = {};
-  for (const k of keys) {
-    const ls = left.scenarios?.[k];
-    const rs = right.scenarios?.[k];
-    if (!ls) {
-      scenarios[k] = rs!;
-      continue;
-    }
-    if (!rs) {
-      scenarios[k] = ls;
-      continue;
-    }
-    const win = pickWinnerByTimestamp(ls, rs, ls.updatedAt || 0, rs.updatedAt || 0).winner;
-    scenarios[k] = {
-      ...win,
-      passed: Boolean(ls.passed || rs.passed),
-      testPassed: Boolean(ls.testPassed || rs.testPassed),
-      status: ls.passed || rs.passed ? 'passed' : win.status,
-      bestScore: Math.max(ls.bestScore || 0, rs.bestScore || 0),
-      attempts: Math.max(ls.attempts || 0, rs.attempts || 0),
-      hintsRevealed: Math.max(ls.hintsRevealed || 0, rs.hintsRevealed || 0),
-      timeSpentSec: Math.max(ls.timeSpentSec || 0, rs.timeSpentSec || 0),
-      updatedAt: Math.max(ls.updatedAt || 0, rs.updatedAt || 0),
-    };
-  }
   return {
     learningPathsCompleted: mergeNumberMaxMap(
       left.learningPathsCompleted || {},
       right.learningPathsCompleted || {}
     ),
-    scenarios,
+    scenarios: mergeRecordMap(left.scenarios, right.scenarios, (ls, rs) => {
+      const win = pickWinnerByTimestamp(ls, rs, ls.updatedAt || 0, rs.updatedAt || 0).winner;
+      return {
+        ...win,
+        passed: Boolean(ls.passed || rs.passed),
+        testPassed: Boolean(ls.testPassed || rs.testPassed),
+        status: ls.passed || rs.passed ? 'passed' : win.status,
+        bestScore: Math.max(ls.bestScore || 0, rs.bestScore || 0),
+        attempts: Math.max(ls.attempts || 0, rs.attempts || 0),
+        hintsRevealed: Math.max(ls.hintsRevealed || 0, rs.hintsRevealed || 0),
+        timeSpentSec: Math.max(ls.timeSpentSec || 0, rs.timeSpentSec || 0),
+        updatedAt: Math.max(ls.updatedAt || 0, rs.updatedAt || 0),
+      };
+    }),
     updatedAt: Math.max(left.updatedAt || 0, right.updatedAt || 0),
   };
 }
@@ -988,35 +1030,20 @@ function mergeArchitectureLab(
 ): ArchitectureLabPersistedState {
   const left = a || { modulesCompleted: {}, workspaces: {}, updatedAt: 0 };
   const right = b || { modulesCompleted: {}, workspaces: {}, updatedAt: 0 };
-  const keys = Array.from(
-    new Set([...Object.keys(left.workspaces || {}), ...Object.keys(right.workspaces || {})])
-  ).sort();
-  const workspaces: Record<string, ArchitectureWorkspaceRecord> = {};
-  for (const k of keys) {
-    const lw = left.workspaces?.[k];
-    const rw = right.workspaces?.[k];
-    if (!lw) {
-      workspaces[k] = rw!;
-      continue;
-    }
-    if (!rw) {
-      workspaces[k] = lw;
-      continue;
-    }
-    const win = pickWinnerByTimestamp(lw, rw, lw.updatedAt || 0, rw.updatedAt || 0).winner;
-    workspaces[k] = {
-      ...win,
-      passed: Boolean(lw.passed || rw.passed),
-      status: lw.passed || rw.passed ? 'passed' : win.status,
-      bestScore: Math.max(lw.bestScore || 0, rw.bestScore || 0),
-      attempts: Math.max(lw.attempts || 0, rw.attempts || 0),
-      timeSpentSec: Math.max(lw.timeSpentSec || 0, rw.timeSpentSec || 0),
-      updatedAt: Math.max(lw.updatedAt || 0, rw.updatedAt || 0),
-    };
-  }
   return {
     modulesCompleted: mergeNumberMaxMap(left.modulesCompleted || {}, right.modulesCompleted || {}),
-    workspaces,
+    workspaces: mergeRecordMap(left.workspaces, right.workspaces, (lw, rw) => {
+      const win = pickWinnerByTimestamp(lw, rw, lw.updatedAt || 0, rw.updatedAt || 0).winner;
+      return {
+        ...win,
+        passed: Boolean(lw.passed || rw.passed),
+        status: lw.passed || rw.passed ? 'passed' : win.status,
+        bestScore: Math.max(lw.bestScore || 0, rw.bestScore || 0),
+        attempts: Math.max(lw.attempts || 0, rw.attempts || 0),
+        timeSpentSec: Math.max(lw.timeSpentSec || 0, rw.timeSpentSec || 0),
+        updatedAt: Math.max(lw.updatedAt || 0, rw.updatedAt || 0),
+      };
+    }),
     updatedAt: Math.max(left.updatedAt || 0, right.updatedAt || 0),
   };
 }
@@ -1028,17 +1055,11 @@ function mergeAdaptiveQuiz(
   const left = a || { answeredQuestions: {}, failedQueue: [], streak: 0, bestStreak: 0, totalScore: 0, updatedAt: 0 };
   const right = b || { answeredQuestions: {}, failedQueue: [], streak: 0, bestStreak: 0, totalScore: 0, updatedAt: 0 };
   const newer = pickWinnerByTimestamp(left, right, left.updatedAt || 0, right.updatedAt || 0).winner;
-  const qKeys = Array.from(
-    new Set([...Object.keys(left.answeredQuestions || {}), ...Object.keys(right.answeredQuestions || {})])
-  ).sort();
-  const answeredQuestions: AdaptiveQuizPersistedState['answeredQuestions'] = {};
-  for (const k of qKeys) {
-    const lq = left.answeredQuestions?.[k];
-    const rq = right.answeredQuestions?.[k];
-    if (!lq) answeredQuestions[k] = rq!;
-    else if (!rq) answeredQuestions[k] = lq;
-    else answeredQuestions[k] = pickWinnerByTimestamp(lq, rq, lq.timestamp || 0, rq.timestamp || 0).winner;
-  }
+  const answeredQuestions = mergeRecordMap(
+    left.answeredQuestions,
+    right.answeredQuestions,
+    (lq, rq) => pickWinnerByTimestamp(lq, rq, lq.timestamp || 0, rq.timestamp || 0).winner
+  );
   return {
     answeredQuestions,
     failedQueue: newer.failedQueue || [],
@@ -1062,6 +1083,20 @@ function mergeActiveMockInterview(
   return pickWinnerByTimestamp(aCleared, bCleared, aCleared.updatedAt || 0, bCleared.updatedAt || 0).winner;
 }
 
+const DEFAULT_MERGED_SETTINGS: LabUserSettings = {
+  dailyGoalMinutes: 90,
+  targetLevel: 'senior',
+  strictNoAiMode: false,
+  compactEditor: false,
+  updatedAt: 0,
+};
+
+const EMPTY_STUDY_PLAN: StudyPlanRecord = {
+  horizonDays: 14,
+  completedTaskIds: [],
+  updatedAt: 0,
+};
+
 /**
  * Pure algebraic CRDT-style LWW-Element-Set + Grow-Only-Max merge.
  * Strictly commutative, associative, and idempotent (zero clock reads / Date.now()).
@@ -1081,82 +1116,53 @@ export function mergeReactLabStates(
 
   const tombstones = mergeNumberMaxMap(local.tombstones || {}, remote.tombstones || {});
 
-  const playbookKeys = Array.from(
-    new Set([
-      ...Object.keys(local.playbookProgress || {}),
-      ...Object.keys(remote.playbookProgress || {}),
-    ])
-  ).sort();
-  const playbookProgress: Record<string, PlaybookProgressRecord> = {};
-  for (const k of playbookKeys) {
-    const l = local.playbookProgress?.[k];
-    const r = remote.playbookProgress?.[k];
-    if (!l) playbookProgress[k] = r;
-    else if (!r) playbookProgress[k] = l;
-    else {
-      playbookProgress[k] = {
-        playbookId: k,
-        completed: Boolean(l.completed || r.completed),
-        fixSolved: Boolean(l.fixSolved || r.fixSolved),
-        updatedAt: Math.max(l.updatedAt || 0, r.updatedAt || 0),
-      };
-    }
-  }
+  const playbookProgress = mergeRecordMap(
+    local.playbookProgress,
+    remote.playbookProgress,
+    (l, r, key) => ({
+      playbookId: key,
+      completed: Boolean(l.completed || r.completed),
+      fixSolved: Boolean(l.fixSolved || r.fixSolved),
+      updatedAt: Math.max(l.updatedAt || 0, r.updatedAt || 0),
+    })
+  );
 
-  const drillKeys = Array.from(
-    new Set([...Object.keys(local.drillProgress || {}), ...Object.keys(remote.drillProgress || {})])
-  ).sort();
-  const drillProgress: Record<string, DrillProgressRecord> = {};
-  for (const k of drillKeys) {
-    const l = local.drillProgress?.[k];
-    const r = remote.drillProgress?.[k];
-    if (!l) drillProgress[k] = r;
-    else if (!r) drillProgress[k] = l;
-    else {
-      const win = pickWinnerByTimestamp(l, r, l.updatedAt || 0, r.updatedAt || 0).winner;
-      drillProgress[k] = {
-        ...win,
-        passed: Boolean(l.passed || r.passed),
-        attempts: Math.max(l.attempts || 0, r.attempts || 0),
-        lastScore: Math.max(l.lastScore || 0, r.lastScore || 0),
-        updatedAt: Math.max(l.updatedAt || 0, r.updatedAt || 0),
-      };
-    }
-  }
+  const drillProgress = mergeRecordMap(local.drillProgress, remote.drillProgress, (l, r) => {
+    const win = pickWinnerByTimestamp(l, r, l.updatedAt || 0, r.updatedAt || 0).winner;
+    return {
+      ...win,
+      passed: Boolean(l.passed || r.passed),
+      attempts: Math.max(l.attempts || 0, r.attempts || 0),
+      lastScore: Math.max(l.lastScore || 0, r.lastScore || 0),
+      updatedAt: Math.max(l.updatedAt || 0, r.updatedAt || 0),
+    };
+  });
 
   const simMap = new Map<string, SimulacroAttemptRecord>();
-  for (const entry of [...(local.simulacroHistory || []), ...(remote.simulacroHistory || [])]) {
-    if (!entry || typeof entry.id !== 'string') continue;
-    const prev = simMap.get(entry.id);
-    if (!prev) {
-      simMap.set(entry.id, entry);
-    } else {
-      simMap.set(
-        entry.id,
-        pickWinnerByTimestamp(entry, prev, entry.updatedAt || 0, prev.updatedAt || 0).winner
-      );
-    }
-  }
+  const getSimId = (e: SimulacroAttemptRecord) => e.id;
+  const getSimTs = (e: SimulacroAttemptRecord) => e.updatedAt || 0;
+  ingestUniqueById(simMap, local.simulacroHistory, getSimId, getSimTs);
+  ingestUniqueById(simMap, remote.simulacroHistory, getSimId, getSimTs);
 
   const historyMap = new Map<string, LearningActivityEvent>();
-  for (const ev of [...(local.learningHistory || []), ...(remote.learningHistory || [])]) {
-    if (!ev || typeof ev.id !== 'string') continue;
-    const prev = historyMap.get(ev.id);
-    if (!prev) historyMap.set(ev.id, ev);
-    else historyMap.set(ev.id, pickWinnerByTimestamp(ev, prev, ev.timestamp || 0, prev.timestamp || 0).winner);
-  }
+  const getHistId = (e: LearningActivityEvent) => e.id;
+  const getHistTs = (e: LearningActivityEvent) => e.timestamp || 0;
+  ingestUniqueById(historyMap, local.learningHistory, getHistId, getHistTs);
+  ingestUniqueById(historyMap, remote.learningHistory, getHistId, getHistTs);
 
-  const mergedCompletedTasks = Array.from(
-    new Set([
-      ...(local.studyPlan?.completedTaskIds || []),
-      ...(remote.studyPlan?.completedTaskIds || []),
-    ])
-  ).sort();
+  const taskSet = new Set<string>(local.studyPlan?.completedTaskIds || []);
+  for (const tid of remote.studyPlan?.completedTaskIds || []) {
+    taskSet.add(tid);
+  }
+  const mergedCompletedTasks = Array.from(taskSet).sort();
+
+  const localPlan = local.studyPlan || EMPTY_STUDY_PLAN;
+  const remotePlan = remote.studyPlan || EMPTY_STUDY_PLAN;
   const newerStudyPlan = pickWinnerByTimestamp(
-    local.studyPlan || { horizonDays: 14 as const, completedTaskIds: [], updatedAt: 0 },
-    remote.studyPlan || { horizonDays: 14 as const, completedTaskIds: [], updatedAt: 0 },
-    local.studyPlan?.updatedAt || 0,
-    remote.studyPlan?.updatedAt || 0
+    localPlan,
+    remotePlan,
+    localPlan.updatedAt || 0,
+    remotePlan.updatedAt || 0
   ).winner;
 
   const resolvedUserCode =
@@ -1175,16 +1181,9 @@ export function mergeReactLabStates(
     'glossary'
   );
 
-  const defaultSettings: LabUserSettings = {
-    dailyGoalMinutes: 90,
-    targetLevel: 'senior',
-    strictNoAiMode: false,
-    compactEditor: false,
-    updatedAt: 0,
-  };
   const winSettings = pickWinnerByTimestamp(
-    local.settings || defaultSettings,
-    remote.settings || defaultSettings,
+    local.settings || DEFAULT_MERGED_SETTINGS,
+    remote.settings || DEFAULT_MERGED_SETTINGS,
     local.settings?.updatedAt || 0,
     remote.settings?.updatedAt || 0
   ).winner;
@@ -1247,10 +1246,11 @@ export function mergeReactLabStates(
     ),
     achievements: mergeNumberMaxMap(local.achievements || {}, remote.achievements || {}),
     settings: {
-      ...defaultSettings,
+      ...DEFAULT_MERGED_SETTINGS,
       ...winSettings,
       updatedAt: Math.max(local.settings?.updatedAt || 0, remote.settings?.updatedAt || 0),
     },
     tombstones,
   };
 }
+
