@@ -18,10 +18,21 @@
   var mcOffCanvas = null;
   var mcOffCtx = null;
   var mcFrameImg = null;
+  var mcStageImg = null;
   var mcFrameReady = false;
+  var mcDecodingImg = false;
+  var mcDecodingAt = 0;
   var mcFrozen = false;
   var mcFrozenCanvas = null;
   var mcFrozenCtx = null;
+
+  var mcRtcVideo = null;
+  var mcRtcPc = null;
+  var mcRtcActive = false;
+  var mcRtcOfferId = 0;
+  var mcRtcPendingIce = [];
+  var mcLastWsFrameAt = 0;
+  var mcPollInFlight = false;
 
   var mcLatestFace = null; // { x, y, w, h } normalized 0..1
   var mcLatestMotion = null; // 96-element array (12x8 grid)
@@ -30,16 +41,22 @@
   // Mode: 'studio' | 'catch' | 'booth' | 'pictionary'
   var mcMode = 'studio';
   var mcBrushIdx = 0;
+  var mcBrushColor = '#38BDF8';
+  var mcBrushSize = 16;
   var mcMaskIdx = 0;
   var mcFilterIdx = 0;
   var mcWeatherIdx = 0;
+  var mcCamZoom = 1;
+  var mcCamMirror = false;
+  var mcActiveStrokeId = 0;
 
   var BRUSHES = [
     { id: 'neon', label: 'Neón', color: '#38BDF8', glow: '#38BDF8', size: 16 },
     { id: 'rainbow', label: 'Arcoíris', color: '#F472B6', glow: '#FACC15', size: 18 },
     { id: 'fire', label: 'Fuego', color: '#F97316', glow: '#EF4444', size: 22 },
     { id: 'stars', label: 'Estrellas', color: '#FDE047', glow: '#F59E0B', size: 28 },
-    { id: 'confetti', label: 'Confeti', color: '#A855F7', glow: '#EC4899', size: 24 }
+    { id: 'confetti', label: 'Confeti', color: '#A855F7', glow: '#EC4899', size: 24 },
+    { id: 'solid', label: 'Sólido', color: '#FFFFFF', glow: '#FFFFFF', size: 18 }
   ];
 
   var MASKS = [
@@ -90,11 +107,13 @@
     'HELADO', 'ROBOT', 'CORAZÓN', 'ARCOÍRIS', 'MARIPOSA', 'BALÓN'
   ];
 
-  // Drawings & Stamps
-  var mcStrokes = []; // [{ x1,y1,x2,y2,brush,hue }]
+  // Drawings, Stamps & Party Overlays
+  var mcStrokes = []; // [{ x1,y1,x2,y2,brush,hue,color,size,strokeId }]
   var mcStamps = []; // [{ x,y,sprite,size,rot }]
   var mcParticles = [];
   var mcWeatherParts = [];
+  var mcEmojiBlasts = []; // [{ emoji,x,y,vx,vy,sz,rot,vrot,life,maxLife }]
+  var mcBanner = { text: '', color: '#FACC15', time: 0 };
 
   // TV Remote Cursor (normalized 0..1)
   var mcCur = { x: 0.5, y: 0.5, painting: false, vx: 0, vy: 0 };
@@ -329,10 +348,21 @@
     updateToolbarActiveUi();
   }
 
+  function getLiveCameraSource() {
+    if (mcRtcActive && mcRtcVideo && mcRtcVideo.readyState >= 2 && mcRtcVideo.videoWidth > 0) {
+      return mcRtcVideo;
+    }
+    if (mcFrameReady && mcFrameImg) {
+      return mcFrameImg;
+    }
+    return null;
+  }
+
   function toggleFreeze() {
     mcFrozen = !mcFrozen;
-    if (mcFrozen && mcFrozenCtx && mcFrameReady && mcFrameImg) {
-      mcFrozenCtx.drawImage(mcFrameImg, 0, 0, 1920, 1080);
+    var liveSrc = getLiveCameraSource();
+    if (mcFrozen && mcFrozenCtx && liveSrc) {
+      mcFrozenCtx.drawImage(liveSrc, 0, 0, 1920, 1080);
     }
     sfx('powerup', 0.85);
     showMcToast(mcFrozen ? '❄️ ¡IMAGEN CONGELADA! Pinta encima ahora' : '▶️ Cámara en vivo reanudada');
@@ -366,11 +396,7 @@
   var mcLastCmdSeq = 0;
   var mcPollTimer = null;
 
-  function applyIncomingFrame(p) {
-    if (!p || typeof p !== 'object') return;
-    if (typeof p.seq === 'number' && p.seq > mcLastFrameSeq) {
-      mcLastFrameSeq = p.seq;
-    }
+  function applyIncomingTelemetry(p) {
     if (Array.isArray(p.faces) && p.faces.length > 0 && p.faces[0]) {
       mcLatestFace = p.faces[0];
     } else if (p.face && typeof p.face.x === 'number') {
@@ -382,11 +408,41 @@
       for (var mi = 0; mi < 96; mi++) sum += Number(p.motion[mi] || 0);
       mcMotionEnergy = sum / 96;
     }
+  }
+
+  function applyIncomingFrame(p) {
+    if (!p || typeof p !== 'object') return;
+    if (typeof p.seq === 'number' && p.seq > 0) {
+      if (p.seq <= mcLastFrameSeq && (mcFrameReady || mcRtcActive)) {
+        return;
+      }
+      mcLastFrameSeq = p.seq;
+    }
+    applyIncomingTelemetry(p);
+    if (mcRtcActive && mcRtcVideo && mcRtcVideo.readyState >= 2 && mcRtcVideo.videoWidth > 0) {
+      return;
+    }
     var imgStr = typeof p.frameData === 'string' ? p.frameData : (typeof p.jpg === 'string' ? p.jpg : '');
     if (!mcFrozen && imgStr) {
+      var nowMs = Date.now();
+      if (mcDecodingImg && (nowMs - mcDecodingAt < 500)) {
+        return;
+      }
       if (!mcFrameImg) mcFrameImg = new Image();
-      mcFrameImg.onload = function () { mcFrameReady = true; };
-      mcFrameImg.src = imgStr.indexOf('data:') === 0 ? imgStr : ('data:image/jpeg;base64,' + imgStr);
+      if (!mcStageImg) mcStageImg = new Image();
+      mcDecodingImg = true;
+      mcDecodingAt = nowMs;
+      mcStageImg.onload = function () {
+        var tmp = mcFrameImg;
+        mcFrameImg = mcStageImg;
+        mcStageImg = tmp;
+        mcFrameReady = true;
+        mcDecodingImg = false;
+      };
+      mcStageImg.onerror = function () {
+        mcDecodingImg = false;
+      };
+      mcStageImg.src = imgStr.indexOf('data:') === 0 ? imgStr : ('data:image/jpeg;base64,' + imgStr);
       if (!mcMobileConnected) {
         mcMobileConnected = true;
         mcDemoMode = false;
@@ -395,26 +451,83 @@
     }
   }
 
+  function findIdxById(arr, idOrIdx) {
+    if (typeof idOrIdx === 'number' && isFinite(idOrIdx)) {
+      return Math.max(0, Math.min(arr.length - 1, Math.floor(idOrIdx)));
+    }
+    var target = String(idOrIdx || '');
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i].id === target) return i;
+    }
+    return -1;
+  }
+
+  function undoLastCanvasArt() {
+    if (mcStrokes.length > 0) {
+      var lastSid = mcStrokes[mcStrokes.length - 1].strokeId || 0;
+      if (lastSid > 0) {
+        while (mcStrokes.length > 0 && mcStrokes[mcStrokes.length - 1].strokeId === lastSid) {
+          mcStrokes.pop();
+        }
+      } else {
+        mcStrokes.splice(Math.max(0, mcStrokes.length - 8), 8);
+      }
+      sfx('click', 0.75);
+      showMcToast('↩️ Último trazo deshecho');
+      return;
+    }
+    if (mcStamps.length > 0) {
+      mcStamps.pop();
+      sfx('click', 0.75);
+      showMcToast('↩️ Pegatina deshecha');
+    }
+  }
+
+  function spawnEmojiBlast(emojiStr) {
+    var em = String(emojiStr || '🎉');
+    for (var i = 0; i < 14; i++) {
+      mcEmojiBlasts.push({
+        emoji: em,
+        x: 240 + Math.random() * 1440,
+        y: 1020 + Math.random() * 120,
+        vx: (Math.random() - 0.5) * 320,
+        vy: -(520 + Math.random() * 440),
+        sz: 68 + Math.random() * 46,
+        rot: (Math.random() - 0.5) * 0.6,
+        vrot: (Math.random() - 0.5) * 2.4,
+        life: 2.3 + Math.random() * 1.1,
+        maxLife: 3.4
+      });
+    }
+    if (mcEmojiBlasts.length > 70) mcEmojiBlasts.splice(0, mcEmojiBlasts.length - 70);
+    sfx('coin', 0.85);
+  }
+
   function handleMobileCommand(cmd) {
     if (!cmd || typeof cmd !== 'object') return;
     var act = cmd.action;
     if (act === 'draw_start') {
       mcLastTouchPt = { x: Number(cmd.x || 0), y: Number(cmd.y || 0) };
+      mcActiveStrokeId += 1;
     } else if (act === 'draw_move') {
       var nx = Number(cmd.x || 0);
       var ny = Number(cmd.y || 0);
       var px = mcLastTouchPt ? mcLastTouchPt.x : nx;
       var py = mcLastTouchPt ? mcLastTouchPt.y : ny;
       mcLastTouchPt = { x: nx, y: ny };
+      if (!mcActiveStrokeId) mcActiveStrokeId = 1;
       mcStrokes.push({
         x1: px * 1920, y1: py * 1080,
         x2: nx * 1920, y2: ny * 1080,
         brush: BRUSHES[mcBrushIdx].id,
+        color: mcBrushColor,
+        size: mcBrushSize,
+        strokeId: mcActiveStrokeId,
         hue: (mcHue = (mcHue + 6) % 360)
       });
       if (mcStrokes.length > 900) mcStrokes.splice(0, 120);
       if (BRUSHES[mcBrushIdx].id === 'stars' || BRUSHES[mcBrushIdx].id === 'fire' || BRUSHES[mcBrushIdx].id === 'confetti') {
-        spawnSparkles(nx * 1920, ny * 1080, BRUSHES[mcBrushIdx].color, 3);
+        spawnSparkles(nx * 1920, ny * 1080, mcBrushColor || BRUSHES[mcBrushIdx].color, 3);
       }
     } else if (act === 'draw_end') {
       mcLastTouchPt = null;
@@ -425,14 +538,72 @@
         x2: Number(cmd.x2 || 0) * 1920,
         y2: Number(cmd.y2 || 0) * 1080,
         brush: BRUSHES[mcBrushIdx].id,
+        color: mcBrushColor,
+        size: mcBrushSize,
+        strokeId: mcActiveStrokeId || 1,
         hue: (mcHue = (mcHue + 6) % 360)
       });
       if (mcStrokes.length > 900) mcStrokes.splice(0, 120);
       if (BRUSHES[mcBrushIdx].id === 'stars' || BRUSHES[mcBrushIdx].id === 'fire' || BRUSHES[mcBrushIdx].id === 'confetti') {
-        spawnSparkles(Number(cmd.x2 || 0) * 1920, Number(cmd.y2 || 0) * 1080, BRUSHES[mcBrushIdx].color, 3);
+        spawnSparkles(Number(cmd.x2 || 0) * 1920, Number(cmd.y2 || 0) * 1080, mcBrushColor || BRUSHES[mcBrushIdx].color, 3);
       }
     } else if ((act === 'mode' || act === 'set_mode') && cmd.mode) {
       setMode(cmd.mode);
+    } else if (act === 'set_mask') {
+      var mIdx = findIdxById(MASKS, cmd.id !== undefined ? cmd.id : cmd.index);
+      if (mIdx >= 0) {
+        mcMaskIdx = mIdx;
+        sfx('flip', 0.85);
+        showMcToast('🎭 Máscara: ' + MASKS[mcMaskIdx].label);
+        updateToolbarActiveUi();
+      }
+    } else if (act === 'set_filter') {
+      var fIdx = findIdxById(FILTERS, cmd.id !== undefined ? cmd.id : cmd.index);
+      if (fIdx >= 0) {
+        mcFilterIdx = fIdx;
+        sfx('flip', 0.85);
+        showMcToast('✨ Efecto: ' + FILTERS[mcFilterIdx].label);
+        updateToolbarActiveUi();
+      }
+    } else if (act === 'set_weather') {
+      var wIdx = findIdxById(WEATHERS, cmd.id !== undefined ? cmd.id : cmd.index);
+      if (wIdx >= 0) {
+        mcWeatherIdx = wIdx;
+        initWeatherParticles();
+        sfx('splash', 0.85);
+        showMcToast('🎉 Clima: ' + WEATHERS[mcWeatherIdx].label);
+        updateToolbarActiveUi();
+      }
+    } else if (act === 'set_brush') {
+      var bIdx = findIdxById(BRUSHES, cmd.id !== undefined ? cmd.id : cmd.index);
+      if (bIdx >= 0) {
+        mcBrushIdx = bIdx;
+        sfx('click', 0.8);
+        showMcToast('🎨 Pincel: ' + BRUSHES[mcBrushIdx].label);
+        updateToolbarActiveUi();
+      }
+    } else if (act === 'set_brush_color' && typeof cmd.color === 'string') {
+      mcBrushColor = cmd.color;
+      showMcToast('🎨 Color cambiado');
+    } else if (act === 'set_brush_size' && cmd.size) {
+      mcBrushSize = Math.max(8, Math.min(48, Number(cmd.size) || 16));
+      showMcToast('🖌️ Tamaño pincel: ' + mcBrushSize + 'px');
+    } else if (act === 'undo') {
+      undoLastCanvasArt();
+    } else if (act === 'emoji_blast') {
+      spawnEmojiBlast(cmd.emoji || '🎉');
+    } else if (act === 'banner_text') {
+      var bTxt = String(cmd.text || '').trim().slice(0, 64);
+      if (bTxt) {
+        mcBanner.text = bTxt;
+        mcBanner.color = typeof cmd.color === 'string' ? cmd.color : '#FACC15';
+        mcBanner.time = 5.5;
+        sfx('powerup', 0.9);
+      }
+    } else if (act === 'set_camera_view') {
+      if (typeof cmd.zoom === 'number') mcCamZoom = Math.max(1, Math.min(2.5, cmd.zoom));
+      if (typeof cmd.mirror === 'boolean') mcCamMirror = cmd.mirror;
+      showMcToast('📷 Zoom ' + mcCamZoom.toFixed(1) + 'x' + (mcCamMirror ? ' · Espejo ON' : ''));
     } else if (act === 'mask_next' || act === 'mask') {
       cycleMask(1);
     } else if (act === 'filter_next' || act === 'filter') {
@@ -457,6 +628,12 @@
       var chosen = cmd.sound || sfxPool[Math.floor(Math.random() * sfxPool.length)];
       sfx(chosen, 0.95);
       spawnSparkles(960 + (Math.random() - 0.5) * 600, 540 + (Math.random() - 0.5) * 300, '#38BDF8', 18);
+    } else if (act === 'telemetry') {
+      applyIncomingTelemetry(cmd);
+    } else if (act === 'webrtc_offer' && cmd.sdp) {
+      handleRtcOffer(cmd);
+    } else if (act === 'webrtc_ice' && cmd.candidate) {
+      handleRtcIce(cmd);
     } else if (act === 'pictionary_correct') {
       if (mcMode === 'pictionary') {
         mcPict.score += 100;
@@ -466,6 +643,101 @@
         startNextPictionaryWord();
       }
     }
+  }
+
+  function closeRtcReceiver() {
+    mcRtcActive = false;
+    mcRtcPendingIce = [];
+    if (mcRtcPc) {
+      try {
+        mcRtcPc.onicecandidate = null;
+        mcRtcPc.ontrack = null;
+        mcRtcPc.onaddstream = null;
+        mcRtcPc.onconnectionstatechange = null;
+        mcRtcPc.close();
+      } catch (e) {}
+      mcRtcPc = null;
+    }
+    if (mcRtcVideo) {
+      try { mcRtcVideo.pause(); mcRtcVideo.srcObject = null; } catch (e) {}
+    }
+  }
+
+  function bindRtcRemoteStream(stream) {
+    if (!mcRtcVideo || !stream) return;
+    try {
+      mcRtcVideo.srcObject = stream;
+      var playP = mcRtcVideo.play ? mcRtcVideo.play() : null;
+      if (playP && typeof playP.catch === 'function') playP.catch(function () {});
+    } catch (e) {}
+  }
+
+  function handleRtcOffer(cmd) {
+    var PC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+    var SD = window.RTCSessionDescription;
+    if (!PC || !SD || !cmd || !cmd.sdp) return;
+    closeRtcReceiver();
+    var offerId = Number(cmd.offerId || 0);
+    mcRtcOfferId = offerId;
+    try {
+      mcRtcPc = new PC({
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' }
+        ]
+      });
+      mcRtcPc.onicecandidate = function (ev) {
+        if (ev && ev.candidate && mcRtcOfferId === offerId) {
+          var cand = ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate;
+          sendToMobile({ action: 'webrtc_ice', offerId: offerId, candidate: cand });
+        }
+      };
+      mcRtcPc.ontrack = function (ev) {
+        var st = (ev && ev.streams && ev.streams[0]) ? ev.streams[0] : (ev && ev.track ? new MediaStream([ev.track]) : null);
+        if (st) bindRtcRemoteStream(st);
+      };
+      mcRtcPc.onaddstream = function (ev) {
+        if (ev && ev.stream) bindRtcRemoteStream(ev.stream);
+      };
+      mcRtcPc.onconnectionstatechange = function () {
+        if (!mcRtcPc || mcRtcOfferId !== offerId) return;
+        var st = mcRtcPc.connectionState;
+        if (st === 'failed' || st === 'closed') {
+          mcRtcActive = false;
+          sendToMobile({ action: 'webrtc_active', active: false });
+        }
+      };
+      mcRtcPc.setRemoteDescription(new SD({ type: cmd.type || 'offer', sdp: cmd.sdp }))
+        .then(function () {
+          while (mcRtcPendingIce.length) {
+            var c = mcRtcPendingIce.shift();
+            if (c && window.RTCIceCandidate) {
+              mcRtcPc.addIceCandidate(new window.RTCIceCandidate(c)).catch(function () {});
+            }
+          }
+          return mcRtcPc.createAnswer();
+        })
+        .then(function (ans) {
+          return mcRtcPc.setLocalDescription(ans).then(function () { return ans; });
+        })
+        .then(function (ans) {
+          if (mcRtcOfferId !== offerId) return;
+          sendToMobile({ action: 'webrtc_answer', offerId: offerId, type: ans.type, sdp: ans.sdp });
+        })
+        .catch(function () {});
+    } catch (e) {}
+  }
+
+  function handleRtcIce(cmd) {
+    if (!mcRtcPc || !cmd || !cmd.candidate || !window.RTCIceCandidate) return;
+    if (cmd.offerId && mcRtcOfferId && Number(cmd.offerId) !== mcRtcOfferId) return;
+    try {
+      if (mcRtcPc.remoteDescription && mcRtcPc.remoteDescription.type) {
+        mcRtcPc.addIceCandidate(new window.RTCIceCandidate(cmd.candidate)).catch(function () {});
+      } else {
+        mcRtcPendingIce.push(cmd.candidate);
+      }
+    } catch (e) {}
   }
 
   function hostRoomViaHttp() {
@@ -496,13 +768,22 @@
 
   function startHttpPollFallback() {
     if (mcPollTimer) clearInterval(mcPollTimer);
+    mcPollInFlight = false;
     mcPollTimer = setInterval(function () {
-      if (mcClosed || !mcRoomCode) return;
+      if (mcClosed || !mcRoomCode || mcPollInFlight) return;
+      var wsOpen = Boolean(mcWs && mcWs.readyState === 1);
+      var wsReceivingRecent = wsOpen && (Date.now() - mcLastWsFrameAt < 1800);
+      // Do NOT hammer Cloud Run with HTTP polls when WebSocket or direct WebRTC is alive!
+      if (wsOpen && (mcRtcActive || wsReceivingRecent)) return;
+      mcPollInFlight = true;
       try {
         var x = new XMLHttpRequest();
-        x.open('GET', getHttpOrigin() + '/api/cam-party/poll/' + encodeURIComponent(mcRoomCode) + '?sinceFrame=' + mcLastFrameSeq + '&sinceCmd=' + mcLastCmdSeq, true);
+        var frameParam = (mcRtcActive || wsReceivingRecent) ? 999999999 : mcLastFrameSeq;
+        x.open('GET', getHttpOrigin() + '/api/cam-party/poll/' + encodeURIComponent(mcRoomCode) + '?sinceFrame=' + frameParam + '&sinceCmd=' + mcLastCmdSeq, true);
         x.onreadystatechange = function () {
-          if (x.readyState !== 4 || x.status < 200 || x.status >= 300) return;
+          if (x.readyState !== 4) return;
+          mcPollInFlight = false;
+          if (x.status < 200 || x.status >= 300) return;
           try {
             var d = JSON.parse(x.responseText);
             if (!d || !d.ok || !d.active) return;
@@ -524,8 +805,8 @@
           } catch (e) {}
         };
         x.send();
-      } catch (e) {}
-    }, 130);
+      } catch (e) { mcPollInFlight = false; }
+    }, 240);
   }
 
   function connectMagicCamWs() {
@@ -553,22 +834,27 @@
               sfx('win', 0.9);
               showMcToast('📱 ¡CÁMARA DEL MÓVIL CONECTADA EN VIVO!');
               sendToMobile({ action: 'sync_mode', mode: mcMode });
+              sendToMobile({ action: 'webrtc_request_offer' });
             }
           } else if (t === 'CAM_PARTY_PEERS' && Array.isArray(p.peers) && p.peers.length === 0 && mcMobileConnected) {
             mcMobileConnected = false;
+            closeRtcReceiver();
             showMcToast('📱 Móvil desconectado · Escanea de nuevo el QR');
           } else if (t === 'CAM_PARTY_FRAME') {
+            mcLastWsFrameAt = Date.now();
             applyIncomingFrame(p);
           } else if (t === 'CAM_PARTY_CMD') {
+            mcLastWsFrameAt = Date.now();
             handleMobileCommand(p.cmd || p);
           }
         } catch (e) {}
       };
       mcWs.onclose = function () {
+        mcWs = null;
         if (!mcClosed) {
           setTimeout(function () {
             if (!mcClosed && !mcWs) connectMagicCamWs();
-          }, 3000);
+          }, 2500);
         }
       };
     } catch (e) {}
@@ -723,34 +1009,57 @@
     mcLatestFace = { x: (cx - 140) / 1920, y: (cy - 140) / 1080, w: 280 / 1920, h: 280 / 1080 };
   }
 
+  function drawCameraBaseTransformed(ctx, src) {
+    var srcW = src.videoWidth || src.width || 1280;
+    var srcH = src.videoHeight || src.height || 720;
+    ctx.save();
+    if (mcCamMirror) {
+      ctx.translate(1920, 0);
+      ctx.scale(-1, 1);
+    }
+    if (mcCamZoom > 1.01) {
+      var sw = srcW / mcCamZoom;
+      var sh = srcH / mcCamZoom;
+      var sx = (srcW - sw) * 0.5;
+      var sy = (srcH - sh) * 0.5;
+      ctx.drawImage(src, sx, sy, sw, sh, 0, 0, 1920, 1080);
+    } else {
+      ctx.drawImage(src, 0, 0, 1920, 1080);
+    }
+    ctx.restore();
+  }
+
   function drawCameraWithFilter(ctx, now) {
     var filt = FILTERS[mcFilterIdx].id;
-    var src = mcFrozen ? mcFrozenCanvas : (mcFrameReady && mcFrameImg ? mcFrameImg : null);
+    var src = mcFrozen ? mcFrozenCanvas : getLiveCameraSource();
 
     if (!src) {
       drawDemoLivingRoom(ctx, now);
       return;
     }
 
+    var srcW = src.videoWidth || src.width || 1280;
+    var srcH = src.videoHeight || src.height || 720;
+
     if (filt === 'normal') {
-      ctx.drawImage(src, 0, 0, 1920, 1080);
+      drawCameraBaseTransformed(ctx, src);
       return;
     }
 
     if (filt === 'mirror') {
       // Left half mirrored cleanly to right half (Hilarious Espejo Loco!)
-      ctx.drawImage(src, 0, 0, src.width * 0.5, src.height, 0, 0, 960, 1080);
+      ctx.drawImage(src, 0, 0, srcW * 0.5, srcH, 0, 0, 960, 1080);
       ctx.save();
       ctx.translate(1920, 0);
       ctx.scale(-1, 1);
-      ctx.drawImage(src, 0, 0, src.width * 0.5, src.height, 0, 0, 960, 1080);
+      ctx.drawImage(src, 0, 0, srcW * 0.5, srcH, 0, 0, 960, 1080);
       ctx.restore();
       return;
     }
 
     if (filt === 'bighead') {
       // Normal background + magnified circular bulge over detected face or center (Caricature Big-Head!)
-      ctx.drawImage(src, 0, 0, 1920, 1080);
+      drawCameraBaseTransformed(ctx, src);
       var f = mcLatestFace || { x: 0.36, y: 0.22, w: 0.28, h: 0.44 };
       var fx = (f.x + f.w * 0.5) * 1920;
       var fy = (f.y + f.h * 0.5) * 1080;
@@ -760,10 +1069,10 @@
       ctx.arc(fx, fy, rad, 0, Math.PI * 2);
       ctx.clip();
       var zoom = 1.65;
-      var sx = Math.max(0, (fx / 1920) * src.width - (rad / (1920 * zoom)) * src.width);
-      var sy = Math.max(0, (fy / 1080) * src.height - (rad / (1080 * zoom)) * src.height);
-      var sw = (rad * 2 / (1920 * zoom)) * src.width;
-      var sh = (rad * 2 / (1080 * zoom)) * src.height;
+      var sx = Math.max(0, (fx / 1920) * srcW - (rad / (1920 * zoom)) * srcW);
+      var sy = Math.max(0, (fy / 1080) * srcH - (rad / (1080 * zoom)) * srcH);
+      var sw = (rad * 2 / (1920 * zoom)) * srcW;
+      var sh = (rad * 2 / (1080 * zoom)) * srcH;
       ctx.drawImage(src, sx, sy, Math.max(10, sw), Math.max(10, sh), fx - rad, fy - rad, rad * 2, rad * 2);
       ctx.restore();
       ctx.strokeStyle = 'rgba(250,204,21,0.55)';
@@ -788,7 +1097,7 @@
     }
 
     if (filt === 'comic' || filt === 'thermal' || filt === 'disco') {
-      ctx.drawImage(src, 0, 0, 1920, 1080);
+      drawCameraBaseTransformed(ctx, src);
       ctx.save();
       if (filt === 'comic') {
         ctx.globalCompositeOperation = 'overlay';
@@ -898,37 +1207,40 @@
     ctx.lineJoin = 'round';
     for (var i = 0; i < mcStrokes.length; i++) {
       var st = mcStrokes[i];
+      var sSize = Number(st.size || 16);
       if (st.brush === 'stars') {
         if (window.TV_SPRITES && window.TV_SPRITES.draw) {
-          window.TV_SPRITES.draw(ctx, 'star', st.x2, st.y2, 42, 42);
+          window.TV_SPRITES.draw(ctx, 'star', st.x2, st.y2, sSize * 2.1, sSize * 2.1);
         } else {
-          ctx.fillStyle = '#FDE047';
+          ctx.fillStyle = st.color || '#FDE047';
           ctx.beginPath();
-          ctx.arc(st.x2, st.y2, 16, 0, Math.PI * 2);
+          ctx.arc(st.x2, st.y2, sSize * 0.85, 0, Math.PI * 2);
           ctx.fill();
         }
         continue;
       }
       if (st.brush === 'confetti') {
         ctx.fillStyle = 'hsl(' + st.hue + ',95%,60%)';
-        ctx.fillRect(st.x2 - 12, st.y2 - 8, 24, 16);
+        ctx.fillRect(st.x2 - sSize * 0.65, st.y2 - sSize * 0.4, sSize * 1.3, sSize * 0.8);
         continue;
       }
       var col = st.brush === 'rainbow'
         ? ('hsl(' + st.hue + ',95%,60%)')
-        : (st.brush === 'fire' ? '#F97316' : '#38BDF8');
+        : (st.brush === 'fire' ? '#F97316' : (st.color || '#38BDF8'));
       ctx.strokeStyle = col;
-      ctx.lineWidth = st.brush === 'fire' ? 24 : 16;
+      ctx.lineWidth = sSize + (st.brush === 'fire' ? 6 : 0);
       ctx.beginPath();
       ctx.moveTo(st.x1, st.y1);
       ctx.lineTo(st.x2, st.y2);
       ctx.stroke();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(st.x1, st.y1);
-      ctx.lineTo(st.x2, st.y2);
-      ctx.stroke();
+      if (st.brush !== 'solid') {
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = Math.max(3, Math.round(sSize * 0.32));
+        ctx.beginPath();
+        ctx.moveTo(st.x1, st.y1);
+        ctx.lineTo(st.x2, st.y2);
+        ctx.stroke();
+      }
     }
     ctx.restore();
 
@@ -1273,18 +1585,52 @@
       updateAndDrawParticles(mcCtx, dt);
       updateCursorAndDraw(mcCtx, dt);
 
+      for (var ei = mcEmojiBlasts.length - 1; ei >= 0; ei--) {
+        var eb = mcEmojiBlasts[ei];
+        eb.life -= dt;
+        if (eb.life <= 0) { mcEmojiBlasts.splice(ei, 1); continue; }
+        eb.x += eb.vx * dt;
+        eb.y += eb.vy * dt;
+        eb.vy += 420 * dt;
+        eb.rot += eb.vrot * dt;
+        mcCtx.save();
+        mcCtx.globalAlpha = Math.max(0, Math.min(1, eb.life / 0.8));
+        mcCtx.translate(eb.x, eb.y);
+        mcCtx.rotate(eb.rot);
+        mcCtx.font = Math.round(eb.sz) + 'px sans-serif';
+        mcCtx.textAlign = 'center';
+        mcCtx.textBaseline = 'middle';
+        mcCtx.fillText(eb.emoji, 0, 0);
+        mcCtx.restore();
+      }
+
+      if (mcBanner.time > 0 && mcBanner.text) {
+        mcBanner.time = Math.max(0, mcBanner.time - dt);
+        mcCtx.save();
+        mcCtx.fillStyle = 'rgba(15,23,42,0.9)';
+        mcCtx.fillRect(260, 28, 1400, 96);
+        mcCtx.strokeStyle = mcBanner.color || '#FACC15';
+        mcCtx.lineWidth = 5;
+        mcCtx.strokeRect(260, 28, 1400, 96);
+        mcCtx.fillStyle = '#FFFFFF';
+        mcCtx.font = '900 44px Outfit, sans-serif';
+        mcCtx.textAlign = 'center';
+        mcCtx.fillText(mcBanner.text, 960, 92);
+        mcCtx.restore();
+      }
+
       if (mcToastT > 0) {
         mcToastT = Math.max(0, mcToastT - dt);
         mcCtx.save();
-        mcCtx.fillStyle = 'rgba(15,23,42,0.88)';
-        mcCtx.fillRect(360, 880, 1200, 74);
+        mcCtx.fillStyle = 'rgba(15,23,42,0.9)';
+        mcCtx.fillRect(320, 810, 1280, 74);
         mcCtx.strokeStyle = '#A855F7';
         mcCtx.lineWidth = 4;
-        mcCtx.strokeRect(360, 880, 1200, 74);
+        mcCtx.strokeRect(320, 810, 1280, 74);
         mcCtx.fillStyle = '#FFFFFF';
         mcCtx.font = '800 30px Outfit, sans-serif';
         mcCtx.textAlign = 'center';
-        mcCtx.fillText(mcToastMsg, 960, 928);
+        mcCtx.fillText(mcToastMsg, 960, 858);
         mcCtx.restore();
       }
     }
@@ -1344,10 +1690,21 @@
         return true;
       }
       if (code === 38 || code === 19) {
-        // Move focus UP onto the canvas cursor to draw with D-Pad!
         if (e.preventDefault) e.preventDefault();
+        if (idx >= 7 && btns[idx - 7]) {
+          btns[idx - 7].focus();
+          return true;
+        }
+        // Move focus UP onto the canvas cursor to draw with D-Pad!
         if (active.blur) active.blur();
         showMcToast('✨ MODO PINCEL MANDO: Flechas mueven · OK pinta/sella · Abajo vuelve al menú');
+        return true;
+      }
+      if (code === 40 || code === 20) {
+        if (e.preventDefault) e.preventDefault();
+        if (idx >= 0 && idx < 7 && btns[idx + 7]) {
+          btns[idx + 7].focus();
+        }
         return true;
       }
       if (code === 13 || code === 23 || code === 66) {
@@ -1420,9 +1777,15 @@
     mcParticles = [];
     mcMode = 'studio';
     mcBrushIdx = 0;
-    mcMaskIdx = 1; // Start with fun 3D Lion Mask ready!
+    mcBrushColor = '#38BDF8';
+    mcBrushSize = 16;
+    mcMaskIdx = 0; // Masks 100% optional by default
     mcFilterIdx = 0;
-    mcWeatherIdx = 1; // Confetti welcome!
+    mcWeatherIdx = 0; // Weather effects 100% optional by default
+    mcCamZoom = 1;
+    mcCamMirror = false;
+    mcEmojiBlasts = [];
+    mcBanner = { text: '', color: '#FACC15', time: 0 };
     initWeatherParticles();
 
     if (window.TV_SPRITES && typeof window.TV_SPRITES.preload === 'function') {
@@ -1438,7 +1801,7 @@
       '<div id="mc-lobby" style="position:absolute;top:0;left:0;right:0;bottom:0;box-sizing:border-box;display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;padding:18px 28px;background:radial-gradient(circle at 50% 25%,#312E81 0%,#0F172A 60%,#020617 100%);">' +
         '<div style="font-size:14px;font-weight:900;letter-spacing:0.12em;color:#FACC15;margin-bottom:4px;text-align:center;">🎥 CÁMARA TRASERA DEL MÓVIL EN TU TELE</div>' +
         '<div style="font-size:32px;font-weight:900;color:#FFFFFF;margin-bottom:6px;text-align:center;max-width:94%;">RIFFAN MAGIC CAM PARTY TV</div>' +
-        '<div style="font-size:15px;color:#CBD5E1;margin-bottom:16px;text-align:center;max-width:86%;line-height:1.35;">Escanea el QR con tu móvil para proyectar la cámara trasera en vivo: dibuja en el aire, máscaras 3D, caricaturas, estrellas Kinect y Fotomatón.</div>' +
+        '<div style="font-size:15px;color:#CBD5E1;margin-bottom:16px;text-align:center;max-width:86%;line-height:1.35;">Escanea el QR con tu móvil para proyectar la cámara trasera en vivo: dibuja en el aire, máscaras opcionales, filtros, estrellas Kinect y Fotomatón.</div>' +
         '<div style="display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;background:rgba(15,23,42,0.9);border:3px solid rgba(168,85,247,0.65);border-radius:22px;padding:20px 26px;max-width:94%;box-sizing:border-box;">' +
           '<div id="mc-qr-box" style="width:224px;height:224px;min-width:224px;min-height:224px;box-sizing:border-box;background:#FFFFFF;border-radius:16px;padding:10px;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;margin-right:24px;overflow:hidden;"></div>' +
           '<div style="text-align:left;max-width:460px;">' +
@@ -1446,31 +1809,38 @@
             '<div id="mc-room-code" style="font-size:56px;font-weight:900;letter-spacing:0.15em;color:#FACC15;line-height:1.05;margin:4px 0 8px 0;">....</div>' +
             '<div id="mc-room-url" style="font-size:13px;color:#94A3B8;word-break:break-all;margin-bottom:14px;">Conectando sala...</div>' +
             '<div style="display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;">' +
-              '<button type="button" id="mc-btn-demo" class="tv-btn-primary" tabindex="0" style="font-size:16px;padding:10px 18px;margin-right:10px;margin-bottom:6px;">✨ Probar Estudio sin Móvil (OK)</button>' +
-              '<button type="button" id="mc-btn-exit-lobby" class="tv-btn" tabindex="0" style="font-size:16px;padding:10px 18px;margin-bottom:6px;">← Salir</button>' +
+              '<button type="button" id="mc-btn-demo" class="tv-btn-primary" tabindex="0" style="font-size:17px;padding:11px 20px;margin-right:10px;margin-bottom:6px;">✨ Probar Estudio sin Móvil (OK)</button>' +
+              '<button type="button" id="mc-btn-exit-lobby" class="tv-btn" tabindex="0" style="font-size:17px;padding:11px 20px;margin-bottom:6px;">← Salir</button>' +
             '</div>' +
           '</div>' +
         '</div>' +
       '</div>';
 
-    // 2. LIVE STAGE (1920x1080 Canvas + Tizen-Safe Bottom Toolbar)
+    // 2. LIVE STAGE (1920x1080 Canvas + Large 10-Foot 2-Row Tizen-Safe Toolbar)
+    var bSty = 'margin:4px 5px;padding:10px 18px;min-height:46px;border-radius:14px;border:2px solid rgba(255,255,255,0.24);background:#1E293B;color:#FFF;font-weight:900;font-size:19px;cursor:pointer;';
     var stageHtml =
       '<div id="mc-stage" style="position:absolute;top:0;left:0;right:0;bottom:0;display:none;-webkit-flex-direction:column;flex-direction:column;background:#000;">' +
+        '<video id="mc-rtc-video" autoplay playsinline webkit-playsinline muted style="position:absolute;top:0;left:0;width:2px;height:2px;opacity:0.01;pointer-events:none;"></video>' +
         '<canvas id="mc-canvas" width="1920" height="1080" style="position:absolute;top:0;left:0;width:100%;height:100%;display:block;"></canvas>' +
-        '<div id="mc-toolbar" style="position:absolute;left:18px;right:18px;bottom:14px;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;background:rgba(15,23,42,0.86);border:2px solid rgba(168,85,247,0.55);border-radius:18px;padding:10px 12px;z-index:5;">' +
-          '<button type="button" id="mc-btn-studio" tabindex="0" style="margin:4px;padding:10px 15px;border-radius:12px;border:2px solid #FACC15;background:#7C3AED;color:#FFF;font-weight:900;font-size:16px;cursor:pointer;">1 🎨 Estudio</button>' +
-          '<button type="button" id="mc-btn-catch" tabindex="0" style="margin:4px;padding:10px 15px;border-radius:12px;border:2px solid rgba(255,255,255,0.22);background:#1E293B;color:#FFF;font-weight:900;font-size:16px;cursor:pointer;">2 ⭐ Estrellas</button>' +
-          '<button type="button" id="mc-btn-booth" tabindex="0" style="margin:4px;padding:10px 15px;border-radius:12px;border:2px solid rgba(255,255,255,0.22);background:#1E293B;color:#FFF;font-weight:900;font-size:16px;cursor:pointer;">3 📸 Fotomatón</button>' +
-          '<button type="button" id="mc-btn-pictionary" tabindex="0" style="margin:4px;padding:10px 15px;border-radius:12px;border:2px solid rgba(255,255,255,0.22);background:#1E293B;color:#FFF;font-weight:900;font-size:16px;cursor:pointer;">4 ✏️ Pictionary</button>' +
-          '<button type="button" id="mc-btn-mask" tabindex="0" style="margin:4px;padding:10px 15px;border-radius:12px;border:2px solid rgba(255,255,255,0.22);background:#0F172A;color:#FDE047;font-weight:800;font-size:16px;cursor:pointer;">🎭 Máscara</button>' +
-          '<button type="button" id="mc-btn-filter" tabindex="0" style="margin:4px;padding:10px 15px;border-radius:12px;border:2px solid rgba(255,255,255,0.22);background:#0F172A;color:#38BDF8;font-weight:800;font-size:16px;cursor:pointer;">✨ Efecto</button>' +
-          '<button type="button" id="mc-btn-weather" tabindex="0" style="margin:4px;padding:10px 15px;border-radius:12px;border:2px solid rgba(255,255,255,0.22);background:#0F172A;color:#4ADE80;font-weight:800;font-size:16px;cursor:pointer;">🎉 Clima</button>' +
-          '<button type="button" id="mc-btn-brush" tabindex="0" style="margin:4px;padding:10px 15px;border-radius:12px;border:2px solid rgba(255,255,255,0.22);background:#0F172A;color:#F472B6;font-weight:800;font-size:16px;cursor:pointer;">🎨 Pincel</button>' +
-          '<button type="button" id="mc-btn-freeze" tabindex="0" style="margin:4px;padding:10px 14px;border-radius:12px;border:2px solid rgba(255,255,255,0.22);background:#0F172A;color:#FFF;font-weight:800;font-size:16px;cursor:pointer;">❄️ Congelar</button>' +
-          '<button type="button" id="mc-btn-snap" tabindex="0" style="margin:4px;padding:10px 15px;border-radius:12px;border:2px solid #FACC15;background:#DB2777;color:#FFF;font-weight:900;font-size:16px;cursor:pointer;">📸 Foto</button>' +
-          '<button type="button" id="mc-btn-clear" tabindex="0" style="margin:4px;padding:10px 14px;border-radius:12px;border:2px solid rgba(255,255,255,0.22);background:#334155;color:#FFF;font-weight:800;font-size:16px;cursor:pointer;">🧹 Borrar</button>' +
-          '<button type="button" id="mc-btn-qr" tabindex="0" style="margin:4px;padding:10px 14px;border-radius:12px;border:2px solid rgba(255,255,255,0.22);background:#334155;color:#FFF;font-weight:800;font-size:16px;cursor:pointer;">📱 QR</button>' +
-          '<button type="button" id="mc-btn-exit" tabindex="0" style="margin:4px;padding:10px 14px;border-radius:12px;border:2px solid rgba(255,255,255,0.22);background:#991B1B;color:#FFF;font-weight:900;font-size:16px;cursor:pointer;">Salir</button>' +
+        '<div id="mc-toolbar" style="position:absolute;left:20px;right:20px;bottom:14px;display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;-webkit-align-items:center;align-items:center;background:rgba(15,23,42,0.88);border:2px solid rgba(168,85,247,0.62);border-radius:20px;padding:10px 14px;z-index:5;">' +
+          '<div style="display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;">' +
+            '<button type="button" id="mc-btn-studio" tabindex="0" style="margin:4px 5px;padding:10px 18px;min-height:46px;border-radius:14px;border:2px solid #FACC15;background:#7C3AED;color:#FFF;font-weight:900;font-size:19px;cursor:pointer;">1 🎨 Estudio</button>' +
+            '<button type="button" id="mc-btn-catch" tabindex="0" style="' + bSty + '">2 ⭐ Estrellas</button>' +
+            '<button type="button" id="mc-btn-booth" tabindex="0" style="' + bSty + '">3 📸 Fotomatón</button>' +
+            '<button type="button" id="mc-btn-pictionary" tabindex="0" style="' + bSty + '">4 ✏️ Pictionary</button>' +
+            '<button type="button" id="mc-btn-snap" tabindex="0" style="margin:4px 5px;padding:10px 18px;min-height:46px;border-radius:14px;border:2px solid #FACC15;background:#DB2777;color:#FFF;font-weight:900;font-size:19px;cursor:pointer;">📸 Foto</button>' +
+            '<button type="button" id="mc-btn-qr" tabindex="0" style="margin:4px 5px;padding:10px 18px;min-height:46px;border-radius:14px;border:2px solid rgba(255,255,255,0.24);background:#334155;color:#FFF;font-weight:900;font-size:19px;cursor:pointer;">📱 QR</button>' +
+            '<button type="button" id="mc-btn-exit" tabindex="0" style="margin:4px 5px;padding:10px 18px;min-height:46px;border-radius:14px;border:2px solid #FCA5A5;background:#991B1B;color:#FFF;font-weight:900;font-size:19px;cursor:pointer;">✕ Salir</button>' +
+          '</div>' +
+          '<div style="display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;">' +
+            '<button type="button" id="mc-btn-mask" tabindex="0" style="margin:4px 5px;padding:9px 16px;min-height:44px;border-radius:12px;border:2px solid rgba(255,255,255,0.24);background:#0F172A;color:#FDE047;font-weight:800;font-size:18px;cursor:pointer;">🎭 Sin Máscara</button>' +
+            '<button type="button" id="mc-btn-filter" tabindex="0" style="margin:4px 5px;padding:9px 16px;min-height:44px;border-radius:12px;border:2px solid rgba(255,255,255,0.24);background:#0F172A;color:#38BDF8;font-weight:800;font-size:18px;cursor:pointer;">✨ Normal</button>' +
+            '<button type="button" id="mc-btn-weather" tabindex="0" style="margin:4px 5px;padding:9px 16px;min-height:44px;border-radius:12px;border:2px solid rgba(255,255,255,0.24);background:#0F172A;color:#4ADE80;font-weight:800;font-size:18px;cursor:pointer;">🎉 Sin Clima</button>' +
+            '<button type="button" id="mc-btn-brush" tabindex="0" style="margin:4px 5px;padding:9px 16px;min-height:44px;border-radius:12px;border:2px solid rgba(255,255,255,0.24);background:#0F172A;color:#F472B6;font-weight:800;font-size:18px;cursor:pointer;">🎨 Neón</button>' +
+            '<button type="button" id="mc-btn-freeze" tabindex="0" style="margin:4px 5px;padding:9px 16px;min-height:44px;border-radius:12px;border:2px solid rgba(255,255,255,0.24);background:#0F172A;color:#FFF;font-weight:800;font-size:18px;cursor:pointer;">❄️ Congelar</button>' +
+            '<button type="button" id="mc-btn-undo" tabindex="0" style="margin:4px 5px;padding:9px 16px;min-height:44px;border-radius:12px;border:2px solid rgba(255,255,255,0.24);background:#334155;color:#FFF;font-weight:800;font-size:18px;cursor:pointer;">↩️ Deshacer</button>' +
+            '<button type="button" id="mc-btn-clear" tabindex="0" style="margin:4px 5px;padding:9px 16px;min-height:44px;border-radius:12px;border:2px solid rgba(255,255,255,0.24);background:#334155;color:#FFF;font-weight:800;font-size:18px;cursor:pointer;">🧹 Borrar</button>' +
+          '</div>' +
         '</div>' +
       '</div>';
 
@@ -1479,6 +1849,22 @@
 
     mcCanvas = document.getElementById('mc-canvas');
     mcCtx = mcCanvas ? mcCanvas.getContext('2d') : null;
+    mcRtcVideo = document.getElementById('mc-rtc-video');
+    if (mcRtcVideo) {
+      mcRtcVideo.onplaying = function () {
+        if (mcRtcVideo && mcRtcVideo.videoWidth > 0 && !mcRtcActive) {
+          mcRtcActive = true;
+          mcFrameReady = true;
+          if (!mcMobileConnected) {
+            mcMobileConnected = true;
+            mcDemoMode = false;
+            hideLobbyShowStage();
+          }
+          sendToMobile({ action: 'webrtc_active', active: true });
+          showMcToast('⚡ VIDEO EN VIVO HD DIRECTO (60 FPS)');
+        }
+      };
+    }
     mcOffCanvas = document.createElement('canvas');
     mcOffCtx = mcOffCanvas.getContext('2d');
     mcFrozenCanvas = document.createElement('canvas');
@@ -1505,6 +1891,7 @@
     document.getElementById('mc-btn-weather').onclick = function () { cycleWeather(1); };
     document.getElementById('mc-btn-brush').onclick = function () { cycleBrush(1); };
     document.getElementById('mc-btn-freeze').onclick = function () { toggleFreeze(); };
+    document.getElementById('mc-btn-undo').onclick = function () { undoLastCanvasArt(); };
     document.getElementById('mc-btn-snap').onclick = function () {
       if (mcMode !== 'booth') setMode('booth');
       triggerPhotoboothSnap();
@@ -1531,6 +1918,7 @@
 
   function closeMagicCamPartyGame() {
     mcClosed = true;
+    closeRtcReceiver();
     closeWsOnly();
     if (mcRaf) {
       window.cancelAnimationFrame(mcRaf);
@@ -1540,12 +1928,14 @@
     mcStrokes = [];
     mcStamps = [];
     mcParticles = [];
+    mcDecodingImg = false;
     if (mcRoot && mcRoot.parentNode) {
       mcRoot.parentNode.removeChild(mcRoot);
     }
     mcRoot = null;
     mcCanvas = null;
     mcCtx = null;
+    mcRtcVideo = null;
   }
 
   window.startMagicCamPartyGame = startMagicCamPartyGame;

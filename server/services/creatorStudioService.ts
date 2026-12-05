@@ -1838,12 +1838,28 @@ export async function renderStudioTimelineProject(
           segOut
         );
 
-        await runWithClipRenderQueue(() => runFfmpegClipRenderWithTextFallback(segArgs, 120_000));
+        const clipBasePct = 16 + (idx / Math.max(1, safeClips.length)) * 56;
+        const clipNextPct = 16 + ((idx + 1) / Math.max(1, safeClips.length)) * 56;
+        await runWithClipRenderQueue(() =>
+          runFfmpegClipRenderWithTextFallback(segArgs, 120_000, {
+            expectedDurationSec: effectiveDur,
+            onProgress: (p) => {
+              const frac = p.pct !== null ? Math.min(0.96, p.pct / 100) : 0.2;
+              const livePct = Math.round(clipBasePct + (clipNextPct - clipBasePct) * frac);
+              const speedTag = p.speed ? ` · ${p.speed}` : '';
+              onProgress?.(livePct, `Procesando clip ${idx + 1}/${safeClips.length}${speedTag}...`);
+            },
+          })
+        );
         const realSegDur = (await probeClipDurationSec(segOut)) || effectiveDur;
         segmentFiles.push({ path: segOut, durSec: realSegDur });
       }
 
-      onProgress?.(78, 'Ensamblando vídeo final MP4 H.264/AAC...');
+      const totalAsmDurSec = Math.max(
+        1,
+        segmentFiles.reduce((acc, s) => acc + s.durSec, 0)
+      );
+      onProgress?.(74, 'Ensamblando vídeo final MP4 H.264/AAC...');
 
       const buildAssembleArgs = (tryXfade: boolean, tryDucking: boolean): string[] => {
         const assembleArgs: string[] = ['-y', '-threads', '2'];
@@ -1970,15 +1986,29 @@ export async function renderStudioTimelineProject(
         return assembleArgs;
       };
 
+      const handleAsmProgress = (p: { pct: number | null; speed?: string }) => {
+        const frac = p.pct !== null ? Math.min(0.96, p.pct / 100) : 0.25;
+        const livePct = Math.round(74 + frac * 17);
+        const speedTag = p.speed ? ` · ${p.speed}` : '';
+        onProgress?.(livePct, `Ensamblando Master MP4 H.264/AAC${speedTag}...`);
+      };
+
       try {
         await runWithClipRenderQueue(() =>
-          runFfmpegClipRenderWithTextFallback(buildAssembleArgs(true, true), 240_000)
+          runFfmpegClipRenderWithTextFallback(buildAssembleArgs(true, true), 240_000, {
+            expectedDurationSec: totalAsmDurSec,
+            onProgress: handleAsmProgress,
+          })
         );
       } catch (firstErr) {
         if ((xfadeName && segmentFiles.length >= 2) || (audioDucking && audioTrackPath)) {
           await fs.promises.rm(outputPath, { force: true }).catch(() => {});
+          onProgress?.(75, 'Reintentando ensamblado seguro sin transiciones complejas...');
           await runWithClipRenderQueue(() =>
-            runFfmpegClipRenderWithTextFallback(buildAssembleArgs(false, false), 240_000)
+            runFfmpegClipRenderWithTextFallback(buildAssembleArgs(false, false), 240_000, {
+              expectedDurationSec: totalAsmDurSec,
+              onProgress: handleAsmProgress,
+            })
           );
         } else {
           throw firstErr;

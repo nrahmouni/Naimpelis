@@ -159,6 +159,7 @@ interface StudioInspectorAndRecapsProps {
   onUpdateExportSettings: (patch: Partial<StudioExportSettings>) => void;
   audioAssets: StudioAsset[];
   renderBusy: boolean;
+  renderProgress?: { pct: number; message: string } | null;
   lastExportedAsset: StudioAsset | null;
   onRenderMaster: () => Promise<void>;
   buildAssetUrl: (assetId: string, kind: 'video' | 'poster', download?: boolean) => string;
@@ -207,6 +208,7 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
   onUpdateExportSettings,
   audioAssets,
   renderBusy,
+  renderProgress = null,
   lastExportedAsset,
   onRenderMaster,
   buildAssetUrl,
@@ -1635,6 +1637,25 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
             </div>
 
             <div className="grid grid-cols-1 gap-1.5">
+              {renderBusy && (
+                <div className="p-2.5 rounded-lg bg-[#11131C] border border-violet-500/35 space-y-1.5">
+                  <div className="flex items-start justify-between gap-2 text-[11px] font-mono text-zinc-200">
+                    <span className="leading-snug break-words min-w-0">
+                      {renderProgress?.message || 'Renderizando vídeo MP4...'}
+                    </span>
+                    <span className="shrink-0 text-violet-300 font-bold tabular-nums">
+                      {renderProgress?.pct ?? 5}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded bg-white/[0.08] overflow-hidden">
+                    <div
+                      style={{ width: `${Math.max(4, Math.min(100, renderProgress?.pct ?? 5))}%` }}
+                      className="h-full bg-violet-500 transition-all duration-300"
+                    />
+                  </div>
+                </div>
+              )}
+
               <button
                 type="button"
                 disabled={renderBusy || clipsCount === 0 || hasMissingClips}
@@ -1647,7 +1668,9 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
                   <Download className="w-4 h-4" />
                 )}
                 <span>
-                  {renderBusy ? 'Renderizando Master + Drive...' : 'Exportar MP4 y Guardar en Drive'}
+                  {renderBusy
+                    ? `Renderizando (${renderProgress?.pct ?? 5}%)...`
+                    : 'Exportar MP4 y Guardar en Drive'}
                 </span>
               </button>
 

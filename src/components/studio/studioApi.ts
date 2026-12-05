@@ -415,25 +415,40 @@ export async function renderStudioProject(
   }
   onProgress?.(startData.job?.progressPct || 5, startData.job?.statusMessage || 'Renderizando proyecto...');
 
-  for (let i = 0; i < 180; i += 1) {
-    await new Promise((r) => setTimeout(r, 1800));
-    const poll = await studioFetchJson<{
-      job: {
-        status: 'running' | 'completed' | 'failed';
-        progressPct: number;
-        statusMessage: string;
-        asset?: StudioAsset;
-        error?: string;
-      };
-    }>(`/api/studio/render-project/${encodeURIComponent(jobId)}`, token, {
-      cache: 'no-store',
-    });
-    onProgress?.(poll.job.progressPct || 10, poll.job.statusMessage || 'Renderizando...');
-    if (poll.job.status === 'completed' && poll.job.asset) {
-      return poll.job.asset;
-    }
-    if (poll.job.status === 'failed') {
-      throw new Error(poll.job.error || 'No se pudo renderizar el proyecto en MP4.');
+  let consecutivePollFailures = 0;
+  for (let i = 0; i < 200; i += 1) {
+    await new Promise((r) => setTimeout(r, 1600));
+    try {
+      const poll = await studioFetchJson<{
+        job: {
+          status: 'running' | 'completed' | 'failed';
+          progressPct: number;
+          statusMessage: string;
+          asset?: StudioAsset;
+          error?: string;
+        };
+      }>(`/api/studio/render-project/${encodeURIComponent(jobId)}`, token, {
+        cache: 'no-store',
+      });
+      consecutivePollFailures = 0;
+      onProgress?.(poll.job.progressPct || 10, poll.job.statusMessage || 'Renderizando...');
+      if (poll.job.status === 'completed' && poll.job.asset) {
+        return poll.job.asset;
+      }
+      if (poll.job.status === 'failed') {
+        throw new Error(poll.job.error || 'No se pudo renderizar el proyecto en MP4.');
+      }
+    } catch (pollErr) {
+      const msg = (pollErr as Error)?.message || '';
+      const isTerminalRenderErr =
+        msg.includes('No se pudo renderizar') ||
+        msg.includes('Faltan archivos') ||
+        msg.includes('verificación de formato');
+      if (isTerminalRenderErr || consecutivePollFailures >= 5) {
+        throw pollErr;
+      }
+      consecutivePollFailures += 1;
+      onProgress?.(10, `Reconectando con servidor de renderizado (${consecutivePollFailures}/5)...`);
     }
   }
   throw new Error('Tiempo de espera agotado al exportar el proyecto.');

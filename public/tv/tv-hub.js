@@ -800,6 +800,12 @@ function renderHubContent(focusFirstResult) {
     if (typeof window.renderTvGamesCatalogInto === 'function') {
       window.renderTvGamesCatalogInto(hubDynamicContent);
     }
+  } else if (activeHubTab === 'couchplay') {
+    if (typeof window.renderCouchPlayHubInto === 'function') {
+      window.renderCouchPlayHubInto(hubDynamicContent);
+    } else if (typeof window.renderTvGamesCatalogInto === 'function') {
+      window.renderTvGamesCatalogInto(hubDynamicContent);
+    }
   } else if (activeHubTab === 'aircast') {
     if (typeof window.renderTvAirCastInto === 'function') {
       window.renderTvAirCastInto(hubDynamicContent);

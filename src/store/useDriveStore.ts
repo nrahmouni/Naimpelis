@@ -842,25 +842,22 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
     },
 
     retryMovieRecapPart: async (jobId, partKey) => {
-      try {
-        const { status, data } = await fetchClipApiJson<{
-          success?: boolean;
-          job?: MovieRecapJobClient;
-        }>(
-          `/api/clips/movie-recap/${encodeURIComponent(jobId)}/parts/${encodeURIComponent(partKey)}/retry`,
-          { method: 'POST' },
-          2
-        );
-        if (status >= 200 && status < 300 && data?.job) {
-          set((s) => ({
-            movieRecapJobs: s.movieRecapJobs.map((j) => (j.id === jobId ? data.job! : j)),
-          }));
-          return data.job;
-        }
-      } catch {
-        // ignore retry failure
+      const { status, data } = await fetchClipApiJson<{
+        success?: boolean;
+        job?: MovieRecapJobClient;
+        error?: string;
+      }>(
+        `/api/clips/movie-recap/${encodeURIComponent(jobId)}/parts/${encodeURIComponent(partKey)}/retry`,
+        { method: 'POST' },
+        2
+      );
+      if (status >= 200 && status < 300 && data?.job) {
+        set((s) => ({
+          movieRecapJobs: s.movieRecapJobs.map((j) => (j.id === jobId ? data.job! : j)),
+        }));
+        return data.job;
       }
-      return null;
+      throw new Error(data?.error || 'No se pudo reintentar este capítulo.');
     },
 
     subscribeMovieRecapStream: (jobId, onUpdate) => {

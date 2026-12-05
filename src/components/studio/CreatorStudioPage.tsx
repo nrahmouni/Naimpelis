@@ -217,6 +217,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     splitPartSec: 0,
   });
   const [renderBusy, setRenderBusy] = useState(false);
+  const [renderProgress, setRenderProgress] = useState<{ pct: number; message: string } | null>(null);
   const [lastExportedAsset, setLastExportedAsset] = useState<StudioAsset | null>(null);
   const [publishedShareUrl, setPublishedShareUrl] = useState<string | null>(null);
 
@@ -963,6 +964,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
   const handleRenderMaster = useCallback(async () => {
     if (!studioSession?.token || clips.length === 0) return;
     setRenderBusy(true);
+    setRenderProgress({ pct: 5, message: 'Iniciando renderizado Master MP4...' });
     setStatusNotice(null);
     setPublishedShareUrl(null);
     setBusyActionLabel('Renderizando Master MP4 + Backup Drive (5%)...');
@@ -988,7 +990,10 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             fadeOutSec: c.fadeOutSec,
           })),
         },
-        (pct, msg) => setBusyActionLabel(`${msg} (${pct}%)`)
+        (pct, msg) => {
+          setRenderProgress({ pct, message: msg });
+          setBusyActionLabel(`${msg} (${pct}%)`);
+        }
       );
       setLastExportedAsset(exported);
       setPreviewAsset({
@@ -1011,6 +1016,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
       });
     } finally {
       setRenderBusy(false);
+      setRenderProgress(null);
       setBusyActionLabel(null);
     }
   }, [studioSession?.token, clips, exportSettings, buildAssetUrl, refreshWorkspace, refreshDriveQuota]);
@@ -2145,6 +2151,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             }
             audioAssets={audioAssets}
             renderBusy={renderBusy}
+            renderProgress={renderProgress}
             lastExportedAsset={lastExportedAsset}
             onRenderMaster={handleRenderMaster}
             buildAssetUrl={buildAssetUrl}

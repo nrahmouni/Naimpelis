@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
+import { FFMPEG_BIN, ensureRuntimeFfmpegBinaries } from '../routes/proxies/proxyUtils.ts';
 import {
   buildDrawtextFilter,
   detectAudioPeakEnvelope,
@@ -146,6 +146,7 @@ export async function detectFfmpegSceneChanges(
   threshold = 0.32,
   maxDurationSec = 900
 ): Promise<number[]> {
+  if (!FFMPEG_BIN.includes('/')) await ensureRuntimeFfmpegBinaries();
   return new Promise((resolve) => {
     const args = [
       '-hide_banner',
