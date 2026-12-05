@@ -141,7 +141,6 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   const [cancelling, setCancelling] = useState(false);
   const [retryingPartKey, setRetryingPartKey] = useState<string | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const [streamNonce, setStreamNonce] = useState(0);
   const [activeJobSnapshot, setActiveJobSnapshot] = useState<MovieRecapJobClient | null>(null);
   const [previewVideoUrl, setPreviewVideoUrl] = useState<string | null>(null);
   const [previewTitle, setPreviewTitle] = useState<string>('');
@@ -294,7 +293,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
     return subscribeMovieRecapStream(activeJobId, (job) => {
       setActiveJobSnapshot(job);
     });
-  }, [isOpen, activeJobId, streamNonce, subscribeMovieRecapStream]);
+  }, [isOpen, activeJobId, subscribeMovieRecapStream]);
 
   // Progressive parallel upload: as soon as each part finishes rendering, upload immediately to Drive when autoSaveToDrive is on
   useEffect(() => {
@@ -383,17 +382,11 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   const handleRetryPart = async (jobId: string, partKey: string) => {
     triggerHaptic('medium');
     setRetryingPartKey(partKey);
-    setStatusMessage(null);
     try {
       const updated = await retryMovieRecapPart(jobId, partKey);
       if (updated) {
         setActiveJobSnapshot(updated);
-        setStreamNonce((n) => n + 1);
       }
-    } catch (err) {
-      setStatusMessage(
-        (err as Error)?.message || 'No se pudo reintentar este capítulo.'
-      );
     } finally {
       setRetryingPartKey(null);
     }

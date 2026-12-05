@@ -4,7 +4,7 @@
   "version": "5.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts",
+    "dev": "node dist-server/server.mjs",
     "start": "node --import tsx server.ts",
     "build": "vite build",
     "build:tv-games": "esbuild src/components/games/racing/tvRacingGlobalEntry.ts --bundle --format=iife --global-name=RiffanRacing3DBundle --target=es2015 --minify --outfile=public/vendor/riffan-racing-3d.iife.js",

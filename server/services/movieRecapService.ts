@@ -22,7 +22,6 @@ import { ensureRuntimeFfmpegBinaries } from '../routes/proxies/proxyUtils.ts';
 import {
   buildDrawtextFilter,
   compileHighlightsConcatTurbo,
-  type FfmpegRenderProgress,
   FFPROBE_BIN,
   isBrowserSafeMp4Spec,
   LOGO_MARK_PATH,
@@ -2217,7 +2216,6 @@ async function runSceneTranscodeFfmpeg(opts: {
   outputPath: string;
   timeoutMs?: number;
   signal?: AbortSignal;
-  onProgress?: (progress: FfmpegRenderProgress) => void;
 }): Promise<void> {
   const {
     inputPath,
@@ -2232,7 +2230,6 @@ async function runSceneTranscodeFfmpeg(opts: {
     subtitleCues,
     outputPath,
     signal,
-    onProgress,
   } = opts;
 
   const safeBadge = sanitizeClipText(badgeText, 46);
@@ -2420,14 +2417,14 @@ async function runSceneTranscodeFfmpeg(opts: {
     await runFfmpegClipRenderWithTextFallback(
       buildArgs('aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=0.82,loudnorm=I=-16:TP=-1.5:LRA=11'),
       renderTimeoutMs,
-      { signal, expectedDurationSec: durationSec, onProgress }
+      { signal }
     );
   } catch (err) {
     if (signal?.aborted) throw err;
     await runFfmpegClipRenderWithTextFallback(
       buildArgs('aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=0.92'),
       renderTimeoutMs,
-      { signal, expectedDurationSec: durationSec, onProgress }
+      { signal }
     );
   }
 }
@@ -2636,7 +2633,6 @@ export async function renderSceneSegmentFast(opts: {
   badgeText: string;
   subtitleCues?: SceneSubtitleCue[];
   signal?: AbortSignal;
-  onProgress?: (progress: FfmpegRenderProgress) => void;
 }): Promise<void> {
   const {
     streamUrl,
@@ -2653,7 +2649,6 @@ export async function renderSceneSegmentFast(opts: {
     badgeText,
     subtitleCues,
     signal,
-    onProgress,
   } = opts;
 
   if (signal?.aborted) {
@@ -2922,7 +2917,7 @@ export async function renderSceneSegmentFast(opts: {
             '+faststart',
             outputPath
           );
-          await runFfmpegClipRender(muxArgs, 30_000, { signal, expectedDurationSec: durationSec, onProgress });
+          await runFfmpegClipRender(muxArgs, 30_000, { signal });
           const [spec, dur] = await Promise.all([
             probeClipVideoSpec(outputPath),
             probeClipDurationSec(outputPath),
@@ -2958,7 +2953,6 @@ export async function renderSceneSegmentFast(opts: {
           subtitleCues: speedMode === 'turbo' ? undefined : subtitleCues,
           outputPath,
           signal,
-          onProgress,
         });
         if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 4096) {
           return;
@@ -2977,7 +2971,6 @@ export async function renderSceneSegmentFast(opts: {
             subtitleCues: speedMode === 'turbo' ? undefined : subtitleCues,
             outputPath,
             signal,
-            onProgress,
           });
           if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 4096) {
             return;
@@ -3047,7 +3040,7 @@ export async function renderSceneSegmentFast(opts: {
               outputPath,
             ],
             75_000,
-            { signal, expectedDurationSec: durationSec, onProgress }
+            { signal }
           );
           const [spec, dur] = await Promise.all([
             probeClipVideoSpec(outputPath),
@@ -3110,7 +3103,6 @@ export async function renderSceneSegmentFast(opts: {
           outputPath,
           timeoutMs: 120_000,
           signal,
-          onProgress,
         });
         if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size <= 4096) {
           throw new RecapStageError('scene_transcode', 'Escena generada vacía', {
@@ -3152,7 +3144,6 @@ export async function renderSceneWithSourceFailover(opts: {
   badgeText: string;
   subtitleCues?: SceneSubtitleCue[];
   signal?: AbortSignal;
-  onProgress?: (progress: FfmpegRenderProgress) => void;
 }): Promise<void> {
   let lastErr: unknown = null;
   for (const entry of opts.candidates) {
@@ -3173,7 +3164,6 @@ export async function renderSceneWithSourceFailover(opts: {
         badgeText: opts.badgeText,
         subtitleCues: opts.subtitleCues,
         signal: opts.signal,
-        onProgress: opts.onProgress,
       });
       return;
     } catch (err) {
@@ -3255,15 +3245,6 @@ async function processMovieRecapJob(
     target.updatedAt = Date.now();
     emitJobUpdate(target);
     await persistJobsAndPrune().catch(() => {});
-  };
-
-  const emitTransientProgress = (pct: number, statusMessage: string) => {
-    const target = jobsCache.find((j) => j.id === jobId);
-    if (!target) return;
-    target.progressPct = Math.max(target.progressPct || 0, Math.min(91, Math.round(pct)));
-    target.statusMessage = statusMessage;
-    target.updatedAt = Date.now();
-    emitJobUpdate(target);
   };
 
   const workDir = path.join(os.tmpdir(), `riffan-recap-${jobId}`);
@@ -3491,21 +3472,6 @@ async function processMovieRecapJob(
           partPlan.scenes.length,
           sc.durationSec
         );
-        const sceneBasePct = 20 + (completedScenes / Math.max(1, totalScenes)) * 69;
-        const sceneNextPct = 20 + ((completedScenes + 1) / Math.max(1, totalScenes)) * 69;
-        emitTransientProgress(
-          sceneBasePct,
-          `Acto ${partPlan.partNumber}/${plan.length} · Escena ${sIdx + 1}/${partPlan.scenes.length}...`
-        );
-        const handleSceneProgress = (p: FfmpegRenderProgress) => {
-          const frac = p.pct !== null ? Math.min(0.95, p.pct / 100) : 0.25;
-          const livePct = sceneBasePct + (sceneNextPct - sceneBasePct) * frac;
-          const speedTag = p.speed ? ` · ${p.speed}` : '';
-          emitTransientProgress(
-            livePct,
-            `Acto ${partPlan.partNumber}/${plan.length} · Escena ${sIdx + 1}/${partPlan.scenes.length}${speedTag}`
-          );
-        };
         currentStage = speedMode === 'turbo' && aspectRatio === '16:9' ? 'scene_copy' : 'scene_transcode';
         let sceneRendered = false;
         try {
@@ -3520,7 +3486,6 @@ async function processMovieRecapJob(
             badgeText: badge,
             subtitleCues: cues,
             signal: ctrl.abortController.signal,
-            onProgress: handleSceneProgress,
           });
           sceneRendered = true;
         } catch (primaryErr) {
@@ -3532,10 +3497,6 @@ async function processMovieRecapJob(
               : Math.max(minBound, sc.startSec - 25);
           await fs.promises.rm(sceneOut, { force: true }).catch(() => {});
           try {
-            emitTransientProgress(
-              sceneBasePct,
-              `Acto ${partPlan.partNumber}/${plan.length} · Reajustando escena ${sIdx + 1}/${partPlan.scenes.length}...`
-            );
             logger.warn(
               {
                 jobId,
@@ -3558,7 +3519,6 @@ async function processMovieRecapJob(
               badgeText: badge,
               subtitleCues: cues,
               signal: ctrl.abortController.signal,
-              onProgress: handleSceneProgress,
             });
             sceneRendered = true;
           } catch (retryErr) {
@@ -3984,136 +3944,58 @@ export async function retryMovieRecapPart(
     await persistJobsAndPrune().catch(() => {});
   };
 
-  const emitTransientRetryProgress = (pct: number, statusMessage: string) => {
-    const j = jobsCache.find((x) => x.id === jobId);
-    if (!j) return;
-    j.progressPct = Math.max(5, Math.min(91, Math.round(pct)));
-    j.statusMessage = statusMessage;
-    j.updatedAt = Date.now();
-    emitJobUpdate(j);
-  };
-
   await updateJob((j) => {
     j.status = 'rendering';
-    j.stageKey = 'rendering_mp4';
     j.error = undefined;
-    j.failedStage = undefined;
-    j.failureHttpStatus = undefined;
-    j.failureFfmpegCode = undefined;
-    j.failureCandidateLabel = undefined;
-    j.failureDetail = undefined;
-    j.progressPct = 10;
     const p = j.parts.find((x) => x.partKey === partKey);
     if (p) {
       p.status = 'rendering';
       p.error = undefined;
     }
-    j.statusMessage = `Reintentando Parte ${partRec.partNumber} · Verificando fuentes...`;
+    j.statusMessage = `Reintentando Parte ${partRec.partNumber}...`;
   });
 
   enqueueRecapTask(async () => {
     const workDir = path.join(os.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
     const ctrl = activeControllers.get(jobId);
     const sig = ctrl?.abortController.signal;
-    let retryStage: MovieRecapFailedStage = 'resolving';
-    let retryCandidateLabel: string | undefined;
     try {
       await fs.promises.mkdir(jobDir, { recursive: true });
       await fs.promises.mkdir(workDir, { recursive: true });
 
-      const retryParams: StartMovieRecapParams = {
-        tmdbId: target.tmdbId,
-        title: target.title,
-        origTitle: target.origTitle,
-        year: target.year,
-        preferLang: target.preferLang,
-        movidyUrl: target.movidyUrl,
-        gnulaUrl: target.gnulaUrl,
-        vestUrl: target.vestUrl,
-        directUrl: target.directUrl,
-      };
-      const allCandidates = await resolveMovieStreamCandidatesForRecap(retryParams, sig);
-      if (allCandidates.length === 0) {
-        throw new RecapStageError('resolving', 'No se encontró fuente compatible para reintentar esta parte.');
-      }
-
-      retryStage = 'probe';
-      const healthyEntries: Array<{
-        cand: ResolvedRecapStreamCandidate;
-        hlsTimeline: HlsMovieTimeline | null;
-        durationSec: number | null;
-      }> = [];
-      let lastProbeFailure: { status?: number; reason?: string; label?: string } | null = null;
-      const probePool = allCandidates.slice(0, 6);
-      for (let waveStart = 0; waveStart < probePool.length; waveStart += 3) {
-        if (sig?.aborted) throw new Error('Operación cancelada');
-        const wave = probePool.slice(waveStart, waveStart + 3);
-        retryCandidateLabel = wave[0]?.candidateLabel || retryCandidateLabel;
-        const waveResults = await Promise.all(
-          wave.map(async (cand) => ({
-            cand,
-            health: await probeRecapStreamCandidateHealth(cand, sig).catch(() => ({
-              healthy: false,
-              hlsTimeline: null,
-              durationSec: null,
-              reason: 'probe_exception',
-              httpStatus: undefined,
-            })),
-          }))
-        );
-        for (const { cand, health } of waveResults) {
-          if (health.healthy) {
-            healthyEntries.push({
-              cand,
-              hlsTimeline: health.hlsTimeline,
-              durationSec: health.durationSec,
-            });
-          } else {
-            lastProbeFailure = {
-              status: health.httpStatus,
-              reason: health.reason,
-              label: cand.candidateLabel,
-            };
-          }
-        }
-        healthyEntries.sort((a, b) => Number(Boolean(b.hlsTimeline)) - Number(Boolean(a.hlsTimeline)));
-        if (healthyEntries.some((e) => Boolean(e.hlsTimeline)) || healthyEntries.length >= 2) {
-          break;
-        }
-      }
-
-      if (healthyEntries.length === 0) {
-        throw new RecapStageError(
-          'probe',
-          `No hay fuente disponible para reintentar Parte ${partRec.partNumber}. Prueba "Cambiar fuente".`,
-          {
-            httpStatus: lastProbeFailure?.status,
-            candidateLabel: lastProbeFailure?.label,
-            detail: lastProbeFailure?.reason || 'retry_probe_failed',
-          }
-        );
-      }
-
-      retryCandidateLabel = healthyEntries[0].cand.candidateLabel;
-      const effectiveSourceDuration = Math.max(
-        720,
-        Math.round(healthyEntries[0].durationSec || target.sourceDurationSec || 5700)
+      const resolved = await resolveMovieStreamForRecap(
+        {
+          tmdbId: target.tmdbId,
+          title: target.title,
+          origTitle: target.origTitle,
+          year: target.year,
+          preferLang: target.preferLang,
+          movidyUrl: target.movidyUrl,
+          gnulaUrl: target.gnulaUrl,
+          vestUrl: target.vestUrl,
+          directUrl: target.directUrl,
+        },
+        sig
       );
+      if (!resolved) {
+        throw new Error('No se encontró fuente compatible para reintentar esta parte.');
+      }
+
       const targetDurationMin = normalizeDurationMin(target.targetDurationMin);
       const aspectRatio = normalizeAspectRatio(target.aspectRatio);
       const spoilerFree = Boolean(target.spoilerFree);
       const speedMode: MovieRecapSpeedMode = target.speedMode === 'hd' ? 'hd' : 'turbo';
+      const hlsTimeline =
+        speedMode === 'turbo' && aspectRatio === '16:9'
+          ? await parseHlsMovieTimeline(resolved.streamUrl).catch(() => null)
+          : null;
 
-      const plan = computePartScenePlan(effectiveSourceDuration, target.layout, {
+      const plan = computePartScenePlan(target.sourceDurationSec, target.layout, {
         targetDurationMin,
         spoilerFree,
       });
       const partPlan = plan.find((p) => p.partKey === partKey);
       if (!partPlan) throw new Error('Capítulo no encontrado');
-
-      const minBound = Math.max(12, Math.round(effectiveSourceDuration * 0.04));
-      const maxBound = Math.round(effectiveSourceDuration * (spoilerFree ? 0.68 : 0.94));
-      const primaryEntry = healthyEntries[0];
 
       const badge = `Acto ${partPlan.partNumber}/${plan.length} · ${partPlan.actTitle}`;
       const fallbackPlan = buildFallbackNarrativePlan({
@@ -4123,130 +4005,50 @@ export async function retryMovieRecapPart(
       });
       const partSubtitlePool = fallbackPlan.subtitles[partPlan.partKey] || [];
       const sceneFiles: string[] = [];
-      let lastSceneErr: unknown = null;
-
-      await updateJob((j) => {
-        j.progressPct = 18;
-        j.statusMessage = `Reintentando Parte ${partPlan.partNumber}: ${partPlan.scenes.length} escenas...`;
-      });
-
       for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
         if (sig?.aborted) throw new Error('Operación cancelada');
         const sc = partPlan.scenes[sIdx];
         const sceneOut = path.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
-        const sceneBasePct = 18 + (sIdx / Math.max(1, partPlan.scenes.length)) * 68;
-        const sceneNextPct = 18 + ((sIdx + 1) / Math.max(1, partPlan.scenes.length)) * 68;
-
-        emitTransientRetryProgress(
-          sceneBasePct,
-          `Reintentando Parte ${partPlan.partNumber} · Escena ${sIdx + 1}/${partPlan.scenes.length}...`
-        );
-
         const snappedStart = await snapStartToKeyframeAndSceneCut({
           targetStartSec: sc.startSec,
-          hlsTimeline: primaryEntry.hlsTimeline,
-          streamUrl: primaryEntry.cand.streamUrl,
-          headersArgs: primaryEntry.cand.headersArgs,
-          minSec: minBound,
-          maxSec: Math.max(minBound + 5, maxBound - sc.durationSec),
-        }).catch(() => sc.startSec);
-
-        const handleRetryProgress = (p: FfmpegRenderProgress) => {
-          const frac = p.pct !== null ? Math.min(0.95, p.pct / 100) : 0.25;
-          const livePct = sceneBasePct + (sceneNextPct - sceneBasePct) * frac;
-          const speedTag = p.speed ? ` · ${p.speed}` : '';
-          emitTransientRetryProgress(
-            livePct,
-            `Reintentando Parte ${partPlan.partNumber} · Escena ${sIdx + 1}/${partPlan.scenes.length}${speedTag}`
-          );
-        };
-
-        const cues = buildSceneSubtitleCues(
-          partSubtitlePool,
-          sIdx,
-          partPlan.scenes.length,
-          sc.durationSec
-        );
-        retryStage = speedMode === 'turbo' && aspectRatio === '16:9' ? 'scene_copy' : 'scene_transcode';
-        let okScene = false;
-        try {
-          await renderSceneWithSourceFailover({
-            candidates: healthyEntries,
-            speedMode,
-            aspectRatio,
-            startSec: snappedStart,
-            durationSec: sc.durationSec,
-            outputPath: sceneOut,
-            workDir,
-            badgeText: badge,
-            subtitleCues: cues,
-            signal: sig,
-            onProgress: handleRetryProgress,
-          });
-          okScene = true;
-        } catch (primaryErr) {
-          if (sig?.aborted) throw primaryErr;
-          const shiftedStart =
-            snappedStart + 25 + sc.durationSec < maxBound
-              ? snappedStart + 25
-              : Math.max(minBound, snappedStart - 25);
-          await fs.promises.rm(sceneOut, { force: true }).catch(() => {});
-          try {
-            emitTransientRetryProgress(
-              sceneBasePct,
-              `Reintentando Parte ${partPlan.partNumber} · Reajustando escena ${sIdx + 1}/${partPlan.scenes.length}...`
-            );
-            await renderSceneWithSourceFailover({
-              candidates: healthyEntries,
-              speedMode,
-              aspectRatio,
-              startSec: shiftedStart,
-              durationSec: sc.durationSec,
-              outputPath: sceneOut,
-              workDir,
-              badgeText: badge,
-              subtitleCues: cues,
-              signal: sig,
-              onProgress: handleRetryProgress,
-            });
-            okScene = true;
-          } catch (shiftErr) {
-            lastSceneErr = shiftErr;
-            await fs.promises.rm(sceneOut, { force: true }).catch(() => {});
-          }
-        }
-        if (okScene) {
-          sceneFiles.push(sceneOut);
-        }
-        await updateJob((j) => {
-          j.progressPct = Math.min(86, Math.round(sceneNextPct));
-          j.statusMessage = `Reintentando Parte ${partPlan.partNumber} (${sIdx + 1}/${partPlan.scenes.length} escenas)`;
+          hlsTimeline,
+          streamUrl: resolved.streamUrl,
+          headersArgs: resolved.headersArgs,
+          minSec: Math.max(12, Math.round(target.sourceDurationSec * 0.04)),
+          maxSec: Math.max(
+            24,
+            Math.round(target.sourceDurationSec * (spoilerFree ? 0.68 : 0.94)) - sc.durationSec
+          ),
         });
+        await renderSceneSegmentFast({
+          streamUrl: resolved.streamUrl,
+          headersArgs: resolved.headersArgs,
+          hlsTimeline,
+          speedMode,
+          aspectRatio,
+          startSec: snappedStart,
+          durationSec: sc.durationSec,
+          outputPath: sceneOut,
+          workDir,
+          badgeText: badge,
+          subtitleCues: buildSceneSubtitleCues(
+            partSubtitlePool,
+            sIdx,
+            partPlan.scenes.length,
+            sc.durationSec
+          ),
+          signal: sig,
+        });
+        sceneFiles.push(sceneOut);
       }
-
-      if (sceneFiles.length === 0) {
-        throw (
-          lastSceneErr ||
-          new RecapStageError(
-            'scene_transcode',
-            `No se pudo renderizar ninguna escena válida para la Parte ${partPlan.partNumber}.`
-          )
-        );
-      }
-
-      retryStage = 'concat_part';
-      await updateJob((j) => {
-        j.progressPct = 88;
-        j.statusMessage = `Compilando Parte ${partPlan.partNumber}...`;
-      });
 
       const partOutPath = path.resolve(jobDir, `${partKey}.mp4`);
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
         aspectRatio,
         resolution: aspectRatio === '9:16' ? '576p' : '720p',
         loudnorm: false,
-        transitionSec: speedMode === 'turbo' ? 0 : 0.35,
-        fastCopy: speedMode === 'turbo' && aspectRatio === '16:9',
+        transitionSec: 0.35,
+        fastCopy: false,
         signal: sig,
       });
       for (const sf of sceneFiles) {
@@ -4267,20 +4069,17 @@ export async function retryMovieRecapPart(
           p.sizeBytes = partStat.size;
           p.videoUrl = `/api/clips/movie-recap/${encodeURIComponent(jobId)}/video/${partKey}.mp4`;
         }
-        j.progressPct = 91;
       });
 
       const currentJob = jobsCache.find((x) => x.id === jobId);
       if (currentJob && currentJob.parts.every((p) => p.status === 'ready')) {
         const partPaths = currentJob.parts.map((p) => path.resolve(jobDir, `${p.partKey}.mp4`));
         if (partPaths.every((p) => fs.existsSync(p))) {
-          retryStage = 'concat_master';
           await updateJob((j) => {
             j.status = 'stitching';
             j.stageKey = 'rendering_mp4';
             j.masterStatus = 'rendering';
-            j.progressPct = 93;
-            j.statusMessage = 'Uniendo todos los actos en Resumen Completo...';
+            j.statusMessage = 'Uniendo todos los actos...';
           });
           const masterOutPath = path.resolve(jobDir, 'master.mp4');
           const cardDur = 1.5;
@@ -4288,15 +4087,13 @@ export async function retryMovieRecapPart(
           await concatMp4FilesSafe(partPaths, masterOutPath, workDir, `Resumen ${currentJob.title}`, {
             aspectRatio,
             resolution: aspectRatio === '9:16' ? '576p' : '720p',
-            fastCopy: speedMode === 'turbo' && aspectRatio === '16:9',
-            insertTitleCards: !(speedMode === 'turbo' && aspectRatio === '16:9'),
+            insertTitleCards: true,
             titleCardDurationSec: cardDur,
             loudnorm: false,
-            transitionSec: speedMode === 'turbo' && aspectRatio === '16:9' ? 0 : xfadeDur,
-            chapterLabels:
-              speedMode === 'turbo' && aspectRatio === '16:9'
-                ? undefined
-                : currentJob.parts.map((p) => sanitizeClipText(`Acto ${p.partNumber} · ${p.actTitle}`, 40)),
+            transitionSec: xfadeDur,
+            chapterLabels: currentJob.parts.map((p) =>
+              sanitizeClipText(`Acto ${p.partNumber} · ${p.actTitle}`, 40)
+            ),
             signal: sig,
           });
           const [mStat, mDur] = await Promise.all([
@@ -4305,7 +4102,6 @@ export async function retryMovieRecapPart(
           ]);
           const chapters: MovieRecapChapterMarker[] = [];
           let cursorSec = 0;
-          const usedTitleCards = !(speedMode === 'turbo' && aspectRatio === '16:9');
           for (let i = 0; i < currentJob.parts.length; i += 1) {
             const p = currentJob.parts[i];
             const dur = Math.max(4, p.actualDurationSec || p.targetDurationSec);
@@ -4316,9 +4112,7 @@ export async function retryMovieRecapPart(
               startSec: chStart,
               durationSec: dur,
             });
-            cursorSec = usedTitleCards
-              ? chStart + cardDur - xfadeDur + dur - xfadeDur
-              : chStart + dur;
+            cursorSec = chStart + cardDur - xfadeDur + dur - xfadeDur;
           }
           await updateJob((j) => {
             j.status = 'completed';
@@ -4351,7 +4145,7 @@ export async function retryMovieRecapPart(
     } catch (err) {
       const rawMsg = (err as Error)?.message || 'Error reintentando el capítulo';
       const msg = sanitizeUserFacingMovieRecapError(rawMsg);
-      const diag = extractRecapFailureDiagnostics(err, retryStage, retryCandidateLabel);
+      const diag = extractRecapFailureDiagnostics(err, 'scene_transcode');
       await updateJob((j) => {
         j.status = ctrl?.cancelled ? 'cancelled' : 'failed';
         j.error = msg;

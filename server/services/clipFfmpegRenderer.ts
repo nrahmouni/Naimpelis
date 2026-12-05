@@ -463,28 +463,10 @@ export async function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpe
   });
 }
 
-export interface FfmpegRenderProgress {
-  outTimeSec: number;
-  pct: number | null;
-  speed?: string;
-}
-
-function parseFfmpegTimeToSeconds(hh: string, mm: string, ss: string): number {
-  const hours = Number(hh) || 0;
-  const mins = Number(mm) || 0;
-  const secs = Number(ss) || 0;
-  return hours * 3600 + mins * 60 + secs;
-}
-
 export async function runFfmpegClipRender(
   args: string[],
   timeoutMs = 75_000,
-  opts?: {
-    signal?: AbortSignal;
-    stallTimeoutMs?: number;
-    expectedDurationSec?: number;
-    onProgress?: (progress: FfmpegRenderProgress) => void;
-  }
+  opts?: { signal?: AbortSignal; stallTimeoutMs?: number }
 ): Promise<void> {
   if (opts?.signal?.aborted) {
     throw new Error('FFmpeg render cancelled');
@@ -504,7 +486,6 @@ export async function runFfmpegClipRender(
     let stderr = '';
     let settled = false;
     let stallTimer: ReturnType<typeof setTimeout> | null = null;
-    let lastProgressEmitAt = 0;
     const effectiveStallMs =
       opts?.stallTimeoutMs === undefined
         ? Math.min(Math.max(30_000, Math.floor(timeoutMs * 0.75)), 90_000)
@@ -562,36 +543,8 @@ export async function runFfmpegClipRender(
 
     child.stderr?.on('data', (chunk: Buffer) => {
       resetStallTimer();
-      const text = chunk.toString('utf8');
-      stderr += text;
+      stderr += chunk.toString('utf8');
       if (stderr.length > 4000) stderr = stderr.slice(-4000);
-
-      if (opts?.onProgress) {
-        const now = Date.now();
-        if (now - lastProgressEmitAt >= 750) {
-          const timeMatches = [...text.matchAll(/time=(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/g)];
-          const lastMatch = timeMatches.length > 0 ? timeMatches[timeMatches.length - 1] : null;
-          if (lastMatch) {
-            const outTimeSec = parseFfmpegTimeToSeconds(lastMatch[1], lastMatch[2], lastMatch[3]);
-            const speedMatch = text.match(/speed=\s*([0-9.]+x)/);
-            const expected = Number(opts.expectedDurationSec || 0);
-            const pct =
-              expected > 0.2
-                ? Math.max(0, Math.min(99, Math.round((outTimeSec / expected) * 100)))
-                : null;
-            lastProgressEmitAt = now;
-            try {
-              opts.onProgress({
-                outTimeSec,
-                pct,
-                speed: speedMatch ? speedMatch[1] : undefined,
-              });
-            } catch {
-              // ignore callback error
-            }
-          }
-        }
-      }
     });
 
     child.on('error', (err) => {
@@ -621,31 +574,18 @@ export async function runFfmpegClipRenderWithTextFallback(
     signal?: AbortSignal;
     fallbackArgs?: string[];
     runFn?: typeof runFfmpegClipRender;
-    stallTimeoutMs?: number;
-    expectedDurationSec?: number;
-    onProgress?: (progress: FfmpegRenderProgress) => void;
   }
 ): Promise<{ usedFallback: boolean }> {
   const runner = opts?.runFn || runFfmpegClipRender;
   try {
-    await runner(args, timeoutMs, {
-      signal: opts?.signal,
-      stallTimeoutMs: opts?.stallTimeoutMs,
-      expectedDurationSec: opts?.expectedDurationSec,
-      onProgress: opts?.onProgress,
-    });
+    await runner(args, timeoutMs, { signal: opts?.signal });
     return { usedFallback: false };
   } catch (err) {
     if (opts?.signal?.aborted || !isDrawtextOrFontError(err)) {
       throw err;
     }
     const cleanArgs = opts?.fallbackArgs || stripDrawtextFromArgs(args);
-    await runner(cleanArgs, timeoutMs, {
-      signal: opts?.signal,
-      stallTimeoutMs: opts?.stallTimeoutMs,
-      expectedDurationSec: opts?.expectedDurationSec,
-      onProgress: opts?.onProgress,
-    });
+    await runner(cleanArgs, timeoutMs, { signal: opts?.signal });
     return { usedFallback: true };
   }
 }

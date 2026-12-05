@@ -125,7 +125,6 @@ var TV_I18N = {
     tabAnime: 'Anime',
     tabKids: 'Niños',
     tabGames: 'Juegos',
-    tabCouchPlay: 'CouchPlay TV',
     tabAirCast: 'Proyectar',
     railVoice: 'Voz IA',
     railPair: 'Conectar Móvil',
@@ -379,7 +378,6 @@ var TV_I18N = {
     tabAnime: 'Anime',
     tabKids: 'Niños · ES',
     tabGames: 'Jocs',
-    tabCouchPlay: 'CouchPlay TV',
     tabAirCast: 'Projectar',
     railVoice: 'Veu IA',
     railPair: 'Connectar Mòbil',
@@ -633,7 +631,6 @@ var TV_I18N = {
     tabAnime: 'Anime',
     tabKids: 'Niños (ES)',
     tabGames: 'Games',
-    tabCouchPlay: 'CouchPlay TV',
     tabAirCast: 'AirCast',
     railVoice: 'Voice AI',
     railPair: 'Pair Phone',
@@ -921,7 +918,6 @@ function applyTvLanguage(nextLang) {
     anime: 'tabAnime',
     kids: 'tabKids',
     games: 'tabGames',
-    couchplay: 'tabCouchPlay',
     aircast: 'tabAirCast'
   };
   var tabLabels = document.querySelectorAll('#hub-nav-tabs .rail-label[data-i18n-tab]');

@@ -380,74 +380,24 @@ return '<svg viewBox="0 0 240 92" aria-hidden="true">' +
 '<circle cx="120" cy="31" r="8" fill="#FDBA74"/>' +
 '<circle cx="88" cy="80" r="9" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/></svg>';
 }
-var activeTvGamesFilter = 'all';
-
-function getTvGameCategory(id) {
-  if (id === 'magiccam' || id === 'flemishkids' || id === 'superkart' || id === 'dinojump' || id === 'oceanquest' || id === 'spacehero' || id === 'farmmatch') {
-    return 'party_kids';
-  }
-  if (id === 'racing3d' || id === 'pingpong' || id === 'soccerpong' || id === 'penalty' || id === 'gyrohockey' || id === 'gyrospace' || id === 'gyrobowling' || id === 'gyrotennis' || id === 'gyrolab' || id === 'headsoccer') {
-    return 'sports_gyro';
-  }
-  return 'retro_quiz';
-}
-
-function renderTvGamesCatalogInto(container, filterOverride) {
+function renderTvGamesCatalogInto(container) {
 if (!container) return;
-if (typeof filterOverride === 'string') activeTvGamesFilter = filterOverride;
 container.innerHTML = '';
-
 var hero = document.createElement('div');
 hero.className = 'tv-games-hero';
 hero.innerHTML =
 '<div>' +
-'<div class="tv-game-badge" style="margin-bottom:8px;background:#4c1d95;">ARCADE SMART TV · COUCHPLAY ITCH.IO + MÓVIL</div>' +
-'<div class="tv-games-hero-title">Juegos Interactivos HD &amp; CouchPlay TV</div>' +
-'<div class="tv-games-hero-sub">Juega a Magic Cam Party, deportes con móvil, juegos CouchPlay TV (Itch.io) o abre cualquier link web en pantalla grande.</div>' +
+'<div class="tv-game-badge" style="margin-bottom:8px;background:#4c1d95;">ARCADE SMART TV · 1P / 2P MÓVIL VERTICAL</div>' +
+'<div class="tv-games-hero-title">Juegos Interactivos HD en Pantalla Grande</div>' +
+'<div class="tv-games-hero-sub">Escanea el QR de Jugador 1 o Jugador 2 con tu móvil en vertical (entra directo sin código) o juega con el mando de tu Smart TV.</div>' +
 '</div>';
 container.appendChild(hero);
-
-var bar = document.createElement('div');
-bar.style.cssText = 'display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;margin:0 0 18px 0;';
-var filters = [
-  { id: 'all', label: '🎮 Todos' },
-  { id: 'couchplay', label: '🕹️ CouchPlay TV (Itch.io)' },
-  { id: 'party_kids', label: '🎉 Cámara & Niños' },
-  { id: 'sports_gyro', label: '⚽ Deportes & Gyro' },
-  { id: 'retro_quiz', label: '👾 Retro & Quiz' }
-];
-for (var fIdx = 0; fIdx < filters.length; fIdx++) {
-  (function (flt) {
-    var fb = document.createElement('button');
-    fb.type = 'button';
-    fb.className = activeTvGamesFilter === flt.id ? 'tv-btn-primary' : 'tv-btn';
-    fb.tabIndex = 0;
-    fb.style.cssText = 'margin:0 10px 8px 0;padding:10px 18px;font-size:16px;font-weight:800;';
-    fb.textContent = flt.label;
-    fb.onclick = function () {
-      activeTvGamesFilter = flt.id;
-      renderTvGamesCatalogInto(container);
-    };
-    bar.appendChild(fb);
-  })(filters[fIdx]);
-}
-container.appendChild(bar);
-
-if (activeTvGamesFilter === 'couchplay') {
-  renderCouchPlaySectionInto(container, true);
-  return;
-}
-
-if (activeTvGamesFilter === 'all') {
-  renderCouchPlaySectionInto(container, true);
-}
-
 var games = [
 {
 id: 'magiccam', cls: 'tvtrivia',
-badge: 'PARTY · Cámara Móvil en Vivo · 4 Modos',
-title: 'Magic Cam Party TV · Cámara + Dibujos',
-desc: 'Conecta la cámara del móvil en vivo directo a tu tele: dibuja con el dedo, máscaras opcionales, filtros, estrellas Kinect y Fotomatón.',
+badge: 'NUEVO PARTY · Cámara Móvil en Vivo · 4 Modos',
+title: 'Magic Cam Party TV · Cámara + Caricaturas',
+desc: 'Conecta la cámara trasera del móvil a la tele: dibuja en vivo, pon máscaras 3D, caricaturas, juego Kinect de estrellas y Fotomatón 3-2-1.',
 cta: 'Conectar Cámara y Jugar'
 },
 {
@@ -459,35 +409,35 @@ cta: 'Crear Avatar y Jugar'
 },
 {
 id: 'superkart', cls: 'racing',
-badge: 'KIDS · 4 Pilotos · 3 Circuitos · 5 Niveles',
+badge: 'NUEVO KIDS · 4 Pilotos · 3 Circuitos · 5 Niveles',
 title: 'Super Kart Aventura',
 desc: 'Elige piloto, circuito (Tropical, Chuches o Volcán) y corre 5 copas recogiendo monedas y turbos con el mando TV.',
 cta: 'Elegir Piloto y Correr'
 },
 {
 id: 'dinojump', cls: 'soccer',
-badge: 'KIDS · 4 Héroes · 3 Mundos · 5 Niveles',
+badge: 'NUEVO KIDS · 4 Héroes · 3 Mundos · 5 Niveles',
 title: 'Dino Salto Mundial',
 desc: 'Plataformas coloridas con doble salto, estrellas, enemigos saltables y 3 mundos (Jungla, Glaciar y Nubes).',
 cta: 'Saltar a la Aventura'
 },
 {
 id: 'oceanquest', cls: 'space',
-badge: 'KIDS · 4 Exploradores · 3 Océanos · 5 Niveles',
+badge: 'NUEVO KIDS · 4 Exploradores · 3 Océanos · 5 Niveles',
 title: 'Submarino Tesoro Marino',
 desc: 'Bucea por Arrecifes, Barcos Pirata o el Abismo Neón atrapando perlas y lanzando burbujas mágicas con OK.',
 cta: 'Explorar Océano'
 },
 {
 id: 'spacehero', cls: 'hexgl',
-badge: 'KIDS · 4 Naves · 3 Galaxias · Jefe Final',
+badge: 'NUEVO KIDS · 4 Naves · 3 Galaxias · Jefe Final',
 title: 'Patrulla Galáctica Kids',
 desc: 'Pilota tu nave con disparo automático, Mega-Rayo en OK y derrota al Jefe Galáctico en los 5 niveles.',
 cta: 'Despegar Misión'
 },
 {
 id: 'farmmatch', cls: 'tvtrivia',
-badge: 'KIDS · 4 Mascotas · 3 Colecciones · 5 Niveles',
+badge: 'NUEVO KIDS · 4 Mascotas · 3 Colecciones · 5 Niveles',
 title: 'Granja Mágica Memoria',
 desc: 'Juego de memoria súper visual con Animales, Dinosaurios o Espacio, 5 niveles progresivos y 3 estrellas.',
 cta: 'Jugar Memoria'
@@ -501,7 +451,7 @@ cta: 'Arrancar Carrera 3D'
 },
 {
 id: 'pingpong', cls: 'pingpong',
-badge: '2P Móvil · Raqueta Gyro',
+badge: 'Nuevo 2P Móvil · Raqueta Gyro',
 title: 'Ping Pong Pro 2P · Raqueta',
 desc: 'Usa 1 o 2 móviles como raqueta real con acelerómetro, efecto topspin y remates smash a 11 puntos.',
 cta: 'Jugar Ping Pong 2P'
@@ -536,21 +486,21 @@ cta: 'Despegar Nave'
 },
 {
 id: 'gyrobowling', cls: 'bowling',
-badge: '1P/2P · Giroscopio Real',
+badge: 'Nuevo 1P/2P · Giroscopio Real',
 title: 'Bolos Pro 3D Gyro',
 desc: 'Apunta inclinando tu móvil en vertical y lanza la bola con efecto hacia los 10 bolos en neón.',
 cta: 'Jugar a los Bolos'
 },
 {
 id: 'gyrotennis', cls: 'tennis',
-badge: '2P · Raqueta Móvil',
+badge: 'Nuevo 2P · Raqueta Móvil',
 title: 'Tenis Slam Pro 2P',
 desc: 'Partido en estadio Grand Slam para 1 o 2 móviles simultáneos con globo y remate smash.',
 cta: 'Saltar a la Pista'
 },
 {
 id: 'gyrolab', cls: 'labyrinth',
-badge: 'Inclinación 2 Ejes',
+badge: 'Nuevo · Inclinación 2 Ejes',
 title: 'Laberinto Esfera 3D',
 desc: 'Inclina tu móvil en 2 ejes para rodar la esfera recogiendo estrellas sin caer en trampas.',
 cta: 'Resolver Laberinto'
@@ -576,52 +526,36 @@ cta: 'Saltar al Campo'
 var grid = document.createElement('div');
 grid.className = 'tv-games-grid';
 for (var i = 0; i < games.length; i++) {
-  if (activeTvGamesFilter !== 'all' && getTvGameCategory(games[i].id) !== activeTvGamesFilter) continue;
-  (function (g) {
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'tv-game-card' + (i < 4 ? ' tv-card-foil' : '');
-    btn.tabIndex = 0;
-    btn.setAttribute('data-tv-game', g.id);
-    btn.innerHTML =
-    '<div class="tv-game-card-stage ' + g.cls + '">' +
-    '<div class="tv-game-badge-row"><span class="tv-game-badge">' + escapeHtml(g.badge) + '</span></div>' +
-    '<div class="tv-game-icon-big">' + getTvCardSvg(g.id) + '</div>' +
-    '</div>' +
-    '<div class="tv-game-card-body">' +
-    '<div class="tv-game-card-title">' + escapeHtml(g.title) + '</div>' +
-    '<div class="tv-game-card-desc">' + escapeHtml(g.desc) + '</div>' +
-    '<span class="tv-game-card-cta">' + escapeHtml(g.cta) + '</span>' +
-    '</div>';
-    btn.onclick = function () { lastHubFocusedEl = btn; openTvGame(g.id); };
-    grid.appendChild(btn);
-  })(games[i]);
+(function (g) {
+var btn = document.createElement('button');
+btn.type = 'button';
+btn.className = 'tv-game-card' + (i < 4 ? ' tv-card-foil' : '');
+btn.tabIndex = 0;
+btn.setAttribute('data-tv-game', g.id);
+btn.innerHTML =
+'<div class="tv-game-card-stage ' + g.cls + '">' +
+'<div class="tv-game-badge-row"><span class="tv-game-badge">' + escapeHtml(g.badge) + '</span></div>' +
+'<div class="tv-game-icon-big">' + getTvCardSvg(g.id) + '</div>' +
+'</div>' +
+'<div class="tv-game-card-body">' +
+'<div class="tv-game-card-title">' + escapeHtml(g.title) + '</div>' +
+'<div class="tv-game-card-desc">' + escapeHtml(g.desc) + '</div>' +
+'<span class="tv-game-card-cta">' + escapeHtml(g.cta) + '</span>' +
+'</div>';
+btn.onclick = function () { lastHubFocusedEl = btn; openTvGame(g.id); };
+grid.appendChild(btn);
+})(games[i]);
 }
 container.appendChild(grid);
+renderCouchPlaySectionInto(container);
 }
 window.renderTvGamesCatalogInto = renderTvGamesCatalogInto;
 
 function getCouchPlayApiOrigin() {
-if (typeof window.__RIFFAN_API_ORIGIN__ === 'string' && window.__RIFFAN_API_ORIGIN__.indexOf('http') === 0) {
-  return window.__RIFFAN_API_ORIGIN__.replace(/\/+$/, '');
-}
+if (window.__RIFFAN_API_ORIGIN__) return window.__RIFFAN_API_ORIGIN__;
 if (window.location && /^https?:/i.test(window.location.protocol)) return window.location.origin;
-return 'https://tvriffan.ai.studio';
+return '';
 }
-
-var COUCHPLAY_INSTANT_CATALOG = [
-{ id: '527426', title: 'The Last Employee DX', url: 'https://benjelter.itch.io/the-last-employee', coverUrl: 'https://img.itch.zone/aW1nLzQyMjcyNjkuanBn/315x250%23c/xvRlVb.jpg', description: 'Aventura retro pixel-art jugable al instante en pantalla grande.', author: 'BenJelter', genre: 'Adventure' },
-{ id: '850892', title: 'Opossum Country', url: 'https://benjelter.itch.io/opossum-country', coverUrl: 'https://img.itch.zone/aW1nLzQ3OTQxNzYuZ2lm/315x250%23c/O%2BgcbM.gif', description: 'Aventura estilo Game Boy llena de misterio y secretos.', author: 'BenJelter', genre: 'Adventure' },
-{ id: '343243', title: 'Pieces of Cake', url: 'https://krajzeg.itch.io/pieces-of-cake', coverUrl: '', description: 'Puzles arcade rápidos con mando o teclado en el salón.', author: 'Jakub Wasilewski', genre: 'Puzzle' },
-{ id: '140967', title: 'Dank Tomb', url: 'https://krajzeg.itch.io/dank-tomb', coverUrl: '', description: 'Explora mazmorras retro con saltos y tesoros.', author: 'Jakub Wasilewski', genre: 'Adventure' },
-{ id: '858684', title: 'A Graveyard for Dreams', url: 'https://jani-nykanen.itch.io/a-graveyard-for-dreams', coverUrl: '', description: 'Plataformas pixel-art fluido ideal para Smart TV.', author: 'Jani Nykänen', genre: 'Platformer' },
-{ id: '751057', title: 'ISLANDER', url: 'https://carsonk.itch.io/islander', coverUrl: '', description: 'Supervivencia en isla desierta directo en tu televisor.', author: 'Carson K.', genre: 'Survival' },
-{ id: '57413', title: 'CRT Racer', url: 'https://kronbits.itch.io/crt-racer', coverUrl: '', description: 'Carreras arcade estilo retro CRT a toda velocidad.', author: 'Kronbits', genre: 'Sports' },
-{ id: '617505', title: 'Protektor', url: 'https://rujogames.itch.io/protektor', coverUrl: '', description: 'Shooter espacial intenso con oleadas y acción directa.', author: 'rujogames', genre: 'Shooter' },
-{ id: '449860', title: 'The Moon Looks Lovely Tonight', url: 'https://marcusmaximus.itch.io/moon-lovely', coverUrl: '', description: 'Experiencia interactiva minimalista para el salón.', author: 'MarcusMaximus', genre: 'Interactive' },
-{ id: '46685', title: 'Rabbits and Bombs', url: 'https://sirkarpfen.itch.io/rabbits-and-bombs', coverUrl: '', description: 'Arcade rápido de estrategia y bombas para jugar con mando.', author: 'sirkarpfen', genre: 'Strategy' },
-{ id: '295349', title: 'I Want More Butterflies', url: 'https://krajzeg.itch.io/i-want-more-butterflies', coverUrl: '', description: 'Relajante arcade de recolección en pantalla grande.', author: 'Jakub Wasilewski', genre: 'Puzzle' }
-];
 
 function buildCouchPlayCards(listGrid, list) {
 if (!listGrid || !list || !list.length) return;
@@ -652,57 +586,31 @@ listGrid.appendChild(card);
 }
 }
 
-function renderCouchPlaySectionInto(container, withUrlLauncher) {
+function renderCouchPlaySectionInto(container) {
 if (!container) return;
 var hdr = document.createElement('div');
 hdr.className = 'tv-games-hero';
-hdr.style.marginTop = '6px';
-hdr.style.marginBottom = '16px';
+hdr.style.marginTop = '14px';
+hdr.style.marginBottom = '18px';
 hdr.innerHTML =
 '<div>' +
 '<div class="tv-game-badge" style="margin-bottom:8px;background:#991B1B;">COUCHPLAY TV · CATÁLOGO LIVE ITCH.IO</div>' +
-'<div class="tv-games-hero-title">CouchPlay TV Arcade · Juegos Web del Link (Itch.io)</div>' +
-'<div class="tv-games-hero-sub" id="cp-catalog-sub">Juegos web HTML5 de couchplaytv.itch.io listos para jugar directo en tu Smart TV sin descargas.</div>' +
-(withUrlLauncher
-  ? '<div style="margin-top:12px;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;-webkit-align-items:center;align-items:center;">' +
-      '<input id="cp-custom-url-input" type="url" placeholder="Pega cualquier link de itch.io (ej: https://krajzeg.itch.io/pieces-of-cake)" style="width:420px;max-width:70vw;padding:10px 14px;border-radius:12px;border:2px solid rgba(167,139,250,0.45);background:#090D1F;color:#FFF;font-size:15px;font-weight:700;margin-right:10px;margin-bottom:6px;" />' +
-      '<button type="button" id="cp-custom-url-go" class="tv-btn-primary" tabindex="0" style="padding:10px 18px;font-size:15px;font-weight:900;margin-bottom:6px;">🔗 Abrir Link en TV</button>' +
-    '</div>'
-  : '') +
+'<div class="tv-games-hero-title">CouchPlay TV Arcade · Juegos Web Sin Descargas</div>' +
+'<div class="tv-games-hero-sub" id="cp-catalog-sub">Cargando todos los juegos HTML5 directamente desde couchplaytv.itch.io...</div>' +
 '</div>';
 container.appendChild(hdr);
-
-if (withUrlLauncher) {
-  setTimeout(function () {
-    var inp = document.getElementById('cp-custom-url-input');
-    var go = document.getElementById('cp-custom-url-go');
-    if (go && inp) {
-      go.onclick = function () {
-        var u = String(inp.value || '').trim();
-        if (!/^https?:\/\/[a-z0-9.-]*itch\.io\//i.test(u)) {
-          u = 'https://krajzeg.itch.io/pieces-of-cake';
-        }
-        var slug = u.replace(/\/+$/, '').split('/').pop() || 'Juego Itch.io';
-        openCouchPlayTvGame({ id: 'custom_' + Date.now(), title: slug, url: u, genre: 'Itch.io Link', author: 'Enlace Directo' });
-      };
-    }
-  }, 0);
-}
 
 var cpGrid = document.createElement('div');
 cpGrid.className = 'tv-games-grid';
 cpGrid.id = 'tv-couchplay-grid';
+cpGrid.innerHTML = '<div style="padding:18px;color:#A78BFA;font-size:16px;font-weight:700;">Sincronizando juegos de CouchPlay TV...</div>';
 container.appendChild(cpGrid);
 
-var initialList = (window.__COUCHPLAY_CACHE__ && window.__COUCHPLAY_CACHE__.length)
-  ? window.__COUCHPLAY_CACHE__
-  : COUCHPLAY_INSTANT_CATALOG;
-buildCouchPlayCards(cpGrid, initialList);
-
 if (window.__COUCHPLAY_CACHE__ && window.__COUCHPLAY_CACHE__.length) {
-  var subCached = document.getElementById('cp-catalog-sub');
-  if (subCached) subCached.textContent = window.__COUCHPLAY_CACHE__.length + ' juegos web de couchplaytv.itch.io listos para jugar con mando o gamepad.';
-  return;
+var subCached = document.getElementById('cp-catalog-sub');
+if (subCached) subCached.textContent = window.__COUCHPLAY_CACHE__.length + ' juegos web listos para jugar con mando, teclado o gamepad.';
+buildCouchPlayCards(cpGrid, window.__COUCHPLAY_CACHE__);
+return;
 }
 
 var xhr = new XMLHttpRequest();
@@ -722,16 +630,12 @@ return;
 }
 }
 } catch (err) {}
+var subErr = document.getElementById('cp-catalog-sub');
+if (subErr) subErr.textContent = 'No se pudo cargar CouchPlay TV ahora mismo.';
+cpGrid.innerHTML = '';
 };
 xhr.send(null);
 }
-
-function renderCouchPlayHubInto(container) {
-if (!container) return;
-container.innerHTML = '';
-renderCouchPlaySectionInto(container, true);
-}
-window.renderCouchPlayHubInto = renderCouchPlayHubInto;
 
 function openCouchPlayTvGame(gameObj) {
 closeTvGame();

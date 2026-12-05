@@ -9,10 +9,6 @@ import zlib from 'zlib';
 const RUNTIME_BIN_DIR = path.join(os.tmpdir(), 'riffan-bin');
 const RUNTIME_FFMPEG_PATH = path.join(RUNTIME_BIN_DIR, 'ffmpeg');
 const RUNTIME_FFPROBE_PATH = path.join(RUNTIME_BIN_DIR, 'ffprobe');
-const GITHUB_FFMPEG_GZ =
-  process.arch === 'arm64'
-    ? 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-arm64.gz'
-    : 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-x64.gz';
 const NPM_FFMPEG_TGZ = 'https://registry.npmjs.org/@ffmpeg-installer/linux-x64/-/linux-x64-4.1.0.tgz';
 const NPM_FFPROBE_TGZ = 'https://registry.npmjs.org/@ffprobe-installer/linux-x64/-/linux-x64-5.2.0.tgz';
 
@@ -86,24 +82,6 @@ function extractSingleTarEntry(tarBuf: Buffer, entryName: string): Buffer | null
   return null;
 }
 
-async function downloadGunzipBinary(gzUrl: string, destPath: string): Promise<boolean> {
-  try {
-    await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
-    const resp = await fetch(gzUrl, { redirect: 'follow', signal: AbortSignal.timeout(45_000) });
-    if (!resp.ok) return false;
-    const compressed = Buffer.from(await resp.arrayBuffer());
-    const binBuf = zlib.gunzipSync(compressed);
-    if (!binBuf || binBuf.length < 1_000_000) return false;
-    const tmpPath = `${destPath}.tmp-${process.pid}`;
-    await fs.promises.writeFile(tmpPath, binBuf);
-    ensureExecutable(tmpPath);
-    await fs.promises.rename(tmpPath, destPath);
-    return isRunnableBinary(destPath);
-  } catch {
-    return false;
-  }
-}
-
 async function downloadAndUnpackBinary(tgzUrl: string, tarEntry: string, destPath: string): Promise<boolean> {
   try {
     await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
@@ -134,10 +112,7 @@ export async function ensureRuntimeFfmpegBinaries(): Promise<{ ffmpeg: string; f
   if (!inflightBootstrap) {
     inflightBootstrap = (async () => {
       if (!FFMPEG_BIN.includes('/') || !fs.existsSync(FFMPEG_BIN)) {
-        const modernOk = await downloadGunzipBinary(GITHUB_FFMPEG_GZ, RUNTIME_FFMPEG_PATH);
-        if (modernOk) {
-          FFMPEG_BIN = RUNTIME_FFMPEG_PATH;
-        } else if (await downloadAndUnpackBinary(NPM_FFMPEG_TGZ, 'package/ffmpeg', RUNTIME_FFMPEG_PATH)) {
+        if (await downloadAndUnpackBinary(NPM_FFMPEG_TGZ, 'package/ffmpeg', RUNTIME_FFMPEG_PATH)) {
           FFMPEG_BIN = RUNTIME_FFMPEG_PATH;
         }
       }

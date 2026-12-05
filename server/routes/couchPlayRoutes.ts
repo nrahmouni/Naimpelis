@@ -1,5 +1,4 @@
-import type { Express, NextFunction, Request, Response } from 'express';
-import { Readable } from 'stream';
+import type { Express, Request, Response } from 'express';
 
 export interface CouchPlayGame {
   id: string;
@@ -13,21 +12,12 @@ export interface CouchPlayGame {
   playableInBrowser: boolean;
 }
 
-const ITCH_UA = 'RiffanTV/5.4';
-const BROWSER_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const ITCH_UA = 'RiffanTV/5.3';
 const CATALOG_TTL_MS = 30 * 60 * 1000;
 const EMBED_TTL_MS = 60 * 60 * 1000;
 
 let catalogCache: { games: CouchPlayGame[]; collections: string[]; fetchedAt: number } | null = null;
-const embedCache = new Map<
-  string,
-  { embedUrl: string; directEmbedUrl: string; width: number; height: number; fetchedAt: number }
->();
-const uploadBaseUrlCache = new Map<
-  string,
-  { originBaseUrl: string; defaultEntryPath: string; updatedAt: number }
->();
+const embedCache = new Map<string, { embedUrl: string; width: number; height: number; fetchedAt: number }>();
 
 const FALLBACK_COUCHPLAY_GAMES: CouchPlayGame[] = [
   {
@@ -474,78 +464,6 @@ function extractEmbedFromGameHtml(html: string): { embedUrl: string; width: numb
   return null;
 }
 
-const TV_BRIDGE_SCRIPT =
-  '<script>(function(){' +
-  'function f(){try{window.focus();var c=document.querySelector("canvas,[tabindex]");if(c&&c.focus)c.focus();}catch(e){}}' +
-  'window.addEventListener("load",function(){f();setTimeout(f,350);setTimeout(f,1000);});' +
-  'window.addEventListener("keydown",function(e){' +
-  'var k=e.keyCode||e.which||0;' +
-  'if(k===10009||k===461||k===166){try{e.preventDefault();e.stopPropagation();}catch(err){}try{window.parent.postMessage({type:"riffan-couchplay-exit"},"*");}catch(err2){}return;}' +
-  'if(k===23||k===66){try{var ev=new KeyboardEvent("keydown",{key:" ",code:"Space",keyCode:32,which:32,bubbles:true});document.dispatchEvent(ev);if(document.activeElement)document.activeElement.dispatchEvent(ev);}catch(err3){}}' +
-  '},true);' +
-  '})();</script>';
-
-function rewriteItchHtmlForTv(html: string): string {
-  let out = String(html || '');
-  // Strip itch.io hotlink origin/referrer guard script
-  out = out.replace(
-    /<script\b[^>]*src\s*=\s*["'](?:https?:)?\/\/static\.itch\.io\/htmlgame\.js[^"']*["'][^>]*>[\s\S]*?<\/script>/gi,
-    ''
-  );
-  // Strip restrictive CSP meta tags that block inline bridge script or audio/canvas APIs
-  out = out.replace(
-    /<meta\b[^>]*http-equiv\s*=\s*["']Content-Security-Policy["'][^>]*>/gi,
-    ''
-  );
-  if (/<\/body>/i.test(out)) {
-    out = out.replace(/<\/body>/i, `${TV_BRIDGE_SCRIPT}</body>`);
-  } else {
-    out += TV_BRIDGE_SCRIPT;
-  }
-  return out;
-}
-
-function toProxiedEmbedPayload(parsed: { embedUrl: string; width: number; height: number }): {
-  embedUrl: string;
-  directEmbedUrl: string;
-  width: number;
-  height: number;
-} {
-  try {
-    const u = new URL(parsed.embedUrl);
-    const m = u.pathname.match(/^\/html\/(\d{3,12})(?:\/(.*))?$/);
-    if (m) {
-      const uploadId = m[1];
-      const rawEntry = (m[2] || 'index.html').replace(/^\/+/, '') || 'index.html';
-      const entryPath = rawEntry.split('/').filter((s) => s && s !== '..' && s !== '.').join('/') || 'index.html';
-      if (uploadBaseUrlCache.size > 400) {
-        const oldestKey = uploadBaseUrlCache.keys().next().value;
-        if (oldestKey) uploadBaseUrlCache.delete(oldestKey);
-      }
-      uploadBaseUrlCache.set(uploadId, {
-        originBaseUrl: `${u.origin}/html/${uploadId}`,
-        defaultEntryPath: entryPath,
-        updatedAt: Date.now(),
-      });
-      const qs = u.search || '';
-      return {
-        embedUrl: `/api/games/couchplay/play/${uploadId}/${entryPath}${qs}`,
-        directEmbedUrl: parsed.embedUrl,
-        width: parsed.width,
-        height: parsed.height,
-      };
-    }
-  } catch {
-    // fall through
-  }
-  return {
-    embedUrl: parsed.embedUrl,
-    directEmbedUrl: parsed.embedUrl,
-    width: parsed.width,
-    height: parsed.height,
-  };
-}
-
 export function registerCouchPlayRoutes(app: Express): void {
   app.get('/api/games/couchplay', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-cache');
@@ -570,13 +488,7 @@ export function registerCouchPlayRoutes(app: Express): void {
     const now = Date.now();
     const cached = embedCache.get(rawUrl);
     if (cached && now - cached.fetchedAt < EMBED_TTL_MS) {
-      return res.json({
-        ok: true,
-        embedUrl: cached.embedUrl,
-        directEmbedUrl: cached.directEmbedUrl,
-        width: cached.width,
-        height: cached.height,
-      });
+      return res.json({ ok: true, embedUrl: cached.embedUrl, width: cached.width, height: cached.height });
     }
 
     try {
@@ -585,119 +497,10 @@ export function registerCouchPlayRoutes(app: Express): void {
       if (!parsed) {
         return res.status(404).json({ ok: false, error: 'Este título no expone versión HTML5 embebible.' });
       }
-      const payload = toProxiedEmbedPayload(parsed);
-      embedCache.set(rawUrl, { ...payload, fetchedAt: now });
-      return res.json({ ok: true, ...payload });
+      embedCache.set(rawUrl, { ...parsed, fetchedAt: now });
+      return res.json({ ok: true, ...parsed });
     } catch {
       return res.status(502).json({ ok: false, error: 'No se pudo cargar el juego desde itch.io.' });
-    }
-  });
-
-  app.use('/api/games/couchplay/play/:uploadId', async (req: Request, res: Response, next: NextFunction) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      next();
-      return;
-    }
-    const uploadId = String(req.params.uploadId || '').trim();
-    if (!/^\d{3,12}$/.test(uploadId)) {
-      res.status(400).send('Invalid CouchPlay upload ID');
-      return;
-    }
-
-    const meta = uploadBaseUrlCache.get(uploadId);
-    const originBaseUrl = meta?.originBaseUrl || `https://html-classic.itch.zone/html/${uploadId}`;
-    const defaultEntryPath = meta?.defaultEntryPath || 'index.html';
-
-    const pathOnly = String(req.originalUrl || '').split('?')[0];
-    if (pathOnly === `/api/games/couchplay/play/${uploadId}`) {
-      const qIdx = req.originalUrl.indexOf('?');
-      const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : '';
-      res.redirect(302, `/api/games/couchplay/play/${uploadId}/${defaultEntryPath}${qs}`);
-      return;
-    }
-
-    let subPath = String(req.path || '/').replace(/^\/+/, '');
-    if (!subPath) subPath = defaultEntryPath;
-    if (subPath.includes('..') || subPath.includes('\0') || subPath.includes('\\')) {
-      res.status(403).send('Forbidden path');
-      return;
-    }
-
-    const qIdx = req.originalUrl.indexOf('?');
-    const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : '';
-    const upstreamUrl = `${originBaseUrl}/${subPath}${qs}`;
-    if (!isAllowedEmbedZoneUrl(upstreamUrl)) {
-      res.status(403).send('Forbidden upstream host');
-      return;
-    }
-
-    const reqAbort = new AbortController();
-    req.on('close', () => {
-      if (!res.writableEnded) reqAbort.abort();
-    });
-
-    try {
-      const fwdHeaders: Record<string, string> = {
-        'User-Agent': BROWSER_UA,
-        Referer: 'https://itch.io/',
-        Origin: 'https://itch.io',
-        Accept: String(req.headers.accept || '*/*'),
-      };
-      if (typeof req.headers.range === 'string') {
-        fwdHeaders.Range = req.headers.range;
-      }
-
-      const upRes = await fetch(upstreamUrl, {
-        method: req.method,
-        headers: fwdHeaders,
-        redirect: 'follow',
-        signal: AbortSignal.any([reqAbort.signal, AbortSignal.timeout(25_000)]),
-      });
-
-      if (!upRes.ok && upRes.status !== 206) {
-        res.status(upRes.status).send(`Upstream error (${upRes.status})`);
-        return;
-      }
-
-      const ct = String(upRes.headers.get('content-type') || 'application/octet-stream');
-      res.setHeader('Content-Type', ct);
-      res.setHeader('Access-Control-Allow-Origin', '*');
-
-      if (ct.toLowerCase().includes('text/html') && req.method === 'GET') {
-        const htmlText = await upRes.text();
-        const patchedHtml = rewriteItchHtmlForTv(htmlText);
-        res.setHeader('Cache-Control', 'no-store');
-        res.status(200).send(patchedHtml);
-        return;
-      }
-
-      for (const h of ['content-length', 'content-range', 'accept-ranges']) {
-        const val = upRes.headers.get(h);
-        if (val) res.setHeader(h, val);
-      }
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.status(upRes.status);
-
-      if (req.method === 'HEAD' || !upRes.body) {
-        res.end();
-        return;
-      }
-
-      const nodeStream = Readable.fromWeb(upRes.body as unknown as import('stream/web').ReadableStream);
-      nodeStream.on('error', () => {
-        if (!res.headersSent) res.status(502);
-        res.end();
-      });
-      req.on('close', () => {
-        nodeStream.destroy();
-      });
-      nodeStream.pipe(res);
-    } catch {
-      if (!res.headersSent) {
-        res.status(502).send('No se pudo cargar el recurso del juego desde itch.io.');
-      } else {
-        res.end();
-      }
     }
   });
 }
