@@ -170,24 +170,10 @@ describe('Performance & Speed — 3D WebGL, 2D FX, Spatial 8D Audio & Smart TV E
     expect(warmBench.totalMs).toBeLessThan(50);
   });
 
-  it('compiles all 13 Smart TV ES5 game scripts quickly and runs Tizen FX & .wgt packaging at high speed', () => {
-    const tvFiles = [
-      'public/tv/tv-game-sprites.js',
-      'public/tv/tv-games.js',
-      'public/tv/tv-games-racing.js',
-      'public/tv/tv-games-soccer.js',
-      'public/tv/tv-games-penalty.js',
-      'public/tv/tv-games-pingpong.js',
-      'public/tv/tv-games-soccerpong.js',
-      'public/tv/tv-games-puzzle.js',
-      'public/tv/tv-games-action.js',
-      'public/tv/tv-games-retro.js',
-      'public/tv/tv-games-gyro.js',
-      'public/tv/tv-games-gyroplus.js',
-      'public/tv/tv-games-quiz.js',
-    ];
+  it('compiles all Smart TV ES5 game scripts quickly and runs Tizen FX & .wgt packaging at high speed', () => {
+    const tvFiles = ['public/tv/tv-games-bundle.js'];
 
-    const compileBench = benchmarkBatchThroughput('Smart TV ES5 vm.Script parse (all 13 files)', tvFiles.length, () => {
+    const compileBench = benchmarkBatchThroughput('Smart TV ES5 vm.Script parse (bundle)', tvFiles.length, () => {
       for (const rel of tvFiles) {
         const code = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
         new vm.Script(code);
@@ -195,7 +181,7 @@ describe('Performance & Speed — 3D WebGL, 2D FX, Spatial 8D Audio & Smart TV E
     });
     expect(compileBench.totalMs).toBeLessThan(500);
 
-    const spritesCode = fs.readFileSync(path.resolve(process.cwd(), 'public/tv/tv-game-sprites.js'), 'utf8');
+    const spritesCode = fs.readFileSync(path.resolve(process.cwd(), 'public/tv/tv-games-bundle.js'), 'utf8');
     const sandbox: Record<string, unknown> = {
       window: {},
       document: {},

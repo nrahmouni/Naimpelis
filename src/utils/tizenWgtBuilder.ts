@@ -1,4 +1,4 @@
-import { generateTizenConfigXml } from "./tizenConfigGenerator.ts";
+import { generateTizenConfigXml, normalizeTizenPackageId } from "./tizenConfigGenerator.ts";
 const PNG_MAGIC = [137, 80, 78, 71, 13, 10, 26, 10];
 const MINIMAL_FALLBACK_PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAALElEQVQYV2N8//79fwYGBgZGRkZGBhQAF0NWDWQ2VjV4Q0NDBY4U7hSgAwAA3h0M7M7uU2QAAAAASUVORK5CYII=";
 export function hasPngSignature(bytes) {

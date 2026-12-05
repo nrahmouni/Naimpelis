@@ -16,6 +16,14 @@ export default defineConfig({
       output: {
         manualChunks(id: string) {
           if (id.includes('/components/studio/')) return 'feature-studio';
+          if (id.includes('/features/react-lab/')) return 'feature-react-lab';
+          if (id.includes('/components/games/') || id.includes('PokerTableStage') || id.includes('BlackjackStage') || id.includes('Pool8BallStage') || id.includes('HeadSoccerStage') || id.includes('PinturilloStage') || id.includes('PartyGamesStage') || id.includes('FutbolChapasStage') || id.includes('RoomBoardGamePanel')) {
+            return 'feature-games';
+          }
+          if (id.includes('/components/music/')) return 'feature-music';
+          if (id.includes('/components/cast/') || id.includes('/components/admin/') || id.includes('/components/elecciones/')) {
+            return 'feature-secondary';
+          }
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('/three/') || id.includes('/@react-three/')) return 'vendor-3d';
           if (id.includes('/pixi.js/') || id.includes('/@pixi/')) return 'vendor-pixi';
@@ -35,7 +43,7 @@ export default defineConfig({
           ) {
             return 'vendor-react';
           }
-          return undefined;
+          return 'vendor-misc';
         },
       },
     },

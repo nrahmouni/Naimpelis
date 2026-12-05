@@ -348,13 +348,17 @@ async function fetchClipApiJson<T>(
       const waitMs =
         res.status === 429
           ? retryAfterMs ?? Math.min(6_000, 1_100 * 2 ** attempt)
-          : 850 * (attempt + 1);
+          : Math.min(3_200, 900 + attempt * 650);
       await new Promise((r) => setTimeout(r, waitMs));
+      if (looksHtml || res.status === 502 || res.status === 503 || res.status === 504) {
+        await fetch('/api/health', { cache: 'no-store' }).catch(() => null);
+      }
       continue;
     } catch (err) {
       if (attempt === attempts - 1) throw err;
+      await new Promise((r) => setTimeout(r, Math.min(3_200, 900 + attempt * 650)));
+      await fetch('/api/health', { cache: 'no-store' }).catch(() => null);
     }
-    await new Promise((r) => setTimeout(r, 850 * (attempt + 1)));
   }
 
   return { status: lastStatus, data: null, rawText: lastText };
@@ -801,7 +805,7 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         },
-        3
+        5
       );
 
       if (status >= 200 && status < 300 && data?.success && data.job) {
@@ -816,7 +820,7 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
       const errMsg =
         data?.error ||
         (looksHtml
-          ? 'Conexión temporalmente ocupada con el servidor. Inténtalo de nuevo en un momento.'
+          ? 'El servidor se estaba reiniciando o actualizando en este momento. Espera unos segundos y pulsa Reintentar.'
           : status >= 500
             ? 'El servidor de vídeo está ocupado en este momento. Inténtalo de nuevo.'
             : 'No se pudo iniciar la creación del resumen.');

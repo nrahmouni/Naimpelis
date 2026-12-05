@@ -61,10 +61,23 @@ export function getCryptoBytes(length) {
   }
   return bytes;
 }
-export function generateDeviceId() {
+export function generateDeviceId(): string {
   const bytes = getCryptoBytes(6);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+export function generateRandomUserCode(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = getCryptoBytes(8);
+  let part1 = "";
+  let part2 = "";
+  for (let i = 0; i < 4; i += 1) {
+    part1 += alphabet[bytes[i] % alphabet.length];
+    part2 += alphabet[bytes[i + 4] % alphabet.length];
+  }
+  return `RTV-${part1}-${part2}`;
+}
+
 export function createEmptyBootcampState(timestamp2 = Date.now()) {
   const sessions = {};
   for (const day of [1, 2, 3, 4, 5, 6]) {

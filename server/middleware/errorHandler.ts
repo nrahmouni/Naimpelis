@@ -9,14 +9,14 @@ export function securityHeadersMiddleware(
 ): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(self), microphone=*, geolocation=()');
-  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader('Permissions-Policy', 'camera=*, microphone=*, geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'unsafe-none');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('X-DNS-Prefetch-Control', 'on');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self' https: data: blob: ws: wss: 'unsafe-inline' 'unsafe-eval'; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app https://tvriffan.aimstudio https://*.aimstudio https://tvriffan.ai.studio https://*.ai.studio;"
+    "default-src 'self' https: http: data: blob: ws: wss: 'unsafe-inline' 'unsafe-eval'; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https: http: https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.usercontent.goog https://*.goog https://*.run.app https://tvriffan.aimstudio https://*.aimstudio https://tvriffan.ai.studio https://*.ai.studio;"
   );
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');

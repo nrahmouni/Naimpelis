@@ -147,6 +147,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   const [previewVideoState, setPreviewVideoState] = useState<VideoModuleState>({ status: 'idle' });
   const [previewRetryNonce, setPreviewRetryNonce] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusIsError, setStatusIsError] = useState(false);
   const [uploadingKeys, setUploadingKeys] = useState<Record<string, boolean>>({});
   const [uploadedKeys, setUploadedKeys] = useState<Record<string, boolean>>({});
   const searchTimeoutRef = useRef<number | null>(null);
@@ -175,6 +176,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       }
     }
     setStatusMessage(null);
+    setStatusIsError(false);
     setSearchError(null);
   }, [isOpen, seedMovie, refreshMovieRecapJobs]);
 
@@ -329,6 +331,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
     triggerHaptic('medium');
     setSubmitting(true);
     setStatusMessage(null);
+    setStatusIsError(false);
     setPreviewVideoUrl(null);
     try {
       const job = await startMovieRecap({
@@ -351,12 +354,14 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       });
       setActiveJobId(job.id);
       setActiveJobSnapshot(job);
+      setStatusIsError(false);
       setStatusMessage(
         speedMode === 'turbo'
           ? `⚡ Generando en Modo Turbo (${targetDurationMin} min · ${aspectRatio}) para "${job.title}". La Parte 1 aparecerá en segundos.`
           : `🎬 Generando en Cine HD (${targetDurationMin} min · ${aspectRatio}) para "${job.title}". Cada parte aparecerá lista en cuanto termine.`
       );
     } catch (err) {
+      setStatusIsError(true);
       setStatusMessage(
         (err as Error)?.message || 'No se pudo iniciar el resumen. Inténtalo de nuevo en unos segundos.'
       );
@@ -822,8 +827,26 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
           </div>
 
           {statusMessage && (
-            <div className="px-3.5 py-2.5 rounded-xl bg-[#9146FF]/15 border border-[#9146FF]/35 text-xs text-zinc-100">
-              {statusMessage}
+            <div
+              role={statusIsError ? 'alert' : 'status'}
+              className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+                statusIsError
+                  ? 'bg-rose-950/45 border-rose-500/45 text-rose-100'
+                  : 'bg-[#9146FF]/15 border-[#9146FF]/35 text-zinc-100'
+              }`}
+            >
+              <span>{statusMessage}</span>
+              {statusIsError && selectedMovie && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleStartRecap()}
+                  className="px-3 py-1.5 rounded-lg bg-white text-black hover:bg-zinc-200 disabled:opacity-50 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reintentar</span>
+                </button>
+              )}
             </div>
           )}
 

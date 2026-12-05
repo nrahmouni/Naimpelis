@@ -1161,7 +1161,210 @@ export function buildCanonicalRoute(input, opts) {
   }
   return basePath;
 }
-export function isDedicatedAppPath(pathname) {
+export interface TvPackMapping {
+  slug: string;
+  topLevel: boolean;
+  labelEs: string;
+  labelCa: string;
+  labelEn: string;
+  tvRegion: string;
+  tdtCategory: string;
+  footballLiveBrand?: string;
+  adrarCountryFilter?: string;
+}
+
+export interface FootballScopeConfig {
+  scope: string;
+  labelEs: string;
+  labelCa: string;
+  labelEn: string;
+  dayOffset?: number;
+  statusTab?: 'all' | 'live';
+  leagueFilter?: string;
+  searchQuery?: string;
+  futbolTab: 'matches' | 'channels';
+}
+
+export type AppRouteTarget =
+  | { kind: 'home' }
+  | {
+      kind: 'system';
+      systemType:
+        | 'auth-bridge'
+        | 'ads'
+        | 'design-system'
+        | 'admin'
+        | 'studio'
+        | 'react'
+        | 'samsung'
+        | 'webos'
+        | 'controller'
+        | 'cast'
+        | 'tv';
+      roomId?: string;
+      challengeId?: string;
+      reactSubRoute?: 'lab' | 'selfcheck';
+      pairCode?: string;
+      castCode?: string;
+    }
+  | {
+      kind: 'world';
+      world:
+        | 'cine'
+        | 'futbol'
+        | 'champions'
+        | 'tv'
+        | 'juegos'
+        | 'youtube'
+        | 'clipbox'
+        | 'rbtv'
+        | 'belix'
+        | 'hktw'
+        | 'china'
+        | 'atresplayer'
+        | 'movistardazn'
+        | 'music'
+        | 'server'
+        | 'mas'
+        | 'drive'
+        | 'elecciones29n';
+      cineTab?: 'movies' | 'series';
+      cineCategory?: string;
+      cineCastellano?: boolean;
+      futbolTab?: 'matches' | 'channels';
+      musicTrackParam?: string;
+      musicQuery?: string;
+      serverId?: string;
+      eleccionesTab?: 'escrutinio' | 'pactometro';
+      roomId?: string;
+    }
+  | { kind: 'room'; roomId: string; gameType?: string; isTvMode?: boolean }
+  | { kind: 'movie'; idOrSlug: string; tmdbId?: number; roomId?: string }
+  | {
+      kind: 'series';
+      idOrSlug: string;
+      tmdbId?: number;
+      season?: number;
+      episode?: number;
+      roomId?: string;
+    }
+  | {
+      kind: 'channel';
+      channelSlug: string;
+      channelIdAlias?: string;
+      signalParam?: string;
+      trackIndex?: number;
+      roomId?: string;
+    }
+  | { kind: 'pack'; packSlug: string; pack: TvPackMapping; roomId?: string }
+  | { kind: 'match'; matchIdOrSlug: string; channelParam?: string; signalParam?: string; trackIndex?: number; roomId?: string }
+  | { kind: 'goalClip'; clipId: string; roomId?: string }
+  | { kind: 'footballScope'; scope: string; config: FootballScopeConfig; roomId?: string }
+  | { kind: 'game'; gameSlug: string; gameId: string; roomId?: string };
+
+export type CanonicalLinkInput =
+  | { kind: 'home' }
+  | {
+      kind: 'world';
+      world: string;
+      cineTab?: 'movies' | 'series';
+      cineCategory?: string;
+      futbolTab?: 'matches' | 'channels';
+      serverId?: string;
+      eleccionesTab?: 'escrutinio' | 'pactometro';
+    }
+  | { kind: 'movie'; id?: string; tmdbId?: number; title?: string }
+  | { kind: 'series'; id?: string; tmdbId?: number; title?: string; season?: number; episode?: number }
+  | { kind: 'channel'; id: string; name?: string }
+  | { kind: 'pack'; packSlug: string }
+  | { kind: 'footballScope'; scope: string }
+  | { kind: 'match'; id?: string; eventId?: string; slug?: string; homeTeam?: string; awayTeam?: string }
+  | { kind: 'game'; gameId: string }
+  | { kind: 'goalClip'; clipId: string }
+  | { kind: 'room'; roomId: string; tvMode?: boolean; gameType?: string };
+
+export function resolveConfiguredPublicOrigin(): string {
+  return PUBLIC_PRODUCTION_ORIGIN;
+}
+
+export function parseTimestampParam(searchOrValue?: string | null): number | null {
+  if (!searchOrValue) return null;
+  const rawStr = String(searchOrValue).trim();
+  if (!rawStr) return null;
+  let val = rawStr;
+  if (rawStr.includes('?') || rawStr.includes('=')) {
+    const clean = rawStr.startsWith('?') ? rawStr.slice(1) : rawStr;
+    const params = new URLSearchParams(clean);
+    const tParam = params.get('t') || params.get('time') || params.get('start');
+    if (!tParam) return null;
+    val = tParam.trim();
+  }
+  if (/^\d+(?:\.\d+)?$/.test(val)) {
+    const num = Math.floor(Number(val));
+    return Number.isFinite(num) && num > 0 ? num : null;
+  }
+  const hms = val.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/i);
+  if (hms && (hms[1] || hms[2] || hms[3])) {
+    const h = Number(hms[1] || 0);
+    const m = Number(hms[2] || 0);
+    const s = Number(hms[3] || 0);
+    const total = h * 3600 + m * 60 + s;
+    return total > 0 ? total : null;
+  }
+  return null;
+}
+
+export function resolveActiveTvPackSlug(opts: {
+  tvRegion?: string;
+  tdtCategory?: string;
+  adrarCountryFilter?: string;
+}): string | null {
+  const { tvRegion, tdtCategory, adrarCountryFilter } = opts;
+  if (tvRegion === 'adrar_europa') {
+    if (adrarCountryFilter && adrarCountryFilter !== 'all') {
+      return `adrar-${adrarCountryFilter.toLowerCase()}`;
+    }
+    return 'adrar';
+  }
+  if (tvRegion === 'es' && (!tdtCategory || tdtCategory === 'all')) {
+    return null;
+  }
+  for (const mapping of Object.values(TV_PACK_MAPPINGS)) {
+    if (mapping.tvRegion === tvRegion && mapping.tdtCategory === tdtCategory) {
+      return mapping.slug;
+    }
+  }
+  return null;
+}
+
+export function buildCanonicalShareUrl(
+  input: CanonicalLinkInput,
+  opts?: {
+    roomId?: string;
+    tSec?: number;
+    origin?: string;
+    channelId?: string;
+    channel?: string;
+    signal?: string;
+    trackIndex?: number;
+  }
+): string {
+  const baseOrigin = (opts?.origin || resolveConfiguredPublicOrigin()).replace(/\/+$/, '');
+  const routePath = buildCanonicalRoute(input, { roomId: opts?.roomId });
+  const url = new URL(routePath, `${baseOrigin}/`);
+  const ch = opts?.channelId?.trim() || opts?.channel?.trim();
+  if (ch) url.searchParams.set('channel', ch);
+  if (opts?.signal?.trim()) url.searchParams.set('signal', opts.signal.trim());
+  if (typeof opts?.trackIndex === 'number' && Number.isFinite(opts.trackIndex)) {
+    url.searchParams.set('track', String(opts.trackIndex));
+  }
+  if (typeof opts?.tSec === 'number' && Number.isFinite(opts.tSec) && opts.tSec > 0) {
+    url.searchParams.set('t', String(Math.floor(opts.tSec)));
+  }
+  return url.toString();
+}
+
+export function isDedicatedAppPath(pathname: string): boolean {
   const parsed = parseAppRoute(pathname);
   return parsed.kind !== "home" && parsed.kind !== "room";
 }

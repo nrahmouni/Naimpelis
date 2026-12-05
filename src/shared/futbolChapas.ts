@@ -1,5 +1,85 @@
-import * as _cp from "./chapasPhysicsAndAi.ts";
+import { stepChapasPhysicsFrame } from "./chapasPhysicsAndAi.ts";
+
+export type ChapasTeamId = 'A' | 'B';
+export type ChapasFlagId = 'ar' | 'es' | 'br' | 'fr' | 'ma' | 'pt' | 'it' | 'de';
+
+export interface ChapasCap {
+  id: string;
+  team: ChapasTeamId;
+  number: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
+
+export interface ChapasBall {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  spinAngle: number;
+}
+
+export interface ChapasPlayerSeat {
+  seatIndex: number;
+  team: ChapasTeamId;
+  userId: string;
+  name: string;
+  avatar: string;
+  color: string;
+  isBot: boolean;
+  connected: boolean;
+}
+
+export interface ChapasShotInput {
+  capId: string;
+  angle: number;
+  power: number;
+}
+
+export interface FutbolChapasState {
+  id: string;
+  gameType: 'chapas';
+  status: 'waiting' | 'playing' | 'finished';
+  players: [
+    ChapasPlayerSeat | null,
+    ChapasPlayerSeat | null,
+    ChapasPlayerSeat | null,
+    ChapasPlayerSeat | null,
+  ];
+  teamFlags: Record<ChapasTeamId, ChapasFlagId>;
+  scores: Record<ChapasTeamId, number>;
+  goalsToWin: number;
+  activeTeam: ChapasTeamId;
+  activeSeatIndex: number;
+  turnNumber: number;
+  passesUsed: number;
+  maxPasses: number;
+  botsEnabled: boolean;
+  awaitingHostStart?: boolean;
+  caps: ChapasCap[];
+  ball: ChapasBall;
+  winnerTeam: ChapasTeamId | null;
+  statusMessage: string;
+  lastGoalTeam: ChapasTeamId | null;
+  lastGoalByName: string | null;
+  lastGoalAt: number;
+  lastShot: {
+    capId: string;
+    angle: number;
+    power: number;
+    shooterUserId: string;
+    turnNumber: number;
+    goalScoredBy: ChapasTeamId | null;
+    ballTouched: boolean;
+  } | null;
+  turnDeadlineAt: number;
+  updatedAt: number;
+}
+
 export var CHAPAS_ARENA_W = 540;
+export var CHAPAS_ARENA_H = 780;
 export var CHAPAS_PITCH_LEFT = 62;
 export var CHAPAS_PITCH_RIGHT = 478;
 export var CHAPAS_PITCH_TOP = 64;
@@ -20,7 +100,31 @@ export var CHAPAS_MAX_PASSES = 3;
 export var CHAPAS_TURN_TIMEOUT_MS = 15e3;
 export var CHAPAS_SUBSTEPS = 3;
 export var CHAPAS_MAX_SIM_FRAMES = 240;
-export var CHAPAS_TEAM_PRESETS = [
+
+export function isChapasFlippedForTeam(team?: ChapasTeamId | null): boolean {
+  return team === 'A';
+}
+
+export function orientChapasArenaPoint(
+  x: number,
+  y: number,
+  flipped: boolean
+): { x: number; y: number } {
+  if (!flipped) return { x, y };
+  return {
+    x: CHAPAS_ARENA_W - x,
+    y: CHAPAS_ARENA_H - y,
+  };
+}
+
+export var CHAPAS_TEAM_PRESETS: Array<{
+  id: ChapasFlagId;
+  name: string;
+  short: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+}> = [
   { id: "ar", name: "Argentina", short: "ARG", primary: "#75AADB", secondary: "#FFFFFF", accent: "#F6B40E" },
   { id: "es", name: "Espa\xF1a", short: "ESP", primary: "#C60B1E", secondary: "#FFC400", accent: "#AD1519" },
   { id: "br", name: "Brasil", short: "BRA", primary: "#009C3B", secondary: "#FFDF00", accent: "#002776" },
@@ -30,7 +134,7 @@ export var CHAPAS_TEAM_PRESETS = [
   { id: "it", name: "Italia", short: "ITA", primary: "#009246", secondary: "#FFFFFF", accent: "#CE2B37" },
   { id: "de", name: "Alemania", short: "ALE", primary: "#111111", secondary: "#DD0000", accent: "#FFCE00" }
 ];
-export function clamp2(v, min, max) {
+export function clamp2(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 export function createInitialChapasCaps() {

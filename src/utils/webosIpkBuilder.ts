@@ -1,6 +1,81 @@
-import { generateWebOsAppInfoJson, generateWebOsIndexHtml } from "./webosConfigGenerator.ts";
-import { packWebOsIpkBinary } from "./debianIpkPacker.ts";
-export function buildWebOsRuntimeShimScript(targetOrigin, targetTier = "universal") {
+import {
+  PUBLISHED_RIFFAN_ORIGIN,
+  generateWebOsAppInfoJson,
+  generateWebOsIndexHtml,
+  normalizeWebOsAppId,
+  normalizeWebOsVersion,
+  resolvePublishedRiffanOrigin,
+  type WebOsTargetTier
+} from "./webosConfigGenerator.ts";
+import { encodeUtf8, packWebOsIpkBinary } from "./debianIpkPacker.ts";
+
+const WEBOS_PNG_MAGIC = [137, 80, 78, 71, 13, 10, 26, 10];
+const WEBOS_FALLBACK_PNG_B64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAALElEQVQYV2N8//79fwYGBgZGRkZGBhQAF0NWDWQ2VjV4Q0NDBY4U7hSgAwAA3h0M7M7uU2QAAAAASUVORK5CYII=";
+
+export function hasWebOsPngSignature(bytes: Uint8Array): boolean {
+  if (!bytes || bytes.length < 8) return false;
+  for (let i = 0; i < WEBOS_PNG_MAGIC.length; i++) {
+    if (bytes[i] !== WEBOS_PNG_MAGIC[i]) return false;
+  }
+  return true;
+}
+
+function decodeWebOsBase64Png(b64: string): Uint8Array {
+  if (typeof atob === "function") {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  return Uint8Array.from(Buffer.from(b64, "base64"));
+}
+
+async function createWebOsIconPngBytes(sizePx: number, appName = "RiffanTV"): Promise<{ bytes: Uint8Array; usedFallbackCanvas: boolean }> {
+  if (typeof fetch === "function" && typeof window !== "undefined") {
+    const candidates = sizePx >= 130 ? ["/pwa-512x512.png", "/pwa-192x192.png"] : ["/pwa-192x192.png", "/pwa-512x512.png"];
+    for (const url of candidates) {
+      try {
+        const res = await fetch(url, { cache: "force-cache" });
+        if (res.ok) {
+          const buf = new Uint8Array(await res.arrayBuffer());
+          if (hasWebOsPngSignature(buf)) {
+            return { bytes: buf, usedFallbackCanvas: false };
+          }
+        }
+      } catch {
+      }
+    }
+  }
+  if (typeof document !== "undefined") {
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = sizePx;
+      canvas.height = sizePx;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#7C3AED";
+        ctx.fillRect(0, 0, sizePx, sizePx);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.font = `900 ${Math.round(sizePx * 0.55)}px sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText((appName.trim()[0] || "R").toUpperCase(), sizePx / 2, sizePx / 2);
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), "image/png"));
+        if (blob) {
+          const buf = new Uint8Array(await blob.arrayBuffer());
+          if (hasWebOsPngSignature(buf)) {
+            return { bytes: buf, usedFallbackCanvas: true };
+          }
+        }
+      }
+    } catch {
+    }
+  }
+  return { bytes: decodeWebOsBase64Png(WEBOS_FALLBACK_PNG_B64), usedFallbackCanvas: true };
+}
+
+export function buildWebOsRuntimeShimScript(targetOrigin: string, targetTier: WebOsTargetTier = "universal") {
   const safeOrigin = String(targetOrigin || PUBLISHED_RIFFAN_ORIGIN).replace(/\/+$/, "");
   return [
     "<script>",
@@ -32,7 +107,7 @@ export function buildWebOsRuntimeShimScript(targetOrigin, targetTier = "universa
     "</script>"
   ].join("\n");
 }
-export function rewriteHtmlForWebOsFileProtocol(html, targetOrigin, targetTier = "universal") {
+export function rewriteHtmlForWebOsFileProtocol(html: string, targetOrigin: string, targetTier: WebOsTargetTier = "universal") {
   let out = String(html || "");
   out = out.replace(/(href|src)=(["'])\/assets\//gi, "$1=$2./assets/").replace(/(href|src)=(["'])\/tv\//gi, "$1=$2./tv/").replace(/(href|src)=(["'])\/vendor\//gi, "$1=$2./vendor/").replace(
     /(href|src)=(["'])\/(favicon[^"']*|apple-touch-icon\.png|icon\.svg|pwa-[^"']*|music-[^"']*|logo-[^"']*|manifest\.webmanifest)(["'])/gi,
@@ -51,7 +126,7 @@ ${out}`;
   }
   return out;
 }
-export function buildUniversalWebOsLauncherAssets(appName, targetOrigin, targetTier = "universal") {
+export function buildUniversalWebOsLauncherAssets(appName: string, targetOrigin: string, targetTier: WebOsTargetTier = "universal") {
   const safeOrigin = String(targetOrigin || PUBLISHED_RIFFAN_ORIGIN).replace(/\/+$/, "");
   const tvReceiverUrl = `${safeOrigin}/tvlg`;
   const fullAppUrl = `${safeOrigin}/?webos=1&tv=1&tier=${encodeURIComponent(targetTier)}`;
@@ -303,4 +378,135 @@ export function buildUniversalWebOsLauncherAssets(appName, targetOrigin, targetT
   ].join("\n");
   return { indexHtml, appCss, mainJs, webOsStubJs };
 }
+
+export interface BuildWebOsPackageOptions {
+  appName?: string;
+  appId?: string;
+  version?: string;
+  targetOrigin?: string;
+  targetTier?: WebOsTargetTier;
+  packageMode?: "universal_launcher" | "modern_bundle";
+  archiveFormat?: "ipk" | "zip";
+  onProgress?: (label: string, pct: number) => void;
+}
+
+export interface BuildWebOsPackageResult {
+  filename: string;
+  archiveFormat: "ipk" | "zip";
+  bytes: Uint8Array;
+  blob: Blob;
+  byteSize: number;
+  fileCount: number;
+  targetTier: WebOsTargetTier;
+  usedFallbackCanvasIcon: boolean;
+  appId: string;
+  version: string;
+  appName: string;
+}
+
+export async function buildWebOsPackageArchive(
+  options: BuildWebOsPackageOptions = {}
+): Promise<BuildWebOsPackageResult> {
+  const appId = normalizeWebOsAppId(options.appId);
+  const version = normalizeWebOsVersion(options.version);
+  const appName = (options.appName || "RiffanTV").trim().slice(0, 48) || "RiffanTV";
+  const targetTier: WebOsTargetTier = options.targetTier || "universal";
+  const archiveFormat: "ipk" | "zip" = options.archiveFormat === "zip" ? "zip" : "ipk";
+  const targetOrigin = resolvePublishedRiffanOrigin(options.targetOrigin || PUBLISHED_RIFFAN_ORIGIN);
+  const onProgress = options.onProgress;
+
+  onProgress?.("Generando manifiesto appinfo.json de LG webOS...", 15);
+  const appInfoJson = generateWebOsAppInfoJson({
+    appId,
+    version,
+    appName,
+    targetTier,
+    mainFile: "index.html",
+    iconFile: "icon.png",
+    largeIconFile: "largeIcon.png"
+  });
+
+  onProgress?.("Generando iconos PNG (80x80 y 130x130)...", 35);
+  const smallIcon = await createWebOsIconPngBytes(80, appName);
+  const largeIcon = await createWebOsIconPngBytes(130, appName);
+
+  onProgress?.("Preparando lanzador universal ES5 (webOS 3.0 – 24+)...", 60);
+  const launcher = buildUniversalWebOsLauncherAssets(appName, targetOrigin, targetTier);
+
+  const files: Array<{ relPath: string; bytes: Uint8Array }> = [
+    { relPath: "appinfo.json", bytes: encodeUtf8(appInfoJson) },
+    { relPath: "icon.png", bytes: smallIcon.bytes },
+    { relPath: "largeIcon.png", bytes: largeIcon.bytes },
+    { relPath: "index.html", bytes: encodeUtf8(launcher.indexHtml || generateWebOsIndexHtml(appName, targetOrigin, targetTier)) },
+    { relPath: "app.css", bytes: encodeUtf8(launcher.appCss) },
+    { relPath: "main.js", bytes: encodeUtf8(launcher.mainJs) },
+    { relPath: "webOSTV.js", bytes: encodeUtf8(launcher.webOsStubJs) }
+  ];
+
+  let bytes: Uint8Array;
+  let filename: string;
+  let mimeType: string;
+
+  if (archiveFormat === "zip") {
+    onProgress?.("Comprimiendo archivo .zip de desarrollo LG webOS...", 85);
+    const JSZipMod = await import("jszip");
+    const JSZip = JSZipMod.default || JSZipMod;
+    const zip = new JSZip();
+    for (const f of files) {
+      zip.file(f.relPath, f.bytes);
+    }
+    const rawZip = await zip.generateAsync({
+      type: "uint8array",
+      compression: "DEFLATE",
+      compressionOptions: { level: 6 }
+    });
+    bytes = new Uint8Array(rawZip);
+    filename = `${appId}_${version}_all.zip`;
+    mimeType = "application/zip";
+  } else {
+    onProgress?.("Empaquetando instalador oficial Debian AR (.ipk)...", 85);
+    bytes = await packWebOsIpkBinary({
+      appId,
+      version,
+      appName,
+      files
+    });
+    filename = `${appId}_${version}_all.ipk`;
+    mimeType = "application/vnd.webos.ipk";
+  }
+
+  const blob = new Blob([bytes], { type: mimeType });
+  onProgress?.("Paquete LG webOS listo", 100);
+
+  return {
+    filename,
+    archiveFormat,
+    bytes,
+    blob,
+    byteSize: bytes.byteLength,
+    fileCount: files.length,
+    targetTier,
+    usedFallbackCanvasIcon: smallIcon.usedFallbackCanvas || largeIcon.usedFallbackCanvas,
+    appId,
+    version,
+    appName
+  };
+}
+
+export function triggerWebOsDownload(blob: Blob, filename: string): void {
+  if (typeof document === "undefined" || typeof URL === "undefined") return;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.rel = "noopener";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+    a.remove();
+  }, 1500);
+}
+
 
