@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseBelixInventory } from '../belix/belixParser';
+import { parseBelixInventory } from '../serverServicesCompatBundle.ts';
 import {
   decodeBelixInput,
   inspectXtreamServer,

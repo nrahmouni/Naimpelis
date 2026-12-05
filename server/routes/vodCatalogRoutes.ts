@@ -1,19 +1,17 @@
 import type express from 'express';
-import { sendApkPackageResponse } from './catalog/apkDownloadHelper.ts';
 import {
+  getCatalogRefreshStatus,
+  handleBingetrixCatalogRequest,
+  handleMoviesCatalogRequest,
+  handleSeriesCatalogRequest,
+  handleTvDetailsRequest,
+  handleTvLanguagesRequest,
+  handleVestCatalogRequest,
+  runRefreshCycle,
+  sendApkPackageResponse,
   seriesCatalogCache,
   seriesCatalogStaleCache,
-  handleSeriesCatalogRequest,
-} from './catalog/seriesCatalogHandler.ts';
-import { handleTvDetailsRequest } from './catalog/tvDetailsHandler.ts';
-import {
-  handleMoviesCatalogRequest,
-  handleVestCatalogRequest,
-  handleBingetrixCatalogRequest,
-  handleTvLanguagesRequest,
-  getCatalogRefreshStatus,
-  runRefreshCycle,
-} from './catalog/moviesAndBingetrixHandler.ts';
+} from './routeHelpersBundle.ts';
 
 export {
   seriesCatalogCache,

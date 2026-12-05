@@ -73,6 +73,9 @@ const TvTriviaStage = lazyWithRetry(() =>
 const Racing3DStage = lazyWithRetry(() =>
   import('./racing/Racing3DStage').then((m) => ({ default: m.Racing3DStage }))
 );
+const GameAnythingStage = lazyWithRetry(() =>
+  import('./GameAnythingStage').then((m) => ({ default: m.GameAnythingStage }))
+);
 
 interface GamesHubSecondaryStagesProps {
   selectedGame: UnifiedGameId;
@@ -300,6 +303,20 @@ export const GamesHubSecondaryStages: React.FC<GamesHubSecondaryStagesProps> = (
           userName={currentUser.name}
           onClose={handleBackToGames}
         />
+      </React.Suspense>
+    );
+  }
+
+  if (selectedGame === 'gameanything') {
+    return (
+      <React.Suspense
+        fallback={
+          <div className="w-full h-[520px] rounded-xl bg-[#070a14] border border-white/10 flex items-center justify-center text-xs font-bold text-zinc-300">
+            Cargando GameAnything 60 FPS...
+          </div>
+        }
+      >
+        <GameAnythingStage lang={lang} onClose={handleBackToGames} />
       </React.Suspense>
     );
   }

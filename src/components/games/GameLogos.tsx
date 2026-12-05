@@ -9,6 +9,7 @@ export type UnifiedGameId =
   | 'headsoccer'
   | 'penalty'
   | 'racing3d'
+  | 'gameanything'
   | 'pingpong'
   | 'soccerpong'
   | 'gyrohockey'
@@ -152,6 +153,29 @@ export const GameLogoArtwork: React.FC<GameLogoArtworkProps> = ({
           <rect x="124" y="82" width="76" height="12" rx="4" fill="#1E1B4B" stroke="#FB7185" strokeWidth="1.4" />
           <circle cx="138" cy="94" r="6" fill="#FB7185" />
           <circle cx="186" cy="94" r="6" fill="#FB7185" />
+        </svg>
+      );
+
+    case 'gameanything':
+      return (
+        <svg viewBox="0 0 240 140" className={className} aria-hidden="true">
+          <defs>
+            <linearGradient id="ga-bg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#070B18" />
+              <stop offset="55%" stopColor="#121833" />
+              <stop offset="100%" stopColor="#082436" />
+            </linearGradient>
+          </defs>
+          <rect width="240" height="140" fill="url(#ga-bg)" />
+          <path d="M0 105 H240 M0 70 H240 M60 0 V140 M120 0 V140 M180 0 V140" stroke="rgba(56,189,248,0.12)" strokeWidth="1" />
+          <rect x="82" y="22" width="76" height="24" rx="6" fill="#A855F7" stroke="#F8FAFC" strokeWidth="1.5" />
+          <rect x="92" y="31" width="56" height="6" rx="3" fill="#090A0F" />
+          <rect x="92" y="31" width="38" height="6" rx="3" fill="#F43F5E" />
+          <polygon points="120,86 134,116 120,108 106,116" fill="#22D3EE" stroke="#FFFFFF" strokeWidth="2" />
+          <rect x="118" y="60" width="4" height="14" rx="2" fill="#E0F2FE" />
+          <circle cx="58" cy="64" r="10" fill="#F43F5E" stroke="rgba(255,255,255,0.4)" strokeWidth="1.5" />
+          <circle cx="186" cy="74" r="9" fill="#FACC15" />
+          <polygon points="184,36 193,45 184,54 175,45" fill="#4ADE80" />
         </svg>
       );
 

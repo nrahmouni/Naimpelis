@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Car,
+  Check,
   Clock,
+  Copy,
   Download,
   FolderDown,
   Headphones,
@@ -21,13 +23,43 @@ import {
   Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { useMusicStore } from '../../store/useMusicStore';
 import { triggerHaptic } from '../../utils/haptics';
+import { useExpressivePosterPalette } from '../../utils/posterPalette';
 import { startDownloadMp3Job } from './MusicAudioEngine';
 import { CoverArt } from './CoverArt';
-import { MUSIC_I18N } from './musicI18n';
-import { getSpatialPresetConfig } from './spatialPresets';
+import { MUSIC_I18N } from './musicBundle';
+import { getSpatialPresetConfig } from './musicBundle';
+
+export interface SyncedLrcLine {
+  timeSec: number;
+  text: string;
+}
+
+export function parseSyncedLrc(rawLrc: string): SyncedLrcLine[] {
+  const lines: SyncedLrcLine[] = [];
+  const regex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+  for (const rawLine of String(rawLrc || '').split(/\r?\n/)) {
+    const timestamps: number[] = [];
+    let match: RegExpExecArray | null = null;
+    regex.lastIndex = 0;
+    while ((match = regex.exec(rawLine)) !== null) {
+      const mins = Number(match[1]);
+      const secs = Number(match[2]);
+      const fracRaw = match[3] || '0';
+      const frac = Number(fracRaw.padEnd(3, '0')) / 1000;
+      timestamps.push(mins * 60 + secs + frac);
+    }
+    const cleanText = rawLine.replace(regex, '').trim();
+    if (!cleanText || timestamps.length === 0) continue;
+    for (const ts of timestamps) {
+      lines.push({ timeSec: ts, text: cleanText });
+    }
+  }
+  return lines.sort((a, b) => a.timeSec - b.timeSec);
+}
 
 export function formatMusicTime(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '0:00';
@@ -61,6 +93,8 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
   const repeatMode = useMusicStore((s) => s.repeatMode);
   const likedTracks = useMusicStore((s) => s.likedTracks);
   const showQueueDrawer = useMusicStore((s) => s.showQueueDrawer);
+  const showNowPlayingModal = useMusicStore((s) => s.showNowPlayingModal);
+  const nowPlayingTab = useMusicStore((s) => s.nowPlayingTab);
   const spatial8dEnabled = useMusicStore((s) => s.spatial8dEnabled);
   const spatial8dMode = useMusicStore((s) => s.spatial8dMode);
   const sleepTimerEndsAt = useMusicStore((s) => s.sleepTimerEndsAt);
@@ -77,6 +111,15 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
   const activeSpatialPreset = getSpatialPresetConfig(spatial8dMode);
 
   const [sleepRemainingSec, setSleepRemainingSec] = useState(0);
+  const [lrcLines, setLrcLines] = useState<SyncedLrcLine[]>([]);
+  const [lrcLoading, setLrcLoading] = useState(false);
+  const [customLrcInput, setCustomLrcInput] = useState('');
+  const [showLrcPaste, setShowLrcPaste] = useState(false);
+  const [jamPeerCount, setJamPeerCount] = useState(1);
+  const [copiedRoomCode, setCopiedRoomCode] = useState(false);
+  const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+  const tabClientIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 8)}`);
+
   useEffect(() => {
     if (!sleepTimerEndsAt) {
       setSleepRemainingSec(0);
@@ -102,6 +145,118 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
   const setShowQueueDrawer = useMusicStore((s) => s.setShowQueueDrawer);
   const setShowEqModal = useMusicStore((s) => s.setShowEqModal);
 
+  const trackArtistName =
+    typeof currentTrack?.artist === 'string'
+      ? currentTrack.artist
+      : (currentTrack?.artist as { name?: string } | undefined)?.name || '';
+  const trackCoverUrl =
+    currentTrack?.coverUrl ||
+    (typeof currentTrack?.album === 'object' && currentTrack?.album
+      ? (currentTrack.album as { coverXl?: string; cover?: string }).coverXl ||
+        (currentTrack.album as { coverXl?: string; cover?: string }).cover ||
+        ''
+      : '');
+  const coverSrc = activeRadio ? activeRadio.favicon : trackCoverUrl;
+  const expressivePalette = useExpressivePosterPalette(coverSrc);
+
+  // OpenTune Synced .lrc loader when lyrics tab opens
+  useEffect(() => {
+    if (!showNowPlayingModal || !currentTrack) return;
+    const ctrl = new AbortController();
+    setLrcLoading(true);
+    const params = new URLSearchParams({
+      title: currentTrack.title,
+      artist: trackArtistName,
+      duration: String(Math.round(currentTrack.durationSec || duration || 180)),
+    });
+    fetch(`/api/music/lyrics?${params.toString()}`, { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { syncedLyrics?: string; plainLyrics?: string; lyrics?: string } | null) => {
+        if (ctrl.signal.aborted) return;
+        const synced = data?.syncedLyrics ? parseSyncedLrc(data.syncedLyrics) : [];
+        if (synced.length > 0) {
+          setLrcLines(synced);
+        } else {
+          const plain = String(data?.plainLyrics || data?.lyrics || '').trim();
+          if (plain) {
+            const rawRows = plain.split(/\r?\n/).filter((r) => r.trim().length > 0);
+            const totalDur = Math.max(30, duration || currentTrack.durationSec || 180);
+            const step = totalDur / Math.max(1, rawRows.length);
+            setLrcLines(rawRows.map((text, idx) => ({ timeSec: Math.round(idx * step * 10) / 10, text })));
+          } else {
+            setLrcLines([]);
+          }
+        }
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setLrcLines([]);
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLrcLoading(false);
+      });
+    return () => ctrl.abort();
+  }, [currentTrack?.id, showNowPlayingModal]);
+
+  const activeLyricIndex = useMemo(() => {
+    if (lrcLines.length === 0) return -1;
+    let idx = -1;
+    for (let i = 0; i < lrcLines.length; i += 1) {
+      if (currentTime + 0.15 >= lrcLines[i].timeSec) idx = i;
+      else break;
+    }
+    return idx;
+  }, [lrcLines, currentTime]);
+
+  useEffect(() => {
+    if (showNowPlayingModal && nowPlayingTab === 'lyrics' && activeLyricRef.current) {
+      activeLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [activeLyricIndex, nowPlayingTab, showNowPlayingModal]);
+
+  // Listen Together real-time BroadcastChannel sync when jamSession is active
+  useEffect(() => {
+    if (!jamSession.active || typeof BroadcastChannel === 'undefined') {
+      setJamPeerCount(1);
+      return;
+    }
+    const channelName = `riffan-listen-together-${jamSession.roomCode || 'default'}`;
+    const bc = new BroadcastChannel(channelName);
+    const peers = new Set<string>([tabClientIdRef.current]);
+
+    const broadcastState = () => {
+      bc.postMessage({
+        type: 'sync',
+        sender: tabClientIdRef.current,
+        trackId: currentTrack?.id || '',
+        currentTime,
+        isPlaying,
+      });
+    };
+
+    bc.onmessage = (ev: MessageEvent<{ type?: string; sender?: string; currentTime?: number }>) => {
+      const msg = ev.data;
+      if (!msg || !msg.sender || msg.sender === tabClientIdRef.current) return;
+      peers.add(msg.sender);
+      setJamPeerCount(peers.size);
+      if (msg.type === 'hello') {
+        broadcastState();
+      } else if (
+        msg.type === 'sync' &&
+        typeof msg.currentTime === 'number' &&
+        Math.abs(msg.currentTime - currentTime) > 1.8
+      ) {
+        requestSeek(msg.currentTime);
+      }
+    };
+
+    bc.postMessage({ type: 'hello', sender: tabClientIdRef.current });
+    const heartbeat = window.setInterval(broadcastState, 3000);
+    return () => {
+      window.clearInterval(heartbeat);
+      bc.close();
+    };
+  }, [jamSession.active, jamSession.roomCode, currentTrack?.id, isPlaying]);
+
   if (!currentTrack && !activeRadio) return null;
 
   const isLiked = currentTrack ? likedTracks.some((t) => t.id === currentTrack.id) : false;
@@ -110,15 +265,13 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
     effectiveDuration > 0 ? Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100)) : 0;
 
   const activeDownload = downloadJobs.find((j) => j.status === 'downloading');
-  const coverSrc = activeRadio
-    ? activeRadio.favicon
-    : currentTrack?.album.coverXl || currentTrack?.album.cover || '';
   const titleText = activeRadio ? activeRadio.name : currentTrack?.title || '';
   const subText = activeRadio
     ? `${m.liveRadioCountry} · ${activeRadio.country}`
-    : currentTrack?.artist.name || '';
+    : trackArtistName;
 
   return (
+    <>
     <div
       className={`fixed inset-x-0 z-40 bg-[#0C0C0F]/94 border-t border-white/[0.1] px-3 sm:px-6 pt-2 shadow-[0_-18px_48px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)] ${
         dockedAboveMusicNav
@@ -127,6 +280,10 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
           ? 'bottom-[calc(54px+env(safe-area-inset-bottom,0px))] md:bottom-0 pb-2 md:pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
           : 'bottom-0 pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
       }`}
+      style={{
+        ['--ambient-accent' as string]: expressivePalette.primary,
+        borderTopColor: expressivePalette.glowRgba,
+      }}
       role="region"
       aria-label={m.playerRegionAria}
     >
@@ -134,8 +291,8 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
       {!activeRadio && (
         <div className="sm:hidden absolute top-0 inset-x-0 h-[2.5px] bg-white/10">
           <div
-            className="h-full bg-gradient-to-r from-[#2563EB] via-[#3B82F6] to-[#60A5FA] transition-[width] duration-200"
-            style={{ width: `${pct}%` }}
+            className="h-full transition-[width] duration-200"
+            style={{ width: `${pct}%`, backgroundColor: expressivePalette.primary }}
           />
         </div>
       )}
@@ -558,5 +715,247 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
         </div>
       </div>
     </div>
+
+    {showNowPlayingModal && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={m.playingNow}
+        onClick={() => setShowNowPlayingModal(false)}
+        className="fixed inset-0 z-[115] bg-black/82 flex items-center justify-center p-3 sm:p-6"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            background: `linear-gradient(165deg, ${expressivePalette.surface} 0%, #09090D 62%)`,
+            borderColor: expressivePalette.glowRgba,
+          }}
+          className="w-full max-w-2xl max-h-[86dvh] rounded-2xl border shadow-[0_24px_80px_rgba(0,0,0,0.92)] flex flex-col overflow-hidden text-white"
+        >
+          <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setNowPlayingTab('artwork')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                  nowPlayingTab === 'artwork'
+                    ? 'bg-white text-[#09090D]'
+                    : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
+                }`}
+              >
+                {m.playingNow}
+              </button>
+              <button
+                type="button"
+                onClick={() => setNowPlayingTab('lyrics')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  nowPlayingTab === 'lyrics'
+                    ? 'bg-white text-[#09090D]'
+                    : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
+                }`}
+              >
+                <Mic2 className="w-3.5 h-3.5" />
+                <span>{m.lyricsBtn} · .lrc</span>
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              {jamSession.active && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const code = jamSession.roomCode || 'RIFFAN-JAM';
+                    void navigator.clipboard?.writeText(code).catch(() => {});
+                    setCopiedRoomCode(true);
+                    window.setTimeout(() => setCopiedRoomCode(false), 1800);
+                  }}
+                  className="h-8 px-2.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-semibold text-emerald-200 inline-flex items-center gap-1.5 cursor-pointer tabular-nums"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>{jamSession.roomCode || 'JAM'} · {jamPeerCount}</span>
+                  {copiedRoomCode ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowNowPlayingModal(false)}
+                aria-label="Cerrar"
+                className="w-8 h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+            {nowPlayingTab === 'lyrics' ? (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+                  <span className="truncate">
+                    {titleText} · {subText}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowLrcPaste((prev) => !prev)}
+                    className="text-xs font-semibold text-zinc-300 hover:text-white underline cursor-pointer shrink-0"
+                  >
+                    {showLrcPaste ? 'Ocultar editor .lrc' : 'Cargar / pegar .lrc'}
+                  </button>
+                </div>
+
+                {showLrcPaste && (
+                  <div className="space-y-2 p-3 rounded-xl bg-black/40 border border-white/[0.08]">
+                    <textarea
+                      value={customLrcInput}
+                      onChange={(e) => setCustomLrcInput(e.target.value)}
+                      rows={4}
+                      placeholder="[00:12.40] Primera línea sincronizada&#10;[00:18.20] Segunda línea (pulsa cualquier línea para saltar)"
+                      className="w-full rounded-lg bg-black/50 border border-white/10 p-2.5 text-xs font-mono text-zinc-200 outline-none focus:border-white/30"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const parsed = parseSyncedLrc(customLrcInput);
+                          if (parsed.length > 0) {
+                            setLrcLines(parsed);
+                            setShowLrcPaste(false);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
+                        style={{ backgroundColor: expressivePalette.primary }}
+                      >
+                        Aplicar .lrc
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {lrcLoading ? (
+                  <p className="text-sm text-zinc-400 py-10 text-center">
+                    Buscando letras sincronizadas (.lrc)...
+                  </p>
+                ) : lrcLines.length === 0 ? (
+                  <div className="py-10 text-center space-y-2">
+                    <p className="text-sm font-semibold text-zinc-200">
+                      Sin letras sincronizadas para esta pista
+                    </p>
+                    <p className="text-xs text-zinc-400">
+                      Puedes pegar un archivo .lrc arriba para activar el karaoke con salto al clic.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 py-2">
+                    {lrcLines.map((line, index) => {
+                      const isActive = index === activeLyricIndex;
+                      const isPast = activeLyricIndex >= 0 && index < activeLyricIndex;
+                      return (
+                        <button
+                          key={`${line.timeSec}-${index}`}
+                          ref={isActive ? activeLyricRef : null}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('light');
+                            requestSeek(line.timeSec);
+                          }}
+                          className={`w-full text-left px-3 py-2 rounded-lg transition-all cursor-pointer flex items-baseline gap-3 ${
+                            isActive
+                              ? 'bg-white/[0.08] text-white text-lg sm:text-xl font-bold'
+                              : isPast
+                              ? 'text-zinc-500 hover:text-zinc-300 text-sm sm:text-base'
+                              : 'text-zinc-400 hover:text-zinc-200 text-sm sm:text-base'
+                          }`}
+                        >
+                          <span className="text-[11px] font-mono tabular-nums text-zinc-500 shrink-0 w-10">
+                            {formatMusicTime(line.timeSec)}
+                          </span>
+                          <span className="leading-snug">{line.text}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row items-center gap-6 py-4">
+                <div
+                  className="w-48 h-48 sm:w-56 sm:h-56 rounded-2xl overflow-hidden border border-white/15 shrink-0 shadow-[0_18px_50px_rgba(0,0,0,0.7)]"
+                  style={{ boxShadow: `0 18px 50px ${expressivePalette.glowRgba}` }}
+                >
+                  <CoverArt src={coverSrc} alt={titleText} fallbackLabel={subText} className="w-full h-full object-cover" />
+                </div>
+                <div className="flex-1 min-w-0 space-y-4 text-center sm:text-left">
+                  <div>
+                    <h3 className="text-xl sm:text-2xl font-display font-bold text-white truncate">
+                      {titleText}
+                    </h3>
+                    <p className="text-sm text-zinc-400 mt-0.5 truncate">{subText}</p>
+                    <p className="text-[11px] font-mono text-zinc-500 mt-1 tabular-nums">
+                      Paleta Material 3 · {expressivePalette.primary} · {expressivePalette.source}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <input
+                      type="range"
+                      min={0}
+                      max={effectiveDuration || 100}
+                      value={activeRadio ? 100 : Math.min(currentTime, effectiveDuration || 100)}
+                      disabled={Boolean(activeRadio)}
+                      onChange={(e) => requestSeek(Number(e.target.value))}
+                      className="w-full h-1.5 bg-white/15 rounded-full cursor-pointer"
+                      style={{ accentColor: expressivePalette.primary }}
+                    />
+                    <div className="flex justify-between text-[11px] font-mono text-zinc-400 tabular-nums">
+                      <span>{activeRadio ? 'LIVE' : formatMusicTime(currentTime)}</span>
+                      <span>{activeRadio ? '24/7' : formatMusicTime(effectiveDuration)}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-center sm:justify-start gap-3">
+                    <button
+                      type="button"
+                      onClick={playPrev}
+                      disabled={Boolean(activeRadio)}
+                      className="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.14] flex items-center justify-center text-white cursor-pointer disabled:opacity-30"
+                    >
+                      <SkipBack className="w-4 h-4 fill-current" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={togglePlayPause}
+                      className="w-12 h-12 rounded-full text-[#09090D] bg-white hover:scale-105 transition-transform flex items-center justify-center cursor-pointer"
+                    >
+                      {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={playNext}
+                      disabled={Boolean(activeRadio)}
+                      className="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.14] flex items-center justify-center text-white cursor-pointer disabled:opacity-30"
+                    >
+                      <SkipForward className="w-4 h-4 fill-current" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleJamSession()}
+                      className={`h-10 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                        jamSession.active
+                          ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                          : 'bg-white/[0.06] border-white/10 text-zinc-200 hover:bg-white/[0.12]'
+                      }`}
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>{jamSession.active ? `Listen Together (${jamPeerCount})` : 'Listen Together'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 };
+

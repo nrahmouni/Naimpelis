@@ -1,6 +1,6 @@
 import type React from 'react';
 import type { User } from 'firebase/auth';
-import type { PortalOriginRect, WorldPortalKind } from '../home/WorldPortalTransition';
+import type { PortalOriginRect, WorldPortalKind } from '../home/homeBundle';
 import type { ProfileHubTab } from '../UserProfileHubModal';
 import type { ActiveMovieContext } from '../MoviePlaybackDock';
 import type { ActiveSportsMatchMeta } from '../../hooks/useLiveSportsMatchDetails';

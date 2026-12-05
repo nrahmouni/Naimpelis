@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { CatalogSection } from '../components/MediaCatalogHub';
-import type { PortalOriginRect, WorldPortalKind } from '../components/home/WorldPortalTransition';
+import type { PortalOriginRect, WorldPortalKind } from '../components/home/homeBundle';
 import { useAppStore, type PrimaryWorldId, type SessionMode, type WorldId } from '../store/useAppStore';
 import type { MobileNavTab } from '../utils/appSessionHelpers';
 import { playWorldPortalSound } from '../utils/haptics';
@@ -158,7 +158,7 @@ export function useWorldNavigation({
     } else if (world === 'champions') {
       void import('../components/champions/ChampionsWorldView').catch(noop);
     } else if (world === 'music') {
-      void import('../components/music/RiffanMusicWorldView').catch(noop);
+      void import('../components/music/musicBundle').catch(noop);
     } else if (world === 'server') {
       void import('../components/providers/ServerPortalAppView').catch(noop);
     } else if (world === 'mas') {

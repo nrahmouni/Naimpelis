@@ -4,7 +4,7 @@ import {
   GlobalIncomingInviteBanner,
 } from './FriendsInviteModal';
 import { NaimcineIntro } from './NaimcineIntro';
-import { WorldPortalTransition } from './home/WorldPortalTransition';
+import { WorldPortalTransition } from './home/homeBundle';
 import { AvatarMenuSheet } from './AvatarMenuSheet';
 import { SettingsBottomSheet } from './SettingsBottomSheet';
 import { PWAInstallOptionsSheet } from './PWAInstallPrompt';
@@ -32,7 +32,7 @@ const SmartTvQuickModal = lazyWithRetry(() =>
   import('./SmartTvQuickModal').then((m) => ({ default: m.SmartTvQuickModal }))
 );
 const SpotifyYtmImportModal = lazyWithRetry(() =>
-  import('./music/SpotifyYtmImportModal').then((m) => ({ default: m.SpotifyYtmImportModal }))
+  import('./music/musicBundle').then((m) => ({ default: m.SpotifyYtmImportModal }))
 );
 const SpainVpnGatewayModal = lazyWithRetry(() =>
   import('./settings/SpainVpnGatewayModal').then((m) => ({ default: m.SpainVpnGatewayModal }))

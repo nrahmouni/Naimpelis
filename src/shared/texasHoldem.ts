@@ -1,5 +1,39 @@
-import * as _ph from "./pokerHandEvaluator.ts";
-const { evaluateBestPokerHand, comparePokerHands } = _ph;
+export interface PokerCard {
+  rank: number | string;
+  suit: string;
+  id?: string;
+}
+
+export interface PokerSeat {
+  seatIndex: number;
+  userId?: string;
+  name: string;
+  avatar: string;
+  color: string;
+  chips: number;
+  holeCards: PokerCard[];
+  currentBet: number;
+  totalCommitted: number;
+  folded: boolean;
+  allIn: boolean;
+  actedThisRound: boolean;
+  isBot?: boolean;
+  [key: string]: any;
+}
+
+export interface PokerGameState {
+  phase: string;
+  communityCards: PokerCard[];
+  deck: PokerCard[];
+  seats: (PokerSeat | null)[];
+  pot: number;
+  currentBet: number;
+  activeTurnIndex: number;
+  dealerIndex: number;
+  handNumber: number;
+  [key: string]: any;
+}
+
 export var STARTING_CHIPS = 1e3;
 export var SMALL_BLIND = 10;
 export var BIG_BLIND = 20;
@@ -460,4 +494,222 @@ export function applyPokerAction(state2, userId, action, raiseToAmount) {
 }
 
 
-export * from "./pokerHandEvaluator.ts";
+export interface PokerCard {
+  id: string;
+  rank: number;
+  suit: 'spades' | 'hearts' | 'diamonds' | 'clubs';
+}
+
+export type PokerActionType = 'fold' | 'check' | 'call' | 'raise' | 'all_in';
+
+export interface EvaluatedHand {
+  category: number;
+  rankName: string;
+  scoreTuple: number[];
+  best5Ids: string[];
+}
+
+export function createShuffledDeck(): PokerCard[] {
+  const suits: PokerCard['suit'][] = ['spades', 'hearts', 'diamonds', 'clubs'];
+  const deck: PokerCard[] = [];
+  for (const s of suits) {
+    for (let r = 2; r <= 14; r++) {
+      deck.push({ id: `${r}-${s}`, rank: r, suit: s });
+    }
+  }
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = deck[i];
+    deck[i] = deck[j];
+    deck[j] = tmp;
+  }
+  return deck;
+}
+
+function evaluate5Cards(cards5: PokerCard[]): { category: number; rankName: string; scoreTuple: number[] } {
+  const sorted = [...cards5].sort((a, b) => b.rank - a.rank);
+  const ranks = sorted.map((c) => c.rank);
+  const isFlush = sorted.every((c) => c.suit === sorted[0].suit);
+
+  // Check straight
+  let isStraight = false;
+  let straightHigh = 0;
+  if (
+    ranks[0] - ranks[1] === 1 &&
+    ranks[1] - ranks[2] === 1 &&
+    ranks[2] - ranks[3] === 1 &&
+    ranks[3] - ranks[4] === 1
+  ) {
+    isStraight = true;
+    straightHigh = ranks[0];
+  } else if (
+    ranks[0] === 14 &&
+    ranks[1] === 5 &&
+    ranks[2] === 4 &&
+    ranks[3] === 3 &&
+    ranks[4] === 2
+  ) {
+    // Wheel A-2-3-4-5
+    isStraight = true;
+    straightHigh = 5;
+  }
+
+  if (isFlush && isStraight) {
+    if (straightHigh === 14) {
+      return { category: 9, rankName: 'Escalera Real', scoreTuple: [9, 14] };
+    }
+    return { category: 8, rankName: 'Escalera de Color', scoreTuple: [8, straightHigh] };
+  }
+
+  const counts: Record<number, number> = {};
+  for (const r of ranks) counts[r] = (counts[r] || 0) + 1;
+  const groups = Object.entries(counts)
+    .map(([r, count]) => ({ rank: Number(r), count }))
+    .sort((a, b) => b.count - a.count || b.rank - a.rank);
+
+  if (groups[0].count === 4) {
+    return {
+      category: 7,
+      rankName: 'Póker',
+      scoreTuple: [7, groups[0].rank, groups[1].rank],
+    };
+  }
+  if (groups[0].count === 3 && groups[1].count === 2) {
+    return {
+      category: 6,
+      rankName: 'Full House',
+      scoreTuple: [6, groups[0].rank, groups[1].rank],
+    };
+  }
+  if (isFlush) {
+    return {
+      category: 5,
+      rankName: 'Color',
+      scoreTuple: [5, ...ranks],
+    };
+  }
+  if (isStraight) {
+    return {
+      category: 4,
+      rankName: 'Escalera',
+      scoreTuple: [4, straightHigh],
+    };
+  }
+  if (groups[0].count === 3) {
+    return {
+      category: 3,
+      rankName: 'Trío',
+      scoreTuple: [3, groups[0].rank, groups[1].rank, groups[2].rank],
+    };
+  }
+  if (groups[0].count === 2 && groups[1].count === 2) {
+    return {
+      category: 2,
+      rankName: 'Doble Pareja',
+      scoreTuple: [2, groups[0].rank, groups[1].rank, groups[2].rank],
+    };
+  }
+  if (groups[0].count === 2) {
+    return {
+      category: 1,
+      rankName: 'Pareja',
+      scoreTuple: [1, groups[0].rank, groups[1].rank, groups[2].rank, groups[3].rank],
+    };
+  }
+  return {
+    category: 0,
+    rankName: 'Carta Alta',
+    scoreTuple: [0, ...ranks],
+  };
+}
+
+export function comparePokerHands(a: EvaluatedHand, b: EvaluatedHand): number {
+  const len = Math.max(a.scoreTuple.length, b.scoreTuple.length);
+  for (let i = 0; i < len; i++) {
+    const va = a.scoreTuple[i] ?? 0;
+    const vb = b.scoreTuple[i] ?? 0;
+    if (va !== vb) return va - vb;
+  }
+  return 0;
+}
+
+export function evaluateBest5Of7(cards: PokerCard[]): EvaluatedHand {
+  if (cards.length <= 5) {
+    const res = evaluate5Cards(cards);
+    return { ...res, best5Ids: cards.map((c) => c.id) };
+  }
+
+  // 6 or 7 cards: check all 5-combinations
+  let bestHand: EvaluatedHand | null = null;
+  const n = cards.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      for (let k = j + 1; k < n; k++) {
+        for (let l = k + 1; l < n; l++) {
+          for (let m = l + 1; m < n; m++) {
+            const subset = [cards[i], cards[j], cards[k], cards[l], cards[m]];
+            const ev = evaluate5Cards(subset);
+            const candidate: EvaluatedHand = { ...ev, best5Ids: subset.map((c) => c.id) };
+            if (!bestHand || comparePokerHands(candidate, bestHand) > 0) {
+              bestHand = candidate;
+            }
+          }
+        }
+      }
+    }
+  }
+  return bestHand!;
+}
+
+export function evaluateBestPokerHand(cards: PokerCard[]): EvaluatedHand {
+  return evaluateBest5Of7(cards);
+}
+
+export function redactPokerStateForUser(
+  state: any,
+  userId: string
+): any {
+  if (state.stage === 'showdown') {
+    return state;
+  }
+  const nextSeats = state.seats.map((s: any) => {
+    if (!s) return null;
+    if (s.userId === userId) return s;
+    return {
+      ...s,
+      holeCards: [],
+    };
+  });
+  return {
+    ...state,
+    seats: nextSeats,
+  };
+}
+
+export function choosePokerBotAction(
+  state: any
+): { action: PokerActionType; raiseTo?: number } {
+  const actor = state.seats[state.turnSeat];
+  if (!actor) return { action: 'check' };
+
+  const callCost = Math.max(0, state.currentBet - actor.currentBet);
+  if (callCost === 0) {
+    return { action: 'check' };
+  }
+  if (callCost <= actor.chips * 0.35) {
+    return { action: 'call' };
+  }
+  return { action: 'fold' };
+}
+
+export function formatPokerRank(rank: number | string): string {
+  const n = Number(rank);
+  if (n === 14) return 'A';
+  if (n === 13) return 'K';
+  if (n === 12) return 'Q';
+  if (n === 11) return 'J';
+  if (Number.isFinite(n) && n >= 2 && n <= 10) return String(n);
+  return String(rank || '');
+}
+
+

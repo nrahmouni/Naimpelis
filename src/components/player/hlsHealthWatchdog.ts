@@ -134,6 +134,28 @@ export interface LiveHealthEvaluation {
   reason?: string;
   isStalled?: boolean;
   stallDurationMs?: number;
+  silent?: boolean;
+}
+
+/**
+ * Rune Stream Quiet Watchdog helper: gently nudges an HTMLVideoElement toward
+ * the live buffer edge without triggering visible error banners or modals.
+ */
+export function nudgeLiveBufferEdgeQuietly(video: HTMLVideoElement): boolean {
+  if (!video || video.paused || !video.buffered || video.buffered.length === 0) {
+    return false;
+  }
+  try {
+    const liveEdge = video.buffered.end(video.buffered.length - 1);
+    const gap = liveEdge - video.currentTime;
+    if (Number.isFinite(liveEdge) && gap > 0.35 && gap < 18) {
+      video.currentTime = Math.max(video.currentTime + 0.18, liveEdge - 0.55);
+      return true;
+    }
+  } catch {
+    // ignore seek exceptions during live manifest transitions
+  }
+  return false;
 }
 
 export function createLivePlaybackHealthMonitor() {
@@ -146,6 +168,8 @@ export function createLivePlaybackHealthMonitor() {
   let lastObservedTime = -1;
   let stalledSinceMs = 0;
   let lastStallActionTier = 0;
+  let silentAudioSinceMs = 0;
+  let lastQuietNudgeAt = 0;
 
   return {
     reset() {
@@ -157,11 +181,18 @@ export function createLivePlaybackHealthMonitor() {
       lastObservedTime = -1;
       stalledSinceMs = 0;
       lastStallActionTier = 0;
+      silentAudioSinceMs = 0;
+      lastQuietNudgeAt = 0;
     },
-    check(video: HTMLVideoElement, nowMs = Date.now()): LiveHealthEvaluation {
+    check(
+      video: HTMLVideoElement,
+      nowMs = Date.now(),
+      audioRms?: number
+    ): LiveHealthEvaluation {
       if (!video || video.paused) {
         stalledSinceMs = 0;
         lastStallActionTier = 0;
+        silentAudioSinceMs = 0;
         return { action: 'healthy', isStalled: false, stallDurationMs: 0 };
       }
 
@@ -185,6 +216,7 @@ export function createLivePlaybackHealthMonitor() {
             reason: 'live_stream_black_screen_timeout',
             isStalled: true,
             stallDurationMs,
+            silent: true,
           };
         }
         if (stallDurationMs >= 11_500 && lastStallActionTier < 3) {
@@ -194,6 +226,7 @@ export function createLivePlaybackHealthMonitor() {
             reason: 'live_stream_stalled_timeout',
             isStalled: true,
             stallDurationMs,
+            silent: true,
           };
         }
         if (stallDurationMs >= 6_500 && lastStallActionTier < 2) {
@@ -203,15 +236,21 @@ export function createLivePlaybackHealthMonitor() {
             reason: isBlackScreen ? 'live_stream_black_screen_reconnect' : 'live_stream_frozen_reconnect',
             isStalled: true,
             stallDurationMs,
+            silent: true,
           };
         }
         if (stallDurationMs >= 2_500 && lastStallActionTier < 1) {
           lastStallActionTier = 1;
+          if (nowMs - lastQuietNudgeAt > 4_000) {
+            lastQuietNudgeAt = nowMs;
+            nudgeLiveBufferEdgeQuietly(video);
+          }
           return {
             action: 'recover_signal',
             reason: 'live_stream_frozen_nudge',
             isStalled: true,
             stallDurationMs,
+            silent: true,
           };
         }
         if (stallDurationMs >= 1500) {
@@ -219,6 +258,7 @@ export function createLivePlaybackHealthMonitor() {
             action: 'healthy',
             isStalled: true,
             stallDurationMs,
+            silent: true,
           };
         }
       }
@@ -229,6 +269,43 @@ export function createLivePlaybackHealthMonitor() {
 
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         return { action: 'healthy', isStalled: false, stallDurationMs: 0 };
+      }
+
+      // Rune Quiet Audio Silence Watchdog (triggers only when RMS telemetry is supplied)
+      if (
+        typeof audioRms === 'number' &&
+        Number.isFinite(audioRms) &&
+        !video.muted &&
+        video.volume > 0.05
+      ) {
+        if (audioRms < 0.0008) {
+          if (silentAudioSinceMs === 0) silentAudioSinceMs = nowMs;
+          const silentDuration = nowMs - silentAudioSinceMs;
+          if (silentDuration >= 13_500 && nowMs - lastRecoveryAt > 25_000) {
+            lastRecoveryAt = nowMs;
+            silentAudioSinceMs = 0;
+            return {
+              action: 'soft_reconnect',
+              reason: 'rune_quiet_audio_failover',
+              isStalled: false,
+              stallDurationMs: silentDuration,
+              silent: true,
+            };
+          }
+          if (silentDuration >= 8_500 && nowMs - lastQuietNudgeAt > 8_000) {
+            lastQuietNudgeAt = nowMs;
+            nudgeLiveBufferEdgeQuietly(video);
+            return {
+              action: 'recover_signal',
+              reason: 'rune_quiet_audio_silence',
+              isStalled: false,
+              stallDurationMs: silentDuration,
+              silent: true,
+            };
+          }
+        } else {
+          silentAudioSinceMs = 0;
+        }
       }
 
       const frameCheck = isRenderedFrameGreenOrCorrupt(video);
@@ -280,9 +357,9 @@ export function createLivePlaybackHealthMonitor() {
 
       if (lastRecoveryAt === 0 || nowMs - lastRecoveryAt > 35_000) {
         lastRecoveryAt = nowMs;
-        return { action: 'recover_media', reason, isStalled: true };
+        return { action: 'recover_media', reason, isStalled: true, silent: true };
       }
-      return { action: 'switch_backup', reason, isStalled: true };
+      return { action: 'switch_backup', reason, isStalled: true, silent: true };
     },
   };
 }

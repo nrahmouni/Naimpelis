@@ -6,18 +6,16 @@ import { LruTtlCache } from '../utils/lruCache.ts';
 import {
   type ApkFlavor,
   buildBinaryAndroidManifest,
-  buildResourcesArsc,
-  crc32,
-} from './apkHelpers/androidBinaryXmlAndArsc.ts';
-import { buildWebViewMainActivityDex } from './apkHelpers/dexWebViewBuilder.ts';
-import {
-  type ZipInputFile,
-  assembleSignedApk,
   buildManifestAndCertSf,
   buildPkcs7CertRsa,
+  buildResourcesArsc,
+  buildWebViewMainActivityDex,
+  crc32,
   ensureSigningCert,
   getApkSigningCertSha256,
-} from './apkHelpers/apkSignerAndZip.ts';
+  type ZipInputFile,
+  assembleSignedApk,
+} from './serverServicesCompatBundle.ts';
 
 export type { ApkFlavor };
 export { getApkSigningCertSha256 };

@@ -13,6 +13,7 @@ export const GAME_SIGNATURES: Record<UnifiedGameId, { color: string; label: stri
   headsoccer: { color: '#38BDF8', label: 'Cabezones' },
   penalty: { color: '#10B981', label: 'Penaltis' },
   racing3d: { color: '#22D3EE', label: 'Nitro GP 3D' },
+  gameanything: { color: '#38BDF8', label: 'GameAnything 60' },
   pingpong: { color: '#F43F5E', label: 'Ping Pong 2P' },
   soccerpong: { color: '#22C55E', label: 'Fútbol Pong 3D' },
   gyrohockey: { color: '#22D3EE', label: 'Air Hockey' },
@@ -47,6 +48,7 @@ export function getGamesHubTitleMap(lang: AppLanguage): Record<UnifiedGameId, st
     headsoccer: pickLang(lang, { es: '🥅 Fútbol Cabezones', ca: '🥅 Futbol Capgrossos', en: '🥅 Head Soccer' }),
     penalty: pickLang(lang, { es: '⚽ Penaltis Mundial', ca: '⚽ Penals Mundial', en: '⚽ World Penalty' }),
     racing3d: '🏎️ Nitro GP 3D',
+    gameanything: '⚡ GameAnything 60 FPS',
     pingpong: '🏓 Ping Pong 2P',
     soccerpong: '⚽ Fútbol Pong 3D',
     gyrohockey: '🏒 Neon Air Hockey',
@@ -79,6 +81,7 @@ export function getGameSwitcherOptions(titleMap: Record<UnifiedGameId, string>):
   color: string;
 }> {
   return [
+    { id: 'gameanything', label: titleMap.gameanything, subtitle: 'Creador 60 FPS', color: GAME_SIGNATURES.gameanything.color },
     { id: 'tetris', label: titleMap.tetris, subtitle: 'Puzzle 10×20', color: GAME_SIGNATURES.tetris.color },
     { id: 'pacman', label: titleMap.pacman, subtitle: 'Laberinto', color: GAME_SIGNATURES.pacman.color },
     { id: 'bomberman', label: titleMap.bomberman, subtitle: 'Arena 4 bots', color: GAME_SIGNATURES.bomberman.color },

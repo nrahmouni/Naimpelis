@@ -1,5 +1,5 @@
 import type { CanonicalSpatialPresetId, SpatialTrajectory } from '../types/music';
-import { getSpatialPresetConfig, type SpatialPresetConfig } from '../components/music/spatialPresets';
+import { getSpatialPresetConfig, type SpatialPresetConfig } from '../components/music/musicBundle';
 
 const roomImpulseCache = new WeakMap<AudioContext, Map<CanonicalSpatialPresetId, AudioBuffer>>();
 

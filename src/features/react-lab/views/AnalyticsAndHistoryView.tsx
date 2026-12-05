@@ -1,9 +1,9 @@
 import React, { memo, useMemo, useState } from 'react';
 import type { ReactLabPersistedState } from '../../../shared/reactLabMerge';
-import { CompetencyMatrixList, ImprovementAreaCallout } from '../components/AcademyWidgets';
-import { AcademyButton, AcademyCard, EmptyStatePanel, StatusLabel } from '../components/ui';
-import { BOOTCAMP_SESSIONS } from '../data/bootcampCurriculum';
-import { FLASHCARDS_30 } from '../data/learnContent';
+import { CompetencyMatrixList, ImprovementAreaCallout } from '../reactLabCoreBundle';
+import { AcademyButton, AcademyCard, EmptyStatePanel, StatusLabel } from '../reactLabCoreBundle';
+import { BOOTCAMP_SESSIONS } from '../reactLabCoreBundle';
+import { FLASHCARDS_30 } from '../reactLabCoreBundle';
 import { computeRealAnalyticsSummary } from '../engine/analyticsAggregator';
 import { buildHomeGuidance } from '../engine/guidanceEngine';
 import { stripBootcampSessionPrefix } from '../engine/navigationModel';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseClipboxInventory } from '../clipbox/clipboxParser';
+import { parseClipboxInventory } from '../serverServicesCompatBundle.ts';
 import { decodeClipboxInput, probeClipboxUrl } from '../clipboxService';
 
 describe('ClipBox inventory parser & decoder', () => {

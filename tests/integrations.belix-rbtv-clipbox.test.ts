@@ -80,15 +80,15 @@ import {
   getBelixStatus,
   resolveBelixManifest,
   resolveBelixSubPlaylist,
-} from '../server/services/belix/belixXtreamClient.ts';
-import { rewritePlaylistWithOpaqueTokens } from '../server/services/belix/belixProxyHelpers.ts';
+  rewritePlaylistWithOpaqueTokens,
+} from '../server/services/belixServices.ts';
 import { channelHealthMonitor } from '../server/services/channelHealthMonitor.ts';
 import {
   curateSportsTracks,
   getCuratedRbtvChannels,
   isDisallowedRbtvTrack,
-} from '../server/services/rbtv/rbtvLiveCurator.ts';
-import { resolveClipboxTitleStreams } from '../server/services/clipbox/clipboxCatalogService.ts';
+} from '../server/services/rbtvServices.ts';
+import { resolveClipboxTitleStreams } from '../server/services/clipboxCatalogService.ts';
 import { resolveOrderedCandidateTracks } from '../server/routes/streamExtractHelpers/catalogTrackResolver.ts';
 import { buildFallbackCatalogResult } from '../server/routes/streamExtractHelpers/catalogMediaMetadataAndFallback.ts';
 

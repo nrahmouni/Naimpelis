@@ -50,7 +50,7 @@ import {
   type TimelineClipItem,
   type VodRecapSeed,
   type ZeroAiHighlightCandidate,
-} from './studioTypes';
+} from './studioCoreBundle';
 import {
   PLATFORM_EXPORT_PRESETS,
   ZERO_AI_MONTAGE_TEMPLATES,
@@ -59,7 +59,21 @@ import {
   parseSubtitleText,
   searchSubtitleCues,
   type ZeroAiMontageTemplate,
-} from './studioZeroAiTools';
+} from './studioCoreBundle';
+import {
+  analyzeChatterboxProsody,
+  burnConcatCaptionsOnAsset,
+  enhanceStudioAssetLufs,
+  generateOpenMontageWorkflow,
+  type ChatterboxProsodyResponse,
+  type OpenMontagePlanResponse,
+} from './studioApi';
+
+import { WaveSurferTimelinePanel } from './WaveSurferTimelinePanel';
+import { MediabunnyClientTools } from './MediabunnyClientTools';
+import { CapAndCinemaStudioPanel } from './CapAndCinemaStudioPanel';
+import { VivoraAndVideo3DPanel } from './VivoraAndVideo3DPanel';
+import { VoiceDictationRagSeoPanel } from './VoiceDictationRagSeoPanel';
 
 export type InspectorTab = 'clip' | 'director' | 'recaps' | 'export';
 
@@ -167,6 +181,8 @@ interface StudioInspectorAndRecapsProps {
   onUploadAssetToDrive: (asset: StudioAsset) => Promise<void>;
   publishedShareUrl: string | null;
   hasMissingClips?: boolean;
+  studioToken?: string;
+  onBroadcastAssetCreated?: (asset: StudioAsset, notice: string) => void;
 }
 
 export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> = ({
@@ -177,6 +193,9 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
   totalTimelineSec = 0,
   onUpdateSelectedClip,
   onApplyGradeToAllClips,
+  onApplyAiPlanToTimeline,
+  onSynthesizeAiVoiceover,
+  aiVoiceoverBusy = false,
   zeroAiHighlights = [],
   zeroAiDetectBusy = false,
   onDetectZeroAiHighlights,
@@ -216,7 +235,26 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
   onUploadAssetToDrive,
   publishedShareUrl,
   hasMissingClips = false,
+  studioToken = '',
+  onBroadcastAssetCreated,
 }) => {
+  // Pro Broadcast Suite state (OpenMontage, Chatterbox, -14 LUFS, Concat Captions)
+  const [omPrompt, setOmPrompt] = useState('Resumen táctico de la jornada con ritmo viral');
+  const [omPlan, setOmPlan] = useState<OpenMontagePlanResponse | null>(null);
+  const [omBusy, setOmBusy] = useState(false);
+
+  const [cbText, setCbText] = useState('[gasp] Qué jugada increíble [cheer] directo a la escuadra.');
+  const [cbExaggeration, setCbExaggeration] = useState(0.75);
+  const [cbCfgWeight, setCbCfgWeight] = useState(0.55);
+  const [cbResult, setCbResult] = useState<ChatterboxProsodyResponse | null>(null);
+  const [cbBusy, setCbBusy] = useState(false);
+
+  const [lufsBusy, setLufsBusy] = useState(false);
+  const [concatText, setConcatText] = useState('GOLAZO EN DIRECTO · RIFFAN TV');
+  const [concatPos, setConcatPos] = useState<'bottom' | 'center'>('bottom');
+  const [concatBusy, setConcatBusy] = useState(false);
+  const [suiteNotice, setSuiteNotice] = useState<string | null>(null);
+  const [waveRegion, setWaveRegion] = useState<{ startSec: number; endSec: number } | null>(null);
   const serverSyncStatus = useDriveStore((s) => s.serverSyncStatus);
   const syncingOutbox = useDriveStore((s) => s.syncingOutbox);
   const isDriveConnected = useDriveStore((s) => s.isConnected);
@@ -825,9 +863,233 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
           </>
         )}
 
-        {/* ══ TAB 2: AUTO-CLIPS & PLANTILLAS SIN IA (0 €) ══ */}
+        {/* ══ TAB 2: AUTO-CLIPS, OPENMONTAGE, CHATTERBOX & MASTERING ══ */}
         {activeTab === 'director' && (
           <div className="space-y-3.5">
+            {/* Broadcast Pro Suite: OpenMontage + Chatterbox + -14 LUFS + Concat Captions */}
+            <div className="p-3 rounded-lg bg-[#090A0F] border border-white/[0.08] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-white inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+                  <span>OpenMontage · Chatterbox · FFmpeg Pro</span>
+                </span>
+                <span className="text-[10px] font-mono text-zinc-400">6 Agentes · -14 LUFS</span>
+              </div>
+
+              {/* OpenMontage 7-Phase NLE Planner */}
+              <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
+                <p className="text-[11px] font-semibold text-zinc-300">OpenMontage (7 Fases → Timeline)</p>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={omPrompt}
+                    onChange={(e) => setOmPrompt(e.target.value)}
+                    placeholder="Idea del montaje..."
+                    className="flex-1 h-8 px-2.5 rounded bg-[#11131C] border border-white/[0.08] text-[11px] text-white outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={omBusy || !omPrompt.trim()}
+                    onClick={async () => {
+                      setOmBusy(true);
+                      setSuiteNotice(null);
+                      try {
+                        const plan = await generateOpenMontageWorkflow(studioToken, {
+                          prompt: omPrompt,
+                          aspectRatio: exportSettings.aspectRatio,
+                          durationSec: 45,
+                        });
+                        setOmPlan(plan);
+                      } catch (err) {
+                        setSuiteNotice((err as Error)?.message || 'Error generando OpenMontage.');
+                      } finally {
+                        setOmBusy(false);
+                      }
+                    }}
+                    className="h-8 px-2.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-[11px] font-semibold text-white cursor-pointer shrink-0"
+                  >
+                    {omBusy ? '...' : 'Plan 7F'}
+                  </button>
+                </div>
+                {omPlan && (
+                  <div className="p-2 rounded bg-[#11131C] border border-white/[0.06] space-y-1.5">
+                    <p className="text-[10px] text-zinc-300">
+                      {omPlan.projectTitle} · {omPlan.scenes.length} escenas · {omPlan.agents.length} agentes
+                      {omPlan.piiRedactedCount > 0 ? ` · ${omPlan.piiRedactedCount} PII redactados` : ''}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onApplyAiPlanToTimeline({
+                          projectTitle: omPlan.projectTitle,
+                          hookLine: omPlan.scenes[0]?.subtitleLine || '',
+                          introTitleCard: omPlan.projectTitle,
+                          aspectRatio: omPlan.aspectRatio,
+                          recommendedTransition: 'cut',
+                          scenes: omPlan.scenes,
+                          hashtags: ['#RiffanStudio'],
+                        })
+                      }
+                      className="w-full h-7 rounded bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-white cursor-pointer"
+                    >
+                      Aplicar 4 escenas al Timeline
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Chatterbox Expressive TTS Prosody + Perth Watermark */}
+              <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-semibold text-zinc-300">Chatterbox TTS Expresivo</p>
+                  {cbResult && (
+                    <span className="text-[10px] font-mono text-emerald-300 tabular-nums">
+                      {cbResult.perthWatermarkId}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {(['[laugh]', '[sigh]', '[gasp]', '[whisper]', '[cheer]'] as const).map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setCbText((prev) => `${prev} ${tag}`.trim())}
+                      className="px-2 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-mono text-zinc-200 cursor-pointer"
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  rows={2}
+                  value={cbText}
+                  onChange={(e) => setCbText(e.target.value)}
+                  className="w-full p-2 rounded bg-[#11131C] border border-white/[0.08] text-[11px] text-white outline-none"
+                />
+                <div className="grid grid-cols-2 gap-2 text-[10px] text-zinc-400 tabular-nums">
+                  <label>
+                    <span className="flex justify-between"><span>Exaggeration</span><span>{cbExaggeration.toFixed(2)}</span></span>
+                    <input type="range" min={0.1} max={1.5} step={0.05} value={cbExaggeration} onChange={(e) => setCbExaggeration(Number(e.target.value))} className="w-full accent-sky-500" />
+                  </label>
+                  <label>
+                    <span className="flex justify-between"><span>CFG Weight</span><span>{cbCfgWeight.toFixed(2)}</span></span>
+                    <input type="range" min={0.1} max={1.0} step={0.05} value={cbCfgWeight} onChange={(e) => setCbCfgWeight(Number(e.target.value))} className="w-full accent-sky-500" />
+                  </label>
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    disabled={cbBusy || !cbText.trim()}
+                    onClick={async () => {
+                      setCbBusy(true);
+                      setSuiteNotice(null);
+                      try {
+                        const res = await analyzeChatterboxProsody(studioToken, {
+                          text: cbText,
+                          exaggeration: cbExaggeration,
+                          cfgWeight: cbCfgWeight,
+                        });
+                        setCbResult(res);
+                      } catch (err) {
+                        setSuiteNotice((err as Error)?.message || 'Error analizando prosodia.');
+                      } finally {
+                        setCbBusy(false);
+                      }
+                    }}
+                    className="flex-1 h-7 rounded bg-white/[0.08] hover:bg-white/[0.14] text-[11px] font-semibold text-white cursor-pointer"
+                  >
+                    {cbBusy ? 'Calculando...' : 'Calcular Prosodia + Perth-WM'}
+                  </button>
+                  {onSynthesizeAiVoiceover && (
+                    <button
+                      type="button"
+                      disabled={aiVoiceoverBusy || !cbText.trim()}
+                      onClick={() => void onSynthesizeAiVoiceover(cbResult?.cleanScript || cbText, 'Locución Expresiva')}
+                      className="h-7 px-2.5 rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-[11px] font-semibold text-white cursor-pointer"
+                    >
+                      A Pista A1
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Real FFmpeg: Adobe Podcast -14 LUFS & Concat Caption Burn-In */}
+              <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+                <p className="text-[11px] font-semibold text-zinc-300">
+                  Mastering Real FFmpeg (Clip seleccionado)
+                </p>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    disabled={lufsBusy || !selectedClip || selectedClip.sourceKind !== 'studio'}
+                    onClick={async () => {
+                      if (!selectedClip) return;
+                      setLufsBusy(true);
+                      setSuiteNotice(null);
+                      try {
+                        const res = await enhanceStudioAssetLufs(studioToken, selectedClip.sourceId);
+                        onBroadcastAssetCreated?.(res.asset, `Audio masterizado a ${res.targetLufs} LUFS guardado en Biblioteca.`);
+                        setSuiteNotice(`Masterizado -14 LUFS listo: ${res.asset.title}`);
+                      } catch (err) {
+                        setSuiteNotice((err as Error)?.message || 'Error en masterizado -14 LUFS.');
+                      } finally {
+                        setLufsBusy(false);
+                      }
+                    }}
+                    className="flex-1 h-8 rounded bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/35 disabled:opacity-40 text-[11px] font-semibold text-emerald-100 cursor-pointer"
+                  >
+                    {lufsBusy ? 'Masterizando...' : 'Adobe Podcast -14 LUFS'}
+                  </button>
+                </div>
+
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={concatText}
+                    onChange={(e) => setConcatText(e.target.value)}
+                    placeholder="Texto subtítulo Concat..."
+                    className="flex-1 h-7.5 px-2 rounded bg-[#11131C] border border-white/[0.08] text-[11px] text-white outline-none"
+                  />
+                  <select
+                    value={concatPos}
+                    onChange={(e) => setConcatPos(e.target.value === 'center' ? 'center' : 'bottom')}
+                    className="h-7.5 px-1.5 rounded bg-[#11131C] border border-white/[0.08] text-[10px] text-zinc-200"
+                  >
+                    <option value="bottom">Abajo</option>
+                    <option value="center">Centro</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={concatBusy || !selectedClip || selectedClip.sourceKind !== 'studio' || !concatText.trim()}
+                    onClick={async () => {
+                      if (!selectedClip) return;
+                      setConcatBusy(true);
+                      setSuiteNotice(null);
+                      try {
+                        const res = await burnConcatCaptionsOnAsset(studioToken, {
+                          assetId: selectedClip.sourceId,
+                          captionText: concatText,
+                          position: concatPos,
+                        });
+                        onBroadcastAssetCreated?.(res.asset, `Subtítulo Concat quemado en MP4: "${res.caption}".`);
+                        setSuiteNotice(`Concat Captions listo: ${res.asset.title}`);
+                      } catch (err) {
+                        setSuiteNotice((err as Error)?.message || 'Error quemando subtítulos.');
+                      } finally {
+                        setConcatBusy(false);
+                      }
+                    }}
+                    className="h-7.5 px-2.5 rounded bg-amber-600/30 hover:bg-amber-600/45 border border-amber-400/35 disabled:opacity-40 text-[11px] font-semibold text-amber-100 cursor-pointer shrink-0"
+                  >
+                    {concatBusy ? '...' : 'Concat'}
+                  </button>
+                </div>
+                {suiteNotice && (
+                  <p className="text-[10px] text-sky-300">{suiteNotice}</p>
+                )}
+              </div>
+            </div>
+
             {/* FFmpeg Zero-AI Highlight Detector */}
             <div className="p-3 rounded-lg bg-[#090A0F] border border-emerald-500/30 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -1877,6 +2139,41 @@ export const StudioInspectorAndRecaps: React.FC<StudioInspectorAndRecapsProps> =
             </div>
           </div>
         )}
+
+        {/* WaveSurfer.js Waveform/Regions + Mediabunny Client-Side WebCodecs Toolkit */}
+        <div className="space-y-3 pt-2 border-t border-white/[0.08]">
+          <WaveSurferTimelinePanel
+            mediaUrl={
+              selectedClip?.sourceId
+                ? buildAssetUrl(selectedClip.sourceId, 'video')
+                : lastExportedAsset?.id
+                  ? buildAssetUrl(lastExportedAsset.id, 'video')
+                  : audioAssets[0]?.id
+                    ? buildAssetUrl(audioAssets[0].id, 'video')
+                    : null
+            }
+            mediaLabel={selectedClip?.label || lastExportedAsset?.title || audioAssets[0]?.title}
+            onRegionChange={setWaveRegion}
+          />
+          <MediabunnyClientTools suggestedRange={waveRegion} />
+          <CapAndCinemaStudioPanel
+            onSendRecordingToStudio={onUploadVoiceRecording}
+            onApplyCinemaAspectRatio={(ratio) => onUpdateExportSettings({ aspectRatio: ratio })}
+            onEnableKenBurns={() => {
+              if (selectedClip) onUpdateSelectedClip({ kenBurns: true });
+            }}
+          />
+          <VivoraAndVideo3DPanel />
+          <VoiceDictationRagSeoPanel
+            defaultTopic={selectedClip?.label || recapTitle || `${homeTeam} vs ${awayTeam}`}
+            onApplySubtitleToClip={
+              selectedClip
+                ? (text) => onUpdateSelectedClip({ subtitleText: text })
+                : undefined
+            }
+            onSynthesizeScript={onSynthesizeAiVoiceover}
+          />
+        </div>
       </div>
     </aside>
   );

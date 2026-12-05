@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ActiveSimulacroState, ReactLabPersistedState } from '../../../shared/reactLabMerge';
-import { AcademyButton, AcademyCard, StatusLabel } from '../components/ui';
+import { AcademyButton, AcademyCard, StatusLabel } from '../reactLabCoreBundle';
 import { VsCodeIdeWorkspace } from '../components/VsCodeIdeWorkspace';
 import type { LabExecutionController } from '../engine/sandboxRunner';
 import { withLearningActivity } from '../hooks/useReactLabSync';

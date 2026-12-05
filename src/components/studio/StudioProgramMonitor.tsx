@@ -1,10 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import {
+  Box,
   Camera,
+  ChevronDown,
+  ChevronUp,
   Columns2,
   Grid2x2,
   ImageDown,
+  LayoutGrid,
   Loader2,
   Pause,
   Play,
@@ -17,6 +21,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { generateBananaVSmpteBars } from './studioApi';
 import {
   COLOR_GRADE_CSS,
   formatBytesCompact,
@@ -24,11 +30,21 @@ import {
   type MonitorLiveSource,
   type StudioActiveRecording,
   type StudioAspectRatio,
+  type StudioAsset,
   type StudioCropMode,
   type StudioLiveMatchSignal,
   type StudioScorebugOverlay,
   type TimelineClipItem,
-} from './studioTypes';
+} from './studioCoreBundle';
+
+const LazySplineAndPlanTo3DStudioStage = lazyWithRetry(
+  () =>
+    import('../liveMatch/TacticalPitch3DStage').then((m) => ({
+      default: m.SplineAndPlanTo3DStudioStage,
+    }))
+);
+
+type MacroButtonState = 'idle' | 'working' | 'needs_approval' | 'done';
 
 interface StudioProgramMonitorProps {
   aspectRatio: StudioAspectRatio;
@@ -62,6 +78,8 @@ interface StudioProgramMonitorProps {
   cropMode?: StudioCropMode;
   scorebug?: StudioScorebugOverlay;
   onCaptureSnapshot?: (dataUrl: string, title: string) => Promise<void> | void;
+  studioToken?: string;
+  onBroadcastAssetCreated?: (asset: StudioAsset, notice: string) => void;
 }
 
 export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
@@ -91,6 +109,8 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
   cropMode = 'letterbox',
   scorebug,
   onCaptureSnapshot,
+  studioToken = '',
+  onBroadcastAssetCreated,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -106,6 +126,11 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
   const [compareBeforeAfter, setCompareBeforeAfter] = useState(false);
   const [snapshotBusy, setSnapshotBusy] = useState(false);
   const [vuLevel, setVuLevel] = useState(0);
+  const [show3DStage, setShow3DStage] = useState(false);
+  const [showMacroDeck, setShowMacroDeck] = useState(false);
+  const [macroStates, setMacroStates] = useState<Record<string, MacroButtonState>>({});
+  const [macroFeedback, setMacroFeedback] = useState<string | null>(null);
+  const [pendingApprovalMacro, setPendingApprovalMacro] = useState<'smpte' | 'capture28' | null>(null);
 
   const isLiveMode = monitorMode === 'live' && Boolean(liveSource);
   const activeUrl = isLiveMode
@@ -415,6 +440,107 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
     }
   };
 
+  const flashMacroDone = (id: string, message: string) => {
+    setMacroStates((prev) => ({ ...prev, [id]: 'done' }));
+    setMacroFeedback(message);
+    window.setTimeout(() => {
+      setMacroStates((prev) => (prev[id] === 'done' ? { ...prev, [id]: 'idle' } : prev));
+    }, 2200);
+  };
+
+  const executeSmpteMacro = async () => {
+    setPendingApprovalMacro(null);
+    setMacroStates((prev) => ({ ...prev, smpte: 'working' }));
+    setMacroFeedback('Generando carta de ajuste SMPTE HD + tono 1 kHz con FFmpeg...');
+    try {
+      const res = await generateBananaVSmpteBars(studioToken, 5);
+      flashMacroDone('smpte', 'Carta SMPTE lista (5s · 1 kHz) añadida a Biblioteca.');
+      onBroadcastAssetCreated?.(
+        res.asset,
+        'Carta de ajuste SMPTE HD (5s) creada con FFmpeg.'
+      );
+    } catch (err) {
+      setMacroStates((prev) => ({ ...prev, smpte: 'idle' }));
+      setMacroFeedback((err as Error)?.message || 'No se pudo generar SMPTE HD.');
+    }
+  };
+
+  const handleMacroTrigger = (id: string) => {
+    if (id === 'smpte') {
+      if (pendingApprovalMacro === 'smpte') {
+        void executeSmpteMacro();
+      } else {
+        setPendingApprovalMacro('smpte');
+        setMacroStates((prev) => ({ ...prev, smpte: 'needs_approval' }));
+        setMacroFeedback('Confirma para renderizar carta SMPTE HD 5s con FFmpeg en servidor.');
+      }
+      return;
+    }
+    if (id === 'capture28') {
+      if (!liveSource) {
+        setMacroFeedback('Carga una señal en Directo antes de capturar 28s.');
+        return;
+      }
+      if (pendingApprovalMacro === 'capture28') {
+        setPendingApprovalMacro(null);
+        onCaptureMomentFromLive(liveSource);
+        flashMacroDone('capture28', 'Captura de momento 28s lanzada.');
+      } else {
+        setPendingApprovalMacro('capture28');
+        setMacroStates((prev) => ({ ...prev, capture28: 'needs_approval' }));
+        setMacroFeedback('Pulsa otra vez para confirmar captura DVR de 28s del directo.');
+      }
+      return;
+    }
+    setPendingApprovalMacro(null);
+    if (id === 'split') {
+      if (!selectedClip) {
+        setMacroFeedback('Selecciona un clip en Timeline para cortar.');
+        return;
+      }
+      onSplitAtPlayhead(currentTimeSec);
+      flashMacroDone('split', `Corte aplicado en ${formatTimecode(currentTimeSec)}.`);
+    } else if (id === 'mark_in') {
+      if (!selectedClip) {
+        setMacroFeedback('Selecciona un clip para marcar Entrada [I].');
+        return;
+      }
+      onMarkIn(currentTimeSec);
+      flashMacroDone('mark_in', `Entrada marcada en ${formatTimecode(currentTimeSec)}.`);
+    } else if (id === 'mark_out') {
+      if (!selectedClip) {
+        setMacroFeedback('Selecciona un clip para marcar Salida [O].');
+        return;
+      }
+      onMarkOut(currentTimeSec);
+      flashMacroDone('mark_out', `Salida marcada en ${formatTimecode(currentTimeSec)}.`);
+    } else if (id === 'stage3d') {
+      setShow3DStage((prev) => !prev);
+      flashMacroDone('stage3d', show3DStage ? 'Monitor 2D restaurado.' : 'Escena 3D WebGL activada.');
+    } else if (id === 'safezones') {
+      setShowSafeZones((prev) => !prev);
+      flashMacroDone('safezones', showSafeZones ? 'Guías ocultadas.' : 'Guías Safe 90% / 9:16 activas.');
+    } else if (id === 'lut_split') {
+      setCompareBeforeAfter((prev) => !prev);
+      flashMacroDone('lut_split', 'Comparativa Antes/Después alternada.');
+    } else if (id === 'snapshot') {
+      void handleCaptureHdSnapshot();
+      flashMacroDone('snapshot', 'Miniatura PNG HD capturada.');
+    } else if (id === 'jump_back') {
+      seekDelta(-5);
+      flashMacroDone('jump_back', 'Retroceso -5s.');
+    } else if (id === 'jump_fwd') {
+      seekDelta(5);
+      flashMacroDone('jump_fwd', 'Avance +5s.');
+    } else if (id === 'mute') {
+      const v = videoRef.current;
+      const next = !isMuted;
+      setIsMuted(next);
+      if (v) v.muted = next;
+      flashMacroDone('mute', next ? 'Audio silenciado.' : 'Audio restaurado.');
+    }
+  };
+
   const shortcutCtxRef = useRef({
     togglePlay,
     seekDelta,
@@ -546,6 +672,20 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setShow3DStage((v) => !v)}
+            title="Alternar Escena 3D WebGL (Relieve Logo PBR y PlanTo3D)"
+            aria-pressed={show3DStage}
+            className={`h-6.5 px-2 rounded border text-[10px] font-sans font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+              show3DStage
+                ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-100'
+                : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.1] text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Box className="w-3 h-3" />
+            <span className="hidden sm:inline">3D Stage</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setShowSafeZones((v) => !v)}
             title="Mostrar/ocultar guías de encuadre y zonas seguras (90% Broadcast / 9:16)"
             aria-pressed={showSafeZones}
@@ -595,6 +735,32 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
 
       {/* Viewport */}
       <div className="bg-[#06070B] p-3 flex items-center justify-center min-h-[240px] sm:min-h-[300px]">
+        {show3DStage ? (
+          <div className="w-full">
+            <Suspense
+              fallback={
+                <div className="h-[340px] rounded-lg bg-[#090B12] border border-white/[0.08] flex items-center justify-center gap-2 text-xs text-zinc-300">
+                  <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+                  <span>Cargando motor 3D WebGL (Spline & PlanTo3D)...</span>
+                </div>
+              }
+            >
+              <LazySplineAndPlanTo3DStudioStage
+                onExit3D={() => setShow3DStage(false)}
+                onCapturePng={(dataUrl, title) => {
+                  if (onCaptureSnapshot) {
+                    void onCaptureSnapshot(dataUrl, title);
+                  } else {
+                    const a = document.createElement('a');
+                    a.href = dataUrl;
+                    a.download = `${title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 42)}.png`;
+                    a.click();
+                  }
+                }}
+              />
+            </Suspense>
+          </div>
+        ) : (
         <div
           className={`relative bg-black border border-white/[0.1] rounded-lg overflow-hidden flex items-center justify-center ${frameBoxClass}`}
         >
@@ -854,6 +1020,7 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
             </div>
           )}
         </div>
+        )}
       </div>
 
       {/* Hardware Transport Deck */}
@@ -969,7 +1136,88 @@ export const StudioProgramMonitor: React.FC<StudioProgramMonitorProps> = ({
             </button>
           </div>
         )}
+        <button
+          type="button"
+          onClick={() => setShowMacroDeck((prev) => !prev)}
+          aria-expanded={showMacroDeck}
+          className={`h-8 px-2.5 rounded-md border text-[11px] font-mono inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+            showMacroDeck
+              ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-100'
+              : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300'
+          }`}
+        >
+          <LayoutGrid className="w-3.5 h-3.5" />
+          <span>Macros 4×3</span>
+          {showMacroDeck ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+        </button>
       </div>
+
+      {/* Collapsible Broadcast Macro Deck 4x3 */}
+      {showMacroDeck && (
+        <div className="px-3 py-2.5 border-t border-white/[0.08] bg-[#090B12] space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+              Consola Broadcast · 12 Macros Físicas
+            </span>
+            {macroFeedback && (
+              <span className="text-[11px] font-mono text-cyan-200 truncate max-w-[340px]">
+                {macroFeedback}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+            {(
+              [
+                { id: 'smpte', label: 'SMPTE HD 5s', sub: 'FFmpeg 1kHz' },
+                { id: 'split', label: 'Cortar [S]', sub: 'Playhead' },
+                { id: 'mark_in', label: 'Entrada [I]', sub: 'Trim In' },
+                { id: 'mark_out', label: 'Salida [O]', sub: 'Trim Out' },
+                { id: 'stage3d', label: 'Escena 3D', sub: show3DStage ? 'Activa' : 'Spline/Plan' },
+                { id: 'safezones', label: 'Guías 90%', sub: showSafeZones ? 'ON' : 'OFF' },
+                { id: 'lut_split', label: 'LUT Split', sub: compareBeforeAfter ? 'ON' : 'Antes/Desp' },
+                { id: 'snapshot', label: 'PNG HD', sub: 'Miniatura' },
+                { id: 'jump_back', label: 'Salto -5s', sub: 'Tecla J' },
+                { id: 'jump_fwd', label: 'Salto +5s', sub: 'Tecla L' },
+                { id: 'mute', label: isMuted ? 'Unmute' : 'Mute', sub: 'Monitor' },
+                { id: 'capture28', label: 'DVR 28s', sub: 'Directo' },
+              ] as const
+            ).map((btn) => {
+              const st = macroStates[btn.id] || 'idle';
+              const stateCls =
+                st === 'working'
+                  ? 'border-amber-400/60 bg-amber-500/15 text-amber-100'
+                  : st === 'needs_approval'
+                    ? 'border-rose-400/70 bg-rose-500/20 text-rose-100'
+                    : st === 'done'
+                      ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100'
+                      : 'border-white/[0.08] bg-[#121521] hover:bg-[#191D2E] text-zinc-200';
+              return (
+                <button
+                  key={btn.id}
+                  type="button"
+                  disabled={st === 'working'}
+                  onClick={() => handleMacroTrigger(btn.id)}
+                  className={`px-2 py-1.5 rounded-lg border text-left transition-colors cursor-pointer disabled:opacity-60 ${stateCls}`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-semibold truncate">{btn.label}</span>
+                    <span className="text-[9px] font-mono uppercase opacity-75">
+                      {st === 'working'
+                        ? 'RUN'
+                        : st === 'needs_approval'
+                          ? 'CONF'
+                          : st === 'done'
+                            ? 'OK'
+                            : ''}
+                    </span>
+                  </div>
+                  <p className="text-[9px] font-mono text-zinc-400 truncate">{btn.sub}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </section>
   );
 };

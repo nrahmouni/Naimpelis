@@ -17,7 +17,7 @@ import {
   CATALA_ANIME_REGISTRY,
   CATALA_LIVE_CHANNELS,
   type CatalaAnimeEntryDef,
-} from '../data/catalaRegistry.ts';
+} from '../data/catalogDataBundle.ts';
 
 const catalaArtHydrationCache = new LruTtlCache<
   string,

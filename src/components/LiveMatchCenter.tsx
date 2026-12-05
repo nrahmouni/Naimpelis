@@ -24,14 +24,14 @@ import { pickLang } from '../utils/i18n';
 import { useSportsAntiSpoiler } from '../utils/sportsAntiSpoiler';
 import {
   ClubLogoImg,
-  LineupMetric,
-  MatchCenterTab,
-  StatsPeriod,
-} from './liveMatch/matchCenterUtils';
+  type LineupMetric,
+  type MatchCenterTab,
+  type StatsPeriod,
+} from './liveMatch/liveMatchBundle';
+import { CommentaryTab, EventsTab } from './liveMatch/liveMatchBundle';
 import { LineupsTab } from './liveMatch/LineupsTab';
-import { StatsAndShotsTab } from './liveMatch/StatsAndShotsTab';
-import { CommentaryTab, EventsTab } from './liveMatch/CommentaryAndEventsTabs';
-import { StandingsTab } from './liveMatch/StandingsTab';
+import { StandingsTab } from './liveMatch/liveMatchBundle';
+import { StatsAndShotsTab } from './liveMatch/liveMatchBundle';
 
 export type { MatchCenterTab };
 

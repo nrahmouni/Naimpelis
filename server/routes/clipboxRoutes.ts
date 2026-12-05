@@ -2,7 +2,7 @@ import type express from 'express';
 import {
   parseClipboxInventory,
   type ClipboxCategoryId,
-} from '../services/clipbox/clipboxParser.ts';
+} from '../services/serverServicesCompatBundle.ts';
 import {
   decodeClipboxInput,
   probeClipboxUrl,

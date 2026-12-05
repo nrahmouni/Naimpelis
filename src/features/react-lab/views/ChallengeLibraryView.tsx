@@ -5,7 +5,7 @@ import type {
   LabMode,
   ReactLabPersistedState,
 } from '../../../shared/reactLabMerge';
-import { AcademyButton, AcademyCard, ProgressBar, StatusLabel } from '../components/ui';
+import { AcademyButton, AcademyCard, ProgressBar, StatusLabel } from '../reactLabCoreBundle';
 import { resolveChallengeMasteryState } from '../engine/evaluationEngine';
 import type { ChallengeScenario } from '../types';
 

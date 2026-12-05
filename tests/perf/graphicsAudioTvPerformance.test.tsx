@@ -23,7 +23,7 @@ import {
   computeSpatialTrajectorySample,
   getCachedRoomImpulseResponse,
 } from '../../src/audio/spatialEngine';
-import { getSpatialPresetConfig } from '../../src/components/music/spatialPresets';
+import { getSpatialPresetConfig } from '../../src/components/music/musicBundle';
 import { generateTizenConfigXml } from '../../src/utils/tizenConfigGenerator';
 import { buildHostedTizenLauncherAssets } from '../../src/utils/tizenWgtBuilder';
 import {

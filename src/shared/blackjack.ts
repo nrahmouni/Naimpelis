@@ -1,3 +1,46 @@
+export interface BjCard {
+  id: string;
+  rank: number;
+  suit: 'spades' | 'hearts' | 'diamonds' | 'clubs';
+}
+
+export interface BlackjackHand {
+  id: string;
+  cards: BjCard[];
+  bet: number;
+  doubled: boolean;
+  stood: boolean;
+  isSplitHand: boolean;
+  outcome: 'pending' | 'win' | 'lose' | 'push' | 'blackjack';
+  payout: number;
+}
+
+export interface BlackjackSeat {
+  seatIndex: number;
+  userId?: string;
+  name?: string;
+  avatar?: string;
+  bankroll: number;
+  currentBet: number;
+  hands: BlackjackHand[];
+  activeHandIndex: number;
+  isBot?: boolean;
+  insuranceBet?: number;
+  [key: string]: any;
+}
+
+export interface BlackjackGameState {
+  phase: string;
+  shoe: BjCard[];
+  seats: BlackjackSeat[];
+  dealerCards: BjCard[];
+  dealerHoleRevealed: boolean;
+  activeTurnSeatIndex: number;
+  roundNumber: number;
+  countdownSec?: number;
+  [key: string]: any;
+}
+
 export var SUITS2 = ["spades", "hearts", "diamonds", "clubs"];
 export var SUIT_CODE2 = {
   spades: "S",

@@ -5,7 +5,7 @@ import { CHROME_UA } from '../extractors/httpHelpers.ts';
 import {
   parseClipboxInventory,
   type ClipboxHostEntry,
-} from './clipbox/clipboxParser.ts';
+} from './serverServicesCompatBundle.ts';
 export {
   resolveClipboxTitleStreams,
   searchClipboxCatalog,
@@ -13,7 +13,7 @@ export {
   type ClipboxSearchItem,
   type ClipboxSearchScope,
   type ClipboxTitleStreamsResult,
-} from './clipbox/clipboxCatalogService.ts';
+} from './serverServicesCompatBundle.ts';
 
 export interface ClipboxProbeResult {
   host: string;

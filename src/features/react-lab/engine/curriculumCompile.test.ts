@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ANGULAR_REACT_6_DAYS_CURRICULUM } from '../data/angularBridgeCurriculum';
-import { BOOTCAMP_SESSIONS } from '../data/bootcampCurriculum';
-import { CHALLENGES_CATALOG } from '../data/challengesPart2';
-import { PLAYBOOKS } from '../data/learnContent';
+import { BOOTCAMP_SESSIONS } from '../reactLabCoreBundle';
+import { CHALLENGES_CATALOG } from '../reactLabCoreBundle';
+import { PLAYBOOKS } from '../reactLabCoreBundle';
 import { compileVirtualProjectSync } from './labCompilerWorker';
 
 describe('React Lab Curriculum & Sandbox Compiler Verification', () => {

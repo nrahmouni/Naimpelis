@@ -17,16 +17,15 @@ import {
   getCachedEpgStore,
 } from './epgService.ts';
 import { ensureEpgScheduleReady } from './tvScheduleVerifier.ts';
-import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
-import { CATALA_LIVE_CHANNELS } from '../data/catalaRegistry.ts';
-import { isAnyBelixConnected, probeBelixTrackHealth } from './belix/belixXtreamClient.ts';
+import { CATALA_LIVE_CHANNELS, SPANISH_TDT_CHANNELS } from '../data/catalogDataBundle.ts';
+import { isAnyBelixConnected, probeBelixTrackHealth } from './serverServicesCompatBundle.ts';
 import {
   getActiveDvbSessionPath,
   hasLiveDvbSessionReady,
   isDvbUpstreamCoolingDown,
 } from '../routes/proxies/dvbTranscoder.ts';
 import { registeredVodManifestCache } from '../routes/proxies/vodManifestManager.ts';
-import { getIptvChannelById } from '../routes/iptvHelpers/iptvChannelRegistry.ts';
+import { getIptvChannelById } from '../routes/routeHelpersBundle.ts';
 import {
   probeProviderLiveHealth,
   probeProviderStreamAlive,

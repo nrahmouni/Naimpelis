@@ -15,14 +15,11 @@ import {
   mapVestQualityLabel,
   normalizeVestTitle,
   parseVestDetailUrl,
-} from './vestHelpers/vestTypesAndUtils.ts';
-import {
   findVestSeedWithEpisode,
   registerDiscoveredVestEntry,
-} from './vestHelpers/vestSeedsAndRegistry.ts';
+} from './serverServicesCompatBundle.ts';
 
-export * from './vestHelpers/vestTypesAndUtils.ts';
-export * from './vestHelpers/vestSeedsAndRegistry.ts';
+export * from './serverServicesCompatBundle.ts';
 
 const vestDetailCache = new Map<string, { detail: VestParsedDetail; ts: number }>();
 const tmdbAbsEpCache = new Map<string, { absEp: number; ts: number }>();

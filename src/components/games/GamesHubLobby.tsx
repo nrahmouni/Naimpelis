@@ -69,6 +69,19 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       backdropClass: 'from-[#160D38] via-[#0E1B3A] to-[#0B0D14]',
     },
     {
+      id: 'gameanything',
+      category: 'arcade',
+      title: pickLang(lang, { es: 'GameAnything 60 FPS', ca: 'GameAnything 60 FPS', en: 'GameAnything 60 FPS' }),
+      meta: pickLang(lang, {
+        es: 'Prompt → Arcade 60 FPS · Jefes · Físicas',
+        ca: 'Prompt → Arcade 60 FPS · Caps · Físiques',
+        en: 'Prompt → 60 FPS Arcade · Boss Waves',
+      }),
+      playersHint: 'AI',
+      accentBorder: 'hover:border-sky-400/75',
+      backdropClass: 'from-[#091E38] via-[#1C123E] to-[#0B0D14]',
+    },
+    {
       id: 'gyrohockey',
       category: 'arcade',
       title: pickLang(lang, { es: 'Neon Air Hockey Gyro', ca: 'Neon Air Hockey Gyro', en: 'Neon Air Hockey Gyro' }),

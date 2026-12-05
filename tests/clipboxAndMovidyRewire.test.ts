@@ -46,7 +46,7 @@ vi.mock('../server/utils/tlsFetch.ts', () => ({
   streamingFetch: clipboxMocks.streamingFetch,
 }));
 
-import { resolveClipboxTitleStreams } from '../server/services/clipbox/clipboxCatalogService.ts';
+import { resolveClipboxTitleStreams } from '../server/services/clipboxCatalogService.ts';
 
 describe('ClipBox & Movidy Rewire Verification', () => {
   beforeEach(() => {

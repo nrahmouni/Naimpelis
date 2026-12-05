@@ -13,15 +13,15 @@ import { slugify } from '../shared/dedicatedRoutes';
 import { triggerHaptic } from '../utils/haptics';
 import { pickLang } from '../utils/i18n';
 import { buildChannelFavId } from '../utils/storage';
+import { FootballMatchRow } from './sports/sportsBundle';
 import {
   FootballMatchDetailSheet,
   RegionFlagImg,
+  type MatchSheetTab,
+} from './sports/sportsBundle';
+import {
   computeDayOffsetFromIsoDate,
   formatOffsetDateKey,
-  toSportsMatch,
-  type MatchSheetTab,
-} from './sports/FootballMatchboardParts';
-import {
   getClubHighlightTier,
   getLeaguePriorityRank,
   isBarcaOrRealMadridMatch,
@@ -31,13 +31,8 @@ import {
   normalizeFootballText,
   pickPreferredChannelIndex,
   resolveActiveCalendarScope,
-} from './sports/FootballMatchboardHelpers';
-import {
-  formatLocalKickoffDateLabel,
-  formatLocalKickoffTime,
-  getDeviceTimeZone,
-} from '../utils/localMatchTime';
-import { FootballMatchRow } from './sports/FootballMatchRow';
+  toSportsMatch,
+} from './sports/sportsBundle';
 import {
   queryClient,
   readCachedFootballBoardSnapshotWithMeta,

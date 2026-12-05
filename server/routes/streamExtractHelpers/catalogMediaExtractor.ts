@@ -24,7 +24,7 @@ import {
   extractClipboxDirectStreams,
   type ClipboxDirectExtractResult,
 } from '../../extractors/clipboxDirectExtractor.ts';
-import { extractVidRockHlsTracks } from '../../extractors/bingetrixHelpers/vidBuzzAndRockExtractors.ts';
+import { extractVidRockHlsTracks } from '../routeHelpersBundle.ts';
 import { channelHealthMonitor } from '../../services/channelHealthMonitor.ts';
 import {
   expandKidsCanonicalAliases,

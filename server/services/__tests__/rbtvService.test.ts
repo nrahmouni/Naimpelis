@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRbtvInventory } from '../rbtv/rbtvParser';
+import { parseRbtvInventory } from '../serverServicesCompatBundle.ts';
 import {
   decodeRbtvInput,
   probeRbtvUrl,

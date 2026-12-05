@@ -8,9 +8,10 @@ import type {
 import {
   ARCHITECTURE_10_PROMPTS,
   ARCHITECTURE_18_MODULES,
-} from '../data/architectureLabCurriculum';
+} from '../reactLabCoreBundle';
 import { evaluateArchitectureWorkspace } from '../engine/evaluationEngine';
 import { withLearningActivity, withStudyTimeAdded } from '../hooks/useReactLabSync';
+import { ArchitectureWorkbenchTabs } from '../components/AntiSlopAndArchitectureTools';
 
 interface ArchitectureLabViewProps {
   labState: ReactLabPersistedState;
@@ -82,7 +83,7 @@ export const ArchitectureLabView: React.FC<ArchitectureLabViewProps> = ({
   labState,
   updateLabState,
 }) => {
-  const [mode, setMode] = useState<'workspace' | 'modules'>('workspace');
+  const [mode, setMode] = useState<'workspace' | 'modules' | 'tools'>('workspace');
   const [selectedPromptId, setSelectedPromptId] = useState<string>(ARCHITECTURE_10_PROMPTS[0]!.id);
 
   const prompt = useMemo(
@@ -293,9 +294,23 @@ export const ArchitectureLabView: React.FC<ArchitectureLabViewProps> = ({
             >
               18 Módulos Arquitectónicos
             </button>
+            <button
+              type="button"
+              onClick={() => setMode('tools')}
+              className={`rounded-lg px-3.5 py-2 text-xs font-semibold cursor-pointer ${
+                mode === 'tools'
+                  ? 'bg-cyan-500 text-zinc-950'
+                  : 'border border-slate-700 bg-slate-900 text-slate-200 hover:text-white'
+              }`}
+            >
+              Suite Visual (D2 · C4 · JSON · Spec)
+            </button>
           </div>
         </div>
       </div>
+
+      {/* SUITE VISUAL WORKBENCH (BLOCK A) */}
+      {mode === 'tools' && <ArchitectureWorkbenchTabs />}
 
       {/* 18 MODULES */}
       {mode === 'modules' && (

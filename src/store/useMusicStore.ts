@@ -29,7 +29,7 @@ import type {
   TrackStudioProfile,
   UserMusicPlaylist,
 } from '../types/music';
-import type { MusicLang } from '../components/music/musicI18n';
+import type { MusicLang } from '../components/music/musicBundle';
 import type { CloudMusicSnapshotPayload } from '../services/cloudSync/cloudMusicSync';
 import {
   dedupeMusicTracks,
@@ -39,7 +39,7 @@ import {
 import {
   getSpatialPresetConfig,
   normalizeSpatialPresetId,
-} from '../components/music/spatialPresets';
+} from '../components/music/musicBundle';
 
 const STORAGE_KEY = 'riffan_music_library_v2';
 const LEGACY_STORAGE_KEY = 'riffan_music_library_v1';

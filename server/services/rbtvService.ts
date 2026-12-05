@@ -2,8 +2,11 @@ import { LruTtlCache } from '../utils/lruCache.ts';
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { CHROME_UA } from '../extractors/httpHelpers.ts';
-import { getCuratedRbtvOverviewData } from './rbtv/rbtvLiveCurator.ts';
-import { parseRbtvInventory, type RbtvHostEntry } from './rbtv/rbtvParser.ts';
+import {
+  getCuratedRbtvOverviewData,
+  parseRbtvInventory,
+  type RbtvHostEntry,
+} from './serverServicesCompatBundle.ts';
 
 export interface RbtvProbeResult {
   host: string;

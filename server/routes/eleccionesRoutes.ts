@@ -1,5 +1,5 @@
 import type express from 'express';
-import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
+import { SPANISH_TDT_CHANNELS } from '../data/catalogDataBundle.ts';
 
 interface ElectionTvDeskChannel {
   channelId: string;

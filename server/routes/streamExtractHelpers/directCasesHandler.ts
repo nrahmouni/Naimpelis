@@ -27,7 +27,7 @@ import {
   MEGA_CHIRINGUITO_TV_URL,
   resolveChiringuitoLiveStream,
 } from '../../services/chiringuitoLiveService.ts';
-import { isAnyBelixConnected, resolveBelixManifest } from '../../services/belix/belixXtreamClient.ts';
+import { isAnyBelixConnected, resolveBelixManifest } from '../../services/serverServicesCompatBundle.ts';
 import {
   prefetchSegmentToWarmCache,
   setWarmRawManifest,

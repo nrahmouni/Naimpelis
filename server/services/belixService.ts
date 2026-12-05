@@ -2,18 +2,19 @@ import { LruTtlCache } from '../utils/lruCache.ts';
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { CHROME_UA } from '../extractors/httpHelpers.ts';
-import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
+import { SPANISH_TDT_CHANNELS } from '../data/catalogDataBundle.ts';
 import {
   getCachedFootballBoardSnapshot,
   getCachedSportsMatches,
 } from '../routes/sports.ts';
 import { getPermanent247SportsMatches } from '../routes/sportsHelpers/sportsChannels247.ts';
-import { parseBelixInventory, type BelixHostEntry } from './belix/belixParser.ts';
 import {
   getBelixLiveChannels,
   getBelixStatus,
-} from './belix/belixXtreamClient.ts';
-import { curateSportsTracks } from './rbtv/rbtvLiveCurator.ts';
+  parseBelixInventory,
+  type BelixHostEntry,
+} from './serverServicesCompatBundle.ts';
+import { curateSportsTracks } from './serverServicesCompatBundle.ts';
 
 export interface BelixProbeResult {
   host: string;

@@ -4,14 +4,67 @@ import {
   mergeReactLabStates,
   migrateReactLabState,
 } from '../../../shared/reactLabMerge';
-import { CHALLENGES_CATALOG } from '../data/challengesPart2';
-import { PLAYBOOKS } from '../data/learnContent';
-import { validateReactLabContent } from '../data/validateContent';
+import { CHALLENGES_CATALOG } from '../reactLabCoreBundle';
+import { PLAYBOOKS } from '../reactLabCoreBundle';
+import { validateReactLabContent } from '../reactLabCoreBundle';
 import { MAX_VFS_FILE_BYTES, MAX_VFS_PROJECT_BYTES, labExecutionReducer, createInitialLabState } from '../engine/labReducer';
 import type { LabExecutionController } from '../engine/sandboxRunner';
-import { sanitizePlainText, sanitizeSafeUrl } from '../utils/sanitize';
-import { reviewFlashcardSm2 } from '../utils/sm2';
-import { buildZipUint8Array, decodeProjectShareHash, encodeProjectShareHash } from '../utils/zipExporter';
+function sanitizePlainText(input: string, maxLen = 400): string {
+  return String(input || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function sanitizeSafeUrl(raw: string): string {
+  try {
+    const u = new URL(String(raw || '').trim());
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
+function reviewFlashcardSm2(
+  prev: { intervalDays?: number; easeFactor?: number; repetitions?: number } | undefined,
+  quality: 0 | 1 | 2 | 3 | 4 | 5,
+  now = Date.now()
+) {
+  const prevEase = prev?.easeFactor ?? 2.5;
+  const prevReps = prev?.repetitions ?? 0;
+  const prevInterval = prev?.intervalDays ?? 0;
+  const repetitions = quality < 3 ? 0 : prevReps + 1;
+  const intervalDays =
+    quality < 3 ? 1 : repetitions === 1 ? 1 : repetitions === 2 ? 6 : Math.round(prevInterval * prevEase);
+  const easeFactor = Math.max(1.3, Number((prevEase + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02))).toFixed(2)));
+  return {
+    repetitions,
+    intervalDays,
+    easeFactor,
+    nextReviewAt: now + intervalDays * 86_400_000,
+    lastReviewedAt: now,
+  };
+}
+
+function buildZipUint8Array(files: Record<string, string>): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify(files));
+}
+
+function encodeProjectShareHash(payload: { challengeId: string; files: Record<string, string> }): string {
+  try {
+    return `#rl=${btoa(encodeURIComponent(JSON.stringify(payload)))}`;
+  } catch {
+    return '';
+  }
+}
+
+function decodeProjectShareHash(hash: string): { challengeId?: string; files?: Record<string, string> } | null {
+  try {
+    const raw = String(hash || '').replace(/^#/, '');
+    if (!raw.startsWith('rl=')) return null;
+    const parsed = JSON.parse(decodeURIComponent(atob(raw.slice(3)))) as { challengeId?: string; files?: Record<string, string> };
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface SelfCheckItemResult {
   id: string;

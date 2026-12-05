@@ -1,5 +1,8 @@
+import { spawn } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import express from 'express';
 import { createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
 import { ENV } from '../config/env.ts';
@@ -45,10 +48,30 @@ import {
   saveStudioProjectCloud,
 } from '../services/serverGoogleDriveSync.ts';
 import {
+  auditAndUnslopFrontendArtifact,
+  auditDesignTokensAndWcagContrast,
+  buildJsonCrackGraphSvg,
+  buildLikeC4ArchitectureModel,
+  compileD2ScriptToSvg,
+  compileExcalidrawSketchToArchitecture,
+  compileStitchSkillToReactComponent,
+  computeChatterboxProsodyAndWatermark,
+  extractScraplingMarkdown,
+  generateAdCampaignBrief,
+  generateGameAnythingSpec,
+  generateNapkinDiagramSvg,
+  generateOpenMontagePlan,
+  generateSpecKitArtifacts,
   generateStudioDirectorPlan,
+  generateUiToolsDesignTokens,
+  inspectYtDlpMediaUrl,
+  orchestrateSuperpowersSwarm,
+  planMdmSegmentedDownload,
+  runCreatorGeneralistCommand,
   type StudioAiDirectorCategory,
   type StudioAiDirectorTone,
 } from '../services/creatorStudioAiDirector.ts';
+import { scrubPiiForAi } from './aiStudio/shared.ts';
 import {
   listMovieRecapJobs,
   normalizeDurationMin,
@@ -65,7 +88,11 @@ import {
 } from '../services/teamAutoGoalDvrService.ts';
 import { getLiveVoiceChannels } from './iptv.ts';
 import { getFootballBoardMatches, getPermanent247SportsMatches } from './sports.ts';
-import { sanitizeClipText } from '../services/clipFfmpegRenderer.ts';
+import {
+  FFMPEG_BIN,
+  runWithClipRenderQueue,
+  sanitizeClipText,
+} from '../services/clipFfmpegRenderer.ts';
 
 const studioRateLimit = createSlidingWindowRateLimiter({
   maxRequests: 120,
@@ -1305,5 +1332,345 @@ export function registerCreatorStudioRoutes(app: express.Application): void {
     }
     const deleted = await deleteStudioAsset(assetId);
     res.json({ ok: deleted });
+  });
+
+  // ==========================================================================
+  // REAL FFMPEG BROADCAST TOOLS (Spawn argv-only, zero shell)
+  // ==========================================================================
+  const runSafeFfmpegArgs = (args: string[], timeoutMs = 45_000): Promise<void> =>
+    new Promise((resolve, reject) => {
+      const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+      let stderrTail = '';
+      const timer = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+        reject(new Error('Tiempo máximo de proceso FFmpeg agotado.'));
+      }, timeoutMs);
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderrTail = (stderrTail + chunk.toString('utf8')).slice(-600);
+      });
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(`FFmpeg finalizó con código ${code}: ${stderrTail.slice(-180)}`));
+      });
+    });
+
+  // Adobe Podcast -14 LUFS Broadcast Mastering
+  app.post('/api/studio/podcast/enhance', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '32kb' }), async (req, res) => {
+    const assetId = String(req.body?.assetId || '').trim();
+    if (!isValidStudioAssetId(assetId)) {
+      res.status(400).json({ ok: false, error: 'Selecciona un clip del Studio para masterizar a -14 LUFS.' });
+      return;
+    }
+    const source = await getStudioAssetFile(assetId);
+    if (!source) {
+      res.status(404).json({ ok: false, error: 'Clip de origen no encontrado.' });
+      return;
+    }
+    const tmpOut = path.join(os.tmpdir(), `riffan-lufs-${crypto.randomBytes(6).toString('hex')}.mp4`);
+    try {
+      await runWithClipRenderQueue(
+        () =>
+          runSafeFfmpegArgs([
+            '-y',
+            '-i',
+            source.filePath,
+            '-c:v',
+            'copy',
+            '-af',
+            'highpass=f=85,afftdn=nf=-25,acompressor=threshold=-18dB:ratio=3:attack=5:release=60,loudnorm=I=-14:TP=-1.5:LRA=11',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '192k',
+            '-movflags',
+            '+faststart',
+            tmpOut,
+          ]),
+        { priority: 'interactive' }
+      );
+      const buffer = await fs.promises.readFile(tmpOut);
+      const asset = await saveUploadedStudioAsset({
+        buffer,
+        title: `${sanitizeClipText(source.record.title, 36)} (-14 LUFS)`,
+        mimeType: 'video/mp4',
+        originalExt: 'mp4',
+      });
+      res.status(201).json({ ok: true, asset, targetLufs: -14 });
+    } catch (err) {
+      res.status(422).json({ ok: false, error: (err as Error)?.message || 'No se pudo aplicar masterizado -14 LUFS.' });
+    } finally {
+      await fs.promises.unlink(tmpOut).catch(() => {});
+    }
+  });
+
+  // Concat Dynamic Caption Burn-In (FFmpeg drawtext)
+  app.post('/api/studio/concat/captions', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '32kb' }), async (req, res) => {
+    const assetId = String(req.body?.assetId || '').trim();
+    const captionRaw = sanitizeClipText(String(req.body?.captionText || ''), 90);
+    if (!isValidStudioAssetId(assetId) || !captionRaw) {
+      res.status(400).json({ ok: false, error: 'Se requiere un clip válido y texto de subtítulo.' });
+      return;
+    }
+    const source = await getStudioAssetFile(assetId);
+    if (!source) {
+      res.status(404).json({ ok: false, error: 'Clip de origen no encontrado.' });
+      return;
+    }
+    const safeDrawText = captionRaw.replace(/[:'\\%;]/g, ' ').replace(/\s+/g, ' ').trim();
+    const yExpr = req.body?.position === 'center' ? '(h-text_h)/2' : 'h-(text_h*2.6)';
+    const tmpOut = path.join(os.tmpdir(), `riffan-cap-${crypto.randomBytes(6).toString('hex')}.mp4`);
+    try {
+      await runWithClipRenderQueue(
+        () =>
+          runSafeFfmpegArgs([
+            '-y',
+            '-i',
+            source.filePath,
+            '-vf',
+            `drawtext=text='${safeDrawText}':fontcolor=white:fontsize=34:box=1:boxcolor=black@0.68:boxborderw=12:x=(w-text_w)/2:y=${yExpr}`,
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '23',
+            '-c:a',
+            'copy',
+            '-movflags',
+            '+faststart',
+            tmpOut,
+          ]),
+        { priority: 'interactive' }
+      );
+      const buffer = await fs.promises.readFile(tmpOut);
+      const asset = await saveUploadedStudioAsset({
+        buffer,
+        title: `${sanitizeClipText(source.record.title, 34)} (Captions)`,
+        mimeType: 'video/mp4',
+        originalExt: 'mp4',
+      });
+      res.status(201).json({ ok: true, asset, caption: safeDrawText });
+    } catch (err) {
+      res.status(422).json({ ok: false, error: (err as Error)?.message || 'No se pudieron quemar los subtítulos Concat.' });
+    } finally {
+      await fs.promises.unlink(tmpOut).catch(() => {});
+    }
+  });
+
+  // BananaV HD SMPTE Calibration Bars + 1kHz Sine Test Tone
+  app.post('/api/studio/bananav/smpte-bars', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '16kb' }), async (req, res) => {
+    const durationSec = Math.max(2, Math.min(10, Math.round(Number(req.body?.durationSec || 4))));
+    const tmpOut = path.join(os.tmpdir(), `riffan-smpte-${crypto.randomBytes(6).toString('hex')}.mp4`);
+    try {
+      await runWithClipRenderQueue(
+        () =>
+          runSafeFfmpegArgs([
+            '-y',
+            '-f',
+            'lavfi',
+            '-i',
+            `smptehdbars=size=1280x720:rate=30:duration=${durationSec}`,
+            '-f',
+            'lavfi',
+            '-i',
+            `sine=frequency=1000:sample_rate=48000:duration=${durationSec}`,
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-pix_fmt',
+            'yuv420p',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-movflags',
+            '+faststart',
+            tmpOut,
+          ]),
+        { priority: 'interactive' }
+      );
+      const buffer = await fs.promises.readFile(tmpOut);
+      const asset = await saveUploadedStudioAsset({
+        buffer,
+        title: `SMPTE HD 1kHz (${durationSec}s)`,
+        mimeType: 'video/mp4',
+        originalExt: 'mp4',
+      });
+      res.status(201).json({ ok: true, asset });
+    } catch (err) {
+      res.status(422).json({ ok: false, error: (err as Error)?.message || 'No se pudo generar la carta SMPTE HD.' });
+    } finally {
+      await fs.promises.unlink(tmpOut).catch(() => {});
+    }
+  });
+
+  // ==========================================================================
+  // BLOCK B, C, F: CREATOR STUDIO PRO ENDPOINTS (Owner + Safe Local Preview)
+  // ==========================================================================
+  app.post('/api/studio/openmontage/plan', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '32kb' }), (req, res) => {
+    const result = generateOpenMontagePlan({
+      prompt: String(req.body?.prompt || ''),
+      aspectRatio: req.body?.aspectRatio === '16:9' || req.body?.aspectRatio === '1:1' ? req.body.aspectRatio : '9:16',
+      durationSec: Number(req.body?.durationSec || 45),
+    });
+    res.json({ ok: true, ...result });
+  });
+
+  app.post('/api/studio/chatterbox/prosody', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '32kb' }), (req, res) => {
+    const result = computeChatterboxProsodyAndWatermark({
+      text: String(req.body?.text || ''),
+      exaggeration: Number(req.body?.exaggeration ?? 0.65),
+      cfgWeight: Number(req.body?.cfgWeight ?? 0.5),
+    });
+    res.json({ ok: true, ...result });
+  });
+
+  app.post('/api/studio/superpowers/orchestrate', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '32kb' }), (req, res) => {
+    res.json({ ok: true, ...orchestrateSuperpowersSwarm(String(req.body?.goal || '')) });
+  });
+
+  app.post('/api/studio/generalist/command', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '32kb' }), (req, res) => {
+    res.json({
+      ok: true,
+      ...runCreatorGeneralistCommand(String(req.body?.command || '/hook'), String(req.body?.prompt || '')),
+    });
+  });
+
+  app.post('/api/studio/ad-campaign/generate', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '32kb' }), (req, res) => {
+    res.json({
+      ok: true,
+      ...generateAdCampaignBrief({
+        brand: String(req.body?.brand || 'Riffan Studio'),
+        product: String(req.body?.product || 'Broadcast Suite'),
+        platform: req.body?.platform,
+      }),
+    });
+  });
+
+  app.post('/api/studio/ytdlp/inspect', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '16kb' }), async (req, res) => {
+    try {
+      const data = await inspectYtDlpMediaUrl(String(req.body?.url || ''));
+      res.json({ ok: true, ...data });
+    } catch (err) {
+      const status = (err as Error & { statusCode?: number }).statusCode || 400;
+      res.status(status).json({ ok: false, error: (err as Error)?.message || 'URL bloqueada o inválida.' });
+    }
+  });
+
+  app.post('/api/studio/mdm/plan', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '16kb' }), async (req, res) => {
+    try {
+      const data = await planMdmSegmentedDownload(String(req.body?.url || ''), Number(req.body?.segments || 5));
+      res.json({ ok: true, ...data });
+    } catch (err) {
+      const status = (err as Error & { statusCode?: number }).statusCode || 400;
+      res.status(status).json({ ok: false, error: (err as Error)?.message || 'URL bloqueada o inválida.' });
+    }
+  });
+
+  app.post('/api/studio/scrapling/extract', studioRateLimit, requireCreatorStudioOwner, express.json({ limit: '16kb' }), async (req, res) => {
+    try {
+      const data = await extractScraplingMarkdown(String(req.body?.url || ''));
+      res.json({ ok: true, ...data });
+    } catch (err) {
+      const status = (err as Error & { statusCode?: number }).statusCode || 400;
+      res.status(status).json({ ok: false, error: (err as Error)?.message || 'No se pudo extraer la página.' });
+    }
+  });
+
+  // ==========================================================================
+  // BLOCK A & E: REACT LAB, DESIGN SYSTEM, DUCK.AI & GAMEANYTHING (Rate-Limited)
+  // ==========================================================================
+  app.post('/api/studio/duck-ai/scrub', studioRateLimit, express.json({ limit: '32kb' }), (req, res) => {
+    res.json({ ok: true, ...scrubPiiForAi(String(req.body?.text || '')) });
+  });
+
+  app.post('/api/studio/game-anything/generate', studioRateLimit, express.json({ limit: '16kb' }), (req, res) => {
+    res.json({ ok: true, spec: generateGameAnythingSpec(String(req.body?.prompt || '')) });
+  });
+
+  app.post('/api/studio/unslop/audit', studioRateLimit, express.json({ limit: '64kb' }), (req, res) => {
+    res.json({ ok: true, ...auditAndUnslopFrontendArtifact(String(req.body?.code || '')) });
+  });
+
+  app.post('/api/studio/wcag-guard/audit', studioRateLimit, express.json({ limit: '64kb' }), (req, res) => {
+    res.json({
+      ok: true,
+      ...auditDesignTokensAndWcagContrast({
+        fgHex: String(req.body?.fgHex || '#F4F4F5'),
+        bgHex: String(req.body?.bgHex || '#09090D'),
+        outerRadiusPx: Number(req.body?.outerRadiusPx ?? 16),
+        paddingPx: Number(req.body?.paddingPx ?? 6),
+        code: typeof req.body?.code === 'string' ? req.body.code : '',
+      }),
+    });
+  });
+
+  app.post('/api/studio/stitch-skills/compile', studioRateLimit, express.json({ limit: '32kb' }), (req, res) => {
+    const layout = req.body?.layout === 'kpi-strip' || req.body?.layout === 'split-panel' ? req.body.layout : 'card';
+    res.json({
+      ok: true,
+      ...compileStitchSkillToReactComponent({
+        name: String(req.body?.name || 'ObsidianPanel'),
+        layout,
+        prompt: String(req.body?.prompt || ''),
+      }),
+    });
+  });
+
+  app.post('/api/studio/ui-tools/generate', studioRateLimit, express.json({ limit: '16kb' }), (req, res) => {
+    res.json({
+      ok: true,
+      ...generateUiToolsDesignTokens({
+        accentHex: String(req.body?.accentHex || '#3B82F6'),
+        pattern: req.body?.pattern,
+      }),
+    });
+  });
+
+  app.post('/api/studio/excalidraw/compile', studioRateLimit, express.json({ limit: '64kb' }), (req, res) => {
+    res.json({
+      ok: true,
+      ...compileExcalidrawSketchToArchitecture(
+        Array.isArray(req.body?.nodes) ? req.body.nodes : [],
+        Array.isArray(req.body?.edges) ? req.body.edges : []
+      ),
+    });
+  });
+
+  app.post('/api/studio/jsoncrack/graph', studioRateLimit, express.json({ limit: '64kb' }), (req, res) => {
+    res.json({
+      ok: true,
+      ...buildJsonCrackGraphSvg(String(req.body?.raw || ''), String(req.body?.searchQuery || '')),
+    });
+  });
+
+  app.post('/api/studio/d2/compile', studioRateLimit, express.json({ limit: '32kb' }), (req, res) => {
+    res.json({ ok: true, ...compileD2ScriptToSvg(String(req.body?.script || '')) });
+  });
+
+  app.post('/api/studio/likec4/model', studioRateLimit, express.json({ limit: '16kb' }), (req, res) => {
+    const lvl = req.body?.level;
+    const level = lvl === 'C1' || lvl === 'C3' || lvl === 'C4' ? lvl : 'C2';
+    res.json({ ok: true, ...buildLikeC4ArchitectureModel(level, String(req.body?.focus || 'Riffan TV')) });
+  });
+
+  app.post('/api/studio/spec-kit/generate', studioRateLimit, express.json({ limit: '32kb' }), (req, res) => {
+    res.json({ ok: true, ...generateSpecKitArtifacts(String(req.body?.idea || '')) });
+  });
+
+  app.post('/api/studio/napkin/diagram', studioRateLimit, express.json({ limit: '32kb' }), (req, res) => {
+    const validLayouts = ['timeline', 'funnel', 'mindmap', 'venn', 'matrix', 'flowchart'] as const;
+    const layout = validLayouts.includes(req.body?.layout) ? req.body.layout : 'timeline';
+    res.json({ ok: true, ...generateNapkinDiagramSvg(String(req.body?.text || ''), layout) });
   });
 }

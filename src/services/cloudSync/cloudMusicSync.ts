@@ -20,7 +20,7 @@ import type {
   TrackStudioProfile,
   UserMusicPlaylist,
 } from '../../types/music';
-import type { MusicLang } from '../../components/music/musicI18n';
+import type { MusicLang } from '../../components/music/musicBundle';
 import { enqueueDocWrite, isNotFoundError } from './cloudSyncSanitizers';
 
 export interface CloudMusicSnapshotPayload {

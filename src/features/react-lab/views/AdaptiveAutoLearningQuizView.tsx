@@ -4,7 +4,7 @@ import {
   COMPETENCY_LABELS,
   type QuizCompetency,
   type QuizQuestion,
-} from '../data/quizBank';
+} from '../reactLabCoreBundle';
 
 import type { ReactLabPersistedState } from '../../../shared/reactLabMerge';
 import { withLearningActivity } from '../hooks/useReactLabSync';

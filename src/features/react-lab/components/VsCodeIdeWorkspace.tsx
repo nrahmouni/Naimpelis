@@ -1,15 +1,125 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CompilerDiagnostic, ConsoleLogEntry } from '../types';
-import {
-  analyzeTypeScriptReactCode,
-  applyIdeKeyStroke,
-  computeCursorLineCol,
-  computeLineDiffSummary,
-  formatBasicIndentation,
-  type IdeDiffSummary,
-} from '../utils/ideCodeAssistant';
-import { AssessmentModeToggle, SlideDeckContainer } from './AssessmentSlideListViewer';
-import { tokenizeCodeLine } from './CodeViewer';
+interface IdeDiffSummary {
+  modified: boolean;
+  addedLines: number;
+  removedLines: number;
+}
+
+interface IdeCodeProblem {
+  line: number;
+  col: number;
+  severity: 'error' | 'warning';
+  code: string;
+  message: string;
+  hint?: string;
+}
+
+function computeCursorLineCol(code: string, offset: number): { line: number; col: number } {
+  const safeOffset = Math.max(0, Math.min(offset, code.length));
+  const before = code.slice(0, safeOffset);
+  const lines = before.split('\n');
+  return { line: lines.length, col: (lines[lines.length - 1]?.length ?? 0) + 1 };
+}
+
+function computeLineDiffSummary(base: string, curr: string): IdeDiffSummary {
+  if (base === curr) return { modified: false, addedLines: 0, removedLines: 0 };
+  const baseLines = base.split('\n');
+  const currLines = curr.split('\n');
+  const baseSet = new Map<string, number>();
+  for (const ln of baseLines) baseSet.set(ln, (baseSet.get(ln) ?? 0) + 1);
+  let addedLines = 0;
+  for (const ln of currLines) {
+    const count = baseSet.get(ln) ?? 0;
+    if (count > 0) baseSet.set(ln, count - 1);
+    else addedLines += 1;
+  }
+  let removedLines = 0;
+  for (const remaining of baseSet.values()) removedLines += remaining;
+  return { modified: true, addedLines, removedLines };
+}
+
+function formatBasicIndentation(code: string): string {
+  let depth = 0;
+  return code
+    .split('\n')
+    .map((raw) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return '';
+      if (/^[}\])]/.test(trimmed)) depth = Math.max(0, depth - 1);
+      const line = `${'  '.repeat(depth)}${trimmed}`;
+      const opens = (trimmed.match(/[{[(]/g) ?? []).length;
+      const closes = (trimmed.match(/[}\])]/g) ?? []).length;
+      depth = Math.max(0, depth + opens - closes);
+      return line;
+    })
+    .join('\n');
+}
+
+function applyIdeKeyStroke(
+  code: string,
+  start: number,
+  end: number,
+  key: string,
+  shiftKey: boolean
+): { handled: boolean; nextCode: string; nextSelectionStart: number; nextSelectionEnd: number } {
+  if (key === 'Tab') {
+    if (!shiftKey) {
+      const nextCode = `${code.slice(0, start)}  ${code.slice(end)}`;
+      return { handled: true, nextCode, nextSelectionStart: start + 2, nextSelectionEnd: start + 2 };
+    }
+    const lineStart = code.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+    if (code.slice(lineStart, lineStart + 2) === '  ') {
+      const nextCode = `${code.slice(0, lineStart)}${code.slice(lineStart + 2)}`;
+      const pos = Math.max(lineStart, start - 2);
+      return { handled: true, nextCode, nextSelectionStart: pos, nextSelectionEnd: pos };
+    }
+    return { handled: true, nextCode: code, nextSelectionStart: start, nextSelectionEnd: end };
+  }
+  if (key === 'Enter') {
+    const lineStart = code.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+    const currentLine = code.slice(lineStart, start);
+    const indent = currentLine.match(/^\s*/)?.[0] ?? '';
+    const extra = /[{[(]\s*$/.test(currentLine) ? '  ' : '';
+    const insert = `\n${indent}${extra}`;
+    const nextCode = `${code.slice(0, start)}${insert}${code.slice(end)}`;
+    const pos = start + insert.length;
+    return { handled: true, nextCode, nextSelectionStart: pos, nextSelectionEnd: pos };
+  }
+  return { handled: false, nextCode: code, nextSelectionStart: start, nextSelectionEnd: end };
+}
+
+function analyzeTypeScriptReactCode(code: string, _filename: string): IdeCodeProblem[] {
+  const results: IdeCodeProblem[] = [];
+  const lines = code.split('\n');
+  lines.forEach((ln, idx) => {
+    const lineNo = idx + 1;
+    const anyMatch = ln.match(/:\s*any\b/);
+    if (anyMatch) {
+      results.push({
+        line: lineNo,
+        col: (anyMatch.index ?? 0) + 1,
+        severity: 'warning',
+        code: 'TS-ANY',
+        message: 'Evita usar tipo `any` explícito en TypeScript estricto.',
+        hint: 'Usa `unknown` o define una interfaz/union concreta.',
+      });
+    }
+    if (/dangerouslySetInnerHTML/.test(ln)) {
+      results.push({
+        line: lineNo,
+        col: Math.max(1, ln.indexOf('dangerouslySetInnerHTML') + 1),
+        severity: 'error',
+        code: 'SEC-XSS',
+        message: 'Uso de dangerouslySetInnerHTML detectado.',
+        hint: 'Renderiza JSX seguro o sanitiza el contenido.',
+      });
+    }
+  });
+  return results;
+}
+import { AssessmentModeToggle, SlideDeckContainer } from '../reactLabCoreBundle';
+import { tokenizeCodeLine } from '../reactLabCoreBundle';
 
 interface VsCodeIdeWorkspaceProps {
   files: Record<string, string>;

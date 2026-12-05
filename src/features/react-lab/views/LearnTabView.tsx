@@ -6,12 +6,40 @@ import {
   DEFAULT_GLOSSARY,
   FLASHCARDS_30,
   PLAYBOOKS,
-} from '../data/learnContent';
+} from '../reactLabCoreBundle';
 import type { LabExecutionOutcome, LabExecutionController } from '../engine/sandboxRunner';
-import { DiagnosticQuizPanel } from '../components/DiagnosticQuizPanel';
+import { DiagnosticQuizPanel } from '../reactLabCoreBundle';
 import type { CodeSmellItem, PlaybookItem } from '../types';
-import { sanitizeCodeSnippet, sanitizePlainText } from '../utils/sanitize';
-import { reviewFlashcardSm2, type Sm2Quality } from '../utils/sm2';
+type Sm2Quality = 0 | 1 | 2 | 3 | 4 | 5;
+
+function sanitizePlainText(input: string, maxLen = 400): string {
+  return String(input || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function sanitizeCodeSnippet(input: string, maxLen = 8000): string {
+  return String(input || '').slice(0, maxLen);
+}
+
+function reviewFlashcardSm2(
+  prev: { intervalDays?: number; easeFactor?: number; repetitions?: number } | undefined,
+  quality: Sm2Quality,
+  now = Date.now()
+) {
+  const prevEase = prev?.easeFactor ?? 2.5;
+  const prevReps = prev?.repetitions ?? 0;
+  const prevInterval = prev?.intervalDays ?? 0;
+  const repetitions = quality < 3 ? 0 : prevReps + 1;
+  const intervalDays =
+    quality < 3 ? 1 : repetitions === 1 ? 1 : repetitions === 2 ? 6 : Math.round(prevInterval * prevEase);
+  const easeFactor = Math.max(1.3, Number((prevEase + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02))).toFixed(2)));
+  return {
+    repetitions,
+    intervalDays,
+    easeFactor,
+    nextReviewAt: now + intervalDays * 86_400_000,
+    lastReviewedAt: now,
+  };
+}
 
 type LearnSubTab = 'diagnostic' | 'playbooks' | 'flashcards' | 'smells' | 'trees' | 'glossary' | 'warmup';
 

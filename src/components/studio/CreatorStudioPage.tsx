@@ -21,7 +21,7 @@ import { useDriveStore, type MovieRecapJobClient } from '../../store/useDriveSto
 import type { CatalogMovie, TvEpisodeItem } from '../../types';
 import { StudioSourceBrowser } from './StudioSourceBrowser';
 import { StudioProgramMonitor } from './StudioProgramMonitor';
-import { StudioTimelineDock } from './StudioTimelineDock';
+import { StudioTimelineDock } from './studioCoreBundle';
 import {
   StudioInspectorAndRecaps,
   type InspectorTab,
@@ -73,8 +73,8 @@ import {
   type TimelineMarker,
   type VodRecapSeed,
   type ZeroAiHighlightCandidate,
-} from './studioTypes';
-import type { ZeroAiMontageTemplate } from './studioZeroAiTools';
+} from './studioCoreBundle';
+import type { ZeroAiMontageTemplate } from './studioCoreBundle';
 
 interface CreatorStudioPageProps {
   authUser: User | null;
@@ -92,8 +92,21 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
   onExitStudio,
 }) => {
   const [studioSession, setStudioSession] = useState<StudioAuthSession | null>(null);
+  const [localPreviewActive, setLocalPreviewActive] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authExchanging, setAuthExchanging] = useState(false);
+
+  const canUseLocalPreview = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    const h = window.location.hostname.toLowerCase();
+    return (
+      h === 'localhost' ||
+      h === '127.0.0.1' ||
+      h.endsWith('.run.app') ||
+      h.endsWith('.googleusercontent.com') ||
+      h.includes('aistudio')
+    );
+  }, []);
 
   const [workspace, setWorkspace] = useState<StudioBootstrapResponse | null>(null);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
@@ -235,6 +248,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
   const [activeProjectId, setActiveProjectId] = useState<string | undefined>(undefined);
 
   const isOwner = Boolean(authUser && !authUser.isAnonymous && isCreatorStudioOwner(authUser.email));
+  const hasStudioAccess = (isOwner && Boolean(studioSession)) || (localPreviewActive && Boolean(studioSession));
 
   useEffect(() => {
     return () => {
@@ -249,8 +263,10 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     if (authLoading) return;
     if (!authUser || authUser.isAnonymous || !isCreatorStudioOwner(authUser.email)) {
       registerStudioTokenRefresher(null);
-      setStudioSession(null);
-      setWorkspace(null);
+      if (!localPreviewActive) {
+        setStudioSession(null);
+        setWorkspace(null);
+      }
       return;
     }
 
@@ -287,7 +303,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
       cancelled = true;
       registerStudioTokenRefresher(null);
     };
-  }, [authLoading, authUser]);
+  }, [authLoading, authUser, localPreviewActive]);
 
   const attachRecapSubscription = useCallback(
     (job: MovieRecapJobClient) => {
@@ -320,8 +336,8 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
   );
 
   const refreshWorkspace = useCallback(async (tokenOverride?: string) => {
-    const tk = tokenOverride || studioSession?.token;
-    if (!tk) return;
+    const tk = tokenOverride !== undefined ? tokenOverride : studioSession?.token ?? '';
+    if (!studioSession && tokenOverride === undefined) return;
     setLoadingWorkspace(true);
     try {
       const data = await fetchStudioBootstrap(tk);
@@ -370,11 +386,13 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
   );
 
   useEffect(() => {
-    if (studioSession?.token) {
+    if (studioSession) {
       void refreshWorkspace(studioSession.token);
-      void refreshDriveQuota(false);
+      if (studioSession.token) {
+        void refreshDriveQuota(false);
+      }
     }
-  }, [studioSession?.token, refreshWorkspace, refreshDriveQuota]);
+  }, [studioSession, refreshWorkspace, refreshDriveQuota]);
 
   // Poll live recording elapsedSec & bytesWritten while a recording is active
   const hasActiveRecording = Boolean(
@@ -1391,7 +1409,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
     );
   }
 
-  if (!isOwner || !studioSession) {
+  if (!hasStudioAccess || !studioSession) {
     return (
       <div className="h-[100dvh] bg-[#090A0F] text-white flex items-center justify-center p-6">
         <div className="bg-[#11131C] border border-white/[0.08] rounded-xl p-6 max-w-md w-full space-y-4">
@@ -1445,6 +1463,29 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
               Volver a RiffanTV
             </button>
           </div>
+
+          {canUseLocalPreview && (
+            <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2">
+              <span className="text-[11px] text-zinc-400">
+                Entorno preview detectado
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalPreviewActive(true);
+                  setStudioSession({
+                    token: '',
+                    mediaToken: '',
+                    email: 'preview-local@riffan.studio',
+                    exp: Date.now() + 12 * 3600 * 1000,
+                  });
+                }}
+                className="h-8 px-3 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-[11px] font-semibold text-cyan-100 cursor-pointer"
+              >
+                Preview Local Seguro
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -1717,6 +1758,7 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
           <StudioSourceBrowser
             workspace={workspace}
             mediaToken={studioSession.mediaToken}
+            studioToken={studioSession.token}
             busyActionLabel={busyActionLabel}
             buildStudioAssetUrl={(assetId, kind) => buildAssetUrl(assetId, kind)}
             onAddClipToTimeline={handleAddClipToTimeline}
@@ -1883,6 +1925,11 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             cropMode={exportSettings.cropMode}
             scorebug={exportSettings.scorebug}
             onCaptureSnapshot={handleCaptureSnapshot}
+            studioToken={studioSession.token}
+            onBroadcastAssetCreated={(_asset, notice) => {
+              void refreshWorkspace();
+              setStatusNotice({ type: 'info', text: notice });
+            }}
           />
 
           <StudioTimelineDock
@@ -1954,6 +2001,11 @@ export const CreatorStudioPage: React.FC<CreatorStudioPageProps> = ({
             activeTab={inspectorTab}
             onChangeTab={setInspectorTab}
             selectedClip={selectedClip}
+            studioToken={studioSession.token}
+            onBroadcastAssetCreated={(_asset, notice) => {
+              void refreshWorkspace();
+              setStatusNotice({ type: 'info', text: notice });
+            }}
             clipsCount={clips.length}
             totalTimelineSec={totalTimelineSec}
             onUpdateSelectedClip={handleUpdateSelectedClip}

@@ -6,7 +6,7 @@ import type {
   SportsMatch,
 } from '../types';
 
-import { isFirstTeamBarcaOrMadridMatch } from '../components/home/barcaMadridHomeHelper';
+import { isFirstTeamBarcaOrMadridMatch } from '../components/home/homeBundle';
 import {
   formatLocalDateKey,
   formatLocalKickoffTime,

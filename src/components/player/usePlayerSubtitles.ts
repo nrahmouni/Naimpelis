@@ -6,12 +6,18 @@ import {
   parseSubtitleText,
   translateSubtitleCues,
 } from '../../utils/subtitles';
+import {
+  attachJassubSubtitleRenderer,
+  isAssOrSsaSubtitle,
+  type JassubRendererHandle,
+} from './jassubSubtitleEngine';
 
 interface UsePlayerSubtitlesParams {
   videoState: VideoState;
   lang: AppLanguage;
   showTransientToast: (msg: string) => void;
   onResetMenus: () => void;
+  videoRef?: React.MutableRefObject<HTMLVideoElement | null>;
 }
 
 export function usePlayerSubtitles({
@@ -19,14 +25,18 @@ export function usePlayerSubtitles({
   lang,
   showTransientToast,
   onResetMenus,
+  videoRef,
 }: UsePlayerSubtitlesParams) {
   const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrackItem[]>([]);
   const [activeSubId, setActiveSubId] = useState<string>('off');
   const [parsedCues, setParsedCues] = useState<ParsedSubtitleCue[]>([]);
+  const [activeAssContent, setActiveAssContent] = useState<string | null>(null);
+  const [jassubActive, setJassubActive] = useState<boolean>(false);
   const [subtitleOffsetSec, setSubtitleOffsetSec] = useState<number>(0);
   const [subtitleSize, setSubtitleSize] = useState<'sm' | 'md' | 'lg'>('sm');
   const [isTranslatingSubtitles, setIsTranslatingSubtitles] = useState<boolean>(false);
   const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
+  const jassubHandleRef = useRef<JassubRendererHandle | null>(null);
   const autoLoadedKeyRef = useRef<string>('');
   const manualSelectionRef = useRef<boolean>(false);
   const prevMediaKeyRef = useRef<string>('');
@@ -40,8 +50,53 @@ export function usePlayerSubtitles({
   const onResetMenusRef = useRef(onResetMenus);
   onResetMenusRef.current = onResetMenus;
 
+  // Mount/unmount JASSUB WebAssembly Worker renderer for .ass/.ssa cinema & anime subtitles
+  useEffect(() => {
+    const videoEl = videoRef?.current ?? null;
+    if (!activeAssContent || activeSubId === 'off' || !videoEl) {
+      if (jassubHandleRef.current) {
+        jassubHandleRef.current.destroy();
+        jassubHandleRef.current = null;
+      }
+      setJassubActive(false);
+      return;
+    }
+    let cancelled = false;
+    void attachJassubSubtitleRenderer({
+      video: videoEl,
+      subContent: activeAssContent,
+      timeOffsetSec: subtitleOffsetSec,
+    }).then((handle) => {
+      if (cancelled) {
+        handle?.destroy();
+        return;
+      }
+      if (jassubHandleRef.current) {
+        jassubHandleRef.current.destroy();
+      }
+      jassubHandleRef.current = handle;
+      setJassubActive(Boolean(handle));
+    });
+    return () => {
+      cancelled = true;
+      if (jassubHandleRef.current) {
+        jassubHandleRef.current.destroy();
+        jassubHandleRef.current = null;
+      }
+      setJassubActive(false);
+    };
+  }, [activeAssContent, activeSubId, videoRef]);
+
+  useEffect(() => {
+    if (jassubHandleRef.current) {
+      jassubHandleRef.current.setTimeOffset(subtitleOffsetSec);
+    }
+  }, [subtitleOffsetSec]);
+
   useEffect(() => {
     return () => {
+      jassubHandleRef.current?.destroy();
+      jassubHandleRef.current = null;
       selectAbortRef.current?.abort();
       translateAbortRef.current?.abort();
       if (fileReaderRef.current && fileReaderRef.current.readyState === FileReader.LOADING) {
@@ -274,6 +329,7 @@ export function usePlayerSubtitles({
     if (trackId === 'off') {
       setActiveSubId('off');
       setParsedCues([]);
+      setActiveAssContent(null);
       return;
     }
 
@@ -281,16 +337,20 @@ export function usePlayerSubtitles({
     if (!found) {
       setActiveSubId('off');
       setParsedCues([]);
+      setActiveAssContent(null);
       return;
     }
 
     setActiveSubId(trackId);
     setParsedCues([]);
+    setActiveAssContent(null);
 
     if (found.rawContent) {
+      const isAss = isAssOrSsaSubtitle(found.rawContent, found.label || found.url);
+      if (isAss) setActiveAssContent(found.rawContent);
       const cues = parseSubtitleText(found.rawContent);
       if (reqId !== selectReqIdRef.current || trackCtrl.signal.aborted) return;
-      if (cues.length > 0) {
+      if (cues.length > 0 || isAss) {
         setParsedCues(cues);
         showTransientToast(
           pickLang(lang, {
@@ -379,36 +439,39 @@ export function usePlayerSubtitles({
     fileReaderRef.current = reader;
     reader.onload = () => {
       const content = String(reader.result || '');
+      const isAss = isAssOrSsaSubtitle(content, file.name);
       const cues = parseSubtitleText(content);
       const customId = `local-${Date.now()}`;
       const newTrack: SubtitleTrackItem = {
         id: customId,
         label: file.name.slice(0, 26),
-        lang: 'LOCAL',
+        lang: isAss ? 'ASS' : 'LOCAL',
         rawContent: content,
       };
       manualSelectionRef.current = true;
       selectReqIdRef.current += 1;
       selectAbortRef.current?.abort();
       setSubtitleTracks((prev) => [newTrack, ...prev]);
-      if (cues.length > 0) {
+      if (cues.length > 0 || isAss) {
         setActiveSubId(customId);
         setParsedCues(cues);
+        setActiveAssContent(isAss ? content : null);
         showTransientToast(
           pickLang(lang, {
-            es: `Subtítulos cargados (${cues.length} líneas)`,
-            ca: `Subtítols carregats (${cues.length} línies)`,
-            en: `Subtitles loaded (${cues.length} cues)`,
+            es: isAss ? 'Subtítulos .ASS/libass activados (WASM)' : `Subtítulos cargados (${cues.length} líneas)`,
+            ca: isAss ? 'Subtítols .ASS/libass activats (WASM)' : `Subtítols carregats (${cues.length} línies)`,
+            en: isAss ? '.ASS/libass subtitles enabled (WASM)' : `Subtitles loaded (${cues.length} cues)`,
           })
         );
       } else {
         setActiveSubId('off');
         setParsedCues([]);
+        setActiveAssContent(null);
         showTransientToast(
           pickLang(lang, {
-            es: 'El archivo no contiene subtítulos .SRT / .VTT válidos',
-            ca: 'El fitxer no conté subtítols .SRT / .VTT vàlids',
-            en: 'File contains no valid .SRT / .VTT cues',
+            es: 'El archivo no contiene subtítulos .SRT / .VTT / .ASS válidos',
+            ca: 'El fitxer no conté subtítols .SRT / .VTT / .ASS vàlids',
+            en: 'File contains no valid .SRT / .VTT / .ASS cues',
           })
         );
       }
@@ -446,6 +509,7 @@ export function usePlayerSubtitles({
     subtitleTracks,
     activeSubId,
     parsedCues,
+    jassubActive,
     subtitleOffsetSec,
     setSubtitleOffsetSec,
     subtitleSize,

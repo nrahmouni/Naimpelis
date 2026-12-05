@@ -9,6 +9,7 @@ import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from './lruCache.ts';
 import { assertSafeProxyUrl } from './ssrfGuard.ts';
 import { getSpainProxyDispatcherForTarget } from '../services/spainVpnGatewayService.ts';
+import { executeWithResilience } from '../services/providerCircuitBreaker.ts';
 
 const DNS_TTL_MS = 60_000;
 const dnsLookupCache = new LruTtlCache<string, LookupAddress[]>(300, DNS_TTL_MS);
@@ -459,6 +460,36 @@ function relaxedHttpsRequest(
 export interface StreamingFetchOptions extends RequestInit {
   timeoutMs?: number;
   allowTlsFallback?: boolean;
+  /** Enable Cockatiel circuit-breaker + bulkhead + exponential retry protection per upstream host */
+  resilient?: boolean;
+  resilienceBucket?: string;
+  maxAttempts?: number;
+}
+
+/**
+ * Convenience wrapper that executes streamingFetch through Cockatiel's
+ * Retry + Circuit Breaker + Bulkhead + Timeout pipeline keyed by hostname.
+ */
+export async function resilientStreamingFetch(
+  rawUrl: string,
+  init: StreamingFetchOptions = {}
+): Promise<Response> {
+  const parsed = new URL(rawUrl);
+  const bucket = init.resilienceBucket || `host:${parsed.hostname.toLowerCase()}`;
+  return executeWithResilience(
+    bucket,
+    ({ signal }) =>
+      streamingFetch(rawUrl, {
+        ...init,
+        resilient: false,
+        signal: init.signal ? AbortSignal.any([init.signal, signal]) : signal,
+      }),
+    {
+      timeoutMs: init.timeoutMs ?? 12_000,
+      maxAttempts: init.maxAttempts ?? 2,
+      enableRetry: (init.method || 'GET').toUpperCase() === 'GET' || (init.method || '').toUpperCase() === 'HEAD',
+    }
+  );
 }
 
 /**
@@ -470,6 +501,9 @@ export async function streamingFetch(
   rawUrl: string,
   init: StreamingFetchOptions = {}
 ): Promise<Response> {
+  if (init.resilient) {
+    return resilientStreamingFetch(rawUrl, init);
+  }
   const parsed = new URL(rawUrl);
   const timeoutMs = init.timeoutMs ?? 12_000;
   const signal = init.signal ?? AbortSignal.timeout(timeoutMs);

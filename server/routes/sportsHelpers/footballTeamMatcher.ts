@@ -10,7 +10,7 @@ import {
 import {
   getCuratedRbtvChannels,
   isDisallowedRbtvTrack,
-} from '../../services/rbtv/rbtvLiveCurator.ts';
+} from '../../services/serverServicesCompatBundle.ts';
 import type { SoccerLeagueFeedDef } from './sportsChannels247.ts';
 
 const COUNTRY_NAME_TO_ISO2: Record<string, string> = {

@@ -26,18 +26,18 @@ import { getPlatformMaxMultiScreens } from '../../hooks/playback/multiScreenHelp
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { SegmentedControl } from '../ui/DesignSystem';
-import { FootballMatchRow } from '../sports/FootballMatchRow';
+import { FootballMatchRow } from '../sports/sportsBundle';
 import {
   FootballMatchDetailSheet,
   TeamCrestImg,
   hasValidScore,
   toSportsMatch,
   type MatchSheetTab,
-} from '../sports/FootballMatchboardParts';
+} from '../sports/sportsBundle';
 import {
   matchesFootballSearchFilter,
   pickPreferredChannelIndex,
-} from '../sports/FootballMatchboardHelpers';
+} from '../sports/sportsBundle';
 import { ChampionsStandingsPanel } from './ChampionsStandingsPanel';
 
 export interface ChampionsHubMultiplexChannel {

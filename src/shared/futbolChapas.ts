@@ -1,4 +1,3 @@
-import { stepChapasPhysicsFrame } from "./chapasPhysicsAndAi.ts";
 
 export type ChapasTeamId = 'A' | 'B';
 export type ChapasFlagId = 'ar' | 'es' | 'br' | 'fr' | 'ma' | 'pt' | 'it' | 'de';
@@ -556,4 +555,189 @@ export function forfeitChapasMatch(state2, actorUserId, now = Date.now()) {
 }
 
 
-export * from "./chapasPhysicsAndAi.ts";
+export interface ChapasPhysicsStepResult {
+  anyMoving: boolean;
+  ballTouched: boolean;
+  goalScoredBy: ChapasTeamId | null;
+  capHitCount: number;
+  ballHitCount: number;
+}
+
+export function stepChapasPhysicsFrame(
+  caps: ChapasCap[],
+  ball: ChapasBall
+): ChapasPhysicsStepResult {
+  let anyMoving = false;
+  let ballTouched = false;
+  let goalScoredBy: ChapasTeamId | null = null;
+  let capHitCount = 0;
+  let ballHitCount = 0;
+
+  const FRICTION_CAP = 0.985;
+  const FRICTION_BALL = 0.988;
+  const STOP_EPSILON = 0.05;
+
+  for (const cap of caps) {
+    if (Math.abs(cap.vx) > 0 || Math.abs(cap.vy) > 0) {
+      cap.x += cap.vx;
+      cap.y += cap.vy;
+      cap.vx *= FRICTION_CAP;
+      cap.vy *= FRICTION_CAP;
+      if (Math.hypot(cap.vx, cap.vy) < STOP_EPSILON) {
+        cap.vx = 0;
+        cap.vy = 0;
+      } else {
+        anyMoving = true;
+      }
+
+      const minX = CHAPAS_PITCH_LEFT + CHAPAS_CAP_RADIUS;
+      const maxX = CHAPAS_PITCH_RIGHT - CHAPAS_CAP_RADIUS;
+      const minY = CHAPAS_PITCH_TOP + CHAPAS_CAP_RADIUS;
+      const maxY = CHAPAS_PITCH_BOTTOM - CHAPAS_CAP_RADIUS;
+
+      if (cap.x < minX) {
+        cap.x = minX;
+        cap.vx = -cap.vx * 0.7;
+      } else if (cap.x > maxX) {
+        cap.x = maxX;
+        cap.vx = -cap.vx * 0.7;
+      }
+      if (cap.y < minY) {
+        cap.y = minY;
+        cap.vy = -cap.vy * 0.7;
+      } else if (cap.y > maxY) {
+        cap.y = maxY;
+        cap.vy = -cap.vy * 0.7;
+      }
+    }
+  }
+
+  if (Math.abs(ball.vx) > 0 || Math.abs(ball.vy) > 0) {
+    ball.x += ball.vx;
+    ball.y += ball.vy;
+    ball.vx *= FRICTION_BALL;
+    ball.vy *= FRICTION_BALL;
+    ball.spinAngle = (ball.spinAngle + (ball.vx + ball.vy) * 0.1) % (Math.PI * 2);
+
+    if (Math.hypot(ball.vx, ball.vy) < STOP_EPSILON) {
+      ball.vx = 0;
+      ball.vy = 0;
+    } else {
+      anyMoving = true;
+    }
+
+    const isGoalX = ball.x >= CHAPAS_GOAL_LEFT && ball.x <= CHAPAS_GOAL_RIGHT;
+    if (isGoalX) {
+      if (ball.y < CHAPAS_PITCH_TOP - CHAPAS_BALL_RADIUS) {
+        goalScoredBy = 'B';
+      } else if (ball.y > CHAPAS_PITCH_BOTTOM + CHAPAS_BALL_RADIUS) {
+        goalScoredBy = 'A';
+      }
+    }
+
+    if (!goalScoredBy) {
+      const minX = CHAPAS_PITCH_LEFT + CHAPAS_BALL_RADIUS;
+      const maxX = CHAPAS_PITCH_RIGHT - CHAPAS_BALL_RADIUS;
+      const minY = CHAPAS_PITCH_TOP + CHAPAS_BALL_RADIUS;
+      const maxY = CHAPAS_PITCH_BOTTOM - CHAPAS_BALL_RADIUS;
+
+      if (ball.x < minX) {
+        ball.x = minX;
+        ball.vx = -ball.vx * 0.8;
+      } else if (ball.x > maxX) {
+        ball.x = maxX;
+        ball.vx = -ball.vx * 0.8;
+      }
+      if (!isGoalX) {
+        if (ball.y < minY) {
+          ball.y = minY;
+          ball.vy = -ball.vy * 0.8;
+        } else if (ball.y > maxY) {
+          ball.y = maxY;
+          ball.vy = -ball.vy * 0.8;
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < caps.length; i++) {
+    for (let j = i + 1; j < caps.length; j++) {
+      const c1 = caps[i];
+      const c2 = caps[j];
+      const dx = c2.x - c1.x;
+      const dy = c2.y - c1.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = CHAPAS_CAP_RADIUS * 2;
+      if (dist > 0 && dist < minDist) {
+        capHitCount++;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const overlap = (minDist - dist) / 2;
+        c1.x -= nx * overlap;
+        c1.y -= ny * overlap;
+        c2.x += nx * overlap;
+        c2.y += ny * overlap;
+
+        const kx = c1.vx - c2.vx;
+        const ky = c1.vy - c2.vy;
+        const p = 2 * (nx * kx + ny * ky) / 2;
+        c1.vx -= p * nx * 0.85;
+        c1.vy -= p * ny * 0.85;
+        c2.vx += p * nx * 0.85;
+        c2.vy += p * ny * 0.85;
+        anyMoving = true;
+      }
+    }
+  }
+
+  for (const cap of caps) {
+    const dx = ball.x - cap.x;
+    const dy = ball.y - cap.y;
+    const dist = Math.hypot(dx, dy);
+    const minDist = CHAPAS_CAP_RADIUS + CHAPAS_BALL_RADIUS;
+    if (dist > 0 && dist < minDist) {
+      ballTouched = true;
+      ballHitCount++;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const overlap = minDist - dist;
+      ball.x += nx * overlap;
+      ball.y += ny * overlap;
+
+      const relVx = ball.vx - cap.vx;
+      const relVy = ball.vy - cap.vy;
+      const dot = relVx * nx + relVy * ny;
+      if (dot < 0) {
+        ball.vx -= 1.6 * dot * nx;
+        ball.vy -= 1.6 * dot * ny;
+        cap.vx += 0.4 * dot * nx;
+        cap.vy += 0.4 * dot * ny;
+      }
+      anyMoving = true;
+    }
+  }
+
+  return { anyMoving, ballTouched, goalScoredBy, capHitCount, ballHitCount };
+}
+
+export function chooseChapasAiShot(state: FutbolChapasState): ChapasShotInput | null {
+  const myCaps = state.caps.filter((c) => c.team === state.activeTeam);
+  if (myCaps.length === 0) return null;
+
+  let bestCap = myCaps[0];
+  let minDist = Infinity;
+  for (const c of myCaps) {
+    const d = Math.hypot(state.ball.x - c.x, state.ball.y - c.y);
+    if (d < minDist) {
+      minDist = d;
+      bestCap = c;
+    }
+  }
+
+  const angle = Math.atan2(state.ball.y - bestCap.y, state.ball.x - bestCap.x);
+  return {
+    capId: bestCap.id,
+    angle,
+    power: 0.65,
+  };
+}

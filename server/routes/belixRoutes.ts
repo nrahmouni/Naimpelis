@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import type { Express, Request, Response } from 'express';
-import { parseBelixInventory } from '../services/belix/belixParser.ts';
+import { parseBelixInventory } from '../services/serverServicesCompatBundle.ts';
 import {
   addBelixBackupPortal,
   connectBelixSession,
@@ -13,7 +13,7 @@ import {
   removeBelixBackupPortal,
   resolveBelixManifest,
   resolveBelixSubPlaylist,
-} from '../services/belix/belixXtreamClient.ts';
+} from '../services/serverServicesCompatBundle.ts';
 import {
   decodeBelixInput,
   getBelixLiveOverview,

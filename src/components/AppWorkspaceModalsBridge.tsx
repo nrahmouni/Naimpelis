@@ -2,7 +2,7 @@ import React from 'react';
 import { FloatingRoomBubble } from './FloatingRoomBubble';
 import { AppGlobalModalsLayer } from './AppGlobalModalsLayer';
 import { SectionErrorBoundary } from './ui/SectionErrorBoundary';
-import { PinnedLiveMatchPill } from './liveMatch/PinnedLiveMatchPill';
+import { PinnedLiveMatchPill } from './liveMatch/liveMatchBundle';
 import type { useAppController } from '../hooks/useAppController';
 
 export interface AppWorkspaceModalsBridgeProps {

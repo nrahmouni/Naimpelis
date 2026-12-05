@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEmptyLabState, deriveUserCodeFromSeed, USER_CODE_REGEX } from '../../../shared/reactLabMerge';
-import { BOOTCAMP_SESSIONS } from '../data/bootcampCurriculum';
-import { CHALLENGES_CATALOG } from '../data/challengesPart2';
+import { BOOTCAMP_SESSIONS } from '../reactLabCoreBundle';
+import { CHALLENGES_CATALOG } from '../reactLabCoreBundle';
 import { computeRealAnalyticsSummary } from './analyticsAggregator';
 import {
   buildHomeGuidance,

@@ -16,7 +16,7 @@ import {
 } from '../extractors/httpHelpers.ts';
 import { extractLiveSportsHlsDirect, sniffStreamWithHeadless, verifyM3u8HasCleanVideoFrame } from '../extractors/sportsExtractor.ts';
 import { isElahmadUrl, resolveElahmadChannelToHls } from '../extractors/elahmadExtractor.ts';
-import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
+import { SPANISH_TDT_CHANNELS } from '../data/catalogDataBundle.ts';
 import {
   applySyncedStreamsToChannels,
   getIptvSyncMeta,
@@ -30,7 +30,7 @@ import {
   getIptvChannelById,
   invalidateIptvChannelCache,
   onIptvCacheInvalidated,
-} from './iptvHelpers/iptvChannelRegistry.ts';
+} from './routeHelpersBundle.ts';
 import {
   getCachedFamelackWorldChannels,
   refreshFamelackAndWorldCatalog,
@@ -39,8 +39,8 @@ import {
   getBelixLiveChannels,
   isAnyBelixConnected,
   resolveBelixManifest,
-} from '../services/belix/belixXtreamClient.ts';
-import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
+} from '../services/serverServicesCompatBundle.ts';
+import { getCuratedRbtvChannels } from '../services/serverServicesCompatBundle.ts';
 import {
   getAllWarmProviderCatalogs,
   getUnifiedBestQualityLiveChannels,
@@ -79,7 +79,7 @@ import {
   trimLiveDvrManifestForIptv,
   unwrapMasterPlaylistForIptv,
   verifyIptvMediaManifestSegments,
-} from './iptvHelpers/iptvMediaHelpers.ts';
+} from './routeHelpersBundle.ts';
 
 export function getLiveVoiceChannels() {
   const merged = applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS);

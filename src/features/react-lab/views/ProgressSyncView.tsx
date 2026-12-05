@@ -4,7 +4,7 @@ import type {
   GoogleAccountBinding,
   ReactLabPersistedState,
 } from '../../../shared/reactLabMerge';
-import { GoogleSignInButton } from '../components/GoogleSignInButton';
+import { GoogleSignInButton } from '../reactLabCoreBundle';
 import type { ChallengeScenario, SyncStatusBadge } from '../types';
 
 interface ProgressSyncViewProps {

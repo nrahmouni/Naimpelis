@@ -7,7 +7,7 @@ import {
   BOOTCAMP_SESSIONS,
   type BootcampActivitySpec,
   type BootcampSessionSpec,
-} from '../data/bootcampCurriculum';
+} from '../reactLabCoreBundle';
 import type { ChallengeScenario, LabTabId } from '../types';
 import type { AnalyticsSummary } from './analyticsAggregator';
 import { stripBootcampSessionPrefix } from './navigationModel';

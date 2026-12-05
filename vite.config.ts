@@ -3,7 +3,14 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react({
+      babel: {
+        plugins: [['babel-plugin-react-compiler', { target: '19' }]],
+      },
+    }),
+    tailwindcss(),
+  ],
   server: {
     port: 3000,
     host: '0.0.0.0',
@@ -28,8 +35,18 @@ export default defineConfig({
           if (id.includes('/three/') || id.includes('/@react-three/')) return 'vendor-3d';
           if (id.includes('/pixi.js/') || id.includes('/@pixi/')) return 'vendor-pixi';
           if (id.includes('/monaco-editor/') || id.includes('/@monaco-editor/')) return 'vendor-monaco';
-          if (id.includes('/hls.js/')) return 'vendor-hls';
+          if (id.includes('/hls.js/') || id.includes('/shaka-player/') || id.includes('/mpegts.js/')) return 'vendor-hls';
           if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'vendor-firebase';
+          if (
+            id.includes('/@base-ui/') ||
+            id.includes('/@number-flow/') ||
+            id.includes('/vaul/') ||
+            id.includes('/sileo/') ||
+            id.includes('/embla-carousel') ||
+            id.includes('/nuqs/')
+          ) {
+            return 'vendor-2026-ui';
+          }
           if (id.includes('/motion/') || id.includes('/framer-motion/') || id.includes('/gsap/')) {
             return 'vendor-motion';
           }

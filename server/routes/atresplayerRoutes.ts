@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import { parseAtresplayerInventory } from '../services/atresplayer/atresplayerParser.ts';
+import { parseAtresplayerInventory } from '../services/serverServicesCompatBundle.ts';
 import {
   decodeAtresplayerInput,
   getAtresplayerOverview,

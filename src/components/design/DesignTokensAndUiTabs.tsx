@@ -35,7 +35,7 @@ import {
 import { triggerHaptic } from '../../utils/haptics';
 import { FlagBadgeSvg, type FlagCode } from '../ui/LanguageBadge';
 import * as RiffanIcons from '../ui/RiffanIcons';
-import { WORLD_SPECS, WorldEmblemTile, type WorldPortalKind } from '../home/WorldPortalTransition';
+import { WORLD_SPECS, WorldEmblemTile, type WorldPortalKind } from '../home/homeBundle';
 
 const THEME_OPTIONS: Array<{ id: AppTheme; label: string; desc: string }> = [
   { id: 'obsidian', label: 'Obsidian (Oficial)', desc: '#08080C · Electric Violet + Cyan' },

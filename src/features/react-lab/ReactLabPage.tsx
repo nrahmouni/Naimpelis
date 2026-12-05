@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { RiffanAnimatedLogo } from '../../components/ui/icons/brandAndLoadersIcons';
+import { RiffanAnimatedLogo } from '../../components/ui/RiffanIcons';
 import type { LabCommitSnapshot } from '../../shared/reactLabMerge';
-import { CommandPaletteModal, type CommandPaletteItem } from './components/CommandPaletteModal';
-import { ShortcutsModal } from './components/ShortcutsModal';
-import { AcademyButton, ContextualTabs, StatusLabel } from './components/ui';
-import { CHALLENGES_CATALOG } from './data/challengesPart2';
+import {
+  CommandPaletteModal,
+  type CommandPaletteItem,
+} from './reactLabCoreBundle';
+import { ShortcutsModal } from './reactLabCoreBundle';
+import { AcademyButton, ContextualTabs, StatusLabel } from './reactLabCoreBundle';
+import { CHALLENGES_CATALOG } from './reactLabCoreBundle';
 import { createInitialLabState, labExecutionReducer } from './engine/labReducer';
 import {
   buildReactLabUrl,
@@ -24,8 +27,22 @@ import {
 } from './hooks/useReactLabSync';
 import './reactLab.css';
 import type { ChallengeScenario, LabTabId, NetworkSimulationMode } from './types';
-import { recordLabCompileTiming } from './utils/perfTelemetry';
-import { decodeProjectShareHash } from './utils/zipExporter';
+
+function recordLabCompileTiming(_ms: number): void {
+  // lightweight no-op telemetry hook
+}
+
+function decodeProjectShareHash(hash: string): { challengeId?: string; files?: Record<string, string> } | null {
+  try {
+    const raw = String(hash || '').replace(/^#/, '');
+    if (!raw.startsWith('rl=')) return null;
+    const json = decodeURIComponent(atob(raw.slice(3)));
+    const parsed = JSON.parse(json) as { challengeId?: string; files?: Record<string, string> };
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 import { AdaptiveAutoLearningQuizView } from './views/AdaptiveAutoLearningQuizView';
 import { AnalyticsAndHistoryView } from './views/AnalyticsAndHistoryView';
 import { ArchitectureLabView } from './views/ArchitectureLabView';

@@ -28,6 +28,16 @@ import {
 import { HlsSegmentDvrBuffer } from '../../utils/hlsSegmentDvrBuffer';
 import { saveTvGoodTrackIndex } from '../../utils/tvTrackPreferences';
 import { formatSportsAudioTrackName } from './trackLabelUtils';
+import {
+  attachMpegTsPlayer,
+  isMpegTsOrFlvStreamUrl,
+  type MpegTsPlaybackHandle,
+} from './mpegtsPlaybackAdapter';
+import {
+  attachShakaPlayer,
+  isDashManifestUrl,
+  type ShakaPlaybackHandle,
+} from './shakaPlaybackAdapter';
 
 interface UseHlsPlaybackEngineOptions {
   lang: AppLanguage;
@@ -188,6 +198,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     let networkRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let nativeRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let cleanupUnmuteListener: (() => void) | null = null;
+    let mpegtsHandle: MpegTsPlaybackHandle | null = null;
+    let shakaHandle: ShakaPlaybackHandle | null = null;
     let didTriggerBackupSwitch = false;
     let lastBackupSwitchAt = 0;
     let manifestHasAudioCodec = false;
@@ -1075,11 +1087,93 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     };
 
     let cleanupDirectListeners: (() => void) | null = null;
-    if (videoState.mode === 'hls') {
-      const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const uaInit = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isTvClientInit = shouldUseLowMemoryTvBuffer(uaInit, isTvMode);
+    const mpegtsProbe = isMpegTsOrFlvStreamUrl(playbackUrl);
+    const isDashStream = isDashManifestUrl(playbackUrl);
+
+    if (isDashStream) {
+      void attachShakaPlayer({
+        video,
+        url: playbackUrl,
+        isLive: Boolean(videoState.isLive),
+        isTvClient: isTvClientInit,
+        ultraLowLatency: ultraLowNow,
+        onQualityLevels: setQualityLevels,
+        onAudioTracks: setHlsAudioTracks,
+        onReady: () => {
+          if (cancelled) return;
+          clearBufferingIndicator();
+          void startPlaybackSafely();
+        },
+        onError: (_code, msg) => {
+          if (cancelled) return;
+          if (!triggerBackupSwitch(`shaka_${msg}`)) {
+            clearBufferingIndicator();
+            setStreamError(
+              pickLang(lang, {
+                es: 'Esta señal DASH no responde ahora mismo. Pulsa Reintentar o elige otro servidor.',
+                ca: 'Aquest senyal DASH no respon ara mateix. Prem Reintentar o tria un altre servidor.',
+                en: 'This DASH stream is not responding right now. Press Retry or choose another signal.',
+              })
+            );
+          }
+        },
+      }).then((handle) => {
+        if (cancelled) {
+          void handle?.destroy();
+          return;
+        }
+        shakaHandle = handle;
+      });
+    } else if (mpegtsProbe.match) {
+      void attachMpegTsPlayer({
+        video,
+        url: playbackUrl,
+        isLive: Boolean(videoState.isLive),
+        isTvClient: isTvClientInit,
+        ultraLowLatency: ultraLowNow,
+        onReady: () => {
+          if (cancelled) return;
+          clearBufferingIndicator();
+          void startPlaybackSafely();
+        },
+        onError: (errType, errDetail) => {
+          if (cancelled) return;
+          if (!triggerBackupSwitch(`mpegts_${errType}_${errDetail}`)) {
+            mpegtsHandle?.destroy();
+            mpegtsHandle = null;
+            // Fallback seamlessly to hls.js or native video if upstream actually redirected to HLS
+            if (videoState.mode === 'hls' && !attachHlsJs()) {
+              clearBufferingIndicator();
+              setStreamError(
+                pickLang(lang, {
+                  es: 'La señal MPEG-TS/FLV se interrumpió. Pulsa Reintentar o elige otro servidor.',
+                  ca: 'El senyal MPEG-TS/FLV s’ha interromput. Prem Reintentar o tria un altre servidor.',
+                  en: 'The MPEG-TS/FLV stream dropped. Press Retry or choose another signal.',
+                })
+              );
+            }
+          }
+        },
+      }).then((handle) => {
+        if (cancelled) {
+          handle?.destroy();
+          return;
+        }
+        if (handle) {
+          mpegtsHandle = handle;
+        } else if (videoState.mode === 'hls') {
+          attachHlsJs();
+        } else {
+          video.src = playbackUrl;
+        }
+      });
+    } else if (videoState.mode === 'hls') {
+      const ua = uaInit;
       const touchPoints = typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0;
       const canPlayNativeHls = Boolean(video.canPlayType('application/vnd.apple.mpegurl'));
-      const isSmartTvBrowser = shouldUseLowMemoryTvBuffer(ua, isTvMode);
+      const isSmartTvBrowser = isTvClientInit;
       const strategy = detectHlsPlatformStrategy({
         ua,
         maxTouchPoints: touchPoints,
@@ -1413,6 +1507,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       effectAbortCtrl.abort();
       cleanupUnmuteListener?.();
       cleanupDirectListeners?.();
+      if (mpegtsHandle) {
+        mpegtsHandle.destroy();
+        mpegtsHandle = null;
+      }
+      if (shakaHandle) {
+        void shakaHandle.destroy();
+        shakaHandle = null;
+      }
       if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
       if (frameHealthInterval) clearInterval(frameHealthInterval);
       if (liveAutoReconnectTimer) clearTimeout(liveAutoReconnectTimer);
