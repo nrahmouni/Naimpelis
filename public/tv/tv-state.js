@@ -41,17 +41,17 @@ var TV_BELIX_SID_KEY = 'riffan_tv_belix_sid_v1';
 var TV_BAD_TRACKS_KEY = 'riffan_tv_bad_tracks_v1';
 var TV_GOOD_TRACK_KEY = 'riffan_tv_good_track_v1';
 var TV_BAD_TRACK_TTL_MS = 20 * 60 * 1000;
-var TV_HDR_PRESET_ORDER = ['auto', 'futbol', 'cine', 'sd', 'off'];
-var activeTvHdrPreset = 'auto';
-var savedTvHdrPreset = 'auto';
-var tvHdrManualOverride = false;
+var TV_HDR_PRESET_ORDER = ['off', 'cine', 'futbol', 'sd', 'auto'];
+var activeTvHdrPreset = 'off';
+var savedTvHdrPreset = 'off';
+var tvHdrManualOverride = true;
 var tvBelixSessionKey = '';
 try {
   var savedHdr = localStorage.getItem(TV_HDR_PRESET_KEY);
   if (savedHdr === 'auto' || savedHdr === 'futbol' || savedHdr === 'cine' || savedHdr === 'sd' || savedHdr === 'off') {
     activeTvHdrPreset = savedHdr;
     savedTvHdrPreset = savedHdr;
-    if (savedHdr !== 'auto') tvHdrManualOverride = true;
+    tvHdrManualOverride = (savedHdr !== 'auto');
   }
   var savedSid = localStorage.getItem(TV_BELIX_SID_KEY);
   if (savedSid) tvBelixSessionKey = String(savedSid);
@@ -573,7 +573,7 @@ function normalizeTvHdrPreset(preset) {
   if (preset === 'futbol' || preset === 'cine' || preset === 'sd' || preset === 'off' || preset === 'auto') {
     return preset;
   }
-  return 'auto';
+  return 'off';
 }
 
 function syncTvHdrButton() {
@@ -587,7 +587,7 @@ function syncTvHdrButton() {
     cine: 'hdrBtnCine',
     sd: 'hdrBtnSd'
   };
-  hdrBtn.textContent = tvT(keyMap[p] || 'hdrBtnAuto');
+  hdrBtn.textContent = tvT(keyMap[p] || 'hdrBtnOff');
   hdrBtn.className = p === 'off' ? 'tv-btn' : 'tv-btn hdr-active';
 }
 
@@ -605,11 +605,12 @@ function isSportsChannelOrTitle(titleStr, subStr, chObj) {
 }
 
 function resolveTvEffectiveHdrPreset(titleStr, subStr, chObj) {
-  if (savedTvHdrPreset === 'off') return 'off';
-  if (isSportsChannelOrTitle(titleStr, subStr, chObj)) {
+  // [04] Preserve Zero-Copy HW Video Overlay by default: never auto-enable filters when user preference is off.
+  if (savedTvHdrPreset === 'off' || !savedTvHdrPreset) return 'off';
+  if (savedTvHdrPreset === 'auto' && isSportsChannelOrTitle(titleStr, subStr, chObj)) {
     return 'futbol';
   }
-  return normalizeTvHdrPreset(savedTvHdrPreset || activeTvHdrPreset || 'auto');
+  return normalizeTvHdrPreset(savedTvHdrPreset || activeTvHdrPreset || 'off');
 }
 
 function applyTvHdrEnhancerPreset(preset, persist) {
@@ -620,40 +621,27 @@ function applyTvHdrEnhancerPreset(preset, persist) {
     tvHdrManualOverride = (p !== 'auto');
     try { localStorage.setItem(TV_HDR_PRESET_KEY, p); } catch (e) {}
   }
-  var isTizenTv = typeof isTizenDevice !== 'undefined' && Boolean(isTizenDevice);
-  var convolveEl = document.getElementById('tv-hdr-convolve-matrix');
-  var kernel = '0 0 0 0 1 0 0 0 0';
-  var cssFilter = '';
-  var svgPrefix = isTizenTv ? '' : 'url(#tv-hdr-convolve) ';
-  if (p === 'auto') {
-    kernel = '0 -0.10 0 -0.10 1.40 -0.10 0 -0.10 0';
-    cssFilter = svgPrefix + 'contrast(1.07) saturate(1.09) brightness(1.02)';
-  } else if (p === 'futbol') {
-    kernel = '0 -0.16 0 -0.16 1.64 -0.16 0 -0.16 0';
-    cssFilter = svgPrefix + 'contrast(1.12) saturate(1.16) brightness(1.03)';
-  } else if (p === 'cine') {
-    kernel = '0 -0.07 0 -0.07 1.28 -0.07 0 -0.07 0';
-    cssFilter = svgPrefix + 'contrast(1.12) saturate(1.06) brightness(1.01)';
-  } else if (p === 'sd') {
-    kernel = '0 -0.22 0 -0.22 1.88 -0.22 0 -0.22 0';
-    cssFilter = svgPrefix + 'contrast(1.11) saturate(1.13) brightness(1.02)';
-  }
-  if (convolveEl) {
-    try { convolveEl.setAttribute('kernelMatrix', kernel); } catch (e) {}
-  }
+  // [04] NEVER attach SVG feConvolveMatrix or CSS filters to <video> on Smart TV:
+  // CSS/SVG filters force GPU readback and destroy Zero-Copy Hardware Video Overlay (causing 15fps/dropped frames).
   if (videoEl && videoEl.style) {
     videoEl.style.filter = '';
     videoEl.style.webkitFilter = '';
-    if (cssFilter) {
-      videoEl.style.filter = cssFilter;
-      videoEl.style.webkitFilter = cssFilter;
-    }
+  }
+  var cssFilter = '';
+  if (p === 'auto') {
+    cssFilter = 'contrast(1.04) saturate(1.05)';
+  } else if (p === 'futbol') {
+    cssFilter = 'contrast(1.06) saturate(1.08)';
+  } else if (p === 'cine') {
+    cssFilter = 'contrast(1.06) saturate(1.03)';
+  } else if (p === 'sd') {
+    cssFilter = 'contrast(1.05) saturate(1.06)';
   }
   var wrapTargets = [ytWrap, embedWrap];
   for (var i = 0; i < wrapTargets.length; i++) {
     if (wrapTargets[i] && wrapTargets[i].style) {
-      wrapTargets[i].style.filter = cssFilter;
-      wrapTargets[i].style.webkitFilter = cssFilter;
+      wrapTargets[i].style.filter = p === 'off' ? '' : cssFilter;
+      wrapTargets[i].style.webkitFilter = p === 'off' ? '' : cssFilter;
     }
   }
   syncTvHdrButton();
@@ -902,33 +890,45 @@ function setServerReady(ready) {
   }
 }
 
+var sharedTvAudioCtx = null;
+
 function unlockAudio() {
-  try {
-    var AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (AudioCtx) {
-      var ctx = new AudioCtx();
-      if (ctx.resume) ctx.resume();
-      var osc = ctx.createOscillator();
-      var gain = ctx.createGain();
-      gain.gain.value = 0.001;
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(0);
-      osc.stop(ctx.currentTime + 0.04);
-    }
-  } catch (e) {}
+  // [12] Strictly idempotent AudioContext singleton — prevents exhausting Chromium/Tizen 6-instance AudioContext cap
+  if (!audioUnlocked) {
+    try {
+      var AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        if (!sharedTvAudioCtx) {
+          sharedTvAudioCtx = new AudioCtx();
+        }
+        if (sharedTvAudioCtx.state === 'suspended' && sharedTvAudioCtx.resume) {
+          sharedTvAudioCtx.resume();
+        }
+        var osc = sharedTvAudioCtx.createOscillator();
+        var gain = sharedTvAudioCtx.createGain();
+        gain.gain.value = 0.0001;
+        osc.connect(gain);
+        gain.connect(sharedTvAudioCtx.destination);
+        osc.start(0);
+        osc.stop(sharedTvAudioCtx.currentTime + 0.02);
+        osc.onended = function () {
+          try { osc.disconnect(); gain.disconnect(); } catch (eDisc) {}
+        };
+      }
+    } catch (e) {}
+  }
   try {
     if (videoEl) {
-      videoEl.muted = false;
-      videoEl.volume = currentVolume;
-      if (currentMode === 'hls' || currentMode === 'direct') {
+      if (videoEl.muted) videoEl.muted = false;
+      if (videoEl.volume !== currentVolume) videoEl.volume = currentVolume;
+      if ((currentMode === 'hls' || currentMode === 'direct') && videoEl.paused) {
         var p = videoEl.play();
         if (p && p.catch) p.catch(function () {});
       }
     }
   } catch (e) {}
   audioUnlocked = true;
-  unmuteBanner.style.display = 'none';
+  if (unmuteBanner) unmuteBanner.style.display = 'none';
   var btnAudio = document.getElementById('btn-unlock-audio');
   if (btnAudio) {
     btnAudio.className = 'tv-btn-primary unlocked';
@@ -1161,18 +1161,70 @@ function forceHardTvAppUpdate() {
 }
 window.forceHardTvAppUpdate = forceHardTvAppUpdate;
 
+// [16] Check OTA version once at boot and on visibility resume (throttled to 10 min) — no 45s polling loop.
+var lastTvOtaVisibilityCheckAt = Date.now();
 updateOtaStatusLabels(currentTvBuildSig);
 runTvVersionCheck(false);
 document.addEventListener('visibilitychange', function () {
-  if (document.visibilityState === 'visible') runTvVersionCheck(false);
+  if (document.visibilityState === 'visible' && Date.now() - lastTvOtaVisibilityCheckAt > 10 * 60 * 1000) {
+    lastTvOtaVisibilityCheckAt = Date.now();
+    runTvVersionCheck(false);
+  }
 });
-setInterval(function () {
-  runTvVersionCheck(false);
-}, 45 * 1000);
 
 // ===================================================================
 // PAIRING ENGINE (WORKS IN BACKGROUND)
 // ===================================================================
+var pairingPollBackoffMs = 2000;
+var pairingPollTimer = null;
+
+function schedulePairingFallbackPoll(delayMs) {
+  if (pairingPollTimer) {
+    clearTimeout(pairingPollTimer);
+    pairingPollTimer = null;
+  }
+  if (isPaired) return;
+  pairingPollTimer = setTimeout(runPairingFallbackPoll, delayMs);
+}
+
+function runPairingFallbackPoll() {
+  pairingPollTimer = null;
+  if (isPaired) return;
+  // [16] Pause HTTP polling completely when WebSocket is OPEN (event-driven pairing via WS).
+  if (pairingWs && pairingWs.readyState === 1 && pairingCode) {
+    pairingPollBackoffMs = 2000;
+    schedulePairingFallbackPoll(15000);
+    return;
+  }
+  if (!pairingCode) {
+    requestPairingCode(false);
+    schedulePairingFallbackPoll(2500);
+    return;
+  }
+  xhrJson('GET', '/api/tv/poll/' + encodeURIComponent(pairingCode), null, function (err, data) {
+    if (isPaired) return;
+    if (!err && data) {
+      if (data.paired && data.roomId) {
+        if (data.belixSessionKey) syncTvBelixSessionKey(data.belixSessionKey);
+        if (data.hdrPreset) applyTvHdrEnhancerPreset(data.hdrPreset, true);
+        enterRoomReceiver(
+          String(data.roomId),
+          String(data.roomName || ''),
+          String(data.tvAuthToken || ''),
+          String(data.claimedBy || tvT('yourPhone'))
+        );
+        return;
+      } else if (data.expired) {
+        requestPairingCode(true);
+      } else if (data.success) {
+        setServerReady(true);
+      }
+    }
+    pairingPollBackoffMs = Math.min(15000, Math.round(pairingPollBackoffMs * 1.6));
+    schedulePairingFallbackPoll(pairingPollBackoffMs);
+  });
+}
+
 function requestPairingCode(forceNew) {
   xhrJson(
     'POST',
@@ -1206,6 +1258,7 @@ function connectPairingWs() {
     pairingWs = ws;
     ws.onopen = function () {
       if (isPaired) return;
+      pairingPollBackoffMs = 2000;
       setServerReady(true);
       ws.send(
         JSON.stringify({
@@ -1239,32 +1292,13 @@ function connectPairingWs() {
       } catch (e) {}
     };
     ws.onclose = function () {
-      if (!isPaired) setTimeout(connectPairingWs, 3500);
+      if (!isPaired) {
+        pairingPollBackoffMs = 2000;
+        schedulePairingFallbackPoll(2000);
+        setTimeout(connectPairingWs, 3500);
+      }
     };
   } catch (e) {}
 }
 
-setInterval(function () {
-  if (isPaired) return;
-  if (!pairingCode) {
-    requestPairingCode(false);
-    return;
-  }
-  xhrJson('GET', '/api/tv/poll/' + encodeURIComponent(pairingCode), null, function (err, data) {
-    if (err || !data || isPaired) return;
-    if (data.paired && data.roomId) {
-      if (data.belixSessionKey) syncTvBelixSessionKey(data.belixSessionKey);
-      if (data.hdrPreset) applyTvHdrEnhancerPreset(data.hdrPreset, true);
-      enterRoomReceiver(
-        String(data.roomId),
-        String(data.roomName || ''),
-        String(data.tvAuthToken || ''),
-        String(data.claimedBy || tvT('yourPhone'))
-      );
-    } else if (data.expired) {
-      requestPairingCode(true);
-    } else if (data.success) {
-      setServerReady(true);
-    }
-  });
-}, 2000);
+schedulePairingFallbackPoll(2500);

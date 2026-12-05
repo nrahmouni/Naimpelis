@@ -289,22 +289,15 @@ function startLiveStallMonitor() {
       return;
     }
     var stalledElapsedMs = nowMs - videoStallStartedAt;
-    // Two gentle in-place HLS startLoad retries before ever switching away from a working channel
-    if (stalledElapsedMs >= 7000 && videoStallReconnectCount === 0) {
+    // [06] Tier-1 live stall ladder: quick 2.5s in-place nudge, instant 5s failover (no 22s–48s freeze)
+    if (stalledElapsedMs >= 2500 && videoStallReconnectCount === 0) {
       videoStallReconnectCount = 1;
       if (hlsInstance && typeof hlsInstance.startLoad === 'function') {
         try { hlsInstance.startLoad(); } catch (eLoad1) {}
       }
       return;
     }
-    if (stalledElapsedMs >= 14000 && videoStallReconnectCount === 1) {
-      videoStallReconnectCount = 2;
-      if (hlsInstance && typeof hlsInstance.startLoad === 'function') {
-        try { hlsInstance.startLoad(); } catch (eLoad2) {}
-      }
-      return;
-    }
-    var hardFreezeMs = isCurrentSignalLocked ? 22000 : 14000;
+    var hardFreezeMs = 5000;
     if (stalledElapsedMs >= hardFreezeMs) {
       videoStallStartedAt = 0;
       videoStallReconnectCount = 0;
@@ -313,7 +306,7 @@ function startLiveStallMonitor() {
       updateTvSignalLockBadge(false);
       triggerPlaybackFailover('Señal congelada');
     }
-  }, 1500);
+  }, 1000);
 }
 
 var tvVisualWatchdogTimer = null;
@@ -354,133 +347,10 @@ function isTvVisualInspectableChannel() {
 }
 
 function startLiveVisualWatchdog() {
+  // [10] Disabled client-to-server /api/verify/visual-health polling:
+  // Visual health probing is centralized server-side O(active_channels) with single-flight + 60s TTL,
+  // avoiding N-viewer FFmpeg CPU exhaustion on live matches.
   stopLiveVisualWatchdog();
-  // STRICT SIGNAL-LOCK: Once a signal is locked and playing cleanly, NEVER auto-switch away via visual heuristics.
-  if (tvSignalLocked && tvSignalLockedUrl === currentUrl) return;
-  if (!isTvVisualInspectableChannel() || !currentUrl) return;
-  if (tvVisualConfirmedUrl === currentUrl) return;
-
-  var watchUrl = currentUrl;
-  var watchSeq = tvVisualWatchdogSeq;
-  tvVisualWatchdogStartedAt = Date.now();
-  tvVisualSlateCountUrl = watchUrl;
-  tvVisualSlateCount = 0;
-
-  var scheduleCheck = function (delayMs) {
-    if (watchSeq !== tvVisualWatchdogSeq) return;
-    if (tvSignalLocked && tvSignalLockedUrl === watchUrl) return;
-    if (tvVisualWatchdogTimer) clearTimeout(tvVisualWatchdogTimer);
-    tvVisualWatchdogTimer = setTimeout(runCheck, delayMs);
-  };
-
-  var runCheck = function () {
-    if (watchSeq !== tvVisualWatchdogSeq || currentUrl !== watchUrl || activeScreen !== 'player') return;
-    if (tvSignalLocked && tvSignalLockedUrl === watchUrl) return;
-    if (Date.now() - tvVisualWatchdogStartedAt > 35000) return;
-
-    var ch = activeLiveChannel;
-    var tracks = ch && Array.isArray(ch.channels) ? ch.channels : [];
-    var curTr = tracks[activeLiveTrackIdx];
-    var activeSrc = (curTr && (curTr.sourceUrl || curTr.resolvedStreamUrl)) || watchUrl;
-    var payloadTracks = [];
-    if (tracks.length > 0) {
-      for (var i = 0; i < Math.min(tracks.length, 10); i++) {
-        var tr = tracks[i];
-        if (!tr) continue;
-        payloadTracks.push({
-          sourceUrl: tr.sourceUrl || tr.resolvedStreamUrl || tr.url || '',
-          resolvedStreamUrl: i === activeLiveTrackIdx ? watchUrl : undefined,
-          resolverType: tr.resolverType || 'tdt_hls'
-        });
-      }
-    } else {
-      payloadTracks.push({
-        sourceUrl: activeSrc,
-        resolvedStreamUrl: watchUrl,
-        resolverType: 'tdt_hls'
-      });
-    }
-
-    if (tvVisualWatchdogXhr) {
-      try { tvVisualWatchdogXhr.abort(); } catch (e) {}
-      tvVisualWatchdogXhr = null;
-    }
-
-    tvVisualWatchdogXhr = xhrJson(
-      'POST',
-      '/api/verify/visual-health',
-      { activeUrl: activeSrc, tracks: payloadTracks },
-      function (err, data) {
-        tvVisualWatchdogXhr = null;
-        if (watchSeq !== tvVisualWatchdogSeq || currentUrl !== watchUrl || activeScreen !== 'player') return;
-        if (tvSignalLocked && tvSignalLockedUrl === watchUrl) return;
-        if (err || !data || !data.success) {
-          if (Date.now() - tvVisualWatchdogStartedAt <= 35000) scheduleCheck(8000);
-          return;
-        }
-        var st = data.activeStatus || 'unknown';
-        if (st === 'live_match' || st === 'live_broadcast_other') {
-          tvVisualConfirmedUrl = watchUrl;
-          tvVisualSlateCount = 0;
-          return;
-        }
-        if (st === 'slate_waiting' && Date.now() - tvVisualWatchdogStartedAt <= 35000) {
-          tvVisualSlateCount = tvVisualSlateCountUrl === watchUrl ? tvVisualSlateCount + 1 : 1;
-          tvVisualSlateCountUrl = watchUrl;
-          if (tvVisualSlateCount < 2) {
-            scheduleCheck(1800);
-            return;
-          }
-          var targetIdx = data.recommendedSwitchIndex;
-          var targetUrl = data.recommendedSwitchUrl;
-          var nowMs = Date.now();
-          if (
-            typeof targetIdx === 'number' &&
-            targetIdx >= 0 &&
-            targetIdx < tracks.length &&
-            targetIdx !== activeLiveTrackIdx &&
-            targetUrl
-          ) {
-            var leftAt = tvVisualAutoSwitchedAt[activeSrc] || 0;
-            var enteredAt = tvVisualAutoSwitchedAt[targetUrl] || 0;
-            if (nowMs - leftAt > 120000 && nowMs - enteredAt > 120000) {
-              tvVisualAutoSwitchedAt[activeSrc] = nowMs;
-              tvVisualAutoSwitchedAt[targetUrl] = nowMs;
-              if (typeof showToast === 'function') {
-                showToast('Cartel en espera detectado · Cambiando a servidor en vivo');
-              }
-              if (isLocalPlayback && ch && typeof playTdtChannelOnTv === 'function') {
-                playTdtChannelOnTv(ch, targetIdx, true);
-              } else {
-                applyVideoState(
-                  {
-                    mode: /\.(mp4|mkv|webm)(\?|$)/i.test(targetUrl) ? 'direct' : 'hls',
-                    url: targetUrl,
-                    title: hudTitle.textContent,
-                    subtitle: hudSub.textContent,
-                    logoUrl: ch && ch.logoUrl ? ch.logoUrl : '',
-                    isPlaying: true,
-                    isLive: true,
-                    currentTime: 0,
-                    _internalFailover: true
-                  },
-                  true
-                );
-              }
-              return;
-            }
-          }
-          return;
-        }
-        tvVisualSlateCount = 0;
-        if (Date.now() - tvVisualWatchdogStartedAt <= 35000) {
-          scheduleCheck(st === 'unknown' ? 5000 : 12000);
-        }
-      }
-    );
-  };
-
-  scheduleCheck(3500);
 }
 
 function markVideoFrameActive() {
@@ -1223,7 +1093,8 @@ function applyVideoState(vs, forceReload) {
       nextUrl.indexOf('/api/belix/stream/') !== -1;
 
     var hls = new window.Hls({
-      enableWorker: !smartTv,
+      // [05] Always offload MPEG-TS demuxing to Web Worker when supported (keeps Smart TV D-Pad & UI at 60fps)
+      enableWorker: typeof Worker !== 'undefined',
       lowLatencyMode: false,
       startFragPrefetch: true,
       startPosition: isLive ? -1 : targetSec,
@@ -1236,19 +1107,20 @@ function applyVideoState(vs, forceReload) {
       maxBufferHole: 0.5,
       highBufferWatchdogPeriod: 2,
       nudgeOffset: 0.1,
-      nudgeMaxRetry: 10,
+      nudgeMaxRetry: 6,
       capLevelToPlayerSize: true,
       maxAudioFramesDrift: isLive ? 3 : 4,
       abrEwmaDefaultEstimate: smartTv ? 2400000 : (isLive ? 4500000 : 5500000),
-      manifestLoadingTimeOut: isDvbLive ? 12000 : 12000,
-      manifestLoadingMaxRetry: 4,
-      manifestLoadingRetryDelay: 250,
-      levelLoadingTimeOut: 12000,
-      levelLoadingMaxRetry: 4,
-      levelLoadingRetryDelay: 250,
-      fragLoadingTimeOut: 14000,
-      fragLoadingMaxRetry: 6,
-      fragLoadingRetryDelay: 300,
+      // [06] Aggressive Tier-1 HLS timeouts so dead edges fail over in <4s instead of 48s+
+      manifestLoadingTimeOut: isLive ? 3000 : 6000,
+      manifestLoadingMaxRetry: isLive ? 1 : 2,
+      manifestLoadingRetryDelay: 200,
+      levelLoadingTimeOut: isLive ? 3000 : 6000,
+      levelLoadingMaxRetry: isLive ? 1 : 2,
+      levelLoadingRetryDelay: 200,
+      fragLoadingTimeOut: isLive ? 4000 : 8000,
+      fragLoadingMaxRetry: isLive ? 2 : 3,
+      fragLoadingRetryDelay: 250,
       xhrSetup: function (xhr, url) {
         if (typeof tvBelixSessionKey === 'string' && tvBelixSessionKey && url && url.indexOf('/api/belix/') !== -1) {
           try { xhr.setRequestHeader('X-Belix-Session', tvBelixSessionKey); } catch (eHdr) {}
@@ -1259,15 +1131,10 @@ function applyVideoState(vs, forceReload) {
     hls.loadSource(nextUrl);
     hls.attachMedia(videoEl);
     hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
-      if (isLive && smartTv && (!videoEl.videoWidth || videoEl.readyState < 2)) {
-        scheduleVideoWatchdog(10500);
+      if (isLive && (!videoEl.videoWidth || videoEl.readyState < 2)) {
+        scheduleVideoWatchdog(6000);
       }
       playVideoSafely(targetSec, shouldPlay);
-    });
-    hls.on(window.Hls.Events.FRAG_LOADING, function () {
-      if (isLive && smartTv && (!videoEl.videoWidth || videoEl.readyState < 2)) {
-        scheduleVideoWatchdog(12000);
-      }
     });
     var nonFatalMediaErrors = 0;
     var nonFatalNetErrors = 0;

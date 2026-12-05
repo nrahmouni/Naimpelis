@@ -44,6 +44,17 @@ import {
   probeVisualStreamHealth,
   type VisualVerifyResult,
 } from './visualStreamVerifier.ts';
+import { LruTtlCache } from '../utils/lruCache.ts';
+import { verifyControlApiCaller } from './mediaTokenService.ts';
+
+interface CachedPreplayOutcome {
+  status: number;
+  body: Record<string, unknown>;
+  cachedAt: number;
+}
+
+const preplayHotCache = new LruTtlCache<string, CachedPreplayOutcome>(300, 15_000);
+const inFlightPreplayMap = new Map<string, Promise<CachedPreplayOutcome>>();
 
 export interface PrePlaybackVerificationResult {
   signalVerified: boolean;
@@ -893,6 +904,9 @@ export async function runPrePlaybackVerification(opts: {
 
 export function registerPrePlaybackRoutes(app: Express): void {
   app.post(['/api/verify/preplay', '/api/live/resolve-best'], async (req: Request, res: Response) => {
+    if (!verifyControlApiCaller(req)) {
+      return res.status(403).json({ success: false, error: 'Unauthorized origin or session' });
+    }
     try {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       const channelId = String(body.channelId || '').trim();
@@ -950,6 +964,24 @@ export function registerPrePlaybackRoutes(app: Express): void {
         /\b(?:tizen|smart-tv|smarttv|web0s|webos|netcast|vidaa|google\s*tv|android\s*tv)\b/i.test(
           String(req.headers['user-agent'] || '')
         );
+
+      const preferSelectedSignal = Boolean(body.preferSelectedSignal);
+      const flightCacheKey = `${channelId || rawTracks[0].sourceUrl}|${preferLang}|${isTvClient ? 'tv' : 'web'}|${preferSelectedSignal ? 'sel1' : 'sel0'}|${belixSessionKey === 'default' ? 'def' : belixSessionKey.slice(0, 12)}`;
+
+      // Hot cache fast-path (<5ms) so zapping never blocks on FFprobe/network probes when warm
+      const cachedHot = !body.force ? preplayHotCache.get(flightCacheKey) : undefined;
+      if (cachedHot) {
+        return res.status(cachedHot.status).json(cachedHot.body);
+      }
+
+      // Single-flight deduplication: 1,000 viewers tuning in at kickoff share 1 probe execution
+      const existingFlight = inFlightPreplayMap.get(flightCacheKey);
+      if (existingFlight) {
+        const shared = await existingFlight;
+        return res.status(shared.status).json(shared.body);
+      }
+
+      const runCoalescedPreplay = async (): Promise<CachedPreplayOutcome> => {
       const belixConnectedNow = isAnyBelixConnected(belixSessionKey);
 
       const candidateIndices = rawTracks
@@ -974,7 +1006,6 @@ export function registerPrePlaybackRoutes(app: Express): void {
         candidateIndices.length > 0
           ? candidateIndices
           : rawTracks.map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }));
-      const preferSelectedSignal = Boolean(body.preferSelectedSignal);
       const scoredWorking = [...workingBase].map((entry) => {
         const src = String(entry.tr.sourceUrl || '');
         const lbl = String(entry.tr.label || '');
@@ -1293,74 +1324,27 @@ export function registerPrePlaybackRoutes(app: Express): void {
           });
       });
 
-      // Verify real frame motion on Antena 3 / laSexta AND live sports events so frozen waiting slates never win
+      // Non-blocking background visual check: NEVER block zapping first-frame on FFmpeg decoding.
+      // Previously cached visual results are still used immediately in ranking below, while fresh
+      // probes run asynchronously in the background for the channel (single-flight O(channels)).
       if (
         !process.env.VITEST &&
         (isFlagshipAtresmedia || isLiveSportsEvent) &&
         aliveMatches.length > 0
       ) {
-        const preVisPool = rankVerifiedSignals(
-          aliveMatches.map((m) => ({
-            ...m,
-            langVerified: m.verification.langVerified,
-            signalLatencyMs: m.verification.signalLatencyMs,
-            qualityScore: m.verification.qualityScore,
-            height: m.verification.height,
-            macroblockErrors: m.verification.macroblockErrors,
-            mseIncompatible: m.verification.mseIncompatible,
-            videoCodec: m.verification.videoCodec,
-            audioCodec: m.verification.audioCodec,
-            epgVerified: m.verification.epgVerified,
-            epgMatched: m.verification.epgMatched,
-            isWarmServer: isWarmProviderTrack(m.tr),
-            isOfficialTdt: isOfficialTdtTrack(m.tr),
-            isScraperFallback: isScraperTrack(m.tr),
-          })),
-          { tvMode: isTvClient }
-        );
-        const preVisTargets = preVisPool.slice(0, isTvClient ? 4 : 5);
-        const firstRoundBudgetMs = Math.max(
-          2_800,
-          Math.min(5_400, 10_800 - (Date.now() - routeStartedAt))
-        );
-
-        const firstRound = await Promise.race([
-          Promise.all(
-            preVisTargets.map((cand) =>
-              probeVisualStreamHealth({
-                sourceUrl: cand.tr.sourceUrl,
-                resolvedStreamUrl: cand.resolvedStreamUrl || cand.tr.sourceUrl,
-                resolverType: cand.tr.resolverType,
-              }).catch(() => null)
-            )
-          ),
-          new Promise<null>((r) => setTimeout(() => r(null), firstRoundBudgetMs)),
-        ]);
-
-        // If any checked tracks were slates/unknown and no confirmed live_match was found yet, probe remaining tracks too
-        const hasConfirmedLiveMatch =
-          Array.isArray(firstRound) && firstRound.some((vr) => vr?.status === 'live_match');
-        const hasSlateOrUnresolved =
-          !Array.isArray(firstRound) ||
-          firstRound.some((vr) => !vr || vr.status === 'slate_waiting' || vr.status === 'unknown');
-        if (!hasConfirmedLiveMatch && hasSlateOrUnresolved && preVisPool.length > preVisTargets.length) {
-          const restTargets = preVisPool.slice(preVisTargets.length, preVisTargets.length + 5);
-          await Promise.race([
-            Promise.all(
-              restTargets.map((cand) =>
-                probeVisualStreamHealth({
-                  sourceUrl: cand.tr.sourceUrl,
-                  resolvedStreamUrl: cand.resolvedStreamUrl || cand.tr.sourceUrl,
-                  resolverType: cand.tr.resolverType,
-                }).catch(() => null)
-              )
-            ),
-            new Promise<null>((r) => setTimeout(() => r(null), 3_000)),
-          ]);
-        }
+        const bgTargets = aliveMatches.slice(0, 2);
+        setImmediate(() => {
+          for (const cand of bgTargets) {
+            void probeVisualStreamHealth({
+              sourceUrl: cand.tr.sourceUrl,
+              resolvedStreamUrl: cand.resolvedStreamUrl || cand.tr.sourceUrl,
+              resolverType: cand.tr.resolverType,
+            }).catch(() => null);
+          }
+        });
       }
 
-      await Promise.race([epgPromise, new Promise<void>((r) => setTimeout(r, 400))]);
+      await Promise.race([epgPromise, new Promise<void>((r) => setTimeout(r, 250))]);
       const finalEpgRes = verifyEpgProgramMatch({
         channelId,
         channelName,
@@ -1370,19 +1354,23 @@ export function registerPrePlaybackRoutes(app: Express): void {
 
       if (timedOutWithoutWinner && aliveMatches.length === 0) {
         const allTimedOut = allEvaluated.length === 0 || allEvaluated.every((r) => r.wrapperTimedOut);
-        return res.status(allTimedOut ? 504 : 404).json({
-          success: false,
-          discardedTrackUrls: allEvaluated
-            .filter((r) => !r.alive)
-            .map((r) => r.tr.sourceUrl),
-          error: allTimedOut
-            ? 'Tiempo de espera agotado al verificar la señal en origen.'
-            : sanitizeSignalErrorReason(
-                allEvaluated[0]?.verification.signalReason ||
-                  'Ninguna señal superó la comprobación previa.'
-              ),
-          verification: null,
-        });
+        return {
+          status: allTimedOut ? 504 : 404,
+          cachedAt: Date.now(),
+          body: {
+            success: false,
+            discardedTrackUrls: allEvaluated
+              .filter((r) => !r.alive)
+              .map((r) => r.tr.sourceUrl),
+            error: allTimedOut
+              ? 'Tiempo de espera agotado al verificar la señal en origen.'
+              : sanitizeSignalErrorReason(
+                  allEvaluated[0]?.verification.signalReason ||
+                    'Ninguna señal superó la comprobación previa.'
+                ),
+            verification: null,
+          },
+        };
       }
 
       const discardedSet = new Set<string>(
@@ -1519,42 +1507,67 @@ export function registerPrePlaybackRoutes(app: Express): void {
           }
         }
 
-        return res.json({
-          success: true,
-          selectedTrackIndex: primaryMatch.origIdx,
-          resolvedStreamUrl,
-          backupStreamUrl: backupMatch,
-          healthyBackupUrls,
-          discardedTrackUrls,
-          verification: primaryMatch.verification,
-        });
+        const okOutcome: CachedPreplayOutcome = {
+          status: 200,
+          cachedAt: Date.now(),
+          body: {
+            success: true,
+            selectedTrackIndex: primaryMatch.origIdx,
+            resolvedStreamUrl,
+            backupStreamUrl: backupMatch,
+            healthyBackupUrls,
+            discardedTrackUrls,
+            verification: primaryMatch.verification,
+          },
+        };
+        preplayHotCache.set(flightCacheKey, okOutcome);
+        return okOutcome;
       }
 
       if (slateRejected.length > 0) {
-        return res.status(404).json({
-          success: false,
-          code: 'slate_waiting',
-          discardedTrackUrls,
-          error: 'Todas las fuentes están en cartel de espera («La transmisión comenzará pronto») sin emisión en directo activa.',
-          verification: slateRejected[0]?.verification || null,
-        });
+        return {
+          status: 404,
+          cachedAt: Date.now(),
+          body: {
+            success: false,
+            code: 'slate_waiting',
+            discardedTrackUrls,
+            error: 'Todas las fuentes están en cartel de espera («La transmisión comenzará pronto») sin emisión en directo activa.',
+            verification: slateRejected[0]?.verification || null,
+          },
+        };
       }
 
       const firstSignalFail = allEvaluated[0]?.verification || null;
-      return res.status(404).json({
-        success: false,
-        discardedTrackUrls,
-        error: sanitizeSignalErrorReason(
-          firstSignalFail?.signalReason || 'Ninguna señal superó la comprobación previa.'
-        ),
-        verification: firstSignalFail,
+      return {
+        status: 404,
+        cachedAt: Date.now(),
+        body: {
+          success: false,
+          discardedTrackUrls,
+          error: sanitizeSignalErrorReason(
+            firstSignalFail?.signalReason || 'Ninguna señal superó la comprobación previa.'
+          ),
+          verification: firstSignalFail,
+        },
+      };
+      };
+
+      const flightPromise = runCoalescedPreplay().finally(() => {
+        inFlightPreplayMap.delete(flightCacheKey);
       });
+      inFlightPreplayMap.set(flightCacheKey, flightPromise);
+      const finalOutcome = await flightPromise;
+      return res.status(finalOutcome.status).json(finalOutcome.body);
     } catch {
       return res.status(500).json({ success: false, error: 'Error al verificar la señal y la guía TV.' });
     }
   });
 
   app.post('/api/verify/visual-health', async (req: Request, res: Response) => {
+    if (!verifyControlApiCaller(req)) {
+      return res.status(403).json({ success: false, error: 'Unauthorized origin or session' });
+    }
     try {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       const activeUrl = typeof body.activeUrl === 'string' ? body.activeUrl.trim() : '';

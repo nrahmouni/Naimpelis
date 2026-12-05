@@ -4,6 +4,7 @@ import zlib from 'zlib';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService.ts';
+import { signMediaProxyParams } from '../../services/mediaTokenService.ts';
 
 export const CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -198,7 +199,12 @@ export function buildHlsProxyUrl(
   originPrefix = ''
 ): string {
   const needsAac = transcodeAudio || isDvbHeadendStream(rawM3u8Url);
-  return `${originPrefix}/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(rawM3u8Url)}&referer=${encodeURIComponent(referer)}${needsAac ? '&aac=1' : ''}${originPrefix ? '&abs=1' : ''}`;
+  const { tok, exp } = signMediaProxyParams({
+    url: rawM3u8Url,
+    referer: referer || '',
+    aac: needsAac,
+  });
+  return `${originPrefix}/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(rawM3u8Url)}&referer=${encodeURIComponent(referer)}${needsAac ? '&aac=1' : ''}${originPrefix ? '&abs=1' : ''}&exp=${exp}&tok=${encodeURIComponent(tok)}`;
 }
 
 export function buildTsProxyUrl(
@@ -212,7 +218,12 @@ export function buildTsProxyUrl(
     /\/segs\/[^/]+\/init\./i.test(rawMediaUrl);
   const ext = isMp4Segment ? 'segment.m4s' : 'segment.ts';
   const needsAac = !isMp4Segment && (transcodeAudio || isDvbHeadendStream(rawMediaUrl));
-  return `${originPrefix}/api/ts-proxy/${ext}?url=${encodeURIComponent(rawMediaUrl)}&referer=${encodeURIComponent(referer)}${needsAac ? '&aac=1' : ''}`;
+  const { tok, exp } = signMediaProxyParams({
+    url: rawMediaUrl,
+    referer: referer || '',
+    aac: needsAac,
+  });
+  return `${originPrefix}/api/ts-proxy/${ext}?url=${encodeURIComponent(rawMediaUrl)}&referer=${encodeURIComponent(referer)}${needsAac ? '&aac=1' : ''}&exp=${exp}&tok=${encodeURIComponent(tok)}`;
 }
 
 const tlsFallbackHostsCache = new LruTtlCache<string, true>(500, 6 * 60 * 60 * 1000);

@@ -207,7 +207,8 @@ function sendIptvM3u8Response(res: Response, body: string): Response {
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
-  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Cache-Control', 'public, max-age=1, s-maxage=1, stale-while-revalidate=2');
+  res.setHeader('CDN-Cache-Control', 'public, s-maxage=1, stale-while-revalidate=2');
   res.setHeader('Content-Length', String(Buffer.byteLength(cleanBody, 'utf8')));
   return res.send(cleanBody);
 }

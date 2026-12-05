@@ -517,10 +517,24 @@ function enterRoomReceiver(roomId, roomName, token, claimedBy) {
     if (standbyChannelBadge) standbyChannelBadge.style.display = 'none';
     revealHud();
     connectRoomWs();
-    pollRoomStateHttp();
-    if (roomHttpTimer) clearInterval(roomHttpTimer);
-    roomHttpTimer = setInterval(pollRoomStateHttp, 2200);
+    if (roomHttpTimer) {
+      clearTimeout(roomHttpTimer);
+      clearInterval(roomHttpTimer);
+      roomHttpTimer = null;
+    }
+    scheduleRoomFallbackPoll(2200);
   }, 350);
+}
+
+var roomPollBackoffMs = 2200;
+function scheduleRoomFallbackPoll(delayMs) {
+  if (roomHttpTimer) {
+    clearTimeout(roomHttpTimer);
+    clearInterval(roomHttpTimer);
+    roomHttpTimer = null;
+  }
+  if (!isPaired || !currentRoomId) return;
+  roomHttpTimer = setTimeout(pollRoomStateHttp, delayMs);
 }
 
 function connectRoomWs() {
@@ -530,6 +544,7 @@ function connectRoomWs() {
     var ws = new WebSocket(proto + '//' + window.location.host + '/ws');
     roomWs = ws;
     ws.onopen = function () {
+      roomPollBackoffMs = 2200;
       ws.send(
         JSON.stringify({
           type: 'JOIN_ROOM',
@@ -562,14 +577,25 @@ function connectRoomWs() {
       } catch (e) {}
     };
     ws.onclose = function () {
-      if (isPaired) setTimeout(connectRoomWs, 3500);
+      if (isPaired) {
+        roomPollBackoffMs = 2200;
+        scheduleRoomFallbackPoll(2200);
+        setTimeout(connectRoomWs, 3500);
+      }
     };
   } catch (e) {}
 }
 
 function pollRoomStateHttp() {
+  roomHttpTimer = null;
   if (!isPaired || !currentRoomId) return;
+  // [16] Skip HTTP polling completely while WebSocket is OPEN (0 unnecessary HTTP requests per second)
   var wsOpen = roomWs && roomWs.readyState === 1;
+  if (wsOpen) {
+    roomPollBackoffMs = 2200;
+    scheduleRoomFallbackPoll(15000);
+    return;
+  }
   var q =
     '/api/rooms/' +
     encodeURIComponent(currentRoomId) +
@@ -581,17 +607,21 @@ function pollRoomStateHttp() {
     encodeURIComponent(tvAuthToken);
 
   xhrJson('GET', q, null, function (err, data) {
-    if (err || !data) return;
-    if (!wsOpen && data.videoState) applyVideoState(data.videoState, false);
-    if (
-      data.lastTvRemoteCommand &&
-      data.lastTvRemoteCommand.seq &&
-      data.lastTvRemoteCommand.seq > lastRemoteSeq
-    ) {
-      var isFirst = lastRemoteSeq === 0;
-      lastRemoteSeq = data.lastTvRemoteCommand.seq;
-      if (!isFirst) handleRemoteCommand(data.lastTvRemoteCommand.command);
+    if (!isPaired || !currentRoomId) return;
+    if (!err && data) {
+      if (data.videoState) applyVideoState(data.videoState, false);
+      if (
+        data.lastTvRemoteCommand &&
+        data.lastTvRemoteCommand.seq &&
+        data.lastTvRemoteCommand.seq > lastRemoteSeq
+      ) {
+        var isFirst = lastRemoteSeq === 0;
+        lastRemoteSeq = data.lastTvRemoteCommand.seq;
+        if (!isFirst) handleRemoteCommand(data.lastTvRemoteCommand.command);
+      }
     }
+    roomPollBackoffMs = Math.min(15000, Math.round(roomPollBackoffMs * 1.5));
+    scheduleRoomFallbackPoll(roomPollBackoffMs);
   });
 }
 
@@ -1025,15 +1055,12 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
     return;
   }
 
-  // 4. Multi-server pre-playback verification BEFORE opening (mandatory for Sports, DAZN, Movistar, Antena 3 & laSexta on Smart TV)
+  // 4. [07] Non-blocking instant zapping: start best immediate stream right away (<1s TTFF)
+  // while warming verified backup queue asynchronously via /api/verify/preplay in background.
+  fallbackExtractSingleTrack();
+
   if (preplayCandidates.length > 0) {
     var probeList = preplayCandidates.slice(0, 12);
-    if (requiresMultiServerCheck && standbySubText) {
-      standbySubText.textContent =
-        probeList.length > 1
-          ? 'Verificando señal en directo entre ' + Math.min(12, probeList.length) + ' fuentes...'
-          : 'Comprobando que la señal esté emitiendo en directo...';
-    }
     var preplayReq = {
       channelId: ch.id,
       channelName: ch.name || 'Live TV',
@@ -1070,25 +1097,26 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
           selectedTrackIndex: matchedIdx,
           selectedTrackId: (pickedPreCand && pickedPreCand.id) || preData.selectedTrackId || ''
         });
-        startMatchedLiveUrl(
-          preData.resolvedStreamUrl,
-          matchedIdx,
-          preData.backupStreamUrl,
-          pickedLabel
-        );
-        return;
+        // Only switch seamlessly if the immediate track has NOT locked video frames yet
+        var hasVideoPlaying =
+          (typeof tvSignalLocked !== 'undefined' && tvSignalLocked) ||
+          (videoEl && videoEl.videoWidth > 0 && videoEl.readyState >= 2);
+        if (!hasVideoPlaying) {
+          var curBaseUrl = String(currentUrl || '').replace(/([?&])abs=1(&|$)/, '$1').replace(/[?&]$/, '');
+          var resBaseUrl = String(preData.resolvedStreamUrl || '').replace(/([?&])abs=1(&|$)/, '$1').replace(/[?&]$/, '');
+          if (resBaseUrl && resBaseUrl !== curBaseUrl) {
+            startMatchedLiveUrl(
+              preData.resolvedStreamUrl,
+              matchedIdx,
+              preData.backupStreamUrl,
+              pickedLabel
+            );
+          }
+        }
       }
-      if (preData && preData.success === false && (preData.code === 'slate_waiting' || preData.code === 'no_working_stream' || isVisualProtectedChannel)) {
-        showStandbyError(
-          ch.name,
-          preData.error || 'Ninguna señal disponible en directo en este momento (cartel de espera o enlace caído).'
-        );
-        return;
-      }
-      fallbackExtractSingleTrack();
     });
-    return;
   }
+  return;
 
   function fallbackExtractSingleTrack() {
     if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;

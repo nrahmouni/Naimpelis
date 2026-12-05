@@ -62,13 +62,14 @@ export interface SlidingRateLimiterOptions {
   windowMs: number;
   keyPrefix?: string;
   skip?: (req: express.Request) => boolean;
+  keyGenerator?: (req: express.Request) => string | null;
 }
 
 const MAX_RATE_LIMIT_BUCKETS = 10_000;
 
 export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOptions) {
   const buckets = new Map<string, RateBucket>();
-  const { maxRequests, windowMs, keyPrefix = 'api', skip } = options;
+  const { maxRequests, windowMs, keyPrefix = 'api', skip, keyGenerator } = options;
   const maxRequestsHeader = String(maxRequests);
   let lastPrunedAt = 0;
 
@@ -92,18 +93,21 @@ export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOption
     const now = Date.now();
     pruneExpired(now);
 
-    let clientIp = req.ip || '';
-    if (!clientIp || clientIp === 'unknown') {
-      const xff = req.headers['x-forwarded-for'];
-      if (typeof xff === 'string' && xff.length > 0) {
-        const commaIdx = xff.indexOf(',');
-        clientIp = (commaIdx === -1 ? xff : xff.slice(0, commaIdx)).trim();
+    const customKey = keyGenerator ? keyGenerator(req) : null;
+    let subjectKey = customKey || '';
+    if (!subjectKey) {
+      let clientIp = req.ip || '';
+      if (!clientIp || clientIp === 'unknown') {
+        const xff = req.headers['x-forwarded-for'];
+        if (typeof xff === 'string' && xff.length > 0) {
+          const commaIdx = xff.indexOf(',');
+          clientIp = (commaIdx === -1 ? xff : xff.slice(0, commaIdx)).trim();
+        }
       }
+      subjectKey = clientIp || 'unknown';
     }
-    if (!clientIp) clientIp = 'unknown';
 
-    // Key strictly on client IP so callers cannot bypass limits by rotating X-Riffan-User-Id
-    const key = `${keyPrefix}:${clientIp}`;
+    const key = `${keyPrefix}:${subjectKey}`;
     let bucket = buckets.get(key);
 
     if (!bucket || now >= bucket.resetAt) {

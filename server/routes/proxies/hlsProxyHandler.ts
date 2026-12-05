@@ -2,16 +2,12 @@ import type express from 'express';
 import { logger } from '../../utils/logger.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
-import { curlPlainGetText } from '../../services/vestMirrorService.ts';
 import {
   buildHlsProxyUrl,
   buildTsProxyUrl,
-  curlGetText,
   getPreferredUpstreamUa,
   isDvbHeadendStream,
-  markHostNeedsCurlFallback,
   resolveKnownUpstreamReferer,
-  shouldBypassNodeFetch,
   unwrapRelaySegmentUrl,
 } from '../../extractors/httpHelpers.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
@@ -19,6 +15,7 @@ import {
   dvbAacSegmentCache,
   dvbRollingPlaylistMap,
   ensureLiveDvbCleanHlsSession,
+  getActiveDvbSessionPath,
   isDvbUpstreamCoolingDown,
   readLiveDvbPlaylistForIptv,
   remuxDvbTsToAac,
@@ -30,84 +27,132 @@ import { evaluateDirectPlayEligibility } from '../../services/mediaPlaneRouter.t
 import {
   consumeWarmRawManifest,
   prefetchSegmentToWarmCache,
+  setWarmRawManifest,
 } from './liveManifestWarmCache.ts';
+import { verifyMediaProxyRequest } from '../../services/mediaTokenService.ts';
+import { providerCircuitRegistry } from '../../services/liveSignalOrchestrator.ts';
 
 type RawManifestFetchResult =
   | { ok: true; baseUrl: string; manifestText: string }
-  | { ok: false; status: number; reason: string };
+  | { ok: false; status: number; reason: string; failover?: boolean };
+
+const MANIFEST_ORIGIN_BUDGET_MS = Math.max(
+  1_000,
+  Number(process.env.HLS_MANIFEST_TIMEOUT_MS || 1_800)
+);
+const DVB_FAST_WAIT_BUDGET_MS = 1_800;
 
 const inFlightRawManifestMap = new Map<string, Promise<RawManifestFetchResult>>();
 
-async function fetchUpstreamHlsManifestWithFallback(
+function getHostCircuitKey(targetUrl: string): string {
+  try {
+    return `origin:${new URL(targetUrl).hostname.toLowerCase()}`;
+  } catch {
+    return 'origin:unknown';
+  }
+}
+
+/**
+ * Single persistent HTTP keep-alive fetch with strict fail-fast 1800ms budget.
+ * Eliminates OS `curl` subprocess spawning and 18.8s serialized timeout waterfalls.
+ */
+async function fetchUpstreamHlsManifestFailFast(
   targetUrl: string,
   headers: Record<string, string>
 ): Promise<RawManifestFetchResult> {
-  let baseUrl = targetUrl;
-  let manifestText = '';
+  const hostKey = getHostCircuitKey(targetUrl);
+  if (!providerCircuitRegistry.canAttempt(hostKey)) {
+    return {
+      ok: false,
+      status: 503,
+      reason: 'Origin circuit open - failover immediately',
+      failover: true,
+    };
+  }
 
-  if (shouldBypassNodeFetch(targetUrl)) {
-    let fallback = await curlGetText(targetUrl, headers, 7);
-    if (!fallback.text || !fallback.text.includes('#EXTM3U')) {
-      const plainTxt = await curlPlainGetText(targetUrl, 7).catch(() => '');
-      if (plainTxt && plainTxt.includes('#EXTM3U')) {
-        fallback = { text: plainTxt, effectiveUrl: targetUrl };
-      } else {
-        return { ok: false, status: 502, reason: 'Upstream HLS error' };
-      }
-    }
-    baseUrl = fallback.effectiveUrl || targetUrl;
-    manifestText = fallback.text;
-    runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
-  } else {
-    const hdrCtrl = new AbortController();
-    const hdrTimer = setTimeout(() => hdrCtrl.abort(), 4800);
-    try {
-      const upstream = await streamingFetch(targetUrl, {
-        headers,
-        signal: hdrCtrl.signal,
-        timeoutMs: 4800,
+  try {
+    let upstream = await streamingFetch(targetUrl, {
+      headers,
+      signal: AbortSignal.timeout(MANIFEST_ORIGIN_BUDGET_MS),
+      timeoutMs: MANIFEST_ORIGIN_BUDGET_MS,
+    });
+
+    if (
+      (upstream.status === 400 || upstream.status === 401 || upstream.status === 403) &&
+      headers['Origin']
+    ) {
+      void upstream.body?.cancel?.().catch(() => {});
+      const noOriginHeaders: Record<string, string> = { ...headers };
+      delete noOriginHeaders['Origin'];
+      upstream = await streamingFetch(targetUrl, {
+        headers: noOriginHeaders,
+        signal: AbortSignal.timeout(MANIFEST_ORIGIN_BUDGET_MS),
+        timeoutMs: MANIFEST_ORIGIN_BUDGET_MS,
       });
-      clearTimeout(hdrTimer);
-      if (!upstream.ok) {
-        throw new Error(`HTTP ${upstream.status}`);
-      }
-      baseUrl = upstream.url || targetUrl;
-      manifestText = await upstream.text();
-      if (!manifestText.includes('#EXTM3U') || /nosignal/i.test(manifestText)) {
-        throw new Error('Not M3U8 or offline placeholder');
-      }
-      runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifestText));
-    } catch {
-      clearTimeout(hdrTimer);
-      markHostNeedsCurlFallback(targetUrl);
-      let fallback = await curlGetText(targetUrl, headers, 7);
-      if (
-        !fallback.text ||
-        !fallback.text.includes('#EXTM3U') ||
-        /nosignal/i.test(fallback.text)
-      ) {
-        const plainTxt = await curlPlainGetText(targetUrl, 7).catch(() => '');
-        if (plainTxt && plainTxt.includes('#EXTM3U') && !/nosignal/i.test(plainTxt)) {
-          fallback = { text: plainTxt, effectiveUrl: targetUrl };
-        } else {
-          return { ok: false, status: 502, reason: 'Upstream HLS error' };
-        }
-      }
-      baseUrl = fallback.effectiveUrl || targetUrl;
-      manifestText = fallback.text;
-      runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
     }
-  }
 
-  if (/nosignal/i.test(manifestText)) {
-    return { ok: false, status: 502, reason: 'Upstream signal offline' };
+    if (!upstream.ok) {
+      void upstream.body?.cancel?.().catch(() => {});
+      if (upstream.status >= 500 || upstream.status === 404 || upstream.status === 403) {
+        providerCircuitRegistry.recordFailure(hostKey, `http_${upstream.status}`);
+      }
+      return {
+        ok: false,
+        status: 503,
+        reason: `Upstream HLS HTTP ${upstream.status}`,
+        failover: true,
+      };
+    }
+
+    const baseUrl = upstream.url || targetUrl;
+    const manifestText = await upstream.text();
+    if (!manifestText.includes('#EXTM3U') || /nosignal/i.test(manifestText)) {
+      providerCircuitRegistry.recordFailure(hostKey, 'invalid_or_nosignal_m3u8');
+      return {
+        ok: false,
+        status: 503,
+        reason: 'Upstream signal offline or invalid playlist',
+        failover: true,
+      };
+    }
+
+    providerCircuitRegistry.recordSuccess(hostKey);
+    runtimeMetrics.recordUpstreamTransport(false, Buffer.byteLength(manifestText));
+    return { ok: true, baseUrl, manifestText };
+  } catch (err) {
+    const reason = err instanceof Error ? err.name || err.message : 'timeout';
+    providerCircuitRegistry.recordFailure(hostKey, reason);
+    return {
+      ok: false,
+      status: 503,
+      reason: 'Upstream HLS timeout - rotate source',
+      failover: true,
+    };
   }
-  return { ok: true, baseUrl, manifestText };
+}
+
+function applyManifestCacheHeaders(
+  res: express.Response,
+  isStaticVod: boolean
+): void {
+  if (isStaticVod) {
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600, immutable');
+    res.setHeader('CDN-Cache-Control', 'public, s-maxage=600, immutable');
+  } else {
+    res.setHeader('Cache-Control', 'public, max-age=1, s-maxage=1, stale-while-revalidate=2');
+    res.setHeader('CDN-Cache-Control', 'public, s-maxage=1, stale-while-revalidate=2');
+  }
 }
 
 export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) => string) {
   return async (req: express.Request, res: express.Response): Promise<void> => {
     const reqId = getOrCreateRequestId(req);
+    const auth = verifyMediaProxyRequest(req);
+    if (!auth.allowed) {
+      res.status(403).send(auth.reason || 'Forbidden');
+      return;
+    }
+
     const targetUrl = String(req.query.url || '');
     const referer = resolveKnownUpstreamReferer(targetUrl, String(req.query.referer || ''));
     const forceAac = req.query.aac === '1' || isDvbHeadendStream(targetUrl);
@@ -126,7 +171,8 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
     }
 
     if (isDvbHeadendStream(targetUrl) && isDvbUpstreamCoolingDown(targetUrl)) {
-      res.status(502).send('DVB upstream headend cooling down');
+      res.setHeader('X-Signal-Failover', '1');
+      res.status(503).send('DVB upstream headend cooling down');
       return;
     }
 
@@ -142,17 +188,22 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       process.env.NODE_ENV !== 'test' &&
       !process.env.VITEST
     ) {
-      const profile: 'hd' | 'fast' = /profile=fast/i.test(targetUrl) || req.query.profile === 'fast' ? 'fast' : 'hd';
-      const dvbPath = await Promise.race([
-        ensureLiveDvbCleanHlsSession(targetUrl, profile, referer).catch(() => null),
-        new Promise<null>((r) => setTimeout(() => r(null), 7_500)),
-      ]);
+      const profile: 'hd' | 'fast' =
+        /profile=fast/i.test(targetUrl) || req.query.profile === 'fast' ? 'fast' : 'hd';
+      // Serve immediately if shared DVB origin packager is already warm; otherwise bound wait to 1.8s
+      const existingDvbPath = getActiveDvbSessionPath(targetUrl, profile, true);
+      const dvbPath =
+        existingDvbPath ||
+        (await Promise.race([
+          ensureLiveDvbCleanHlsSession(targetUrl, profile, referer).catch(() => null),
+          new Promise<null>((r) => setTimeout(() => r(null), DVB_FAST_WAIT_BUDGET_MS)),
+        ]));
       if (dvbPath) {
         const cleanPlaylist = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
         if (cleanPlaylist) {
-          applyProxyCorsHeaders(res, reqId);
+          applyProxyCorsHeaders(res, reqId, req);
           res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
-          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          applyManifestCacheHeaders(res, false);
           res.setHeader('Content-Length', String(Buffer.byteLength(cleanPlaylist)));
           res.send(cleanPlaylist);
           return;
@@ -163,9 +214,9 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
     const cachedVod = !forceAac ? vodHlsManifestCache.get(vodCacheKey) : undefined;
     if (cachedVod) {
       runtimeMetrics.recordVodManifestHit();
-      applyProxyCorsHeaders(res, reqId);
+      applyProxyCorsHeaders(res, reqId, req);
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      applyManifestCacheHeaders(res, true);
       res.setHeader('Content-Length', String(Buffer.byteLength(cachedVod)));
       if (req.method === 'HEAD') {
         res.status(200).end();
@@ -200,18 +251,24 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         const flightKey = `${targetUrl}|${referer}`;
         let pending = inFlightRawManifestMap.get(flightKey);
         if (!pending) {
-          pending = fetchUpstreamHlsManifestWithFallback(targetUrl, headers).finally(() => {
+          pending = fetchUpstreamHlsManifestFailFast(targetUrl, headers).finally(() => {
             inFlightRawManifestMap.delete(flightKey);
           });
           inFlightRawManifestMap.set(flightKey, pending);
         }
         const fetched = await pending;
         if (!fetched.ok) {
+          applyProxyCorsHeaders(res, reqId, req);
+          if (fetched.failover) {
+            res.setHeader('X-Signal-Failover', '1');
+          }
           res.status(fetched.status).send(fetched.reason);
           return;
         }
         baseUrl = fetched.baseUrl;
         manifestText = fetched.manifestText;
+        // Store in shared micro-cache so concurrent viewers within 1.5s reuse it
+        setWarmRawManifest(targetUrl, { text: manifestText, baseUrl, referer });
       }
 
       const effectiveReferer = referer || new URL(baseUrl).origin + '/';
@@ -369,16 +426,21 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         (!manifestText.includes('#EXT-X-MEDIA-SEQUENCE') && targetUrl.includes('ibra.lat'));
       if (!forceAac && isStaticVodManifest) {
         vodHlsManifestCache.set(vodCacheKey, finalManifest);
-      } else if (!forceAac && !isStaticVodManifest && discoveredTsUrls.length > 0 && req.method !== 'HEAD') {
+      } else if (
+        !forceAac &&
+        !isStaticVodManifest &&
+        discoveredTsUrls.length > 0 &&
+        req.method !== 'HEAD'
+      ) {
         const latestSeg = discoveredTsUrls[discoveredTsUrls.length - 1];
         if (latestSeg) {
           prefetchSegmentToWarmCache(latestSeg, effectiveReferer).catch(() => {});
         }
       }
 
-      applyProxyCorsHeaders(res, reqId);
+      applyProxyCorsHeaders(res, reqId, req);
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      applyManifestCacheHeaders(res, isStaticVodManifest);
       res.setHeader('Content-Length', String(Buffer.byteLength(finalManifest)));
       if (req.method === 'HEAD') {
         res.status(200).end();
@@ -387,7 +449,9 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       res.send(finalManifest);
     } catch (err) {
       logger.error({ err, reqId, targetUrl }, 'hls_proxy_fetch_failed');
-      res.status(502).send('HLS proxy fetch failed');
+      applyProxyCorsHeaders(res, reqId, req);
+      res.setHeader('X-Signal-Failover', '1');
+      res.status(503).send('HLS proxy fetch failed');
     }
   };
 }

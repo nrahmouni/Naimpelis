@@ -147,7 +147,9 @@ import {
 dns.setDefaultResultOrder('ipv4first');
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __moduleDir = path.dirname(__filename);
+const __dirname =
+  path.basename(__moduleDir) === 'dist-server' ? path.resolve(__moduleDir, '..') : __moduleDir;
 
 function getPublicOrigin(req: express.Request): string {
   return resolveSafePublicOrigin(
@@ -293,23 +295,19 @@ app.use(securityHeadersMiddleware);
 app.use('/api', (req, res, next) => {
   const rawOrigin = String(req.headers.origin || '').trim();
   const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+  res.setHeader('Vary', 'Origin');
   if (rawOrigin && isAllowedBrowserOrigin(rawOrigin, hostHeader)) {
     res.setHeader('Access-Control-Allow-Origin', rawOrigin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
-    res.setHeader('Vary', 'Origin');
-  } else if (!rawOrigin) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-  } else {
-    res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, Range, X-Riffan-User-Id, X-Lab-Write-Secret, X-Internal-Token, X-Requested-With, Accept, Cache-Control'
+    'Content-Type, Authorization, Range, X-Riffan-User-Id, X-Belix-Session, X-Lab-Write-Secret, X-Internal-Token, X-Requested-With, Accept, Cache-Control'
   );
   res.setHeader(
     'Access-Control-Expose-Headers',
-    'Content-Range, Content-Length, Accept-Ranges, Content-Disposition, X-Clip-Poster-Base64, X-Clip-Duration-Sec, X-Clip-Audio-Peak-Sec, X-Clip-Shared-Id'
+    'Content-Range, Content-Length, Accept-Ranges, Content-Disposition, X-Signal-Failover, X-Clip-Poster-Base64, X-Clip-Duration-Sec, X-Clip-Audio-Peak-Sec, X-Clip-Shared-Id'
   );
   if (req.method === 'OPTIONS') {
     res.status(204).end();
@@ -357,10 +355,20 @@ const extractStreamRateLimit = createSlidingWindowRateLimiter({
   windowMs: 60_000,
   keyPrefix: 'extract-stream',
 });
-const hlsProxyRateLimit = createSlidingWindowRateLimiter({
-  maxRequests: 240,
+// [11] Decouple media segment delivery from low IP-based rate limits (prevents HTTP 429 on CGNAT & Multiview).
+// Keyed by signed session/token/user with generous headroom for 4-way live HLS segments (~120–240 req/min/viewer).
+const mediaProxyRateLimit = createSlidingWindowRateLimiter({
+  maxRequests: 2400,
   windowMs: 60_000,
-  keyPrefix: 'hls-proxy',
+  keyPrefix: 'media-proxy',
+  keyGenerator: (req) => {
+    const tok = typeof req.query?.tok === 'string' ? req.query.tok.slice(0, 16) : '';
+    const uid = String(req.headers['x-riffan-user-id'] || req.headers['x-belix-session'] || '').trim();
+    if (uid) return `u:${uid.slice(0, 48)}`;
+    if (tok) return `t:${tok}`;
+    return '';
+  },
+  skip: (req) => req.headers['x-internal-probe'] === '1',
 });
 const adminRateLimit = createSlidingWindowRateLimiter({
   maxRequests: 90,
@@ -374,7 +382,8 @@ const musicMatchRateLimit = createSlidingWindowRateLimiter({
 });
 
 app.use('/api/extract/stream', extractStreamRateLimit);
-app.use('/api/hls-proxy', hlsProxyRateLimit);
+app.use('/api/hls-proxy', mediaProxyRateLimit);
+app.use('/api/ts-proxy', mediaProxyRateLimit);
 app.use('/api/admin', adminRateLimit);
 app.use('/api/music/match-tracks', musicMatchRateLimit);
 
@@ -402,6 +411,10 @@ registerOperationalRoutes(app, {
   },
 });
 
+// [17] Plane isolation flag: set CORE_STREAMING_ONLY=1 to dedicate the Node.js Event Loop
+// strictly to Movies, Series, Live TV & Football without non-core auxiliary subsystems.
+const CORE_STREAMING_ONLY = process.env.CORE_STREAMING_ONLY === '1';
+
 registerLivePushRoutes(app);
 registerAdminRoutes(app, {
   getRoomStats: () => roomHub.getStats(),
@@ -423,25 +436,28 @@ registerBelixRoutes(app, { getPublicOrigin });
 registerProvidersRoutes(app, { getPublicOrigin });
 registerAtresplayerRoutes(app);
 registerMovistarDaznRoutes(app);
-registerMusicRoutes(app);
 registerVpnGatewayRoutes(app);
-registerEleccionesRoutes(app);
 registerPushRoutes(app);
-registerClipsRoutes(app);
-registerDriveStreamRoutes(app);
-registerCreatorStudioRoutes(app);
-registerReactLabRoutes(app);
 registerVoiceAssistantRoutes(app, {
   getChannels: getLiveVoiceChannels,
   resolveLogoUrl: resolveOfficialChannelLogoUrl,
   getSportsMatches: getLiveVoiceMatches,
 });
-registerAiMediaRoutes(app);
 
-geminiLiveBridge = setupGeminiLiveWebSocket(httpServer, {
-  getChannels: getLiveVoiceChannels,
-  getSportsMatches: getLiveVoiceMatches,
-});
+if (!CORE_STREAMING_ONLY) {
+  registerMusicRoutes(app);
+  registerEleccionesRoutes(app);
+  registerClipsRoutes(app);
+  registerDriveStreamRoutes(app);
+  registerCreatorStudioRoutes(app);
+  registerReactLabRoutes(app);
+  registerAiMediaRoutes(app);
+
+  geminiLiveBridge = setupGeminiLiveWebSocket(httpServer, {
+    getChannels: getLiveVoiceChannels,
+    getSportsMatches: getLiveVoiceMatches,
+  });
+}
 
 app.get(
   [
@@ -770,10 +786,15 @@ async function startServer() {
               void prewarmTodayFootballBoard().catch((err) =>
                 logger.warn({ err }, 'prewarm_football_failed')
               );
-              startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
-              void initServerGoogleDriveSync().catch((err) =>
-                logger.warn({ err }, 'init_drive_sync_failed')
-              );
+              if (!CORE_STREAMING_ONLY) {
+                const auxTimer = setTimeout(() => {
+                  startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
+                  void initServerGoogleDriveSync().catch((err) =>
+                    logger.warn({ err }, 'init_drive_sync_failed')
+                  );
+                }, 8000);
+                auxTimer.unref?.();
+              }
             }, 1800);
             footballTimer.unref?.();
 

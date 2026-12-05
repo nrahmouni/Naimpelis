@@ -4,7 +4,7 @@ import https from 'https';
 import type { LookupAddress, LookupOneOptions, LookupAllOptions } from 'dns';
 import type { Readable } from 'stream';
 import zlib from 'zlib';
-import { fetch as undiciFetch, type RequestInit as UndiciRequestInit } from 'undici';
+import { Agent as UndiciAgent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from 'undici';
 import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from './lruCache.ts';
 import { assertSafeProxyUrl } from './ssrfGuard.ts';
@@ -12,6 +12,17 @@ import { getSpainProxyDispatcherForTarget } from '../services/spainVpnGatewaySer
 
 const DNS_TTL_MS = 60_000;
 const dnsLookupCache = new LruTtlCache<string, LookupAddress[]>(300, DNS_TTL_MS);
+
+const strictUndiciPoolAgent = new UndiciAgent({
+  connections: 64,
+  pipelining: 1,
+  keepAliveTimeout: 30_000,
+  keepAliveMaxTimeout: 60_000,
+  connect: {
+    rejectUnauthorized: true,
+    timeout: 4_000,
+  },
+});
 
 export function cachedDnsLookup(
   hostname: string,
@@ -50,6 +61,14 @@ export function cachedDnsLookup(
     dns.lookup(hostname, opts as LookupOneOptions, cb as never);
   });
 }
+
+const strictHttpsAgent = new https.Agent({
+  rejectUnauthorized: true,
+  keepAlive: true,
+  keepAliveMsecs: 15_000,
+  maxSockets: 64,
+  lookup: cachedDnsLookup as never,
+});
 
 const tlsRelaxedAgent = new https.Agent({
   rejectUnauthorized: false,
@@ -90,6 +109,13 @@ const STREAMING_TLS_RELAX_PATTERNS = [
   /(\.|^)tilinhd\.lol$/i,
 ];
 
+const EXTRA_TLS_RELAX_HOSTS = new Set(
+  String(process.env.MEDIA_TLS_RELAX_HOSTS || '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean)
+);
+
 const DIRECT_IPV4_HTTPS_HOSTS = new LruTtlCache<string, true>(400, 6 * 60 * 60 * 1000);
 
 const PROACTIVE_DIRECT_IPV4_PATTERNS = [
@@ -114,6 +140,7 @@ const STRICT_TLS_ONLY_HOSTS = [
 export function shouldRelaxStreamingTls(hostname: string): boolean {
   const clean = hostname.toLowerCase().replace(/\.$/, '');
   if (STRICT_TLS_ONLY_HOSTS.some((rx) => rx.test(clean))) return false;
+  if (EXTRA_TLS_RELAX_HOSTS.has(clean)) return true;
   return STREAMING_TLS_RELAX_PATTERNS.some((rx) => rx.test(clean));
 }
 
@@ -353,7 +380,7 @@ function relaxedHttpsRequest(
         agent: isHttps
           ? options.rejectUnauthorized === false
             ? tlsRelaxedAgent
-            : undefined
+            : strictHttpsAgent
           : plainHttpAgent,
         ...(isHttps && options.rejectUnauthorized === false ? { rejectUnauthorized: false } : {}),
       },
@@ -435,9 +462,9 @@ export interface StreamingFetchOptions extends RequestInit {
 }
 
 /**
- * Performs an HTTP/HTTPS fetch with strict Node TLS verification by default,
- * bypassing undici on streaming hosts where Happy-Eyeballs/HTTP2 stalls and
- * streaming responses immediately over IPv4 keep-alive Node HTTP/HTTPS.
+ * Performs an HTTP/HTTPS fetch over a persistent undici connection pool with strict TLS
+ * verification by default. Only hosts explicitly on the streaming allowlist relax TLS;
+ * IPv4 keep-alive fallback preserves strict TLS for all non-allowlisted hosts.
  */
 export async function streamingFetch(
   rawUrl: string,
@@ -462,10 +489,10 @@ export async function streamingFetch(
     return out;
   };
 
-  const allowFallback =
+  const isAllowlistedForTlsRelax =
     init.allowTlsFallback !== false &&
-    (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
-    !STRICT_TLS_ONLY_HOSTS.some((rx) => rx.test(parsed.hostname));
+    parsed.protocol === 'https:' &&
+    shouldRelaxStreamingTls(parsed.hostname);
 
   const spainDispatcher = getSpainProxyDispatcherForTarget(parsed.toString());
   if (spainDispatcher) {
@@ -477,7 +504,7 @@ export async function streamingFetch(
     return proxiedRes as unknown as Response;
   }
 
-  // Fast path: skip undici fetch() completely for hosts known to stall undici HTTP/2 or IPv6
+  // Fast path: persistent IPv4 keep-alive for hosts known to stall undici IPv6/Happy-Eyeballs
   if (shouldUseDirectIpv4Http(parsed.hostname)) {
     return relaxedHttpsRequest(parsed, {
       method: init.method || 'GET',
@@ -485,32 +512,35 @@ export async function streamingFetch(
       body: typeof init.body === 'string' || Buffer.isBuffer(init.body) ? init.body : undefined,
       timeoutMs,
       signal,
-      rejectUnauthorized: parsed.protocol === 'https:' ? !shouldRelaxStreamingTls(parsed.hostname) : undefined,
+      rejectUnauthorized: parsed.protocol === 'https:' ? !isAllowlistedForTlsRelax : undefined,
     });
   }
 
   try {
-    return await fetch(parsed.toString(), { ...init, signal });
+    const res = await undiciFetch(parsed.toString(), {
+      ...(init as unknown as UndiciRequestInit),
+      dispatcher: strictUndiciPoolAgent,
+      signal,
+    });
+    return res as unknown as Response;
   } catch (err) {
     if (init.signal?.aborted) {
       throw err;
     }
-    if (
-      allowFallback &&
-      (parsed.protocol === 'http:' ||
-        shouldRelaxStreamingTls(parsed.hostname) ||
-        isTlsCertificateError(err) ||
-        isUndiciTimeoutOrConnectError(err))
-    ) {
+    const canFallbackToIpv4 =
+      parsed.protocol === 'http:' ||
+      isUndiciTimeoutOrConnectError(err) ||
+      (isAllowlistedForTlsRelax && isTlsCertificateError(err));
+    if (canFallbackToIpv4) {
       DIRECT_IPV4_HTTPS_HOSTS.set(parsed.hostname.toLowerCase().replace(/\.$/, ''), true);
-      logger.debug({ host: parsed.hostname, protocol: parsed.protocol }, 'streaming_tls_relaxed_fallback');
+      logger.debug({ host: parsed.hostname, protocol: parsed.protocol }, 'streaming_ipv4_pool_fallback');
       return relaxedHttpsRequest(parsed, {
         method: init.method || 'GET',
         headers: normalizeHeaders(),
         body: typeof init.body === 'string' || Buffer.isBuffer(init.body) ? init.body : undefined,
         timeoutMs,
         signal,
-        rejectUnauthorized: parsed.protocol === 'https:' ? false : undefined,
+        rejectUnauthorized: parsed.protocol === 'https:' ? !isAllowlistedForTlsRelax : undefined,
       });
     }
     throw err;

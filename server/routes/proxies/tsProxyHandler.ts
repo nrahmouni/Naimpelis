@@ -1,15 +1,11 @@
-import { spawn } from 'child_process';
 import type express from 'express';
 import { Readable } from 'stream';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import {
-  curlGetBuffer,
   getPreferredUpstreamUa,
   isDvbHeadendStream,
-  markHostNeedsCurlFallback,
   resolveKnownUpstreamReferer,
-  shouldBypassNodeFetch,
 } from '../../extractors/httpHelpers.ts';
 import {
   applyProxyCorsHeaders,
@@ -18,10 +14,44 @@ import {
 } from './proxyUtils.ts';
 import { remuxDvbTsToAac } from './dvbTranscoder.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
-import { getWarmPrefetchedSegment } from './liveManifestWarmCache.ts';
+import {
+  getOrFetchSharedSegment,
+  getWarmPrefetchedSegment,
+} from './liveManifestWarmCache.ts';
+import { verifyMediaProxyRequest } from '../../services/mediaTokenService.ts';
+import { providerCircuitRegistry } from '../../services/liveSignalOrchestrator.ts';
+
+const SEGMENT_FETCH_TIMEOUT_MS = Math.max(
+  2_500,
+  Number(process.env.TS_SEGMENT_TIMEOUT_MS || 4_500)
+);
+
+function getHostCircuitKey(targetUrl: string): string {
+  try {
+    return `origin:${new URL(targetUrl).hostname.toLowerCase()}`;
+  } catch {
+    return 'origin:unknown';
+  }
+}
+
+function applyImmutableSegmentCacheHeaders(res: express.Response, isSubtitle: boolean): void {
+  if (isSubtitle) {
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600');
+    res.setHeader('CDN-Cache-Control', 'public, s-maxage=600');
+    return;
+  }
+  res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600, immutable');
+  res.setHeader('CDN-Cache-Control', 'public, s-maxage=600, immutable');
+}
 
 export async function handleTsProxy(req: express.Request, res: express.Response): Promise<void> {
   const reqId = getOrCreateRequestId(req);
+  const auth = verifyMediaProxyRequest(req);
+  if (!auth.allowed) {
+    res.status(403).send(auth.reason || 'Forbidden');
+    return;
+  }
+
   const targetUrl = String(req.query.url || '');
   const referer = resolveKnownUpstreamReferer(targetUrl, String(req.query.referer || ''));
   const forceAac = req.query.aac === '1' || isDvbHeadendStream(targetUrl);
@@ -53,10 +83,12 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         const remuxedBuf = await remuxDvbTsToAac(targetUrl, referer, true);
         if (req.destroyed || res.writableEnded) return;
         if (!remuxedBuf || remuxedBuf.length < 564 || remuxedBuf[0] !== 0x47) {
-          res.status(502).end();
+          res.setHeader('X-Signal-Failover', '1');
+          res.status(503).end();
           return;
         }
-        applyProxyCorsHeaders(res, reqId);
+        applyProxyCorsHeaders(res, reqId, req);
+        applyImmutableSegmentCacheHeaders(res, false);
         res.status(200);
         res.setHeader('Content-Type', 'video/mp2t');
         res.setHeader('Accept-Ranges', 'bytes');
@@ -64,7 +96,10 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         res.end();
         return;
       } catch {
-        if (!res.writableEnded) res.status(502).end();
+        if (!res.writableEnded) {
+          res.setHeader('X-Signal-Failover', '1');
+          res.status(503).end();
+        }
         return;
       }
     }
@@ -82,9 +117,10 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       const upstream = await streamingFetch(targetUrl, {
         method: 'HEAD',
         headers,
-        timeoutMs: 5000,
+        timeoutMs: 3_500,
       });
-      applyProxyCorsHeaders(res, reqId);
+      applyProxyCorsHeaders(res, reqId, req);
+      applyImmutableSegmentCacheHeaders(res, isUrlSubtitle);
       res.status(upstream.status);
       res.setHeader('Content-Type', defaultHeadCt);
       res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
@@ -93,7 +129,8 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       res.end();
       return;
     } catch {
-      applyProxyCorsHeaders(res, reqId);
+      applyProxyCorsHeaders(res, reqId, req);
+      applyImmutableSegmentCacheHeaders(res, isUrlSubtitle);
       res.status(200);
       res.setHeader('Content-Type', defaultHeadCt);
       res.setHeader('Accept-Ranges', 'bytes');
@@ -107,13 +144,14 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       const remuxedBuf = await remuxDvbTsToAac(targetUrl, referer, true);
       if (req.destroyed || res.writableEnded) return;
       if (!remuxedBuf || remuxedBuf.length < 564 || remuxedBuf[0] !== 0x47) {
-        res.status(502).end();
+        res.setHeader('X-Signal-Failover', '1');
+        res.status(503).end();
         return;
       }
-      applyProxyCorsHeaders(res, reqId);
+      applyProxyCorsHeaders(res, reqId, req);
+      applyImmutableSegmentCacheHeaders(res, false);
       res.setHeader('Content-Type', 'video/mp2t');
       res.setHeader('Accept-Ranges', 'bytes');
-      res.setHeader('Cache-Control', 'public, max-age=20');
       const aacRange = String(req.headers.range || '').match(/^bytes=(\d+)-(\d*)$/i);
       if (aacRange) {
         const start = parseInt(aacRange[1], 10);
@@ -134,17 +172,24 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       return;
     } catch {
       if (req.destroyed || res.writableEnded) return;
-      res.status(502).end();
+      res.setHeader('X-Signal-Failover', '1');
+      res.status(503).end();
       return;
     }
   }
 
+  // Non-Range live TS segment path: shared LRU cache + Single-Flight request collapsing.
+  // 2,000 concurrent viewers watching the same live match generate exactly 1 upstream fetch per segment.
   if (!effectiveForceAac && !isUrlSubtitle && !isUrlMp4 && !req.headers.range) {
-    const warmSeg = getWarmPrefetchedSegment(targetUrl);
+    const warmSeg =
+      getWarmPrefetchedSegment(targetUrl) ||
+      (await getOrFetchSharedSegment(targetUrl, referer, SEGMENT_FETCH_TIMEOUT_MS));
+    if (req.destroyed || res.writableEnded) return;
     if (warmSeg && warmSeg.buffer.length > 0) {
       const stripOffset = findDisguisedTsOffset(warmSeg.buffer);
       const outBuf = stripOffset > 0 ? warmSeg.buffer.subarray(stripOffset) : warmSeg.buffer;
-      applyProxyCorsHeaders(res, reqId);
+      applyProxyCorsHeaders(res, reqId, req);
+      applyImmutableSegmentCacheHeaders(res, false);
       res.status(200);
       res.setHeader('Content-Type', 'video/mp2t');
       res.setHeader('Accept-Ranges', 'bytes');
@@ -152,6 +197,15 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       res.end(outBuf);
       return;
     }
+  }
+
+  // Pure streaming path for Range / VOD MP4 / fMP4 / large files (ZERO curl subprocesses, ZERO full-file RAM buffering)
+  const hostKey = getHostCircuitKey(targetUrl);
+  if (!providerCircuitRegistry.canAttempt(hostKey)) {
+    applyProxyCorsHeaders(res, reqId, req);
+    res.setHeader('X-Signal-Failover', '1');
+    res.status(503).end();
+    return;
   }
 
   const headers: Record<string, string> = {
@@ -169,8 +223,6 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
 
   const rawRange = String(req.headers.range || '');
   const rangeMatch = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
-  // For iOS Safari & LG webOS initial Range: bytes=0-... probes on non-fMP4 TS segments,
-  // defer truncating upstream bytes until we strip any disguised PNG/GIF/JPEG header bytes!
   const isInitialByteZeroRangeProbe =
     Boolean(rangeMatch && parseInt(rangeMatch[1], 10) === 0 && !isUrlMp4);
 
@@ -179,24 +231,16 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   }
 
   const hdrCtrl = new AbortController();
-  const hdrTimer = setTimeout(() => hdrCtrl.abort(), 6500);
+  const hdrTimer = setTimeout(() => hdrCtrl.abort(), SEGMENT_FETCH_TIMEOUT_MS);
   req.on('close', () => {
     if (!res.writableEnded) hdrCtrl.abort();
   });
 
-  const isLiveSportsStreamHost =
-    /footunder\.online|7odxv0l067ka\.net|futlivehd\.com|streamxhd\.(?:sbs|st)|tilinhd\.lol/i.test(
-      targetUrl
-    );
-
   try {
-    if (!isLiveSportsStreamHost && shouldBypassNodeFetch(targetUrl)) {
-      throw new Error('Use fast curl/h2 fallback');
-    }
     let upstream = await streamingFetch(targetUrl, {
       headers,
       signal: hdrCtrl.signal,
-      timeoutMs: 6500,
+      timeoutMs: SEGMENT_FETCH_TIMEOUT_MS,
     });
     if (
       (upstream.status === 400 ||
@@ -205,23 +249,25 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         upstream.status === 406) &&
       headers['Origin']
     ) {
+      void upstream.body?.cancel?.().catch(() => {});
       const noOriginHeaders: Record<string, string> = { ...headers };
       delete noOriginHeaders['Origin'];
       const retryResp = await streamingFetch(targetUrl, {
         headers: noOriginHeaders,
         signal: hdrCtrl.signal,
-        timeoutMs: 9000,
+        timeoutMs: SEGMENT_FETCH_TIMEOUT_MS,
       }).catch(() => null);
       if (retryResp && retryResp.ok && retryResp.body) {
         upstream = retryResp;
       }
     } else if (upstream.status >= 500 || upstream.status === 429) {
-      await new Promise((r) => setTimeout(r, 180));
+      void upstream.body?.cancel?.().catch(() => {});
+      await new Promise((r) => setTimeout(r, 140));
       if (!hdrCtrl.signal.aborted) {
         const retryResp = await streamingFetch(targetUrl, {
           headers,
           signal: hdrCtrl.signal,
-          timeoutMs: 9000,
+          timeoutMs: SEGMENT_FETCH_TIMEOUT_MS,
         }).catch(() => null);
         if (retryResp && retryResp.ok && retryResp.body) {
           upstream = retryResp;
@@ -229,38 +275,29 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       }
     }
     clearTimeout(hdrTimer);
-    if (!upstream.ok || !upstream.body) {
-      if (
-        isUrlMp4 &&
-        (upstream.status === 429 ||
-          upstream.status === 403 ||
-          upstream.status === 404 ||
-          upstream.status === 410)
-      ) {
-        try {
-          await upstream.body?.cancel?.();
-        } catch {
-          // ignore
-        }
-        res.status(upstream.status === 429 ? 429 : 502).end();
-        return;
-      }
-      throw new Error(`TS upstream ${upstream.status}`);
-    }
 
-    const rawCt = (upstream.headers.get('content-type') || '').toLowerCase();
-    if (
-      isUrlMp4 &&
-      (rawCt.startsWith('text/html') || rawCt.includes('application/json'))
-    ) {
-      try {
-        await upstream.body?.cancel?.();
-      } catch {
-        // ignore
+    if (!upstream.ok || !upstream.body) {
+      void upstream.body?.cancel?.().catch(() => {});
+      if (upstream.status >= 500 || upstream.status === 404) {
+        providerCircuitRegistry.recordFailure(hostKey, `ts_http_${upstream.status}`);
       }
-      res.status(502).end();
+      applyProxyCorsHeaders(res, reqId, req);
+      res.setHeader('X-Signal-Failover', '1');
+      res.status(upstream.status === 429 ? 429 : 503).end();
       return;
     }
+
+    providerCircuitRegistry.recordSuccess(hostKey);
+
+    const rawCt = (upstream.headers.get('content-type') || '').toLowerCase();
+    if (isUrlMp4 && (rawCt.startsWith('text/html') || rawCt.includes('application/json'))) {
+      void upstream.body?.cancel?.().catch(() => {});
+      applyProxyCorsHeaders(res, reqId, req);
+      res.setHeader('X-Signal-Failover', '1');
+      res.status(503).end();
+      return;
+    }
+
     const isSubtitleContent = isUrlSubtitle || rawCt.includes('vtt') || rawCt.includes('subrip');
     const isDisguisedSegment =
       !isSubtitleContent &&
@@ -274,7 +311,6 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         rawCt.includes('javascript') ||
         rawCt.startsWith('application/octet-stream'));
 
-    // Always strip disguised image headers on !isUrlMp4 even on Safari/webOS Range: bytes=0-... probes!
     const shouldSniffImageHeader =
       !isUrlMp4 &&
       !isSubtitleContent &&
@@ -285,7 +321,6 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     const cr = upstream.headers.get('content-range');
     const ar = upstream.headers.get('accept-ranges');
 
-    // When Safari sends Range: bytes=0-1 or bytes=0-65535 on a disguised TS segment, read bounded head bytes & slice cleanly
     if (isInitialByteZeroRangeProbe && shouldSniffImageHeader && rangeMatch) {
       const parsedReqEnd = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : 65535;
       const maxProbeBytes = Math.min(512 * 1024, Math.max(65536, parsedReqEnd + 16384));
@@ -326,7 +361,8 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       const reqEnd = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : cleanBuf.length - 1;
       const end = Math.min(Math.max(cleanBuf.length - 1, 0), Math.max(0, reqEnd));
       const slice = cleanBuf.subarray(0, end + 1);
-      applyProxyCorsHeaders(res, reqId);
+      applyProxyCorsHeaders(res, reqId, req);
+      applyImmutableSegmentCacheHeaders(res, false);
       res.status(206);
       res.setHeader('Content-Type', 'video/mp2t');
       res.setHeader('Accept-Ranges', 'bytes');
@@ -338,7 +374,8 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
 
     const writeCommonHeaders = (clAdjust = 0) => {
       res.status(upstream.status);
-      applyProxyCorsHeaders(res, reqId);
+      applyProxyCorsHeaders(res, reqId, req);
+      applyImmutableSegmentCacheHeaders(res, isSubtitleContent);
       res.setHeader(
         'Content-Type',
         isSubtitleContent
@@ -356,7 +393,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         }
       }
       if (cr) res.setHeader('Content-Range', cr);
-      if (ar) res.setHeader('Accept-Ranges', ar);
+      res.setHeader('Accept-Ranges', ar || 'bytes');
     };
 
     const nodeStream = Readable.fromWeb(upstream.body as never);
@@ -389,7 +426,10 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     nodeStream.on('error', () => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
       releaseStreamMetric();
-      if (!res.headersSent) res.status(502);
+      if (!res.headersSent) {
+        res.setHeader('X-Signal-Failover', '1');
+        res.status(503);
+      }
       if (!res.writableEnded) res.end();
     });
     req.on('close', () => {
@@ -451,209 +491,14 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   } catch (err) {
     clearTimeout(hdrTimer);
     if (req.destroyed || res.writableEnded) return;
-    const errMsg = err instanceof Error ? err.message : String(err);
-    if (!errMsg.startsWith('TS upstream ') && !errMsg.includes('Use fast curl')) {
-      markHostNeedsCurlFallback(targetUrl);
-    }
+    const reason = err instanceof Error ? err.name || err.message : 'ts_stream_error';
+    providerCircuitRegistry.recordFailure(hostKey, reason);
     if (res.headersSent) {
       res.end();
       return;
     }
-    if (!rangeMatch) {
-      const runCurlStreamAttempt = (forceIpv4: boolean, allowRetry: boolean): Promise<boolean> =>
-        new Promise<boolean>((resolve) => {
-          const args = [
-            ...(forceIpv4 ? ['-4'] : []),
-            '-sS',
-            '-L',
-            '-k',
-            '--connect-timeout',
-            '8',
-            '--max-time',
-            '26',
-          ];
-          for (const [k, v] of Object.entries(headers)) {
-            if (v) args.push('-H', `${k}: ${v}`);
-          }
-          args.push(targetUrl);
-          const child = spawn('curl', args, { stdio: ['ignore', 'pipe', 'ignore'] });
-          let headerFlushed = false;
-          let settled = false;
-          const headChunks: Buffer[] = [];
-          let headLen = 0;
-
-          const finishAttempt = (ok: boolean, statusCode = 502) => {
-            if (settled) return;
-            settled = true;
-            req.off('close', onReqClose);
-            if (!ok && allowRetry && !req.destroyed && !res.headersSent && !res.writableEnded) {
-              try {
-                child.kill('SIGKILL');
-              } catch {
-                // ignore
-              }
-              resolve(false);
-              return;
-            }
-            if (!ok) {
-              if (!res.headersSent) res.status(statusCode);
-              if (!res.writableEnded) res.end();
-              try {
-                child.kill('SIGKILL');
-              } catch {
-                // ignore
-              }
-            }
-            resolve(true);
-          };
-
-          const onReqClose = () => {
-            if (!res.writableEnded) {
-              try {
-                child.kill('SIGKILL');
-              } catch {
-                // ignore
-              }
-            }
-            if (!settled) {
-              settled = true;
-              resolve(true);
-            }
-          };
-          req.on('close', onReqClose);
-
-          const flushHead = (ended: boolean) => {
-            if (headerFlushed || settled) return;
-            const headBuf = Buffer.concat(headChunks);
-            headChunks.length = 0;
-            if (headBuf.length === 0) {
-              finishAttempt(false, 502);
-              return;
-            }
-            const headProbe = headBuf
-              .subarray(0, Math.min(headBuf.length, 64))
-              .toString('utf8')
-              .trimStart();
-            if (/^(<!doctype|<html\b|<head\b|<body\b)/i.test(headProbe)) {
-              finishAttempt(false, 502);
-              return;
-            }
-            headerFlushed = true;
-            const boxType = headBuf.length >= 8 ? headBuf.subarray(4, 8).toString('ascii') : '';
-            const isFmp4 =
-              isUrlMp4 ||
-              boxType === 'ftyp' ||
-              boxType === 'styp' ||
-              boxType === 'moof' ||
-              boxType === 'sidx';
-            let cleanHead = headBuf;
-            if (!isFmp4) {
-              const tsOff = findDisguisedTsOffset(headBuf);
-              if (tsOff > 0) cleanHead = headBuf.subarray(tsOff);
-            }
-            res.status(200);
-            applyProxyCorsHeaders(res, reqId);
-            res.setHeader('Content-Type', isFmp4 ? 'video/mp4' : 'video/mp2t');
-            if (cleanHead.length > 0) {
-              res.write(cleanHead);
-              runtimeMetrics.recordUpstreamTransport(true, cleanHead.length);
-            }
-            if (ended && !res.writableEnded) {
-              res.end();
-              finishAttempt(true);
-            }
-          };
-
-          child.stdout.on('data', (chunk: Buffer) => {
-            if (req.destroyed || res.writableEnded || settled) return;
-            const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-            if (!headerFlushed) {
-              headChunks.push(b);
-              headLen += b.length;
-              if (headLen >= 512) flushHead(false);
-            } else {
-              runtimeMetrics.recordUpstreamTransport(true, b.length);
-              if (!res.write(b)) {
-                child.stdout.pause();
-                res.once('drain', () => child.stdout.resume());
-              }
-            }
-          });
-
-          child.on('close', () => {
-            if (settled) return;
-            if (!headerFlushed) {
-              flushHead(true);
-            } else {
-              if (!res.writableEnded) res.end();
-              finishAttempt(true);
-            }
-          });
-
-          child.on('error', () => {
-            finishAttempt(false, 502);
-          });
-        });
-
-      const firstDone = await runCurlStreamAttempt(true, true);
-      if (!firstDone && !req.destroyed && !res.headersSent && !res.writableEnded) {
-        await new Promise((r) => setTimeout(r, 220));
-        if (!req.destroyed && !res.headersSent && !res.writableEnded) {
-          await runCurlStreamAttempt(false, false);
-        }
-      }
-      return;
-    }
-
-    try {
-      const buf = await curlGetBuffer(targetUrl, headers, 18);
-      if (req.destroyed || res.writableEnded) return;
-      if (!buf || buf.length === 0) {
-        res.status(502).end();
-        return;
-      }
-      const headProbe = buf.subarray(0, Math.min(buf.length, 64)).toString('utf8').trimStart();
-      if (/^(<!doctype|<html\b|<head\b|<body\b)/i.test(headProbe)) {
-        res.status(502).end();
-        return;
-      }
-      const boxType = buf.length >= 8 ? buf.subarray(4, 8).toString('ascii') : '';
-      const isFmp4Buffer =
-        isUrlMp4 ||
-        boxType === 'ftyp' ||
-        boxType === 'styp' ||
-        boxType === 'moof' ||
-        boxType === 'sidx';
-
-      let cleanFullBuf = buf;
-      if (!isFmp4Buffer) {
-        const tsOff = findDisguisedTsOffset(buf);
-        if (tsOff > 0) cleanFullBuf = buf.subarray(tsOff);
-      }
-
-      let outBuf = cleanFullBuf;
-      let statusCode = 200;
-      if (rangeMatch) {
-        const start = parseInt(rangeMatch[1], 10);
-        const rawEnd = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : cleanFullBuf.length - 1;
-        if (start >= 0 && start < cleanFullBuf.length) {
-          const end = Math.min(cleanFullBuf.length - 1, Math.max(start, rawEnd));
-          outBuf = cleanFullBuf.subarray(start, end + 1);
-          statusCode = 206;
-          res.setHeader('Content-Range', `bytes ${start}-${end}/${cleanFullBuf.length}`);
-          res.setHeader('Accept-Ranges', 'bytes');
-        }
-      }
-
-      res.status(statusCode);
-      applyProxyCorsHeaders(res, reqId);
-      res.setHeader('Content-Type', isFmp4Buffer ? 'video/mp4' : 'video/mp2t');
-      res.setHeader('Content-Length', String(outBuf.length));
-      runtimeMetrics.recordUpstreamTransport(true, outBuf.length);
-      res.end(outBuf);
-    } catch {
-      if (!res.headersSent) res.status(502);
-      res.end();
-    }
+    applyProxyCorsHeaders(res, reqId, req);
+    res.setHeader('X-Signal-Failover', '1');
+    res.status(503).end();
   }
 }

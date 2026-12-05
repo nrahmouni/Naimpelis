@@ -5,6 +5,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import zlib from 'zlib';
+import { isTrustedAppOrigin } from '../../services/mediaTokenService.ts';
 
 const RUNTIME_BIN_DIR = path.join(os.tmpdir(), 'riffan-bin');
 const RUNTIME_FFMPEG_PATH = path.join(RUNTIME_BIN_DIR, 'ffmpeg');
@@ -135,13 +136,25 @@ export function getOrCreateRequestId(req: express.Request): string {
   return crypto.randomUUID();
 }
 
-export function applyProxyCorsHeaders(res: express.Response, reqId: string): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+export function applyProxyCorsHeaders(
+  res: express.Response,
+  reqId: string,
+  req?: express.Request
+): void {
+  const rawOrigin = String(req?.headers?.origin || '').trim();
+  res.setHeader('Vary', 'Origin');
+  if (rawOrigin && req && isTrustedAppOrigin(req)) {
+    res.setHeader('Access-Control-Allow-Origin', rawOrigin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', '*');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Range, Content-Type, Authorization, X-Riffan-User-Id, X-Belix-Session, X-Naim-Request-Id, X-Requested-With, Accept'
+  );
   res.setHeader(
     'Access-Control-Expose-Headers',
-    'Content-Length, Content-Range, Content-Type, Accept-Ranges, X-Naim-Request-Id'
+    'Content-Length, Content-Range, Content-Type, Accept-Ranges, X-Naim-Request-Id, X-Signal-Failover'
   );
   res.setHeader('X-Naim-Request-Id', reqId);
 }

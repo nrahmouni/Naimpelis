@@ -37,10 +37,20 @@ export interface OrchestratorTrackLike {
   };
 }
 
+import {
+  isDistributedStoreEnabled,
+  loadDistributedKey,
+  saveDistributedKey,
+} from './distributedStore.ts';
+
 export interface ProviderCircuitSnapshot {
   providerKey: string;
   state: ProviderCircuitState;
   consecutiveFailures: number;
+  halfOpenSuccesses?: number;
+  openCount?: number;
+  windowErrorRate?: number;
+  windowSamples?: number;
   openedAt: number | null;
   cooldownUntil: number;
   halfOpenProbing: boolean;
@@ -48,20 +58,109 @@ export interface ProviderCircuitSnapshot {
   lastError?: string;
 }
 
-const DEFAULT_COOLDOWN_MS = 5 * 60 * 1000;
+interface CircuitInternalState extends ProviderCircuitSnapshot {
+  events: Array<{ ts: number; ok: boolean }>;
+  openCount: number;
+  halfOpenSuccesses: number;
+  lastSyncedAt: number;
+}
+
+const SLIDING_WINDOW_MS = 30_000;
+const ERROR_RATE_THRESHOLD = 0.35;
+const MIN_WINDOW_SAMPLES = 4;
 const FAILURE_THRESHOLD = 3;
+const HALF_OPEN_SUCCESS_REQUIRED = 2;
+const BACKOFF_STEPS_MS = [15_000, 30_000, 60_000];
 
 export class ProviderCircuitRegistry {
-  private readonly circuits = new Map<string, ProviderCircuitSnapshot>();
-  private readonly cooldownMs: number;
+  private readonly circuits = new Map<string, CircuitInternalState>();
+  private readonly customCooldownMs: number | null;
   private readonly failureThreshold: number;
+  private readonly syncInFlight = new Set<string>();
 
   constructor(opts?: { cooldownMs?: number; failureThreshold?: number }) {
-    this.cooldownMs = opts?.cooldownMs ?? DEFAULT_COOLDOWN_MS;
+    this.customCooldownMs = typeof opts?.cooldownMs === 'number' ? opts.cooldownMs : null;
     this.failureThreshold = opts?.failureThreshold ?? FAILURE_THRESHOLD;
   }
 
-  private getOrInit(providerKey: string): ProviderCircuitSnapshot {
+  private getDistributedKey(providerKey: string): string {
+    return `circuit:v2:${providerKey}`;
+  }
+
+  private computeCooldownMs(openCount: number): number {
+    if (this.customCooldownMs !== null) return this.customCooldownMs;
+    const base = BACKOFF_STEPS_MS[Math.min(Math.max(0, openCount - 1), BACKOFF_STEPS_MS.length - 1)];
+    const jitter = Math.floor(base * 0.2 * Math.random());
+    return base + jitter;
+  }
+
+  private pruneWindow(entry: CircuitInternalState, now: number): void {
+    const cutoff = now - SLIDING_WINDOW_MS;
+    if (entry.events.length > 0) {
+      let dropIdx = 0;
+      while (dropIdx < entry.events.length && entry.events[dropIdx].ts < cutoff) {
+        dropIdx += 1;
+      }
+      if (dropIdx > 0) entry.events.splice(0, dropIdx);
+    }
+    if (entry.events.length > 100) {
+      entry.events.splice(0, entry.events.length - 100);
+    }
+    const total = entry.events.length;
+    const errs = entry.events.reduce((acc, e) => acc + (e.ok ? 0 : 1), 0);
+    entry.windowSamples = total;
+    entry.windowErrorRate = total > 0 ? Number((errs / total).toFixed(3)) : 0;
+  }
+
+  private syncToDistributed(entry: CircuitInternalState): void {
+    if (!isDistributedStoreEnabled() || process.env.VITEST) return;
+    const snapshot: ProviderCircuitSnapshot = this.toSnapshot(entry);
+    const ttlSec = Math.max(45, Math.ceil((entry.cooldownUntil - Date.now()) / 1000) + 30);
+    void saveDistributedKey(this.getDistributedKey(entry.providerKey), snapshot, ttlSec).catch(
+      () => {}
+    );
+  }
+
+  private refreshFromDistributedAsync(clean: string, entry: CircuitInternalState, now: number): void {
+    if (!isDistributedStoreEnabled() || process.env.VITEST) return;
+    if (now - entry.lastSyncedAt < 5_000 || this.syncInFlight.has(clean)) return;
+    entry.lastSyncedAt = now;
+    this.syncInFlight.add(clean);
+    void loadDistributedKey<ProviderCircuitSnapshot>(this.getDistributedKey(clean))
+      .then((remote) => {
+        if (!remote) return;
+        if (remote.state === 'OPEN' && remote.cooldownUntil > entry.cooldownUntil) {
+          entry.state = 'OPEN';
+          entry.openedAt = remote.openedAt;
+          entry.cooldownUntil = remote.cooldownUntil;
+          entry.openCount = Math.max(entry.openCount, remote.openCount || 1);
+          entry.lastError = remote.lastError || entry.lastError;
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.syncInFlight.delete(clean);
+      });
+  }
+
+  private toSnapshot(entry: CircuitInternalState): ProviderCircuitSnapshot {
+    return {
+      providerKey: entry.providerKey,
+      state: entry.state,
+      consecutiveFailures: entry.consecutiveFailures,
+      halfOpenSuccesses: entry.halfOpenSuccesses,
+      openCount: entry.openCount,
+      windowErrorRate: entry.windowErrorRate,
+      windowSamples: entry.windowSamples,
+      openedAt: entry.openedAt,
+      cooldownUntil: entry.cooldownUntil,
+      halfOpenProbing: entry.halfOpenProbing,
+      lastSuccessAt: entry.lastSuccessAt,
+      lastError: entry.lastError,
+    };
+  }
+
+  private getOrInit(providerKey: string): CircuitInternalState {
     const clean = String(providerKey || 'unknown').trim().toLowerCase() || 'unknown';
     let entry = this.circuits.get(clean);
     if (!entry) {
@@ -69,10 +168,16 @@ export class ProviderCircuitRegistry {
         providerKey: clean,
         state: 'CLOSED',
         consecutiveFailures: 0,
+        halfOpenSuccesses: 0,
+        openCount: 0,
+        windowErrorRate: 0,
+        windowSamples: 0,
         openedAt: null,
         cooldownUntil: 0,
         halfOpenProbing: false,
         lastSuccessAt: null,
+        events: [],
+        lastSyncedAt: 0,
       };
       this.circuits.set(clean, entry);
     }
@@ -81,25 +186,30 @@ export class ProviderCircuitRegistry {
 
   getState(providerKey: string, now = Date.now()): ProviderCircuitSnapshot {
     const entry = this.getOrInit(providerKey);
+    this.refreshFromDistributedAsync(entry.providerKey, entry, now);
+    this.pruneWindow(entry, now);
     if (entry.state === 'OPEN' && now >= entry.cooldownUntil) {
       entry.state = 'HALF_OPEN';
       entry.halfOpenProbing = false;
+      entry.halfOpenSuccesses = 0;
     }
-    return { ...entry };
+    return this.toSnapshot(entry);
   }
 
   canAttempt(providerKey: string, now = Date.now()): boolean {
     const entry = this.getOrInit(providerKey);
+    this.refreshFromDistributedAsync(entry.providerKey, entry, now);
     if (entry.state === 'CLOSED') return true;
     if (entry.state === 'OPEN') {
       if (now >= entry.cooldownUntil) {
         entry.state = 'HALF_OPEN';
         entry.halfOpenProbing = true;
+        entry.halfOpenSuccesses = 0;
         return true;
       }
       return false;
     }
-    // HALF_OPEN: allow single probe at a time
+    // HALF_OPEN: allow controlled probe
     if (!entry.halfOpenProbing) {
       entry.halfOpenProbing = true;
       return true;
@@ -109,27 +219,58 @@ export class ProviderCircuitRegistry {
 
   recordSuccess(providerKey: string, now = Date.now()): ProviderCircuitSnapshot {
     const entry = this.getOrInit(providerKey);
-    entry.state = 'CLOSED';
+    entry.events.push({ ts: now, ok: true });
+    this.pruneWindow(entry, now);
     entry.consecutiveFailures = 0;
-    entry.openedAt = null;
-    entry.cooldownUntil = 0;
-    entry.halfOpenProbing = false;
     entry.lastSuccessAt = now;
     entry.lastError = undefined;
-    return { ...entry };
+
+    if (entry.state === 'HALF_OPEN') {
+      entry.halfOpenSuccesses += 1;
+      entry.halfOpenProbing = false;
+      if (entry.halfOpenSuccesses >= HALF_OPEN_SUCCESS_REQUIRED) {
+        entry.state = 'CLOSED';
+        entry.openCount = 0;
+        entry.halfOpenSuccesses = 0;
+        entry.openedAt = null;
+        entry.cooldownUntil = 0;
+        this.syncToDistributed(entry);
+      }
+    } else {
+      entry.state = 'CLOSED';
+      entry.openCount = 0;
+      entry.openedAt = null;
+      entry.cooldownUntil = 0;
+      entry.halfOpenProbing = false;
+    }
+    return this.toSnapshot(entry);
   }
 
   recordFailure(providerKey: string, reason = 'timeout', now = Date.now()): ProviderCircuitSnapshot {
     const entry = this.getOrInit(providerKey);
+    entry.events.push({ ts: now, ok: false });
+    this.pruneWindow(entry, now);
     entry.consecutiveFailures += 1;
     entry.lastError = reason;
-    if (entry.state === 'HALF_OPEN' || entry.consecutiveFailures >= this.failureThreshold) {
+
+    const slidingRateTripped =
+      (entry.windowSamples || 0) >= MIN_WINDOW_SAMPLES &&
+      (entry.windowErrorRate || 0) > ERROR_RATE_THRESHOLD;
+
+    if (
+      entry.state === 'HALF_OPEN' ||
+      entry.consecutiveFailures >= this.failureThreshold ||
+      slidingRateTripped
+    ) {
       entry.state = 'OPEN';
+      entry.openCount += 1;
+      entry.halfOpenSuccesses = 0;
       entry.openedAt = now;
-      entry.cooldownUntil = now + this.cooldownMs;
+      entry.cooldownUntil = now + this.computeCooldownMs(entry.openCount);
       entry.halfOpenProbing = false;
+      this.syncToDistributed(entry);
     }
-    return { ...entry };
+    return this.toSnapshot(entry);
   }
 
   isOpen(providerKey: string, now = Date.now()): boolean {

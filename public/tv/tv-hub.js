@@ -799,10 +799,26 @@ function renderHubContent(focusFirstResult) {
   } else if (activeHubTab === 'games') {
     if (typeof window.renderTvGamesCatalogInto === 'function') {
       window.renderTvGamesCatalogInto(hubDynamicContent);
+    } else if (typeof window.loadTvGamesBundle === 'function') {
+      hubDynamicContent.innerHTML = '<div style="padding:32px;color:#a1a1aa;font-size:15px;">Cargando catálogo de juegos...</div>';
+      window.loadTvGamesBundle(function () {
+        if (activeHubTab === 'games' && typeof window.renderTvGamesCatalogInto === 'function') {
+          hubDynamicContent.innerHTML = '';
+          window.renderTvGamesCatalogInto(hubDynamicContent);
+        }
+      });
     }
   } else if (activeHubTab === 'aircast') {
     if (typeof window.renderTvAirCastInto === 'function') {
       window.renderTvAirCastInto(hubDynamicContent);
+    } else if (typeof window.loadTvAirCastBundle === 'function') {
+      hubDynamicContent.innerHTML = '<div style="padding:32px;color:#a1a1aa;font-size:15px;">Cargando Riffan AirCast...</div>';
+      window.loadTvAirCastBundle(function () {
+        if (activeHubTab === 'aircast' && typeof window.renderTvAirCastInto === 'function') {
+          hubDynamicContent.innerHTML = '';
+          window.renderTvAirCastInto(hubDynamicContent);
+        }
+      });
     }
   }
 }
@@ -881,7 +897,14 @@ function renderSpanishKidsHubInto(container) {
         '</div>';
       card.onclick = function () {
         lastHubFocusedEl = card;
-        if (typeof window.openTvGame === 'function') window.openTvGame(item.id);
+        if (typeof window.openTvGame === 'function') {
+          window.openTvGame(item.id);
+        } else if (typeof window.loadTvGamesBundle === 'function') {
+          if (typeof showToast === 'function') showToast('Cargando juego...');
+          window.loadTvGamesBundle(function () {
+            if (typeof window.openTvGame === 'function') window.openTvGame(item.id);
+          });
+        }
       };
       kidsGamesRow.appendChild(card);
     })(topKids5[kg]);
@@ -1170,4 +1193,4 @@ function showTvGoalToast(clip) {
   }, 10000);
 }
 
-setInterval(checkTvAutoGoals, 15000);
+// [16] Removed 15s /api/clips/auto-goals HTTP polling loop to eliminate continuous Smart TV background traffic.

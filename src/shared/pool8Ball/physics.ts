@@ -1,69 +1,20 @@
-import {
-  POOL_BALL_R,
-  POOL_BALL_RESTITUTION,
-  POOL_CUSHION_RESTITUTION,
-  POOL_FIXED_DT,
-  POOL_JAW_KNUCKLES,
-  POOL_LINEAR_DRAG,
-  POOL_MAX_SHOT_SPEED,
-  POOL_MIN_SHOT_POWER,
-  POOL_MIN_SHOT_SPEED,
-  POOL_POCKETS,
-  POOL_RAIL_SEGMENTS,
-  POOL_ROLL_DECEL,
-  POOL_STOP_SPEED,
-  POOL_TABLE_H,
-  POOL_TABLE_W,
-  type PoolAimPrediction,
-  type PoolBallState,
-  type PoolJawKnuckle,
-  type PoolPhysicsEvent,
-  type PoolPocketDef,
-  type PoolRailSegment,
-  type PoolShotInput,
-  type PoolSimRuntime,
-} from './types.ts';
-
-interface ToiHit {
-  t: number;
-  kind: 'ball_ball' | 'rail' | 'jaw' | 'pocket';
-  idxA: number;
-  idxB?: number;
-  rail?: PoolRailSegment;
-  jaw?: PoolJawKnuckle;
-  pocket?: PoolPocketDef;
-}
-
-function solveCircleCircleToi(
-  dx: number,
-  dy: number,
-  dvx: number,
-  dvy: number,
-  minDist: number,
-  maxDt: number
-): number | null {
+import * as _p8t from "./types.ts";
+export function solveCircleCircleToi(dx, dy, dvx, dvy, minDist, maxDt) {
   const a = dvx * dvx + dvy * dvy;
   const b = dx * dvx + dy * dvy;
   const c = dx * dx + dy * dy - minDist * minDist;
-
   if (c <= 0) {
     return b < -1e-9 ? 0 : null;
   }
   if (a <= 1e-12 || b >= 0) return null;
-
   const disc = b * b - a * c;
   if (disc < 0) return null;
   const t = (-b - Math.sqrt(disc)) / a;
   if (t >= 0 && t <= maxDt) return t;
   return null;
 }
-
-function solveBallRailToi(
-  ball: PoolBallState,
-  seg: PoolRailSegment,
-  maxDt: number
-): number | null {
-  if (seg.axis === 'h') {
+export function solveBallRailToi(ball, seg, maxDt) {
+  if (seg.axis === "h") {
     const vn = ball.vy * seg.normal;
     if (vn >= -1e-9) return null;
     const plane = seg.coord + seg.normal * POOL_BALL_R;
@@ -87,11 +38,9 @@ function solveBallRailToi(
     return null;
   }
 }
-
-function findEarliestHit(balls: PoolBallState[], maxDt: number): ToiHit | null {
-  let best: ToiHit | null = null;
+export function findEarliestHit(balls, maxDt) {
+  let best = null;
   const minBallDist = POOL_BALL_R * 2;
-
   for (let i = 0; i < balls.length; i += 1) {
     const b = balls[i];
     if (b.pocketed) continue;
@@ -100,17 +49,16 @@ function findEarliestHit(balls: PoolBallState[], maxDt: number): ToiHit | null {
       const dx = b.x - p.x;
       const dy = b.y - p.y;
       if (dx * dx + dy * dy <= p.captureR * p.captureR) {
-        return { t: 0, kind: 'pocket', idxA: i, pocket: p };
+        return { t: 0, kind: "pocket", idxA: i, pocket: p };
       }
       if (moving) {
         const t = solveCircleCircleToi(dx, dy, b.vx, b.vy, p.captureR, maxDt);
         if (t !== null && (!best || t < best.t)) {
-          best = { t, kind: 'pocket', idxA: i, pocket: p };
+          best = { t, kind: "pocket", idxA: i, pocket: p };
         }
       }
     }
   }
-
   for (let i = 0; i < balls.length; i += 1) {
     const a = balls[i];
     if (a.pocketed) continue;
@@ -128,11 +76,10 @@ function findEarliestHit(balls: PoolBallState[], maxDt: number): ToiHit | null {
         best ? best.t : maxDt
       );
       if (t !== null && (!best || t < best.t)) {
-        best = { t, kind: 'ball_ball', idxA: i, idxB: j };
+        best = { t, kind: "ball_ball", idxA: i, idxB: j };
       }
     }
   }
-
   for (let i = 0; i < balls.length; i += 1) {
     const b = balls[i];
     if (b.pocketed) continue;
@@ -140,7 +87,7 @@ function findEarliestHit(balls: PoolBallState[], maxDt: number): ToiHit | null {
     for (const seg of POOL_RAIL_SEGMENTS) {
       const t = solveBallRailToi(b, seg, best ? best.t : maxDt);
       if (t !== null && (!best || t < best.t)) {
-        best = { t, kind: 'rail', idxA: i, rail: seg };
+        best = { t, kind: "rail", idxA: i, rail: seg };
       }
     }
     for (const jaw of POOL_JAW_KNUCKLES) {
@@ -153,22 +100,18 @@ function findEarliestHit(balls: PoolBallState[], maxDt: number): ToiHit | null {
         best ? best.t : maxDt
       );
       if (t !== null && (!best || t < best.t)) {
-        best = { t, kind: 'jaw', idxA: i, jaw };
+        best = { t, kind: "jaw", idxA: i, jaw };
       }
     }
   }
-
   return best;
 }
-
-function advanceBallsAndApplyFriction(runtime: PoolSimRuntime, dt: number): void {
+export function advanceBallsAndApplyFriction(runtime, dt) {
   if (dt <= 0) return;
-
   for (const b of runtime.balls) {
     if (b.pocketed) continue;
     b.x += b.vx * dt;
     b.y += b.vy * dt;
-
     if (b.id === 0 && (Math.abs(runtime.cueSpinY) > 1 || Math.abs(runtime.cueSpinX) > 1)) {
       if (runtime.cueFirstImpactDone && Math.abs(runtime.cueSpinY) > 1) {
         const spinTransfer = runtime.cueSpinY * Math.min(1, dt * 6.5);
@@ -186,11 +129,10 @@ function advanceBallsAndApplyFriction(runtime: PoolSimRuntime, dt: number): void
         b.vy += perpY * runtime.cueSpinX * 0.025 * dt;
       }
     }
-
     const speed = Math.hypot(b.vx, b.vy);
     if (speed > 0) {
       b.rollAngle = Math.atan2(b.vy, b.vx);
-      b.rollPhase += (speed * dt) / POOL_BALL_R;
+      b.rollPhase += speed * dt / POOL_BALL_R;
       const decel = POOL_ROLL_DECEL + speed * POOL_LINEAR_DRAG;
       const nextSpeed = Math.max(0, speed - decel * dt);
       if (nextSpeed < POOL_STOP_SPEED) {
@@ -206,7 +148,6 @@ function advanceBallsAndApplyFriction(runtime: PoolSimRuntime, dt: number): void
         b.vy *= scale;
       }
     }
-
     if (b.x < -30 || b.x > POOL_TABLE_W + 30 || b.y < -30 || b.y > POOL_TABLE_H + 30) {
       b.pocketed = true;
       b.offTable = true;
@@ -216,24 +157,19 @@ function advanceBallsAndApplyFriction(runtime: PoolSimRuntime, dt: number): void
     }
   }
 }
-
-export function createPoolSimRuntime(
-  balls: PoolBallState[],
-  shot: PoolShotInput
-): PoolSimRuntime {
+export function createPoolSimRuntime(balls, shot) {
   const power = Math.max(POOL_MIN_SHOT_POWER, Math.min(1, shot.power));
   const speed = POOL_MIN_SHOT_SPEED + (POOL_MAX_SHOT_SPEED - POOL_MIN_SHOT_SPEED) * power * power * 0.72 + (POOL_MAX_SHOT_SPEED - POOL_MIN_SHOT_SPEED) * power * 0.28;
   const dirX = Math.cos(shot.angle);
   const dirY = Math.sin(shot.angle);
-
   const cloned = balls.map((b) => ({
     ...b,
     vx: 0,
-    vy: 0,
+    vy: 0
   }));
   const cue = cloned.find((b) => b.id === 0);
   if (cue) {
-    if (typeof shot.cueX === 'number' && typeof shot.cueY === 'number') {
+    if (typeof shot.cueX === "number" && typeof shot.cueY === "number") {
       cue.x = shot.cueX;
       cue.y = shot.cueY;
     }
@@ -243,10 +179,8 @@ export function createPoolSimRuntime(
     cue.vx = dirX * speed;
     cue.vy = dirY * speed;
   }
-
   const spinX = Math.max(-1, Math.min(1, shot.spinX || 0));
   const spinY = Math.max(-1, Math.min(1, shot.spinY || 0));
-
   return {
     balls: cloned,
     cueSpinX: spinX * speed * 0.42,
@@ -258,11 +192,10 @@ export function createPoolSimRuntime(
     railTouchedAfterHit: false,
     pocketedOrder: [],
     offTableBallIds: [],
-    elapsed: 0,
+    elapsed: 0
   };
 }
-
-export function isPoolRuntimeMoving(runtime: PoolSimRuntime): boolean {
+export function isPoolRuntimeMoving(runtime) {
   if (Math.abs(runtime.cueSpinY) > 12 && runtime.cueFirstImpactDone) {
     return true;
   }
@@ -271,15 +204,10 @@ export function isPoolRuntimeMoving(runtime: PoolSimRuntime): boolean {
   }
   return false;
 }
-
-export function stepPoolPhysicsSubstep(
-  runtime: PoolSimRuntime,
-  dt = POOL_FIXED_DT
-): PoolPhysicsEvent[] {
-  const events: PoolPhysicsEvent[] = [];
+export function stepPoolPhysicsSubstep(runtime, dt = POOL_FIXED_DT) {
+  const events = [];
   let remaining = dt;
   let iterations = 0;
-
   while (remaining > 1e-7 && iterations < 18) {
     iterations += 1;
     const hit = findEarliestHit(runtime.balls, remaining);
@@ -289,14 +217,12 @@ export function stepPoolPhysicsSubstep(
       remaining = 0;
       break;
     }
-
     if (hit.t > 0) {
       advanceBallsAndApplyFriction(runtime, hit.t);
       runtime.elapsed += hit.t;
       remaining -= hit.t;
     }
-
-    if (hit.kind === 'pocket' && hit.pocket) {
+    if (hit.kind === "pocket" && hit.pocket) {
       const b = runtime.balls[hit.idxA];
       const speed = Math.hypot(b.vx, b.vy);
       b.pocketed = true;
@@ -305,15 +231,15 @@ export function stepPoolPhysicsSubstep(
       b.vy = 0;
       runtime.pocketedOrder.push({ ballId: b.id, pocketId: hit.pocket.id });
       events.push({
-        type: 'pocket_drop',
+        type: "pocket_drop",
         time: runtime.elapsed,
         ballA: b.id,
         pocketId: hit.pocket.id,
         speed,
         x: hit.pocket.x,
-        y: hit.pocket.y,
+        y: hit.pocket.y
       });
-    } else if (hit.kind === 'ball_ball' && hit.idxB !== undefined) {
+    } else if (hit.kind === "ball_ball" && hit.idxB !== void 0) {
       const a = runtime.balls[hit.idxA];
       const b = runtime.balls[hit.idxB];
       const dx = b.x - a.x;
@@ -321,17 +247,15 @@ export function stepPoolPhysicsSubstep(
       let dist = Math.hypot(dx, dy);
       const nx = dist > 1e-8 ? dx / dist : 1;
       const ny = dist > 1e-8 ? dy / dist : 0;
-
       const overlap = POOL_BALL_R * 2 - dist;
       if (overlap > 0) {
-        const push = overlap * 0.5 + 0.002;
+        const push = overlap * 0.5 + 2e-3;
         a.x -= nx * push;
         a.y -= ny * push;
         b.x += nx * push;
         b.y += ny * push;
         dist = POOL_BALL_R * 2;
       }
-
       const rvx = a.vx - b.vx;
       const rvy = a.vy - b.vy;
       const vn = rvx * nx + rvy * ny;
@@ -341,11 +265,9 @@ export function stepPoolPhysicsSubstep(
         a.vy -= j * ny;
         b.vx += j * nx;
         b.vy += j * ny;
-
         if ((a.id === 0 || b.id === 0) && runtime.firstHitBallId === null) {
           runtime.firstHitBallId = a.id === 0 ? b.id : a.id;
           runtime.cueFirstImpactDone = true;
-
           const cue = a.id === 0 ? a : b;
           if (Math.abs(runtime.cueSpinY) > 1) {
             const kick = runtime.cueSpinY * 0.52;
@@ -354,21 +276,20 @@ export function stepPoolPhysicsSubstep(
             runtime.cueSpinY -= kick;
           }
         }
-
         events.push({
-          type: 'ball_ball',
+          type: "ball_ball",
           time: runtime.elapsed,
           ballA: a.id,
           ballB: b.id,
           speed: vn,
           x: (a.x + b.x) * 0.5,
-          y: (a.y + b.y) * 0.5,
+          y: (a.y + b.y) * 0.5
         });
       }
-    } else if (hit.kind === 'rail' && hit.rail) {
+    } else if (hit.kind === "rail" && hit.rail) {
       const b = runtime.balls[hit.idxA];
       const seg = hit.rail;
-      if (seg.axis === 'h') {
+      if (seg.axis === "h") {
         const vn = b.vy * seg.normal;
         if (vn < 0) {
           const impact = Math.abs(vn);
@@ -383,12 +304,12 @@ export function stepPoolPhysicsSubstep(
             runtime.railTouchedAfterHit = true;
           }
           events.push({
-            type: 'cushion',
+            type: "cushion",
             time: runtime.elapsed,
             ballA: b.id,
             speed: impact,
             x: b.x,
-            y: seg.coord,
+            y: seg.coord
           });
         }
       } else {
@@ -406,16 +327,16 @@ export function stepPoolPhysicsSubstep(
             runtime.railTouchedAfterHit = true;
           }
           events.push({
-            type: 'cushion',
+            type: "cushion",
             time: runtime.elapsed,
             ballA: b.id,
             speed: impact,
             x: seg.coord,
-            y: b.y,
+            y: b.y
           });
         }
       }
-    } else if (hit.kind === 'jaw' && hit.jaw) {
+    } else if (hit.kind === "jaw" && hit.jaw) {
       const b = runtime.balls[hit.idxA];
       const dx = b.x - hit.jaw.x;
       const dy = b.y - hit.jaw.y;
@@ -435,145 +356,32 @@ export function stepPoolPhysicsSubstep(
           runtime.railTouchedAfterHit = true;
         }
         events.push({
-          type: 'cushion',
+          type: "cushion",
           time: runtime.elapsed,
           ballA: b.id,
           speed: Math.abs(vn),
           x: hit.jaw.x,
-          y: hit.jaw.y,
+          y: hit.jaw.y
         });
       }
     }
   }
-
   return events;
 }
-
-export function simulatePoolShot(
-  balls: PoolBallState[],
-  shot: PoolShotInput,
-  maxSeconds = 18
-): {
-  runtime: PoolSimRuntime;
-  events: PoolPhysicsEvent[];
-  ticks: number;
-} {
+export function simulatePoolShot(balls, shot, maxSeconds = 18) {
   const runtime = createPoolSimRuntime(balls, shot);
-  const events: PoolPhysicsEvent[] = [];
+  const events = [];
   const maxTicks = Math.round(maxSeconds / POOL_FIXED_DT);
   let ticks = 0;
-
   while (ticks < maxTicks && isPoolRuntimeMoving(runtime)) {
     const stepEvents = stepPoolPhysicsSubstep(runtime, POOL_FIXED_DT);
     if (stepEvents.length > 0) events.push(...stepEvents);
     ticks += 1;
   }
-
   for (const b of runtime.balls) {
     b.vx = 0;
     b.vy = 0;
   }
-
   return { runtime, events, ticks };
 }
 
-export function computeAimPrediction(
-  balls: PoolBallState[],
-  angle: number,
-  spinY = 0
-): PoolAimPrediction {
-  const cue = balls.find((b) => b.id === 0);
-  if (!cue || cue.pocketed) {
-    return {
-      hitType: 'none',
-      hitBallId: null,
-      ghostX: 0,
-      ghostY: 0,
-      targetEndX: 0,
-      targetEndY: 0,
-      cueDeflectX: 0,
-      cueDeflectY: 0,
-      cutAngleRad: 0,
-    };
-  }
-
-  const dx = Math.cos(angle);
-  const dy = Math.sin(angle);
-  let minT = Infinity;
-  let hitBall: PoolBallState | null = null;
-  const minDist = POOL_BALL_R * 2;
-
-  for (const b of balls) {
-    if (b.id === 0 || b.pocketed) continue;
-    const ocX = cue.x - b.x;
-    const ocY = cue.y - b.y;
-    const proj = ocX * dx + ocY * dy;
-    if (proj >= 0) continue;
-    const c = ocX * ocX + ocY * ocY - minDist * minDist;
-    const disc = proj * proj - c;
-    if (disc < 0) continue;
-    const t = -proj - Math.sqrt(disc);
-    if (t >= 0 && t < minT) {
-      minT = t;
-      hitBall = b;
-    }
-  }
-
-  let wallT = Infinity;
-  if (dx > 1e-6) wallT = Math.min(wallT, (POOL_TABLE_W - POOL_BALL_R - cue.x) / dx);
-  if (dx < -1e-6) wallT = Math.min(wallT, (POOL_BALL_R - cue.x) / dx);
-  if (dy > 1e-6) wallT = Math.min(wallT, (POOL_TABLE_H - POOL_BALL_R - cue.y) / dy);
-  if (dy < -1e-6) wallT = Math.min(wallT, (POOL_BALL_R - cue.y) / dy);
-
-  if (hitBall && minT <= wallT) {
-    const gx = cue.x + dx * minT;
-    const gy = cue.y + dy * minT;
-    const tx = hitBall.x - gx;
-    const ty = hitBall.y - gy;
-    const tLen = Math.hypot(tx, ty) || 1;
-    const nX = tx / tLen;
-    const nY = ty / tLen;
-
-    let tangX = dx - (dx * nX + dy * nY) * nX;
-    let tangY = dy - (dx * nX + dy * nY) * nY;
-    const tangLen = Math.hypot(tangX, tangY);
-    if (tangLen > 1e-4) {
-      tangX /= tangLen;
-      tangY /= tangLen;
-    } else {
-      tangX = dx;
-      tangY = dy;
-    }
-
-    const cueGuideX = tangX + dx * (spinY * 0.65);
-    const cueGuideY = tangY + dy * (spinY * 0.65);
-    const cgLen = Math.hypot(cueGuideX, cueGuideY) || 1;
-    const guideDist = 85;
-    const targetDist = 115;
-
-    return {
-      hitType: 'ball',
-      hitBallId: hitBall.id,
-      ghostX: gx,
-      ghostY: gy,
-      targetEndX: hitBall.x + nX * targetDist,
-      targetEndY: hitBall.y + nY * targetDist,
-      cueDeflectX: gx + (cueGuideX / cgLen) * guideDist,
-      cueDeflectY: gy + (cueGuideY / cgLen) * guideDist,
-      cutAngleRad: Math.acos(Math.max(-1, Math.min(1, dx * nX + dy * nY))),
-    };
-  }
-
-  const finalT = Number.isFinite(wallT) ? Math.max(0, wallT) : 300;
-  return {
-    hitType: 'rail',
-    hitBallId: null,
-    ghostX: cue.x + dx * finalT,
-    ghostY: cue.y + dy * finalT,
-    targetEndX: cue.x + dx * finalT,
-    targetEndY: cue.y + dy * finalT,
-    cueDeflectX: cue.x + dx * finalT,
-    cueDeflectY: cue.y + dy * finalT,
-    cutAngleRad: 0,
-  };
-}

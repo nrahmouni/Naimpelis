@@ -86,8 +86,10 @@ try {
 } catch {
   // ignore cleanup permission errors
 }
-const MAX_LIVE_DVB_SESSIONS = 3;
-const DVB_SESSION_IDLE_MS = 20_000;
+// Shared Origin Packager pool keyed by canonical channel/stream sessionKey (never per-viewer)
+const MAX_LIVE_DVB_SESSIONS = Math.max(8, Number(process.env.MAX_LIVE_DVB_SESSIONS || 24));
+const DVB_SESSION_IDLE_MS = 30_000;
+const DVB_ACTIVE_PROTECTION_MS = 15_000;
 const liveDvbSessions = new Map<string, LiveDvbRelaySession>();
 const inflightDvbSessionStarts = new Map<string, Promise<string | null>>();
 const dvbSessionUpstreamMeta = new LruTtlCache<
@@ -298,21 +300,24 @@ async function startOrReuseLiveDvbCleanHlsSession(
   const isM3u8Input = /\.m3u8(\?|$)/i.test(cleanUpstream);
   let probe: ProbedStreamCodecInfo | null = probedStreamCache.get(cleanUpstream) || null;
 
-  // Xtream portals often enforce strict max_connections per account:
-  // 1) Evict previous active Xtream FFmpeg relay only when BOTH host and username match.
-  // 2) Skip duplicate pre-probe GET so only 1 upstream socket is opened.
+  // Shared Origin Packager policy: NEVER evict another viewer's active channel on the same
+  // Xtream host+user. Only reclaim genuinely idle sessions (> DVB_ACTIVE_PROTECTION_MS without reads).
   if (isXtreamLive) {
+    const now = Date.now();
     const targetSlotKey = getXtreamSlotKey(cleanUpstream);
-    let evicted = false;
+    let evictedIdle = false;
     for (const [k, s] of liveDvbSessions.entries()) {
-      if (k !== sessionKey && getXtreamSlotKey(s.upstreamUrl) === targetSlotKey) {
+      if (
+        k !== sessionKey &&
+        getXtreamSlotKey(s.upstreamUrl) === targetSlotKey &&
+        (s.dead || now - s.lastAccessAt > DVB_ACTIVE_PROTECTION_MS)
+      ) {
         destroyLiveDvbSession(k);
-        evicted = true;
+        evictedIdle = true;
       }
     }
-    if (evicted) {
-      // Wait cleanly so Xtream edge releases previous max_connections socket before opening next channel
-      await new Promise((r) => setTimeout(r, 90));
+    if (evictedIdle) {
+      await new Promise((r) => setTimeout(r, 60));
     }
   } else if (isM3u8Input && !probe) {
     const reachable = await probeDvbUpstreamReachable(cleanUpstream, referer, 1100);
@@ -321,17 +326,25 @@ async function startOrReuseLiveDvbCleanHlsSession(
     }
   }
 
-  while (liveDvbSessions.size >= MAX_LIVE_DVB_SESSIONS) {
-    let oldestKey = '';
-    let oldestAccess = Infinity;
-    for (const [k, s] of liveDvbSessions.entries()) {
-      if (s.lastAccessAt < oldestAccess) {
-        oldestAccess = s.lastAccessAt;
-        oldestKey = k;
-      }
+  // Reclaim only expired/idle sessions when pool reaches capacity; never SIGKILL active streams
+  if (liveDvbSessions.size >= MAX_LIVE_DVB_SESSIONS) {
+    const now = Date.now();
+    const idleCandidates = Array.from(liveDvbSessions.entries())
+      .filter(([, s]) => s.dead || now - s.lastAccessAt > DVB_ACTIVE_PROTECTION_MS)
+      .sort((a, b) => a[1].lastAccessAt - b[1].lastAccessAt);
+
+    for (const [idleKey] of idleCandidates) {
+      destroyLiveDvbSession(idleKey);
+      if (liveDvbSessions.size < MAX_LIVE_DVB_SESSIONS) break;
     }
-    if (!oldestKey) break;
-    destroyLiveDvbSession(oldestKey);
+
+    if (liveDvbSessions.size >= MAX_LIVE_DVB_SESSIONS) {
+      logger.warn(
+        { activeSessions: liveDvbSessions.size, max: MAX_LIVE_DVB_SESSIONS, sessionKey },
+        'dvb_origin_pool_at_active_capacity_preserving_viewers'
+      );
+      return null;
+    }
   }
 
   const sessionDir = path.join(DVB_LIVE_ROOT, sessionKey);
@@ -647,10 +660,11 @@ export const handleDvbLive = async (
     return;
   }
 
-  applyProxyCorsHeaders(res, reqId);
+  applyProxyCorsHeaders(res, reqId, req);
   if (filename.endsWith('.m3u8')) {
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Cache-Control', 'public, max-age=1, s-maxage=1, stale-while-revalidate=2');
+    res.setHeader('CDN-Cache-Control', 'public, s-maxage=1, stale-while-revalidate=2');
     if (req.query.abs === '1') {
       const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
         .split(',')[0]
@@ -674,7 +688,8 @@ export const handleDvbLive = async (
   } else {
     res.setHeader('Content-Type', 'video/mp2t');
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Cache-Control', 'public, max-age=15');
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600, immutable');
+    res.setHeader('CDN-Cache-Control', 'public, s-maxage=600, immutable');
   }
   if (req.method === 'HEAD') {
     res.setHeader('Content-Length', String(fileStat.size));

@@ -44,8 +44,9 @@ const SINGLE_FRAME_BYTES = FRAME_W * FRAME_H * 3;
 const MAX_CONCURRENT_VISUAL_PROBES = 4;
 const VISUAL_PROBE_TIMEOUT_MS = 4_200;
 
-const visualHealthCache = new LruTtlCache<string, VisualVerifyResult>(400, 45_000);
+const visualHealthCache = new LruTtlCache<string, VisualVerifyResult>(400, 60_000);
 const slateWaitingCooldownCache = new LruTtlCache<string, VisualVerifyResult>(400, 120_000);
+const inFlightVisualProbes = new Map<string, Promise<VisualVerifyResult>>();
 let activeVisualProbes = 0;
 const visualProbeWaitQueue: Array<() => void> = [];
 
@@ -679,16 +680,23 @@ export async function probeVisualStreamHealth(opts: {
     };
   }
 
-  const acquired = await acquireVisualProbeSlot(4_200);
-  if (!acquired) {
-    return {
-      status: 'unknown',
-      confidence: 0,
-      reason: 'Cola de análisis visual agotada temporalmente',
-      checkedAt: Date.now(),
-      latencyMs: Date.now() - startedAt,
-    };
+  const inflightKey = cacheKey || rawUrl;
+  const existingProbe = inFlightVisualProbes.get(inflightKey);
+  if (existingProbe) {
+    return existingProbe;
   }
+
+  const probeTask = (async (): Promise<VisualVerifyResult> => {
+    const acquired = await acquireVisualProbeSlot(3_400);
+    if (!acquired) {
+      return {
+        status: 'unknown',
+        confidence: 0,
+        reason: 'Cola de análisis visual agotada temporalmente',
+        checkedAt: Date.now(),
+        latencyMs: Date.now() - startedAt,
+      };
+    }
 
   try {
     const target = await resolveSafeVisualProbeTarget(rawUrl);
@@ -815,4 +823,10 @@ export async function probeVisualStreamHealth(opts: {
   } finally {
     releaseVisualProbeSlot();
   }
+  })().finally(() => {
+    inFlightVisualProbes.delete(inflightKey);
+  });
+
+  inFlightVisualProbes.set(inflightKey, probeTask);
+  return probeTask;
 }
