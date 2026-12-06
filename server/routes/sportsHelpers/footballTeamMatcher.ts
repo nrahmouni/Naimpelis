@@ -450,8 +450,15 @@ export function sortTracksWithDaznPriority<
       const isScraperHost =
         /(?:footunder\.online|streamxhd\.sbs|streamxhd1\.com|tilinhd|rojadirecta)/i.test(srcLow) ||
         tr.resolverType === 'sports_channel';
+      const rawTitlePart = lbl.split(' · ')[0] || lbl;
+      const qualityLower = String(tr.quality || '').toLowerCase();
       const mseRiskPenalty =
-        isWarmProviderServer && /\b(?:hevc|h\.?265|x265|raw)\b|\|4k\|/i.test(lbl) ? 1 : 0;
+        isWarmProviderServer &&
+        (/\b(?:hevc|h\.?265|x265|raw)\b/i.test(lbl) ||
+          /^(?:4k|2160p?|uhd)\b/i.test(qualityLower) ||
+          /(?:\b4k\b|\buhd\b|\b2160p?\b|\|4k\|)/i.test(rawTitlePart))
+          ? 1
+          : 0;
       const qualityScore = inferProviderQualityMeta(String(tr.quality || tr.label || '')).score;
 
       let tier = 6;
@@ -769,159 +776,223 @@ function mapConfirmedSpanishBroadcasterToTracks(
   matchId: string,
   broadcasterName: string,
   pushTrack: (tr: TrackRecord) => void,
-  allowScraperFallback = false
+  allowServerFallback = false
 ): void {
   const b = broadcasterName.toLowerCase();
 
-  if (allowScraperFallback && /\bdazn\s*laliga\b/.test(b)) {
+  if (allowServerFallback && /\bdazn\s*laliga\b/.test(b)) {
     pushTrack({
-      id: `${matchId}-es-daznll`,
-      label: 'DAZN LaLiga HD (Español)',
+      id: `${matchId}-es-daznll-ultravip`,
+      label: 'DAZN LaLiga / DAZN 1 FHD · Ultra VIP',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://pig.footunder.online/stream/84',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/ultra-vip/646401.m3u8',
+      resolverType: 'tdt_hls',
     });
     pushTrack({
-      id: `${matchId}-es-daznll-sxhd`,
-      label: 'DAZN LaLiga Directo HD (Español)',
+      id: `${matchId}-es-daznll-sharkpro`,
+      label: 'DAZN LaLiga / DAZN 1 FHD · Shark Pro',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live1.php?stream=daznlaliga',
-      resolverType: 'sports_channel',
-    });
-    return;
-  }
-
-  if (allowScraperFallback && /m\+\s*laliga|movistar\s*laliga/.test(b) && !/(?:m\+\s*laliga|movistar\s*laliga)\s*(?:[2-9]|1\d)\b/.test(b)) {
-    pushTrack({
-      id: `${matchId}-es-mlaliga`,
-      label: 'M+ LaLiga HD (Español)',
-      lang: 'ES',
-      quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live1.php?stream=mlaliga',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
+      resolverType: 'tdt_hls',
     });
     pushTrack({
-      id: `${matchId}-es-mlaliga-bk`,
-      label: 'M+ LaLiga Señal 2 HD (Español)',
+      id: `${matchId}-es-daznll-vod4k`,
+      label: 'DAZN LaLiga FHD · VOD 4K',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live2.php?stream=mlaliga',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-daznll-sultvo`,
+      label: 'DAZN LaLiga FHD · Sult-Vo',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/sult-vo/397509.m3u8',
+      resolverType: 'tdt_hls',
     });
     return;
   }
 
-  if (allowScraperFallback && /movistar\s*plus\+|m\+\s*plus|^movistar\+$/.test(b)) {
+  if (allowServerFallback && /m\+\s*laliga|movistar\s*laliga/.test(b) && !/(?:m\+\s*laliga|movistar\s*laliga)\s*(?:[2-9]|1\d)\b/.test(b)) {
+    pushTrack({
+      id: `${matchId}-es-mlaliga-ultravip`,
+      label: 'M+ LaLiga FHD · Ultra VIP',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/ultra-vip/646455.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-mlaliga-vod4k`,
+      label: 'M+ LaLiga FHD · VOD 4K',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-mlaliga-sharkpro`,
+      label: 'M+ LaLiga FHD · Shark Pro',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/shark-pro/729724.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-mlaliga-sultvo`,
+      label: 'M+ LaLiga FHD · Sult-Vo',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/sult-vo/397519.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    return;
+  }
+
+  if (allowServerFallback && /movistar\s*plus\+|m\+\s*plus|^movistar\+$/.test(b)) {
     pushTrack({
       id: `${matchId}-es-mplus`,
-      label: 'Movistar Plus+ HD (Español)',
+      label: 'Movistar Plus+ FHD · Ultra VIP',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://pig.footunder.online/stream/537',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/ultra-vip/646487.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-mplus-bk`,
+      label: 'Movistar Plus+ HD · Ultra VIP',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/ultra-vip/646486.m3u8',
+      resolverType: 'tdt_hls',
     });
     return;
   }
 
-  if (allowScraperFallback && /\bdazn\s*1\b/.test(b)) {
+  if (allowServerFallback && /\bdazn\s*1\b/.test(b)) {
     pushTrack({
-      id: `${matchId}-es-dazn1`,
-      label: 'DAZN 1 HD (Español)',
+      id: `${matchId}-es-dazn1-ultravip`,
+      label: 'DAZN 1 FHD · Ultra VIP',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://pig.footunder.online/stream/445',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/ultra-vip/646401.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-dazn1-sharkpro`,
+      label: 'DAZN 1 FHD · Shark Pro',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/shark-pro/742789.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-dazn1-vod4k`,
+      label: 'DAZN 1 FHD · VOD 4K',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/vod-4k/397509.m3u8',
+      resolverType: 'tdt_hls',
     });
     return;
   }
-  if (allowScraperFallback && /\bdazn\s*2\b/.test(b)) {
+  if (allowServerFallback && /\bdazn\s*2\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn2`,
-      label: 'DAZN 2 HD (Español)',
+      label: 'DAZN 2 FHD · Ultra VIP',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://pig.footunder.online/stream/446',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/ultra-vip/646404.m3u8',
+      resolverType: 'tdt_hls',
     });
     return;
   }
-  if (allowScraperFallback && /\bdazn\s*3\b/.test(b)) {
+  if (allowServerFallback && /\bdazn\s*3\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn3`,
-      label: 'DAZN 3 HD (Español)',
+      label: 'DAZN 3 FHD · Ultra VIP',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://pig.footunder.online/stream/447',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/ultra-vip/646406.m3u8',
+      resolverType: 'tdt_hls',
     });
     return;
   }
-  if (allowScraperFallback && /\bdazn\s*4\b/.test(b)) {
+  if (allowServerFallback && /\bdazn\s*4\b/.test(b)) {
     pushTrack({
       id: `${matchId}-es-dazn4`,
-      label: 'DAZN 4 HD (Español)',
+      label: 'DAZN 4 FHD · Ultra VIP',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://pig.footunder.online/stream/448',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/ultra-vip/646408.m3u8',
+      resolverType: 'tdt_hls',
     });
     return;
   }
 
   if (
-    allowScraperFallback &&
+    allowServerFallback &&
     /m\+\s*liga\s*de\s*campeones|movistar.*campeones|m\+\s*campeones/.test(b) &&
     !/(?:liga\s*de\s*campeones|campeones)\s*(?:[2-9]|1\d)\b/.test(b)
   ) {
     pushTrack({
-      id: `${matchId}-es-mucl`,
-      label: 'M+ Liga de Campeones HD (Español)',
+      id: `${matchId}-es-mucl-ultravip`,
+      label: 'M+ Liga de Campeones FHD · Ultra VIP',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live1.php?stream=mligacampeones',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/ultra-vip/692711.m3u8',
+      resolverType: 'tdt_hls',
     });
     pushTrack({
-      id: `${matchId}-es-mucl-bk`,
-      label: 'M+ Liga de Campeones Señal 2 HD (Español)',
+      id: `${matchId}-es-mucl-vod4k`,
+      label: 'M+ Liga de Campeones HD · VOD 4K',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://pig.footunder.online/stream/435',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/vod-4k/397489.m3u8',
+      resolverType: 'tdt_hls',
+    });
+    pushTrack({
+      id: `${matchId}-es-mucl-sultvo`,
+      label: 'M+ Liga de Campeones HD · Sult-Vo',
+      lang: 'ES',
+      quality: '1080p',
+      sourceUrl: '/api/providers/live/sult-vo/397489.m3u8',
+      resolverType: 'tdt_hls',
     });
     return;
   }
 
-  if (allowScraperFallback && /vamos/.test(b) && !/bar/.test(b)) {
+  if (allowServerFallback && /vamos/.test(b) && !/bar/.test(b)) {
     pushTrack({
       id: `${matchId}-es-vamos`,
-      label: 'Movistar Vamos HD (Español)',
+      label: 'Movistar Vamos FHD · Ultra VIP',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://pig.footunder.online/stream/526',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/ultra-vip/346252.m3u8',
+      resolverType: 'tdt_hls',
     });
     return;
   }
 
-  if (allowScraperFallback && /hypermotion/.test(b)) {
+  if (allowServerFallback && /hypermotion/.test(b)) {
     pushTrack({
       id: `${matchId}-es-mhyper`,
-      label: 'LaLiga TV Hypermotion HD (Español)',
+      label: 'LaLiga TV Hypermotion FHD · Ultra VIP',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://pig.footunder.online/stream/522',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/ultra-vip/646421.m3u8',
+      resolverType: 'tdt_hls',
     });
     pushTrack({
       id: `${matchId}-es-mhyper2`,
-      label: 'LaLiga Hypermotion Señal 2 HD (Español)',
+      label: 'LaLiga Hypermotion HD · VOD 4K',
       lang: 'ES',
       quality: '1080p',
-      sourceUrl: 'https://footunder.online/tvtodo/laliga2.php',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/vod-4k/397469.m3u8',
+      resolverType: 'tdt_hls',
     });
     return;
   }
@@ -978,18 +1049,21 @@ function mapConfirmedEnglishBroadcasterToTracks(
   matchId: string,
   broadcasterName: string,
   pushTrack: (tr: TrackRecord) => void,
-  allowScraperFallback = false
+  allowServerFallback = false
 ): void {
   const b = broadcasterName.toLowerCase();
 
-  if (allowScraperFallback && /sky sports|tnt sports/.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
+  if (allowServerFallback && /sky sports|tnt sports/.test(b) && !/tnt\s*sports\s*(?:[2-9]|1\d)\b/.test(b)) {
+    const isSkyPremier = /sky\s*sports\s*premier/i.test(broadcasterName);
     pushTrack({
       id: `${matchId}-en-tnt`,
-      label: 'TNT Sports / UK Football HD',
+      label: isSkyPremier
+        ? 'Sky Sports Premier League / TNT Sports HD · Shark Pro'
+        : 'TNT Sports / UK Football HD · Shark Pro',
       lang: 'EN',
       quality: '1080p',
-      sourceUrl: 'https://streamxhd.sbs/live2.php?stream=tntsports',
-      resolverType: 'sports_channel',
+      sourceUrl: '/api/providers/live/shark-pro/772143.m3u8',
+      resolverType: 'tdt_hls',
     });
     return;
   }
@@ -1104,7 +1178,10 @@ export function buildFootballMatchChannels(params: {
   const pushTrack = (track: TrackRecord) => {
     const rawUrl = String(track.sourceUrl || '').trim();
     if (!rawUrl || seenUrls.has(rawUrl)) return;
-    if (track.resolverType === 'web_embed' || /(?:vidrock|vidsrc|2embed|vidfast|vidlink|embed)/i.test(rawUrl)) {
+    if (
+      track.resolverType === 'web_embed' ||
+      /(?:vidrock|vidsrc|2embed|vidfast|vidlink|embed|streamxhd\.sbs|streamxhd1\.com|footunder\.online|tilinhd|rojadirecta)/i.test(rawUrl)
+    ) {
       return;
     }
     if (/\bnow\s*(?:tv|sports|player|63\d|64\d)\b/i.test(String(track.label || ''))) {
@@ -1114,25 +1191,13 @@ export function buildFootballMatchChannels(params: {
     channels.push(track);
   };
 
-  // 1. REAL XMLTV EPG SCHEDULE MATCHES (Spanish + UK)
   const targetKickoff = kickoffMs && kickoffMs > 0 ? kickoffMs : Date.now();
   const epgMatches =
     verifiedSchedule?.epgMatches && verifiedSchedule.epgMatches.length > 0
       ? verifiedSchedule.epgMatches
       : findEpgVerifiedBroadcastersForFixture(homeTeam, awayTeam, targetKickoff);
 
-  for (const epgMatch of epgMatches) {
-    pushTrack({
-      id: `${matchId}-epg-${epgMatch.channelId}`,
-      label: `${epgMatch.channelLabel} (Oficial · Guía TV)`,
-      lang: epgMatch.lang,
-      quality: '1080p',
-      sourceUrl: epgMatch.sourceUrl,
-      resolverType: epgMatch.resolverType,
-    });
-  }
-
-  // 1b. DIRECT MATCH-EVENT STREAMS IN WARM IPTV SERVERS (e.g. DAZN ES Events, Prime Video Events, LaLiga+ Events)
+  // 1. DIRECT MATCH-EVENT STREAMS IN WARM IPTV SERVERS (e.g. DAZN ES Events, Prime Video Events, LaLiga+ Events)
   for (const xtEvent of findWarmMatchEventTracks({
     homeTeam,
     awayTeam,
@@ -1160,7 +1225,7 @@ export function buildFootballMatchChannels(params: {
       if (/dazn\s*la\s*liga/.test(low)) {
         return numSuffix
           ? [`dazn laliga ${numSuffix}`, `dazn la liga ${numSuffix}`]
-          : ['dazn laliga', 'dazn la liga'];
+          : ['dazn laliga', 'dazn la liga', 'dazn 1', '1001 la liga 1', 'm+ laliga'];
       }
       if (/m\+\s*la\s*liga|movistar\s*la\s*liga/.test(low)) {
         return numSuffix
@@ -1210,9 +1275,21 @@ export function buildFootballMatchChannels(params: {
     }
   }
 
-  // 3. REAL CONFIRMED SPANISH TV LISTING CHANNELS (official TDT first; scrapers gated as fallback only)
+  // 2b. REAL XMLTV EPG SCHEDULE MATCHES (using verified IPTV server streams)
+  for (const epgMatch of epgMatches) {
+    pushTrack({
+      id: `${matchId}-epg-${epgMatch.channelId}`,
+      label: `${epgMatch.channelLabel} (Guía TV)`,
+      lang: epgMatch.lang,
+      quality: '1080p',
+      sourceUrl: epgMatch.sourceUrl,
+      resolverType: epgMatch.resolverType,
+    });
+  }
+
+  // 3. REAL CONFIRMED SPANISH TV LISTING CHANNELS (official TDT + verified IPTV servers)
   for (const esName of verifiedSchedule?.esBroadcasterNames || []) {
-    mapConfirmedSpanishBroadcasterToTracks(matchId, esName, pushTrack, false);
+    mapConfirmedSpanishBroadcasterToTracks(matchId, esName, pushTrack, true);
   }
 
   // 4. REAL CONFIRMED ENGLISH / UK TV LISTING CHANNELS (FotMob GB / ESPN EN + Warm Providers)
@@ -1226,7 +1303,7 @@ export function buildFootballMatchChannels(params: {
     }
   }
   for (const enName of enNames) {
-    mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack, false);
+    mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack, true);
   }
 
   // 5. CONFIRMED HONG KONG & TAIWAN TV CHANNELS (Only if confirmed in fixture TV guide)
@@ -1257,9 +1334,7 @@ export function buildFootballMatchChannels(params: {
     }
   }
 
-  // 6b. LEAGUE-AWARE WARM IPTV SERVER FALLBACK BEFORE SCRAPERS
-  // Ensures major competitions (Copa del Rey, Premier League, LaLiga, UCL...) ALWAYS get real server HLS feeds
-  // even when upstream FotMob/ESPN TV listings omit explicit broadcaster names.
+  // 6b. LEAGUE-AWARE WARM IPTV SERVER FALLBACK
   const isWarmIptvOrTdtUrl = (tr: TrackRecord): boolean => {
     const u = String(tr.sourceUrl || '').trim();
     const isScraperHost = /(?:streamxhd\.sbs|streamxhd1\.com|footunder\.online|tilinhd\.lol|rojadirecta|rbtv)/i.test(u);
@@ -1277,7 +1352,7 @@ export function buildFootballMatchChannels(params: {
   if (!hasEsIptvYet && !(verifiedSchedule?.esBroadcasterNames && verifiedSchedule.esBroadcasterNames.length > 0)) {
     let leagueEsKeywords: string[] = [];
     if (slugForFallback === 'esp.1') {
-      leagueEsKeywords = ['dazn laliga', 'dazn la liga', 'dazn 1', 'm+ laliga', 'movistar laliga', 'laliga tv'];
+      leagueEsKeywords = ['dazn laliga', 'dazn la liga', 'dazn 1', 'm+ laliga', 'movistar laliga', 'laliga tv', '1001 la liga 1'];
     } else if (slugForFallback === 'esp.2') {
       leagueEsKeywords = ['hypermotion', 'laliga hypermotion'];
     } else if (slugForFallback.includes('copa_del_rey') || slugForFallback.includes('super_cup')) {
@@ -1320,7 +1395,6 @@ export function buildFootballMatchChannels(params: {
     }
   }
 
-  // Gate web scrapers (streamxhd.sbs / footunder.online / RBTV+) strictly behind absence of real ES/EN IPTV/TDT feeds
   const isPrimaryIptvOrTdtTrack = (tr: TrackRecord): boolean => {
     const u = String(tr.sourceUrl || '').trim();
     const isScraperHost = /(?:streamxhd\.sbs|streamxhd1\.com|footunder\.online|tilinhd\.lol|rojadirecta|rbtv)/i.test(u);
@@ -1334,17 +1408,6 @@ export function buildFootballMatchChannels(params: {
   const hasPrimaryEsIptv = channels.some((tr) => tr.lang === 'ES' && isPrimaryIptvOrTdtTrack(tr));
   const hasPrimaryEnIptv = channels.some((tr) => tr.lang === 'EN' && isPrimaryIptvOrTdtTrack(tr));
   const hasPrimaryIptvOrTdt = hasPrimaryEsIptv || hasPrimaryEnIptv;
-
-  if (!hasPrimaryEsIptv) {
-    for (const esName of verifiedSchedule?.esBroadcasterNames || []) {
-      mapConfirmedSpanishBroadcasterToTracks(matchId, esName, pushTrack, true);
-    }
-  }
-  if (!hasPrimaryEnIptv) {
-    for (const enName of enNames) {
-      mapConfirmedEnglishBroadcasterToTracks(matchId, enName, pushTrack, true);
-    }
-  }
 
   if (!hasPrimaryIptvOrTdt) {
     // 7. LIVE SCRAPED FEEDS FROM MATCH AGENDA (Only when no primary ES/EN IPTV/TDT feed exists)

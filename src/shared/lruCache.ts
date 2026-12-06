@@ -1,5 +1,9 @@
-export class LruTtlCache<K = string, V = unknown> {
-  private readonly cache = new Map<K, { value: V; expiresAt: number }>();
+/**
+ * Fast in-memory LRU Cache with TTL expiry and size bounds.
+ * Prevents memory leaks and unbound growth across long-running node processes.
+ */
+export class LruTtlCache<K, V> {
+  private cache = new Map<K, { value: V; expiresAt: number }>();
   private readonly maxSize: number;
   private readonly defaultTtlMs: number;
   private hits = 0;
@@ -22,6 +26,7 @@ export class LruTtlCache<K = string, V = unknown> {
       return undefined;
     }
     this.hits += 1;
+    // Re-insert to refresh LRU order
     this.cache.delete(key);
     this.cache.set(key, entry);
     return entry.value;
@@ -31,6 +36,7 @@ export class LruTtlCache<K = string, V = unknown> {
     if (this.cache.has(key)) {
       this.cache.delete(key);
     } else if (this.cache.size >= this.maxSize) {
+      // Evict expired first when at capacity, otherwise evict oldest
       const pruned = this.pruneExpired();
       if (pruned === 0) {
         const oldestKey = this.cache.keys().next().value;
@@ -81,13 +87,7 @@ export class LruTtlCache<K = string, V = unknown> {
     }
   }
 
-  getStats(): {
-    size: number;
-    maxSize: number;
-    hits: number;
-    misses: number;
-    hitRate: number;
-  } {
+  getStats() {
     const total = this.hits + this.misses;
     return {
       size: this.cache.size,

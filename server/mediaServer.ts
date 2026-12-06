@@ -6,6 +6,12 @@ import { ENV } from './config/env.ts';
 import { logger } from './utils/logger.ts';
 import { securityHeadersMiddleware } from './middleware/errorHandler.ts';
 import { registerProxyRoutes } from './routes/proxies.ts';
+import { registerClipsRoutes } from './routes/clipsRoutes.ts';
+import { getFootballBoardMatches } from './routes/sports.ts';
+import {
+  startTeamAutoGoalDvrService,
+  stopTeamAutoGoalDvrService,
+} from './services/teamAutoGoalDvrService.ts';
 import { getMediaPlaneSnapshot } from './services/mediaPlaneRouter.ts';
 import { createGracefulShutdownHandler } from './utils/gracefulShutdown.ts';
 import { destroyAllLiveDvbSessions } from './routes/proxies/dvbTranscoder.ts';
@@ -13,9 +19,9 @@ import { destroyAllLiveDvbSessions } from './routes/proxies/dvbTranscoder.ts';
 dns.setDefaultResultOrder('ipv4first');
 
 /**
- * Standalone Media Plane Entrypoint (Strict Plane Isolation).
- * Runs ONLY HLS/TS/DVB/VOD media proxying so Control Plane API, WebSockets,
- * and auxiliary modules remain 100% isolated from streaming traffic and FFmpeg.
+ * Standalone Media Plane Entrypoint (Phase 2 Deployment Separation).
+ * Runs ONLY HLS/TS/DVB/Embed media proxying so Control Plane API & WebSockets
+ * remain 100% isolated from FFmpeg CPU and upstream streaming socket saturation.
  */
 const MEDIA_PORT = Number(process.env.MEDIA_PORT || 3001);
 const app = express();
@@ -29,8 +35,7 @@ app.use(
         p.endsWith('.ts') ||
         p.endsWith('.m4s') ||
         p.startsWith('/api/ts-proxy') ||
-        p.startsWith('/api/dvb-live/') ||
-        p.startsWith('/api/live/ring/')
+        p.startsWith('/api/dvb-live/')
       ) {
         return false;
       }
@@ -76,10 +81,14 @@ app.get('/metrics', (_req, res) => {
 });
 
 registerProxyRoutes(app, { getPublicOrigin });
+registerClipsRoutes(app);
 
 const httpServer = createServer(app);
 httpServer.listen(MEDIA_PORT, '0.0.0.0', () => {
   logger.info({ port: MEDIA_PORT }, 'riffan_media_plane_started');
+  if (process.env.MEDIA_PLANE_CLIPS === '1') {
+    startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
+  }
 });
 
 const shutdown = createGracefulShutdownHandler({
@@ -87,6 +96,7 @@ const shutdown = createGracefulShutdownHandler({
   cleanupSessions: [
     () => {
       destroyAllLiveDvbSessions();
+      stopTeamAutoGoalDvrService();
     },
   ],
 });

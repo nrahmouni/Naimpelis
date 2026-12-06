@@ -1,83 +1,561 @@
-import React from 'react';
-import { Pause, Play, Radio, SkipBack, SkipForward } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Car,
+  Clock,
+  Download,
+  FolderDown,
+  Headphones,
+  Heart,
+  ListMusic,
+  Maximize2,
+  Mic2,
+  Pause,
+  Play,
+  Radio,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Sliders,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { useMusicStore } from '../../store/useMusicStore';
+import { triggerHaptic } from '../../utils/haptics';
+import { startDownloadMp3Job } from './MusicAudioEngine';
 import { CoverArt } from './CoverArt';
+import { MUSIC_I18N } from './musicI18n';
+import { getSpatialPresetConfig } from './spatialPresets';
 
-export function formatMusicTime(seconds: number): string {
-  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+export function formatMusicTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '0:00';
+  const total = Math.floor(sec);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-export const SpotifyPlayerBar: React.FC = () => {
+export interface SpotifyPlayerBarProps {
+  dockedAboveMusicNav?: boolean;
+  dockedAboveMobileNav?: boolean;
+  onOpenMusicWorld?: () => void;
+}
+
+export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
+  dockedAboveMusicNav = false,
+  dockedAboveMobileNav = false,
+  onOpenMusicWorld,
+}) => {
   const currentTrack = useMusicStore((s) => s.currentTrack);
   const activeRadio = useMusicStore((s) => s.activeRadio);
+  const resolvedPlayback = useMusicStore((s) => s.resolvedPlayback);
+  const isResolvingTrack = useMusicStore((s) => s.isResolvingTrack);
   const isPlaying = useMusicStore((s) => s.isPlaying);
+  const currentTime = useMusicStore((s) => s.currentTime);
+  const duration = useMusicStore((s) => s.duration);
+  const volume = useMusicStore((s) => s.volume);
+  const isMuted = useMusicStore((s) => s.isMuted);
+  const shuffle = useMusicStore((s) => s.shuffle);
+  const repeatMode = useMusicStore((s) => s.repeatMode);
+  const likedTracks = useMusicStore((s) => s.likedTracks);
+  const showQueueDrawer = useMusicStore((s) => s.showQueueDrawer);
+  const spatial8dEnabled = useMusicStore((s) => s.spatial8dEnabled);
+  const spatial8dMode = useMusicStore((s) => s.spatial8dMode);
+  const sleepTimerEndsAt = useMusicStore((s) => s.sleepTimerEndsAt);
+  const autoDjEnabled = useMusicStore((s) => s.autoDjEnabled);
+  const toggleAutoDj = useMusicStore((s) => s.toggleAutoDj);
+  const jamSession = useMusicStore((s) => s.jamSession);
+  const toggleJamSession = useMusicStore((s) => s.toggleJamSession);
+  const downloadJobs = useMusicStore((s) => s.downloadJobs);
+  const offlineTrackIds = useMusicStore((s) => s.offlineTrackIds);
+  const setShowDownloadDrawer = useMusicStore((s) => s.setShowDownloadDrawer);
+  const setDriveModeOpen = useMusicStore((s) => s.setDriveModeOpen);
+  const musicLang = useMusicStore((s) => s.musicLang);
+  const m = MUSIC_I18N[musicLang];
+  const activeSpatialPreset = getSpatialPresetConfig(spatial8dMode);
+
+  const [sleepRemainingSec, setSleepRemainingSec] = useState(0);
+  useEffect(() => {
+    if (!sleepTimerEndsAt) {
+      setSleepRemainingSec(0);
+      return;
+    }
+    const tick = () => setSleepRemainingSec(Math.max(0, Math.ceil((sleepTimerEndsAt - Date.now()) / 1000)));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [sleepTimerEndsAt]);
+
   const togglePlayPause = useMusicStore((s) => s.togglePlayPause);
-  const playPrevTrack = useMusicStore((s) => s.playPrevTrack);
-  const playNextTrack = useMusicStore((s) => s.playNextTrack);
+  const playNext = useMusicStore((s) => s.playNext);
+  const playPrev = useMusicStore((s) => s.playPrev);
+  const requestSeek = useMusicStore((s) => s.requestSeek);
+  const setVolume = useMusicStore((s) => s.setVolume);
+  const toggleMute = useMusicStore((s) => s.toggleMute);
+  const toggleShuffle = useMusicStore((s) => s.toggleShuffle);
+  const cycleRepeat = useMusicStore((s) => s.cycleRepeat);
+  const toggleLikeTrack = useMusicStore((s) => s.toggleLikeTrack);
+  const setShowNowPlayingModal = useMusicStore((s) => s.setShowNowPlayingModal);
+  const setNowPlayingTab = useMusicStore((s) => s.setNowPlayingTab);
+  const setShowQueueDrawer = useMusicStore((s) => s.setShowQueueDrawer);
+  const setShowEqModal = useMusicStore((s) => s.setShowEqModal);
 
   if (!currentTrack && !activeRadio) return null;
 
-  const title = activeRadio ? activeRadio.name : currentTrack?.title || '';
-  const subtitle = activeRadio
-    ? `${activeRadio.country} · FM 24/7`
-    : currentTrack?.artist?.name || '';
-  const cover = activeRadio
-    ? activeRadio.favicon || activeRadio.logo
-    : currentTrack?.album?.coverXl || currentTrack?.album?.cover;
+  const isLiked = currentTrack ? likedTracks.some((t) => t.id === currentTrack.id) : false;
+  const effectiveDuration = duration > 0 ? duration : currentTrack?.durationSec || 0;
+  const pct =
+    effectiveDuration > 0 ? Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100)) : 0;
+
+  const activeDownload = downloadJobs.find((j) => j.status === 'downloading');
+  const coverSrc = activeRadio
+    ? activeRadio.favicon
+    : currentTrack?.album.coverXl || currentTrack?.album.cover || '';
+  const titleText = activeRadio ? activeRadio.name : currentTrack?.title || '';
+  const subText = activeRadio
+    ? `${m.liveRadioCountry} · ${activeRadio.country}`
+    : currentTrack?.artist.name || '';
 
   return (
-    <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/[0.05] border border-white/10">
-      <div className="flex items-center gap-3 min-w-0">
-        {activeRadio ? (
-          <div className="w-11 h-11 rounded-xl bg-[#3B82F6]/20 border border-[#3B82F6]/40 flex items-center justify-center text-[#60A5FA] shrink-0">
-            <Radio className="w-5 h-5" />
-          </div>
-        ) : (
-          <CoverArt
-            src={cover}
-            alt={title}
-            fallbackLabel={subtitle || title}
-            className="w-11 h-11 rounded-xl object-cover shrink-0"
+    <div
+      className={`fixed inset-x-0 z-40 bg-[#0C0C0F]/94 border-t border-white/[0.1] px-3 sm:px-6 pt-2 shadow-[0_-18px_48px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)] ${
+        dockedAboveMusicNav
+          ? 'bottom-[calc(64px+env(safe-area-inset-bottom,0px))] lg:bottom-0 pb-2 lg:pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
+          : dockedAboveMobileNav
+          ? 'bottom-[calc(54px+env(safe-area-inset-bottom,0px))] md:bottom-0 pb-2 md:pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
+          : 'bottom-0 pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
+      }`}
+      role="region"
+      aria-label={m.playerRegionAria}
+    >
+      {/* Mobile ultra-slim hairline progress bar */}
+      {!activeRadio && (
+        <div className="sm:hidden absolute top-0 inset-x-0 h-[2.5px] bg-white/10">
+          <div
+            className="h-full bg-gradient-to-r from-[#2563EB] via-[#3B82F6] to-[#60A5FA] transition-[width] duration-200"
+            style={{ width: `${pct}%` }}
           />
-        )}
-        <div className="min-w-0">
-          <p className="text-sm font-bold text-white truncate">{title}</p>
-          <p className="text-xs text-zinc-400 truncate">{subtitle}</p>
         </div>
-      </div>
+      )}
 
-      <div className="flex items-center gap-1.5 shrink-0">
-        {!activeRadio && (
+      <div className="max-w-[1680px] mx-auto flex items-center justify-between gap-2 sm:gap-4 min-h-[54px] sm:min-h-[64px]">
+        {/* Left: Cover + Track metadata + Heart */}
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 sm:flex-initial sm:w-[29%]">
           <button
             type="button"
-            onClick={playPrevTrack}
-            aria-label="Anterior"
-            className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-200 cursor-pointer"
+            onClick={() => {
+              triggerHaptic('light');
+              setShowNowPlayingModal(true);
+            }}
+            className="group flex items-center gap-2.5 sm:gap-3 min-w-0 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded-xl"
           >
-            <SkipBack className="w-4 h-4" />
+            <div className="relative w-11 h-11 sm:w-13 sm:h-13 rounded-xl overflow-hidden bg-[var(--bg-surface)] border border-[#3B82F6]/25 shrink-0 flex items-center justify-center shadow-[0_6px_18px_rgba(59,130,246,0.16)]">
+              <CoverArt
+                src={coverSrc}
+                alt={titleText}
+                fallbackLabel={subText}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              />
+              {activeRadio && !coverSrc && (
+                <Radio className="w-5 h-5 text-[#60A5FA] absolute pointer-events-none opacity-85" />
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-semibold text-white truncate leading-tight">
+                {titleText}
+              </p>
+              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-zinc-400 truncate mt-0.5">
+                {activeRadio ? (
+                  <span className="inline-flex items-center gap-1 text-[#60A5FA] font-bold tracking-wider">
+                    {m.liveRadioBadge}
+                  </span>
+                ) : (
+                  <>
+                    <span className="truncate">{subText}</span>
+                    {resolvedPlayback && (
+                      <span className="hidden md:inline text-[10px] font-mono text-zinc-500 shrink-0 tabular-nums">
+                        · {resolvedPlayback.sourceLabel}
+                        {resolvedPlayback.bitrateKbps ? ` · ${resolvedPlayback.bitrateKbps} kbps` : ''}
+                      </span>
+                    )}
+                    {spatial8dEnabled && (
+                      <span className="hidden md:inline text-[10px] font-semibold text-[#60A5FA] shrink-0">
+                        · 8D {activeSpatialPreset.names[musicLang]}
+                      </span>
+                    )}
+                    {sleepRemainingSec > 0 && (
+                      <span className="hidden lg:inline-flex items-center gap-1 text-[10px] font-semibold text-zinc-400 shrink-0 tabular-nums">
+                        · <Clock className="w-2.5 h-2.5 text-[#60A5FA]" /> {formatMusicTime(sleepRemainingSec)}
+                      </span>
+                    )}
+                    {isResolvingTrack && (
+                      <span className="hidden md:inline text-[10px] text-[#60A5FA] shrink-0">
+                        · {m.loadingTrack}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
           </button>
-        )}
-        <button
-          type="button"
-          onClick={togglePlayPause}
-          aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-          className="w-10 h-10 rounded-full rtv-cta-primary flex items-center justify-center cursor-pointer"
-        >
-          {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
-        </button>
-        {!activeRadio && (
+
+          {currentTrack && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                toggleLikeTrack(currentTrack);
+              }}
+              aria-label={isLiked ? m.likeRemove : m.likeAdd}
+              className={`w-9 h-9 sm:min-w-10 sm:min-h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+                isLiked ? 'text-[#FF2D55]' : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <Heart className={`w-4.5 h-4.5 ${isLiked ? 'fill-current' : ''}`} />
+            </button>
+          )}
+        </div>
+
+        {/* Center: Desktop Playback Controls + Scrubbing Timeline */}
+        <div className="hidden sm:flex flex-col items-center gap-1.5 flex-1 max-w-[600px]">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={toggleShuffle}
+              disabled={Boolean(activeRadio)}
+              title={m.shuffle}
+              className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors disabled:opacity-30 ${
+                shuffle ? 'text-[#60A5FA]' : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <Shuffle className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={playPrev}
+              disabled={Boolean(activeRadio)}
+              title="Prev"
+              className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition-colors disabled:opacity-30"
+            >
+              <SkipBack className="w-4.5 h-4.5 fill-current" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                togglePlayPause();
+              }}
+              aria-label={isPlaying ? m.pause : m.playNow}
+              className="w-10 h-10 rounded-full bg-white hover:scale-105 text-[#030304] flex items-center justify-center cursor-pointer transition-all shadow-[0_6px_22px_rgba(255,255,255,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+            >
+              {isPlaying ? (
+                <Pause className="w-4.5 h-4.5 fill-current" />
+              ) : (
+                <Play className="w-4.5 h-4.5 fill-current ml-0.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={playNext}
+              disabled={Boolean(activeRadio)}
+              title="Next"
+              className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition-colors disabled:opacity-30"
+            >
+              <SkipForward className="w-4.5 h-4.5 fill-current" />
+            </button>
+
+            <button
+              type="button"
+              onClick={cycleRepeat}
+              disabled={Boolean(activeRadio)}
+              title="Repeat"
+              className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors disabled:opacity-30 ${
+                repeatMode !== 'off' ? 'text-[#60A5FA]' : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              {repeatMode === 'one' ? (
+                <Repeat1 className="w-4 h-4" />
+              ) : (
+                <Repeat className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+
+          <div className="w-full flex items-center gap-2 text-[11px] font-mono font-medium text-zinc-400 tabular-nums">
+            <span className="w-9 text-right">
+              {activeRadio ? 'LIVE' : formatMusicTime(currentTime)}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={effectiveDuration || 100}
+              value={activeRadio ? 100 : Math.min(currentTime, effectiveDuration || 100)}
+              disabled={Boolean(activeRadio)}
+              onChange={(e) => requestSeek(Number(e.target.value))}
+              aria-label={m.playerRegionAria}
+              className="flex-1 h-1 accent-[#3B82F6] bg-white/15 rounded-full cursor-pointer"
+            />
+            <span className="w-9">
+              {activeRadio ? '24/7' : formatMusicTime(effectiveDuration)}
+            </span>
+          </div>
+        </div>
+
+        {/* Mobile Compact Transport */}
+        <div className="flex sm:hidden items-center gap-1 shrink-0">
+          {onOpenMusicWorld && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onOpenMusicWorld();
+              }}
+              aria-label="Abrir Riffan Music"
+              className="h-8 px-2.5 rounded-full bg-[#3B82F6]/20 border border-[#3B82F6]/35 text-[11px] font-bold text-[#93C5FD] inline-flex items-center cursor-pointer whitespace-nowrap"
+            >
+              Music
+            </button>
+          )}
           <button
             type="button"
-            onClick={playNextTrack}
-            aria-label="Siguiente"
-            className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-200 cursor-pointer"
+            onClick={() => {
+              triggerHaptic('light');
+              setShowEqModal(true);
+            }}
+            aria-label={m.spatial8dBtn}
+            aria-pressed={spatial8dEnabled}
+            className={`min-h-9 px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+              spatial8dEnabled
+                ? 'bg-[#3B82F6] text-white'
+                : 'bg-white/[0.06] text-zinc-300 hover:text-white'
+            }`}
           >
-            <SkipForward className="w-4 h-4" />
+            <Headphones className="w-3.5 h-3.5" />
+            <span>8D</span>
           </button>
-        )}
+          {currentTrack && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('medium');
+                void startDownloadMp3Job(currentTrack);
+              }}
+              aria-label={m.downloadMp3Btn}
+              title={m.downloadMp3Btn}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:text-[#60A5FA] cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setShowEqModal(true);
+            }}
+            aria-label={m.studioTitle}
+            title={m.studioTitle}
+            className="w-8 h-8 rounded-full bg-white/[0.06] flex items-center justify-center text-[#93C5FD] hover:bg-[#3B82F6]/20 cursor-pointer"
+          >
+            <Sliders className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              togglePlayPause();
+            }}
+            aria-label={isPlaying ? m.pause : m.playNow}
+            className="w-10 h-10 rounded-full bg-white text-[#030304] flex items-center justify-center cursor-pointer active:scale-95 transition-transform shadow-[0_6px_18px_rgba(255,255,255,0.22)]"
+          >
+            {isPlaying ? (
+              <Pause className="w-5 h-5 fill-current" />
+            ) : (
+              <Play className="w-5 h-5 fill-current ml-0.5" />
+            )}
+          </button>
+        </div>
+
+        {/* Right: 8D Audio, Drive Mode, Lyrics, Download, Downloads Drawer, EQ, Queue, Volume, Expand */}
+        <div className="hidden sm:flex items-center justify-end gap-1 sm:w-[33%]">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setShowEqModal(true);
+            }}
+            aria-pressed={spatial8dEnabled}
+            title={m.spatial8dTitle}
+            className={`min-h-9 px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+              spatial8dEnabled
+                ? 'bg-[#3B82F6] text-white'
+                : 'bg-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.12] border border-white/10'
+            }`}
+          >
+            <Headphones className="w-3.5 h-3.5" />
+            <span>{spatial8dEnabled ? activeSpatialPreset.names[musicLang] : '8D'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              toggleAutoDj();
+            }}
+            aria-pressed={autoDjEnabled}
+            title={m.autoDjSub}
+            className={`hidden md:inline-flex h-8 px-2.5 rounded-full items-center text-[11px] font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+              autoDjEnabled
+                ? 'bg-[#3B82F6]/25 border border-[#3B82F6] text-[#93C5FD]'
+                : 'bg-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.12] border border-white/10'
+            }`}
+          >
+            DJ
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('medium');
+              toggleJamSession();
+            }}
+            aria-pressed={jamSession.active}
+            title={m.jamSub}
+            className={`hidden md:inline-flex h-8 px-2 rounded-full items-center gap-1 text-[11px] font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+              jamSession.active
+                ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-200'
+                : 'bg-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.12] border border-white/10'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            {jamSession.active && jamSession.roomCode && <span>{jamSession.roomCode}</span>}
+          </button>
+
+          {currentTrack && (
+            <button
+              type="button"
+              onClick={() => {
+                setNowPlayingTab('lyrics');
+                setShowNowPlayingModal(true);
+              }}
+              title={m.lyricsBtn}
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-zinc-300 hover:text-[#60A5FA] hover:bg-white/[0.06] cursor-pointer transition-colors"
+            >
+              <Mic2 className="w-4 h-4" />
+            </button>
+          )}
+
+          {currentTrack && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('medium');
+                void startDownloadMp3Job(currentTrack);
+              }}
+              title={m.downloadMp3Btn}
+              aria-label={m.downloadMp3Btn}
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-zinc-300 hover:text-[#60A5FA] hover:bg-white/[0.06] cursor-pointer transition-colors"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+          )}
+
+          {(activeDownload || downloadJobs.length > 0 || offlineTrackIds.length > 0) && (
+            <button
+              type="button"
+              onClick={() => setShowDownloadDrawer(true)}
+              title={m.downloadsTitle}
+              className="h-8 px-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-[#60A5FA] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer tabular-nums shrink-0"
+            >
+              <FolderDown className="w-3.5 h-3.5" />
+              <span>{activeDownload ? `${activeDownload.progressPct}%` : offlineTrackIds.length}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setDriveModeOpen(true)}
+            title={m.driveModeBtn}
+            className="hidden md:flex w-9 h-9 rounded-xl items-center justify-center text-zinc-300 hover:text-[#60A5FA] hover:bg-white/[0.06] cursor-pointer transition-colors"
+          >
+            <Car className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowEqModal(true)}
+            title={m.studioTitle}
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-zinc-300 hover:text-[#60A5FA] hover:bg-white/[0.06] cursor-pointer transition-colors"
+          >
+            <Sliders className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowQueueDrawer(!showQueueDrawer)}
+            title={m.queueTitle}
+            className={`w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+              showQueueDrawer
+                ? 'text-[#60A5FA] bg-[#3B82F6]/15'
+                : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
+            }`}
+          >
+            <ListMusic className="w-4 h-4" />
+          </button>
+
+          <div className="hidden lg:flex items-center gap-1.5 pl-1">
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={m.muteBtn}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
+            >
+              {isMuted || volume === 0 ? (
+                <VolumeX className="w-4 h-4" />
+              ) : (
+                <Volume2 className="w-4 h-4" />
+              )}
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={isMuted ? 0 : volume}
+              onChange={(e) => setVolume(Number(e.target.value))}
+              aria-label="Volume"
+              className="w-20 h-1 accent-[#3B82F6] bg-white/15 rounded-full cursor-pointer"
+            />
+          </div>
+
+          {onOpenMusicWorld && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onOpenMusicWorld();
+              }}
+              className="h-8 px-3 rounded-xl bg-[#3B82F6]/16 hover:bg-[#3B82F6]/28 border border-[#3B82F6]/30 text-xs font-bold text-[#93C5FD] cursor-pointer whitespace-nowrap transition-colors shrink-0"
+            >
+              Riffan Music
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowNowPlayingModal(true)}
+            title={m.playingNow}
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
+          >
+            <Maximize2 className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </div>
   );

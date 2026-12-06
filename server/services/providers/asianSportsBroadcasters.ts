@@ -16,7 +16,6 @@ import {
   normalizeAsianChannelGroupingKey,
   waitForWarmCatalogs,
 } from './xtreamMultiProviderService.ts';
-import { getProviderReliabilityScore } from './xtreamSignalSelector.ts';
 
 export interface AsianBroadcasterDef {
   id: string;
@@ -318,13 +317,13 @@ export const VERIFIED_HK_TW_LIVE_CHANNELS: Array<{
     id: 'hktw-ver-hk-kix',
     dial: 883,
     region: 'HK',
-    name: 'Red Bull TV Sports & Action (HK · 1080p)',
-    shortMark: 'RBTV',
+    name: 'KIX HD · Acción & Deportes de Combate (HK)',
+    shortMark: 'KIX',
     brandTone: '#DC2626',
     category: 'hk_tw_sports',
     quality: '1080p',
-    description: 'Red Bull TV Internacional · Deportes de motor, acción extrema y directos en 1080p',
-    urls: ['https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8'],
+    description: 'KIX Asia Hong Kong · MMA, artes marciales, deportes de combate y cine de acción',
+    urls: ['https://freem3u.xyz/api/live/play.m3u8?vid=9901'],
   },
   {
     id: 'hktw-ver-hk-newsworld',
@@ -367,16 +366,16 @@ export const VERIFIED_HK_TW_LIVE_CHANNELS: Array<{
     urls: ['http://38.64.72.148/hls/modn/list/4005/playlist.m3u8'],
   },
   {
-    id: 'hktw-ver-tw-titv',
+    id: 'hktw-ver-tw-ttvnews',
     dial: 887,
     region: 'TW',
-    name: 'TITV Taiwan Indigenous TV 原住民族電視台 (台灣 · 720p)',
-    shortMark: 'TITV',
-    brandTone: '#0EA5E9',
+    name: 'TTV News 台視新聞 (Taiwán)',
+    shortMark: 'TTV',
+    brandTone: '#1D4ED8',
     category: 'entretenimiento',
-    quality: '720p',
-    description: 'TITV 原視 Taiwán · Cadena pública cultural y deportiva taiwanesa en 720p H.264/AAC (Akamai CDN)',
-    urls: ['https://streamipcfapp.akamaized.net/live/_definst_/live_720/key_b1500.m3u8'],
+    quality: '1080p',
+    description: 'Taiwan Television (TTV 台視新聞) · Emisión en directo desde Taipéi',
+    urls: ['https://live.wcetv.com/hls/master-ttvnews.m3u8'],
   },
   {
     id: 'hktw-ver-tw-taiwanplus',
@@ -527,13 +526,9 @@ export function getHydratedHkTwLiveChannels(): SpanishTdtChannel[] {
       const resolvedDef = matchedDef;
 
       const quality = inferProviderQualityMeta(item.name, item.categoryName);
-      const isSlowHevcOr4k = /\b(?:4k|uhd|2160|hevc|h\.?265|raw)\b/i.test(item.name);
-      const relScore = getProviderReliabilityScore(cat.providerId);
-      const singleSlotPenalty = cat.providerId === 'ultra-vip' ? -260 : 0;
-      const trackScore = quality.score + relScore + singleSlotPenalty + (isSlowHevcOr4k ? -180 : 120);
       const bucket = buckets.get(resolvedDef.id) || { def: resolvedDef, tracks: [] };
       bucket.tracks.push({
-        score: trackScore,
+        score: quality.score,
         logo: item.logo || undefined,
         providerName: item.providerName,
         track: {
@@ -668,7 +663,6 @@ export async function getAllServerHkTwLiveChannels(opts?: {
         if (!normName || normName.length < 2) continue;
 
         const quality = inferProviderQualityMeta(item.name, item.categoryName);
-        const isSlowHevcOr4k = /\b(?:4k|uhd|2160|hevc|h\.?265|raw)\b/i.test(item.name);
         const isSports = HK_TW_SPORTS_RE.test(hay);
         const cleanDisplayName =
           item.name
@@ -676,12 +670,7 @@ export async function getAllServerHkTwLiveChannels(opts?: {
             .replace(/^\s*(?:(?:HK|TW|CN|CHN|HKG|TWN|SG|MY|ME|AS|EU|US|UK|GB|IE|ES)\s*[|:\-–]+\s*)+/i, '')
             .replace(/^\s*astro\s+/i, '')
             .trim() || item.name;
-        const score =
-          (isSports ? 1200 : 400) +
-          quality.score +
-          getProviderReliabilityScore(cat.providerId) +
-          (cat.providerId === 'ultra-vip' ? -260 : 0) +
-          (isSlowHevcOr4k ? -180 : 120);
+        const score = (isSports ? 1200 : 400) + quality.score;
         const bucketKey = `${region}:${normName}`;
 
         const track: TrackRecord = {
@@ -744,12 +733,6 @@ export async function getAllServerHkTwLiveChannels(opts?: {
         seenUrls.add(entry.track.sourceUrl);
         dedupedTracks.push(entry.track);
         if (dedupedTracks.length >= 16) break;
-      }
-      if (
-        dedupedTracks.length === 0 ||
-        dedupedTracks.every((tr) => tr.sourceUrl.includes('/ultra-vip/'))
-      ) {
-        continue;
       }
 
       const hay = `${bucket.bestCategoryName} ${bucket.bestName}`.toLowerCase();

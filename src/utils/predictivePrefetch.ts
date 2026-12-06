@@ -96,15 +96,9 @@ export function cancelFocusDwellPrewarm(id?: string): void {
 
 export function scheduleFocusDwellPrewarm(
   target: DwellPrewarmTarget,
-  delayMs?: number
+  delayMs = 380
 ): void {
   if (typeof window === 'undefined' || !target?.id) return;
-  const effectiveDelay =
-    typeof delayMs === 'number'
-      ? delayMs
-      : target.kind === 'channel' || target.kind === 'match'
-        ? 180
-        : 380;
   const cacheKey = `${target.kind}:${target.id}`;
   if (prewarmResultCache.has(cacheKey)) {
     const cached = getCachedPrewarm(cacheKey);
@@ -116,18 +110,7 @@ export function scheduleFocusDwellPrewarm(
 
   activeDwellTimer = window.setTimeout(() => {
     activeDwellTimer = null;
-    if ((target.kind === 'channel' || target.kind === 'match') && target.streamUrl) {
-      if (target.channelId) {
-        fetch('/api/live/prefetch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            channelId: target.channelId,
-            channelName: target.channelName || target.id,
-            streamUrl: target.streamUrl,
-          }),
-        }).catch(() => {});
-      }
+    if (target.kind === 'channel' && target.streamUrl) {
       fetch('/api/verify/preplay', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -159,5 +142,5 @@ export function scheduleFocusDwellPrewarm(
         })
         .catch(() => {});
     }
-  }, effectiveDelay);
+  }, delayMs);
 }

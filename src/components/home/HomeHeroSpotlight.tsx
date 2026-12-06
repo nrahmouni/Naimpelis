@@ -350,14 +350,13 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           <div className="w-full h-full bg-[radial-gradient(ellipse_at_top_right,rgba(145,70,255,0.34),rgba(0,0,0,0.98)_68%)]" />
         ) : activeSlide.backdrop ? (
           <img
-            key={activeSlide.id}
             src={activeSlide.backdrop}
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
             className={`w-full h-full object-cover object-center transition-transform duration-700 ${
               activeSlide.hasTrueBackdrop
-                ? 'opacity-85 rtv-ken-burns sm:group-hover:scale-[1.03]'
+                ? 'opacity-85 sm:group-hover:scale-[1.03]'
                 : 'opacity-40 blur-md scale-110'
             }`}
           />

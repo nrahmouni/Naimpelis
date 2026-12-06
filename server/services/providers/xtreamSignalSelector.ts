@@ -15,7 +15,7 @@ export interface RankedAccountEntry {
   cooling: boolean;
 }
 
-export const TS_FIRST_PROVIDER_IDS = new Set<string>(['octopus-tv']);
+export const TS_FIRST_PROVIDER_IDS = new Set<string>();
 
 export function chooseLiveStreamProtocol(
   providerId: string,
@@ -148,10 +148,15 @@ export function matchPrioritySpanishChannelKey(
   const hasSpanishOrigin =
     SPANISH_ORIGIN_NAME_PREFIX_RE.test(rawNameStr) ||
     SPANISH_ORIGIN_CATEGORY_RE.test(rawCatStr) ||
-    /\b(?:castellano|españa|espana|spain|rtve|atresmedia|mediaset|telecinco|atreseries|factoria\s*de\s*ficcion|canal\s*sur|telemadrid|atresplayer)\b/i.test(
+    /\b(?:1001\s+la\s+liga|castellano|españa|espana|spain|rtve|atresmedia|mediaset|telecinco|atreseries|factoria\s*de\s*ficcion|canal\s*sur|telemadrid|atresplayer)\b/i.test(
       hay
     );
   if (!hasSpanishOrigin) {
+    return null;
+  }
+
+  // Reject zero-padded temporary PPV event placeholders (e.g. "ES| DAZN 01" .. "ES| DAZN 25")
+  if (/\bdazn\s+0[1-9]\b|\bdazn\s+[1-9][0-9]\b/i.test(name)) {
     return null;
   }
 
@@ -206,27 +211,27 @@ export function matchPrioritySpanishChannelKey(
   if (/\bdazn\s*combat\b/.test(name)) return 'dazn-combat';
 
   // Movistar+ (strictly separate channel #1 from #2, #3, #4, #5 multiplex feeds)
-  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*2\b/.test(name)) {
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*|1001\s+)la\s*liga\s*2\b/.test(name)) {
     return 'mplus-laliga2';
   }
-  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*3\b/.test(name)) {
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*|1001\s+)la\s*liga\s*3\b/.test(name)) {
     return 'mplus-laliga3';
   }
   if (
-    (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\b(?!\s*(?:[2-9]|1\d))/.test(name) ||
-      /(?:^|\W)la\s*liga\s*(?:tv\b|uhd\b|fhd\b|hd\b|\W*$)/i.test(name)) &&
+    (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*|1001\s+)la\s*liga(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(name) ||
+      /(?:^|\W)la\s*liga\s*(?:1\b|tv\b|uhd\b|fhd\b|hd\b|\W*$)/i.test(name)) &&
     !/\bdazn\b|\bhypermotion\b|\bsmart\s*bank\b|\bsmartbank\b/i.test(name)
   ) {
     return 'mplus-laliga';
   }
-  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:liga\s*de\s*)?campeones\s*2\b/.test(name)) {
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)\s*2\b/.test(name)) {
     return 'mplus-champions2';
   }
-  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:liga\s*de\s*)?campeones\s*3\b/.test(name)) {
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)\s*3\b/.test(name)) {
     return 'mplus-champions3';
   }
   if (
-    /\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:liga\s*de\s*)?campeones\b(?!\s*(?:[2-9]|1\d))/.test(
+    /\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(
       name
     )
   ) {
@@ -255,12 +260,12 @@ export function matchPrioritySpanishChannelKey(
 }
 
 export const PROVIDER_RELIABILITY_SCORE: Record<string, number> = {
+  'ultra-vip': 205,
   'vod-4k': 200,
   'shark-pro': 195,
   'octopus-tv': 185,
-  'ultra-vip': 180,
-  'sult-vo': 140,
-  '24tv': 110,
+  'sult-vo': 175,
+  '24tv': 60,
 };
 
 export function getProviderReliabilityScore(providerId: string): number {
@@ -285,17 +290,17 @@ export function scorePriorityLiveTrack(opts: {
   if (lang === 'ES') score += 500;
   else if (lang === 'CAT' || lang === 'VOSE') score += 260;
 
-  // Quality + codec stability weight: clean progressive H.264 1080p/720p beats fragile live 4K/HEVC/RAW in browser players
-  const isHevcOrRaw = /\b(?:hevc|h\.?265|x265|raw)\b/i.test(hay);
+  // Quality + codec stability weight: clean progressive H.264 1080p/720p beats fragile live 4K/UHD/HDR/HEVC/RAW in browser players
+  const isHevcOrUhdOrHdr = /\b(?:hevc|h\.?265|x265|raw|4k|uhd|hdr)\b/i.test(hay);
   const q = String(opts.qualityLabel || '').toUpperCase();
-  if (isHevcOrRaw) {
-    score -= 120;
+  if (isHevcOrUhdOrHdr) {
+    score -= 180;
   } else if (q.includes('1080') || q.includes('FHD')) {
-    score += 320;
+    score += 340;
   } else if (q.includes('720') || q.includes('HD')) {
-    score += 260;
+    score += 280;
   } else if (q.includes('4K') || q.includes('UHD')) {
-    score += 140;
+    score -= 120;
   } else {
     score += 175;
   }

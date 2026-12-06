@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import type { AppLanguage } from '../../types';
 
-export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'elecciones29n';
+export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'elecciones29n' | 'arquicad';
 
 export interface WorldSpec {
   accent: string;
@@ -179,6 +179,27 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       en: 'Live count, coalitions & TV desk',
       rif: 'Escrutinio d TV srid',
       zh: '实时开票与电视直播',
+    },
+  },
+  arquicad: {
+    accent: '#38BDF8',
+    secondary: '#10B981',
+    glowRgb: '56,189,248',
+    ambient:
+      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(56,189,248,0.24) 0%, rgba(16,185,129,0.12) 44%, rgba(6,7,12,0) 76%)',
+    title: {
+      es: 'ArquiCAD 3D · Reformas',
+      ca: 'ArquiCAD 3D · Reformes',
+      en: 'ArquiCAD 3D · Floorplanner',
+      rif: 'ArquiCAD 3D',
+      zh: 'ArquiCAD 3D 建筑与装修规划',
+    },
+    subtitle: {
+      es: 'Planos Técnicos ISO, 3D PBR, MEP y Presupuesto BOQ',
+      ca: 'Plànols Tècnics ISO, 3D PBR, MEP i Pressupost BOQ',
+      en: 'ISO Blueprints, 3D PBR, MEP & Renovation BOQ',
+      rif: 'Planos 2D/3D d Reformas',
+      zh: '2D/3D 户型设计、工程图纸与装修预算',
     },
   },
   tv: {

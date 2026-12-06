@@ -14,8 +14,10 @@ export const DEFAULT_PROVIDER_SUMMARIES: PublicProviderSummary[] = [
   { id: 'sult-vo', name: 'Sult-Vo', accentColor: '#14B8A6', accountCount: 1 },
 ];
 
-export const ACTIVE_PROVIDER_SUMMARIES: PublicProviderSummary[] = DEFAULT_PROVIDER_SUMMARIES;
-
-export function getPublicProviderSummaryById(id: string): PublicProviderSummary | undefined {
-  return DEFAULT_PROVIDER_SUMMARIES.find((p) => p.id === id);
+export function getPublicProviderSummaryById(
+  providerId: string
+): PublicProviderSummary | undefined {
+  const norm = String(providerId || '').trim().toLowerCase();
+  if (!norm) return undefined;
+  return DEFAULT_PROVIDER_SUMMARIES.find((p) => p.id === norm);
 }

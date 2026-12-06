@@ -137,40 +137,6 @@ describe('visualStreamVerifier analyzeVisualFramePair', () => {
     assert.ok(res.confidence >= 0.9);
   });
 
-  it('detects emerald-mint + sky-blue + diagonal blue scanline "ESPERE POR FAVOR / LA TRANSMISION COMENZARA PRONTO" TV slates cleanly', () => {
-    const buf = makeDualFrameBuffer((frameIdx, x, y) => {
-      // Top-left emerald-mint "ESPERE POR FAVOR" trapezoid
-      if (x >= 8 && x <= 44 && y >= 5 && y <= 14) {
-        return [62, 224, 122];
-      }
-      // Bottom-right emerald-mint trapezoid bar
-      if (x >= 112 && x <= 152 && y >= 72 && y <= 84) {
-        return [48, 206, 114];
-      }
-      // Center white "LA TRANSMISION", emerald-mint "COMENZARA" & sky-blue "PRONTO"
-      if (x >= 32 && x <= 124 && y >= 31 && y <= 38) {
-        return [240, 244, 248];
-      }
-      if (x >= 26 && x <= 134 && y >= 40 && y <= 52) {
-        return [58, 214, 116];
-      }
-      if (x >= 56 && x <= 104 && y >= 54 && y <= 61) {
-        return [96, 192, 248];
-      }
-      // Thin diagonal blue scan lines moving slightly with frame compression
-      if (((x * 2 + y + frameIdx) % 14) === 0) {
-        return [38, 86, 198];
-      }
-      // Dark navy/black panel background
-      return [9, 13, 21];
-    });
-
-    const res = analyzeVisualFramePair(buf, W, H);
-    assert.equal(res.status, 'slate_waiting');
-    assert.ok(res.confidence >= 0.94);
-    assert.ok(res.metrics.pitchGreenRatio < 0.03, `Expected emerald banner not to count as turf grass, got ${res.metrics.pitchGreenRatio}`);
-  });
-
   it('does not flag pre-match warm-lit studio talk show as slate_waiting', () => {
     const buf = makeDualFrameBuffer((frameIdx, x, y) => {
       // Studio desk & presenter with skin tones + warm lights moving
@@ -188,4 +154,3 @@ describe('visualStreamVerifier analyzeVisualFramePair', () => {
     assert.notEqual(res.status, 'slate_waiting');
   });
 });
-

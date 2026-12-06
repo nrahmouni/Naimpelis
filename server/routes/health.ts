@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import type express from 'express';
@@ -105,22 +104,12 @@ function getClientIp(req: express.Request): string {
 }
 
 function hasValidInternalMetricsToken(req: express.Request): boolean {
-  const expected = (process.env.INTERNAL_METRICS_TOKEN || '').trim();
-  if (!expected) {
-    return !ENV.isProd;
-  }
-  const authHeader = String(req.headers.authorization || '').trim();
-  const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
-    ? authHeader.slice(7).trim()
-    : '';
+  const expected = process.env.INTERNAL_METRICS_TOKEN || '';
+  if (!expected) return true;
   const provided = String(
-    req.headers['x-internal-token'] || bearerToken || req.query.token || ''
+    req.headers['x-internal-token'] || req.query.token || ''
   ).trim();
-  if (!provided) return false;
-  const expectedBuf = Buffer.from(expected, 'utf8');
-  const providedBuf = Buffer.from(provided, 'utf8');
-  if (expectedBuf.length !== providedBuf.length) return false;
-  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+  return provided === expected;
 }
 
 export interface HealthRouteDeps {
@@ -187,7 +176,7 @@ export function registerOperationalRoutes(
 
   app.post('/api/channels/health/refresh', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!hasValidInternalMetricsToken(req)) {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
       return res.status(401).json({ ok: false, error: 'Unauthorized metrics refresh' });
     }
     const clientIp = getClientIp(req);
@@ -230,7 +219,7 @@ export function registerOperationalRoutes(
   });
 
   app.get('/metrics', (req, res) => {
-    if (!hasValidInternalMetricsToken(req)) {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
       return res.status(401).send('# Unauthorized\n');
     }
     const stats = deps.getStats();
@@ -556,7 +545,7 @@ export function registerOperationalRoutes(
   );
 
   app.get('/api/metrics/qoe/summary', (req, res) => {
-    if (!hasValidInternalMetricsToken(req)) {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
       return res.status(401).json({ ok: false, error: 'Unauthorized metrics read' });
     }
     if (qoeRingBuffer.length === 0) {

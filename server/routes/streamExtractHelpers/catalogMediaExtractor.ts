@@ -26,10 +26,7 @@ import {
 } from '../../extractors/clipboxDirectExtractor.ts';
 import { extractVidRockHlsTracks } from '../../extractors/bingetrixHelpers/vidBuzzAndRockExtractors.ts';
 import { channelHealthMonitor } from '../../services/channelHealthMonitor.ts';
-import {
-  expandKidsCanonicalAliases,
-  findBestWarmProviderStreams,
-} from '../../services/providers/xtreamMultiProviderService.ts';
+import { findBestWarmProviderStreams } from '../../services/providers/xtreamMultiProviderService.ts';
 import {
   buildFallbackCatalogResult,
   resolveCatalogMediaMetadata,
@@ -158,7 +155,7 @@ export async function handleCatalogMediaExtract(
     episodeAirDate,
     resolvedEpisodeTitle,
     isUnreleasedEpisode,
-    combinedTitleHints: rawCombinedTitleHints,
+    combinedTitleHints,
     effectiveYearForExtract,
     shouldQueryVest,
   } = await resolveCatalogMediaMetadata({
@@ -180,8 +177,6 @@ export async function handleCatalogMediaExtract(
     externalEmbedTvMatch,
     externalEmbedMovieMatch,
   });
-
-  const combinedTitleHints = expandKidsCanonicalAliases(rawCombinedTitleHints);
 
   if (isUnreleasedEpisode) {
     if (sendUnavailable) {
@@ -417,6 +412,7 @@ export async function handleCatalogMediaExtract(
         })
       : Promise.resolve();
   const spanishSeriesP =
+    effectiveMediaType === 'tv' &&
     combinedTitleHints.length > 0 &&
     (preferLang !== 'EN' || tmdbOriginalLanguage === 'es' || String(resolvedTmdbId || '') === '35338')
       ? withExtractTimeout(
@@ -426,7 +422,6 @@ export async function handleCatalogMediaExtract(
             season: effectiveSeason,
             episode: effectiveEpisode,
             titleHints: combinedTitleHints,
-            preferLang,
           }),
           6000,
           [] as TrackRecord[]
@@ -577,7 +572,7 @@ export async function handleCatalogMediaExtract(
       new Promise<void>((resolve) => setTimeout(resolve, 280)),
     ]);
   } else {
-    // Allow Movidy (movies, ~3.4s cold) & Gnula/Spanish HLS (series) up to 4.5s grace before falling back to slower MKV mirrors
+    // Allow Movidy (movies) & Gnula/Spanish HLS (series) up to 2.2s grace if warm Xtream finished early
     await Promise.race([
       primaryAllPromise,
       fastDirectReadyPromise.then(() =>
@@ -589,7 +584,7 @@ export async function handleCatalogMediaExtract(
               setTimeout(resolve, isSpanishNativePreferred ? 350 : 280)
             )
       ),
-      new Promise<void>((resolve) => setTimeout(resolve, 4500)),
+      new Promise<void>((resolve) => setTimeout(resolve, 2600)),
     ]);
   }
 

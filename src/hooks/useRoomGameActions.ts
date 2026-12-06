@@ -4,6 +4,7 @@ import type {
   BoardClockMinutes,
   BoardCoord,
   BoardGameType,
+  BoardSide,
   ChapasFlagId,
   ChapasShotInput,
   ChapasTeamId,
@@ -11,137 +12,96 @@ import type {
   HeadSoccerInput,
   HeadSoccerSimulation,
   HeadSoccerSkinId,
-  PartyColor,
-  PartyGameType,
   PinturilloStroke,
   PokerActionType,
   PoolDifficulty,
   PoolPocketId,
   PoolShotInput,
-  RoomGameInviteType,
-} from '../shared/protocol';
+} from '../types';
+import type { UnifiedGameId } from '../components/games/GameLogos';
+import type { PartyGameType } from '../shared/partyGames';
+import type { PartyOnlineAction } from '../components/PartyGamesStage';
 
 export function useRoomGameActions() {
   return useMemo(
     () => ({
-      onStartBoardGame: (
-        gameType: BoardGameType,
-        soloLocal = false,
-        clockMinutes: BoardClockMinutes = 0
-      ) => socketService.startBoardGame(gameType, soloLocal, clockMinutes),
-      onJoinBoardSeat: (side: 'w' | 'b' | 'spectate') => socketService.joinGameSeat(side),
+      onSwitchRoomGame: (targetGame: UnifiedGameId) => socketService.switchRoomGame(targetGame),
+      onStartRoomBoardGame: (gt: BoardGameType, solo?: boolean, clockMin?: BoardClockMinutes) =>
+        socketService.startBoardGame(gt, solo, clockMin),
+      onJoinBoardSeat: (side: BoardSide | 'spectate') => socketService.joinGameSeat(side),
       onStartBoardMatch: () => socketService.startBoardMatch(),
-      onMoveBoardPiece: (
-        from: BoardCoord,
-        to: BoardCoord,
-        promotionPiece?: ChessPromotionPiece
-      ) => socketService.sendGameMove(from, to, promotionPiece),
+      onMoveBoardGame: (from: BoardCoord, to: BoardCoord, promo?: ChessPromotionPiece) =>
+        socketService.sendGameMove(from, to, promo),
       onResignBoardGame: () => socketService.resignBoardGame(),
-      onResetBoardGame: (opts?: {
-        gameType?: BoardGameType;
-        swapColors?: boolean;
-        clockMinutes?: BoardClockMinutes;
-      }) => socketService.resetBoardGame(opts),
+      onResetBoardGame: (opts?: { gameType?: BoardGameType; waitForHost?: boolean }) =>
+        socketService.resetBoardGame(opts),
       onCloseBoardGame: () => socketService.closeBoardGame(),
-
-      onStartPartyGame: (gameType: PartyGameType) => socketService.startPartyGame(gameType),
-      onPartyGameAction: (
-        action:
-          | 'roll_dice'
-          | 'move_piece'
-          | 'play_card'
-          | 'draw_card'
-          | 'pass_turn'
-          | 'call_uno'
-          | 'catch_uno'
-          | 'accept_wild4'
-          | 'challenge_wild4'
-          | 'join_seat'
-          | 'start_match'
-          | 'rematch',
-        opts?: { pieceId?: number; cardId?: string; chosenColor?: PartyColor; seatIndex?: number }
-      ) => socketService.sendPartyGameAction(action, opts),
-      onClosePartyGame: () => socketService.closePartyGame(),
-
-      onStartPinturillo: () => socketService.startPinturillo(),
+      onStartRoomPartyGame: (gt: PartyGameType) => socketService.startPartyGame(gt),
+      onRoomPartyAction: (act: PartyOnlineAction, opts?: any) =>
+        socketService.sendPartyGameAction(act, opts),
+      onCloseRoomPartyGame: () => socketService.closePartyGame(),
+      onStartRoomPinturillo: () => socketService.startPinturillo(),
       onStartPinturilloMatch: () => socketService.startPinturilloMatch(),
-      onPickPinturilloWord: (wordId: string) => socketService.pickPinturilloWord(wordId),
-      onSendPinturilloStroke: (stroke: PinturilloStroke) =>
-        socketService.sendPinturilloStroke(stroke),
-      onUndoPinturilloStroke: () => socketService.undoPinturilloStroke(),
-      onClearPinturilloCanvas: () => socketService.clearPinturilloCanvas(),
-      onSendPinturilloGuess: (text: string) => socketService.sendPinturilloGuess(text),
-      onRematchPinturillo: () => socketService.rematchPinturillo(),
-      onClosePinturillo: () => socketService.closePinturillo(),
-
-      onStartPool: (difficulty?: PoolDifficulty) => socketService.startPoolGame(difficulty),
+      onPinturilloPickWord: (wordId: string) => socketService.pickPinturilloWord(wordId),
+      onPinturilloStroke: (stroke: PinturilloStroke) => socketService.sendPinturilloStroke(stroke),
+      onPinturilloUndo: () => socketService.undoPinturilloStroke(),
+      onPinturilloClear: () => socketService.clearPinturilloCanvas(),
+      onPinturilloGuess: (text: string) => socketService.sendPinturilloGuess(text),
+      onPinturilloRematch: () => socketService.rematchPinturillo(),
+      onCloseRoomPinturillo: () => socketService.closePinturillo(),
+      onStartRoomPool: (difficulty?: PoolDifficulty) => socketService.startPoolGame(difficulty),
       onStartPoolMatch: () => socketService.startPoolMatch(),
-      onJoinPoolSeat: (seatIndex: 0 | 1 | 'spectate') => socketService.joinPoolSeat(seatIndex),
-      onCallPoolPocket: (pocketId: PoolPocketId) => socketService.callPoolPocket(pocketId),
-      onPlacePoolCueBall: (x: number, y: number) => socketService.placePoolCueBall(x, y),
-      onTakePoolShot: (shot: PoolShotInput) => socketService.takePoolShot(shot),
-      onSyncPoolChecksum: (turnNumber: number, checksum: number) =>
+      onPoolJoinSeat: (seat: 0 | 1 | 'spectate') => socketService.joinPoolSeat(seat),
+      onPoolCallPocket: (pocketId: PoolPocketId) => socketService.callPoolPocket(pocketId),
+      onPoolPlaceCue: (x: number, y: number) => socketService.placePoolCueBall(x, y),
+      onPoolTakeShot: (shot: PoolShotInput) => socketService.takePoolShot(shot),
+      onPoolSyncChecksum: (turnNumber: number, checksum: number) =>
         socketService.syncPoolChecksum(turnNumber, checksum),
-      onForfeitPool: () => socketService.forfeitPoolGame(),
-      onRematchPool: () => socketService.rematchPoolGame(),
-      onClosePool: () => socketService.closePoolGame(),
-
-      onStartChapas: (opts?: { botsEnabled?: boolean }) => socketService.startChapasGame(opts),
-      onJoinChapasSeat: (seatIndex: 0 | 1 | 2 | 3 | 'spectate') =>
-        socketService.joinChapasSeat(seatIndex),
-      onUpdateChapasTeam: (team: ChapasTeamId, flag: ChapasFlagId) =>
+      onPoolForfeit: () => socketService.forfeitPoolGame(),
+      onPoolRematch: () => socketService.rematchPoolGame(),
+      onCloseRoomPool: () => socketService.closePoolGame(),
+      onStartRoomChapas: () => socketService.startChapasGame(),
+      onChapasJoinSeat: (seat: 0 | 1 | 2 | 3 | 'spectate') => socketService.joinChapasSeat(seat),
+      onChapasUpdateTeam: (team: ChapasTeamId, flag: ChapasFlagId) =>
         socketService.updateChapasTeam(team, flag),
-      onToggleChapasBots: (botsEnabled: boolean) => socketService.toggleChapasBots(botsEnabled),
-      onStartChapasMatch: () => socketService.startChapasMatch(),
-      onShootChapasCap: (shot: ChapasShotInput) => socketService.shootChapasCap(shot),
-      onForfeitChapas: () => socketService.forfeitChapasGame(),
-      onRematchChapas: () => socketService.rematchChapasGame(),
-      onCloseChapas: () => socketService.closeChapasGame(),
-
-      onStartHeadSoccer: () => socketService.startHeadSoccerGame(),
-      onJoinHeadSoccerSeat: (seatIndex: 0 | 1 | 'spectate') =>
-        socketService.joinHeadSoccerSeat(seatIndex),
-      onSelectHeadSoccerSkin: (skinId: HeadSoccerSkinId) =>
+      onChapasToggleBots: (botsEnabled: boolean) => socketService.toggleChapasBots(botsEnabled),
+      onChapasStartMatch: () => socketService.startChapasMatch(),
+      onChapasShoot: (shot: ChapasShotInput) => socketService.shootChapasCap(shot),
+      onChapasForfeit: () => socketService.forfeitChapasGame(),
+      onChapasRematch: () => socketService.rematchChapasGame(),
+      onCloseRoomChapas: () => socketService.closeChapasGame(),
+      onStartRoomHeadSoccer: () => socketService.startHeadSoccerGame(),
+      onHeadSoccerJoinSeat: (seat: 0 | 1 | 'spectate') => socketService.joinHeadSoccerSeat(seat),
+      onHeadSoccerSelectSkin: (skinId: HeadSoccerSkinId) =>
         socketService.selectHeadSoccerSkin(skinId),
-      onStartHeadSoccerMatch: () => socketService.startHeadSoccerMatch(),
-      onSendHeadSoccerInput: (side: 0 | 1, input: HeadSoccerInput) =>
+      onHeadSoccerStartMatch: () => socketService.startHeadSoccerMatch(),
+      onHeadSoccerInput: (side: 0 | 1, input: HeadSoccerInput) =>
         socketService.sendHeadSoccerInput(side, input),
-      onSendHeadSoccerSync: (sim: HeadSoccerSimulation) =>
+      onHeadSoccerSyncState: (sim: HeadSoccerSimulation) =>
         socketService.sendHeadSoccerSyncState(sim),
-      onRematchHeadSoccer: () => socketService.rematchHeadSoccerGame(),
-      onCloseHeadSoccer: () => socketService.closeHeadSoccerGame(),
-
-      onStartPoker: (botsEnabled = true) => socketService.startPokerGame(botsEnabled),
-      onJoinPokerSeat: (seatIndex?: number | 'spectate') => socketService.joinPokerSeat(seatIndex),
-      onTogglePokerBots: (botsEnabled: boolean) => socketService.togglePokerBots(botsEnabled),
-      onStartPokerMatch: () => socketService.startPokerMatch(),
+      onHeadSoccerRematch: () => socketService.rematchHeadSoccerGame(),
+      onCloseRoomHeadSoccer: () => socketService.closeHeadSoccerGame(),
+      onStartRoomPoker: (botsEnabled?: boolean) => socketService.startPokerGame(botsEnabled),
+      onPokerJoinSeat: (seatIndex?: number | 'spectate') =>
+        socketService.joinPokerSeat(seatIndex ?? 0),
+      onPokerToggleBots: (botsEnabled: boolean) => socketService.togglePokerBots(botsEnabled),
+      onPokerStartMatch: () => socketService.startPokerMatch(),
       onPokerAction: (action: PokerActionType, raiseTo?: number) =>
         socketService.sendPokerAction(action, raiseTo),
-      onRebuyPoker: () => socketService.rebuyPokerChips(),
-      onClosePoker: () => socketService.closePokerGame(),
-
-      onStartBlackjack: () => socketService.startBlackjackGame(),
-      onJoinBlackjackSeat: (seatIndex?: number | 'spectate') =>
-        socketService.joinBlackjackSeat(seatIndex),
+      onPokerRebuy: () => socketService.rebuyPokerChips(),
+      onCloseRoomPoker: () => socketService.closePokerGame(),
+      onStartRoomBlackjack: () => socketService.startBlackjackGame(),
+      onBlackjackJoinSeat: (seatIndex?: number | 'spectate') =>
+        socketService.joinBlackjackSeat(seatIndex ?? 0),
       onBlackjackBet: (
         op: { kind: 'add'; amount: number } | { kind: 'clear' } | { kind: 'rebet' } | { kind: 'rebuy' }
       ) => socketService.placeBlackjackBet(op),
-      onDealBlackjack: () => socketService.dealBlackjack(),
+      onBlackjackDeal: () => socketService.dealBlackjack(),
       onBlackjackAction: (action: 'hit' | 'stand' | 'double' | 'split') =>
         socketService.sendBlackjackAction(action),
-      onNewBlackjackRound: () => socketService.newBlackjackRound(),
-      onCloseBlackjack: () => socketService.closeBlackjackGame(),
-
-      onSwitchRoomGame: (targetGame: RoomGameInviteType) =>
-        socketService.switchRoomGame(targetGame),
-      onRespondGameInvite: (
-        gameType: RoomGameInviteType,
-        response: 'accepted' | 'declined',
-        inviteId?: string
-      ) => socketService.respondToGameInvite(gameType, response, inviteId),
+      onBlackjackNewRound: () => socketService.newBlackjackRound(),
+      onCloseRoomBlackjack: () => socketService.closeBlackjackGame(),
     }),
     []
   );
 }
-
-export type RoomGameActions = ReturnType<typeof useRoomGameActions>;

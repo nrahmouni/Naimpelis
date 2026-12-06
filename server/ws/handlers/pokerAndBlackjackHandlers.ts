@@ -1,121 +1,313 @@
-import { joinPokerSeat } from '../../../src/shared/texasHoldem.ts';
-import { joinBlackjackSeat } from '../../../src/shared/blackjack.ts';
+import {
+  applyPokerAction,
+  createInitialPokerState,
+  joinPokerSeat,
+  startNextPokerHand,
+  type PokerSeat,
+} from '../../../src/shared/texasHoldem.ts';
+import {
+  applyBlackjackAction,
+  createInitialBlackjackState,
+  dealBlackjackRound,
+  joinBlackjackSeat,
+  placeBlackjackBet,
+  prepareNewBlackjackBettingRound,
+} from '../../../src/shared/blackjack.ts';
+import {
+  wsBlackjackActionSchema,
+  wsBlackjackBetSchema,
+  wsBlackjackJoinSeatSchema,
+  wsHeadSoccerRoomSchema,
+  wsPokerActionSchema,
+  wsPokerJoinSeatSchema,
+  wsPokerStartSchema,
+  wsPokerToggleBotsSchema,
+} from '../wsSchemas.ts';
 import type { WsMessageHandler } from './types.ts';
 
-export const handlePokerAndBlackjackMessage: WsMessageHandler = (type, payload, ws, ctx) => {
+export const handlePokerAndBlackjackMessage: WsMessageHandler = (
+  type,
+  payload,
+  ws,
+  ctx
+) => {
   const {
     rooms,
     clients,
     schedulePersistRoom,
     broadcastPokerState,
     broadcastBlackjackState,
-    stopPokerBotTimer,
     clearMatchResponses,
     maybeBroadcastHostGameInvite,
+    stopPokerBotTimer,
+    schedulePokerBotTimer,
   } = ctx;
 
-  const roomId = String(payload?.roomId || '').trim().toLowerCase();
-  const room = roomId ? rooms.get(roomId) : undefined;
-  const senderMeta = clients.get(ws);
-
-  if (type.startsWith('POKER_')) {
+  // Texas Hold'em Poker (No-Limit Multiplayer + Bots)
+  if (type === 'POKER_START') {
+    const valid = wsPokerStartSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    const senderMeta = clients.get(ws);
     if (!room) return true;
-    const now = Date.now();
-    if (type === 'POKER_START') {
-      room.pokerGameState = {
-        id: `poker-${now}`,
-        status: 'waiting',
-        stage: 'preflop',
-        botsEnabled: Boolean(payload?.botsEnabled),
-        pot: 0,
-        currentTurnSeat: 0,
-        communityCards: [],
-        players: Array.from({ length: 6 }, (_, i) =>
-          i === 0 && senderMeta?.userId
-            ? {
-                seatIndex: 0,
-                userId: senderMeta.userId,
-                name: senderMeta.userName || 'Jugador 1',
-                avatar: senderMeta.userAvatar || '🃏',
-                color: senderMeta.userColor || '#9146FF',
-                chips: 1000,
-                bet: 0,
-                folded: false,
-                isBot: false,
-              }
-            : null
-        ),
-        updatedAt: now,
-      };
-      maybeBroadcastHostGameInvite(room, ws, senderMeta, 'poker', false);
-    } else if (type === 'POKER_JOIN_SEAT' && room.pokerGameState && senderMeta?.userId) {
-      const joined = joinPokerSeat(room.pokerGameState, {
+    stopPokerBotTimer(room.id);
+    const starter = senderMeta?.userId
+      ? [
+          {
+            id: senderMeta.userId,
+            name: senderMeta.userName || 'Jugador',
+            avatar: senderMeta.userAvatar || '🃏',
+            color: senderMeta.userColor || '#9146FF',
+          },
+        ]
+      : [];
+    room.pokerGameState = createInitialPokerState(starter, {
+      fillWithBots: valid.data.botsEnabled ?? true,
+      autoStart: false,
+    });
+    schedulePersistRoom(room.id);
+    broadcastPokerState(room);
+    maybeBroadcastHostGameInvite(room, ws, senderMeta, 'poker');
+    return true;
+  }
+
+  if (type === 'POKER_JOIN_SEAT') {
+    const valid = wsPokerJoinSeatSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    const senderMeta = clients.get(ws);
+    if (!room || !room.pokerGameState || !senderMeta?.userId) return true;
+    const res = joinPokerSeat(
+      room.pokerGameState,
+      {
         id: senderMeta.userId,
         name: senderMeta.userName || 'Jugador',
         avatar: senderMeta.userAvatar || '🃏',
         color: senderMeta.userColor || '#9146FF',
-      }, payload?.seatIndex);
-      if (joined.ok) room.pokerGameState = joined.state;
-    } else if (type === 'POKER_START_MATCH' && room.pokerGameState) {
-      room.pokerGameState = { ...room.pokerGameState, status: 'playing', updatedAt: now };
-    } else if (type === 'POKER_TOGGLE_BOTS' && room.pokerGameState) {
-      room.pokerGameState = { ...room.pokerGameState, botsEnabled: Boolean(payload?.botsEnabled), updatedAt: now };
-    } else if (type === 'POKER_ACTION' && room.pokerGameState) {
-      room.pokerGameState = { ...room.pokerGameState, currentTurnSeat: (room.pokerGameState.currentTurnSeat + 1) % 6, updatedAt: now };
-    } else if (type === 'POKER_CLOSE') {
-      stopPokerBotTimer(room.id);
-      room.pokerGameState = null;
-      clearMatchResponses(room, 'poker');
-    }
+      },
+      valid.data.seatIndex
+    );
+    if (!res.ok) return true;
+    room.pokerGameState = res.state;
     schedulePersistRoom(room.id);
     broadcastPokerState(room);
     return true;
   }
 
-  if (type.startsWith('BLACKJACK_')) {
+  if (type === 'POKER_TOGGLE_BOTS') {
+    const valid = wsPokerToggleBotsSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    const senderMeta = clients.get(ws);
+    if (!room || !room.pokerGameState || !senderMeta?.userId) return true;
+    if (room.pokerGameState.status === 'playing') return true;
+    const isAllowed =
+      room.hostId === senderMeta.userId || room.creatorId === senderMeta.userId;
+    if (!isAllowed) return true;
+
+    const humans = room.pokerGameState.seats
+      .filter((s): s is PokerSeat => Boolean(s && !s.isBot))
+      .map((s) => ({ id: s.userId, name: s.name, avatar: s.avatar, color: s.color }));
+    room.pokerGameState = createInitialPokerState(humans, {
+      fillWithBots: valid.data.botsEnabled,
+      autoStart: false,
+    });
+    schedulePersistRoom(room.id);
+    broadcastPokerState(room);
+    return true;
+  }
+
+  if (type === 'POKER_START_MATCH') {
+    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    if (!room || !room.pokerGameState) return true;
+    const res = startNextPokerHand(room.pokerGameState);
+    if (!res.ok) {
+      ws.send(JSON.stringify({ type: 'GAME_MOVE_REJECTED', payload: { error: res.error } }));
+      return true;
+    }
+    room.pokerGameState = res.state;
+    clearMatchResponses(room, 'poker');
+    schedulePersistRoom(room.id);
+    broadcastPokerState(room);
+    schedulePokerBotTimer(room);
+    return true;
+  }
+
+  if (type === 'POKER_ACTION') {
+    const valid = wsPokerActionSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    const senderMeta = clients.get(ws);
+    if (!room || !room.pokerGameState || !senderMeta?.userId) return true;
+    const res = applyPokerAction(
+      room.pokerGameState,
+      senderMeta.userId,
+      valid.data.action,
+      valid.data.raiseTo
+    );
+    if (!res.ok) {
+      ws.send(JSON.stringify({ type: 'GAME_MOVE_REJECTED', payload: { error: res.error } }));
+      return true;
+    }
+    room.pokerGameState = res.state;
+    schedulePersistRoom(room.id);
+    broadcastPokerState(room);
+    schedulePokerBotTimer(room);
+    return true;
+  }
+
+  if (type === 'POKER_REBUY') {
+    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    const senderMeta = clients.get(ws);
+    if (!room || !room.pokerGameState || !senderMeta?.userId) return true;
+    if (room.pokerGameState.status === 'playing') return true;
+    const nextSeats = room.pokerGameState.seats.map((s) =>
+      s && s.userId === senderMeta.userId && s.chips < 100
+        ? { ...s, chips: 1000 }
+        : s
+    );
+    room.pokerGameState = {
+      ...room.pokerGameState,
+      seats: nextSeats,
+      updatedAt: Date.now(),
+    };
+    schedulePersistRoom(room.id);
+    broadcastPokerState(room);
+    return true;
+  }
+
+  if (type === 'POKER_CLOSE') {
+    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
     if (!room) return true;
-    const now = Date.now();
-    if (type === 'BLACKJACK_START') {
-      room.blackjackState = {
-        id: `bj-${now}`,
-        phase: 'betting',
-        currentTurnSeat: 0,
-        dealerHand: [],
-        dealerHidden: true,
-        players: Array.from({ length: 4 }, (_, i) =>
-          i === 0 && senderMeta?.userId
-            ? {
-                seatIndex: 0,
-                userId: senderMeta.userId,
-                name: senderMeta.userName || 'Jugador 1',
-                avatar: senderMeta.userAvatar || '🎰',
-                color: senderMeta.userColor || '#10B981',
-                chips: 1000,
-                bet: 0,
-                hand: [],
-                status: 'betting',
-              }
-            : null
-        ),
-        updatedAt: now,
-      };
-      maybeBroadcastHostGameInvite(room, ws, senderMeta, 'blackjack', false);
-    } else if (type === 'BLACKJACK_JOIN_SEAT' && room.blackjackState && senderMeta?.userId) {
-      const joined = joinBlackjackSeat(room.blackjackState, {
+    stopPokerBotTimer(room.id);
+    room.pokerGameState = null;
+    clearMatchResponses(room, 'poker');
+    schedulePersistRoom(room.id);
+    broadcastPokerState(room);
+    return true;
+  }
+
+  // Blackjack 21 (Casino vs Dealer + Multi-Seat)
+  if (type === 'BLACKJACK_START') {
+    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    const senderMeta = clients.get(ws);
+    if (!room) return true;
+    const hostUser = senderMeta?.userId
+      ? {
+          id: senderMeta.userId,
+          name: senderMeta.userName || 'Jugador',
+          avatar: senderMeta.userAvatar || '🎰',
+          color: senderMeta.userColor || '#10B981',
+        }
+      : undefined;
+    room.blackjackState = createInitialBlackjackState(hostUser);
+    schedulePersistRoom(room.id);
+    broadcastBlackjackState(room);
+    maybeBroadcastHostGameInvite(room, ws, senderMeta, 'blackjack');
+    return true;
+  }
+
+  if (type === 'BLACKJACK_JOIN_SEAT') {
+    const valid = wsBlackjackJoinSeatSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    const senderMeta = clients.get(ws);
+    if (!room || !room.blackjackState || !senderMeta?.userId) return true;
+    const res = joinBlackjackSeat(
+      room.blackjackState,
+      {
         id: senderMeta.userId,
         name: senderMeta.userName || 'Jugador',
         avatar: senderMeta.userAvatar || '🎰',
         color: senderMeta.userColor || '#10B981',
-      }, payload?.seatIndex);
-      if (joined.ok) room.blackjackState = joined.state;
-    } else if (type === 'BLACKJACK_DEAL' && room.blackjackState) {
-      room.blackjackState = { ...room.blackjackState, phase: 'playing', updatedAt: now };
-    } else if (type === 'BLACKJACK_NEW_ROUND' && room.blackjackState) {
-      room.blackjackState = { ...room.blackjackState, phase: 'betting', dealerHand: [], dealerHidden: true, updatedAt: now };
-    } else if (type === 'BLACKJACK_CLOSE') {
-      room.blackjackState = null;
-      clearMatchResponses(room, 'blackjack');
+      },
+      valid.data.seatIndex
+    );
+    if (!res.ok) return true;
+    room.blackjackState = res.state;
+    schedulePersistRoom(room.id);
+    broadcastBlackjackState(room);
+    return true;
+  }
+
+  if (type === 'BLACKJACK_BET') {
+    const valid = wsBlackjackBetSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    const senderMeta = clients.get(ws);
+    if (!room || !room.blackjackState || !senderMeta?.userId) return true;
+    const res = placeBlackjackBet(room.blackjackState, senderMeta.userId, valid.data.op);
+    if (!res.ok) return true;
+    room.blackjackState = res.state;
+    schedulePersistRoom(room.id);
+    broadcastBlackjackState(room);
+    return true;
+  }
+
+  if (type === 'BLACKJACK_DEAL') {
+    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    if (!room || !room.blackjackState) return true;
+    const res = dealBlackjackRound(room.blackjackState);
+    if (!res.ok) {
+      ws.send(JSON.stringify({ type: 'GAME_MOVE_REJECTED', payload: { error: res.error } }));
+      return true;
     }
+    room.blackjackState = res.state;
+    clearMatchResponses(room, 'blackjack');
+    schedulePersistRoom(room.id);
+    broadcastBlackjackState(room);
+    return true;
+  }
+
+  if (type === 'BLACKJACK_ACTION') {
+    const valid = wsBlackjackActionSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    const senderMeta = clients.get(ws);
+    if (!room || !room.blackjackState || !senderMeta?.userId) return true;
+    const res = applyBlackjackAction(
+      room.blackjackState,
+      senderMeta.userId,
+      valid.data.action
+    );
+    if (!res.ok) {
+      ws.send(JSON.stringify({ type: 'GAME_MOVE_REJECTED', payload: { error: res.error } }));
+      return true;
+    }
+    room.blackjackState = res.state;
+    schedulePersistRoom(room.id);
+    broadcastBlackjackState(room);
+    return true;
+  }
+
+  if (type === 'BLACKJACK_NEW_ROUND') {
+    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    if (!room || !room.blackjackState) return true;
+    room.blackjackState = prepareNewBlackjackBettingRound(room.blackjackState);
+    schedulePersistRoom(room.id);
+    broadcastBlackjackState(room);
+    return true;
+  }
+
+  if (type === 'BLACKJACK_CLOSE') {
+    const valid = wsHeadSoccerRoomSchema.safeParse(payload);
+    if (!valid.success) return true;
+    const room = rooms.get(valid.data.roomId.toLowerCase());
+    if (!room) return true;
+    room.blackjackState = null;
+    clearMatchResponses(room, 'blackjack');
     schedulePersistRoom(room.id);
     broadcastBlackjackState(room);
     return true;

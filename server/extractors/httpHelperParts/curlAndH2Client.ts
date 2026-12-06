@@ -4,7 +4,6 @@ import zlib from 'zlib';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService.ts';
-import { signMediaProxyParams } from '../../services/mediaTokenService.ts';
 
 export const CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -199,12 +198,7 @@ export function buildHlsProxyUrl(
   originPrefix = ''
 ): string {
   const needsAac = transcodeAudio || isDvbHeadendStream(rawM3u8Url);
-  const { tok, exp } = signMediaProxyParams({
-    url: rawM3u8Url,
-    referer: referer || '',
-    aac: needsAac,
-  });
-  return `${originPrefix}/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(rawM3u8Url)}&referer=${encodeURIComponent(referer)}${needsAac ? '&aac=1' : ''}${originPrefix ? '&abs=1' : ''}&exp=${exp}&tok=${encodeURIComponent(tok)}`;
+  return `${originPrefix}/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(rawM3u8Url)}&referer=${encodeURIComponent(referer)}${needsAac ? '&aac=1' : ''}${originPrefix ? '&abs=1' : ''}`;
 }
 
 export function buildTsProxyUrl(
@@ -218,12 +212,7 @@ export function buildTsProxyUrl(
     /\/segs\/[^/]+\/init\./i.test(rawMediaUrl);
   const ext = isMp4Segment ? 'segment.m4s' : 'segment.ts';
   const needsAac = !isMp4Segment && (transcodeAudio || isDvbHeadendStream(rawMediaUrl));
-  const { tok, exp } = signMediaProxyParams({
-    url: rawMediaUrl,
-    referer: referer || '',
-    aac: needsAac,
-  });
-  return `${originPrefix}/api/ts-proxy/${ext}?url=${encodeURIComponent(rawMediaUrl)}&referer=${encodeURIComponent(referer)}${needsAac ? '&aac=1' : ''}&exp=${exp}&tok=${encodeURIComponent(tok)}`;
+  return `${originPrefix}/api/ts-proxy/${ext}?url=${encodeURIComponent(rawMediaUrl)}&referer=${encodeURIComponent(referer)}${needsAac ? '&aac=1' : ''}`;
 }
 
 const tlsFallbackHostsCache = new LruTtlCache<string, true>(500, 6 * 60 * 60 * 1000);
@@ -446,7 +435,7 @@ export async function curlGetText(
       '-k',
       '--compressed',
       '--connect-timeout',
-      String(Math.min(5, Math.max(3, maxTimeSec))),
+      String(Math.min(3, Math.max(2, maxTimeSec))),
       '--max-time',
       String(maxTimeSec),
       ...(spainProxy ? ['--proxy', spainProxy] : []),
@@ -483,20 +472,10 @@ export async function curlGetBufferWithStatus(
   maxTimeSec = 7,
   forceIpv4 = true
 ): Promise<{ buf: Buffer; status: number }> {
-  const effectiveHeaders: Record<string, string> = { ...headers };
-  const refVal = effectiveHeaders.Referer || effectiveHeaders.referer;
-  if (refVal && !effectiveHeaders.Origin && !effectiveHeaders.origin) {
-    try {
-      effectiveHeaders.Origin = new URL(refVal).origin;
-    } catch {
-      // ignore invalid referer
-    }
-  }
-
   const spainProxy = getSpainProxyUrlForTarget(targetUrl);
   if (!spainProxy) {
     try {
-      const h2 = await h2GetRaw(targetUrl, effectiveHeaders, maxTimeSec);
+      const h2 = await h2GetRaw(targetUrl, headers, maxTimeSec);
       if (h2.buf.length > 0 && h2.status >= 200 && h2.status < 400) {
         return { buf: h2.buf, status: h2.status };
       }
@@ -514,7 +493,7 @@ export async function curlGetBufferWithStatus(
         '-L',
         '-k',
         '--connect-timeout',
-        String(Math.min(7, Math.max(4, maxTimeSec))),
+        String(Math.min(3, Math.max(2, maxTimeSec))),
         '--max-time',
         String(maxTimeSec),
         ...(spainProxy ? ['--proxy', spainProxy] : []),

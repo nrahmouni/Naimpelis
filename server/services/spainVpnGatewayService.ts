@@ -97,10 +97,7 @@ const SPANISH_GEO_ROUTING_PATTERNS: RegExp[] = [
   /(?:^|\.)tdtchannels\.com$/i,
   /(?:^|\.)otteravision\.com$/i,
   /(?:^|\.)ottera\.tv$/i,
-  /(?:^|\.)sharkpro\.ink$/i,
   /^90\.163\.85\.113$/i,
-  /^103\.163\.132\.49$/i,
-  /^185\.217\.39\.251$/i,
 ];
 
 const BYPASS_PROXY_HOST_PATTERNS: RegExp[] = [
@@ -109,7 +106,25 @@ const BYPASS_PROXY_HOST_PATTERNS: RegExp[] = [
   /(?:^|\.)googleapis\.com$/i,
   /(?:^|\.)firebaseio\.com$/i,
   /(?:^|\.)google\.com$/i,
+  /(?:^|\.)sharkpro\.ink$/i,
+  /(?:^|\.)vod4k\.cc$/i,
+  /(?:^|\.)octopustv\.xyz$/i,
+  /(?:^|\.)ultra-vip\.net$/i,
+  /(?:^|\.)sult-vo\.(?:xyz|com)$/i,
+  /(?:^|\.)24tv\.tn$/i,
+  /(?:^|\.)fotmob\.com$/i,
+  /(?:^|\.)espn\.com$/i,
+  /(?:^|\.)thesportsdb\.com$/i,
+  /^43\.250\.127\.99$/i,
+  /^185\.217\.39\.251$/i,
+  /^103\.163\.132\.49$/i,
+  /^159\.253\.120\.144$/i,
+  /^85\.137\.57\.242$/i,
+  /^192\.142\.30\.82$/i,
 ];
+
+const IPTV_AND_FOOTBALL_BYPASS_PATH_RE =
+  /\/(?:player_api\.php|xmltv\.php|get\.php)\b|^\/(?:live|movie|series|hlsr|hls|play)\//i;
 
 const CHINA_BYPASS_PROXY_PATTERNS: RegExp[] = [
   /^38\.75\.136\.137$/i,
@@ -486,6 +501,7 @@ export function shouldRouteThroughSpainProxy(targetUrl: string): boolean {
   if (
     BYPASS_PROXY_HOST_PATTERNS.some((rx) => rx.test(host)) ||
     CHINA_BYPASS_PROXY_PATTERNS.some((rx) => rx.test(host)) ||
+    IPTV_AND_FOOTBALL_BYPASS_PATH_RE.test(parsed.pathname) ||
     /\/gslb\/(?:dsdq|zbdq)|\/live\/bfgd\//i.test(parsed.pathname)
   ) {
     return false;

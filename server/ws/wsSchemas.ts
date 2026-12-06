@@ -680,12 +680,7 @@ const WS_EVENT_LIMITS: Record<string, { max: number; windowMs: number }> = {
   CAST_MEDIA_EVENT: { max: 120, windowMs: 10_000 },
   CAST_FRAME_CHUNK: { max: 180, windowMs: 5_000 },
   CAST_PLAYBACK_STATUS: { max: 60, windowMs: 5_000 },
-  CAM_PARTY_HOST: { max: 25, windowMs: 10_000 },
-  CAM_PARTY_JOIN: { max: 25, windowMs: 10_000 },
-  CAM_PARTY_FRAME: { max: 220, windowMs: 5_000 },
-  CAM_PARTY_CMD: { max: 240, windowMs: 5_000 },
-  CAM_PARTY_LEAVE: { max: 25, windowMs: 10_000 },
-  __GLOBAL__: { max: 1500, windowMs: 10_000 },
+  __GLOBAL__: { max: 1200, windowMs: 10_000 },
 };
 
 export class WsRateLimiter {

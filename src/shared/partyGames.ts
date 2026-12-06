@@ -1,27 +1,48 @@
-import type { PartyColor, PartyGameState, PartySeatPlayer } from './protocolGameTypes.ts';
+/**
+ * NAIM CINE — 4-Player Party Games Engine
+ * Barrel entry point re-exporting Parchís Español and UNO Oficial engines.
+ */
+export {
+  PARTY_COLORS,
+  PARTY_TURN_DECISION_MS,
+  buildFourSeats,
+  preserveSeatsForRematch,
+  claimPartyBotSeat,
+  startPartyMatch,
+  vacatePartySeatToBot,
+  type PartyColor,
+  type PartyGameType,
+  type PartySeatPlayer,
+  type ParchisPiece,
+  type ParchisGameState,
+  type UnoCardColor,
+  type UnoCardValue,
+  type UnoCard,
+  type UnoGameState,
+  type PartyGameState,
+} from './partyGames/typesAndSeats.ts';
 
-export type { PartyColor, PartyGameState, PartyGameType, PartySeatPlayer } from './protocolGameTypes.ts';
+export {
+  PARCHIS_START_OFFSETS,
+  PARCHIS_SAFE_SQUARES,
+  parchisGlobalSquare,
+  createInitialParchisState,
+  getLegalParchisPieceIds,
+  rollParchisDice,
+  moveParchisPiece,
+  chooseBotParchisAction,
+} from './partyGames/parchisEngine.ts';
 
-export function vacatePartySeatToBot(
-  state: PartyGameState,
-  userId: string
-): { state: PartyGameState; changed: boolean } {
-  let changed = false;
-  const players = state.players.map((p): PartySeatPlayer => {
-    if (p.userId === userId && !p.isBot) {
-      changed = true;
-      return {
-        ...p,
-        userId: null,
-        isBot: true,
-        name: `Bot ${p.seatIndex + 1}`,
-        avatar: '🤖',
-      };
-    }
-    return p;
-  });
-  return {
-    changed,
-    state: changed ? { ...state, players, updatedAt: Date.now() } : state,
-  };
-}
+export {
+  UNO_TARGET_SCORE,
+  buildUnoDeck,
+  calculateUnoRoundScore,
+  createInitialUnoState,
+  isUnoCardPlayable,
+  playUnoCard,
+  resolveUnoWild4Challenge,
+  drawUnoCardsAndAdvance,
+  callUnoAction,
+  catchUnoFailureAction,
+  chooseBotUnoMove,
+} from './partyGames/unoEngine.ts';

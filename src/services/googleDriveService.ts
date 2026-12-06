@@ -32,75 +32,14 @@ export interface DriveLibraryItem {
 
 export const DRIVE_PROVIDER_CUSTOM_PARAMS = {
   prompt: 'consent select_account',
-  include_granted_scopes: 'true',
+  include_granted_scopes: 'false',
 } as const;
 
-// Non-secret hint remembering which Google email already granted Drive scope (never stores any OAuth token)
-const DRIVE_LINKED_EMAIL_HINT_KEY = 'riffantv_drive_linked_email_v1';
-
-export interface ClientServerDriveSyncStatus {
-  mode: 'permanent_refresh_token' | 'live_session' | 'queued_offline';
-  ownerEmail: string;
-  permanentConfigured: boolean;
-  permanentError: string | null;
-  liveSessionActive: boolean;
-  liveSessionExpiresAt: number | null;
-  pendingOutboxCount: number;
-  uploadedCount: number;
-  lastUploadAt: number | null;
-  lastUploadTitle: string | null;
-  lastError: string | null;
-  pendingItems: Array<{
-    id: string;
-    title: string;
-    fileName: string;
-    folderKind: RiffanDriveFolderKind;
-    queuedAt: number;
-    attempts: number;
-    lastError?: string;
-  }>;
+const driveGoogleProvider = new GoogleAuthProvider();
+for (const scope of DRIVE_SCOPES) {
+  driveGoogleProvider.addScope(scope);
 }
-
-export function getDriveLinkedEmailHint(): string {
-  if (typeof localStorage === 'undefined') return '';
-  try {
-    return String(localStorage.getItem(DRIVE_LINKED_EMAIL_HINT_KEY) || '').trim();
-  } catch {
-    return '';
-  }
-}
-
-function setDriveLinkedEmailHint(email: string | null): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    const clean = String(email || '').trim().toLowerCase();
-    if (clean) {
-      localStorage.setItem(DRIVE_LINKED_EMAIL_HINT_KEY, clean);
-    } else {
-      localStorage.removeItem(DRIVE_LINKED_EMAIL_HINT_KEY);
-    }
-  } catch {
-    // ignore storage restriction
-  }
-}
-
-function createConfiguredDriveProvider(): GoogleAuthProvider {
-  const provider = new GoogleAuthProvider();
-  for (const scope of DRIVE_SCOPES) {
-    provider.addScope(scope);
-  }
-  const hintedEmail = getDriveLinkedEmailHint();
-  if (hintedEmail) {
-    provider.setCustomParameters({
-      prompt: 'select_account',
-      include_granted_scopes: 'true',
-      login_hint: hintedEmail,
-    });
-  } else {
-    provider.setCustomParameters({ ...DRIVE_PROVIDER_CUSTOM_PARAMS });
-  }
-  return provider;
-}
+driveGoogleProvider.setCustomParameters({ ...DRIVE_PROVIDER_CUSTOM_PARAMS });
 
 // Strict in-memory token cache (never persisted in localStorage/sessionStorage)
 let cachedDriveAccessToken: string | null = null;
@@ -114,10 +53,7 @@ export class DriveAuthRequiredError extends Error {
   }
 }
 
-export function initDriveAuthCleanup(
-  onSignedOut?: () => void,
-  onSignedIn?: (email: string) => void
-): void {
+export function initDriveAuthCleanup(onSignedOut?: () => void): void {
   if (driveAuthListenerRegistered || typeof window === 'undefined') return;
   driveAuthListenerRegistered = true;
   onAuthStateChanged(auth, (user) => {
@@ -125,8 +61,6 @@ export function initDriveAuthCleanup(
       cachedDriveAccessToken = null;
       cachedFolders = null;
       onSignedOut?.();
-    } else if (!user.isAnonymous && user.email) {
-      onSignedIn?.(user.email);
     }
   });
 }
@@ -140,109 +74,12 @@ export function clearInMemoryDriveToken(): void {
   cachedFolders = null;
 }
 
-export async function syncDriveTokenToServer(
-  accessToken: string,
-  email: string
-): Promise<ClientServerDriveSyncStatus | null> {
-  try {
-    const idToken = await auth.currentUser?.getIdToken().catch(() => '');
-    if (!idToken) return null;
-    const res = await fetch('/api/drive/server-sync/session', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
-      body: JSON.stringify({
-        accessToken,
-        email,
-        expiresInSec: 3300,
-      }),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { ok?: boolean; status?: ClientServerDriveSyncStatus };
-    return data?.ok && data.status ? data.status : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function fetchServerDriveSyncStatus(): Promise<ClientServerDriveSyncStatus | null> {
-  try {
-    const idToken = await auth.currentUser?.getIdToken().catch(() => '');
-    if (!idToken) return null;
-    const res = await fetch('/api/drive/server-sync/status', {
-      method: 'GET',
-      cache: 'no-store',
-      headers: {
-        Authorization: `Bearer ${idToken}`,
-      },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { ok?: boolean; status?: ClientServerDriveSyncStatus };
-    return data?.ok && data.status ? data.status : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function flushServerDriveSync(): Promise<{
-  flushed: number;
-  pendingCount: number;
-  status: ClientServerDriveSyncStatus | null;
-} | null> {
-  try {
-    const idToken = await auth.currentUser?.getIdToken().catch(() => '');
-    if (!idToken) return null;
-    const res = await fetch('/api/drive/server-sync/flush', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${idToken}`,
-      },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      ok?: boolean;
-      result?: { flushed: number; pendingCount: number };
-      status?: ClientServerDriveSyncStatus;
-    };
-    if (!data?.ok) return null;
-    return {
-      flushed: data.result?.flushed ?? 0,
-      pendingCount: data.result?.pendingCount ?? 0,
-      status: data.status ?? null,
-    };
-  } catch {
-    return null;
-  }
-}
-
-export async function clearServerDriveSession(): Promise<ClientServerDriveSyncStatus | null> {
-  try {
-    const idToken = await auth.currentUser?.getIdToken().catch(() => '');
-    if (!idToken) return null;
-    const res = await fetch('/api/drive/server-sync/session', {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${idToken}`,
-      },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { ok?: boolean; status?: ClientServerDriveSyncStatus };
-    return data?.ok && data.status ? data.status : null;
-  } catch {
-    return null;
-  }
-}
-
 export async function signInWithGoogleDrive(): Promise<{
   email: string;
   displayName: string;
   photoURL: string | null;
-  serverSyncStatus: ClientServerDriveSyncStatus | null;
 }> {
   initDriveAuthCleanup();
-  const driveGoogleProvider = createConfiguredDriveProvider();
   let result;
   try {
     result = await signInWithPopup(auth, driveGoogleProvider);
@@ -290,24 +127,16 @@ export async function signInWithGoogleDrive(): Promise<{
 
   cachedDriveAccessToken = cred.accessToken;
   cachedFolders = null;
-  const email = result.user.email || '';
-  if (email) {
-    setDriveLinkedEmailHint(email);
-  }
-  const serverSyncStatus = await syncDriveTokenToServer(cred.accessToken, email);
 
   return {
-    email,
-    displayName: result.user.displayName || email || 'Usuario Google',
+    email: result.user.email || '',
+    displayName: result.user.displayName || result.user.email || 'Usuario Google',
     photoURL: result.user.photoURL || null,
-    serverSyncStatus,
   };
 }
 
 export async function disconnectGoogleDrive(): Promise<void> {
-  await clearServerDriveSession().catch(() => null);
   clearInMemoryDriveToken();
-  setDriveLinkedEmailHint(null);
   await signOut(auth).catch(() => {});
 }
 

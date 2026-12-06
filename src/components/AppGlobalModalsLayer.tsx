@@ -427,7 +427,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           onOpenSettings={() => setSettingsSheetOpen(true)}
           onOpenInstallApp={() => setInstallSheetOpen(true)}
           onOpenAdminConsole={p.onOpenAdminConsole}
-          onOpenCreatorStudio={p.onOpenCreatorStudio}
           inRoom={inRoom}
           sessionMode={sessionMode}
           roomName={roomName}

@@ -311,6 +311,20 @@ export function useNativePlayerStageState({
   }, [cloudState?.url, setCloudUrlInput, videoState.mode, videoState.url]);
 
   const isStageFullscreen = !isMinimized && (isFullscreen || isHorizontalFullscreen);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    if (isStageFullscreen) {
+      root.dataset.stageFullscreen = 'true';
+    } else {
+      delete root.dataset.stageFullscreen;
+    }
+    return () => {
+      delete root.dataset.stageFullscreen;
+    };
+  }, [isStageFullscreen]);
+
   const isNativeBrowserFullscreen =
     typeof document !== 'undefined' ? Boolean(getDocumentFullscreenElement()) : false;
   const stageGeometry = computeFullscreenStageGeometry({

@@ -64,12 +64,9 @@ describe('liveSignalOrchestrator', () => {
     // Second concurrent attempt blocked while HALF_OPEN probe is active
     assert.equal(registry.canAttempt('xtream:bad', afterCooldown + 10), false);
 
-    // First success advances HALF_OPEN probe counter (requires 2 consecutive successes to close)
+    // Success restores CLOSED
     registry.recordSuccess('xtream:bad', afterCooldown + 50);
-    assert.equal(registry.getState('xtream:bad', afterCooldown + 60).state, 'HALF_OPEN');
-    assert.equal(registry.canAttempt('xtream:bad', afterCooldown + 70), true);
-    registry.recordSuccess('xtream:bad', afterCooldown + 80);
-    assert.equal(registry.getState('xtream:bad', afterCooldown + 90).state, 'CLOSED');
+    assert.equal(registry.getState('xtream:bad', afterCooldown + 60).state, 'CLOSED');
   });
 
   it('adapts URLs and HEVC priority for Smart TV (tizen/webos) and mobile platforms', () => {

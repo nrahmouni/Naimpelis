@@ -422,5 +422,155 @@ export const handleCastMessage: WsMessageHandler = (
     return true;
   }
 
+  if (type === 'ARQUICAD_SUBSCRIBE') {
+    const rawRoom = String((payload as Record<string, unknown>)?.roomId || 'arquicad-live')
+      .trim()
+      .toLowerCase();
+    const roomId = rawRoom || 'arquicad-live';
+    addArquiCadSubscriber(roomId, ws);
+    const current = arquicadStateByRoom.get(roomId);
+    if (current) {
+      safeSend(ws, {
+        type: 'ARQUICAD_SYNC',
+        payload: current,
+      });
+    }
+    return true;
+  }
+
+  if (type === 'ARQUICAD_SYNC') {
+    const data = (payload || {}) as Record<string, unknown>;
+    const rawRoom = String(data.roomId || 'arquicad-live')
+      .trim()
+      .toLowerCase();
+    const roomId = rawRoom || 'arquicad-live';
+    addArquiCadSubscriber(roomId, ws);
+
+    const prev = arquicadStateByRoom.get(roomId) || {
+      roomId,
+      active: true,
+      updatedAt: Date.now(),
+    };
+
+    const nextState: ArquiCadLiveRoomState = {
+      ...prev,
+      roomId,
+      active: typeof data.active === 'boolean' ? data.active : true,
+      senderId: typeof data.senderId === 'string' ? data.senderId : prev.senderId,
+      doc: data.doc !== undefined ? data.doc : prev.doc,
+      tvViewMode:
+        typeof data.tvViewMode === 'string' ? data.tvViewMode : prev.tvViewMode || '3d',
+      styleMode2D:
+        typeof data.styleMode2D === 'string' ? data.styleMode2D : prev.styleMode2D || 'visual',
+      wallMode3D:
+        typeof data.wallMode3D === 'string' ? data.wallMode3D : prev.wallMode3D || 'cut',
+      lighting3D:
+        typeof data.lighting3D === 'string' ? data.lighting3D : prev.lighting3D || 'day',
+      cameraPose:
+        data.cameraPose && typeof data.cameraPose === 'object'
+          ? (data.cameraPose as ArquiCadLiveRoomState['cameraPose'])
+          : prev.cameraPose,
+      updatedAt: Date.now(),
+    };
+
+    arquicadStateByRoom.set(roomId, nextState);
+    broadcastArquiCadState(roomId, nextState, _ctx, ws);
+    return true;
+  }
+
   return false;
 };
+
+export interface ArquiCadLiveRoomState {
+  roomId: string;
+  active: boolean;
+  senderId?: string;
+  doc?: unknown;
+  tvViewMode?: string;
+  styleMode2D?: string;
+  wallMode3D?: string;
+  lighting3D?: string;
+  cameraPose?: {
+    px: number;
+    py: number;
+    pz: number;
+    tx: number;
+    ty: number;
+    tz: number;
+    zoom2d?: number;
+    panX2d?: number;
+    panY2d?: number;
+  };
+  updatedAt: number;
+}
+
+const arquicadStateByRoom = new Map<string, ArquiCadLiveRoomState>();
+const arquicadSubscribersByRoom = new Map<string, Set<WebSocket>>();
+
+function addArquiCadSubscriber(roomId: string, ws: WebSocket): void {
+  let set = arquicadSubscribersByRoom.get(roomId);
+  if (!set) {
+    set = new Set<WebSocket>();
+    arquicadSubscribersByRoom.set(roomId, set);
+  }
+  set.add(ws);
+}
+
+export function getArquiCadLiveState(roomId: string): ArquiCadLiveRoomState | null {
+  const clean = String(roomId || 'arquicad-live')
+    .trim()
+    .toLowerCase();
+  return arquicadStateByRoom.get(clean) || null;
+}
+
+export function setArquiCadLiveState(
+  roomId: string,
+  patch: Partial<ArquiCadLiveRoomState>,
+  ctx?: RoomHubContext
+): ArquiCadLiveRoomState {
+  const clean =
+    String(roomId || 'arquicad-live')
+      .trim()
+      .toLowerCase() || 'arquicad-live';
+  const prev = arquicadStateByRoom.get(clean) || {
+    roomId: clean,
+    active: true,
+    updatedAt: Date.now(),
+  };
+  const next: ArquiCadLiveRoomState = {
+    ...prev,
+    ...patch,
+    roomId: clean,
+    updatedAt: Date.now(),
+  };
+  arquicadStateByRoom.set(clean, next);
+  if (ctx) {
+    broadcastArquiCadState(clean, next, ctx);
+  }
+  return next;
+}
+
+function broadcastArquiCadState(
+  roomId: string,
+  state: ArquiCadLiveRoomState,
+  ctx: RoomHubContext,
+  excludeWs?: WebSocket
+): void {
+  const msg = {
+    type: 'ARQUICAD_SYNC',
+    payload: state,
+  };
+  ctx.broadcastToRoom(roomId, msg, excludeWs);
+
+  const subs = arquicadSubscribersByRoom.get(roomId);
+  if (!subs) return;
+  for (const subWs of Array.from(subs)) {
+    if (subWs.readyState !== WebSocket.OPEN) {
+      subs.delete(subWs);
+      continue;
+    }
+    if (subWs !== excludeWs) {
+      safeSend(subWs, msg);
+    }
+  }
+}

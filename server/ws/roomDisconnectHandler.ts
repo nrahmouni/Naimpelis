@@ -10,7 +10,6 @@ import type { RoomChatMessageRecord } from './roomHubHelpers.ts';
 import type { RoomHubContext } from './handlers/types.ts';
 import { cleanupRacingGyroPeer } from './handlers/racingGyroHandlers.ts';
 import { cleanupCastPeer } from './handlers/castHandlers.ts';
-import { cleanupMagicCamPeer } from './handlers/magicCamHandlers.ts';
 
 export async function handleSocketDisconnect(
   ws: WebSocket,
@@ -46,7 +45,6 @@ export async function handleSocketDisconnect(
   clients.delete(ws);
   cleanupRacingGyroPeer(ws, ctx);
   cleanupCastPeer(ws);
-  cleanupMagicCamPeer(ws);
   scheduleBroadcastOnlineUsers();
   if (!meta?.roomId || !meta?.userId) return;
 

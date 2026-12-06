@@ -82,15 +82,11 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
   const uploads = useDriveStore((s) => s.uploads);
   const matchRecaps = useDriveStore((s) => s.matchRecaps);
   const movieRecapJobs = useDriveStore((s) => s.movieRecapJobs);
-  const serverSyncStatus = useDriveStore((s) => s.serverSyncStatus);
-  const syncingOutbox = useDriveStore((s) => s.syncingOutbox);
 
   const connectDrive = useDriveStore((s) => s.connectDrive);
   const disconnectDrive = useDriveStore((s) => s.disconnectDrive);
   const setAutoSaveToDrive = useDriveStore((s) => s.setAutoSaveToDrive);
   const refreshDriveLibrary = useDriveStore((s) => s.refreshDriveLibrary);
-  const refreshServerSyncStatus = useDriveStore((s) => s.refreshServerSyncStatus);
-  const flushServerOutbox = useDriveStore((s) => s.flushServerOutbox);
   const deleteDriveLibraryItem = useDriveStore((s) => s.deleteDriveLibraryItem);
   const mintPlaybackUrl = useDriveStore((s) => s.mintPlaybackUrl);
   const shareDriveItemAnyone = useDriveStore((s) => s.shareDriveItemAnyone);
@@ -113,11 +109,10 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
   useEffect(() => {
     void refreshMatchRecaps();
     void refreshMovieRecapJobs();
-    void refreshServerSyncStatus();
     if (isConnected) {
       void refreshDriveLibrary();
     }
-  }, [isConnected, refreshDriveLibrary, refreshMatchRecaps, refreshMovieRecapJobs, refreshServerSyncStatus]);
+  }, [isConnected, refreshDriveLibrary, refreshMatchRecaps, refreshMovieRecapJobs]);
 
   const filteredItems = useMemo(() => {
     const q = externalSearchQuery.trim().toLowerCase();
@@ -306,78 +301,6 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
           )}
         </div>
       </section>
-
-      {serverSyncStatus && (
-        <section className="rounded-2xl bg-[#0B0E18] border border-white/12 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-extrabold text-white">
-                Sync Servidor en Segundo Plano
-              </span>
-              {serverSyncStatus.mode === 'permanent_refresh_token' ? (
-                <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-300">
-                  24/7 Permanente (App cerrada)
-                </span>
-              ) : serverSyncStatus.mode === 'live_session' ? (
-                <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-[10px] font-bold text-sky-300">
-                  Servidor Sincronizado
-                </span>
-              ) : (
-                <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-300">
-                  Cola Offline Activa
-                </span>
-              )}
-              {serverSyncStatus.pendingOutboxCount > 0 && (
-                <span className="text-[11px] font-mono text-amber-200">
-                  {serverSyncStatus.pendingOutboxCount} pendiente(s)
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-zinc-400 truncate">
-              {serverSyncStatus.mode === 'permanent_refresh_token'
-                ? `Subida automática continua en servidor (${serverSyncStatus.uploadedCount} subidos) aunque no abras la app.`
-                : serverSyncStatus.mode === 'live_session'
-                  ? `El servidor está subiendo goles y resúmenes en segundo plano (${serverSyncStatus.uploadedCount} subidos).`
-                  : `Los vídeos nuevos se guardan en la cola del servidor (${serverSyncStatus.pendingOutboxCount} en espera) y subirán en cuanto conectes Drive o configures GOOGLE_DRIVE_REFRESH_TOKEN.`}
-            </p>
-            {(serverSyncStatus.permanentError || serverSyncStatus.lastError) && (
-              <p className="text-[11px] text-rose-300 truncate">
-                {serverSyncStatus.permanentError || serverSyncStatus.lastError}
-              </p>
-            )}
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {serverSyncStatus.pendingOutboxCount > 0 && (
-              <button
-                type="button"
-                disabled={syncingOutbox}
-                onClick={async () => {
-                  if (!isConnected && !serverSyncStatus.permanentConfigured && !serverSyncStatus.liveSessionActive) {
-                    const ok = await connectDrive();
-                    if (!ok) return;
-                  }
-                  const res = await flushServerOutbox();
-                  if (res) {
-                    showToast(
-                      res.flushed > 0
-                        ? `✓ ${res.flushed} vídeo(s) sincronizados a Mi Drive (${res.pendingCount} restantes).`
-                        : `Cola verificada (${res.pendingCount} pendientes).`
-                    );
-                  }
-                }}
-                className="h-8 px-3 rounded-lg bg-sky-600/35 hover:bg-sky-600/55 border border-sky-400/40 text-[11px] font-bold text-sky-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {syncingOutbox ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <CloudUpload className="w-3.5 h-3.5" />
-                )}
-                <span>Sincronizar cola ahora</span>
-              </button>
-            )}
-          </div>
-        </section>
-      )}
 
       {authError && (
         <div className="px-4 py-3 rounded-2xl bg-rose-950/45 border border-rose-500/40 flex items-center gap-2.5 text-xs text-rose-200">

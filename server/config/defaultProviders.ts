@@ -75,6 +75,8 @@ const STATIC_DEFAULT_PROVIDERS: DefaultProviderConfig[] = [
     baseUrl: 'http://sult-vo.xyz:80',
     accentColor: '#14B8A6',
     accounts: [
+      { username: '3178886199166690', password: '8242297241' },
+      { username: '3143047387607546', password: '7791912648' },
       { username: '4426530274896970', password: '4426530274896970' },
     ],
   },

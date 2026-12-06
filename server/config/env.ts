@@ -35,11 +35,6 @@ export interface AppEnvironmentConfig {
   vapidPublicKey: string;
   vapidPrivateKey: string;
   vapidSubject: string;
-  googleDriveClientId: string;
-  googleDriveClientSecret: string;
-  googleDriveRefreshToken: string;
-  googleDriveRootFolderId: string;
-  googleClientId: string;
 }
 
 const isProdEnv = process.env.NODE_ENV === 'production';
@@ -95,9 +90,4 @@ export const ENV: AppEnvironmentConfig = {
   vapidPublicKey: String(process.env.VAPID_PUBLIC_KEY || '').trim(),
   vapidPrivateKey: String(process.env.VAPID_PRIVATE_KEY || '').trim(),
   vapidSubject: String(process.env.VAPID_SUBJECT || 'mailto:soporte@tvriffan.ai.studio').trim(),
-  googleDriveClientId: String(process.env.GOOGLE_DRIVE_CLIENT_ID || '').trim(),
-  googleDriveClientSecret: String(process.env.GOOGLE_DRIVE_CLIENT_SECRET || '').trim(),
-  googleDriveRefreshToken: String(process.env.GOOGLE_DRIVE_REFRESH_TOKEN || '').trim(),
-  googleDriveRootFolderId: String(process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID || '').trim(),
-  googleClientId: String(process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim(),
 };

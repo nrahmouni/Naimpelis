@@ -8,14 +8,11 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Outfit:wght@700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/tv/tv-base.css?v=20261204b" />
-    <link rel="stylesheet" href="/tv/tv-modals.css?v=20261204b" />
-    <link rel="stylesheet" href="/tv/tv-player.css?v=20261204b" />
-    <link rel="stylesheet" href="/tv/tv-games.css?v=20261204b" />
-    <script src="/vendor/hls.min.js" defer></script>
+    <link rel="stylesheet" href="/tv/tv-base.css" />
+    <link rel="stylesheet" href="/tv/tv-modals.css" />
+    <link rel="stylesheet" href="/tv/tv-player.css" />
+    <link rel="stylesheet" href="/tv/tv-games.css?v=20261124c" />
+    <script src="/vendor/hls.min.js"></script>
   </head>
   <body>
     <div class="ambient-glow"></div>
@@ -156,7 +153,7 @@
         <header class="stage-topbar">
           <div class="stage-heading-group">
             <div class="stage-title" id="tv-stage-title">Inicio</div>
-            <div class="stage-meta-line" id="hub-version-label">RiffanTV Pro v5.3 OTA · Tizen &amp; Google TV · Señal Fijada</div>
+            <div class="stage-meta-line" id="hub-version-label">RiffanTV v5.0.0 · Smart TV · TDT · DAZN · Movistar+</div>
           </div>
 
           <div class="stage-status-right">
@@ -176,20 +173,8 @@
         <div class="hub-scroll-body" id="hub-scroll-body">
           <div id="hub-dynamic-content">
             <div id="hub-initial-loading" class="hub-loading-state">
-              <div class="tv-r-loader" aria-hidden="true">
-                <svg viewBox="0 0 40 40" width="64" height="64" fill="none">
-                  <path class="tv-r-stem" d="M12 31V9" stroke="#A78BFA" stroke-width="3.6" stroke-linecap="round" />
-                  <path class="tv-r-bow" d="M12 9H21.5C25.6 9 28.5 11.7 28.5 15.5C28.5 19.3 25.6 22 21.5 22H12" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
-                  <path class="tv-r-leg" d="M20.5 22L29 31" stroke="#38BDF8" stroke-width="3.6" stroke-linecap="round" />
-                </svg>
-              </div>
+              <div class="tv-spinner"></div>
               <div id="hub-loading-text">Cargando TDT España, DAZN, Movistar+ y cartelera 1080p...</div>
-              <div class="tv-skeleton-row" aria-hidden="true">
-                <div class="tv-skeleton-card"></div>
-                <div class="tv-skeleton-card"></div>
-                <div class="tv-skeleton-card"></div>
-                <div class="tv-skeleton-card"></div>
-              </div>
             </div>
           </div>
         </div>
@@ -410,6 +395,13 @@
     <!-- SCREEN 2: FULL-SCREEN 1080P PLAYER + LIVE MINI-GUIDE & ZAP OSD      -->
     <!-- =================================================================== -->
     <div id="player-screen">
+      <svg width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;" aria-hidden="true">
+        <defs>
+          <filter id="tv-hdr-convolve" color-interpolation-filters="sRGB">
+            <feConvolveMatrix id="tv-hdr-convolve-matrix" order="3" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="true" />
+          </filter>
+        </defs>
+      </svg>
       <video
         id="tv-video"
         playsinline
@@ -457,11 +449,8 @@
 
       <!-- Top-Right Numeric Dial OSD (0-9 on remote) -->
       <div id="tv-dial-osd" aria-live="polite">
-        <div class="dial-osd-top">
-          <span class="dial-osd-kicker">DIAL</span>
-          <strong id="tv-dial-osd-num">0</strong>
-        </div>
-        <span id="tv-dial-osd-name" class="dial-osd-name"></span>
+        <span class="dial-osd-kicker">DIAL</span>
+        <strong id="tv-dial-osd-num">0</strong>
       </div>
 
       <!-- Bottom-Left Broadcast Zapping Card (CH+ / CH- / Up / Down) -->
@@ -488,13 +477,7 @@
         <div class="standby-channel-badge" id="standby-channel-badge">
           <img id="standby-logo-img" class="standby-logo-img" src="/icon.svg" alt="" referrerpolicy="no-referrer" />
         </div>
-        <div class="tv-standby-r-wrap" id="standby-spinner" aria-hidden="true">
-          <svg viewBox="0 0 40 40" width="60" height="60" fill="none">
-            <path class="tv-r-stem" d="M12 31V9" stroke="#A78BFA" stroke-width="3.6" stroke-linecap="round" />
-            <path class="tv-r-bow" d="M12 9H21.5C25.6 9 28.5 11.7 28.5 15.5C28.5 19.3 25.6 22 21.5 22H12" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
-            <path class="tv-r-leg" d="M20.5 22L29 31" stroke="#38BDF8" stroke-width="3.6" stroke-linecap="round" />
-          </svg>
-        </div>
+        <div class="tv-spinner" id="standby-spinner"></div>
         <div class="room-live-pill" id="standby-room-pill">Conectando señal HD...</div>
         <h2 class="standby-title" id="standby-title-text">Preparando reproducción en 1080p</h2>
         <p class="standby-sub" id="standby-sub-text">
@@ -553,16 +536,10 @@
             <button type="button" id="btn-dock-voldown" class="tv-btn dock-vod-vol" tabindex="0">Vol -</button>
             <button type="button" id="btn-dock-mute" class="tv-btn" tabindex="0">Silenciar</button>
             <button type="button" id="btn-dock-volup" class="tv-btn dock-vod-vol" tabindex="0">Vol +</button>
-            <button type="button" id="btn-dock-hdr" class="tv-btn" tabindex="0">HDR+ Off</button>
+            <button type="button" id="btn-dock-hdr" class="tv-btn hdr-active" tabindex="0">HDR+ Auto</button>
             <button type="button" id="btn-dock-aspect" class="tv-btn" tabindex="0">Original</button>
             <button type="button" id="btn-dock-fs" class="tv-btn-fullscreen" tabindex="0">Pantalla</button>
           </div>
-        </div>
-        <div class="tv-remote-color-legend" id="tv-remote-color-legend" aria-hidden="true">
-          <span><i class="rc-dot rc-red"></i>Guía TV</span>
-          <span><i class="rc-dot rc-green"></i>Pista / Señal</span>
-          <span><i class="rc-dot rc-yellow"></i>HDR+</span>
-          <span><i class="rc-dot rc-blue"></i>Pantalla</span>
         </div>
       </div>
 
@@ -664,89 +641,30 @@
     </div>
 
     <div id="tv-games-screen" style="display:none;"></div>
-    <div id="tv-footer-version" style="position:fixed;bottom:6px;right:14px;font-size:11px;letter-spacing:0.06em;color:rgba(161,161,170,0.65);pointer-events:none;z-index:15;">RiffanTV Pro v5.3 OTA</div>
+    <div id="tv-footer-version" style="position:fixed;bottom:6px;right:14px;font-size:11px;letter-spacing:0.06em;color:rgba(161,161,170,0.65);pointer-events:none;z-index:15;">RiffanTV v5.0.0</div>
 
-    <script src="/tv/tv-i18n.js?v=20261204e"></script>
-    <script src="/tv/tv-state.js?v=20261204h"></script>
-    <script src="/tv/tv-player-core.js?v=20261204h"></script>
-    <script src="/tv/tv-player-modes.js?v=20261204h"></script>
-    <script src="/tv/tv-hub.js?v=20261204h"></script>
-    <script src="/tv/tv-champions-multi.js?v=20261204e"></script>
-    <script src="/tv/tv-futbol.js?v=20261204e"></script>
-    <script src="/tv/tv-nav-voice.js?v=20261204b"></script>
-    <script>
-      // [09] On-demand sequential loader for non-core Smart TV Games (~1.7 MB) & AirCast bundles
-      (function () {
-        var gamesBundleState = 'idle';
-        var gamesBundleQueue = [];
-        var GAMES_SCRIPTS = [
-          '/vendor/riffan-racing-3d.iife.js?v=20261124d',
-          '/tv/tv-game-sprites.js?v=20261124d',
-          '/tv/tv-game-audio.js?v=20261204e',
-          '/tv/tv-games.js?v=20261204g',
-          '/tv/tv-games-kids5.js?v=20261204e',
-          '/tv/tv-game-flemish.js?v=20261204e',
-          '/tv/tv-game-magiccam.js?v=20261204g',
-          '/tv/tv-game-couchplay.js?v=20261204g',
-          '/tv/tv-games-soccer.js?v=20261124d',
-          '/tv/tv-games-racing.js?v=20261124d',
-          '/tv/tv-games-gyro.js?v=20261124d',
-          '/tv/tv-games-gyroplus.js?v=20261124d',
-          '/tv/tv-games-pingpong.js?v=20261124d',
-          '/tv/tv-games-soccerpong.js?v=20261124d',
-          '/tv/tv-games-penalty.js?v=20261124d',
-          '/tv/tv-games-puzzle.js?v=20261124d',
-          '/tv/tv-games-action.js?v=20261124d',
-          '/tv/tv-games-retro.js?v=20261124d',
-          '/tv/tv-games-quiz.js?v=20261124d'
-        ];
-        function loadSequential(list, idx, done) {
-          if (idx >= list.length) {
-            done();
-            return;
-          }
-          var s = document.createElement('script');
-          s.src = list[idx];
-          s.async = false;
-          s.onload = function () { loadSequential(list, idx + 1, done); };
-          s.onerror = function () { loadSequential(list, idx + 1, done); };
-          document.body.appendChild(s);
-        }
-        window.loadTvGamesBundle = function (cb) {
-          if (gamesBundleState === 'ready') {
-            if (typeof cb === 'function') cb();
-            return;
-          }
-          if (typeof cb === 'function') gamesBundleQueue.push(cb);
-          if (gamesBundleState === 'loading') return;
-          gamesBundleState = 'loading';
-          loadSequential(GAMES_SCRIPTS, 0, function () {
-            gamesBundleState = 'ready';
-            var pending = gamesBundleQueue.splice(0);
-            for (var i = 0; i < pending.length; i++) {
-              try { pending[i](); } catch (e) {}
-            }
-          });
-        };
-        var aircastBundleState = 'idle';
-        var aircastBundleQueue = [];
-        window.loadTvAirCastBundle = function (cb) {
-          if (aircastBundleState === 'ready') {
-            if (typeof cb === 'function') cb();
-            return;
-          }
-          if (typeof cb === 'function') aircastBundleQueue.push(cb);
-          if (aircastBundleState === 'loading') return;
-          aircastBundleState = 'loading';
-          loadSequential(['/tv/tv-aircast.js?v=20261204b'], 0, function () {
-            aircastBundleState = 'ready';
-            var pending = aircastBundleQueue.splice(0);
-            for (var i = 0; i < pending.length; i++) {
-              try { pending[i](); } catch (e) {}
-            }
-          });
-        };
-      })();
-    </script>
+    <script src="/tv/tv-i18n.js"></script>
+    <script src="/tv/tv-state.js"></script>
+    <script src="/tv/tv-player-core.js"></script>
+    <script src="/tv/tv-player-modes.js"></script>
+    <script src="/tv/tv-hub.js"></script>
+    <script src="/tv/tv-champions-multi.js"></script>
+    <script src="/tv/tv-futbol.js"></script>
+    <script src="/vendor/riffan-racing-3d.iife.js?v=20261124d"></script>
+    <script src="/tv/tv-game-sprites.js?v=20261124d"></script>
+    <script src="/tv/tv-games.js?v=20261124d"></script>
+    <script src="/tv/tv-games-soccer.js?v=20261124d"></script>
+    <script src="/tv/tv-games-racing.js?v=20261124d"></script>
+    <script src="/tv/tv-games-gyro.js?v=20261124d"></script>
+    <script src="/tv/tv-games-gyroplus.js?v=20261124d"></script>
+    <script src="/tv/tv-games-pingpong.js?v=20261124d"></script>
+    <script src="/tv/tv-games-soccerpong.js?v=20261124d"></script>
+    <script src="/tv/tv-games-penalty.js?v=20261124d"></script>
+    <script src="/tv/tv-games-puzzle.js?v=20261124d"></script>
+    <script src="/tv/tv-games-action.js?v=20261124d"></script>
+    <script src="/tv/tv-games-retro.js?v=20261124d"></script>
+    <script src="/tv/tv-games-quiz.js?v=20261124d"></script>
+    <script src="/tv/tv-aircast.js"></script>
+    <script src="/tv/tv-nav-voice.js"></script>
   </body>
 </html>

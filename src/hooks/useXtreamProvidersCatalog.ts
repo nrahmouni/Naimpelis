@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ACTIVE_PROVIDER_SUMMARIES } from '../config/publicProviderSummaries';
+import { DEFAULT_PROVIDER_SUMMARIES } from '../config/publicProviderSummaries';
 import type { ProviderCatalogData } from '../types/providers';
 import {
   syncAllDefaultProvidersProgressively,
@@ -21,7 +21,7 @@ interface SharedCatalogState {
 
 function buildInitialSlots(): Record<string, ProviderSlotState> {
   const initial: Record<string, ProviderSlotState> = {};
-  for (const summary of ACTIVE_PROVIDER_SUMMARIES) {
+  for (const summary of DEFAULT_PROVIDER_SUMMARIES) {
     initial[summary.id] = {
       providerId: summary.id,
       providerName: summary.name,
@@ -119,7 +119,7 @@ async function runSharedSync(forceRefresh = false): Promise<void> {
 
   setSharedState((prev) => {
     const nextSlots: Record<string, ProviderSlotState> = {};
-    for (const summary of ACTIVE_PROVIDER_SUMMARIES) {
+    for (const summary of DEFAULT_PROVIDER_SUMMARIES) {
       const existing = prev.slots[summary.id];
       const keepReady = !forceRefresh && existing?.data?.status === 'ready';
       nextSlots[summary.id] = {
@@ -216,7 +216,7 @@ export function useXtreamProvidersCatalog(enabled = true) {
   }, []);
 
   const orderedSlots = useMemo(
-    () => ACTIVE_PROVIDER_SUMMARIES.map((s) => snapshot.slots[s.id]).filter(Boolean),
+    () => DEFAULT_PROVIDER_SUMMARIES.map((s) => snapshot.slots[s.id]).filter(Boolean),
     [snapshot.slots]
   );
 

@@ -230,7 +230,7 @@ export function serviceMeshGatewayMiddleware(
     if (
       (isExternalProxyPassThrough &&
         !res.getHeader('Retry-After') &&
-        (res.statusCode === 502 || res.statusCode === 503 || res.statusCode === 504)) ||
+        (res.statusCode === 502 || res.statusCode === 504)) ||
       isExpectedUpstreamFailover
     ) {
       logger.debug({ correlationId, serviceId, path: fullPath, status: res.statusCode, elapsed }, 'upstream_proxy_unavailable');

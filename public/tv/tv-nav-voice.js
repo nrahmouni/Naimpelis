@@ -605,40 +605,6 @@ document.addEventListener('keydown', function (e) {
     }
   }
 
-  // Samsung Tizen & LG webOS hardware remote color keys (Red=403, Green=404, Yellow=405, Blue=406)
-  if (activeScreen === 'player' && targetTag !== 'INPUT') {
-    if (code === 403 || keyName === 'ColorF0Red') {
-      if (e.preventDefault) e.preventDefault();
-      if (isMiniGuideOpen) {
-        closeMiniGuideDrawer();
-      } else {
-        openMiniGuideDrawer();
-      }
-      return;
-    }
-    if (code === 404 || keyName === 'ColorF1Green') {
-      if (e.preventDefault) e.preventDefault();
-      revealHud();
-      if (btnDockAudio && btnDockAudio.style.display !== 'none' && btnDockAudio.click) {
-        btnDockAudio.click();
-      }
-      return;
-    }
-    if (code === 405 || keyName === 'ColorF2Yellow') {
-      if (e.preventDefault) e.preventDefault();
-      revealHud();
-      var hdrBtn = document.getElementById('btn-dock-hdr');
-      if (hdrBtn && hdrBtn.click) hdrBtn.click();
-      return;
-    }
-    if (code === 406 || keyName === 'ColorF3Blue') {
-      if (e.preventDefault) e.preventDefault();
-      var fsBtn = document.getElementById('btn-dock-fullscreen') || document.getElementById('btn-fullscreen');
-      if (fsBtn && fsBtn.click) fsBtn.click();
-      return;
-    }
-  }
-
   if (activeScreen === 'player' && typeof window.isTvMultiActive === 'function' && window.isTvMultiActive()) {
     // Allow D-pad navigation cleanly inside #tv-multi-grid and #tv-multi-bar
   } else if (activeScreen === 'player' && !isMiniGuideOpen && currentMode !== 'idle' && !isHudVisible() && standbyOverlay.style.display === 'none') {

@@ -110,12 +110,7 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
       'tv/tv-hub.js',
       'tv/tv-champions-multi.js',
       'tv/tv-game-sprites.js',
-      'tv/tv-game-audio.js',
       'tv/tv-games.js',
-      'tv/tv-games-kids5.js',
-      'tv/tv-game-flemish.js',
-      'tv/tv-game-magiccam.js',
-      'tv/tv-game-couchplay.js',
       'tv/tv-games-soccer.js',
       'tv/tv-games-racing.js',
       'tv/tv-games-gyro.js',
@@ -268,94 +263,6 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
 
       res.setHeader('Content-Type', 'application/x-widget');
       res.setHeader('Content-Disposition', `attachment; filename="${appName}-${packageId}.wgt"`);
-      res.setHeader('Cache-Control', 'no-cache');
-      return res.send(buf);
-    } catch (err) {
-      return res.status(500).json({ ok: false, error: String(err) });
-    }
-  });
-
-  app.get(['/tv/antena3', '/tv/antena3/'], (_req, res) => {
-    const filePath = path.resolve(rootDir, 'public', 'tv-antena3.html');
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).send('Antena 3 TV player not found');
-    }
-    res.setHeader('Cache-Control', 'no-store, max-age=0');
-    return res.sendFile(filePath);
-  });
-
-  app.get('/api/tv/download-antena3-wgt', async (req, res) => {
-    try {
-      const JSZipMod = await import('jszip');
-      const JSZip = JSZipMod.default || JSZipMod;
-      const zip = new JSZip();
-
-      const packageId = 'Antena3Tv1';
-      const appName = 'Antena 3';
-      const rawReqHost = String(req.headers['x-forwarded-host'] || req.get('host') || '')
-        .split(',')[0]
-        .trim()
-        .split(':')[0]
-        .toLowerCase();
-      const isDevHost =
-        !rawReqHost ||
-        rawReqHost === 'localhost' ||
-        rawReqHost === '127.0.0.1' ||
-        rawReqHost.startsWith('ais-dev-');
-      const explicitOrigin = String(req.query.origin || '').trim();
-      const publishedFallback = `https://${ENV.publicDomain || 'tvriffan.ai.studio'}`;
-      let safeExplicitOrigin = '';
-      if (explicitOrigin) {
-        const probe = resolveSafePublicOrigin({ queryOrigin: explicitOrigin }, ENV.publicDomain || 'tvriffan.ai.studio');
-        if (probe === explicitOrigin.replace(/\/+$/, '')) {
-          safeExplicitOrigin = probe;
-        }
-      }
-      const targetOrigin = resolveSafePublicOrigin(
-        {
-          queryOrigin: safeExplicitOrigin || (isDevHost ? publishedFallback : ''),
-          forwardedProto: String(req.headers['x-forwarded-proto'] || ''),
-          forwardedHost: String(req.headers['x-forwarded-host'] || ''),
-          hostHeader: String(req.get('host') || ''),
-          protocol: req.protocol,
-        },
-        ENV.publicDomain || 'tvriffan.ai.studio'
-      );
-
-      const xml = generateTizenConfigXml({
-        packageId,
-        appName,
-        version: ENV.appVersionName,
-        contentSrc: 'index.html',
-        iconSrc: 'icon.png',
-        requiredVersion: '4.0',
-        disableScreenSaver: true,
-      });
-      zip.file('config.xml', xml);
-
-      const publicDir = path.resolve(rootDir, 'public');
-      const a3IconPath = path.join(publicDir, 'antena3-icon-512.png');
-      const fallbackIcon = path.join(publicDir, 'pwa-512x512.png');
-      if (fs.existsSync(a3IconPath)) {
-        zip.file('icon.png', fs.readFileSync(a3IconPath));
-      } else if (fs.existsSync(fallbackIcon)) {
-        zip.file('icon.png', fs.readFileSync(fallbackIcon));
-      }
-
-      const { buildAntena3TizenLauncherAssets } = await import('../../src/utils/tizenWgtBuilder.ts');
-      const launcherAssets = buildAntena3TizenLauncherAssets(targetOrigin);
-      zip.file('index.html', launcherAssets.indexHtml);
-      zip.file('app.css', launcherAssets.appCss);
-      zip.file('main.js', launcherAssets.mainJs);
-
-      const buf = await zip.generateAsync({
-        type: 'nodebuffer',
-        compression: 'DEFLATE',
-        compressionOptions: { level: 6 },
-      });
-
-      res.setHeader('Content-Type', 'application/x-widget');
-      res.setHeader('Content-Disposition', 'attachment; filename="Antena3-Antena3Tv1.wgt"');
       res.setHeader('Cache-Control', 'no-cache');
       return res.send(buf);
     } catch (err) {

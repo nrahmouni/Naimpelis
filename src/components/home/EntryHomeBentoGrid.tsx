@@ -10,7 +10,7 @@ import {
   Tv,
 } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../../types';
-import { ACTIVE_PROVIDER_SUMMARIES } from '../../config/publicProviderSummaries';
+import { DEFAULT_PROVIDER_SUMMARIES } from '../../config/publicProviderSummaries';
 import type { PrimaryWorldId } from '../../store/useAppStore';
 import { useMusicStore } from '../../store/useMusicStore';
 import { pickLang } from '../../utils/i18n';
@@ -197,6 +197,26 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
       ),
       accentClass: 'hover:border-white/25',
     },
+    {
+      id: 'arquicad',
+      title: pickLang(lang, {
+        es: 'ArquiCAD 3D · Reformas',
+        ca: 'ArquiCAD 3D · Reformes',
+        en: 'ArquiCAD 3D · Planner',
+      }),
+      subtitle: pickLang(lang, {
+        es: 'Planos 2D/3D, cotas ISO, MEP y presupuesto',
+        ca: 'Plànols 2D/3D, cotes ISO, MEP i pressupost',
+        en: '2D/3D CAD blueprints, MEP & renovation BOQ',
+      }),
+      icon: (
+        <span className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/35 text-sky-300 font-black text-xs flex items-center justify-center shrink-0">
+          3D
+        </span>
+      ),
+      accentClass: 'hover:border-sky-400/50',
+      highlightBadge: 'PRO',
+    },
   ];
 
   const platformTiles: Array<{
@@ -297,10 +317,10 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = ({
         zh: '全部服务器',
       }),
       subtitle: pickLang(lang, {
-        es: `${ACTIVE_PROVIDER_SUMMARIES.length} servidores verificados HD y 4K`,
-        ca: `${ACTIVE_PROVIDER_SUMMARIES.length} servidors verificats HD i 4K`,
-        en: `${ACTIVE_PROVIDER_SUMMARIES.length} verified HD & 4K servers`,
-        zh: `${ACTIVE_PROVIDER_SUMMARIES.length} 个已验证片源服务器`,
+        es: `${DEFAULT_PROVIDER_SUMMARIES.length} servidores verificados HD y 4K`,
+        ca: `${DEFAULT_PROVIDER_SUMMARIES.length} servidors verificats HD i 4K`,
+        en: `${DEFAULT_PROVIDER_SUMMARIES.length} verified HD & 4K servers`,
+        zh: `${DEFAULT_PROVIDER_SUMMARIES.length} 个已验证片源服务器`,
       }),
       icon: (
         <span className="w-9 h-9 rounded-xl bg-white/[0.08] border border-white/[0.1] text-zinc-100 flex items-center justify-center shrink-0">

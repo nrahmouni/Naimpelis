@@ -1,105 +1,157 @@
+import {
+  createInitialBoardGameState,
+  joinGameSeat,
+  type BoardGameState,
+} from '../../src/shared/boardGames.ts';
+import {
+  createInitialParchisState,
+  createInitialUnoState,
+  type PartyGameState,
+} from '../../src/shared/partyGames.ts';
+import {
+  createInitialPinturilloState,
+  type PinturilloGameState,
+} from '../../src/shared/pinturillo.ts';
+import {
+  createInitialPoolState,
+  type Pool8BallState,
+} from '../../src/shared/pool8Ball.ts';
+import {
+  createInitialChapasState,
+  type FutbolChapasState,
+} from '../../src/shared/futbolChapas.ts';
+import {
+  createInitialHeadSoccerOnlineState,
+  joinHeadSoccerSeat,
+  type HeadSoccerOnlineState,
+} from '../../src/shared/headSoccer.ts';
+import {
+  createInitialPokerState,
+  type PokerGameState,
+} from '../../src/shared/texasHoldem.ts';
+import {
+  createInitialBlackjackState,
+  joinBlackjackSeat,
+  type BlackjackGameState,
+} from '../../src/shared/blackjack.ts';
 import type { RoomGameInviteType } from '../../src/shared/protocol.ts';
-import type { RoomRecord } from './roomHubHelpers.ts';
 
-export interface SeatedHumanActor {
+export interface PreservedHumanPlayer {
   id: string;
   name: string;
   avatar: string;
   color: string;
 }
 
+export interface RoomGamesSnapshot {
+  participants: Array<{
+    id: string;
+    name: string;
+    avatar?: string;
+    color?: string;
+  }>;
+  gameState?: BoardGameState | null;
+  partyGameState?: PartyGameState | null;
+  pinturilloState?: PinturilloGameState | null;
+  poolGameState?: Pool8BallState | null;
+  chapasState?: FutbolChapasState | null;
+  headSoccerState?: HeadSoccerOnlineState | null;
+  pokerGameState?: PokerGameState | null;
+  blackjackState?: BlackjackGameState | null;
+}
+
+export interface SwitchedRoomGameStates {
+  gameState: BoardGameState | null;
+  partyGameState: PartyGameState | null;
+  pinturilloState: PinturilloGameState | null;
+  poolGameState: Pool8BallState | null;
+  chapasState: FutbolChapasState | null;
+  headSoccerState: HeadSoccerOnlineState | null;
+  pokerGameState: PokerGameState | null;
+  blackjackState: BlackjackGameState | null;
+}
+
 export function collectSeatedHumansFromRoom(
-  room: RoomRecord,
-  fallbackActor: SeatedHumanActor
-): SeatedHumanActor[] {
-  const map = new Map<string, SeatedHumanActor>();
-  const add = (userId: string | null | undefined, name?: string, avatar?: string, color?: string) => {
-    const id = String(userId || '').trim();
-    if (!id || id.startsWith('bot-')) return;
-    if (!map.has(id)) {
-      map.set(id, {
-        id,
-        name: name || 'Jugador',
-        avatar: avatar || '🎮',
-        color: color || '#9146FF',
-      });
-    }
+  room: RoomGamesSnapshot,
+  fallbackActor?: PreservedHumanPlayer | null
+): PreservedHumanPlayer[] {
+  const byParticipantId = new Map(room.participants.map((p) => [p.id, p]));
+  const collected: PreservedHumanPlayer[] = [];
+  const seen = new Set<string>();
+
+  const pushPlayer = (
+    userId?: string | null,
+    name?: string,
+    avatar?: string,
+    color?: string,
+    isBot?: boolean
+  ) => {
+    if (!userId || isBot || seen.has(userId)) return;
+    if (userId.startsWith('bot-')) return;
+    seen.add(userId);
+    const liveP = byParticipantId.get(userId);
+    collected.push({
+      id: userId,
+      name: liveP?.name || name || 'Jugador',
+      avatar: liveP?.avatar || avatar || '🎮',
+      color: liveP?.color || color || '#9146FF',
+    });
   };
 
-  if (room.gameState) {
-    if (room.gameState.players.w && !room.gameState.players.w.isBot) {
-      add(room.gameState.players.w.userId, room.gameState.players.w.name, room.gameState.players.w.avatar, room.gameState.players.w.color);
-    }
-    if (room.gameState.players.b && !room.gameState.players.b.isBot) {
-      add(room.gameState.players.b.userId, room.gameState.players.b.name, room.gameState.players.b.avatar, room.gameState.players.b.color);
-    }
-  }
-  if (room.partyGameState) {
-    for (const p of room.partyGameState.players) {
-      if (!p.isBot && p.userId) add(p.userId, p.name, p.avatar, p.color);
-    }
-  }
-  if (room.pinturilloState) {
-    for (const p of room.pinturilloState.players) {
-      add(p.userId, p.name, p.avatar, p.color);
-    }
-  }
   if (room.poolGameState) {
     for (const p of room.poolGameState.players) {
-      if (p) add(p.userId, p.name, p.avatar, p.color);
+      if (p) pushPlayer(p.userId, p.name, p.avatar, p.color, p.isBot);
     }
   }
   if (room.chapasState) {
     for (const p of room.chapasState.players) {
-      if (p && !p.isBot && p.userId) add(p.userId, p.name, p.avatar, p.color);
+      if (p) pushPlayer(p.userId, p.name, p.avatar, p.color, p.isBot);
     }
   }
   if (room.headSoccerState) {
     for (const p of room.headSoccerState.players) {
-      if (p) add(p.userId, p.name, p.avatar, p.color);
+      if (p) pushPlayer(p.userId, p.name, p.avatar, p.color, p.isBot);
     }
   }
   if (room.pokerGameState) {
-    for (const p of room.pokerGameState.players) {
-      if (p && !p.isBot) add(p.userId, p.name, p.avatar, p.color);
+    for (const s of room.pokerGameState.seats) {
+      if (s) pushPlayer(s.userId, s.name, s.avatar, s.color, s.isBot);
     }
   }
   if (room.blackjackState) {
-    for (const p of room.blackjackState.players) {
-      if (p) add(p.userId, p.name, p.avatar, p.color);
+    for (const s of room.blackjackState.seats) {
+      if (s) pushPlayer(s.userId, s.name, s.avatar, s.color, false);
+    }
+  }
+  if (room.pinturilloState) {
+    for (const p of room.pinturilloState.players) {
+      if (p) pushPlayer(p.userId, p.name, p.avatar, p.color, p.isBot);
+    }
+  }
+  if (room.partyGameState) {
+    for (const p of room.partyGameState.players) {
+      if (p) pushPlayer(p.userId, p.name, p.avatar, undefined, p.isBot);
+    }
+  }
+  if (room.gameState) {
+    const seats = [room.gameState.players.w, room.gameState.players.b];
+    for (const p of seats) {
+      if (p) pushPlayer(p.userId, p.name, p.avatar, p.color, p.isBot);
     }
   }
 
-  add(fallbackActor.id, fallbackActor.name, fallbackActor.avatar, fallbackActor.color);
-  return Array.from(map.values());
+  if (collected.length === 0 && fallbackActor?.id) {
+    pushPlayer(fallbackActor.id, fallbackActor.name, fallbackActor.avatar, fallbackActor.color, false);
+  }
+
+  return collected;
 }
 
 export function buildSwitchedRoomGameStates(
   targetGame: RoomGameInviteType,
-  humans: SeatedHumanActor[]
-): Pick<
-  RoomRecord,
-  | 'gameState'
-  | 'partyGameState'
-  | 'pinturilloState'
-  | 'poolGameState'
-  | 'chapasState'
-  | 'headSoccerState'
-  | 'pokerGameState'
-  | 'blackjackState'
-> {
-  const now = Date.now();
-  const base: Pick<
-    RoomRecord,
-    | 'gameState'
-    | 'partyGameState'
-    | 'pinturilloState'
-    | 'poolGameState'
-    | 'chapasState'
-    | 'headSoccerState'
-    | 'pokerGameState'
-    | 'blackjackState'
-  > = {
+  humans: PreservedHumanPlayer[]
+): SwitchedRoomGameStates {
+  const result: SwitchedRoomGameStates = {
     gameState: null,
     partyGameState: null,
     pinturilloState: null,
@@ -111,171 +163,77 @@ export function buildSwitchedRoomGameStates(
   };
 
   if (targetGame === 'chess' || targetGame === 'checkers' || targetGame === 'connect4') {
-    const p0 = humans[0] || null;
-    const p1 = humans[1] || null;
-    base.gameState = {
-      id: `board-${now}`,
-      gameType: targetGame,
-      status: p0 && p1 ? 'playing' : 'waiting',
-      turn: 'w',
-      players: {
-        w: p0 ? { userId: p0.id, name: p0.name, avatar: p0.avatar, color: p0.color } : null,
-        b: p1 ? { userId: p1.id, name: p1.name, avatar: p1.avatar, color: p1.color } : null,
-      },
-      board: null,
-      updatedAt: now,
-    };
-  } else if (targetGame === 'parchis' || targetGame === 'uno') {
-    const colors = ['red', 'blue', 'green', 'yellow'] as const;
-    base.partyGameState = {
-      id: `party-${now}`,
-      gameType: targetGame,
-      status: humans.length >= 2 ? 'playing' : 'waiting',
-      currentTurnSeat: 0,
-      players: colors.map((color, idx) => {
-        const h = humans[idx];
-        return h
-          ? { seatIndex: idx, userId: h.id, name: h.name, avatar: h.avatar, color, isBot: false }
-          : { seatIndex: idx, userId: null, name: `Bot ${idx + 1}`, avatar: '🤖', color, isBot: true };
-      }),
-      updatedAt: now,
-    };
-  } else if (targetGame === 'pinturillo') {
-    base.pinturilloState = {
-      id: `pint-${now}`,
-      status: 'waiting',
-      round: 1,
-      totalRounds: 3,
-      drawerUserId: humans[0]?.id ?? null,
-      maskedWord: '_ _ _ _ _',
-      strokes: [],
-      players: humans.map((h) => ({
-        userId: h.id,
-        name: h.name,
-        avatar: h.avatar,
-        color: h.color,
-        score: 0,
-      })),
-      updatedAt: now,
-    };
-  } else if (targetGame === 'pool') {
-    const p0 = humans[0];
-    const p1 = humans[1];
-    base.poolGameState = {
-      id: `pool-${now}`,
-      status: p0 && p1 ? 'playing' : 'waiting',
-      difficulty: 'medium',
-      currentTurn: 0,
-      turnNumber: 1,
-      players: [
-        p0 ? { userId: p0.id, name: p0.name, avatar: p0.avatar, color: p0.color, connected: true } : null,
-        p1 ? { userId: p1.id, name: p1.name, avatar: p1.avatar, color: p1.color, connected: true } : null,
-      ],
-      updatedAt: now,
-    };
-  } else if (targetGame === 'chapas') {
-    base.chapasState = {
-      id: `chapas-${now}`,
-      status: humans.length >= 2 ? 'playing' : 'waiting',
-      botsEnabled: false,
-      currentTurnTeam: 'A',
-      scoreA: 0,
-      scoreB: 0,
-      players: [0, 1, 2, 3].map((idx) => {
-        const h = humans[idx];
-        return h
-          ? {
-              seatIndex: idx as 0 | 1 | 2 | 3,
-              userId: h.id,
-              name: h.name,
-              avatar: h.avatar,
-              color: h.color,
-              team: idx % 2 === 0 ? 'A' : 'B',
-              flag: idx % 2 === 0 ? 'es' : 'ar',
-              isBot: false,
-            }
-          : null;
-      }) as [
-        NonNullable<RoomRecord['chapasState']>['players'][0],
-        NonNullable<RoomRecord['chapasState']>['players'][1],
-        NonNullable<RoomRecord['chapasState']>['players'][2],
-        NonNullable<RoomRecord['chapasState']>['players'][3],
-      ],
-      updatedAt: now,
-    };
-  } else if (targetGame === 'headsoccer') {
-    const p0 = humans[0];
-    const p1 = humans[1];
-    base.headSoccerState = {
-      id: `hs-${now}`,
-      status: p0 && p1 ? 'playing' : 'waiting',
-      players: [
-        p0 ? { userId: p0.id, name: p0.name, avatar: p0.avatar, color: p0.color, skinId: 'striker' } : null,
-        p1 ? { userId: p1.id, name: p1.name, avatar: p1.avatar, color: p1.color, skinId: 'maestro' } : null,
-      ],
-      sim: {
-        t: 0,
-        scoreA: 0,
-        scoreB: 0,
-        ball: { x: 0.5, y: 0.5, vx: 0, vy: 0 },
-        p1: { x: 0.2, y: 0.8, vx: 0, vy: 0 },
-        p2: { x: 0.8, y: 0.8, vx: 0, vy: 0 },
-      },
-      updatedAt: now,
-    };
-  } else if (targetGame === 'poker') {
-    base.pokerGameState = {
-      id: `poker-${now}`,
-      status: 'waiting',
-      stage: 'preflop',
-      botsEnabled: false,
-      pot: 0,
-      currentTurnSeat: 0,
-      communityCards: [],
-      players: Array.from({ length: 6 }, (_, i) => {
-        const h = humans[i];
-        return h
-          ? {
-              seatIndex: i,
-              userId: h.id,
-              name: h.name,
-              avatar: h.avatar,
-              color: h.color,
-              chips: 1000,
-              bet: 0,
-              folded: false,
-              isBot: false,
-            }
-          : null;
-      }),
-      updatedAt: now,
-    };
-  } else if (targetGame === 'blackjack') {
-    base.blackjackState = {
-      id: `bj-${now}`,
-      phase: 'betting',
-      currentTurnSeat: 0,
-      dealerHand: [],
-      dealerHidden: true,
-      players: Array.from({ length: 4 }, (_, i) => {
-        const h = humans[i];
-        return h
-          ? {
-              seatIndex: i,
-              userId: h.id,
-              name: h.name,
-              avatar: h.avatar,
-              color: h.color,
-              chips: 1000,
-              bet: 0,
-              hand: [],
-              status: 'betting',
-            }
-          : null;
-      }),
-      updatedAt: now,
-    };
+    let st = createInitialBoardGameState(targetGame, humans[0], false, undefined, 0, [], false);
+    if (humans[1]) {
+      st = joinGameSeat(st, humans[1], 'b');
+    }
+    result.gameState = st;
+    return result;
   }
 
-  return base;
+  if (targetGame === 'parchis') {
+    result.partyGameState = createInitialParchisState(humans.slice(0, 4), {
+      waitForHost: humans.length < 2,
+    });
+    return result;
+  }
+
+  if (targetGame === 'uno') {
+    result.partyGameState = createInitialUnoState(humans.slice(0, 4), {
+      waitForHost: humans.length < 2,
+    });
+    return result;
+  }
+
+  if (targetGame === 'pinturillo') {
+    result.pinturilloState = createInitialPinturilloState(humans.slice(0, 6), undefined, {
+      waitForHost: humans.length < 2,
+    });
+    return result;
+  }
+
+  if (targetGame === 'pool') {
+    result.poolGameState = createInitialPoolState(humans.slice(0, 2), {
+      waitForHost: false,
+    });
+    return result;
+  }
+
+  if (targetGame === 'chapas') {
+    result.chapasState = createInitialChapasState(humans.slice(0, 4), {
+      waitForHost: humans.length < 2,
+      botsEnabled: true,
+    });
+    return result;
+  }
+
+  if (targetGame === 'headsoccer') {
+    let st = createInitialHeadSoccerOnlineState(humans[0]);
+    if (humans[1]) {
+      const joined = joinHeadSoccerSeat(st, humans[1], 1);
+      if (joined.ok) st = joined.state;
+    }
+    result.headSoccerState = st;
+    return result;
+  }
+
+  if (targetGame === 'poker') {
+    result.pokerGameState = createInitialPokerState(humans.slice(0, 6), {
+      fillWithBots: true,
+      autoStart: false,
+    });
+    return result;
+  }
+
+  if (targetGame === 'blackjack') {
+    let st = createInitialBlackjackState(humans[0]);
+    for (const h of humans.slice(1, 4)) {
+      const joined = joinBlackjackSeat(st, h);
+      if (joined.ok) st = joined.state;
+    }
+    result.blackjackState = st;
+    return result;
+  }
+
+  return result;
 }

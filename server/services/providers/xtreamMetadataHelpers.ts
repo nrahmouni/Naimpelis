@@ -119,70 +119,6 @@ export function extractStrictNormalizedVariants(raw: string): {
   };
 }
 
-const KIDS_CANONICAL_ALIAS_GROUPS: string[][] = [
-  ['bob esponja', 'spongebob', 'spongebob squarepants', 'bob esponja pantalones cuadrados'],
-  ['doraemon', 'doraemon el gato cosmico', 'doraemon 1979', 'doraemon 2005'],
-  ['tom y jerry', 'tom and jerry', 'tom jerry', 'los pequenos tom y jerry', 'tom and jerry kids', 'el show de tom y jerry', 'the tom and jerry show'],
-  ['la patrulla canina', 'patrulla canina', 'paw patrol'],
-  ['peppa pig', 'la cerdita peppa'],
-  ['bluey'],
-  ['shin chan', 'crayon shin chan', 'shinchan'],
-  ['prodigiosa las aventuras de ladybug', 'prodigiosa ladybug', 'miraculous ladybug', 'miraculous', 'ladybug'],
-  ['el asombroso mundo de gumball', 'gumball', 'the amazing world of gumball'],
-  ['hora de aventuras', 'adventure time'],
-  ['masha y el oso', 'masha and the bear'],
-  ['pocoyo'],
-  ['pokemon', 'pokemon horizontes'],
-  ['phineas y ferb', 'phineas and ferb'],
-  ['gravity falls'],
-  ['dragon ball', 'bola de dragon', 'dragon ball z', 'dragon ball super'],
-  ['los pitufos', 'the smurfs', 'smurfs'],
-  ['scooby doo', 'scooby doo donde estas'],
-  ['ben 10', 'ben10'],
-  ['las supernenas', 'the powerpuff girls', 'chicas superpoderosas'],
-  ['inazuma eleven', 'super once'],
-  ['oliver y benji', 'campeones', 'captain tsubasa'],
-  ['looney tunes', 'bugs bunny'],
-  ['mickey mouse', 'la casa de mickey mouse'],
-  ['pj masks', 'heroes en pijamas'],
-  ['peppa', 'peppa pig'],
-  ['heidi'],
-  ['garfield'],
-  ['inspector gadget'],
-  ['ninjago', 'lego ninjago'],
-  ['my little pony'],
-  ['teen titans go', 'jovenes titanes en accion'],
-  ['steven universe'],
-  ['historias corrientes', 'regular show', 'un show mas'],
-];
-
-export function expandKidsCanonicalAliases(rawHints: string[]): string[] {
-  const out = new Set<string>();
-  const normInputs: string[] = [];
-  for (const h of rawHints || []) {
-    const trimmed = String(h || '').trim();
-    if (!trimmed) continue;
-    out.add(trimmed);
-    const norm = normalizeStrictFragment(trimmed);
-    if (norm) normInputs.push(norm);
-  }
-  for (const group of KIDS_CANONICAL_ALIAS_GROUPS) {
-    const matched = normInputs.some((inp) =>
-      group.some(
-        (alias) =>
-          inp === alias ||
-          (alias.length >= 6 && (inp.includes(alias) || alias.includes(inp)))
-      )
-    );
-    if (matched) {
-      for (const alias of group) {
-        out.add(alias);
-      }
-    }
-  }
-  return Array.from(out);
-}
-
 export function doesStrictTitleMatch(
   itemTitle: string,
   itemYearField: string,
@@ -206,42 +142,6 @@ export function doesStrictTitleMatch(
   if (targetYear && itemYear && targetYear === itemYear) score += 160;
   else if (targetYear && itemYear && Math.abs(Number(targetYear) - Number(itemYear)) === 1) score += 80;
   return { matched: true, score };
-}
-
-/**
- * Relaxed matcher for TV series & long-running kids cartoons where Xtream servers
- * omit/shift release years (e.g. Doraemon 1979 vs 2005, Bob Esponja 1999 vs 2020)
- * or append subtitles like "el gato cosmico", "la serie", "castellano".
- */
-export function doesRelaxedSeriesTitleMatch(
-  itemTitle: string,
-  targetNormalizedHints: Set<string>
-): { matched: boolean; score: number } {
-  const parsed = extractStrictNormalizedVariants(itemTitle);
-  if (parsed.variants.length === 0) return { matched: false, score: 0 };
-
-  for (const v of parsed.variants) {
-    if (targetNormalizedHints.has(v)) {
-      return { matched: true, score: 820 };
-    }
-  }
-
-  const hintArr = Array.from(targetNormalizedHints).filter((h) => h.length >= 5);
-  for (const v of parsed.variants) {
-    if (v.length < 5) continue;
-    for (const h of hintArr) {
-      if (v.startsWith(`${h} `) || h.startsWith(`${v} `)) {
-        return { matched: true, score: 740 };
-      }
-      if (h.length >= 8 && v.includes(h)) {
-        return { matched: true, score: 690 };
-      }
-      if (v.length >= 8 && h.includes(v)) {
-        return { matched: true, score: 670 };
-      }
-    }
-  }
-  return { matched: false, score: 0 };
 }
 
 export type ProviderTrackLang =

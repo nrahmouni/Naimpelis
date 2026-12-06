@@ -1,76 +1,74 @@
-import type { Pool8BallState, PoolSeatPlayer } from './protocolGameTypes.ts';
+/**
+ * NAIM CINE — Pro 8-Ball Pool ("Billar Bola 8") Pure Physics, WPA Rules & AI Engine
+ * Barrel entry point re-exporting constants, types, physics simulation, WPA rules, and AI planner.
+ */
+export {
+  POOL_TABLE_W,
+  POOL_TABLE_H,
+  POOL_BALL_R,
+  POOL_HEAD_STRING_X,
+  POOL_FOOT_SPOT_X,
+  POOL_FOOT_SPOT_Y,
+  POOL_FIXED_DT,
+  POOL_MAX_FRAME_DT,
+  POOL_BALL_RESTITUTION,
+  POOL_CUSHION_RESTITUTION,
+  POOL_ROLL_DECEL,
+  POOL_LINEAR_DRAG,
+  POOL_STOP_SPEED,
+  POOL_MIN_SHOT_POWER,
+  POOL_MIN_SHOT_SPEED,
+  POOL_MAX_SHOT_SPEED,
+  POOL_TURN_TIMEOUT_MS,
+  POOL_DISCONNECT_GRACE_MS,
+  POOL_POCKETS,
+  POOL_RAIL_SEGMENTS,
+  POOL_JAW_KNUCKLES,
+  createSeededRng,
+  seededGaussian,
+  getBallGroup,
+  countRemainingGroupBalls,
+  isOnEightBall,
+  computePoolChecksum,
+  createStandardRackBalls,
+  isValidCueBallPlacement,
+  findNearestValidCueBallSpot,
+  respotBallOnFootSpot,
+  type PoolPocketId,
+  type PoolBallGroup,
+  type PoolDifficulty,
+  type PoolTurnPhase,
+  type PoolFoulType,
+  type PoolPocketDef,
+  type PoolRailSegment,
+  type PoolJawKnuckle,
+  type PoolBallState,
+  type PoolPlayerSeat,
+  type PoolShotInput,
+  type PoolLastShotRecord,
+  type Pool8BallState,
+  type PoolPhysicsEvent,
+  type PoolSimRuntime,
+  type PoolAimPrediction,
+} from './pool8Ball/types.ts';
 
-export type {
-  Pool8BallState,
-  PoolDifficulty,
-  PoolPocketId,
-  PoolSeatPlayer,
-  PoolShotInput,
-} from './protocolGameTypes.ts';
+export {
+  createPoolSimRuntime,
+  isPoolRuntimeMoving,
+  stepPoolPhysicsSubstep,
+  simulatePoolShot,
+  computeAimPrediction,
+} from './pool8Ball/physics.ts';
 
-export const POOL_DISCONNECT_GRACE_MS = 25_000;
-
-export function joinPoolSeat(
-  state: Pool8BallState,
-  user: { id: string; name: string; avatar: string; color: string },
-  preferredSeat: 0 | 1 | 'spectate',
-  now = Date.now(),
-  options?: { keepWaiting?: boolean }
-): { ok: true; state: Pool8BallState } | { ok: false; error: string } {
-  const nextPlayers: [PoolSeatPlayer | null, PoolSeatPlayer | null] = [
-    state.players[0] && state.players[0].userId !== user.id ? { ...state.players[0] } : null,
-    state.players[1] && state.players[1].userId !== user.id ? { ...state.players[1] } : null,
-  ];
-  if (preferredSeat !== 'spectate') {
-    const seatIdx: 0 | 1 = !nextPlayers[preferredSeat] ? preferredSeat : nextPlayers[0] ? 1 : 0;
-    if (nextPlayers[seatIdx] && nextPlayers[seatIdx]!.userId !== user.id) {
-      return { ok: false, error: 'Asiento ocupado' };
-    }
-    nextPlayers[seatIdx] = {
-      userId: user.id,
-      name: user.name,
-      avatar: user.avatar,
-      color: user.color,
-      connected: true,
-      disconnectedAt: null,
-    };
-  }
-  const bothReady = Boolean(nextPlayers[0] && nextPlayers[1]);
-  return {
-    ok: true,
-    state: {
-      ...state,
-      players: nextPlayers,
-      status: !options?.keepWaiting && bothReady && state.status === 'waiting' ? 'playing' : state.status,
-      updatedAt: now,
-    },
-  };
-}
-
-export function startPoolMatch(state: Pool8BallState, now = Date.now()): Pool8BallState {
-  return {
-    ...state,
-    status: 'playing',
-    turnNumber: Math.max(1, state.turnNumber),
-    turnEndsAt: now + 45_000,
-    updatedAt: now,
-  };
-}
-
-export function forfeitPoolMatch(
-  state: Pool8BallState,
-  forfeitingUserId: string,
-  reason = 'forfeit'
-): Pool8BallState | null {
-  const idx = state.players.findIndex((p) => p?.userId === forfeitingUserId);
-  if (idx === -1) return null;
-  const winnerSeat: 0 | 1 = idx === 0 ? 1 : 0;
-  return {
-    ...state,
-    status: 'finished',
-    winnerSeat,
-    winReason: reason,
-    turnEndsAt: null,
-    updatedAt: Date.now(),
-  };
-}
+export {
+  createInitialPoolState,
+  startPoolMatch,
+  joinPoolSeat,
+  callPoolPocket,
+  placePoolCueBall,
+  resolvePoolShotOutcome,
+  applyPoolShot,
+  forfeitPoolMatch,
+  getLegalTargetBallIds,
+  choosePoolAiShot,
+} from './pool8Ball/rulesAndAi.ts';

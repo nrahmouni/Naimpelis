@@ -58,14 +58,12 @@
 
   function getDeviceDisplayName() {
     if (typeof isTizenDevice !== 'undefined' && isTizenDevice) return 'Samsung Tizen TV';
-    if (typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice) return 'Google TV';
     if (typeof isWebOsDevice !== 'undefined' && isWebOsDevice) return 'LG webOS Smart TV';
     return 'RiffanTV Smart TV';
   }
 
   function getDevicePlatformSlug() {
     if (typeof isTizenDevice !== 'undefined' && isTizenDevice) return 'tizen';
-    if (typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice) return 'googletv';
     if (typeof isWebOsDevice !== 'undefined' && isWebOsDevice) return 'webos';
     return 'tv-web';
   }

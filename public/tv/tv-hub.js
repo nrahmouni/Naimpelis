@@ -799,26 +799,10 @@ function renderHubContent(focusFirstResult) {
   } else if (activeHubTab === 'games') {
     if (typeof window.renderTvGamesCatalogInto === 'function') {
       window.renderTvGamesCatalogInto(hubDynamicContent);
-    } else if (typeof window.loadTvGamesBundle === 'function') {
-      hubDynamicContent.innerHTML = '<div style="padding:32px;color:#a1a1aa;font-size:15px;">Cargando catálogo de juegos...</div>';
-      window.loadTvGamesBundle(function () {
-        if (activeHubTab === 'games' && typeof window.renderTvGamesCatalogInto === 'function') {
-          hubDynamicContent.innerHTML = '';
-          window.renderTvGamesCatalogInto(hubDynamicContent);
-        }
-      });
     }
   } else if (activeHubTab === 'aircast') {
     if (typeof window.renderTvAirCastInto === 'function') {
       window.renderTvAirCastInto(hubDynamicContent);
-    } else if (typeof window.loadTvAirCastBundle === 'function') {
-      hubDynamicContent.innerHTML = '<div style="padding:32px;color:#a1a1aa;font-size:15px;">Cargando Riffan AirCast...</div>';
-      window.loadTvAirCastBundle(function () {
-        if (activeHubTab === 'aircast' && typeof window.renderTvAirCastInto === 'function') {
-          hubDynamicContent.innerHTML = '';
-          window.renderTvAirCastInto(hubDynamicContent);
-        }
-      });
     }
   }
 }
@@ -864,53 +848,6 @@ function renderSpanishKidsHubInto(container) {
   if (kidsCh.length > 0) {
     appendSection(container, 'Canales Infantiles en Directo (Español)', 'Clan RTVE y Boing 24h en castellano', kidsCh, 'tdt', false);
   }
-
-  // Top Kids TV Games + Magic Cam Party directly accessible inside the Kids section (100% Tizen WebKit -webkit-flex)
-  var kidsGamesSec = document.createElement('section');
-  kidsGamesSec.className = 'hub-section';
-  kidsGamesSec.innerHTML =
-    '<div class="hub-section-head"><div><h3 class="hub-section-title">Juegos Pro para Niños, Magic Cam y Aprende Flamenco</h3>' +
-    '<p class="hub-section-sub">Cámara mágica del móvil en la tele + Aprende Flamenco (5–12 años, 1P/2P) + 5 juegos arcade con mando TV</p></div></div>' +
-    '<div class="tv-kids-games-flex" style="display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;margin:0 -8px;"></div>';
-  var kidsGamesRow = kidsGamesSec.querySelector('.tv-kids-games-flex');
-  var topKids5 = [
-    { id: 'magiccam', icon: '🎥✨', title: 'Magic Cam Party', sub: 'Cámara Móvil · Dibujos · Máscaras', bg: 'linear-gradient(135deg,#7c3aed,#ec4899)' },
-    { id: 'flemishkids', icon: '🦁🇧🇪', title: 'Aprende Flamenco', sub: '5–12 Años · 1P/2P · Avatar y Voz', bg: 'linear-gradient(135deg,#eab308,#dc2626)' },
-    { id: 'superkart', icon: '🏎️', title: 'Super Kart Aventura', sub: '4 Pilotos · 3 Circuitos · 5 Niveles', bg: 'linear-gradient(135deg,#ea580c,#b91c1c)' },
-    { id: 'dinojump', icon: '🦖', title: 'Dino Salto Mundial', sub: '4 Héroes · 3 Mundos · 5 Niveles', bg: 'linear-gradient(135deg,#15803d,#0d9488)' },
-    { id: 'oceanquest', icon: '🐬', title: 'Tesoro Submarino', sub: '4 Exploradores · 3 Océanos', bg: 'linear-gradient(135deg,#0284c7,#1d4ed8)' },
-    { id: 'spacehero', icon: '🚀', title: 'Patrulla Galáctica', sub: '4 Naves · 3 Galaxias · Jefes', bg: 'linear-gradient(135deg,#7c3aed,#db2777)' },
-    { id: 'farmmatch', icon: '🐥', title: 'Granja Memoria', sub: '4 Mascotas · 3 Colecciones', bg: 'linear-gradient(135deg,#db2777,#ea580c)' }
-  ];
-  for (var kg = 0; kg < topKids5.length; kg++) {
-    (function (item) {
-      var card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'tv-game-card';
-      card.tabIndex = 0;
-      card.style.cssText = 'width:23.4%;min-width:210px;min-height:165px;margin:0 0.8% 14px 0.8%;padding:0;';
-      card.innerHTML =
-        '<div style="height:82px;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;font-size:44px;background:' + item.bg + ';">' + item.icon + '</div>' +
-        '<div class="tv-game-card-body" style="padding:12px;">' +
-        '<div class="tv-game-card-title" style="font-size:16px;">' + escapeHtml(item.title) + '</div>' +
-        '<div class="tv-game-card-desc" style="font-size:12px;margin-top:4px;">' + escapeHtml(item.sub) + '</div>' +
-        '</div>';
-      card.onclick = function () {
-        lastHubFocusedEl = card;
-        if (typeof window.openTvGame === 'function') {
-          window.openTvGame(item.id);
-        } else if (typeof window.loadTvGamesBundle === 'function') {
-          if (typeof showToast === 'function') showToast('Cargando juego...');
-          window.loadTvGamesBundle(function () {
-            if (typeof window.openTvGame === 'function') window.openTvGame(item.id);
-          });
-        }
-      };
-      kidsGamesRow.appendChild(card);
-    })(topKids5[kg]);
-  }
-  container.appendChild(kidsGamesSec);
-
   if (catalogData.kidsSeries && catalogData.kidsSeries.length > 0) {
     appendSection(container, 'Series de Dibujos en Español', 'Bluey, Patrulla Canina, Peppa Pig, Bob Esponja, Doraemon y más', catalogData.kidsSeries, 'media', true);
   }
@@ -1036,9 +973,7 @@ function loadTvCatalog() {
 
   var tdtPlatform = (typeof isTizenDevice !== 'undefined' && isTizenDevice)
     ? 'tizen'
-    : ((typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice)
-      ? 'googletv'
-      : ((typeof isWebOsDevice !== 'undefined' && isWebOsDevice) ? 'webos' : 'tv'));
+    : ((typeof isWebOsDevice !== 'undefined' && isWebOsDevice) ? 'webos' : 'tv');
   xhrJson('GET', '/api/catalog/tdt?device=tv&platform=' + encodeURIComponent(tdtPlatform), null, function (err, d) {
     if (!err && d && Array.isArray(d.channels)) {
       anySuccess = true;
@@ -1072,7 +1007,7 @@ function loadTvCatalog() {
     }
     checkDone();
   });
-  xhrJson('GET', '/api/catalog/series?provider=anime_all&category=trending&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
+  xhrJson('GET', '/api/catalog/series?provider=crunchyroll&category=trending&page=1&lang=' + encodeURIComponent(activeTvLang), null, function (err, d) {
     if (!err && d && Array.isArray(d.series)) {
       anySuccess = true;
       catalogData.anime = d.series;
@@ -1193,4 +1128,4 @@ function showTvGoalToast(clip) {
   }, 10000);
 }
 
-// [16] Removed 15s /api/clips/auto-goals HTTP polling loop to eliminate continuous Smart TV background traffic.
+setInterval(checkTvAutoGoals, 15000);

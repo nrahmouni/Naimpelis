@@ -155,14 +155,15 @@ async function verifyChannelPreplay(opts: {
 
 function isInstantDirectTdtStream(sourceUrl: string, resolverType: string): boolean {
   if (!sourceUrl) return false;
-  if (/^\/api\/(?:live\/ring|hls-proxy|iptv\/live|dvb-live|vod-manifest)/i.test(sourceUrl)) {
+  if (/^\/api\/(?:providers\/live|hls-proxy|iptv\/live|dvb-live|vod-manifest)/i.test(sourceUrl)) {
     return true;
   }
   if (
-    resolverType === 'tdt_hls' &&
-    /^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus)\//i.test(
-      sourceUrl
-    )
+    (resolverType === 'tdt_hls' || resolverType === 'direct_hls') &&
+    (/\.(?:m3u8|mp4|mkv|webm)(?:\?|$)/i.test(sourceUrl) ||
+      /^https:\/\/([^/]*\.)?(rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus)\//i.test(
+        sourceUrl
+      ))
   ) {
     return true;
   }
@@ -281,34 +282,40 @@ export function useLiveAndQueuePlayback(
         selectedTrackIndex: 0,
       };
 
-      if (activeChannel.resolvedStreamUrl && (match.is247Channel || match.channels.length <= 1)) {
-        data = { success: true, streamUrl: activeChannel.resolvedStreamUrl, mode: 'hls' };
+      const candidatePool = match.channels
+        .map((ch, idx) => ({ ch, idx }))
+        .filter(({ idx }) => !failedIndices.has(idx));
+      const orderedCandidates = [
+        ...candidatePool.filter(({ idx }) => idx === channelIndex),
+        ...candidatePool.filter(({ idx }) => idx !== channelIndex),
+      ];
+      const directCandidate = orderedCandidates[0]?.ch || activeChannel;
+      const directUrlCandidate = directCandidate.resolvedStreamUrl || directCandidate.sourceUrl;
+      const isDirectIptvSignal =
+        isInstantDirectTdtStream(
+          directUrlCandidate,
+          directCandidate.resolverType || sportsResolver
+        ) ||
+        /^\/api\/(?:providers\/live|iptv\/live|dvb-live)\//i.test(directUrlCandidate);
+
+      if (isDirectIptvSignal && directUrlCandidate) {
+        const nextBackup = orderedCandidates
+          .slice(1)
+          .map((item) => item.ch.resolvedStreamUrl || item.ch.sourceUrl)
+          .find(
+            (u) =>
+              Boolean(u) &&
+              u !== directUrlCandidate &&
+              isInstantDirectTdtStream(u, 'tdt_hls')
+          );
+        data = {
+          success: true,
+          streamUrl: directUrlCandidate,
+          backupStreamUrl: nextBackup || null,
+          mode: /\.(mp4|mkv|webm)(\?|$)/i.test(directUrlCandidate) ? 'direct' : 'hls',
+        };
         resOk = true;
-        setExtractionLabel(`${match.title} · Verificando señal, audio y Guía TV...`);
-        sportsPrecheck = await verifyChannelPreplay({
-          channelName: activeChannel.label,
-          preferLang: activeChannel.lang || 'ES',
-          expectedProgram: match.is247Channel ? '' : match.title,
-          tracks: [
-            {
-              id: activeChannel.id,
-              label: activeChannel.label,
-              lang: activeChannel.lang || 'ES',
-              sourceUrl: activeChannel.resolvedStreamUrl,
-              resolverType: 'tdt_hls',
-            },
-          ],
-          signal,
-        });
-        if (reqSeq !== extractionReqSeqRef.current) return;
       } else {
-        const candidatePool = match.channels
-          .map((ch, idx) => ({ ch, idx }))
-          .filter(({ idx }) => !failedIndices.has(idx));
-        const orderedCandidates = [
-          ...candidatePool.filter(({ idx }) => idx === channelIndex),
-          ...candidatePool.filter(({ idx }) => idx !== channelIndex),
-        ];
         setExtractionLabel(`${match.title} · Comprobando señal limpia, audio y Guía TV...`);
         sportsPrecheck = await verifyChannelPreplay({
           channelName: activeChannel.label,
@@ -666,10 +673,10 @@ export function useLiveAndQueuePlayback(
               return;
             }
             if (!preflight.ok) {
-              if (
-                preflight.code === 'slate_waiting' ||
-                /^(?:dazn|mplus)-/i.test(effectiveTdtCh.id)
-              ) {
+              const isDirectProviderOpt = /^\/api\/(?:providers\/live|iptv\/live|dvb-live)\//i.test(
+                optimisticUrl
+              );
+              if (!isDirectProviderOpt && preflight.code === 'slate_waiting') {
                 videoStateUrlRef.current = '';
                 setVideoState((prev) =>
                   prev.url === optimisticUrl

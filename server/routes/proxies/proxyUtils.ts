@@ -1,134 +1,35 @@
 import crypto from 'crypto';
-import { spawnSync } from 'child_process';
 import type express from 'express';
 import fs from 'fs';
-import os from 'os';
-import path from 'path';
-import zlib from 'zlib';
-import { isTrustedAppOrigin } from '../../services/mediaTokenService.ts';
-
-const RUNTIME_BIN_DIR = path.join(os.tmpdir(), 'riffan-bin');
-const RUNTIME_FFMPEG_PATH = path.join(RUNTIME_BIN_DIR, 'ffmpeg');
-const RUNTIME_FFPROBE_PATH = path.join(RUNTIME_BIN_DIR, 'ffprobe');
-const NPM_FFMPEG_TGZ = 'https://registry.npmjs.org/@ffmpeg-installer/linux-x64/-/linux-x64-4.1.0.tgz';
-const NPM_FFPROBE_TGZ = 'https://registry.npmjs.org/@ffprobe-installer/linux-x64/-/linux-x64-5.2.0.tgz';
-
-function ensureExecutable(binPath: string): void {
-  try {
-    fs.chmodSync(binPath, 0o755);
-  } catch {
-    // ignore permission error on read-only mounts
-  }
-}
-
-function isRunnableBinary(binPath: string): boolean {
-  if (!binPath) return false;
-  if (binPath.includes('/') && !fs.existsSync(binPath)) return false;
-  try {
-    const res = spawnSync(binPath, ['-version'], { stdio: 'ignore', timeout: 3000 });
-    return res.status === 0;
-  } catch {
-    return false;
-  }
-}
 
 function resolveFfmpegBin(): string {
-  const candidates: string[] = [];
   const envBin = String(process.env.FFMPEG_PATH || '').trim();
-  if (envBin) candidates.push(envBin);
-  candidates.push('/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg', RUNTIME_FFMPEG_PATH, 'ffmpeg');
-
-  for (const bin of candidates) {
-    if (isRunnableBinary(bin)) return bin;
+  if (envBin && fs.existsSync(envBin)) {
+    return envBin;
+  }
+  if (fs.existsSync('/usr/bin/ffmpeg')) {
+    return '/usr/bin/ffmpeg';
+  }
+  if (fs.existsSync('/usr/local/bin/ffmpeg')) {
+    return '/usr/local/bin/ffmpeg';
   }
   return 'ffmpeg';
 }
 
-export let FFMPEG_BIN: string = resolveFfmpegBin();
+export const FFMPEG_BIN: string = resolveFfmpegBin();
 
 function resolveFfprobeBin(): string {
-  const candidates: string[] = [];
-  const envBin = String(process.env.FFPROBE_PATH || '').trim();
-  if (envBin) candidates.push(envBin);
-  candidates.push('/usr/bin/ffprobe', '/usr/local/bin/ffprobe', RUNTIME_FFPROBE_PATH);
+  if (fs.existsSync('/usr/bin/ffprobe')) {
+    return '/usr/bin/ffprobe';
+  }
   const siblingProbe = FFMPEG_BIN.replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
-  if (siblingProbe && siblingProbe !== FFMPEG_BIN) candidates.push(siblingProbe);
-  candidates.push('ffprobe');
-
-  for (const bin of candidates) {
-    if (isRunnableBinary(bin)) return bin;
+  if (siblingProbe !== FFMPEG_BIN && fs.existsSync(siblingProbe)) {
+    return siblingProbe;
   }
   return 'ffprobe';
 }
 
-export let FFPROBE_BIN: string = resolveFfprobeBin();
-
-function extractSingleTarEntry(tarBuf: Buffer, entryName: string): Buffer | null {
-  let offset = 0;
-  while (offset + 512 <= tarBuf.length) {
-    const header = tarBuf.subarray(offset, offset + 512);
-    const nameRaw = header.subarray(0, 100).toString('utf8').replace(/\0.*$/, '');
-    if (!nameRaw) break;
-    const prefixRaw = header.subarray(345, 500).toString('utf8').replace(/\0.*$/, '');
-    const fullName = prefixRaw ? `${prefixRaw}/${nameRaw}` : nameRaw;
-    const sizeOctal = header.subarray(124, 136).toString('utf8').replace(/\0.*$/, '').trim();
-    const fileSize = parseInt(sizeOctal || '0', 8) || 0;
-    const dataStart = offset + 512;
-    const dataEnd = dataStart + fileSize;
-    if (fullName === entryName && fileSize > 1024 && dataEnd <= tarBuf.length) {
-      return tarBuf.subarray(dataStart, dataEnd);
-    }
-    offset = dataStart + Math.ceil(fileSize / 512) * 512;
-  }
-  return null;
-}
-
-async function downloadAndUnpackBinary(tgzUrl: string, tarEntry: string, destPath: string): Promise<boolean> {
-  try {
-    await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
-    const resp = await fetch(tgzUrl, { signal: AbortSignal.timeout(35_000) });
-    if (!resp.ok) return false;
-    const compressed = Buffer.from(await resp.arrayBuffer());
-    const tarBuf = zlib.gunzipSync(compressed);
-    const binBuf = extractSingleTarEntry(tarBuf, tarEntry);
-    if (!binBuf) return false;
-    const tmpPath = `${destPath}.tmp-${process.pid}`;
-    await fs.promises.writeFile(tmpPath, binBuf);
-    ensureExecutable(tmpPath);
-    await fs.promises.rename(tmpPath, destPath);
-    return isRunnableBinary(destPath);
-  } catch {
-    return false;
-  }
-}
-
-let inflightBootstrap: Promise<{ ffmpeg: string; ffprobe: string }> | null = null;
-
-export async function ensureRuntimeFfmpegBinaries(): Promise<{ ffmpeg: string; ffprobe: string }> {
-  const hasFfmpeg = FFMPEG_BIN.includes('/') && fs.existsSync(FFMPEG_BIN);
-  const hasFfprobe = FFPROBE_BIN.includes('/') && fs.existsSync(FFPROBE_BIN);
-  if (hasFfmpeg && hasFfprobe) {
-    return { ffmpeg: FFMPEG_BIN, ffprobe: FFPROBE_BIN };
-  }
-  if (!inflightBootstrap) {
-    inflightBootstrap = (async () => {
-      if (!FFMPEG_BIN.includes('/') || !fs.existsSync(FFMPEG_BIN)) {
-        if (await downloadAndUnpackBinary(NPM_FFMPEG_TGZ, 'package/ffmpeg', RUNTIME_FFMPEG_PATH)) {
-          FFMPEG_BIN = RUNTIME_FFMPEG_PATH;
-        }
-      }
-      if (!FFPROBE_BIN.includes('/') || !fs.existsSync(FFPROBE_BIN)) {
-        if (await downloadAndUnpackBinary(NPM_FFPROBE_TGZ, 'package/ffprobe', RUNTIME_FFPROBE_PATH)) {
-          FFPROBE_BIN = RUNTIME_FFPROBE_PATH;
-        }
-      }
-      return { ffmpeg: FFMPEG_BIN, ffprobe: FFPROBE_BIN };
-    })().finally(() => {
-      inflightBootstrap = null;
-    });
-  }
-  return inflightBootstrap;
-}
+export const FFPROBE_BIN: string = resolveFfprobeBin();
 
 export function getOrCreateRequestId(req: express.Request): string {
   const existing = String(req.headers['x-naim-request-id'] || '').trim();
@@ -136,25 +37,13 @@ export function getOrCreateRequestId(req: express.Request): string {
   return crypto.randomUUID();
 }
 
-export function applyProxyCorsHeaders(
-  res: express.Response,
-  reqId: string,
-  req?: express.Request
-): void {
-  const rawOrigin = String(req?.headers?.origin || '').trim();
-  res.setHeader('Vary', 'Origin');
-  if (rawOrigin && req && isTrustedAppOrigin(req)) {
-    res.setHeader('Access-Control-Allow-Origin', rawOrigin);
-    res.setHeader('Access-Control-Allow-Credentials', 'true');
-  }
+export function applyProxyCorsHeaders(res: express.Response, reqId: string): void {
+  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'Range, Content-Type, Authorization, X-Riffan-User-Id, X-Belix-Session, X-Naim-Request-Id, X-Requested-With, Accept'
-  );
+  res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader(
     'Access-Control-Expose-Headers',
-    'Content-Length, Content-Range, Content-Type, Accept-Ranges, X-Naim-Request-Id, X-Signal-Failover'
+    'Content-Length, Content-Range, Content-Type, Accept-Ranges, X-Naim-Request-Id'
   );
   res.setHeader('X-Naim-Request-Id', reqId);
 }

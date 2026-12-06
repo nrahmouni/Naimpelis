@@ -1,5 +1,5 @@
 import type { Express, Request } from 'express';
-import { ACTIVE_PROVIDER_SUMMARIES } from '../../src/config/publicProviderSummaries.ts';
+import { DEFAULT_PROVIDER_SUMMARIES } from '../../src/config/publicProviderSummaries.ts';
 
 export type UiPerformanceTier = 'full' | 'lite';
 
@@ -87,7 +87,7 @@ export function buildServerHomeUiManifest(req: Request): ServerHomeUiManifest {
     enableVideoPreview: !isLite,
     enableBlur: !isLite,
     enableAnimations: !isLite,
-    verifiedServerCount: ACTIVE_PROVIDER_SUMMARIES.length,
+    verifiedServerCount: DEFAULT_PROVIDER_SUMMARIES.length,
     sections: [
       {
         id: 'spotlight',
@@ -168,7 +168,7 @@ export function buildServerHomeUiManifest(req: Request): ServerHomeUiManifest {
         titleEn: 'Verified Servers',
         layout: 'grid',
         cardWidthPx: 210,
-        itemLimit: ACTIVE_PROVIDER_SUMMARIES.length,
+        itemLimit: DEFAULT_PROVIDER_SUMMARIES.length,
       },
     ],
   };

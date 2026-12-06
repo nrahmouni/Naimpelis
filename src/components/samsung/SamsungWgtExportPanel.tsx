@@ -287,36 +287,6 @@ export const SamsungWgtExportPanel: React.FC<SamsungWgtExportPanelProps> = ({
           </div>
         )}
 
-        {/* Dedicated Antena 3 Direct .wgt card */}
-        <div className="p-3.5 rounded-lg bg-[#140D09] border border-orange-500/35 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-3 min-w-0">
-            <img
-              src="/antena3-icon-512.png"
-              alt="Antena 3"
-              className="w-11 h-11 rounded-lg border border-orange-500/40 shrink-0"
-            />
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-white truncate">
-                App Samsung TV · Antena 3 Directo (.wgt)
-              </p>
-              <p className="text-[11px] text-orange-200/80 leading-snug">
-                Logo oficial Antena 3 · Emite Antena 3 directo sin menús · ID independiente{' '}
-                <code className="font-mono text-orange-300">Antena3Tv1</code>
-              </p>
-            </div>
-          </div>
-          <a
-            href={`/api/tv/download-antena3-wgt?origin=${encodeURIComponent(targetOrigin)}`}
-            download="Antena3-Antena3Tv1.wgt"
-            data-tv-focusable="true"
-            onClick={() => triggerHaptic('medium')}
-            className="min-h-10 px-3.5 rounded-lg bg-[#FF5E1A] hover:bg-[#ea580c] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Descargar Antena 3 .wgt</span>
-          </a>
-        </div>
-
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"

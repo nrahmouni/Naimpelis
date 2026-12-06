@@ -5,22 +5,16 @@ import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 
 export type AllowedChatModel =
   | 'gemini-4-hydrogen'
+  | 'gemini-4-argon'
+  | 'gemini-4-carbon'
   | 'gemini-3.1-flash-lite';
 
 export const ALLOWED_CHAT_MODELS = new Set<AllowedChatModel>([
   'gemini-4-hydrogen',
+  'gemini-4-argon',
+  'gemini-4-carbon',
   'gemini-3.1-flash-lite',
 ]);
-
-// Zero-surprise-billing guard: paid/heavy AI features (Live audio, TTS, transcription,
-// video frame vision, Search/Maps grounding, and larger models) remain OFF by default.
-export function isPaidAiFeaturesEnabled(): boolean {
-  return String(process.env.ENABLE_PAID_AI_FEATURES || '').trim().toLowerCase() === 'true';
-}
-
-export function isPaidAiGroundingEnabled(): boolean {
-  return String(process.env.ENABLE_PAID_AI_GROUNDING || '').trim().toLowerCase() === 'true';
-}
 
 // Per-model temporary cooldown when a model hits 429 quota or 503 overload
 const MODEL_COOLDOWN_UNTIL = new Map<string, number>();
@@ -45,48 +39,19 @@ function markModelCooldown(model: string, err: unknown): void {
   MODEL_COOLDOWN_UNTIL.set(model, Date.now() + ttlMs);
 }
 
-let cachedGenAiClient: { apiKey: string; client: GoogleGenAI } | null = null;
-let cachedV1BetaClient: { apiKey: string; client: GoogleGenAI } | null = null;
-
 export function getGenAiClient(): GoogleGenAI {
   const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY no está configurada en el servidor.');
   }
-  if (!cachedGenAiClient || cachedGenAiClient.apiKey !== apiKey) {
-    cachedGenAiClient = {
-      apiKey,
-      client: new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      }),
-    };
-  }
-  return cachedGenAiClient.client;
-}
-
-export function getLiveGenAiClient(): GoogleGenAI | null {
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  if (!cachedV1BetaClient || cachedV1BetaClient.apiKey !== apiKey) {
-    cachedV1BetaClient = {
-      apiKey,
-      client: new GoogleGenAI({
-        apiKey,
-        apiVersion: 'v1beta',
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      }),
-    };
-  }
-  return cachedV1BetaClient.client;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
 }
 
 export function extractErrorDetails(err: unknown): {
@@ -185,13 +150,12 @@ export function isTransientAiCapacityError(err: unknown): boolean {
 const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function buildModelCascade(primaryModel: string): string[] {
-  if (!isPaidAiFeaturesEnabled()) {
-    return ['gemini-3.1-flash-lite'];
-  }
   const baseOrder =
     primaryModel === 'gemini-3.1-flash-lite'
-      ? ['gemini-3.1-flash-lite', 'gemini-4-hydrogen']
-      : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+      ? ['gemini-3.1-flash-lite', 'gemini-4-argon', 'gemini-4-hydrogen']
+      : primaryModel === 'gemini-4-argon'
+        ? ['gemini-4-argon', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen']
+        : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-4-argon'];
 
   const deduped = Array.from(new Set(baseOrder));
   const healthy = deduped.filter((m) => !isModelInCooldown(m));
@@ -241,9 +205,6 @@ export async function generateContentWithResilience(
         return response;
       } catch (err) {
         lastError = err;
-        if (params.config?.abortSignal?.aborted) {
-          throw err;
-        }
         const details = extractErrorDetails(err);
         if (details.status === 429) runtimeMetrics.recordAiOutcome('429');
         else if (details.status === 503) runtimeMetrics.recordAiOutcome('503');
@@ -287,7 +248,7 @@ const aiRateLimitMap = new Map<string, { count: number; resetAt: number }>();
 
 export function checkAiIpRateLimit(
   ipRaw: string,
-  limit = 15,
+  limit = 45,
   windowMs = 60_000
 ): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();

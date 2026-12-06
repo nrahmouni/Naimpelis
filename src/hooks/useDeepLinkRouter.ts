@@ -23,12 +23,6 @@ interface UseDeepLinkRouterOptions {
   isAdsPageOpen: boolean;
   isAdminPage?: boolean;
   setIsAdminPage?: (open: boolean) => void;
-  isStudioPage?: boolean;
-  setIsStudioPage?: (open: boolean) => void;
-  isReactLabPage?: boolean;
-  setIsReactLabPage?: (open: boolean) => void;
-  setReactChallengeId?: (id: string | undefined) => void;
-  setReactSubRoute?: (subRoute: 'lab' | 'selfcheck') => void;
   isSamsungPage?: boolean;
   setIsSamsungPage?: (open: boolean) => void;
   isWebOsPage?: boolean;
@@ -62,12 +56,6 @@ export function useDeepLinkRouter({
   isAdsPageOpen,
   isAdminPage = false,
   setIsAdminPage,
-  isStudioPage = false,
-  setIsStudioPage,
-  isReactLabPage = false,
-  setIsReactLabPage,
-  setReactChallengeId,
-  setReactSubRoute,
   isSamsungPage = false,
   setIsSamsungPage,
   isWebOsPage = false,
@@ -92,18 +80,6 @@ export function useDeepLinkRouter({
   isAdminPageRef.current = isAdminPage;
   const setIsAdminPageRef = useRef(setIsAdminPage);
   setIsAdminPageRef.current = setIsAdminPage;
-  const isStudioPageRef = useRef(isStudioPage);
-  isStudioPageRef.current = isStudioPage;
-  const setIsStudioPageRef = useRef(setIsStudioPage);
-  setIsStudioPageRef.current = setIsStudioPage;
-  const isReactLabPageRef = useRef(isReactLabPage);
-  isReactLabPageRef.current = isReactLabPage;
-  const setIsReactLabPageRef = useRef(setIsReactLabPage);
-  setIsReactLabPageRef.current = setIsReactLabPage;
-  const setReactChallengeIdRef = useRef(setReactChallengeId);
-  setReactChallengeIdRef.current = setReactChallengeId;
-  const setReactSubRouteRef = useRef(setReactSubRoute);
-  setReactSubRouteRef.current = setReactSubRoute;
   const isSamsungPageRef = useRef(isSamsungPage);
   isSamsungPageRef.current = isSamsungPage;
   const setIsSamsungPageRef = useRef(setIsSamsungPage);
@@ -152,25 +128,6 @@ export function useDeepLinkRouter({
       }
       if (target.kind === 'system' && target.systemType === 'admin') {
         setIsAdminPageRef.current?.(true);
-        setIsStudioPageRef.current?.(false);
-        setIsSamsungPageRef.current?.(false);
-        setIsWebOsPageRef.current?.(false);
-        return;
-      }
-      if (target.kind === 'system' && target.systemType === 'studio') {
-        setIsStudioPageRef.current?.(true);
-        setIsAdminPageRef.current?.(false);
-        setIsReactLabPageRef.current?.(false);
-        setIsSamsungPageRef.current?.(false);
-        setIsWebOsPageRef.current?.(false);
-        return;
-      }
-      if (target.kind === 'system' && target.systemType === 'react') {
-        setIsReactLabPageRef.current?.(true);
-        setReactChallengeIdRef.current?.(target.challengeId);
-        setReactSubRouteRef.current?.(target.reactSubRoute || 'lab');
-        setIsAdminPageRef.current?.(false);
-        setIsStudioPageRef.current?.(false);
         setIsSamsungPageRef.current?.(false);
         setIsWebOsPageRef.current?.(false);
         return;
@@ -178,27 +135,17 @@ export function useDeepLinkRouter({
       if (target.kind === 'system' && target.systemType === 'samsung') {
         setIsSamsungPageRef.current?.(true);
         setIsAdminPageRef.current?.(false);
-        setIsStudioPageRef.current?.(false);
-        setIsReactLabPageRef.current?.(false);
         setIsWebOsPageRef.current?.(false);
         return;
       }
       if (target.kind === 'system' && target.systemType === 'webos') {
         setIsWebOsPageRef.current?.(true);
         setIsAdminPageRef.current?.(false);
-        setIsStudioPageRef.current?.(false);
-        setIsReactLabPageRef.current?.(false);
         setIsSamsungPageRef.current?.(false);
         return;
       }
       if (isAdminPageRef.current) {
         setIsAdminPageRef.current?.(false);
-      }
-      if (isStudioPageRef.current) {
-        setIsStudioPageRef.current?.(false);
-      }
-      if (isReactLabPageRef.current) {
-        setIsReactLabPageRef.current?.(false);
       }
       if (isSamsungPageRef.current) {
         setIsSamsungPageRef.current?.(false);
@@ -509,7 +456,7 @@ export function useDeepLinkRouter({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (sessionMode !== 'solo' || !hasEnteredApp) return;
-    if (isTvMode || isTvPairLobby || isAdsPageOpen || isAdminPage || isStudioPage || isReactLabPage || isSamsungPage || isWebOsPage || deepLinkResolving) return;
+    if (isTvMode || isTvPairLobby || isAdsPageOpen || isAdminPage || isSamsungPage || isWebOsPage || deepLinkResolving) return;
     if (requestedMovieModal || requestedSeriesModal || requestedMatchSlug || requestedSharedGoalId) return;
 
     let nextRoute = '/';
@@ -570,6 +517,8 @@ export function useDeepLinkRouter({
       nextRoute = '/musica';
     } else if (activeWorld === 'mas') {
       nextRoute = '/mas';
+    } else if (activeWorld === 'arquicad') {
+      nextRoute = '/arquicad';
     } else if (activeWorld === 'elecciones29n') {
       nextRoute = buildCanonicalRoute({
         kind: 'world',
@@ -608,8 +557,6 @@ export function useDeepLinkRouter({
     isTvPairLobby,
     isAdsPageOpen,
     isAdminPage,
-    isStudioPage,
-    isReactLabPage,
     isSamsungPage,
     isWebOsPage,
     deepLinkResolving,
@@ -687,6 +634,7 @@ export function useDeepLinkRouter({
       mas: 'RiffanTV · Más Mundos',
       drive: 'RiffanTV · Mi Drive y Resúmenes',
       elecciones29n: 'RiffanTV · Especial 29N',
+      arquicad: 'ArquiCAD 3D Pro · Planos Técnicos y Reformas',
       youtube: 'RiffanTV · YouTube',
     };
 

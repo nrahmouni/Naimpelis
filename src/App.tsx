@@ -1,12 +1,22 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'motion/react';
+import { RiffanLoaderR } from './components/ui/RiffanIcons';
+import { pickLang } from './utils/i18n';
 import { socketService } from './services/socket';
-import { useAppController } from './hooks/useAppController';
-import { AppErrorBoundary } from './components/AppErrorBoundary';
+import { triggerHaptic } from './utils/haptics';
+import { showAppShareToast } from './utils/shareDedicatedLink';
+import { OfflineIndicator } from './components/PWAInstallPrompt';
+import { PreviewAutoEscapeBanner } from './components/player/PreviewAutoEscapeBanner';
+import { AppWorkspaceModalsBridge } from './components/AppWorkspaceModalsBridge';
 import { AppStatusToasts } from './components/AppStatusToasts';
 import { AppEarlyRouteBridge } from './components/AppEarlyRouteBridge';
 import { AppWorldsContent } from './components/AppWorldsContent';
-import { AppWorkspaceModalsBridge } from './components/AppWorkspaceModalsBridge';
+import { PlayerStageContainer } from './components/PlayerStageContainer';
+import { useAppController } from './hooks/useAppController';
+import { lazyWithRetry } from './utils/lazyWithRetry';
+import { GlobalMusicLayer } from './components/music/GlobalMusicLayer';
+import { useMusicStore } from './store/useMusicStore';
+import { useAppStore } from './store/useAppStore';
 import {
   ClipboxBottomNav,
   ClipboxDrawer,
@@ -14,430 +24,608 @@ import {
   resolveActiveClipboxTab,
   type ClipboxTabKey,
 } from './components/AppClipboxNav';
-import { PlayerStageContainer } from './components/PlayerStageContainer';
-import { PartySidebar } from './components/PartySidebar';
-import { OfflineIndicator } from './components/PWAInstallPrompt';
-import { PreviewAutoEscapeBanner } from './components/player/PreviewAutoEscapeBanner';
-import type { RoomGameInvite } from './shared/protocol';
+import { SectionErrorBoundary } from './components/ui/SectionErrorBoundary';
+import { ensureXtreamCatalogSyncStarted } from './hooks/useXtreamProvidersCatalog';
 
-export default function App() {
+const PartySidebar = lazyWithRetry(() =>
+  import('./components/PartySidebar').then((m) => ({ default: m.PartySidebar }))
+);
+
+export function App() {
   const c = useAppController();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const {
+    lang, setLang, profile, savedFriends, onlineUsers, setFriendsModalOpen,
+    setIncomingInvite, setFriendAddedNotice,
+    inviteSentFeedback, friendNoticeTimerRef,
+    effectiveView, isDesktopLayout, isFramedMobileOnPc, toggleViewMode,
+    authUser, authLoading,
+    isTvMode, isTvPairLobby, isAdsPageOpen,
+    isAdminPage, isSamsungPage, isWebOsPage,
+    isControllerPage, isCastPage,
+    tvClaimStatus, setSmartTvModalOpen,
+    quickPool, reducedMotion, activeWorld,
+    cineTab, setCineTab,
+    showWatchlistOnly, setShowWatchlistOnly,
+    isFloatingRoomOpen, setIsFloatingRoomOpen, showDesignSystem,
+    setShowCommandSearch, typingUsers, unreadNotificationsCount,
+    roomId, roomName, inRoom,
+    setAvatarMenuOpen, setSettingsSheetOpen,
+    isPlayerMinimized, setIsPlayerMinimized,
+    setPinFullPlayerOnChat, isPlayerClosedLocally, setIsPlayerClosedLocally,
+    isCinemaMode, setCinemaModePersist,
+    catalogScrollRef, mainScrollRef,
+    roomState, visualViewportHeight, isMobileKeyboardOpen,
+    activeSportsMatch, activeMatchDetails, loadingActiveMatchDetails,
+    showLiveMatchDock, setShowLiveMatchDock, refreshActiveMatchDetails,
+    currentUser, canChangeMedia, canControlRoom, voiceChat,
+    enterWorld, showHostLockNotice, isCurrentRoomPermanent, currentHostPin, roomHasPin,
+    socialActions, isOnMobileSocialTab, effectiveVideoState,
+    isPlayerActive, isDockedMini, miniDrag,
+    handleToggleCinemaMode, playback, handleClaimTvCode, handleSendTvRemoteCommand,
+    lifecycle, isScrollCompressed, showCinemaOverlay, hasConnectedSmartTv,
+    isMobileChatWithKeyboard, isAutoImmersiveLandscape, hideBrowseBelowPlayer,
+    isMoviePlaybackDockVisible, isChannelGuideDockVisible, lockMainWorkspaceScroll,
+    sessionMode, hasEnteredApp, shareToast, deepLinkResolving,
+    exitToastVisible, restorePlaybackOrigin,
+  } = c;
 
-  const shouldRenderEarlyRoute = Boolean(
-    c.isCastPage ||
-      c.isControllerPage ||
-      c.isSamsungPage ||
-      c.isWebOsPage ||
-      c.isAdminPage ||
-      c.isStudioPage ||
-      c.isReactLabPage ||
-      c.showDesignSystem ||
-      c.isAdsPageOpen ||
-      c.isTvPairLobby ||
-      (!c.inRoom && !c.hasEnteredApp) ||
-      c.isTvMode
-  );
+  const [clipboxDrawerOpen, setClipboxDrawerOpen] = useState(false);
+  const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
+  const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
+
+  useEffect(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(() => ensureXtreamCatalogSyncStarted(false), {
+        timeout: 1200,
+      });
+      return () => win.cancelIdleCallback?.(idleId);
+    }
+    const timer = window.setTimeout(() => {
+      ensureXtreamCatalogSyncStarted(false);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const activeClipboxTab = resolveActiveClipboxTab({
-    activeWorld: c.activeWorld,
-    cineTab: c.cineTab,
-    showWatchlistOnly: c.showWatchlistOnly,
+    activeWorld,
+    cineTab,
+    showWatchlistOnly,
   });
 
   const handleSelectClipboxTab = useCallback(
     (tab: ClipboxTabKey) => {
       if (tab === 'inicio') {
-        c.goHome();
+        setShowWatchlistOnly(false);
+        enterWorld('entry');
       } else if (tab === 'tv') {
-        c.enterWorld('tv');
+        setShowWatchlistOnly(false);
+        enterWorld('tv');
       } else if (tab === 'peliculas') {
-        c.setShowWatchlistOnly(false);
-        c.setCineTab('movies');
-        c.enterWorld('cine');
+        setShowWatchlistOnly(false);
+        useAppStore.getState().setCineProvider('all');
+        setCineTab('movies');
+        enterWorld('cine');
       } else if (tab === 'series') {
-        c.setShowWatchlistOnly(false);
-        c.setCineTab('series');
-        c.enterWorld('cine');
+        setShowWatchlistOnly(false);
+        useAppStore.getState().setCineProvider('all');
+        setCineTab('series');
+        enterWorld('cine');
       } else if (tab === 'futbol') {
-        c.enterWorld('futbol');
+        setShowWatchlistOnly(false);
+        enterWorld('futbol');
       } else if (tab === 'music') {
-        c.enterWorld('music');
+        setShowWatchlistOnly(false);
+        enterWorld('music');
       } else if (tab === 'servidores') {
-        c.enterWorld('server');
+        setShowWatchlistOnly(false);
+        useAppStore.getState().setActiveServerId('all');
+        useAppStore.getState().setServerTab('overview');
+        enterWorld('server');
+      } else if (tab === 'arquicad') {
+        setShowWatchlistOnly(false);
+        enterWorld('arquicad');
       } else if (tab === 'mi_lista') {
-        c.setShowWatchlistOnly(true);
-        c.enterWorld('cine', { keepWatchlist: true });
+        setCineTab('movies');
+        setShowWatchlistOnly(true);
+        enterWorld('cine', { keepWatchlist: true });
       }
     },
-    [c]
+    [enterWorld, setCineTab, setShowWatchlistOnly]
   );
 
-  const handleOpenReactLab = useCallback(() => {
-    c.setIsReactLabPage(true);
-    if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', '/react');
-    }
-  }, [c]);
+  const handleDismissLanguageNotice = useCallback(() => {
+    playback.setLanguageNotice(null);
+  }, [playback.setLanguageNotice]);
 
-  const handleOpenCreatorStudio = useCallback(() => {
-    c.setIsStudioPage(true);
-    if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', '/studio');
-    }
-  }, [c]);
-
-  const renderPartySidebar = useCallback(
-    () => (
-      <PartySidebar
-        roomId={c.roomId}
-        currentUser={c.currentUser}
-        hostId={c.roomState.hostId}
-        participants={c.roomState.participants}
-        messages={c.roomState.messages}
-        lang={c.lang}
-        effectiveView={c.effectiveView}
-        onToggleViewMode={c.toggleViewMode}
-        authUser={c.authUser}
-        authLoading={c.authLoading}
-        onSignIn={c.socialActions.handleGoogleSignIn}
-        onSignOut={c.socialActions.handleGoogleSignOut}
-        hostOnlyControl={c.roomState.hostOnlyControl}
-        onToggleHostLock={(nextLocked) => socketService.setHostLock(nextLocked)}
-        roomName={c.roomName}
-        onRenameRoom={c.socialActions.handleRenameRoom}
-        hasPin={c.roomHasPin}
-        currentHostPin={c.currentHostPin}
-        onSetRoomPin={c.socialActions.handleSetRoomPin}
-        isCurrentRoomPermanent={c.isCurrentRoomPermanent}
-        onTogglePermanentRoom={c.socialActions.handleTogglePermanentRoom}
-        onClaimTvCode={c.handleClaimTvCode}
-        tvClaimStatus={c.tvClaimStatus}
-        isRoomPlaying={c.effectiveVideoState.isPlaying}
-        onRemoteTogglePlay={c.lifecycle.handleRemoteTogglePlay}
-        onRemoteSeekDelta={c.lifecycle.handleRemoteSeekDelta}
-        onSendTvRemoteCommand={c.handleSendTvRemoteCommand}
-        onSwitchThisDeviceToTvLobby={c.lifecycle.handleSwitchThisDeviceToTvLobby}
-        activePoll={c.roomState.activePoll}
-        roomQueue={c.roomState.roomQueue}
-        onPlayQueueItem={c.playback.handlePlayQueueItem}
-        onRemoveFromQueue={(id) => socketService.removeFromQueue(id)}
-        onPromoteQueueItem={(id) => socketService.promoteQueueItem(id)}
-        onReorderQueueItem={(id, dir) => socketService.reorderQueueItem(id, dir)}
-        onRestoreQueueItem={c.lifecycle.handleAddToQueue}
-        onVoteQueueItem={(id) => socketService.voteQueueItem(id, c.currentUser.id)}
-        onSetParticipantRole={(uid, role) => socketService.setParticipantRole(uid, role)}
-        pinnedMessage={c.roomState.pinnedMessage}
-        onPinMessage={(msgId) => socketService.pinChatMessage(msgId)}
-        onUnpinMessage={() => socketService.unpinChatMessage()}
-        typingUsers={c.typingUsers}
-        onTypingChange={(isTyping) => socketService.sendTypingState(c.currentUser, isTyping)}
-        activeMediaTitle={c.effectiveVideoState.title}
-        activeMediaPoster={c.effectiveVideoState.poster}
-        activeMediaIsLive={c.effectiveVideoState.isLive}
-        currentVideoTimeSec={c.effectiveVideoState.currentTime}
-        onSeekToTimestamp={(seconds) =>
-          c.playback.handleSyncPlayerAction('seek', { currentTime: seconds })
-        }
-        onPlayCustomUrl={c.playback.handlePlayCustomUrl}
-        onOpenCloudBrowser={c.lifecycle.handleOpenCloudBrowser}
-        onStartPollFromQueue={c.lifecycle.handleStartPollFromQueue}
-        onVotePoll={(pollId, optionId) => socketService.votePoll(pollId, optionId)}
-        onClosePoll={(pollId) => socketService.closePoll(pollId)}
-        openQueueTrigger={c.roomState.openQueueTrigger}
-        isKeyboardOpen={c.isMobileKeyboardOpen}
-        onOpenFloatingChatOnVideo={() => {
-          c.setIsFloatingRoomOpen(false);
-          c.roomState.setFloatingChatOpen(true);
-        }}
-        onBrowseCatalog={() => {
-          c.setIsFloatingRoomOpen(false);
-          c.enterWorld('entry');
-        }}
-        showMenusButton
-        onShowMenus={() => setDrawerOpen(true)}
-        savedFriends={c.savedFriends}
-        onlineUsers={c.onlineUsers}
-        onOpenFriendsModal={() => c.setFriendsModalOpen(true)}
-        onAddFriend={c.socialActions.handleAddFriend}
-        onSendDirectRoomInvite={c.socialActions.handleSendDirectRoomInvite}
-        inviteSentFeedback={c.inviteSentFeedback}
-        onSendMessage={(txt) => socketService.sendChatMessage(c.currentUser, txt)}
-        onSendReaction={(emoji) => socketService.sendReaction(c.currentUser, emoji)}
-        onTransferHost={(newHostId) => socketService.transferHost(newHostId)}
-        onUpdateProfile={c.socialActions.handleUpdateProfile}
-        onCreateNewRoom={c.lifecycle.handleCreateFreshRoom}
-        onSwitchRoom={c.lifecycle.handleSwitchActiveRoom}
-        onLeaveRoom={c.lifecycle.handleLeaveRoom}
-        voiceChat={c.voiceChat}
-        worldSalaMode={c.activeWorld === 'sala'}
-      />
-    ),
-    [c]
-  );
+  const handleClearExtractionError = useCallback(() => {
+    playback.setExtractionError(null);
+  }, [playback.setExtractionError]);
 
   const handleAcceptGameInvite = useCallback(
-    (invite: RoomGameInvite) => {
-      c.roomState.setIncomingGameInvite(null);
-      c.roomState.setForcedOpenGame({ gameType: invite.gameType, seq: Date.now() });
-      c.roomState.setIsInActiveGame(true);
-      c.enterWorld('juegos', { withPortal: true });
+    (invite: NonNullable<typeof roomState.incomingGameInvite>) => {
+      socketService.respondToGameInvite(invite.gameType, 'accepted', invite.id);
+      roomState.setIncomingGameInvite(null);
+      setCinemaModePersist(false);
+      roomState.setFloatingChatOpen(false);
+      if (roomState.videoStateRef.current.mode !== 'idle') setIsPlayerMinimized(true);
+      enterWorld('juegos');
+      roomState.setForcedOpenGame({ gameType: invite.gameType, seq: Date.now() });
+      roomState.setIsInActiveGame(true);
     },
-    [c]
+    [
+      roomState.setIncomingGameInvite,
+      setCinemaModePersist,
+      roomState.setFloatingChatOpen,
+      roomState.videoStateRef,
+      setIsPlayerMinimized,
+      enterWorld,
+      roomState.setForcedOpenGame,
+      roomState.setIsInActiveGame,
+    ]
   );
 
   const handleDismissGameInvite = useCallback(() => {
-    c.roomState.setIncomingGameInvite(null);
-  }, [c.roomState]);
+    const current = roomState.incomingGameInvite;
+    if (current) {
+      socketService.respondToGameInvite(current.gameType, 'declined', current.id);
+    }
+    roomState.setIncomingGameInvite(null);
+  }, [roomState.incomingGameInvite, roomState.setIncomingGameInvite]);
 
   const handleDismissIncomingInvite = useCallback(() => {
-    c.setIncomingInvite(null);
-  }, [c]);
+    setIncomingInvite(null);
+  }, [setIncomingInvite]);
 
   const handleDismissFriendNotice = useCallback(() => {
-    if (c.friendNoticeTimerRef.current) clearTimeout(c.friendNoticeTimerRef.current);
-    c.setFriendAddedNotice(null);
-  }, [c]);
+    if (friendNoticeTimerRef.current) clearTimeout(friendNoticeTimerRef.current);
+    setFriendAddedNotice(null);
+  }, [friendNoticeTimerRef, setFriendAddedNotice]);
 
-  const resetKey = `${c.activeWorld}:${c.isReactLabPage}:${c.isStudioPage}:${c.isAdminPage}:${c.roomId}`;
+  const isEarlyRoute =
+    isCastPage || isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
 
-  if (shouldRenderEarlyRoute) {
-    return (
-      <AppErrorBoundary resetKey={resetKey}>
-        <AppStatusToasts
-          lang={c.lang}
-          deepLinkResolving={c.deepLinkResolving}
-          exitToastVisible={c.exitToastVisible}
-          shareToast={c.shareToast}
-        />
-        <AppEarlyRouteBridge controller={c} />
-      </AppErrorBoundary>
-    );
-  }
+  const handleOpenMusicWorldFromBar = useCallback(() => {
+    if (!inRoom && !hasEnteredApp) {
+      lifecycle.handleEnterSolo(profile);
+    }
+    enterWorld('music');
+  }, [inRoom, hasEnteredApp, lifecycle, profile, enterWorld]);
+
+  const renderEarlyRoute = () => <AppEarlyRouteBridge controller={c} />;
+
+  const renderPartySidebar = () => (
+    <React.Suspense
+      fallback={
+        <div className="flex-1 flex items-center justify-center p-6 text-zinc-400">
+          <RiffanLoaderR size={40} />
+        </div>
+      }
+    >
+      <PartySidebar
+        roomId={roomId}
+        currentUser={currentUser}
+        hostId={roomState.hostId}
+        participants={roomState.participants}
+        messages={roomState.messages}
+        lang={lang}
+        effectiveView={effectiveView}
+        onToggleViewMode={toggleViewMode}
+        authUser={authUser}
+        authLoading={authLoading}
+        onSignIn={socialActions.handleGoogleSignIn}
+        onSignOut={socialActions.handleGoogleSignOut}
+        hostOnlyControl={roomState.hostOnlyControl}
+        onToggleHostLock={(nextLocked) => {
+          triggerHaptic('light');
+          socketService.setHostLock(nextLocked);
+        }}
+        roomName={roomName}
+        onRenameRoom={socialActions.handleRenameRoom}
+        hasPin={roomHasPin}
+        currentHostPin={currentHostPin}
+        onSetRoomPin={socialActions.handleSetRoomPin}
+        isCurrentRoomPermanent={isCurrentRoomPermanent}
+        onTogglePermanentRoom={socialActions.handleTogglePermanentRoom}
+        onClaimTvCode={handleClaimTvCode}
+        tvClaimStatus={tvClaimStatus}
+        isRoomPlaying={roomState.videoState.mode !== 'idle' && roomState.videoState.isPlaying}
+        onRemoteTogglePlay={lifecycle.handleRemoteTogglePlay}
+        onRemoteSeekDelta={lifecycle.handleRemoteSeekDelta}
+        onSendTvRemoteCommand={handleSendTvRemoteCommand}
+        onSwitchThisDeviceToTvLobby={lifecycle.handleSwitchThisDeviceToTvLobby}
+        activePoll={roomState.activePoll}
+        roomQueue={roomState.roomQueue}
+        onPlayQueueItem={playback.handlePlayQueueItem}
+        onRemoveFromQueue={(id) => socketService.removeFromQueue(id)}
+        onPromoteQueueItem={(id) => socketService.promoteQueueItem(id)}
+        onReorderQueueItem={(id, dir) => socketService.reorderQueueItem(id, dir)}
+        onRestoreQueueItem={(item) => socketService.addToQueue(item)}
+        onVoteQueueItem={(id) => socketService.voteQueueItem(id, currentUser.id)}
+        onSetParticipantRole={(uid, role) => socketService.setParticipantRole(uid, role)}
+        pinnedMessage={roomState.pinnedMessage}
+        onPinMessage={(msgId) => socketService.pinChatMessage(msgId)}
+        onUnpinMessage={() => socketService.unpinChatMessage()}
+        typingUsers={typingUsers}
+        onTypingChange={(isTyping) => socketService.sendTypingState(currentUser, isTyping)}
+        activeMediaTitle={roomState.videoState.mode !== 'idle' ? roomState.videoState.title : ''}
+        activeMediaPoster={
+          roomState.videoState.mode !== 'idle'
+            ? roomState.videoState.poster || roomState.videoState.backdrop || ''
+            : ''
+        }
+        activeMediaIsLive={
+          roomState.videoState.mode !== 'idle' && Boolean(roomState.videoState.isLive)
+        }
+        currentVideoTimeSec={
+          roomState.videoState.mode !== 'idle' && !roomState.videoState.isLive
+            ? playback.livePlaybackSec || roomState.videoState.currentTime || 0
+            : 0
+        }
+        onSeekToTimestamp={
+          roomState.videoState.mode !== 'idle' && !roomState.videoState.isLive
+            ? (sec) => playback.handleSyncPlayerAction('seek', { currentTime: sec })
+            : undefined
+        }
+        onPlayCustomUrl={playback.handlePlayCustomUrl}
+        onOpenCloudBrowser={lifecycle.handleOpenCloudBrowser}
+        onBrowseCatalog={() => {
+          setIsFloatingRoomOpen(false);
+          enterWorld('cine');
+        }}
+        onStartPollFromQueue={lifecycle.handleStartPollFromQueue}
+        onVotePoll={(pollId, optionId) => socketService.votePoll(pollId, optionId)}
+        onClosePoll={(pollId) => socketService.closePoll(pollId)}
+        initialView="chat"
+        openQueueTrigger={roomState.openQueueTrigger}
+        savedFriends={savedFriends}
+        onlineUsers={onlineUsers}
+        onOpenFriendsModal={() => setFriendsModalOpen(true)}
+        onAddFriend={socialActions.handleAddFriend}
+        onSendDirectRoomInvite={socialActions.handleSendDirectRoomInvite}
+        inviteSentFeedback={inviteSentFeedback}
+        onSendMessage={(txt) => socketService.sendChatMessage(currentUser, txt)}
+        onSendReaction={(em) => socketService.sendReaction(currentUser, em)}
+        onTransferHost={(newId) => socketService.transferHost(newId)}
+        onUpdateProfile={socialActions.handleUpdateProfile}
+        onCreateNewRoom={lifecycle.handleCreateFreshRoom}
+        onSwitchRoom={(targetCode) => lifecycle.handleSwitchActiveRoom(targetCode)}
+        onLeaveRoom={lifecycle.handleLeaveRoom}
+        voiceChat={voiceChat}
+      />
+    </React.Suspense>
+  );
 
   return (
-    <AppErrorBoundary resetKey={resetKey}>
-      <MotionConfig reducedMotion={c.reducedMotion ? 'always' : 'user'}>
+    <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
+      {isEarlyRoute ? (
+        renderEarlyRoute()
+      ) : (
+      <div
+        style={
+          !isDesktopLayout && visualViewportHeight && !isPlayerFullscreenStage
+            ? { height: `${visualViewportHeight}px` }
+            : undefined
+        }
+        className={`rtv-app-shell h-[100dvh] w-full max-w-[100vw] bg-[#000000] text-[#EFEFF1] ${
+          isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden'
+        }`}
+      >
         <div
-          className={
-            c.isFramedMobileOnPc
-              ? 'min-h-[100dvh] w-full bg-[#040407] flex items-center justify-center p-4 overflow-hidden'
-              : 'w-full h-[100dvh] bg-[var(--bg-obsidian)] text-[var(--text-primary)] overflow-hidden'
-          }
+          className={`rtv-app-main h-full w-full flex flex-col ${
+            isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden pt-safe'
+          } ${
+            isFramedMobileOnPc && !isPlayerFullscreenStage
+              ? 'max-w-[27rem] mx-auto bg-[#000000] border-x border-white/[0.08] shadow-[0_0_120px_rgba(0,0,0,0.96)]'
+              : 'bg-[#000000]'
+          }`}
         >
-          <div
-            style={
-              !c.isDesktopLayout && c.visualViewportHeight > 0
-                ? { height: `${c.visualViewportHeight}px` }
-                : undefined
-            }
-            className={
-              c.isFramedMobileOnPc
-                ? 'relative w-[430px] max-w-full h-[min(90dvh,900px)] rounded-[28px] border border-white/[0.12] shadow-[0_28px_90px_rgba(0,0,0,0.9)] bg-[var(--bg-obsidian)] text-[var(--text-primary)] flex flex-col overflow-hidden'
-                : 'relative w-full h-full flex flex-col overflow-hidden'
-            }
-          >
-            <PreviewAutoEscapeBanner variant="floating" />
-            <OfflineIndicator lang={c.lang} />
-            <AppStatusToasts
-              lang={c.lang}
-              deepLinkResolving={c.deepLinkResolving}
-              exitToastVisible={c.exitToastVisible}
-              shareToast={c.shareToast}
-            />
+          <PreviewAutoEscapeBanner variant="bar" />
+          <OfflineIndicator lang={lang} />
 
-            {!c.isAutoImmersiveLandscape && !c.showCinemaOverlay && (
+          {showCinemaOverlay && (
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 bg-black/80 z-40 pointer-events-none transition-opacity duration-300"
+            />
+          )}
+
+          {!isMobileChatWithKeyboard && !isAutoImmersiveLandscape && !isPlayerFullscreenStage && (
+            <SectionErrorBoundary compact sectionName="Navegación" lang={lang} resetKey={activeWorld}>
               <ClipboxTopBar
-                lang={c.lang}
-                activeWorld={c.activeWorld}
+                lang={lang}
+                activeWorld={activeWorld}
                 activeTab={activeClipboxTab}
-                profileName={c.profile.name}
-                profileColor={c.profile.color}
-                photoURL={c.authUser?.photoURL}
-                unreadNotificationsCount={c.unreadNotificationsCount}
-                sessionMode={c.sessionMode}
-                participantsCount={c.roomState.participants.length}
+                profileName={profile.name}
+                profileColor={profile.color}
+                photoURL={authUser?.photoURL}
+                unreadNotificationsCount={unreadNotificationsCount}
+                sessionMode={sessionMode}
+                participantsCount={roomState.participants.length}
                 onSelectTab={handleSelectClipboxTab}
-                onOpenSala={() => c.enterWorld('sala')}
-                onOpenDrawer={() => setDrawerOpen(true)}
-                onBackStep={c.goBackWorld}
-                onLogoClick={c.goHome}
-                onOpenSearch={() => c.setShowCommandSearch(true)}
-                onOpenProfile={() => c.setAvatarMenuOpen(true)}
-                onOpenReactLab={handleOpenReactLab}
-              />
-            )}
-
-            <ClipboxDrawer
-              open={drawerOpen}
-              lang={c.lang}
-              activeTab={activeClipboxTab}
-              activeWorld={c.activeWorld}
-              onClose={() => setDrawerOpen(false)}
-              onSelectMainTab={handleSelectClipboxTab}
-              onSelectWorld={(world) => c.enterWorld(world, { withPortal: true })}
-              onChangeLang={c.setLang}
-              onOpenSettings={() => c.setSettingsSheetOpen(true)}
-              onOpenCreatorStudio={handleOpenCreatorStudio}
-              onOpenReactLab={handleOpenReactLab}
-            />
-
-            <main
-              ref={c.mainScrollRef}
-              id="main-content"
-              className={`flex-1 min-h-0 flex flex-col ${
-                c.lockMainWorkspaceScroll
-                  ? 'overflow-hidden'
-                  : 'overflow-y-auto overflow-x-clip custom-scrollbar smooth-scroll-area'
-              } ${
-                !c.isDesktopLayout && !c.isAutoImmersiveLandscape && !c.showCinemaOverlay
-                  ? 'pb-16'
-                  : ''
-              }`}
-            >
-              <PlayerStageContainer
-                lang={c.lang}
-                userName={c.currentUser.name}
-                currentUserId={c.currentUser.id}
-                roomId={c.roomId}
-                roomDisplayName={c.roomName || 'RiffanTV'}
-                sessionMode={c.sessionMode}
-                onUpgradeSoloToParty={() =>
-                  void c.lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-                }
-                effectiveVideoState={c.effectiveVideoState}
-                isPlayerActive={c.isPlayerActive}
-                isDockedMini={c.isDockedMini}
-                isDesktopLayout={c.isDesktopLayout}
-                isScrollCompressed={c.isScrollCompressed}
-                showCinemaOverlay={c.showCinemaOverlay}
-                isAutoImmersiveLandscape={c.isAutoImmersiveLandscape}
-                isMobileKeyboardOpen={c.isMobileKeyboardOpen}
-                activeWorld={c.activeWorld}
-                miniCornerPositionClasses={c.miniDrag.miniCornerPositionClasses}
-                miniDragOffset={c.miniDrag.miniDragOffset}
-                handleMiniPointerDown={c.miniDrag.handleMiniPointerDown}
-                handleMiniPointerMove={c.miniDrag.handleMiniPointerMove}
-                handleMiniPointerUp={c.miniDrag.handleMiniPointerUp}
-                isExtracting={c.roomState.isExtracting}
-                extractionLabel={c.playback.extractionLabel}
-                extractionError={c.playback.extractionError}
-                languageNotice={c.playback.languageNotice}
-                onDismissLanguageNotice={() => c.playback.setLanguageNotice(null)}
-                cloudFrame={c.roomState.cloudFrame}
-                cloudState={c.roomState.cloudState}
-                floatingReactions={c.roomState.floatingReactions}
-                isCinemaMode={c.isCinemaMode}
-                onToggleCinemaMode={c.handleToggleCinemaMode}
-                secondaryStream={c.roomState.secondaryStream}
-                secondaryStreams={c.roomState.secondaryStreams}
-                activeAudioSlot={c.roomState.activeAudioSlot}
-                onSetMultiAudioSlot={c.playback.handleSetMultiAudioSlot}
-                onSwapSecondaryStream={c.playback.handleSwapSecondaryStream}
-                onToggleSecondaryLayout={c.playback.handleToggleSecondaryLayout}
-                onRetrySecondarySlot={c.playback.handleRetrySecondarySlot}
-                onCloseSecondaryStream={c.playback.handleCloseSecondaryStream}
-                onCloseAllSecondaryStreams={c.playback.handleCloseAllSecondaryStreams}
-                onAddSecondaryStream={c.playback.handlePlaySecondaryChannel}
-                canControlRoom={c.canControlRoom}
-                hasConnectedSmartTv={c.hasConnectedSmartTv}
-                participants={c.roomState.participants}
-                savedFriends={c.savedFriends}
-                onlineUsers={c.onlineUsers}
-                messages={c.roomState.messages}
-                floatingChatOpen={c.roomState.floatingChatOpen}
-                unreadChatCount={c.roomState.unreadChatCount}
-                voiceChat={c.voiceChat}
-                lockNoticeToast={c.roomState.lockNoticeToast}
-                queueAddedNotice={c.roomState.queueAddedNotice}
-                roomQueueLength={c.roomState.roomQueue.length}
-                isPlayerClosedLocally={c.isPlayerClosedLocally}
-                isPlayerMinimized={c.isPlayerMinimized}
-                activeSportsMatch={c.activeSportsMatch}
-                showLiveMatchDock={c.showLiveMatchDock}
-                activeMatchDetails={c.activeMatchDetails}
-                loadingActiveMatchDetails={c.loadingActiveMatchDetails}
-                loadingItemId={c.playback.loadingItemId}
-                activeMovieContext={c.roomState.activeMovieContext}
-                isMoviePlaybackDockVisible={c.isMoviePlaybackDockVisible}
-                isChannelGuideDockVisible={c.isChannelGuideDockVisible}
-                tdtChannels={c.quickPool.tdt}
-                onExpandCompressed={() => {
-                  c.miniDrag.setIsAutoMiniByScroll(false);
-                  c.setIsPlayerMinimized(false);
+                onOpenSala={() => {
+                  setShowWatchlistOnly(false);
+                  enterWorld('sala');
                 }}
-                onToggleMinimize={() => {
-                  c.setCinemaModePersist(false);
-                  if (c.isOnMobileSocialTab) {
-                    c.setPinFullPlayerOnChat(false);
+                onOpenDrawer={() => setClipboxDrawerOpen(true)}
+                onBackStep={() => c.triggerBackStep()}
+                onLogoClick={() => {
+                  if (activeWorld === 'entry') {
+                    catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                   } else {
-                    c.setIsPlayerMinimized((prev) => !prev);
+                    setShowWatchlistOnly(false);
+                    enterWorld('entry');
                   }
                 }}
-                onClosePlayer={c.playback.handleClosePlayer}
-                onCancelExtraction={c.playback.handleCancelMediaExtraction}
-                onOpenSmartTvModal={() => c.setSmartTvModalOpen(true)}
-                onSendTvRemoteCommand={c.handleSendTvRemoteCommand}
-                onOpenFriendsModal={() => c.setFriendsModalOpen(true)}
-                onSendDirectRoomInvite={c.socialActions.handleSendDirectRoomInvite}
-                onSendMessage={(txt) => socketService.sendChatMessage(c.currentUser, txt)}
-                onSendReaction={(em) => socketService.sendReaction(c.currentUser, em)}
-                onOpenInCloudBrowser={c.lifecycle.handleOpenCloudBrowser}
-                onToggleFloatingChat={() => c.roomState.setFloatingChatOpen((prev) => !prev)}
-                onOpenCatalogSection={(sec) => {
-                  if (sec === 'tdt') c.enterWorld('tv');
-                  else if (sec === 'sports') c.enterWorld('futbol');
-                  else if (sec === 'youtube') c.enterWorld('youtube');
-                  else if (sec === 'games') c.enterWorld('juegos');
-                  else c.roomState.setCatalogSection(sec);
-                }}
-                onSyncAction={c.playback.handleSyncPlayerAction}
-                onSelectTrack={(idx, sec) => void c.playback.handleSelectTrack(idx, sec || 0)}
-                onAutoSwitchBackupTrack={c.playback.handleAutoSwitchBackupTrack}
-                onPromoteCloudStreamToNative={c.playback.handlePromoteCloudStreamToNative}
-                onPrevEpisode={c.playback.handlePrevEpisode}
-                onNextEpisode={c.playback.handleNextEpisode}
-                onProgressUpdate={c.playback.handlePlayerProgressUpdate}
-                onOpenRoomQueueView={c.lifecycle.handleOpenRoomQueueView}
-                onRefreshMatchDetails={c.refreshActiveMatchDetails}
-                onCloseMatchDock={() => c.setShowLiveMatchDock(false)}
-                onShowMatchDock={() => c.setShowLiveMatchDock(true)}
-                onSelectEpisode={(series, ep, pLang) =>
-                  void c.playback.handlePlaySeriesEpisode(series, ep, pLang)
-                }
-                onSelectMovie={(movieItem, pLang) =>
-                  void c.playback.handlePlayMovie(movieItem, pLang)
-                }
-                onSelectChannel={(ch) => void c.playback.handlePlayTdtChannel(ch, 0)}
-                onReopenPlayer={() => c.setIsPlayerClosedLocally(false)}
-                onStopRoomPlayback={c.playback.handleStopRoomPlaybackForEveryone}
-                onClearExtractionError={() => c.playback.setExtractionError(null)}
+                onOpenSearch={() => setShowCommandSearch(true)}
+                onOpenProfile={() => setAvatarMenuOpen(true)}
               />
+            </SectionErrorBoundary>
+          )}
 
-              {!c.hideBrowseBelowPlayer && (
-                <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
+          <div
+            className={`rtv-app-main flex-1 min-h-0 min-w-0 flex flex-col ${
+              isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden'
+            }`}
+          >
+            <div
+              ref={mainScrollRef}
+              onScroll={miniDrag.handleCatalogOrWorkspaceScroll}
+              className={
+                isPlayerFullscreenStage
+                  ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-visible'
+                  : lockMainWorkspaceScroll
+                  ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden'
+                  : 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-clip touch-pan-y smooth-scroll-area'
+              }
+            >
+              <SectionErrorBoundary
+                sectionName="Reproductor"
+                lang={lang}
+                resetKey={effectiveVideoState.rawSourceUrl || effectiveVideoState.mode}
+              >
+              <PlayerStageContainer
+                lang={lang}
+                userName={currentUser.name}
+                currentUserId={currentUser.id}
+                roomId={roomId}
+                roomDisplayName={roomName || `Sala ${roomId.toUpperCase()}`}
+                sessionMode={sessionMode}
+                onUpgradeSoloToParty={() =>
+                  void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+                }
+                effectiveVideoState={effectiveVideoState}
+                isPlayerActive={isPlayerActive}
+                isDockedMini={isDockedMini}
+                isDesktopLayout={isDesktopLayout}
+                isScrollCompressed={isScrollCompressed}
+                showCinemaOverlay={showCinemaOverlay}
+                isAutoImmersiveLandscape={isAutoImmersiveLandscape}
+                isMobileKeyboardOpen={isMobileKeyboardOpen}
+                activeWorld={activeWorld}
+                miniCornerPositionClasses={miniDrag.miniCornerPositionClasses}
+                miniDragOffset={miniDrag.miniDragOffset}
+                handleMiniPointerDown={miniDrag.handleMiniPointerDown}
+                handleMiniPointerMove={miniDrag.handleMiniPointerMove}
+                handleMiniPointerUp={miniDrag.handleMiniPointerUp}
+                isExtracting={roomState.isExtracting}
+                extractionLabel={playback.extractionLabel}
+                extractionError={playback.extractionError}
+                languageNotice={playback.languageNotice}
+                onDismissLanguageNotice={handleDismissLanguageNotice}
+                cloudFrame={roomState.cloudFrame}
+                cloudState={roomState.cloudState}
+                floatingReactions={roomState.floatingReactions}
+                isCinemaMode={isCinemaMode}
+                onToggleCinemaMode={handleToggleCinemaMode}
+                secondaryStream={roomState.secondaryStream}
+                secondaryStreams={roomState.secondaryStreams}
+                activeAudioSlot={roomState.activeAudioSlot}
+                onSetMultiAudioSlot={playback.handleSetMultiAudioSlot}
+                onSwapSecondaryStream={playback.handleSwapSecondaryStream}
+                onToggleSecondaryLayout={playback.handleToggleSecondaryLayout}
+                onRetrySecondarySlot={playback.handleRetrySecondarySlot}
+                onCloseSecondaryStream={playback.handleCloseSecondaryStream}
+                onCloseAllSecondaryStreams={playback.handleCloseAllSecondaryStreams}
+                onAddSecondaryStream={playback.handlePlaySecondaryChannel}
+                canControlRoom={canControlRoom}
+                hasConnectedSmartTv={hasConnectedSmartTv}
+                participants={roomState.participants}
+                savedFriends={savedFriends}
+                onlineUsers={onlineUsers}
+                messages={roomState.messages}
+                floatingChatOpen={isFloatingRoomOpen}
+                unreadChatCount={roomState.unreadChatCount}
+                voiceChat={voiceChat}
+                lockNoticeToast={roomState.lockNoticeToast}
+                queueAddedNotice={roomState.queueAddedNotice}
+                roomQueueLength={roomState.roomQueue.length}
+                isPlayerClosedLocally={isPlayerClosedLocally}
+                isPlayerMinimized={isPlayerMinimized}
+                activeSportsMatch={activeSportsMatch}
+                showLiveMatchDock={showLiveMatchDock}
+                activeMatchDetails={activeMatchDetails}
+                loadingActiveMatchDetails={loadingActiveMatchDetails}
+                loadingItemId={playback.loadingItemId}
+                activeMovieContext={roomState.activeMovieContext}
+                isMoviePlaybackDockVisible={isMoviePlaybackDockVisible}
+                isChannelGuideDockVisible={isChannelGuideDockVisible}
+                tdtChannels={quickPool.tdt}
+                onExpandCompressed={() => {
+                  miniDrag.setIsAutoMiniByScroll(false);
+                  mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                  catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onToggleMinimize={() => {
+                  if (isDockedMini) {
+                    setIsPlayerMinimized(false);
+                    miniDrag.setIsAutoMiniByScroll(false);
+                    if (isOnMobileSocialTab) setPinFullPlayerOnChat(true);
+                    else {
+                      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      catalogScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  } else {
+                    setCinemaModePersist(false);
+                    if (isOnMobileSocialTab) setPinFullPlayerOnChat(false);
+                    else setIsPlayerMinimized(true);
+                    restorePlaybackOrigin({ reason: 'minimize' });
+                  }
+                }}
+                onClosePlayer={playback.handleClosePlayer}
+                onCancelExtraction={playback.handleCancelMediaExtraction}
+                onOpenSmartTvModal={() => setSmartTvModalOpen(true)}
+                onSendTvRemoteCommand={handleSendTvRemoteCommand}
+                onOpenFriendsModal={() => setFriendsModalOpen(true)}
+                onSendDirectRoomInvite={socialActions.handleSendDirectRoomInvite}
+                onSendMessage={(txt) => socketService.sendChatMessage(currentUser, txt)}
+                onSendReaction={(em) => socketService.sendReaction(currentUser, em)}
+                onOpenInCloudBrowser={(targetUrl) => {
+                  if (sessionMode === 'solo') {
+                    showAppShareToast(
+                      pickLang(lang, {
+                        es: 'Activa «Ver con amigos» para usar Cloud HD',
+                        ca: 'Activa «Veure amb amics» per usar Cloud HD',
+                        en: 'Switch to "Watch with friends" to use Cloud HD',
+                      })
+                    );
+                    return;
+                  }
+                  if (!canChangeMedia) {
+                    showHostLockNotice(
+                      roomState.participants.find((p) => p.id === roomState.hostId)?.name
+                    );
+                    return;
+                  }
+                  socketService.startCloudBrowser(targetUrl, profile.name);
+                }}
+                onToggleFloatingChat={() => {
+                  const next = !isFloatingRoomOpen;
+                  setIsFloatingRoomOpen(next);
+                  if (next) roomState.setUnreadChatCount(0);
+                }}
+                onOpenCatalogSection={(sec) => {
+                  roomState.setCatalogSection(sec);
+                  if (sec === 'tdt') enterWorld('tv');
+                  else if (sec === 'sports') enterWorld('futbol');
+                  else if (sec === 'youtube') enterWorld('youtube');
+                  else if (sec === 'games') enterWorld('juegos');
+                  else enterWorld('cine');
+                }}
+                onSyncAction={playback.handleSyncPlayerAction}
+                onSelectTrack={(idx, seekSec) => {
+                  void playback.handleSelectTrack(idx, seekSec || 0);
+                }}
+                onAutoSwitchBackupTrack={(reason, atSec) =>
+                  playback.handleAutoSwitchBackupTrack(reason, atSec)
+                }
+                onPromoteCloudStreamToNative={playback.handlePromoteCloudStreamToNative}
+                onPrevEpisode={playback.handlePrevEpisode}
+                onNextEpisode={playback.handleNextEpisode}
+                onProgressUpdate={playback.handlePlayerProgressUpdate}
+                onOpenRoomQueueView={lifecycle.handleOpenRoomQueueView}
+                onRefreshMatchDetails={refreshActiveMatchDetails}
+                onCloseMatchDock={() => setShowLiveMatchDock(false)}
+                onShowMatchDock={() => setShowLiveMatchDock(true)}
+                onSelectEpisode={(series, episode, pLang) => {
+                  void playback.handlePlaySeriesEpisode(series, episode, pLang || 'ES');
+                }}
+                onSelectMovie={(movieItem, pLang) => {
+                  void playback.handlePlayMovie(movieItem, (pLang || 'ES') as any);
+                }}
+                onSelectChannel={(ch, progHint) => {
+                  void playback.handlePlayTdtChannel(ch, 0, progHint);
+                }}
+                onReopenPlayer={() => {
+                  setIsPlayerClosedLocally(false);
+                  setIsPlayerMinimized(false);
+                }}
+                onStopRoomPlayback={playback.handleStopRoomPlaybackForEveryone}
+                onClearExtractionError={handleClearExtractionError}
+              />
+              </SectionErrorBoundary>
+
+              {hideBrowseBelowPlayer ? null : (
+                <div
+                  className={
+                    hasActiveMusicBar && activeWorld !== 'music'
+                      ? 'pb-32 md:pb-24'
+                      : !isMobileChatWithKeyboard &&
+                        !isAutoImmersiveLandscape &&
+                        !isPlayerFullscreenStage &&
+                        !roomState.isInActiveGame &&
+                        !(isPlayerActive && !isDockedMini)
+                      ? 'pb-[64px] md:pb-6'
+                      : ''
+                  }
+                >
+                  <SectionErrorBoundary sectionName="Catálogo" lang={lang} resetKey={activeWorld}>
+                    <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
+                  </SectionErrorBoundary>
+                </div>
               )}
-            </main>
+            </div>
+          </div>
 
-            {!c.isAutoImmersiveLandscape && !c.showCinemaOverlay && (
+          <AppWorkspaceModalsBridge
+            controller={c}
+            renderPartySidebar={renderPartySidebar}
+            onAcceptGameInvite={handleAcceptGameInvite}
+            onDismissGameInvite={handleDismissGameInvite}
+            onDismissIncomingInvite={handleDismissIncomingInvite}
+            onDismissFriendNotice={handleDismissFriendNotice}
+          />
+
+          <ClipboxDrawer
+            open={clipboxDrawerOpen}
+            lang={lang}
+            activeTab={activeClipboxTab}
+            activeWorld={activeWorld}
+            onClose={() => setClipboxDrawerOpen(false)}
+            onSelectMainTab={handleSelectClipboxTab}
+            onSelectWorld={(w) => {
+              setShowWatchlistOnly(false);
+              enterWorld(w);
+            }}
+            onChangeLang={setLang}
+            onOpenSettings={() => setSettingsSheetOpen(true)}
+          />
+
+          {!isMobileChatWithKeyboard &&
+            !isAutoImmersiveLandscape &&
+            !isPlayerFullscreenStage &&
+            !roomState.isInActiveGame &&
+            !(isPlayerActive && !isDockedMini) && (
               <ClipboxBottomNav
-                lang={c.lang}
+                lang={lang}
                 activeTab={activeClipboxTab}
                 onSelectTab={handleSelectClipboxTab}
               />
             )}
 
-            <AppWorkspaceModalsBridge
-              controller={c}
-              renderPartySidebar={renderPartySidebar}
-              onAcceptGameInvite={handleAcceptGameInvite}
-              onDismissGameInvite={handleDismissGameInvite}
-              onDismissIncomingInvite={handleDismissIncomingInvite}
-              onDismissFriendNotice={handleDismissFriendNotice}
-            />
-          </div>
+          <AppStatusToasts
+            lang={lang}
+            deepLinkResolving={deepLinkResolving}
+            exitToastVisible={exitToastVisible}
+            shareToast={shareToast}
+          />
         </div>
-      </MotionConfig>
-    </AppErrorBoundary>
+      </div>
+      )}
+      {!isTvMode && (
+        <GlobalMusicLayer
+          isFullscreenVideoActive={
+            !isEarlyRoute && isPlayerActive && !isDockedMini && !isPlayerClosedLocally
+          }
+          onOpenMusicWorld={handleOpenMusicWorldFromBar}
+        />
+      )}
+    </MotionConfig>
   );
 }
+
+export default App;

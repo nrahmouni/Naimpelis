@@ -2,8 +2,6 @@ import React, { useEffect } from 'react';
 import {
   Bookmark,
   ChevronLeft,
-  Clapperboard,
-  Code2,
   Film,
   Gamepad2,
   HardDrive,
@@ -26,7 +24,6 @@ import { triggerHaptic } from '../utils/haptics';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import { NaimBrandLogo } from './NaimBrandLogo';
 import { getMonogramInitials } from './MobileViewportGuard';
-import { preloadReactLab } from '../utils/reactLabPreload';
 
 export type ClipboxTabKey =
   | 'inicio'
@@ -36,6 +33,7 @@ export type ClipboxTabKey =
   | 'futbol'
   | 'music'
   | 'servidores'
+  | 'arquicad'
   | 'mi_lista';
 
 export function resolveActiveClipboxTab(params: {
@@ -51,6 +49,7 @@ export function resolveActiveClipboxTab(params: {
   }
   if (activeWorld === 'music') return 'music';
   if (activeWorld === 'server') return 'servidores';
+  if (activeWorld === 'arquicad') return 'arquicad';
   if (activeWorld === 'cine') {
     if (showWatchlistOnly) return 'mi_lista';
     return cineTab === 'series' ? 'series' : 'peliculas';
@@ -75,7 +74,6 @@ interface ClipboxTopBarProps {
   onLogoClick: () => void;
   onOpenSearch: () => void;
   onOpenProfile: () => void;
-  onOpenReactLab?: () => void;
 }
 
 export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
@@ -109,6 +107,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = ({
     { id: 'tv', label: pickLang(lang, { es: 'TV en Vivo', ca: 'TV en Directe', en: 'Live TV' }) },
     { id: 'futbol', label: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Football' }) },
     { id: 'music', label: 'Riffan Music' },
+    { id: 'arquicad', label: pickLang(lang, { es: 'Planos 3D · Reformas', ca: 'Plànols 3D · Reformes', en: '3D Floorplanner' }) },
     { id: 'servidores', label: pickLang(lang, { es: 'Servidores', ca: 'Servidors', en: 'Servers' }) },
   ];
 
@@ -292,8 +291,6 @@ interface ClipboxDrawerProps {
   onSelectWorld: (world: PrimaryWorldId) => void;
   onChangeLang: (lang: AppLanguage) => void;
   onOpenSettings: () => void;
-  onOpenCreatorStudio?: () => void;
-  onOpenReactLab?: () => void;
 }
 
 export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
@@ -306,8 +303,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
   onSelectWorld,
   onChangeLang,
   onOpenSettings,
-  onOpenCreatorStudio,
-  onOpenReactLab,
 }) => {
   useBackInterceptor(open, 'clipbox-nav-drawer', onClose, { priority: 25 });
 
@@ -340,6 +335,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     label: string;
     Icon: React.FC<{ className?: string }>;
   }> = [
+    { world: 'arquicad', label: pickLang(lang, { es: 'ArquiCAD 3D · Planos y Reformas', ca: 'ArquiCAD 3D · Plànols i Reformes', en: 'ArquiCAD 3D · Floorplanner' }), Icon: Landmark },
     { world: 'server', label: pickLang(lang, { es: 'Servidores VIP', ca: 'Servidors VIP', en: 'VIP Servers' }), Icon: Server },
     { world: 'drive', label: pickLang(lang, { es: 'Mi Drive · Resúmenes', ca: 'El meu Drive · Resums', en: 'My Drive · Recaps' }), Icon: HardDrive },
     { world: 'sala', label: pickLang(lang, { es: 'Sala con Amigos', ca: 'Sala amb Amics', en: 'Watch Party' }), Icon: Users },
@@ -426,48 +422,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
                 </button>
               );
             })}
-            <button
-              type="button"
-              onPointerEnter={() => preloadReactLab()}
-              onClick={() => {
-                triggerHaptic('medium');
-                onClose();
-                if (onOpenReactLab) {
-                  onOpenReactLab();
-                } else if (typeof window !== 'undefined') {
-                  window.history.pushState({}, '', '/react');
-                  window.dispatchEvent(new PopStateEvent('popstate'));
-                }
-              }}
-              className="w-full min-h-11 px-3.5 rounded-xl flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-emerald-100 bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/35 cursor-pointer transition-colors"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <Code2 className="w-4 h-4 shrink-0 text-emerald-400" />
-                <span className="truncate">
-                  {pickLang(lang, { es: 'React & TS Architecture Lab', ca: 'React & TS Architecture Lab', en: 'React & TS Architecture Lab' })}
-                </span>
-              </span>
-              <span className="text-[10px] font-mono text-emerald-400 font-bold shrink-0">LEARN</span>
-            </button>
-            {onOpenCreatorStudio && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('medium');
-                  onClose();
-                  onOpenCreatorStudio();
-                }}
-                className="w-full min-h-11 px-3.5 rounded-xl flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-violet-100 bg-violet-600/20 hover:bg-violet-600/30 border border-violet-400/35 cursor-pointer transition-colors"
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Clapperboard className="w-4 h-4 shrink-0 text-violet-300" />
-                  <span className="truncate">
-                    {pickLang(lang, { es: 'Estudio de Vídeo Pro', ca: 'Estudi de Vídeo Pro', en: 'Pro Video Studio' })}
-                  </span>
-                </span>
-                <span className="text-[10px] font-mono text-violet-300 shrink-0">PRO</span>
-              </button>
-            )}
           </div>
         </div>
 

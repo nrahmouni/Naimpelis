@@ -3,14 +3,12 @@ import { applyProxyCorsHeaders, findDisguisedTsOffset, getOrCreateRequestId } fr
 import {
   ensureLiveDvbCleanHlsSession,
   handleDvbLive,
-  releaseLiveDvbSessions,
   remuxDvbTsToAac,
 } from './proxies/dvbTranscoder.ts';
 import { createVodManifestHandler, registerVodManifest } from './proxies/vodManifestManager.ts';
 import { registerEmbedProxyRoutes } from './proxies/embedProxyRoutes.ts';
 import { createHlsProxyHandler } from './proxies/hlsProxyHandler.ts';
 import { handleTsProxy } from './proxies/tsProxyHandler.ts';
-import { registerLiveEngineRoutes } from '../services/preWarmScheduler.ts';
 
 export {
   registerVodManifest,
@@ -28,7 +26,6 @@ export function registerProxyRoutes(app: express.Express, deps: RegisterProxyRou
 
   app.options(
     [
-      '/api/dvb-live/release',
       '/api/dvb-live/:sessionKey/:filename',
       '/api/vod-manifest/:filename',
       '/api/embed-proxy',
@@ -60,26 +57,6 @@ export function registerProxyRoutes(app: express.Express, deps: RegisterProxyRou
 
   registerEmbedProxyRoutes(app);
 
-  app.post('/api/dvb-live/release', (req, res) => {
-    const reqId = getOrCreateRequestId(req);
-    applyProxyCorsHeaders(res, reqId);
-    let bodyObj: { urls?: unknown } = {};
-    if (req.body && typeof req.body === 'object') {
-      bodyObj = req.body as { urls?: unknown };
-    } else if (typeof req.body === 'string') {
-      try {
-        bodyObj = JSON.parse(req.body) as { urls?: unknown };
-      } catch {
-        bodyObj = {};
-      }
-    }
-    const urls = Array.isArray(bodyObj.urls)
-      ? bodyObj.urls.filter((u): u is string => typeof u === 'string')
-      : [];
-    const released = releaseLiveDvbSessions(urls);
-    res.json({ success: true, released });
-  });
-
   const handleVodManifest = createVodManifestHandler(getPublicOrigin);
   app.get('/api/vod-manifest/:filename', handleVodManifest);
   app.head('/api/vod-manifest/:filename', handleVodManifest);
@@ -93,6 +70,4 @@ export function registerProxyRoutes(app: express.Express, deps: RegisterProxyRou
 
   app.get(['/api/ts-proxy', '/api/ts-proxy/:filename'], handleTsProxy);
   app.head(['/api/ts-proxy', '/api/ts-proxy/:filename'], handleTsProxy);
-
-  registerLiveEngineRoutes(app, { getPublicOrigin });
 }

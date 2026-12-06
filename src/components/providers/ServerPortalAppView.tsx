@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ACTIVE_PROVIDER_SUMMARIES,
+  DEFAULT_PROVIDER_SUMMARIES,
   getPublicProviderSummaryById,
 } from '../../config/publicProviderSummaries';
 import { useXtreamProvidersCatalog } from '../../hooks/useXtreamProvidersCatalog';
@@ -76,9 +76,7 @@ interface ServerPortalAppViewProps {
 }
 
 function scoreProviderQuality(name: string, categoryName: string): number {
-  const hay = `${name} ${categoryName}`
-    .replace(/\b(?:vod\s*4k|dana\s*4k(?:\s*pro)?)\b/gi, ' ')
-    .toLowerCase();
+  const hay = `${name} ${categoryName}`.toLowerCase();
   if (/\b(?:4k|uhd|2160p?|ultra\s*hd)\b/.test(hay)) return 400;
   if (/\b(?:1080p?|fhd|full\s*hd|hevc|bluray)\b/.test(hay)) return 300;
   if (/\b(?:720p?|hd\+)\b/.test(hay)) return 200;
@@ -517,7 +515,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
         })}
         className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
       >
-        {ACTIVE_PROVIDER_SUMMARIES.map((srv) => {
+        {DEFAULT_PROVIDER_SUMMARIES.map((srv) => {
           const isCurrent = serverId === srv.id;
           const srvSlot = providerSlots[srv.id]?.data;
           const srvTotal =

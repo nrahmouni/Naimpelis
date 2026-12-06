@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Code2, Film, Music, Play, Radio, Sparkles, Trophy, Tv, Users } from 'lucide-react';
-import { preloadReactLab } from '../utils/reactLabPreload';
+import { ChevronRight, Film, Music, Play, Radio, Sparkles, Trophy, Tv, Users } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AppLanguage,
@@ -62,7 +61,6 @@ interface EntryHomeScreenProps {
   onSelectGame?: (gameId: string) => void;
   onOpenVoiceAssistant?: () => void;
   onOpenDesignSystem?: () => void;
-  onOpenReactLab?: () => void;
   onChangeLang?: (lang: AppLanguage) => void;
   sessionMode?: 'solo' | 'party';
 }
@@ -87,7 +85,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   onPlayMatch = () => {},
   loadingItemId = null,
   onOpenDesignSystem,
-  onOpenReactLab,
   sessionMode = 'party',
 }) => {
   const [liveSectionTab, setLiveSectionTab] = useState<'tv' | 'futbol'>('tv');
@@ -171,13 +168,13 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     movies.length === 0 && series.length === 0 && featuredFootballMatches.length === 0;
 
   return (
-    <div className="w-full bg-[var(--bg-obsidian)] overflow-x-clip">
+    <div className="w-full bg-[#000000] overflow-x-clip">
       <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-4 pb-12 space-y-8">
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
           <div
             aria-hidden="true"
-            className="w-full min-h-[260px] sm:min-h-[340px] rounded-[var(--radius-lg)] bg-[var(--bg-surface)] border border-white/[0.08] animate-pulse"
+            className="w-full min-h-[260px] sm:min-h-[340px] rounded-[var(--radius-lg)] bg-[#0D0D12] border border-white/[0.08] animate-pulse"
           />
         ) : (
           <HomeHeroSpotlight
@@ -568,21 +565,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             >
               <span>{pickLang(lang, { es: 'Más herramientas', ca: 'Més eines', en: 'More tools' })}</span>
             </button>
-
-            {onOpenReactLab && (
-              <button
-                type="button"
-                onPointerEnter={() => preloadReactLab()}
-                onClick={() => {
-                  triggerHaptic('medium');
-                  onOpenReactLab();
-                }}
-                className="min-h-10 px-3.5 rounded-xl bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-500/40 text-xs font-semibold text-emerald-200 hover:text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
-              >
-                <Code2 className="w-3.5 h-3.5 text-emerald-400" />
-                <span>React &amp; TS Lab · Aprender</span>
-              </button>
-            )}
           </div>
 
           <button

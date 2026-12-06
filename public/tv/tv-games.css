@@ -1,20 +1,72 @@
 /* =================================================================== */
-/* SMART TV 10-FOOT OPEN-SOURCE GAMES CATALOG & FULLSCREEN STAGE       */
+/* SMART TV GAMES HUB, KIDS HERO BANNER & FULL-SCREEN GAME ARENA       */
+/* ZERO GLASS BLUR FOR HARDWARE COMPOSITING ON TIZEN & GOOGLE TV      */
 /* =================================================================== */
-.tv-games-hub-wrap {
+
+.tv-kids-hero-banner {
+  position: relative;
   display: -webkit-flex;
   display: flex;
-  -webkit-flex-direction: column;
-  flex-direction: column;
-  padding-bottom: 48px;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  padding: 24px 28px;
+  border-radius: 18px;
+  border: 1px solid rgba(145, 70, 255, 0.35);
+  background: linear-gradient(135deg, rgba(145, 70, 255, 0.22) 0%, #0D0D14 55%, #000000 100%);
+  margin-bottom: 22px;
 }
 
-.tv-games-banner {
-  background: linear-gradient(135deg, #171a2d 0%, #0f111c 100%);
-  border: 1px solid rgba(96, 165, 250, 0.28);
-  border-radius: 18px;
-  padding: 20px 24px;
-  margin-bottom: 18px;
+.tv-kids-hero-copy {
+  max-width: 72%;
+}
+
+.tv-kids-pill {
+  display: inline-block;
+  padding: 0;
+  background: transparent;
+  color: #A78BFA;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.tv-kids-title {
+  font-size: 32px;
+  font-weight: 900;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+  margin-bottom: 8px;
+}
+
+.tv-kids-sub {
+  font-size: 17px;
+  font-weight: 600;
+  color: #D4D4D8;
+  line-height: 1.45;
+}
+
+.tv-kids-actions {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+
+.tv-kids-actions > * {
+  margin-left: 12px;
+}
+
+/* Games Catalog View */
+.tv-games-hero {
+  padding: 24px 28px;
+  border-radius: 20px;
+  border: 1px solid rgba(145, 70, 255, 0.34);
+  background: linear-gradient(135deg, rgba(145, 70, 255, 0.22) 0%, #0D0D14 60%, #000000 100%);
+  margin-bottom: 24px;
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
@@ -23,180 +75,716 @@
   justify-content: space-between;
 }
 
-.tv-games-banner-title {
-  font-family: 'Outfit', sans-serif;
-  font-size: 22px;
-  font-weight: 800;
+.tv-games-hero-title {
+  font-size: 31px;
+  font-weight: 900;
   color: #ffffff;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
-.tv-games-banner-sub {
-  font-size: 13px;
-  color: #cbd5e1;
+.tv-games-hero-sub {
+  font-size: 17px;
+  font-weight: 600;
+  color: #D4D4D8;
 }
 
-.tv-games-cats-row {
+.tv-games-grid {
   display: -webkit-flex;
   display: flex;
   -webkit-flex-wrap: wrap;
   flex-wrap: wrap;
-  margin-bottom: 18px;
-}
-
-.tv-games-cat-btn {
-  margin: 0 8px 8px 0;
-  padding: 9px 16px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: #e2e8f0;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.tv-games-cat-btn.active {
-  background: #2563eb;
-  border-color: #60a5fa;
-  color: #ffffff;
-}
-
-.tv-games-cat-btn:focus {
-  outline: 3px solid #60a5fa;
-  outline-offset: 2px;
-}
-
-.tv-games-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
-  grid-gap: 14px;
+  padding: 6px 2px 28px 2px;
 }
 
 .tv-game-card {
+  width: 31.5%;
+  min-width: 280px;
+  margin: 0 1.7% 18px 0;
+  padding: 0;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0D0D12;
+  color: #f8fafc;
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+}
+
+.tv-game-card:focus,
+.tv-game-card:hover {
+  border-color: #ffffff;
+  background: #14141C;
+}
+
+.tv-game-card-stage {
+  height: 162px;
+  padding: 18px;
   display: -webkit-flex;
   display: flex;
   -webkit-flex-direction: column;
   flex-direction: column;
   -webkit-justify-content: space-between;
   justify-content: space-between;
-  text-align: left;
-  padding: 16px;
-  min-height: 132px;
-  border-radius: 16px;
-  background: #141724;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-  cursor: pointer;
 }
 
-.tv-game-card:hover,
-.tv-game-card:focus {
-  outline: none;
-  border-color: #60a5fa;
-  background: #1a2138;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.45);
+.tv-game-card-stage.racing {
+  background: linear-gradient(135deg, #5b21b6 0%, #0f172a 65%, #083344 100%);
 }
 
-.tv-game-card-repo {
+.tv-game-card-stage.penalty {
+  background: linear-gradient(135deg, #065f46 0%, #064e3b 50%, #091526 100%);
+}
+
+.tv-game-card-stage.soccer {
+  background: linear-gradient(135deg, #9a3412 0%, #431407 52%, #0f172a 100%);
+}
+
+.tv-game-card-stage.hockey {
+  background: linear-gradient(135deg, #0c4a6e 0%, #3b0764 55%, #050814 100%);
+}
+
+.tv-game-card-stage.pingpong {
+  background: linear-gradient(135deg, #083344 0%, #0e7490 52%, #050814 100%);
+}
+
+.tv-game-card-stage.soccerpong {
+  background: linear-gradient(135deg, #15803d 0%, #065f46 58%, #0f172a 100%);
+}
+
+.tv-game-card-stage.space {
+  background: linear-gradient(135deg, #312e81 0%, #701a75 52%, #050713 100%);
+}
+
+.tv-game-card-stage.tetris {
+  background: linear-gradient(135deg, #1e1b4b 0%, #0e7490 55%, #070b14 100%);
+}
+
+.tv-game-card-stage.hextris {
+  background: linear-gradient(135deg, #3b0764 0%, #1d4ed8 55%, #060913 100%);
+}
+
+.tv-game-card-stage.game2048 {
+  background: linear-gradient(135deg, #78350f 0%, #b45309 50%, #0f172a 100%);
+}
+
+.tv-game-card-stage.pacman {
+  background: linear-gradient(135deg, #172554 0%, #1e3a8a 52%, #060913 100%);
+}
+
+.tv-game-card-stage.bomberman {
+  background: linear-gradient(135deg, #14532d 0%, #9a3412 56%, #070b14 100%);
+}
+
+.tv-game-card-stage.flappy {
+  background: linear-gradient(135deg, #0369a1 0%, #15803d 65%, #071320 100%);
+}
+
+.tv-game-card-stage.arkanoid {
+  background: linear-gradient(135deg, #4c1d95 0%, #be123c 55%, #070a15 100%);
+}
+
+.tv-game-card-stage.invaders {
+  background: linear-gradient(135deg, #0f172a 0%, #312e81 55%, #04060d 100%);
+}
+
+.tv-game-card-stage.hexgl {
+  background: linear-gradient(135deg, #43187a 0%, #0284c7 58%, #040212 100%);
+}
+
+.tv-game-card-stage.tvtrivia {
+  background: linear-gradient(135deg, #6d28d9 0%, #1e3a8a 58%, #090e1c 100%);
+}
+
+.tv-game-card-stage.bowling {
+  background: linear-gradient(135deg, #0c1938 0%, #1e1b4b 60%, #050814 100%);
+}
+
+.tv-game-card-stage.tennis {
+  background: linear-gradient(135deg, #064e3b 0%, #0f172a 60%, #042f2e 100%);
+}
+
+.tv-game-card-stage.labyrinth {
+  background: linear-gradient(135deg, #451a03 0%, #78350f 55%, #090d16 100%);
+}
+
+.tv-game-badge-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+}
+
+.tv-game-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(6, 9, 18, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #e2e8f0;
   font-size: 11px;
-  font-weight: 700;
-  color: #93c5fd;
-  text-transform: uppercase;
+  font-weight: 900;
   letter-spacing: 0.06em;
-  margin-bottom: 6px;
+  text-transform: uppercase;
+}
+
+.tv-game-icon-big {
+  height: 92px;
+  width: 100%;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: flex-end;
+  justify-content: flex-end;
+}
+
+.tv-game-icon-big svg,
+.tv-game-icon-big img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tv-game-icon-big img {
+  object-fit: cover;
+  border-radius: 10px;
+}
+
+.tv-game-card-body {
+  padding: 18px 20px 20px 20px;
 }
 
 .tv-game-card-title {
-  font-size: 16px;
-  font-weight: 800;
+  font-size: 22px;
+  font-weight: 900;
   color: #ffffff;
-  margin-bottom: 6px;
+  margin-bottom: 7px;
 }
 
 .tv-game-card-desc {
-  font-size: 12px;
-  color: #a1a1aa;
-  line-height: 1.35;
+  font-size: 15px;
+  font-weight: 600;
+  color: #A1A1AA;
+  line-height: 1.44;
+  margin-bottom: 14px;
 }
 
-.tv-game-card-foot {
-  margin-top: 10px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #34d399;
+.tv-game-card-cta {
+  display: inline-block;
+  padding: 8px 18px;
+  border-radius: 12px;
+  background: #7c3aed;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 800;
 }
 
+/* Full-Screen Game Overlay */
 #tv-games-screen {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   bottom: 0;
+  width: 100%;
+  height: 100%;
+  background: #060912;
   z-index: 95;
-  background: #05070d;
   display: none;
   -webkit-flex-direction: column;
   flex-direction: column;
 }
 
-.tv-game-stage-bar {
+.tv-game-topbar {
+  min-height: 68px;
+  padding: 8px 28px;
+  background: #0b0f1c;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
   align-items: center;
   -webkit-justify-content: space-between;
   justify-content: space-between;
-  padding: 10px 20px;
-  background: rgba(12, 16, 28, 0.96);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
 }
 
-.tv-game-stage-meta {
+.tv-game-top-left,
+.tv-game-top-right {
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
   align-items: center;
+  min-width: 0;
 }
 
-.tv-game-stage-title {
-  font-size: 17px;
-  font-weight: 800;
+.tv-game-top-left > *,
+.tv-game-top-right > * {
+  margin-right: 12px;
+}
+
+.tv-game-top-left > *:last-child,
+.tv-game-top-right > *:last-child {
+  margin-right: 0;
+}
+
+.tv-game-top-title {
+  font-size: 22px;
+  font-weight: 900;
   color: #ffffff;
-  margin-right: 16px;
+  white-space: nowrap;
 }
 
-.tv-game-stage-hint {
-  font-size: 12px;
-  color: #93c5fd;
-  background: rgba(59, 130, 246, 0.16);
-  border: 1px solid rgba(96, 165, 250, 0.3);
-  padding: 5px 12px;
-  border-radius: 999px;
+.tv-game-hud-pill {
+  padding: 8px 15px;
+  border-radius: 11px;
+  background: #141b2e;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f1f5f9;
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.tv-game-stage-actions {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
+.tv-game-hud-pill.accent-green {
+  background: #064e3b;
+  border-color: #34d399;
+  color: #ecfdf5;
 }
 
-.tv-game-stage-actions button {
-  margin-left: 8px;
+.tv-game-hud-pill.accent-purple {
+  background: #3b1d7a;
+  border-color: #a78bfa;
+  color: #ffffff;
 }
 
-.tv-game-stage-frame-wrap {
+.tv-game-arena {
   position: relative;
   -webkit-flex: 1;
   flex: 1;
+  min-height: 0;
   width: 100%;
-  background: #000000;
+  overflow: hidden;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  background: #050811;
 }
 
-.tv-game-stage-iframe {
+.tv-game-canvas {
+  display: block;
   width: 100%;
   height: 100%;
-  border: 0;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+}
+
+.tv-3d-stage,
+.tv-racing-stage {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: #050811;
+  z-index: 1;
+}
+
+.tv-3d-stage canvas,
+.tv-racing-stage canvas {
+  width: 100%;
+  height: 100%;
   display: block;
 }
+
+.tv-race-garage-bar {
+  position: absolute;
+  top: 14px;
+  left: 20px;
+  right: 20px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: #0b1020;
+  border: 2px solid #22d3ee;
+  z-index: 9;
+  display: none;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  -webkit-align-items: center;
+  align-items: center;
+  gap: 8px;
+}
+
+.tv-race-garage-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #38bdf8;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+
+.tv-race-car-pill {
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 11px;
+  background: #141c33;
+  border: 2px solid rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.tv-race-car-pill.active,
+.tv-race-car-pill:focus {
+  background: #23184d;
+  border-color: #22d3ee;
+  color: #ffffff;
+}
+
+.tv-race-car-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  display: inline-block;
+  border: 1px solid #ffffff;
+}
+
+.tv-game-qr-card {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  width: 222px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(9, 13, 24, 0.94);
+  border: 2px solid rgba(167, 139, 250, 0.52);
+  color: #f8fafc;
+  z-index: 6;
+  text-align: center;
+}
+
+.tv-game-qr-box {
+  width: 144px;
+  height: 144px;
+  margin: 8px auto;
+  padding: 6px;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.tv-game-qr-box svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tv-game-qr-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.tv-game-qr-code {
+  font-size: 13px;
+  font-weight: 800;
+  color: #38bdf8;
+  margin-top: 4px;
+}
+
+.tv-racing-telemetry-bar {
+  position: absolute;
+  left: 26px;
+  bottom: 18px;
+  max-width: calc(100% - 52px);
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: rgba(8, 12, 22, 0.9);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  z-index: 6;
+}
+
+.tv-racing-stat {
+  margin-right: 18px;
+}
+
+.tv-racing-stat-lbl {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+  text-transform: uppercase;
+}
+
+.tv-racing-stat-val {
+  font-size: 22px;
+  font-weight: 900;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-game-controls-hint {
+  min-height: 46px;
+  padding: 8px 28px;
+  background: #0b0f1c;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  font-size: 15px;
+  font-weight: 700;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  gap: 6px 18px;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.tv-game-finish-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(5, 8, 17, 0.88);
+  display: none;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  z-index: 12;
+}
+
+.tv-game-finish-card {
+  width: 90%;
+  max-width: 480px;
+  padding: 28px;
+  border-radius: 22px;
+  background: #11172a;
+  border: 2px solid #a78bfa;
+  text-align: center;
+  color: #ffffff;
+}
+
+.tv-game-finish-title {
+  font-size: 28px;
+  font-weight: 900;
+  margin-bottom: 8px;
+}
+
+.tv-game-finish-sub {
+  font-size: 16px;
+  font-weight: 700;
+  color: #cbd5e1;
+  margin-bottom: 20px;
+}
+
+.tv-game-finish-btns {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-justify-content: center;
+  justify-content: center;
+}
+
+.tv-game-finish-btns > * {
+  margin: 0 8px;
+}
+
+.tv-dual-qr-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(5, 8, 17, 0.56);
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  z-index: 10;
+}
+
+.tv-dual-qr-card {
+  width: 90%;
+  max-width: 660px;
+  padding: 16px 20px;
+  border-radius: 20px;
+  background: rgba(13, 19, 36, 0.94);
+  border: 2px solid #8b5cf6;
+  color: #f8fafc;
+  text-align: center;
+}
+
+.tv-dual-qr-head {
+  font-size: 22px;
+  font-weight: 900;
+  color: #ffffff;
+  margin-bottom: 4px;
+}
+
+.tv-dual-qr-sub {
+  font-size: 13px;
+  font-weight: 700;
+  color: #cbd5e1;
+  margin-bottom: 12px;
+}
+
+.tv-dual-qr-grid {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-justify-content: center;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.tv-dual-qr-slot {
+  width: 230px;
+  margin: 0 10px;
+  padding: 10px;
+  border-radius: 16px;
+  background: #141c33;
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  text-align: center;
+}
+
+.tv-dual-qr-slot.j2 {
+  border-color: rgba(244, 63, 94, 0.45);
+}
+
+.tv-dual-qr-slot.connected {
+  border-color: #22c55e;
+  background: #0f241f;
+}
+
+.tv-dual-qr-box {
+  width: 118px;
+  height: 118px;
+  margin: 8px auto;
+  padding: 6px;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.tv-dual-qr-box svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tv-dual-qr-pill {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #1e293b;
+  color: #38bdf8;
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.tv-dual-qr-slot.j2 .tv-dual-qr-pill {
+  color: #fb7185;
+}
+
+.tv-dual-qr-slot.connected .tv-dual-qr-pill {
+  background: #14532d;
+  color: #4ade80;
+}
+
+.tv-dual-qr-actions {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-justify-content: center;
+  justify-content: center;
+}
+
+.tv-dual-qr-actions > * {
+  margin: 0 8px;
+}
+
+.tv-crt-scanlines {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0) 0px,
+    rgba(255, 255, 255, 0) 2px,
+    rgba(0, 0, 0, 0.16) 3px,
+    rgba(0, 0, 0, 0.16) 4px
+  );
+  opacity: 0.55;
+}
+
+@-webkit-keyframes tvFoilSheen {
+  0% { -webkit-transform: translateX(-140%) skewX(-18deg); transform: translateX(-140%) skewX(-18deg); }
+  55%, 100% { -webkit-transform: translateX(240%) skewX(-18deg); transform: translateX(240%) skewX(-18deg); }
+}
+
+@keyframes tvFoilSheen {
+  0% { -webkit-transform: translateX(-140%) skewX(-18deg); transform: translateX(-140%) skewX(-18deg); }
+  55%, 100% { -webkit-transform: translateX(240%) skewX(-18deg); transform: translateX(240%) skewX(-18deg); }
+}
+
+.tv-card-foil {
+  position: relative;
+  overflow: hidden;
+}
+
+.tv-card-foil::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 48%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.14) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  -webkit-animation: tvFoilSheen 4.4s ease-in-out infinite;
+  animation: tvFoilSheen 4.4s ease-in-out infinite;
+}
+
+

@@ -38,11 +38,11 @@ export const AppWorkspaceModalsBridge: React.FC<AppWorkspaceModalsBridgeProps> =
     setShowNotificationCenter, showCommandSearch, setShowCommandSearch,
     showSurpriseModal, setShowSurpriseModal, aiSearchLaunch, setAiSearchLaunch,
     showVoiceAssistant, setShowVoiceAssistant, showLegalModal, setShowLegalModal,
-    setShowDesignSystem, setIsAdminPage, setIsStudioPage, quickPool, quickPoolLoading,
+    setShowDesignSystem, setIsAdminPage, quickPool, quickPoolLoading,
     cineCastellano, swUpdate, applySwUpdateNow, deferredAppUpdateVersion,
     nativeApkUpdate, setNativeApkUpdate, activePortalTransition, portalOriginRect,
     handleClaimTvCode, handleSendTvRemoteCommand, playback, worldSearchQuery,
-    enterWorld, activeWorld, isTvMode, showDesignSystem, isAdminPage, isStudioPage, voiceChat,
+    enterWorld, activeWorld, isTvMode, showDesignSystem, isAdminPage, voiceChat,
     isFloatingRoomOpen, setIsFloatingRoomOpen, isPlayerActive, isDockedMini,
     isPlayerClosedLocally,
   } = c;
@@ -64,7 +64,6 @@ export const AppWorkspaceModalsBridge: React.FC<AppWorkspaceModalsBridgeProps> =
           !showNotificationCenter &&
           !showDesignSystem &&
           !isAdminPage &&
-          !isStudioPage &&
           !profileHubOpen &&
           !settingsSheetOpen &&
           !smartTvModalOpen &&
@@ -155,10 +154,6 @@ export const AppWorkspaceModalsBridge: React.FC<AppWorkspaceModalsBridgeProps> =
           onOpenAdminConsole={() => {
             setIsAdminPage(true);
             if (typeof window !== 'undefined') window.history.pushState({}, '', '/admin');
-          }}
-          onOpenCreatorStudio={() => {
-            setIsStudioPage(true);
-            if (typeof window !== 'undefined') window.history.pushState({}, '', '/studio');
           }}
           quickPool={quickPool}
           quickPoolLoading={quickPoolLoading}

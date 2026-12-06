@@ -63,7 +63,9 @@ import { livePushHub } from '../services/livePushHub.ts';
 import { getHydratedHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
 import {
   findWarmSportsChannelTracks,
+  getAllWarmProviderCatalogs,
   onWarmCatalogUpdated,
+  waitForWarmLiveCatalogs,
 } from '../services/providers/xtreamMultiProviderService.ts';
 import { getOrGenerateMatchStats } from '../services/matchStatsService.ts';
 
@@ -103,7 +105,10 @@ function shiftDateKey(dateKey: string, deltaDays: number): string {
   return shifted.toISOString().slice(0, 10).replace(/-/g, '');
 }
 
-const footballBoardByTzDateCache = new Map<string, { dateKey: string; matches: any[]; ts: number }>();
+const footballBoardByTzDateCache = new Map<
+  string,
+  { dateKey: string; matches: any[]; ts: number; warmCount?: number }
+>();
 
 onWarmCatalogUpdated(() => {
   footballBoardByTzDateCache.clear();
@@ -199,8 +204,13 @@ export async function getFootballBoardMatches(opts?: {
     return job;
   };
 
+  const currentWarmLiveCount = getAllWarmProviderCatalogs().filter(
+    (c) => c.liveStreams.length > 0
+  ).length;
   const cachedEntry = footballBoardByTzDateCache.get(flightKey);
-  if (!opts?.forceRefresh && cachedEntry && cachedEntry.dateKey === dateKey) {
+  const cacheUnderWarmed =
+    cachedEntry && (cachedEntry.warmCount || 0) < Math.min(4, currentWarmLiveCount);
+  if (!opts?.forceRefresh && cachedEntry && cachedEntry.dateKey === dateKey && !cacheUnderWarmed) {
     const ageMs = Date.now() - cachedEntry.ts;
     if (ageMs < cacheTtlMs) {
       return { dateKey, timeZone: safeTz, matches: localizeAndPrioritizeBoard(cachedEntry.matches) };
@@ -270,6 +280,7 @@ async function fetchAndCacheFootballBoard(opts: {
         liveScoreItems,
         espnGlobalItems,
         _epgReady,
+        _warmLiveReady,
         ...responses
       ] = await Promise.all([
         isToday
@@ -308,6 +319,7 @@ async function fetchAndCacheFootballBoard(opts: {
             ])
           : Promise.resolve([] as any[]),
         ensureEpgScheduleReady(2200),
+        waitForWarmLiveCatalogs(2600).catch(() => []),
         ...SOCCER_BOARD_LEAGUES.flatMap((league) =>
           fetchEspnDates.map((espnDate) =>
             fetch(
@@ -828,7 +840,8 @@ async function fetchAndCacheFootballBoard(opts: {
       return a.kickoffMs - b.kickoffMs;
     });
 
-    const boardEntry = { dateKey, matches: cleanItems, ts: Date.now() };
+    const warmCountNow = getAllWarmProviderCatalogs().filter((c) => c.liveStreams.length > 0).length;
+    const boardEntry = { dateKey, matches: cleanItems, ts: Date.now(), warmCount: warmCountNow };
     footballBoardByTzDateCache.set(`${dateKey}:${timeZone}`, boardEntry);
     if (footballBoardByTzDateCache.size > 24) {
       const oldestKey = footballBoardByTzDateCache.keys().next().value;
@@ -933,6 +946,9 @@ export function registerSportsRoutes(app: Express): void {
         success: true,
         events: channelHealthMonitor.prioritizeChannels(prioritizeAgendaEvents(cachedSportsSchedule.matches)),
       });
+    }
+    if (getAllWarmProviderCatalogs().filter((c) => c.liveStreams.length > 0).length < 4) {
+      await waitForWarmLiveCatalogs(2_600).catch(() => []);
     }
     const permanentChannels = getPermanent247SportsMatches().map((m) => {
       let kws: string[] = [];

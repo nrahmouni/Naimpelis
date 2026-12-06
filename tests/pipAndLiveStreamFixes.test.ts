@@ -16,9 +16,10 @@ import {
 import { detectNativeApkContext } from '../src/utils/versionSync.ts';
 import { PassThrough } from 'node:stream';
 
-test('TS_FIRST_PROVIDER_IDS routes octopus-tv directly through TS relay', () => {
-  assert.ok(TS_FIRST_PROVIDER_IDS.has('octopus-tv'));
-  assert.equal(chooseLiveStreamProtocol('octopus-tv'), 'ts');
+test('chooseLiveStreamProtocol uses fast m3u8 HLS by default across providers and honors learned ts fallback', () => {
+  assert.equal(TS_FIRST_PROVIDER_IDS.has('octopus-tv'), false);
+  assert.equal(chooseLiveStreamProtocol('octopus-tv'), 'm3u8');
+  assert.equal(chooseLiveStreamProtocol('octopus-tv', 'ts'), 'ts');
   assert.equal(chooseLiveStreamProtocol('shark-pro'), 'm3u8');
 });
 

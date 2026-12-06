@@ -1,9 +1,4 @@
 import type { StreamTrack } from '../../types';
-import {
-  createCanonicalChannelSeal,
-  isTrackMatchingChannelSeal,
-} from '../../shared/canonicalChannelSeal';
-import { evaluateVideoElementFrameHealth } from './antiGreenScreenGuard';
 
 export function isAndroidChromeBrowser(uaRaw?: string): boolean {
   const ua =
@@ -25,7 +20,57 @@ export interface FrameHealthCheckResult {
 export function isRenderedFrameGreenOrCorrupt(
   video: HTMLVideoElement
 ): FrameHealthCheckResult {
-  return evaluateVideoElementFrameHealth(video);
+  if (
+    !video ||
+    video.readyState < 2 ||
+    video.videoWidth < 16 ||
+    video.videoHeight < 16
+  ) {
+    return { corrupt: false };
+  }
+
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 16;
+    canvas.height = 9;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return { corrupt: false };
+
+    ctx.drawImage(video, 0, 0, 16, 9);
+    const { data } = ctx.getImageData(0, 0, 16, 9);
+    const totalPixels = data.length / 4;
+    if (totalPixels === 0) return { corrupt: false };
+
+    const quantizedColors = new Set<string>();
+    let greenPixels = 0;
+    let uniformGreyPixels = 0;
+
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      quantizedColors.add(`${r >> 4}-${g >> 4}-${b >> 4}`);
+
+      // Classic FFmpeg/H.264 #005200 (0,82,0) & YUV-zero green screen
+      if (g >= 55 && r <= 28 && b <= 28 && g >= Math.max(r, b) * 2) {
+        greenPixels += 1;
+      }
+
+      if (Math.abs(r - g) <= 6 && Math.abs(g - b) <= 6 && r >= 96 && r <= 160) {
+        uniformGreyPixels += 1;
+      }
+    }
+
+    if (greenPixels / totalPixels >= 0.45) {
+      return { corrupt: true, reason: 'green_frame' };
+    }
+    if (quantizedColors.size <= 3 && uniformGreyPixels / totalPixels >= 0.7) {
+      return { corrupt: true, reason: 'flat_grey' };
+    }
+    return { corrupt: false };
+  } catch {
+    return { corrupt: false };
+  }
 }
 
 export function scoreBackupSatelliteTrack(track: StreamTrack): number {
@@ -61,17 +106,8 @@ export function scoreBackupSatelliteTrack(track: StreamTrack): number {
 export function pickBestCleanSatelliteTrackIndex(
   tracks: StreamTrack[],
   currentIndex: number,
-  failedUrls: Set<string>,
-  channelContext?: { channelId?: string; title?: string }
+  failedUrls: Set<string>
 ): number {
-  const seal =
-    channelContext?.channelId || channelContext?.title
-      ? createCanonicalChannelSeal({
-          channelId: channelContext.channelId,
-          channelName: channelContext.title,
-        })
-      : null;
-
   const candidates = tracks
     .map((track, idx) => ({ track, idx, score: scoreBackupSatelliteTrack(track) }))
     .filter(({ track, idx }) => {
@@ -79,7 +115,6 @@ export function pickBestCleanSatelliteTrackIndex(
       if (!track.sourceUrl) return false;
       if (failedUrls.has(track.sourceUrl)) return false;
       if (track.resolverType === 'cloud_browser') return false;
-      if (seal && !isTrackMatchingChannelSeal(seal, track)) return false;
       return true;
     })
     .sort((a, b) => b.score - a.score || a.idx - b.idx);
@@ -142,8 +177,8 @@ export function createLivePlaybackHealthMonitor() {
         const stallDurationMs = Math.max(0, nowMs - stalledSinceMs);
         const isBlackScreen = video.videoWidth === 0 || curTime === 0;
 
-        // Sub-second reactive stall recovery: 350ms recover_signal -> 1.2s soft_reconnect -> 2.8s switch_backup
-        if (isBlackScreen && stallDurationMs >= 2_800 && lastStallActionTier < 3) {
+        // Allow soft_reconnect first at 6.5s and only trigger backup failover after >=10.5s stalled
+        if (isBlackScreen && stallDurationMs >= 10_500 && lastStallActionTier < 3) {
           lastStallActionTier = 3;
           return {
             action: 'switch_backup',
@@ -152,7 +187,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 2_800 && lastStallActionTier < 3) {
+        if (stallDurationMs >= 11_500 && lastStallActionTier < 3) {
           lastStallActionTier = 3;
           return {
             action: 'switch_backup',
@@ -161,7 +196,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 1_200 && lastStallActionTier < 2) {
+        if (stallDurationMs >= 6_500 && lastStallActionTier < 2) {
           lastStallActionTier = 2;
           return {
             action: 'soft_reconnect',
@@ -170,7 +205,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 350 && lastStallActionTier < 1) {
+        if (stallDurationMs >= 2_500 && lastStallActionTier < 1) {
           lastStallActionTier = 1;
           return {
             action: 'recover_signal',
@@ -179,7 +214,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 250) {
+        if (stallDurationMs >= 1500) {
           return {
             action: 'healthy',
             isStalled: true,
@@ -228,11 +263,11 @@ export function createLivePlaybackHealthMonitor() {
         }
       }
 
-      const isReallyStalled = stalledSinceMs > 0 && nowMs - stalledSinceMs >= 2_500;
+      const isReallyStalled = stalledSinceMs > 0 && nowMs - stalledSinceMs >= 8000;
       const reason =
-        consecutiveCorruptFrames >= 2
+        consecutiveCorruptFrames >= 5
           ? frameCheck.reason || 'corrupt_frame'
-          : isReallyStalled && consecutiveDropSpikes >= 5
+          : isReallyStalled && consecutiveDropSpikes >= 8
             ? 'dropped_frame_burst'
             : '';
 
@@ -243,7 +278,7 @@ export function createLivePlaybackHealthMonitor() {
       consecutiveCorruptFrames = 0;
       consecutiveDropSpikes = 0;
 
-      if (lastRecoveryAt === 0 || nowMs - lastRecoveryAt > 12_000) {
+      if (lastRecoveryAt === 0 || nowMs - lastRecoveryAt > 35_000) {
         lastRecoveryAt = nowMs;
         return { action: 'recover_media', reason, isStalled: true };
       }

@@ -265,7 +265,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     const triggerBackupSwitch = (reason: string, onExhausted?: () => void) => {
       const now = Date.now();
       const isBlackScreen = !video || video.videoWidth === 0 || (video.currentTime || 0) < 0.1;
-      const minCooldown = isBlackScreen ? 1_500 : 3_500;
+      const minCooldown = isBlackScreen ? 1_200 : 3_000;
       if (cancelled || (didTriggerBackupSwitch && now - lastBackupSwitchAt < minCooldown)) {
         return false;
       }
@@ -274,6 +274,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         lastBackupSwitchAt = now;
         setStreamRefreshPhase('switching');
         setIsBuffering(true);
+        const switchSafetyTimer = setTimeout(() => {
+          if (!cancelled) {
+            didTriggerBackupSwitch = false;
+            setIsBuffering(false);
+            setStreamRefreshPhase('idle');
+          }
+        }, 4_500);
         const liveOrCurrentSec = videoState.isLive
           ? 0
           : Math.max(targetResumeSec, Math.floor(video.currentTime || 0));
@@ -281,20 +288,26 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (res && typeof (res as Promise<boolean>).then === 'function') {
           void (res as Promise<boolean>)
             .then((switched) => {
+              clearTimeout(switchSafetyTimer);
               if (!cancelled && switched === false) {
+                didTriggerBackupSwitch = false;
                 setIsBuffering(false);
                 setStreamRefreshPhase('idle');
                 onExhausted?.();
               }
             })
             .catch(() => {
+              clearTimeout(switchSafetyTimer);
               if (!cancelled) {
+                didTriggerBackupSwitch = false;
                 setIsBuffering(false);
                 setStreamRefreshPhase('idle');
                 onExhausted?.();
               }
             });
         } else if (res === false) {
+          clearTimeout(switchSafetyTimer);
+          didTriggerBackupSwitch = false;
           setIsBuffering(false);
           setStreamRefreshPhase('idle');
           onExhausted?.();
@@ -332,7 +345,18 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     rebufferCountRef.current = 0;
     qoeStartupSentForUrlRef.current = '';
     setStreamRefreshPhase('idle');
-    setIsBuffering(true);
+    setIsBuffering(false);
+    let startupBufferingTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      if (!cancelled && video && video.readyState < 3) {
+        setIsBuffering(true);
+      }
+    }, 550);
+    const clearStartupBufferingTimer = () => {
+      if (startupBufferingTimer) {
+        clearTimeout(startupBufferingTimer);
+        startupBufferingTimer = null;
+      }
+    };
 
     const startPlaybackSafely = async () => {
       if (!video || cancelled) return;
@@ -461,21 +485,21 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           : isTvClient
           ? { maxBufferSize: 32 * 1000 * 1000 }
           : {}),
-        maxBufferHole: 0.35,
+        maxBufferHole: 0.5,
         maxFragLookUpTolerance: 0.3,
         highBufferWatchdogPeriod: 2,
         nudgeOffset: 0.1,
-        nudgeMaxRetry: 14,
+        nudgeMaxRetry: 10,
         stretchShortVideoTrack: !videoState.isLive,
         maxAudioFramesDrift: videoState.isLive ? 3 : 4,
         abrEwmaDefaultEstimate: adaptiveAbrEstimate,
-        manifestLoadingTimeOut: isDvbLiveUrl ? 7000 : 4500,
+        manifestLoadingTimeOut: isDvbLiveUrl ? 9000 : 12000,
         manifestLoadingMaxRetry: isDvbLiveUrl ? 4 : 6,
         manifestLoadingRetryDelay: 200,
-        levelLoadingTimeOut: 4500,
+        levelLoadingTimeOut: 11000,
         levelLoadingMaxRetry: 5,
         levelLoadingRetryDelay: 200,
-        fragLoadingTimeOut: isTvClient ? 7500 : 4500,
+        fragLoadingTimeOut: 15000,
         fragLoadingMaxRetry: 6,
         fragLoadingRetryDelay: 250,
       });
@@ -494,6 +518,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       hls.attachMedia(video);
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+        clearStartupBufferingTimer();
         clearBufferingIndicator();
         playlistTracker.reset();
         ptsGuard.reset();
@@ -570,11 +595,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
         startPlaybackSafely();
 
-        // Watchdog: fast detection of green/flat corrupt H.264 frames or audio-only videoWidth===0 hangs
+        // Watchdog: detect green/flat corrupt H.264 frames or audio-only videoWidth===0 hangs quickly
         if (videoWatchdogTimer) clearTimeout(videoWatchdogTimer);
         videoWatchdogTimer = setTimeout(() => {
           if (cancelled || !video) return;
-          if (!video.paused && video.readyState >= 2 && video.currentTime > 1.0 && video.videoWidth === 0) {
+          if (!video.paused && video.readyState >= 2 && video.currentTime > 1.5 && video.videoWidth === 0) {
             try {
               hls.recoverMediaError();
             } catch {
@@ -582,12 +607,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             }
             videoWatchdogTimer = setTimeout(() => {
               if (cancelled || !video) return;
-              if (!video.paused && video.readyState >= 2 && video.currentTime > 1.8 && video.videoWidth === 0) {
+              if (!video.paused && video.readyState >= 2 && video.currentTime > 2.2 && video.videoWidth === 0) {
                 triggerBackupSwitch('black_screen_video_width_zero');
               }
-            }, 1200);
+            }, 2500);
           }
-        }, 2800);
+        }, 4500);
 
         if (videoState.isLive) {
           if (frameHealthInterval) clearInterval(frameHealthInterval);
@@ -688,7 +713,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 }
               }
             }
-          }, 250);
+          }, 3_000);
 
           const onVisibilityHealthReset = () => {
             if (document.visibilityState === 'visible') {
@@ -791,26 +816,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let lastNonFatalRecoverAt = 0;
 
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
+        clearStartupBufferingTimer();
         networkRecoveries = 0;
         liveNetworkStallBurst = 0;
         setStreamError(null);
         clearBufferingIndicator();
-        if (videoState.isLive && qoeStartupSentForUrlRef.current !== playbackUrl && streamLoadStartRef.current > 0) {
-          qoeStartupSentForUrlRef.current = playbackUrl;
-          const ttffMs = Math.max(1, Date.now() - streamLoadStartRef.current);
-          if (typeof fetch === 'function') {
-            void fetch('/api/live/qoe-event', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                ttffMs,
-                channelName: videoState.title || '',
-              }),
-              signal: effectAbortCtrl.signal,
-              keepalive: true,
-            }).catch(() => {});
-          }
-        }
         if (hls.bandwidthEstimate > 0) {
           saveAbrBw(hls.bandwidthEstimate);
         }
@@ -946,8 +956,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               return;
             }
             liveNetworkStallBurst += 1;
-            setStreamRefreshPhase(liveNetworkStallBurst >= 2 ? 'reconnecting' : 'recovering');
-            setIsBuffering(true);
+            if (liveNetworkStallBurst >= 2 && video.readyState < 3) {
+              setStreamRefreshPhase(liveNetworkStallBurst >= 3 ? 'reconnecting' : 'recovering');
+              setIsBuffering(true);
+            }
             const isZeroFrame = video.videoWidth === 0 || (video.currentTime || 0) < 0.1;
             const threshold = isZeroFrame ? 4 : 6;
             if (liveNetworkStallBurst >= threshold && Date.now() - lastNonFatalRecoverAt > 5_500) {
@@ -991,9 +1003,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         );
         const maxMediaRecoveries = isAndroidChrome ? 2 : 3;
 
-        const maxNetRecoveries = videoState.isLive ? (video.videoWidth === 0 ? 2 : 3) : 5;
+        const isFastFailProviderStatus =
+          videoState.isLive &&
+          (errResponseCode === 502 || errResponseCode === 503 || errResponseCode === 404) &&
+          (video.videoWidth === 0 || (video.currentTime || 0) < 0.5);
+        if (isFastFailProviderStatus && triggerBackupSwitch(`live_http_${errResponseCode}`)) {
+          return;
+        }
+
+        const maxNetRecoveries = videoState.isLive ? (video.videoWidth === 0 ? 1 : 2) : 5;
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveries < maxNetRecoveries) {
-          const backoffMs = computeRetryBackoffMs(networkRecoveries, 500, 6000);
+          const backoffMs = computeRetryBackoffMs(networkRecoveries, 400, 3000);
           networkRecoveries += 1;
           setStreamRefreshPhase(networkRecoveries >= 2 ? 'reconnecting' : 'recovering');
           setIsBuffering(true);
@@ -1172,8 +1192,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           }, 4000);
         };
 
+        let nativeWaitingTimer: ReturnType<typeof setTimeout> | null = null;
         const onNativeLoaded = () => {
           if (cancelled) return;
+          clearStartupBufferingTimer();
+          if (nativeWaitingTimer) {
+            clearTimeout(nativeWaitingTimer);
+            nativeWaitingTimer = null;
+          }
           nativeLoaded = true;
           if (nativeStartupFallbackTimer) {
             clearTimeout(nativeStartupFallbackTimer);
@@ -1186,6 +1212,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
         const onNativePlaying = () => {
           if (cancelled) return;
+          clearStartupBufferingTimer();
+          if (nativeWaitingTimer) {
+            clearTimeout(nativeWaitingTimer);
+            nativeWaitingTimer = null;
+          }
           nativeLoaded = true;
           if (nativeStartupFallbackTimer) {
             clearTimeout(nativeStartupFallbackTimer);
@@ -1199,9 +1230,15 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         };
 
         const onNativeWaitingOrStalled = () => {
-          if (cancelled || video.paused) return;
-          setStreamRefreshPhase('recovering');
-          setIsBuffering(true);
+          if (cancelled || video.paused || video.readyState >= 3) return;
+          if (nativeWaitingTimer) return;
+          nativeWaitingTimer = setTimeout(() => {
+            nativeWaitingTimer = null;
+            if (!cancelled && !video.paused && video.readyState < 3) {
+              setStreamRefreshPhase('recovering');
+              setIsBuffering(true);
+            }
+          }, 600);
         };
 
         const onNativeError = () => {
@@ -1254,6 +1291,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         video.addEventListener('error', onNativeError);
 
         cleanupDirectListeners = () => {
+          clearStartupBufferingTimer();
+          if (nativeWaitingTimer) {
+            clearTimeout(nativeWaitingTimer);
+            nativeWaitingTimer = null;
+          }
           stopNativeMonitor();
           video.removeEventListener('loadedmetadata', onNativeLoaded);
           video.removeEventListener('playing', onNativePlaying);
@@ -1425,6 +1467,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
     return () => {
       cancelled = true;
+      clearStartupBufferingTimer();
       effectAbortCtrl.abort();
       cleanupUnmuteListener?.();
       cleanupDirectListeners?.();

@@ -2,8 +2,7 @@ import { LruTtlCache } from '../utils/lruCache.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { CHROME_UA, curlGetText } from './httpHelpers.ts';
 import { probeDvbStreamFromBuffer } from '../routes/proxies/dvbCodecProbe.ts';
-import { getCachedVisualStatus, probeVisualStreamHealth } from '../services/visualStreamVerifier.ts';
-import { codecFingerprintStore, inspectMpegTsBuffer } from '../services/mpegtsNalParser.ts';
+import { probeVisualStreamHealth } from '../services/visualStreamVerifier.ts';
 
 const FRAME_W = 160;
 const FRAME_H = 90;
@@ -56,16 +55,6 @@ export function validateH264StreamBuffer(sampleBuf: Buffer): { valid: boolean; r
   const probeSlice = sampleBuf.subarray(0, Math.min(sampleBuf.length, 4_096));
   if (new Set(probeSlice).size <= 4) {
     return { valid: false, reason: 'flat_corrupt_buffer' };
-  }
-
-  if (hasLooseTsSync && sampleBuf.length >= 376) {
-    const tsInfo = inspectMpegTsBuffer(sampleBuf);
-    if (!tsInfo.validTs) {
-      return { valid: false, reason: 'invalid_ts_packets' };
-    }
-    if (tsInfo.hasPat && tsInfo.hasPmt && !tsInfo.hasVideo && !tsInfo.hasAudio) {
-      return { valid: false, reason: 'ts_pmt_without_media_pids' };
-    }
   }
 
   return { valid: true };
@@ -290,17 +279,14 @@ export async function verifyM3u8HasCleanVideoFrame(
     }
 
     if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
-      const cachedVis = getCachedVisualStatus(m3uUrl);
-      if (cachedVis?.status === 'slate_waiting') {
+      const visualCheck = await probeVisualStreamHealth({
+        sourceUrl: m3uUrl,
+        force: true,
+      }).catch(() => null);
+      if (visualCheck?.status === 'slate_waiting') {
         liveFrameHealthCache.set(m3uUrl, false);
         return false;
       }
-      // Strictly asynchronous visual/slate inspection — NEVER block live startup (<300ms target)
-      setImmediate(() => {
-        void probeVisualStreamHealth({
-          sourceUrl: m3uUrl,
-        }).catch(() => null);
-      });
     }
 
     liveFrameHealthCache.set(m3uUrl, true);
@@ -455,28 +441,6 @@ async function probeFirstHlsSegmentAudio(
 
     const buf = Buffer.concat(chunks);
     if (buf.length < 4_096 || buf[0] !== 0x47) return null;
-
-    // Fast <2ms pure TS binary inspection + 12h Codec Fingerprint cache (zero ffprobe spawn on hot path)
-    const fpHit = codecFingerprintStore.get(m3uUrl) || codecFingerprintStore.get(segUrl);
-    if (fpHit) {
-      return fpHit.audioCodec !== 'unknown' && fpHit.audioCodec !== '';
-    }
-
-    const tsInfo = inspectMpegTsBuffer(buf);
-    if (tsInfo.validTs && tsInfo.hasPmt) {
-      if (tsInfo.hasVideo) {
-        codecFingerprintStore.set(m3uUrl, {
-          videoCodec: tsInfo.videoCodec,
-          audioCodec: tsInfo.audioCodec,
-          needsAacRemux: tsInfo.needsAacRemux,
-          needsVideoNormalize: tsInfo.videoCodec === 'mpeg2video',
-          mseCompatible: tsInfo.mseCompatible,
-        });
-      }
-      return tsInfo.hasAudio;
-    }
-
-    // Fallback to ffprobe ONLY when binary PMT had no audio table info
     const probed = await probeDvbStreamFromBuffer(buf, segUrl);
     if (!probed) return null;
     if (

@@ -42,9 +42,6 @@ const NativeCinemaPlayer = lazyWithRetry(() =>
 const AdminConsolePage = lazyWithRetry(() =>
   import('./admin/AdminConsolePage').then((m) => ({ default: m.AdminConsolePage }))
 );
-const CreatorStudioPage = lazyWithRetry(() =>
-  import('./studio/CreatorStudioPage').then((m) => ({ default: m.CreatorStudioPage }))
-);
 const SamsungTvGuidePage = lazyWithRetry(() =>
   import('./samsung/SamsungTvGuidePage').then((m) => ({ default: m.SamsungTvGuidePage }))
 );
@@ -57,18 +54,14 @@ const PhoneGyroController = lazyWithRetry(() =>
 const BrowserCastSenderPage = lazyWithRetry(() =>
   import('./cast/BrowserCastSenderPage').then((m) => ({ default: m.BrowserCastSenderPage }))
 );
-const ReactLabPage = lazyWithRetry(() =>
-  import('../features/react-lab/ReactLabPage').then((m) => ({ default: m.ReactLabPage }))
+const ArquiCadPlannerView = lazyWithRetry(() =>
+  import('./planner/ArquiCadPlannerView').then((m) => ({ default: m.ArquiCadPlannerView }))
 );
 
 interface AppEarlyRouteViewProps {
   showDesignSystem: boolean;
   isAdsPageOpen: boolean;
   isAdminPage: boolean;
-  isStudioPage: boolean;
-  isReactLabPage: boolean;
-  reactChallengeId?: string;
-  reactSubRoute?: 'lab' | 'selfcheck';
   isSamsungPage: boolean;
   isWebOsPage: boolean;
   isControllerPage: boolean;
@@ -108,8 +101,6 @@ interface AppEarlyRouteViewProps {
   setShowDesignSystem: (open: boolean) => void;
   setIsAdsPageOpen: (open: boolean) => void;
   setIsAdminPage: (open: boolean) => void;
-  setIsStudioPage: (open: boolean) => void;
-  setIsReactLabPage: (open: boolean) => void;
   setIsSamsungPage: (open: boolean) => void;
   setIsWebOsPage: (open: boolean) => void;
   setIsControllerPage: (open: boolean) => void;
@@ -158,10 +149,6 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   showDesignSystem,
   isAdsPageOpen,
   isAdminPage,
-  isStudioPage,
-  isReactLabPage,
-  reactChallengeId,
-  reactSubRoute,
   isSamsungPage,
   isWebOsPage,
   isControllerPage,
@@ -201,8 +188,6 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   setShowDesignSystem,
   setIsAdsPageOpen,
   setIsAdminPage,
-  setIsStudioPage,
-  setIsReactLabPage,
   setIsSamsungPage,
   setIsWebOsPage,
   setIsControllerPage,
@@ -237,6 +222,39 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   onPrevEpisode,
   onNextEpisode,
 }) => {
+  const [arquicadTvActive, setArquicadTvActive] = React.useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.pathname.toLowerCase().startsWith('/arquicad') &&
+      window.location.search.includes('tv=1')
+    );
+  });
+
+  React.useEffect(() => {
+    if (!isTvMode || !roomId) return;
+    let alive = true;
+    const cleanRoom = roomId.trim().toLowerCase();
+
+    const checkState = async () => {
+      try {
+        const res = await fetch(`/api/arquicad/state/${encodeURIComponent(cleanRoom)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (alive && typeof data?.active === 'boolean') {
+          setArquicadTvActive(Boolean(data.active));
+        }
+      } catch {
+        // ignore transient errors
+      }
+    };
+    void checkState();
+    const timer = setInterval(checkState, 1800);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [isTvMode, roomId]);
+
   const handleDismissInvite = React.useCallback(() => {
     setIncomingInvite(null);
   }, [setIncomingInvite]);
@@ -369,54 +387,6 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
     );
   }
 
-  if (isStudioPage) {
-    return (
-      <React.Suspense fallback={null}>
-        <CreatorStudioPage
-          authUser={authUser}
-          authLoading={authLoading}
-          onGoogleSignIn={onGoogleSignIn}
-          onGoogleSignOut={onGoogleSignOut}
-          onExitStudio={() => {
-            setIsStudioPage(false);
-            if (
-              typeof window !== 'undefined' &&
-              window.location.pathname.toLowerCase().startsWith('/studio')
-            ) {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
-            }
-          }}
-        />
-      </React.Suspense>
-    );
-  }
-
-  if (isReactLabPage) {
-    return (
-      <React.Suspense
-        fallback={
-          <div className="min-h-screen w-full bg-[#000000] text-[#F5F5F5] flex items-center justify-center font-mono text-sm">
-            Inicializando React &amp; TS Architecture Lab...
-          </div>
-        }
-      >
-        <ReactLabPage
-          initialChallengeId={reactChallengeId}
-          initialSubRoute={reactSubRoute}
-          onExitLab={() => {
-            setIsReactLabPage(false);
-            if (
-              typeof window !== 'undefined' &&
-              window.location.pathname.toLowerCase().startsWith('/react')
-            ) {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
-            }
-          }}
-        />
-      </React.Suspense>
-    );
-  }
-
   if (showDesignSystem) {
     return (
       <React.Suspense fallback={null}>
@@ -534,20 +504,26 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
             setIsAdsPageOpen(true);
             if (typeof window !== 'undefined') window.history.pushState({}, '', '/ads');
           }}
-          onOpenCreatorStudio={() => {
-            setIsStudioPage(true);
-            if (typeof window !== 'undefined') window.history.pushState({}, '', '/studio');
-          }}
-          onOpenReactLab={() => {
-            setIsReactLabPage(true);
-            if (typeof window !== 'undefined') window.history.pushState({}, '', '/react');
-          }}
         />
       </MotionConfig>
     );
   }
 
   if (isTvMode) {
+    if (arquicadTvActive) {
+      return (
+        <div className="w-full h-[100dvh] bg-[#070B12] overflow-hidden">
+          <React.Suspense fallback={null}>
+            <ArquiCadPlannerView
+              isTvReceiver
+              tvRoomId={roomId}
+              onExitTvReceiver={() => setArquicadTvActive(false)}
+            />
+          </React.Suspense>
+        </div>
+      );
+    }
+
     return (
       <div className="w-full h-[100dvh] bg-[#0B0B0F] overflow-hidden">
         <OfflineIndicator lang={lang} />

@@ -16,7 +16,6 @@ import {
   handleExternalSportsExtract,
 } from './streamExtractHelpers/externalSportsExtractor.ts';
 import { registerPrePlaybackRoutes } from '../services/prePlaybackVerifier.ts';
-import { verifyControlApiCaller } from '../services/mediaTokenService.ts';
 
 const extractionCache = new LruTtlCache<string, ExtractedStreamResult>(400, 15 * 60 * 1000);
 
@@ -61,9 +60,6 @@ export function registerStreamExtractRoute(
     formatExtractResponseForClient(req, payload, deps.getPublicOrigin);
 
   app.get('/api/extract/stream', async (req, res) => {
-    if (!verifyControlApiCaller(req)) {
-      return res.status(403).json({ success: false, error: 'Unauthorized origin or session' });
-    }
     const rawInput = String(req.query.url || '').trim();
     const movidyUrlParam = String(req.query.movidyUrl || '').trim();
     const gnulaUrlParam = String(req.query.gnulaUrl || '').trim();

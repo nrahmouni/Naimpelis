@@ -80,7 +80,7 @@
   function isInstantMultiUrl(urlStr, resolverType) {
     var s = String(urlStr || '');
     if (!s) return false;
-    if (/^\/api\/(?:hls-proxy|iptv\/live|dvb-live|vod-manifest)/i.test(s)) {
+    if (/^\/api\/(?:hls-proxy|iptv\/live|dvb-live|vod-manifest|providers\/live|belix\/stream)/i.test(s)) {
       return true;
     }
     if (

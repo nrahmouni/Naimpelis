@@ -9,14 +9,14 @@ export function securityHeadersMiddleware(
 ): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=*, microphone=*, geolocation=()');
-  res.setHeader('Cross-Origin-Opener-Policy', 'unsafe-none');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=*, geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('X-DNS-Prefetch-Control', 'on');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self' https: http: data: blob: ws: wss: 'unsafe-inline' 'unsafe-eval'; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https: http: https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.usercontent.goog https://*.goog https://*.run.app https://tvriffan.aimstudio https://*.aimstudio https://tvriffan.ai.studio https://*.ai.studio;"
+    "default-src 'self' https: data: blob: ws: wss: 'unsafe-inline' 'unsafe-eval'; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app https://tvriffan.aimstudio https://*.aimstudio https://tvriffan.ai.studio https://*.ai.studio;"
   );
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -62,19 +62,16 @@ export interface SlidingRateLimiterOptions {
   windowMs: number;
   keyPrefix?: string;
   skip?: (req: express.Request) => boolean;
-  keyGenerator?: (req: express.Request) => string | null;
 }
-
-const MAX_RATE_LIMIT_BUCKETS = 10_000;
 
 export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOptions) {
   const buckets = new Map<string, RateBucket>();
-  const { maxRequests, windowMs, keyPrefix = 'api', skip, keyGenerator } = options;
+  const { maxRequests, windowMs, keyPrefix = 'api', skip } = options;
   const maxRequestsHeader = String(maxRequests);
   let lastPrunedAt = 0;
 
-  const pruneExpired = (now: number, force = false) => {
-    if (!force && (buckets.size < 4000 || now - lastPrunedAt < 30_000)) return;
+  const pruneExpired = (now: number) => {
+    if (buckets.size < 4000 || now - lastPrunedAt < 30_000) return;
     lastPrunedAt = now;
     for (const [k, v] of buckets.entries()) {
       if (now >= v.resetAt) buckets.delete(k);
@@ -93,32 +90,25 @@ export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOption
     const now = Date.now();
     pruneExpired(now);
 
-    const customKey = keyGenerator ? keyGenerator(req) : null;
-    let subjectKey = customKey || '';
-    if (!subjectKey) {
-      let clientIp = req.ip || '';
-      if (!clientIp || clientIp === 'unknown') {
-        const xff = req.headers['x-forwarded-for'];
-        if (typeof xff === 'string' && xff.length > 0) {
-          const commaIdx = xff.indexOf(',');
-          clientIp = (commaIdx === -1 ? xff : xff.slice(0, commaIdx)).trim();
-        }
+    let clientIp = req.ip || '';
+    if (!clientIp || clientIp === 'unknown') {
+      const xff = req.headers['x-forwarded-for'];
+      if (typeof xff === 'string' && xff.length > 0) {
+        const commaIdx = xff.indexOf(',');
+        clientIp = (commaIdx === -1 ? xff : xff.slice(0, commaIdx)).trim();
       }
-      subjectKey = clientIp || 'unknown';
     }
+    if (!clientIp) clientIp = 'unknown';
 
-    const key = `${keyPrefix}:${subjectKey}`;
+    const rawGuestId = req.headers['x-riffan-user-id'];
+    const guestId =
+      typeof rawGuestId === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(rawGuestId.trim())
+        ? rawGuestId.trim()
+        : '';
+    const key = guestId ? `${keyPrefix}:${clientIp}:${guestId}` : `${keyPrefix}:${clientIp}`;
     let bucket = buckets.get(key);
 
     if (!bucket || now >= bucket.resetAt) {
-      if (buckets.size >= MAX_RATE_LIMIT_BUCKETS) {
-        pruneExpired(now, true);
-        while (buckets.size >= MAX_RATE_LIMIT_BUCKETS) {
-          const oldestKey = buckets.keys().next().value;
-          if (oldestKey === undefined) break;
-          buckets.delete(oldestKey);
-        }
-      }
       const resetAt = now + windowMs;
       bucket = { count: 0, resetAt, resetHeader: String(Math.ceil(resetAt / 1000)) };
       buckets.set(key, bucket);

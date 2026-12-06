@@ -5,8 +5,6 @@ import {
   deleteFileFromGoogleDrive,
   disconnectGoogleDrive,
   DriveAuthRequiredError,
-  fetchServerDriveSyncStatus,
-  flushServerDriveSync,
   getInMemoryDriveToken,
   initDriveAuthCleanup,
   listRiffanDriveLibrary,
@@ -15,7 +13,6 @@ import {
   signInWithGoogleDrive,
   uploadBlobResumableToDrive,
   uploadUrlResourceToDrive,
-  type ClientServerDriveSyncStatus,
   type DriveLibraryItem,
   type RiffanDriveFolderKind,
   type RiffanDriveFolders,
@@ -83,17 +80,6 @@ export interface MovieRecapChapterMarker {
   summary?: string;
 }
 
-export type MovieRecapFailedStage =
-  | 'resolving'
-  | 'probe'
-  | 'keyframe_snap'
-  | 'hls_prefetch'
-  | 'scene_copy'
-  | 'scene_transcode'
-  | 'concat_part'
-  | 'concat_master'
-  | 'unknown';
-
 export interface MovieRecapJobClient {
   id: string;
   tmdbId?: number;
@@ -114,11 +100,6 @@ export interface MovieRecapJobClient {
   progressPct: number;
   statusMessage: string;
   error?: string;
-  failedStage?: MovieRecapFailedStage;
-  failureHttpStatus?: number;
-  failureFfmpegCode?: number;
-  failureCandidateLabel?: string;
-  failureDetail?: string;
   sourceDurationSec: number;
   totalTargetSec: number;
   createdAt: number;
@@ -171,8 +152,6 @@ interface DriveStoreState {
   matchRecaps: ServerMatchRecapClient[];
   movieRecapModalOpen: boolean;
   movieRecapSeed: CatalogMovie | null;
-  serverSyncStatus: ClientServerDriveSyncStatus | null;
-  syncingOutbox: boolean;
 
   openMovieRecapModal: (seed?: CatalogMovie | null) => void;
   closeMovieRecapModal: () => void;
@@ -180,8 +159,6 @@ interface DriveStoreState {
   connectDrive: () => Promise<boolean>;
   disconnectDrive: () => Promise<void>;
   refreshDriveLibrary: () => Promise<void>;
-  refreshServerSyncStatus: () => Promise<void>;
-  flushServerOutbox: () => Promise<{ flushed: number; pendingCount: number } | null>;
   requestUserConfirmation: (opts: {
     action: 'delete' | 'overwrite';
     title: string;
@@ -348,40 +325,30 @@ async function fetchClipApiJson<T>(
       const waitMs =
         res.status === 429
           ? retryAfterMs ?? Math.min(6_000, 1_100 * 2 ** attempt)
-          : Math.min(3_200, 900 + attempt * 650);
+          : 850 * (attempt + 1);
       await new Promise((r) => setTimeout(r, waitMs));
-      if (looksHtml || res.status === 502 || res.status === 503 || res.status === 504) {
-        await fetch('/api/health', { cache: 'no-store' }).catch(() => null);
-      }
       continue;
     } catch (err) {
       if (attempt === attempts - 1) throw err;
-      await new Promise((r) => setTimeout(r, Math.min(3_200, 900 + attempt * 650)));
-      await fetch('/api/health', { cache: 'no-store' }).catch(() => null);
     }
+    await new Promise((r) => setTimeout(r, 850 * (attempt + 1)));
   }
 
   return { status: lastStatus, data: null, rawText: lastText };
 }
 
 export const useDriveStore = create<DriveStoreState>((set, get) => {
-  initDriveAuthCleanup(
-    () => {
-      set({
-        isConnected: false,
-        needsAuth: true,
-        userEmail: '',
-        userName: '',
-        userPhoto: null,
-        folderIds: null,
-        libraryItems: [],
-        serverSyncStatus: null,
-      });
-    },
-    () => {
-      void get().refreshServerSyncStatus();
-    }
-  );
+  initDriveAuthCleanup(() => {
+    set({
+      isConnected: false,
+      needsAuth: true,
+      userEmail: '',
+      userName: '',
+      userPhoto: null,
+      folderIds: null,
+      libraryItems: [],
+    });
+  });
 
   const handleDriveAuthFailure = (err: unknown): boolean => {
     if (err instanceof DriveAuthRequiredError) {
@@ -414,8 +381,6 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
     matchRecaps: [],
     movieRecapModalOpen: false,
     movieRecapSeed: null,
-    serverSyncStatus: null,
-    syncingOutbox: false,
 
     openMovieRecapModal: (seed = null) => {
       set({ movieRecapModalOpen: true, movieRecapSeed: seed });
@@ -447,12 +412,8 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
           userName: user.displayName,
           userPhoto: user.photoURL,
           authError: null,
-          serverSyncStatus: user.serverSyncStatus ?? get().serverSyncStatus,
         });
-        await Promise.all([
-          get().refreshDriveLibrary(),
-          get().refreshServerSyncStatus(),
-        ]);
+        await get().refreshDriveLibrary();
         return true;
       } catch (err) {
         set({
@@ -477,32 +438,6 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
         libraryItems: [],
         authError: null,
       });
-      void get().refreshServerSyncStatus();
-    },
-
-    refreshServerSyncStatus: async () => {
-      const status = await fetchServerDriveSyncStatus();
-      if (status) {
-        set({ serverSyncStatus: status });
-      }
-    },
-
-    flushServerOutbox: async () => {
-      set({ syncingOutbox: true });
-      try {
-        const res = await flushServerDriveSync();
-        if (res?.status) {
-          set({ serverSyncStatus: res.status });
-        } else {
-          await get().refreshServerSyncStatus();
-        }
-        if (res && res.flushed > 0 && getInMemoryDriveToken()) {
-          void get().refreshDriveLibrary();
-        }
-        return res ? { flushed: res.flushed, pendingCount: res.pendingCount } : null;
-      } finally {
-        set({ syncingOutbox: false });
-      }
     },
 
     refreshDriveLibrary: async () => {
@@ -805,7 +740,7 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         },
-        5
+        3
       );
 
       if (status >= 200 && status < 300 && data?.success && data.job) {
@@ -820,7 +755,7 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
       const errMsg =
         data?.error ||
         (looksHtml
-          ? 'El servidor se estaba reiniciando o actualizando en este momento. Espera unos segundos y pulsa Reintentar.'
+          ? 'Conexión temporalmente ocupada con el servidor. Inténtalo de nuevo en un momento.'
           : status >= 500
             ? 'El servidor de vídeo está ocupado en este momento. Inténtalo de nuevo.'
             : 'No se pudo iniciar la creación del resumen.');
@@ -846,22 +781,25 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
     },
 
     retryMovieRecapPart: async (jobId, partKey) => {
-      const { status, data } = await fetchClipApiJson<{
-        success?: boolean;
-        job?: MovieRecapJobClient;
-        error?: string;
-      }>(
-        `/api/clips/movie-recap/${encodeURIComponent(jobId)}/parts/${encodeURIComponent(partKey)}/retry`,
-        { method: 'POST' },
-        2
-      );
-      if (status >= 200 && status < 300 && data?.job) {
-        set((s) => ({
-          movieRecapJobs: s.movieRecapJobs.map((j) => (j.id === jobId ? data.job! : j)),
-        }));
-        return data.job;
+      try {
+        const { status, data } = await fetchClipApiJson<{
+          success?: boolean;
+          job?: MovieRecapJobClient;
+        }>(
+          `/api/clips/movie-recap/${encodeURIComponent(jobId)}/parts/${encodeURIComponent(partKey)}/retry`,
+          { method: 'POST' },
+          2
+        );
+        if (status >= 200 && status < 300 && data?.job) {
+          set((s) => ({
+            movieRecapJobs: s.movieRecapJobs.map((j) => (j.id === jobId ? data.job! : j)),
+          }));
+          return data.job;
+        }
+      } catch {
+        // ignore retry failure
       }
-      throw new Error(data?.error || 'No se pudo reintentar este capítulo.');
+      return null;
     },
 
     subscribeMovieRecapStream: (jobId, onUpdate) => {
@@ -891,17 +829,6 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
           const data = (await res.json().catch(() => null)) as { job?: MovieRecapJobClient } | null;
           if (data?.job && !closed) {
             applyJob(data.job);
-            if (
-              data.job.status === 'completed' ||
-              data.job.status === 'failed' ||
-              data.job.status === 'cancelled'
-            ) {
-              closed = true;
-              if (pollTimer !== null) {
-                window.clearInterval(pollTimer);
-                pollTimer = null;
-              }
-            }
           }
         } catch {
           // ignore transient poll error

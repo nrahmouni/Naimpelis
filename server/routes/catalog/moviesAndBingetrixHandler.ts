@@ -12,7 +12,6 @@ import {
 } from '../../extractors/httpHelpers.ts';
 import { probeAvailableLanguages } from '../../extractors/bingetrixMovidy.ts';
 import { scrapeGnulaCatalog } from '../../extractors/gnulaHdExtractor.ts';
-import { scrapeSeriesMetroCatalog } from '../../extractors/spanishSeriesExtractor.ts';
 import { scrapeMovidyCatalog } from '../../services/movidyCatalogService.ts';
 import {
   fetchVestDetailPage,
@@ -33,7 +32,6 @@ import {
   movieCatalogCache,
 } from '../../services/tmdbCatalogHelpers.ts';
 import {
-  getCuratedWarmProviderKidsMovies,
   getCuratedWarmProviderMovies,
   inferProviderQualityMeta,
   inferProviderTrackLang,
@@ -53,7 +51,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     const sort = String(req.query.sort || '').toLowerCase();
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || '1'), 10) || 1));
 
-    const mergedCacheKey = `merged-es-v14|${provider}|${category}|${sort}|${page}|${query}`;
+    const mergedCacheKey = `merged-es-v13|${provider}|${category}|${sort}|${page}|${query}`;
     const cachedMerged = movieCatalogCache.get(mergedCacheKey);
     if (cachedMerged && Date.now() - cachedMerged.ts < 5 * 60 * 1000) {
       return res.json({
@@ -113,27 +111,9 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         ),
       ]);
 
-    const scrapeSeriesMetroMoviesFast = () => {
-      if (STREAMING_PROVIDER_MAP[provider]) {
-        return Promise.resolve({ items: [] as any[], hasMore: false });
-      }
-      return Promise.race([
-        scrapeSeriesMetroCatalog({
-          mediaType: 'movie',
-          category: ANIME_PROVIDER_IDS.has(provider) ? 'anime' : category,
-          page,
-          query: searchQueryForScrapers,
-        }).catch(() => ({ items: [] as any[], hasMore: false })),
-        new Promise<{ items: any[]; hasMore: boolean }>((resolve) =>
-          setTimeout(() => resolve({ items: [], hasMore: false }), query ? 2200 : 2800)
-        ),
-      ]);
-    };
-
-    const [movidyData, gnulaData, seriesMetroData, tmdbData] = await Promise.all([
+    const [movidyData, gnulaData, tmdbData] = await Promise.all([
       scrapeMovidyMoviesFast(),
       scrapeGnulaMoviesFast(),
-      scrapeSeriesMetroMoviesFast(),
       fetchTmdbMovieCatalog({ lang: 'es-ES', category, sort, page, query: searchQueryForScrapers, provider }),
     ]);
 
@@ -214,28 +194,6 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
       if (kGn && seenNormTitles.has(kGn)) continue;
       if (kGn) seenNormTitles.add(kGn);
       combinedMovies.push(gn);
-    }
-
-    const filteredSmMovies = searchQueryForScrapers
-      ? seriesMetroData.items.filter(
-          (sm: any) => scoreTitleRelevance(sm.title, sm.originalTitle, searchQueryForScrapers) >= 65
-        )
-      : seriesMetroData.items;
-
-    for (const sm of filteredSmMovies) {
-      const existingSm = combinedMovies.find((m) =>
-        areTitlesStrictlyEqual(sm.title, [m.title, m.originalTitle, m.altTitle || ''].filter(Boolean))
-      );
-      if (existingSm) {
-        if (!existingSm.seriesMetroUrl && sm.seriesMetroUrl) {
-          existingSm.seriesMetroUrl = sm.seriesMetroUrl;
-        }
-        continue;
-      }
-      const kSm = normalizeTitleForMatch(sm.title);
-      if (kSm && seenNormTitles.has(kSm)) continue;
-      if (kSm) seenNormTitles.add(kSm);
-      combinedMovies.push(sm);
     }
 
     if (query) {
@@ -331,8 +289,6 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
 
       const warmMovies = searchQueryForScrapers
         ? searchWarmProviderCatalog(searchQueryForScrapers, 'movie', 40).movies
-        : category === 'kids'
-        ? getCuratedWarmProviderKidsMovies(48)
         : !query && provider === 'all'
         ? getCuratedWarmProviderMovies(48)
         : [];
@@ -397,18 +353,9 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
           quality: pQual.qualityLabel,
         });
       }
-
-      if (category === 'kids' && !query) {
-        combinedMovies.sort((a, b) => {
-          const aDirect = a.directPlaybackUrl ? 1 : 0;
-          const bDirect = b.directPlaybackUrl ? 1 : 0;
-          if (aDirect !== bDirect) return bDirect - aDirect;
-          return 0;
-        });
-      }
     }
 
-    const hasMore = Boolean(movidyData.hasMore || gnulaData.hasMore || seriesMetroData.hasMore || tmdbData.hasMore);
+    const hasMore = Boolean(movidyData.hasMore || gnulaData.hasMore || tmdbData.hasMore);
     movieCatalogCache.set(mergedCacheKey, {
       movies: combinedMovies,
       hasMore,

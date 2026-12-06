@@ -141,12 +141,7 @@ export function diffFootballMatchSnapshots(
       (g) => !prevIds.has(g.id || `${g.type}-${g.clock}-${g.playerName}`)
     );
 
-    if (
-      scoreIncreased ||
-      (nextGoals.length > prevGoals.length &&
-        newlyAddedGoals.length > 0 &&
-        nextHome + nextAway > 0)
-    ) {
+    if (scoreIncreased || (nextGoals.length > prevGoals.length && newlyAddedGoals.length > 0)) {
       const latestGoal =
         newlyAddedGoals[newlyAddedGoals.length - 1] || nextGoals[nextGoals.length - 1];
       const teamSide: 'home' | 'away' | 'neutral' =

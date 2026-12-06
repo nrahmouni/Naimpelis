@@ -113,21 +113,25 @@ export function createTrackAndQueuePlaybackHandlers(
     return fallbackMode || 'hls';
   };
 
-  const handleSelectTrack = async (trackIndex: number, resumeTimeSec: number) => {
+  const handleSelectTrack = async (
+    trackIndex: number,
+    resumeTimeSec: number,
+    selectOpts?: { isAutoFailover?: boolean }
+  ): Promise<boolean> => {
     if (!canChangeMedia) {
       showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
-      return;
+      return false;
     }
     const targetTrack = videoState.tracks[trackIndex];
-    if (!targetTrack) return;
+    if (!targetTrack) return false;
 
     if (targetTrack.resolverType === 'cloud_browser' && targetTrack.sourceUrl) {
       if (sessionMode === 'solo') {
         setExtractionError('El navegador Cloud HD requiere modo sala. Pulsa «Ver con amigos».');
-        return;
+        return false;
       }
       socketService.startCloudBrowser(targetTrack.sourceUrl, profileName);
-      return;
+      return true;
     }
 
     const resumeAt = videoState.isLive ? 0 : resumeTimeSec;
@@ -150,8 +154,57 @@ export function createTrackAndQueuePlaybackHandlers(
       );
       if (urlCheck.valid && urlCheck.normalizedUrl) {
         const chosenTrackUrl = urlCheck.normalizedUrl;
-        beginMediaExtraction();
+        const { reqSeq, signal } = beginMediaExtraction();
         clearExtractionSnapshot();
+        const shouldProbeLivePlaylist =
+          videoState.isLive &&
+          /^\/api\/(?:providers\/live|iptv\/live|belix\/stream)\//i.test(chosenTrackUrl);
+
+        if (shouldProbeLivePlaylist) {
+          showLanguageNotice({
+            type: 'connecting',
+            title: `⏳ Comprobando señal: ${targetTrack.label}`,
+            subtitle: 'Verificando que esté activa antes de cambiar...',
+          });
+          let probeOk = false;
+          let probeStatus = 0;
+          try {
+            const timeoutCtrl = new AbortController();
+            const timer = setTimeout(() => timeoutCtrl.abort(), 4_500);
+            signal.addEventListener('abort', () => timeoutCtrl.abort(), { once: true });
+            try {
+              const probeRes = await fetch(chosenTrackUrl, { signal: timeoutCtrl.signal });
+              probeStatus = probeRes.status;
+              if (probeRes.ok) {
+                const body = await probeRes.text();
+                probeOk = body.includes('#EXTM3U');
+              }
+            } finally {
+              clearTimeout(timer);
+            }
+          } catch {
+            probeOk = false;
+          }
+          if (reqSeq !== extractionReqSeqRef.current) return false;
+          if (!probeOk) {
+            isExtractingRef.current = false;
+            setIsExtracting(false);
+            if (!selectOpts?.isAutoFailover) {
+              const isBusySingleSlot =
+                probeStatus === 502 || probeStatus === 503 || /sult[\s-]*vo/i.test(targetTrack.label);
+              showLanguageNotice({
+                type: 'warning',
+                title: isBusySingleSlot
+                  ? `⚠️ Señal ocupada o sin emisión: ${targetTrack.label}`
+                  : `⚠️ Señal inactiva ahora mismo: ${targetTrack.label}`,
+                subtitle: isBusySingleSlot
+                  ? 'Este servidor tiene el límite de conexiones lleno o está caído. Probando alternativa...'
+                  : 'No responde en origen ahora mismo. Probando siguiente servidor...',
+              });
+            }
+            return false;
+          }
+        }
 
         isExtractingRef.current = false;
         setIsExtracting(false);
@@ -180,7 +233,7 @@ export function createTrackAndQueuePlaybackHandlers(
                 ).padStart(2, '0')})...`
               : 'Cargando señal HD...',
         });
-        return;
+        return true;
       }
     }
 
@@ -211,16 +264,18 @@ export function createTrackAndQueuePlaybackHandlers(
       });
       const res = await fetch(`/api/extract/stream?${params.toString()}`, { signal });
       const data = await res.json().catch(() => null);
-      if (reqSeq !== extractionReqSeqRef.current) return;
+      if (reqSeq !== extractionReqSeqRef.current) return false;
 
       if (!res.ok || !data?.success || !data?.streamUrl) {
         if (videoState.isLive) {
-          showLanguageNotice({
-            type: 'warning',
-            title: `⚠️ Señal no disponible: ${targetTrack.label}`,
-            subtitle: 'Mantenemos tu emisión actual. Puedes elegir otra señal manualmente.',
-          });
-          return;
+          if (!selectOpts?.isAutoFailover) {
+            showLanguageNotice({
+              type: 'warning',
+              title: `⚠️ Señal no disponible: ${targetTrack.label}`,
+              subtitle: 'Mantenemos tu emisión actual. Puedes elegir otra señal manualmente.',
+            });
+          }
+          return false;
         }
 
         const requestedLang = String(targetTrack.lang || '').toUpperCase();
@@ -251,7 +306,7 @@ export function createTrackAndQueuePlaybackHandlers(
           setTimeout(() => {
             void handleSelectTrack(adjustedBackupIdx, resumeAt);
           }, 10);
-          return;
+          return true;
         }
 
         const msg = `El servidor de "${targetTrack.label}" no responde ahora mismo.`;
@@ -261,14 +316,14 @@ export function createTrackAndQueuePlaybackHandlers(
           title: `Servidor caído: ${targetTrack.label}`,
           subtitle: 'Se ha ocultado la pista inactiva automáticamente.',
         });
-        return;
+        return false;
       }
 
       const nextMode = (data.mode || resolveTrackPlaybackMode(targetTrack, videoState.mode)) as PlaybackEngineMode;
       const streamValidation = normalizeAndValidateVideoSource(data.streamUrl, nextMode);
       if (!streamValidation.valid) {
         setExtractionError('La señal alternativa devolvió una URL no válida.');
-        return;
+        return false;
       }
 
       const updatedTracks = videoState.tracks.map((tr, idx) =>
@@ -300,8 +355,9 @@ export function createTrackAndQueuePlaybackHandlers(
           ? 'Abriendo señal en directo...'
           : 'Cargando audio en la sala...',
       });
+      return true;
     } catch (err: unknown) {
-      if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return;
+      if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return false;
       if (!videoState.isLive) {
         setExtractionError('Error al cambiar de fuente.');
       }
@@ -310,6 +366,7 @@ export function createTrackAndQueuePlaybackHandlers(
         title: `⚠️ Error al conectar ${targetTrack.label}`,
         subtitle: 'No se pudo conectar con ese servidor.',
       });
+      return false;
     } finally {
       if (reqSeq === extractionReqSeqRef.current) {
         isExtractingRef.current = false;
@@ -358,7 +415,6 @@ export function createTrackAndQueuePlaybackHandlers(
         failedMap.set(currentResolvedUrl, nowMs);
       }
       if (reason === 'signed_url_expired' && currentTrack?.resolvedStreamUrl) {
-        // Clear stale cached signed URL so re-selection re-resolves a fresh token
         setVideoState((prev) => ({
           ...prev,
           tracks: prev.tracks.map((tr, idx) =>
@@ -369,7 +425,11 @@ export function createTrackAndQueuePlaybackHandlers(
       if (isGoogleTvEnvironment()) {
         recordTvTrackFailure(videoState.title, currentRawUrl, reason);
       }
-      const deadHostKey = extractTrackHostKey(currentRawUrl);
+      // Never mark all same-origin /api/providers/live/ tracks as dead when only one specific provider stream ID fails
+      const isLocalProxyRoute =
+        currentRawUrl.startsWith('/') ||
+        /\/api\/(?:providers\/live|iptv\/live|belix\/stream|hls-proxy|dvb-live)\//i.test(currentRawUrl);
+      const deadHostKey = isLocalProxyRoute ? '' : extractTrackHostKey(currentRawUrl);
       if (deadHostKey) {
         for (const tr of videoState.tracks) {
           const normTrackUrl = normalizeFailureTrackUrl(tr.sourceUrl);
@@ -391,75 +451,84 @@ export function createTrackAndQueuePlaybackHandlers(
       }).catch(() => {});
     }
 
-    const failedSet = new Set<string>(failedMap.keys());
-    let nextIdx = -1;
-    if (videoState.isLive) {
-      nextIdx = pickBestCleanSatelliteTrackIndex(
-        videoState.tracks,
-        videoState.activeTrackIndex,
-        failedSet,
-        { title: videoState.title }
-      );
-      if (nextIdx === -1 && videoState.tracks.length > 1) {
-        const oldestBackup = videoState.tracks
-          .map((tr, idx) => ({
-            tr,
-            idx,
-            failedAt: failedMap!.get(normalizeFailureTrackUrl(tr.sourceUrl)) || 0,
-          }))
-          .filter(
-            ({ tr, idx }) =>
-              idx !== videoState.activeTrackIndex &&
-              Boolean(tr.sourceUrl) &&
-              tr.resolverType !== 'cloud_browser'
-          )
-          .sort((a, b) => a.failedAt - b.failedAt)[0];
-        if (oldestBackup) {
-          failedMap.delete(normalizeFailureTrackUrl(oldestBackup.tr.sourceUrl));
-          nextIdx = oldestBackup.idx;
-        }
-      }
-    } else {
-      nextIdx = pickNextVodBackupTrackIndex(
-        videoState.tracks,
-        videoState.activeTrackIndex,
-        failedSet
-      );
-    }
-
-    if (nextIdx === -1) {
-      if (!videoState.isLive) {
-        setIsExtracting(false);
-        isExtractingRef.current = false;
-        setExtractionError(
-          'Ninguno de los servidores disponibles respondió para este título. Prueba otra versión o título.'
-        );
-        showLanguageNotice({
-          type: 'error',
-          title: '⚠️ Sin servidores operativos',
-          subtitle: 'Se probaron todas las fuentes disponibles sin respuesta válida.',
-        });
-      }
-      return false;
-    }
-
-    const backupTrack = videoState.tracks[nextIdx];
     const resumeSec = videoState.isLive
       ? 0
       : Math.max(0, Math.floor(atSec ?? (videoState.currentTime || 0)));
 
-    showLanguageNotice({
-      type: 'warning',
-      title: videoState.isLive
-        ? '⚡ Pista 1080p alternativa activada'
-        : '⚡ Servidor alternativo activado',
-      subtitle: videoState.isLive
-        ? `Conmutando a ${backupTrack.label} para evitar cortes H.264.`
-        : `Probando automáticamente ${backupTrack.label}.`,
-    });
+    const maxAttempts = Math.min(4, Math.max(1, videoState.tracks.length - 1));
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const failedSet = new Set<string>(failedMap.keys());
+      let nextIdx = -1;
+      if (videoState.isLive) {
+        nextIdx = pickBestCleanSatelliteTrackIndex(
+          videoState.tracks,
+          videoState.activeTrackIndex,
+          failedSet
+        );
+        if (nextIdx === -1 && attempt === 0 && videoState.tracks.length > 1) {
+          const oldestBackup = videoState.tracks
+            .map((tr, idx) => ({
+              tr,
+              idx,
+              failedAt: failedMap!.get(normalizeFailureTrackUrl(tr.sourceUrl)) || 0,
+            }))
+            .filter(
+              ({ tr, idx }) =>
+                idx !== videoState.activeTrackIndex &&
+                Boolean(tr.sourceUrl) &&
+                tr.resolverType !== 'cloud_browser'
+            )
+            .sort((a, b) => a.failedAt - b.failedAt)[0];
+          if (oldestBackup) {
+            failedMap.delete(normalizeFailureTrackUrl(oldestBackup.tr.sourceUrl));
+            nextIdx = oldestBackup.idx;
+          }
+        }
+      } else {
+        nextIdx = pickNextVodBackupTrackIndex(
+          videoState.tracks,
+          videoState.activeTrackIndex,
+          failedSet
+        );
+      }
 
-    await handleSelectTrack(nextIdx, resumeSec);
-    return true;
+      if (nextIdx === -1) break;
+
+      const backupTrack = videoState.tracks[nextIdx];
+      showLanguageNotice({
+        type: 'warning',
+        title: videoState.isLive
+          ? '⚡ Pista 1080p alternativa activada'
+          : '⚡ Servidor alternativo activado',
+        subtitle: videoState.isLive
+          ? `Conmutando a ${backupTrack.label}...`
+          : `Probando automáticamente ${backupTrack.label}.`,
+      });
+
+      const switched = await handleSelectTrack(nextIdx, resumeSec, { isAutoFailover: true });
+      if (switched) {
+        return true;
+      }
+
+      const failedCandidateUrl = normalizeFailureTrackUrl(backupTrack?.sourceUrl);
+      if (failedCandidateUrl) {
+        failedMap.set(failedCandidateUrl, Date.now());
+      }
+    }
+
+    if (!videoState.isLive) {
+      setIsExtracting(false);
+      isExtractingRef.current = false;
+      setExtractionError(
+        'Ninguno de los servidores disponibles respondió para este título. Prueba otra versión o título.'
+      );
+    }
+    showLanguageNotice({
+      type: 'error',
+      title: '⚠️ Sin servidores adicionales operativos',
+      subtitle: 'Se probaron las fuentes alternativas disponibles.',
+    });
+    return false;
   };
 
   const handlePlayCustomUrl = async (

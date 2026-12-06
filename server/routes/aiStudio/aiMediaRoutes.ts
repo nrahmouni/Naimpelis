@@ -6,8 +6,6 @@ import {
   generateContentWithResilience,
   getGenAiClient,
   isAiFallbackEligibleError,
-  isPaidAiFeaturesEnabled,
-  isPaidAiGroundingEnabled,
   parseGeminiJson,
   sendAiEndpointError,
   type AllowedChatModel,
@@ -62,7 +60,7 @@ function collectGroundingSources(rawChunks: RawGroundingChunk[]): GroundingSourc
 export function registerAiMediaRoutes(app: Express): void {
   // Global AI rate limit protection per IP
   app.use('/api/ai', (req, res, next) => {
-    const { allowed, retryAfterSec } = checkAiIpRateLimit(req.ip || 'unknown', 15, 60_000);
+    const { allowed, retryAfterSec } = checkAiIpRateLimit(req.ip || 'unknown', 45, 60_000);
     if (!allowed) {
       res.setHeader('Retry-After', String(retryAfterSec));
       return res.status(429).json({
@@ -100,15 +98,11 @@ export function registerAiMediaRoutes(app: Express): void {
         return;
       }
 
-      const requestedModel = String(body.model || 'gemini-3.1-flash-lite') as AllowedChatModel;
-      const model: AllowedChatModel =
-        isPaidAiFeaturesEnabled() && ALLOWED_CHAT_MODELS.has(requestedModel)
-          ? requestedModel
-          : 'gemini-3.1-flash-lite';
-      const grounding =
-        isPaidAiGroundingEnabled() && (body.grounding === 'search' || body.grounding === 'maps')
-          ? body.grounding
-          : 'none';
+      const requestedModel = String(body.model || 'gemini-4-hydrogen') as AllowedChatModel;
+      const model: AllowedChatModel = ALLOWED_CHAT_MODELS.has(requestedModel)
+        ? requestedModel
+        : 'gemini-4-hydrogen';
+      const grounding = body.grounding === 'search' || body.grounding === 'maps' ? body.grounding : 'none';
       const contents: Content[] = cleanedMessages.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
 
       const config: Record<string, unknown> = {
@@ -223,7 +217,7 @@ export function registerAiMediaRoutes(app: Express): void {
         let searchBrief = '';
         let sources: GroundingSource[] = [];
 
-        if (!hasLiveTelemetry && isPaidAiGroundingEnabled()) {
+        if (!hasLiveTelemetry) {
           const searchPrompt = `Busca datos actuales, estado del partido, estadísticas clave, rachas recientes y jugadores determinantes del partido de fútbol ${homeTeam} vs ${awayTeam}${
             competition ? ` (${competition})` : ''
           }. Resume solo hechos y cifras reales brevemente.`;
@@ -271,7 +265,8 @@ export function registerAiMediaRoutes(app: Express): void {
           contents: telemetryLines,
           config: {
             systemInstruction: `Eres el analista jefe de datos de retransmisión estilo Opta / DAZN Beyond Stats en RiffanTV. Genera exactamente 3 o 4 cápsulas estadísticas de alto valor táctico en ${langLabel}. Usa exclusivamente las cifras proporcionadas o contrastadas; si un dato numérico exacto no está disponible en previa, destaca tendencias reales, duelos clave o ritmo del encuentro sin inventar estadísticas falsas. Conciso, profesional y con tono televisivo experto.`,
-            responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {

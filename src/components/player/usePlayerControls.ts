@@ -498,13 +498,15 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
         video.webkitEnterFullscreen();
         return;
       } catch {
-        // Fall through cleanly to CSS fullscreen stage if native call throws (e.g. before loadedmetadata)
+        // Fall through cleanly to unrotated full-bleed stage if native call throws (e.g. before loadedmetadata)
       }
     }
 
     const initialDims = readVisualViewportDims();
-    const shouldDefaultRotate =
-      preferCssStageOnly || isPhonePortraitDimensions(initialDims.w, initialDims.h);
+    // Only apply CSS 90deg rotation automatically when explicitly requested via the Rotate button
+    // (or native fullscreen succeeded without orientation lock). Never trap portrait Safari/iOS WebViews
+    // inside a clipped sideways CSS rotation on normal fullscreen tap.
+    const shouldDefaultRotate = Boolean(preferCssStageOnly) && isPhonePortraitDimensions(initialDims.w, initialDims.h);
     setForceLandscapeRotation(shouldDefaultRotate);
     setIsHorizontalFullscreen(true);
     setIsFullscreen(true);
@@ -513,7 +515,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     try {
       await requestElementFullscreen(container);
     } catch {
-      // Fallback: CSS Horizontal Fullscreen Stage is active bounded to visualViewport
+      // Fallback: CSS Fullscreen Stage is active bounded to visualViewport
     }
 
     try {

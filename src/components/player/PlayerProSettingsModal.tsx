@@ -631,6 +631,18 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                 </span>
               </span>
               <div className="flex items-center gap-1.5">
+                {activeSubId !== 'off' && (
+                  <button
+                    type="button"
+                    disabled={isTranslatingSub}
+                    onClick={handleTranslateSubtitles}
+                    className="min-h-[28px] px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-[10px] font-bold text-emerald-300 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    title="Traducir subtítulos activos a español con IA"
+                  >
+                    <Sparkles className="w-3 h-3 text-emerald-400" />
+                    <span>{isTranslatingSub ? 'Traduciendo...' : 'Traducir (IA)'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => subtitleFileInputRef.current?.click()}

@@ -2,28 +2,18 @@ import crypto from 'crypto';
 import { EventEmitter } from 'events';
 import { execFile } from 'child_process';
 import fs from 'fs';
-import http from 'http';
 import os from 'os';
 import path from 'path';
-import { Readable } from 'stream';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import { ENV } from '../config/env.ts';
 import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
-import {
-  generateContentWithResilience,
-  getGenAiClient,
-  isPaidAiFeaturesEnabled,
-  parseGeminiJson,
-} from '../routes/aiStudio/shared.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
-import { ensureRuntimeFfmpegBinaries } from '../routes/proxies/proxyUtils.ts';
 import {
   buildDrawtextFilter,
   compileHighlightsConcatTurbo,
   FFPROBE_BIN,
-  isBrowserSafeMp4Spec,
   LOGO_MARK_PATH,
   probeClipDurationSec,
   probeClipVideoSpec,
@@ -31,130 +21,6 @@ import {
   runFfmpegClipRenderWithTextFallback,
   sanitizeClipText,
 } from './clipFfmpegRenderer.ts';
-import { enqueueServerDriveUpload } from './serverGoogleDriveSync.ts';
-
-let cachedTtsClient: { apiKey: string; client: GoogleGenAI } | null = null;
-
-function getTtsGenAiClient(): GoogleGenAI {
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY no está configurada en el servidor.');
-  }
-  if (!cachedTtsClient || cachedTtsClient.apiKey !== apiKey) {
-    cachedTtsClient = {
-      apiKey,
-      client: new GoogleGenAI({
-        apiKey,
-        apiVersion: 'v1beta',
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      }),
-    };
-  }
-  return cachedTtsClient.client;
-}
-
-export function ensureWavHeaderBuffer(rawBytes: Buffer, mimeType?: string): Buffer {
-  if (rawBytes.length >= 12 && rawBytes.subarray(0, 4).toString('ascii') === 'RIFF') {
-    return rawBytes;
-  }
-  const rateMatch = String(mimeType || '').match(/rate=(\d+)/i);
-  const sampleRate = rateMatch ? Math.max(8000, Math.min(96000, Number(rateMatch[1]))) : 24000;
-  const channels = 1;
-  const bitsPerSample = 16;
-  const byteRate = sampleRate * channels * (bitsPerSample / 8);
-  const blockAlign = channels * (bitsPerSample / 8);
-  const dataSize = rawBytes.length;
-
-  const header = Buffer.alloc(44);
-  header.write('RIFF', 0, 'ascii');
-  header.writeUInt32LE(36 + dataSize, 4);
-  header.write('WAVE', 8, 'ascii');
-  header.write('fmt ', 12, 'ascii');
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(channels, 22);
-  header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(byteRate, 28);
-  header.writeUInt16LE(blockAlign, 32);
-  header.writeUInt16LE(bitsPerSample, 34);
-  header.write('data', 36, 'ascii');
-  header.writeUInt32LE(dataSize, 40);
-  return Buffer.concat([header, rawBytes]);
-}
-
-export async function synthesizeSpanishVoiceoverWav(params: {
-  text: string;
-  voiceName?: string;
-  style?: string;
-  signal?: AbortSignal;
-}): Promise<Buffer | null> {
-  if (!isPaidAiFeaturesEnabled()) return null;
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  const cleanText = String(params.text || '').trim();
-  if (!apiKey || !cleanText || params.signal?.aborted) return null;
-
-  const ttsAi = getTtsGenAiClient();
-  const voiceName = String(params.voiceName || 'Charon').trim() || 'Charon';
-  const style =
-    String(params.style || 'Warm cinematic narrator in neutral Spanish').trim() ||
-    'Warm cinematic narrator in neutral Spanish';
-
-  for (const model of ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'] as const) {
-    if (params.signal?.aborted) return null;
-    const timeoutSig = AbortSignal.timeout(11_000);
-    const attemptSig = params.signal ? AbortSignal.any([params.signal, timeoutSig]) : timeoutSig;
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      const ttsRes = await Promise.race([
-        ttsAi.models.generateContent({
-          model,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: cleanText,
-                  speechMetadata: { style },
-                } as Record<string, unknown>,
-              ],
-            },
-          ],
-          config: {
-            abortSignal: attemptSig,
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName },
-              },
-            },
-          },
-        }),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`Gemini TTS timeout (${model})`)), 11_500);
-        }),
-      ]);
-      const inline = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      if (!inline?.data) continue;
-      const raw = Buffer.from(inline.data, 'base64');
-      if (raw.length < 64) continue;
-      return ensureWavHeaderBuffer(raw, inline.mimeType);
-    } catch (err) {
-      logger.warn({ model, err: (err as Error)?.message }, 'gemini_tts_attempt_failed');
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-  }
-  return null;
-}
-
-export function isHlsCandidateUrl(streamUrl: string): boolean {
-  const clean = String(streamUrl || '').trim();
-  return /\.m3u8(?:[?#]|$)/i.test(clean) || /\/api\/(?:hls-proxy|vod-manifest)\b/i.test(clean);
-}
 
 const STORAGE_ROOT = process.env.MOVIE_RECAP_STORAGE_DIR
   ? path.resolve(process.env.MOVIE_RECAP_STORAGE_DIR)
@@ -198,17 +64,6 @@ export interface MovieRecapPartStatus {
   error?: string;
 }
 
-export type MovieRecapFailedStage =
-  | 'resolving'
-  | 'probe'
-  | 'keyframe_snap'
-  | 'hls_prefetch'
-  | 'scene_copy'
-  | 'scene_transcode'
-  | 'concat_part'
-  | 'concat_master'
-  | 'unknown';
-
 export interface MovieRecapJobRecord {
   id: string;
   tmdbId?: number;
@@ -232,11 +87,6 @@ export interface MovieRecapJobRecord {
   progressPct: number;
   statusMessage: string;
   error?: string;
-  failedStage?: MovieRecapFailedStage;
-  failureHttpStatus?: number;
-  failureFfmpegCode?: number;
-  failureCandidateLabel?: string;
-  failureDetail?: string;
   sourceDurationSec: number;
   totalTargetSec: number;
   createdAt: number;
@@ -402,93 +252,6 @@ export function normalizePartLayout(
   return resolveDefaultPartLayoutForDuration(durationMin);
 }
 
-export function scrubTechnicalDetail(raw: unknown): string {
-  const text = raw instanceof Error ? raw.message : String(raw || '');
-  return text
-    .replace(/https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/[^\s"']*)?/gi, '[proxy-local]')
-    .replace(/https?:\/\/([^/\s"']+)(?:\/[^\s"']*)?/gi, '[origen:$1]')
-    .replace(/(?:token|key|sig|signature|auth|url)=[^&\s"']+/gi, '[redacted]')
-    .replace(/\b127\.0\.0\.1(?::\d+)?\b/g, '[local]')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 240);
-}
-
-export class RecapStageError extends Error {
-  stage: MovieRecapFailedStage;
-  httpStatus?: number;
-  ffmpegCode?: number;
-  candidateLabel?: string;
-  detail?: string;
-
-  constructor(
-    stage: MovieRecapFailedStage,
-    message: string,
-    opts?: {
-      httpStatus?: number;
-      ffmpegCode?: number;
-      candidateLabel?: string;
-      detail?: string;
-    }
-  ) {
-    super(message);
-    this.name = 'RecapStageError';
-    this.stage = stage;
-    this.httpStatus = opts?.httpStatus;
-    this.ffmpegCode = opts?.ffmpegCode;
-    this.candidateLabel = opts?.candidateLabel;
-    this.detail = opts?.detail ? scrubTechnicalDetail(opts.detail) : scrubTechnicalDetail(message);
-  }
-}
-
-export function extractFfmpegFailureMeta(raw: unknown): {
-  httpStatus?: number;
-  ffmpegCode?: number;
-  detail: string;
-} {
-  const text = raw instanceof Error ? raw.message : String(raw || '');
-  const httpMatch = text.match(
-    /(?:http(?: error)?\s*[:=]?\s*|status(?: code)?\s*[:=]?\s*|returned\s+)(401|403|404|410|416|429|500|502|503|504)\b/i
-  );
-  const codeMatch = text.match(/exited(?:\s+with\s+code)?\s+(-?\d+)/i);
-  return {
-    httpStatus: httpMatch ? Number(httpMatch[1]) : undefined,
-    ffmpegCode: codeMatch ? Number(codeMatch[1]) : undefined,
-    detail: scrubTechnicalDetail(text),
-  };
-}
-
-export function extractRecapFailureDiagnostics(
-  err: unknown,
-  fallbackStage: MovieRecapFailedStage = 'unknown',
-  fallbackCandidateLabel?: string
-): {
-  failedStage: MovieRecapFailedStage;
-  failureHttpStatus?: number;
-  failureFfmpegCode?: number;
-  failureCandidateLabel?: string;
-  failureDetail: string;
-} {
-  if (err instanceof RecapStageError) {
-    const parsed = extractFfmpegFailureMeta(err.detail || err.message);
-    return {
-      failedStage: err.stage || fallbackStage,
-      failureHttpStatus: err.httpStatus ?? parsed.httpStatus,
-      failureFfmpegCode: err.ffmpegCode ?? parsed.ffmpegCode,
-      failureCandidateLabel: err.candidateLabel || fallbackCandidateLabel,
-      failureDetail: scrubTechnicalDetail(err.detail || err.message),
-    };
-  }
-  const parsed = extractFfmpegFailureMeta(err);
-  return {
-    failedStage: fallbackStage,
-    failureHttpStatus: parsed.httpStatus,
-    failureFfmpegCode: parsed.ffmpegCode,
-    failureCandidateLabel: fallbackCandidateLabel,
-    failureDetail: parsed.detail,
-  };
-}
-
 export function sanitizeUserFacingMovieRecapError(raw: unknown): string {
   const text = raw instanceof Error ? raw.message : String(raw || '');
   const low = text.toLowerCase();
@@ -497,12 +260,6 @@ export function sanitizeUserFacingMovieRecapError(raw: unknown): string {
   }
   if (/cancelled|cancelada|abort/i.test(low)) {
     return 'Generación cancelada por el usuario.';
-  }
-  if (/http(?: error)?\s*403|forbidden|access denied/i.test(low)) {
-    return 'El servidor de origen bloqueó el acceso temporal (403). Selecciona otra fuente o vuelve a cargarla en el Monitor.';
-  }
-  if (/timeout|timed out|etimedout/i.test(low)) {
-    return 'El servidor de vídeo tardó demasiado en responder durante el corte. Prueba otro espejo o usa el modo Turbo.';
   }
   if (
     /ffmpeg|ffprobe|libav|127\.0\.0\.1|502 bad gateway|503 service|econnrefused|etimedout|hls-proxy|http error \d{3}/i.test(
@@ -616,17 +373,10 @@ function getLocalOrigin(): string {
 function normalizePlayableUrl(rawUrl: string): string {
   const clean = String(rawUrl || '').trim();
   if (!clean) return '';
-  let url = clean;
-  if (url.startsWith('/api/')) {
-    url = `${getLocalOrigin()}${url}`;
+  if (clean.startsWith('/api/')) {
+    return `${getLocalOrigin()}${clean}`;
   }
-  if (
-    (url.includes('/api/providers/vod/') || url.includes('/api/providers/series-stream/')) &&
-    !url.includes('raw=1')
-  ) {
-    url += url.includes('?') ? '&raw=1' : '?raw=1';
-  }
-  return url;
+  return clean;
 }
 
 function isLocalLoopbackApiUrl(rawUrl: string): boolean {
@@ -643,41 +393,13 @@ function isLocalLoopbackApiUrl(rawUrl: string): boolean {
   }
 }
 
-function isAllowedLoopbackRecapUrl(rawUrl: string): boolean {
-  try {
-    const u = new URL(rawUrl);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-    if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') return false;
-    if (isLocalLoopbackApiUrl(rawUrl)) return true;
-    return Boolean(process.env.VITEST || process.env.NODE_ENV === 'test');
-  } catch {
-    return false;
-  }
-}
-
-export interface ResolvedRecapStreamCandidate {
+interface ResolvedRecapStreamCandidate {
   streamUrl: string;
-  headers: Record<string, string>;
   headersArgs: string[];
   resolvedLang: string;
-  candidateLabel: string;
 }
 
-function formatSafeCandidateLabel(rawUrl: string): string {
-  try {
-    const u = new URL(rawUrl);
-    if (u.pathname.startsWith('/api/')) {
-      return `proxy${u.pathname.replace(/[^a-z0-9/_-]/gi, '').slice(0, 28)}`;
-    }
-    const stem = u.pathname.split('/').filter(Boolean).pop() || '';
-    const safeStem = stem.replace(/[^a-z0-9._-]/gi, '').slice(0, 20);
-    return safeStem ? `${u.hostname}/${safeStem}` : u.hostname;
-  } catch {
-    return 'origen-video';
-  }
-}
-
-export function buildStreamCandidateFromUrl(
+function buildStreamCandidateFromUrl(
   rawUrl: string,
   preferLang: string,
   explicitHeaders?: Record<string, string>
@@ -685,21 +407,10 @@ export function buildStreamCandidateFromUrl(
   const finalUrl = normalizePlayableUrl(rawUrl);
   if (!finalUrl) return null;
   if (isLocalLoopbackApiUrl(finalUrl)) {
-    const ua =
-      explicitHeaders?.['User-Agent'] || explicitHeaders?.['user-agent'] || CHROME_UA;
-    const ref = explicitHeaders?.Referer || explicitHeaders?.referer || '';
-    const headers: Record<string, string> = { 'User-Agent': ua };
-    const headersArgs = ['-user_agent', ua];
-    if (ref) {
-      headers.Referer = ref;
-      headersArgs.push('-headers', `Referer: ${ref}\r\n`);
-    }
     return {
       streamUrl: finalUrl,
-      headers,
-      headersArgs,
+      headersArgs: ['-user_agent', CHROME_UA],
       resolvedLang: preferLang,
-      candidateLabel: formatSafeCandidateLabel(finalUrl),
     };
   }
   try {
@@ -714,244 +425,82 @@ export function buildStreamCandidateFromUrl(
       explicitHeaders?.['User-Agent'] ||
       explicitHeaders?.['user-agent'] ||
       getPreferredUpstreamUa(finalUrl);
-    const headers: Record<string, string> = {
-      'User-Agent': ua,
-      ...(ref ? { Referer: ref } : {}),
-    };
     const headersArgs = ['-user_agent', ua];
     if (ref) {
       headersArgs.push('-headers', `Referer: ${ref}\r\n`);
     }
     return {
       streamUrl: parsedFinal.href,
-      headers,
       headersArgs,
       resolvedLang: preferLang,
-      candidateLabel: formatSafeCandidateLabel(parsedFinal.href),
     };
   } catch {
     return null;
   }
 }
 
-function isLikelyHtmlBuffer(buf: Buffer): boolean {
-  if (!buf || buf.length === 0) return false;
-  const head = buf.subarray(0, 280).toString('utf8');
-  return /<!doctype|<html|<head|<title|502 bad gateway|404 not found|403 forbidden|access denied/i.test(
-    head
-  );
-}
-
-export async function probeRecapStreamCandidateHealth(
+async function probeRecapStreamCandidateHealth(
   cand: ResolvedRecapStreamCandidate,
   signal?: AbortSignal
 ): Promise<{
   healthy: boolean;
   hlsTimeline: HlsMovieTimeline | null;
   durationSec: number | null;
-  httpStatus?: number;
-  reason?: string;
 }> {
-  if (signal?.aborted) {
-    return { healthy: false, hlsTimeline: null, durationSec: null, reason: 'aborted' };
-  }
-
-  if (isHlsCandidateUrl(cand.streamUrl)) {
-    const parsedHls = await parseHlsMovieTimelineWithStatus(cand.streamUrl, cand.headers);
-    if (!parsedHls.timeline) {
-      return {
-        healthy: false,
-        hlsTimeline: null,
-        durationSec: null,
-        httpStatus: parsedHls.httpStatus,
-        reason: parsedHls.reason || 'hls_playlist_unavailable',
+  if (signal?.aborted) return { healthy: false, hlsTimeline: null, durationSec: null };
+  if (cand.streamUrl.includes('.m3u8') || cand.streamUrl.includes('/api/hls-proxy')) {
+    const timeline = await parseHlsMovieTimeline(cand.streamUrl).catch(() => null);
+    if (timeline && timeline.segments.length >= 4) {
+      // Probe first & middle segment to verify upstream actually serves media (avoids mid-job 502)
+      const firstSeg = timeline.segments[0];
+      const midSeg = timeline.segments[Math.floor(timeline.segments.length / 2)];
+      const [b1, b2] = await Promise.all([
+        fetchBinarySafe(firstSeg.url, timeline.headers, firstSeg.url.startsWith(getLocalOrigin())),
+        fetchBinarySafe(midSeg.url, timeline.headers, midSeg.url.startsWith(getLocalOrigin())),
+      ]);
+      const isRealMediaSegment = (b: Buffer | null): boolean => {
+        if (!b || b.length < 2048) return false;
+        const head = b.subarray(0, 256).toString('utf8');
+        if (/<!doctype|<html|<head|<title|502 bad gateway|404 not found/i.test(head)) return false;
+        return true;
       };
-    }
-    const timeline = parsedHls.timeline;
-    const len = timeline.segments.length;
-    const probeIndices = Array.from(
-      new Set([0, Math.floor(len * 0.45), Math.floor(len * 0.78)])
-    );
-    for (let i = 0; i < probeIndices.length; i += 1) {
-      if (signal?.aborted) {
-        return { healthy: false, hlsTimeline: null, durationSec: null, reason: 'aborted' };
-      }
-      const segIdx = probeIndices[i];
-      let res = await fetchBinaryWithStatus(
-        timeline.segments[segIdx].url,
-        timeline.headers,
-        timeline.segments[segIdx].url.startsWith(getLocalOrigin()),
-        9500,
-        undefined,
-        3
-      );
-      if (
-        (!res.ok || !res.data || res.data.length < 512 || res.contentType.includes('text/html') || isLikelyHtmlBuffer(res.data)) &&
-        segIdx + 1 < len
-      ) {
-        res = await fetchBinaryWithStatus(
-          timeline.segments[segIdx + 1].url,
-          timeline.headers,
-          timeline.segments[segIdx + 1].url.startsWith(getLocalOrigin()),
-          9500,
-          undefined,
-          2
-        );
-      }
-      if (!res.ok || !res.data || res.data.length < 512 || res.contentType.includes('text/html') || isLikelyHtmlBuffer(res.data)) {
+      if (isRealMediaSegment(b1) || isRealMediaSegment(b2)) {
         return {
-          healthy: false,
-          hlsTimeline: null,
-          durationSec: null,
-          httpStatus: res.status || undefined,
-          reason: `hls_segment_${segIdx}_unhealthy_${res.status || 'invalid'}`,
+          healthy: true,
+          hlsTimeline: timeline,
+          durationSec: timeline.totalDurationSec,
         };
       }
-    }
-    return {
-      healthy: true,
-      hlsTimeline: timeline,
-      durationSec: timeline.totalDurationSec,
-    };
-  }
-
-  // Initial byte-range probe with adequate 6.5s timeout for video CDNs/proxies
-  const headRange = await fetchBinaryWithStatus(
-    cand.streamUrl,
-    cand.headers,
-    cand.streamUrl.startsWith(getLocalOrigin()),
-    6500,
-    'bytes=0-2047',
-    2
-  );
-  if (!headRange.ok || !headRange.data || headRange.contentType.includes('text/html') || isLikelyHtmlBuffer(headRange.data)) {
-    return {
-      healthy: false,
-      hlsTimeline: null,
-      durationSec: null,
-      httpStatus: headRange.status || undefined,
-      reason: `head_range_failed_${headRange.status || 'network'}`,
-    };
-  }
-
-  const probeDurRes = await probeRemoteStreamDurationDetailed(cand.streamUrl, cand.headersArgs);
-  const dur = probeDurRes.durationSec;
-  if (dur !== null && dur < 60) {
-    return {
-      healthy: false,
-      hlsTimeline: null,
-      durationSec: null,
-      reason: `duration_too_short_${Math.round(dur)}s`,
-    };
-  }
-
-  const totalMatch = headRange.contentRange.match(/\/(\d+)$/);
-  const totalBytes = totalMatch ? Number(totalMatch[1]) : headRange.contentLength;
-
-  if (totalBytes > 8192) {
-    const isLocalStream = cand.streamUrl.startsWith(getLocalOrigin());
-    // 1) Sustained chunk check near 15% of file to catch broken/throttled byte-range mirrors early
-    const qOffset = Math.max(2048, Math.floor(totalBytes * 0.15));
-    const qExpectedLen = Math.min(65536, Math.max(1024, totalBytes - qOffset));
-    const qEnd = Math.min(totalBytes - 1, qOffset + qExpectedLen - 1);
-    const sustainedRange = await fetchBinaryWithStatus(
-      cand.streamUrl,
-      cand.headers,
-      isLocalStream,
-      8500,
-      `bytes=${qOffset}-${qEnd}`,
-      2
-    );
-    if (
-      (sustainedRange.status !== 206 && sustainedRange.status !== 200) ||
-      !sustainedRange.data ||
-      sustainedRange.data.length === 0 ||
-      sustainedRange.contentType.includes('text/html') ||
-      isLikelyHtmlBuffer(sustainedRange.data)
-    ) {
-      return {
-        healthy: false,
-        hlsTimeline: null,
-        durationSec: null,
-        httpStatus: sustainedRange.status || undefined,
-        reason: `sustained_range_seek_failed_${sustainedRange.status || 'no_data'}`,
-      };
-    }
-
-    // 2) Mid-file 55% byte-range parity check
-    const midOffset = Math.max(2048, Math.floor(totalBytes * 0.55));
-    const midEnd = Math.min(totalBytes - 1, midOffset + 2047);
-    const midRange = await fetchBinaryWithStatus(
-      cand.streamUrl,
-      cand.headers,
-      isLocalStream,
-      7500,
-      `bytes=${midOffset}-${midEnd}`,
-      2
-    );
-    if (
-      (midRange.status !== 206 && midRange.status !== 200) ||
-      !midRange.data ||
-      midRange.data.length === 0 ||
-      midRange.contentType.includes('text/html') ||
-      isLikelyHtmlBuffer(midRange.data)
-    ) {
-      return {
-        healthy: false,
-        hlsTimeline: null,
-        durationSec: null,
-        httpStatus: midRange.status || undefined,
-        reason: `mid_range_seek_failed_${midRange.status || 'no_data'}`,
-      };
+      return { healthy: false, hlsTimeline: null, durationSec: null };
     }
   }
-
-  if (dur && dur >= 60) {
+  const dur = await probeRemoteStreamDurationSec(cand.streamUrl, cand.headersArgs);
+  if (dur && dur > 120) {
     return { healthy: true, hlsTimeline: null, durationSec: dur };
   }
-  if (totalBytes > 20 * 1024 * 1024) {
-    return { healthy: true, hlsTimeline: null, durationSec: dur };
+  // Quick HTTP byte-range check for direct MP4/MKV streams when ffprobe times out
+  try {
+    const r = await fetch(cand.streamUrl, {
+      headers: { Range: 'bytes=0-2047', 'User-Agent': CHROME_UA },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (r.ok || r.status === 206) {
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('text/html')) {
+        return { healthy: true, hlsTimeline: null, durationSec: null };
+      }
+    }
+  } catch {
+    // unhealthy
   }
-
-  return {
-    healthy: false,
-    hlsTimeline: null,
-    durationSec: null,
-    httpStatus: probeDurRes.httpStatus,
-    reason: dur === null ? 'ffprobe_duration_missing_and_small_file' : 'unhealthy_stream',
-  };
+  return { healthy: false, hlsTimeline: null, durationSec: null };
 }
 
-export interface ExtractedTrackInput {
-  id?: string;
-  label?: string;
-  lang?: string;
-  sourceUrl?: string;
-  resolvedStreamUrl?: string;
-  streamUrl?: string;
-  url?: string;
-  resolverType?: string;
-  headers?: Record<string, string>;
-}
-
-export function buildOrderedRecapCandidatesFromExtraction(opts: {
-  directUrl?: string;
-  preferLang?: string;
-  title: string;
-  extracted?: {
-    streamUrl?: string;
-    resolvedLang?: string;
-    headers?: Record<string, string>;
-    tracks?: ExtractedTrackInput[];
-  } | null;
-  preplay?: {
-    success?: boolean;
-    resolvedStreamUrl?: string;
-    backupStreamUrl?: string | null;
-    healthyBackupUrls?: string[];
-  } | null;
-}): ResolvedRecapStreamCandidate[] {
-  const preferLang = String(opts.preferLang || 'ES').toUpperCase();
+async function resolveMovieStreamCandidatesForRecap(
+  params: StartMovieRecapParams,
+  signal?: AbortSignal
+): Promise<ResolvedRecapStreamCandidate[]> {
+  if (signal?.aborted) return [];
   const candidates: ResolvedRecapStreamCandidate[] = [];
   const seenUrls = new Set<string>();
   const pushCandidate = (c: ResolvedRecapStreamCandidate | null) => {
@@ -960,109 +509,16 @@ export function buildOrderedRecapCandidatesFromExtraction(opts: {
     candidates.push(c);
   };
 
-  const rawDirect = String(opts.directUrl || '').trim();
+  const rawDirect = String(params.directUrl || '').trim();
   if (rawDirect) {
-    pushCandidate(buildStreamCandidateFromUrl(rawDirect, preferLang));
+    pushCandidate(buildStreamCandidateFromUrl(rawDirect, params.preferLang || 'ES'));
   }
-
-  const tracks = Array.isArray(opts.extracted?.tracks) ? opts.extracted.tracks : [];
-  const resolveHeadersForUrl = (targetUrl: string): Record<string, string> | undefined => {
-    const matched = tracks.find((t) => {
-      const candidatesForTrack = [t.resolvedStreamUrl, t.sourceUrl, t.streamUrl, t.url].filter(
-        Boolean
-      ) as string[];
-      return candidatesForTrack.some(
-        (trUrl) => trUrl === targetUrl || targetUrl.includes(encodeURIComponent(trUrl))
-      );
-    });
-    return matched?.headers || opts.extracted?.headers;
-  };
-
-  const trackUrlOf = (t: ExtractedTrackInput): string =>
-    String(t.resolvedStreamUrl || t.sourceUrl || t.streamUrl || t.url || '').trim();
-
-  // 1) If primary extracted stream matches preferred language (or HLS), prioritize it ahead of fallback foreign MKVs
-  const primaryStream = String(opts.extracted?.streamUrl || '').trim();
-  const primaryLang = String(opts.extracted?.resolvedLang || preferLang).toUpperCase();
-  if (primaryStream && (primaryLang === preferLang || isHlsCandidateUrl(primaryStream))) {
-    pushCandidate(
-      buildStreamCandidateFromUrl(primaryStream, primaryLang, opts.extracted?.headers)
-    );
-  }
-
-  // 2) Add tracks matching requested language first (e.g. ES Movidy HLS ahead of AR/FR MKVs)
-  for (const tr of tracks) {
-    const trUrl = trackUrlOf(tr);
-    const trLang = String(tr.lang || opts.extracted?.resolvedLang || preferLang).toUpperCase();
-    if (trUrl && trLang === preferLang) {
-      pushCandidate(
-        buildStreamCandidateFromUrl(trUrl, trLang, tr.headers || opts.extracted?.headers)
-      );
-    }
-  }
-
-  // 3) Verified preplay primary & healthy backups
-  if (opts.preplay?.success) {
-    if (opts.preplay.resolvedStreamUrl) {
-      pushCandidate(
-        buildStreamCandidateFromUrl(
-          opts.preplay.resolvedStreamUrl,
-          preferLang,
-          resolveHeadersForUrl(opts.preplay.resolvedStreamUrl)
-        )
-      );
-    }
-    if (opts.preplay.backupStreamUrl) {
-      pushCandidate(
-        buildStreamCandidateFromUrl(
-          opts.preplay.backupStreamUrl,
-          preferLang,
-          resolveHeadersForUrl(opts.preplay.backupStreamUrl)
-        )
-      );
-    }
-    if (Array.isArray(opts.preplay.healthyBackupUrls)) {
-      for (const u of opts.preplay.healthyBackupUrls) {
-        pushCandidate(buildStreamCandidateFromUrl(u, preferLang, resolveHeadersForUrl(u)));
-      }
-    }
-  }
-
-  // 4) Remaining primary stream & fallback language/mirror tracks
-  if (primaryStream) {
-    pushCandidate(
-      buildStreamCandidateFromUrl(primaryStream, primaryLang, opts.extracted?.headers)
-    );
-  }
-  for (const tr of tracks) {
-    const trUrl = trackUrlOf(tr);
-    if (trUrl) {
-      pushCandidate(
-        buildStreamCandidateFromUrl(
-          trUrl,
-          tr.lang || opts.extracted?.resolvedLang || preferLang,
-          tr.headers || opts.extracted?.headers
-        )
-      );
-    }
-  }
-
-  return candidates;
-}
-
-export async function resolveMovieStreamCandidatesForRecap(
-  params: StartMovieRecapParams,
-  signal?: AbortSignal
-): Promise<ResolvedRecapStreamCandidate[]> {
-  if (signal?.aborted) return [];
-  const preferLang = String(params.preferLang || 'ES').toUpperCase();
 
   const qs = new URLSearchParams({
     mediaType: 'movie',
     title: params.title,
-    preferLang,
+    preferLang: params.preferLang || 'ES',
     directOnly: '1',
-    prefetch: '1',
   });
   if (params.tmdbId && params.tmdbId > 0) qs.set('tmdbId', String(params.tmdbId));
   if (params.origTitle) qs.set('origTitle', params.origTitle);
@@ -1073,7 +529,7 @@ export async function resolveMovieStreamCandidatesForRecap(
   if (params.directUrl) qs.set('directUrl', params.directUrl);
 
   const tryExtract = async (query: URLSearchParams) => {
-    const timeoutSig = AbortSignal.timeout(15_000);
+    const timeoutSig = AbortSignal.timeout(22_000);
     const mergedSig = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
     const res = await fetch(`${getLocalOrigin()}/api/extract/stream?${query.toString()}`, {
       headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
@@ -1085,82 +541,44 @@ export async function resolveMovieStreamCandidatesForRecap(
       streamUrl?: string;
       resolvedLang?: string;
       headers?: Record<string, string>;
-      tracks?: ExtractedTrackInput[];
+      tracks?: Array<{
+        url?: string;
+        streamUrl?: string;
+        lang?: string;
+        headers?: Record<string, string>;
+      }>;
     } | null;
   };
 
   let extracted = await tryExtract(qs).catch(() => null);
   if ((!extracted || !extracted.streamUrl) && !signal?.aborted) {
     qs.delete('directOnly');
-    qs.delete('movidyUrl');
     extracted = await tryExtract(qs).catch(() => null);
   }
-  if (
-    (!extracted || !extracted.streamUrl) &&
-    params.origTitle &&
-    params.origTitle.trim().toLowerCase() !== params.title.trim().toLowerCase() &&
-    !signal?.aborted
-  ) {
-    const origQs = new URLSearchParams(qs);
-    origQs.set('title', params.origTitle.trim());
-    const origExtracted = await tryExtract(origQs).catch(() => null);
-    if (origExtracted && (origExtracted.streamUrl || (origExtracted.tracks && origExtracted.tracks.length > 0))) {
-      extracted = origExtracted;
-    }
+  if (extracted?.streamUrl) {
+    pushCandidate(
+      buildStreamCandidateFromUrl(
+        extracted.streamUrl,
+        extracted.resolvedLang || params.preferLang || 'ES',
+        extracted.headers
+      )
+    );
   }
-
-  let preData: {
-    success?: boolean;
-    resolvedStreamUrl?: string;
-    backupStreamUrl?: string | null;
-    healthyBackupUrls?: string[];
-  } | null = null;
-
-  const hasExtractedHls = Boolean(
-    (extracted?.streamUrl && isHlsCandidateUrl(extracted.streamUrl)) ||
-      (Array.isArray(extracted?.tracks) &&
-        extracted.tracks.some((t) => Boolean(t.resolvedStreamUrl && isHlsCandidateUrl(t.resolvedStreamUrl))))
-  );
-
-  if (Array.isArray(extracted?.tracks) && extracted.tracks.length > 0) {
-    try {
-      const preplayRes = await fetch(`${getLocalOrigin()}/api/verify/preplay`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          channelName: params.title,
-          preferLang,
-          tracks: extracted.tracks.map((t, idx) => {
-            const bestUrl = String(t.resolvedStreamUrl || t.sourceUrl || t.streamUrl || t.url || '').trim();
-            return {
-              id: t.id || `track_${idx}`,
-              label: t.label || params.title,
-              lang: t.lang || preferLang,
-              sourceUrl: bestUrl,
-              resolverType:
-                t.resolvedStreamUrl && isHlsCandidateUrl(t.resolvedStreamUrl)
-                  ? 'direct_hls'
-                  : t.resolverType || 'direct_mp4',
-            };
-          }),
-        }),
-        signal: AbortSignal.timeout(hasExtractedHls ? 5_000 : 9_000),
-      });
-      if (preplayRes.ok) {
-        preData = (await preplayRes.json().catch(() => null)) as typeof preData;
+  if (Array.isArray(extracted?.tracks)) {
+    for (const tr of extracted.tracks.slice(0, 6)) {
+      const trUrl = tr.url || tr.streamUrl;
+      if (trUrl) {
+        pushCandidate(
+          buildStreamCandidateFromUrl(
+            trUrl,
+            tr.lang || extracted?.resolvedLang || params.preferLang || 'ES',
+            tr.headers || extracted?.headers
+          )
+        );
       }
-    } catch {
-      // ignore preplay error, fall through to extracted URLs
     }
   }
-
-  return buildOrderedRecapCandidatesFromExtraction({
-    directUrl: params.directUrl,
-    preferLang,
-    title: params.title,
-    extracted,
-    preplay: preData,
-  });
+  return candidates;
 }
 
 async function resolveMovieStreamForRecap(
@@ -1171,56 +589,25 @@ async function resolveMovieStreamForRecap(
   return candidates[0] || null;
 }
 
-function probeRemoteStreamDurationDetailed(
-  streamUrl: string,
-  headersArgs: string[]
-): Promise<{ durationSec: number | null; httpStatus?: number }> {
+function probeRemoteStreamDurationSec(streamUrl: string, headersArgs: string[]): Promise<number | null> {
   return new Promise((resolve) => {
-    const isHttp = /^https?:\/\//i.test(streamUrl);
     const args = [
       '-v',
       'error',
       ...headersArgs,
-      ...(isHttp
-        ? [
-            '-reconnect',
-            '1',
-            '-reconnect_streamed',
-            '1',
-            '-reconnect_delay_max',
-            '4',
-            '-rw_timeout',
-            '10000000',
-          ]
-        : []),
       '-show_entries',
       'format=duration',
       '-of',
       'default=nw=1:nk=1',
       streamUrl,
     ];
-    if (!FFPROBE_BIN.includes('/')) {
-      void ensureRuntimeFfmpegBinaries().then(() => {
-        execFile(FFPROBE_BIN, args, { timeout: 15_000 }, (err, stdout, stderr) => {
-          if (err) {
-            const meta = extractFfmpegFailureMeta(`${err.message} ${String(stderr || '')}`);
-            resolve({ durationSec: null, httpStatus: meta.httpStatus });
-            return;
-          }
-          const val = Number.parseFloat(String(stdout || '').trim());
-          resolve({ durationSec: Number.isFinite(val) && val > 30 ? val : null });
-        });
-      });
-      return;
-    }
-    execFile(FFPROBE_BIN, args, { timeout: 15_000 }, (err, stdout, stderr) => {
+    execFile(FFPROBE_BIN, args, { timeout: 12_000 }, (err, stdout) => {
       if (err) {
-        const meta = extractFfmpegFailureMeta(`${err.message} ${String(stderr || '')}`);
-        resolve({ durationSec: null, httpStatus: meta.httpStatus });
+        resolve(null);
         return;
       }
       const val = Number.parseFloat(String(stdout || '').trim());
-      resolve({ durationSec: Number.isFinite(val) && val > 30 ? val : null });
+      resolve(Number.isFinite(val) && val > 60 ? val : null);
     });
   });
 }
@@ -1229,16 +616,6 @@ interface HlsMovieSegment {
   url: string;
   startSec: number;
   durationSec: number;
-  mediaSequence?: number;
-  keyUri?: string;
-  keyIvHex?: string;
-}
-
-interface HlsAudioTrackTimeline {
-  initUrl: string | null;
-  segments: HlsMovieSegment[];
-  isLocal: boolean;
-  language?: string;
 }
 
 interface HlsMovieTimeline {
@@ -1247,380 +624,128 @@ interface HlsMovieTimeline {
   totalDurationSec: number;
   headers: Record<string, string>;
   isLocal: boolean;
-  audioTimeline?: HlsAudioTrackTimeline | null;
 }
 
-function buildHlsAes128IvBuffer(ivHex: string | undefined, mediaSequence: number): Buffer {
-  if (ivHex) {
-    const clean = ivHex.replace(/^0x/i, '').trim();
-    if (/^[0-9a-f]+$/i.test(clean)) {
-      const padded = clean.padStart(32, '0').slice(-32);
-      return Buffer.from(padded, 'hex');
+async function fetchTextSafe(
+  url: string,
+  headers: Record<string, string>,
+  isLocal: boolean
+): Promise<{ text: string; finalUrl: string } | null> {
+  if (!isLocal) {
+    const check = await validateSafeOutboundUrl(url).catch(() => ({ safe: false as const }));
+    if (check.safe) {
+      const r = await streamingFetch(check.url.href, { headers, timeoutMs: 5500 });
+      if (!r.ok) return null;
+      return { text: await r.text(), finalUrl: r.url || check.url.href };
     }
   }
-  const iv = Buffer.alloc(16, 0);
-  const seqBig = BigInt(Math.max(0, Math.floor(mediaSequence)));
-  iv.writeBigUInt64BE(seqBig, 8);
-  return iv;
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(5500) });
+  if (!r.ok) return null;
+  return { text: await r.text(), finalUrl: r.url || url };
 }
 
-function decryptAes128HlsSegment(encrypted: Buffer, keyBuf: Buffer, ivBuf: Buffer): Buffer {
-  const decipher = crypto.createDecipheriv('aes-128-cbc', keyBuf, ivBuf);
-  return Buffer.concat([decipher.update(encrypted), decipher.final()]);
-}
-
-interface FetchBinaryResult {
-  ok: boolean;
-  status: number;
-  data: Buffer | null;
-  contentType: string;
-  contentRange: string;
-  contentLength: number;
-}
-
-async function fetchWithOutboundPolicy(
+async function fetchBinarySafe(
   url: string,
   headers: Record<string, string>,
-  isLocal: boolean,
-  timeoutMs: number
-): Promise<Response | null> {
-  if (isLocal || isAllowedLoopbackRecapUrl(url)) {
-    return fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
-  }
-  const check = await validateSafeOutboundUrl(url).catch(() => ({ safe: false as const }));
-  if (!check.safe) {
-    return null;
-  }
-  return streamingFetch(check.url.href, { headers, timeoutMs });
-}
-
-async function fetchTextSafeWithStatus(
-  url: string,
-  headers: Record<string, string>,
-  isLocal: boolean,
-  timeoutMs = 7000,
-  maxAttempts = 3
-): Promise<{ ok: boolean; status: number; text: string; finalUrl: string }> {
-  let lastStatus = 0;
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    try {
-      const r = await fetchWithOutboundPolicy(url, headers, isLocal, timeoutMs);
-      if (!r) return { ok: false, status: 403, text: '', finalUrl: url };
-      const text = await r.text();
-      if (r.ok) {
-        return { ok: true, status: r.status, text, finalUrl: r.url || url };
-      }
-      lastStatus = r.status;
-      if ((r.status === 429 || r.status === 502 || r.status === 503 || r.status === 504) && attempt + 1 < maxAttempts) {
-        await new Promise((res) => setTimeout(res, 250 * (attempt + 1)));
-        continue;
-      }
-      return { ok: false, status: r.status, text, finalUrl: r.url || url };
-    } catch {
-      if (attempt + 1 < maxAttempts) {
-        await new Promise((res) => setTimeout(res, 250 * (attempt + 1)));
-        continue;
-      }
-    }
-  }
-  return { ok: false, status: lastStatus, text: '', finalUrl: url };
-}
-
-async function fetchBinaryWithStatus(
-  url: string,
-  headers: Record<string, string>,
-  isLocal: boolean,
-  timeoutMs = 10_500,
-  rangeHeader?: string,
-  maxAttempts = 3
-): Promise<FetchBinaryResult> {
-  const reqHeaders = rangeHeader ? { ...headers, Range: rangeHeader } : headers;
-  let lastStatus = 0;
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    try {
-      const r = await fetchWithOutboundPolicy(url, reqHeaders, isLocal, timeoutMs);
-      if (!r) {
-        return { ok: false, status: 403, data: null, contentType: '', contentRange: '', contentLength: 0 };
-      }
-      const contentType = (r.headers.get('content-type') || '').toLowerCase();
-      const contentRange = r.headers.get('content-range') || '';
-      const contentLength = Number(r.headers.get('content-length') || 0);
-      if (!r.ok && r.status !== 206) {
-        lastStatus = r.status;
-        if ((r.status === 429 || r.status === 502 || r.status === 503 || r.status === 504) && attempt + 1 < maxAttempts) {
-          await new Promise((res) => setTimeout(res, 280 * (attempt + 1)));
-          continue;
-        }
-        return {
-          ok: false,
-          status: r.status,
-          data: null,
-          contentType,
-          contentRange,
-          contentLength,
-        };
-      }
+  isLocal: boolean
+): Promise<Buffer | null> {
+  if (!isLocal) {
+    const check = await validateSafeOutboundUrl(url).catch(() => ({ safe: false as const }));
+    if (check.safe) {
+      const r = await streamingFetch(check.url.href, { headers, timeoutMs: 8500 });
+      if (!r.ok) return null;
       const ab = await r.arrayBuffer();
-      if (ab.byteLength === 0 || ab.byteLength > 32 * 1024 * 1024) {
-        if (attempt + 1 < maxAttempts) {
-          await new Promise((res) => setTimeout(res, 280 * (attempt + 1)));
-          continue;
-        }
-        return {
-          ok: false,
-          status: r.status,
-          data: null,
-          contentType,
-          contentRange,
-          contentLength,
-        };
-      }
-      return {
-        ok: true,
-        status: r.status,
-        data: Buffer.from(ab),
-        contentType,
-        contentRange,
-        contentLength,
-      };
-    } catch {
-      if (attempt + 1 < maxAttempts) {
-        await new Promise((res) => setTimeout(res, 280 * (attempt + 1)));
-        continue;
-      }
+      if (ab.byteLength === 0 || ab.byteLength > 20 * 1024 * 1024) return null;
+      return Buffer.from(ab);
     }
   }
-  return { ok: false, status: lastStatus, data: null, contentType: '', contentRange: '', contentLength: 0 };
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(8500) });
+  if (!r.ok) return null;
+  const ab = await r.arrayBuffer();
+  if (ab.byteLength === 0 || ab.byteLength > 20 * 1024 * 1024) return null;
+  return Buffer.from(ab);
 }
 
-async function parseHlsMovieTimelineWithStatus(
-  streamUrl: string,
-  candidateHeaders?: Record<string, string>
-): Promise<{ timeline: HlsMovieTimeline | null; httpStatus?: number; reason?: string }> {
-  if (!isHlsCandidateUrl(streamUrl)) {
-    return { timeline: null, reason: 'not_hls' };
+async function parseHlsMovieTimeline(streamUrl: string): Promise<HlsMovieTimeline | null> {
+  if (!streamUrl.includes('.m3u8') && !streamUrl.includes('/api/hls-proxy')) {
+    return null;
   }
   const isLocal = streamUrl.startsWith(getLocalOrigin());
   const headers: Record<string, string> = {
-    'User-Agent':
-      candidateHeaders?.['User-Agent'] ||
-      candidateHeaders?.['user-agent'] ||
-      getPreferredUpstreamUa(streamUrl),
+    'User-Agent': getPreferredUpstreamUa(streamUrl),
     Accept: '*/*',
   };
-  const resolvedRef =
-    candidateHeaders?.Referer ||
-    candidateHeaders?.referer ||
-    (!isLocal ? resolveKnownUpstreamReferer(streamUrl) || `${new URL(streamUrl).origin}/` : '');
-  if (resolvedRef) {
-    headers.Referer = resolvedRef;
-    try {
-      headers.Origin = new URL(resolvedRef).origin;
-    } catch {
-      // ignore invalid referer
-    }
+  if (!isLocal) {
+    headers.Referer = resolveKnownUpstreamReferer(streamUrl) || `${new URL(streamUrl).origin}/`;
   }
 
   try {
-    let cur = await fetchTextSafeWithStatus(streamUrl, headers, isLocal);
-    if (!cur.ok || !cur.text.includes('#EXTM3U')) {
-      return {
-        timeline: null,
-        httpStatus: cur.status || undefined,
-        reason: cur.ok ? 'invalid_m3u8_header' : `hls_manifest_http_${cur.status || 'err'}`,
-      };
-    }
-
-    let audioTrackUri: string | null = null;
-    let audioTrackLang: string | undefined;
+    let cur = await fetchTextSafe(streamUrl, headers, isLocal);
+    if (!cur || !cur.text.includes('#EXTM3U')) return null;
 
     if (cur.text.includes('#EXT-X-STREAM-INF')) {
       const lines = cur.text.split(/\r?\n/).map((l) => l.trim());
-      // Parse any demuxed audio renditions (#EXT-X-MEDIA:TYPE=AUDIO,...)
-      const audioRenditions: Array<{
-        groupId: string;
-        uri: string;
-        lang: string;
-        name: string;
-        isDefault: boolean;
-        autoSelect: boolean;
-      }> = [];
-      for (const l of lines) {
-        if (!l.startsWith('#EXT-X-MEDIA:')) continue;
-        if (!/TYPE=AUDIO/i.test(l)) continue;
-        const uriM = l.match(/URI="([^"]+)"/i);
-        if (!uriM?.[1]) continue;
-        const grpM = l.match(/GROUP-ID="([^"]+)"/i);
-        const langM = l.match(/LANGUAGE="([^"]+)"/i);
-        const nameM = l.match(/NAME="([^"]+)"/i);
-        audioRenditions.push({
-          groupId: grpM?.[1] || '',
-          uri: new URL(uriM[1], cur.finalUrl).href,
-          lang: (langM?.[1] || '').toLowerCase(),
-          name: (nameM?.[1] || '').toLowerCase(),
-          isDefault: /DEFAULT=YES/i.test(l),
-          autoSelect: /AUTOSELECT=YES/i.test(l),
-        });
-      }
-
       let bestUrl: string | null = null;
       let bestBw = -1;
-      let bestAudioGroup = '';
       for (let i = 0; i < lines.length; i += 1) {
         if (lines[i].startsWith('#EXT-X-STREAM-INF:')) {
           const bwMatch = lines[i].match(/BANDWIDTH=(\d+)/i);
           const bw = bwMatch ? Number(bwMatch[1]) : 1_200_000;
-          const audioGrpMatch = lines[i].match(/AUDIO="([^"]+)"/i);
           const next = lines[i + 1];
           if (next && !next.startsWith('#')) {
             const cand = new URL(next, cur.finalUrl).href;
             if ((bw > bestBw && bw <= 6_500_000) || !bestUrl) {
               bestBw = bw;
               bestUrl = cand;
-              bestAudioGroup = audioGrpMatch?.[1] || '';
             }
           }
         }
       }
-      if (!bestUrl) return { timeline: null, reason: 'hls_variant_missing' };
-
-      if (audioRenditions.length > 0) {
-        const groupMatches = bestAudioGroup
-          ? audioRenditions.filter((r) => r.groupId === bestAudioGroup)
-          : audioRenditions;
-        const pool = groupMatches.length > 0 ? groupMatches : audioRenditions;
-        const scoreRendition = (r: (typeof audioRenditions)[number]): number => {
-          let sc = 0;
-          if (/^es\b|spa|castellano|español|espanol/.test(`${r.lang} ${r.name}`)) sc += 100;
-          if (/lat/.test(`${r.lang} ${r.name}`)) sc += 60;
-          if (r.isDefault) sc += 30;
-          if (r.autoSelect) sc += 15;
-          return sc;
-        };
-        pool.sort((a, b) => scoreRendition(b) - scoreRendition(a));
-        audioTrackUri = pool[0]?.uri || null;
-        audioTrackLang = pool[0]?.lang || undefined;
-      }
-
-      cur = await fetchTextSafeWithStatus(bestUrl, headers, bestUrl.startsWith(getLocalOrigin()));
-      if (!cur.ok || !cur.text.includes('#EXTM3U')) {
-        return {
-          timeline: null,
-          httpStatus: cur.status || undefined,
-          reason: cur.ok ? 'invalid_variant_m3u8' : `hls_variant_http_${cur.status || 'err'}`,
-        };
-      }
+      if (!bestUrl) return null;
+      cur = await fetchTextSafe(bestUrl, headers, bestUrl.startsWith(getLocalOrigin()));
+      if (!cur || !cur.text.includes('#EXTM3U')) return null;
     }
 
-    const parseMediaPlaylist = (playlistText: string, baseUrl: string) => {
-      const lines = playlistText.split(/\r?\n/).map((l) => l.trim());
-      let initUrl: string | null = null;
-      const segments: HlsMovieSegment[] = [];
-      let accSec = 0;
-      let pendingDur = 4;
-      let mediaSequence = 0;
-      let activeKeyUri: string | undefined;
-      let activeKeyIvHex: string | undefined;
-
-      for (const line of lines) {
-        if (!line) continue;
-        if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
-          const seq = Number(line.slice('#EXT-X-MEDIA-SEQUENCE:'.length).trim());
-          if (Number.isFinite(seq) && seq >= 0) mediaSequence = Math.floor(seq);
-        } else if (line.startsWith('#EXT-X-KEY:')) {
-          const methodMatch = line.match(/METHOD=([^,\s]+)/i);
-          const method = (methodMatch?.[1] || '').toUpperCase();
-          if (method === 'NONE' || !method) {
-            activeKeyUri = undefined;
-            activeKeyIvHex = undefined;
-          } else if (method === 'AES-128') {
-            const uriMatch = line.match(/URI="([^"]+)"/i);
-            if (!uriMatch?.[1]) {
-              return { error: 'encrypted_hls_key_uri_missing' as const };
-            }
-            activeKeyUri = new URL(uriMatch[1], baseUrl).href;
-            const ivMatch = line.match(/IV=(0x[0-9a-fA-F]+)/i);
-            activeKeyIvHex = ivMatch?.[1];
-          } else {
-            return { error: 'encrypted_hls_unsupported' as const };
-          }
-        } else if (line.startsWith('#EXT-X-MAP:')) {
-          const m = line.match(/URI="([^"]+)"/i);
-          if (m?.[1]) initUrl = new URL(m[1], baseUrl).href;
-        } else if (line.startsWith('#EXTINF:')) {
-          const m = line.match(/#EXTINF:([0-9.]+)/i);
-          pendingDur = m ? Math.max(0.5, Number(m[1])) : 4;
-        } else if (!line.startsWith('#')) {
-          const segSeq = mediaSequence + segments.length;
-          segments.push({
-            url: new URL(line, baseUrl).href,
-            startSec: accSec,
-            durationSec: pendingDur,
-            mediaSequence: segSeq,
-            ...(activeKeyUri ? { keyUri: activeKeyUri, keyIvHex: activeKeyIvHex } : {}),
-          });
-          accSec += pendingDur;
-          pendingDur = 4;
-        }
-      }
-      return { initUrl, segments, accSec };
-    };
-
-    const parsedVideo = parseMediaPlaylist(cur.text, cur.finalUrl);
-    if ('error' in parsedVideo && parsedVideo.error) {
-      return { timeline: null, reason: parsedVideo.error };
-    }
-    const { initUrl, segments, accSec } = parsedVideo as {
-      initUrl: string | null;
-      segments: HlsMovieSegment[];
-      accSec: number;
-    };
-
-    if (segments.length < 4 || accSec < 120) {
-      return { timeline: null, reason: 'hls_too_short' };
+    if (/#EXT-X-KEY:/i.test(cur.text)) {
+      return null;
     }
 
-    let audioTimeline: HlsAudioTrackTimeline | null = null;
-    if (audioTrackUri) {
-      const audioRes = await fetchTextSafeWithStatus(
-        audioTrackUri,
-        headers,
-        audioTrackUri.startsWith(getLocalOrigin())
-      ).catch(() => null);
-      if (audioRes?.ok && audioRes.text.includes('#EXTM3U')) {
-        const parsedAudio = parseMediaPlaylist(audioRes.text, audioRes.finalUrl);
-        if (!('error' in parsedAudio) && parsedAudio.segments.length >= 2) {
-          audioTimeline = {
-            initUrl: parsedAudio.initUrl,
-            segments: parsedAudio.segments,
-            isLocal: audioRes.finalUrl.startsWith(getLocalOrigin()),
-            language: audioTrackLang,
-          };
-        }
+    const lines = cur.text.split(/\r?\n/).map((l) => l.trim());
+    let initUrl: string | null = null;
+    const segments: HlsMovieSegment[] = [];
+    let accSec = 0;
+    let pendingDur = 4;
+
+    for (const line of lines) {
+      if (!line) continue;
+      if (line.startsWith('#EXT-X-MAP:')) {
+        const m = line.match(/URI="([^"]+)"/i);
+        if (m?.[1]) initUrl = new URL(m[1], cur.finalUrl).href;
+      } else if (line.startsWith('#EXTINF:')) {
+        const m = line.match(/#EXTINF:([0-9.]+)/i);
+        pendingDur = m ? Math.max(0.5, Number(m[1])) : 4;
+      } else if (!line.startsWith('#')) {
+        segments.push({
+          url: new URL(line, cur.finalUrl).href,
+          startSec: accSec,
+          durationSec: pendingDur,
+        });
+        accSec += pendingDur;
+        pendingDur = 4;
       }
     }
 
+    if (segments.length < 4 || accSec < 120) return null;
     return {
-      timeline: {
-        initUrl,
-        segments,
-        totalDurationSec: accSec,
-        headers,
-        isLocal: cur.finalUrl.startsWith(getLocalOrigin()),
-        audioTimeline,
-      },
+      initUrl,
+      segments,
+      totalDurationSec: accSec,
+      headers,
+      isLocal: cur.finalUrl.startsWith(getLocalOrigin()),
     };
   } catch {
-    return { timeline: null, reason: 'hls_parse_exception' };
+    return null;
   }
-}
-
-async function parseHlsMovieTimeline(
-  streamUrl: string,
-  candidateHeaders?: Record<string, string>
-): Promise<HlsMovieTimeline | null> {
-  const res = await parseHlsMovieTimelineWithStatus(streamUrl, candidateHeaders);
-  return res.timeline;
 }
 
 const ACT_WINDOWS_2: Array<[number, number]> = [
@@ -1888,12 +1013,19 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
     spoilerFree: opts.spoilerFree,
   });
   const apiKey = process.env.GEMINI_API_KEY || '';
-  if (!isPaidAiFeaturesEnabled() || !apiKey || opts.signal?.aborted) {
+  if (!apiKey || opts.signal?.aborted) {
     return fallback;
   }
 
   try {
-    const ai = getGenAiClient();
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
 
     const partsPrompt = opts.parts
       .map((p) => `${p.partKey} (${p.actTitle})`)
@@ -1903,62 +1035,51 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
       ? 'REGLA ESTRICTA: MODO SIN SPOILERS. No excedas startPct/endPct de 0.68 ni reveles el final.'
       : 'Cubre los 4 actos dramáticos reales: Planteamiento, Detonante y Nudo, Giro Argumental y Clímax en orden cronológico real.';
 
-    const timeoutSig = AbortSignal.timeout(14_000);
-    const aiSig = opts.signal ? AbortSignal.any([opts.signal, timeoutSig]) : timeoutSig;
-    let aiTimer: NodeJS.Timeout | undefined;
-    const response = await Promise.race([
-      generateContentWithResilience(ai, {
-        model: 'gemini-4-hydrogen',
-        contents:
-          `Película: "${opts.title}"${opts.origTitle ? ` (${opts.origTitle})` : ''}${opts.year ? ` [${opts.year}]` : ''}. ` +
-          `Duración del resumen: ${opts.targetDurationMin} minutos en ${opts.parts.length} actos (${partsPrompt}). ` +
-          `Diseña capítulos narrativos coherentes (rangos porcentuales cronológicos startPct..endPct entre 0.04 y ${opts.spoilerFree ? '0.68' : '0.94'}), ` +
-          `un resumen breve (summary), y 3 subtítulos explicativos en español por acto (subtitles: máximo 82 caracteres por frase) que cuenten qué ocurre en pantalla, motivaciones y giros clave.` +
-          `${opts.narrationEnabled ? ' Incluye también una narración hablada breve (máximo 24 palabras).' : ''}`,
-        config: {
-          abortSignal: aiSig,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          systemInstruction:
-            `Eres un guionista y editor profesional de resúmenes cinematográficos guiados en español neutro. ${spoilerInstruction}`,
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              chapters: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    partKey: { type: Type.STRING },
-                    actTitle: { type: Type.STRING },
-                    startPct: { type: Type.NUMBER },
-                    endPct: { type: Type.NUMBER },
-                    summary: { type: Type.STRING },
-                    subtitles: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          text: { type: Type.STRING },
-                        },
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents:
+        `Película: "${opts.title}"${opts.origTitle ? ` (${opts.origTitle})` : ''}${opts.year ? ` [${opts.year}]` : ''}. ` +
+        `Duración del resumen: ${opts.targetDurationMin} minutos en ${opts.parts.length} actos (${partsPrompt}). ` +
+        `Diseña capítulos narrativos coherentes (rangos porcentuales cronológicos startPct..endPct entre 0.04 y ${opts.spoilerFree ? '0.68' : '0.94'}), ` +
+        `un resumen breve (summary), y 3 subtítulos explicativos en español por acto (subtitles: máximo 82 caracteres por frase) que cuenten qué ocurre en pantalla, motivaciones y giros clave.` +
+        `${opts.narrationEnabled ? ' Incluye también una narración hablada breve (máximo 24 palabras).' : ''}`,
+      config: {
+        systemInstruction:
+          `Eres un guionista y editor profesional de resúmenes cinematográficos guiados en español neutro. ${spoilerInstruction}`,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            chapters: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  partKey: { type: Type.STRING },
+                  actTitle: { type: Type.STRING },
+                  startPct: { type: Type.NUMBER },
+                  endPct: { type: Type.NUMBER },
+                  summary: { type: Type.STRING },
+                  subtitles: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        text: { type: Type.STRING },
                       },
                     },
-                    narration: { type: Type.STRING },
                   },
+                  narration: { type: Type.STRING },
                 },
               },
             },
           },
         },
-      }),
-      new Promise<never>((_, reject) => {
-        aiTimer = setTimeout(() => reject(new Error('Gemini narrative plan timeout')), 14_500);
-      }),
-    ]).finally(() => {
-      if (aiTimer) clearTimeout(aiTimer);
+      },
     });
 
-    const parsed = parseGeminiJson<{
+    const rawText = (response.text ?? '{}').trim();
+    const parsed = JSON.parse(rawText) as {
       chapters?: Array<{
         partKey?: string;
         actTitle?: string;
@@ -1968,7 +1089,7 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
         subtitles?: Array<{ text?: string }>;
         narration?: string;
       }>;
-    }>(response.text ?? '{}', {});
+    };
     const narrations: Record<string, string> = {};
     const subtitles: Record<string, SubtitleCuePlan[]> = { ...fallback.subtitles };
     const summaries: Record<string, string> = { ...fallback.summaries };
@@ -2131,14 +1252,44 @@ async function synthesizeAndMixPartNarration(opts: {
   const mixedPath = path.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
 
   try {
-    const wavBuffer = await synthesizeSpanishVoiceoverWav({
-      text: opts.narrationText,
-      voiceName: 'Charon',
-      style: 'Warm cinematic movie recap narrator in Spanish',
-      signal: opts.signal,
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
     });
-    if (!wavBuffer || opts.signal?.aborted) return;
-    await fs.promises.writeFile(wavPath, wavBuffer);
+
+    const ttsRes = await ai.models.generateContent({
+      model: 'gemini-3.8-flash-lite-tts',
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: opts.narrationText,
+              speechMetadata: {
+                style: 'Warm cinematic movie recap narrator in Spanish',
+              },
+            },
+          ],
+        },
+      ],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: 'Charon' },
+          },
+        },
+      },
+    });
+
+    if (opts.signal?.aborted) return;
+    const b64 = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!b64) return;
+    await fs.promises.writeFile(wavPath, Buffer.from(b64, 'base64'));
 
     const spec = await probeClipVideoSpec(opts.partPath);
     const args: string[] = ['-y', '-threads', '2', '-i', opts.partPath, '-i', wavPath];
@@ -2146,7 +1297,7 @@ async function synthesizeAndMixPartNarration(opts: {
     if (spec?.hasAudio) {
       args.push(
         '-filter_complex',
-        '[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=0.30[bg];[1:a]aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo,volume=1.25[nar];[bg][nar]amix=inputs=2:duration=first:dropout_transition=2,volume=1.8,alimiter=limit=0.95[aout]',
+        '[0:a]volume=0.28[bg];[1:a]aresample=44100,volume=1.18[nar];[bg][nar]amix=inputs=2:duration=first:dropout_transition=2[aout]',
         '-map',
         '0:v:0',
         '-map',
@@ -2159,20 +1310,16 @@ async function synthesizeAndMixPartNarration(opts: {
         '128k',
         '-ar',
         '44100',
-        '-ac',
-        '2',
         '-movflags',
         '+faststart',
         mixedPath
       );
     } else {
       args.push(
-        '-filter_complex',
-        '[1:a]aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo[nar]',
         '-map',
         '0:v:0',
         '-map',
-        '[nar]',
+        '1:a:0',
         '-c:v',
         'copy',
         '-c:a',
@@ -2181,8 +1328,6 @@ async function synthesizeAndMixPartNarration(opts: {
         '128k',
         '-ar',
         '44100',
-        '-ac',
-        '2',
         '-shortest',
         '-movflags',
         '+faststart',
@@ -2204,8 +1349,6 @@ async function synthesizeAndMixPartNarration(opts: {
 
 async function runSceneTranscodeFfmpeg(opts: {
   inputPath: string;
-  audioInputPath?: string | null;
-  audioStartSec?: number;
   isLocalInput: boolean;
   headersArgs: string[];
   startSec: number;
@@ -2214,13 +1357,10 @@ async function runSceneTranscodeFfmpeg(opts: {
   badgeText: string;
   subtitleCues?: SceneSubtitleCue[];
   outputPath: string;
-  timeoutMs?: number;
   signal?: AbortSignal;
 }): Promise<void> {
   const {
     inputPath,
-    audioInputPath,
-    audioStartSec,
     isLocalInput,
     headersArgs,
     startSec,
@@ -2235,16 +1375,38 @@ async function runSceneTranscodeFfmpeg(opts: {
   const safeBadge = sanitizeClipText(badgeText, 46);
   const hasLogo = fs.existsSync(LOGO_MARK_PATH);
   const isVertical = aspectRatio === '9:16';
-  const hasSeparateAudio = Boolean(audioInputPath);
-  const logoInputIdx = hasSeparateAudio ? 2 : 1;
-  const audioMapTarget = hasSeparateAudio ? '1:a:0?' : '0:a:0?';
+
+  const args: string[] = [
+    '-y',
+    '-threads',
+    '1',
+    ...(isLocalInput
+      ? []
+      : [
+          ...headersArgs,
+          '-reconnect',
+          '1',
+          '-reconnect_streamed',
+          '1',
+          '-reconnect_delay_max',
+          '3',
+        ]),
+    '-ss',
+    String(startSec),
+    '-i',
+    inputPath,
+  ];
+
+  if (hasLogo) {
+    args.push('-i', LOGO_MARK_PATH);
+  }
 
   let vf = isVertical
     ? '[0:v]split=2[bg][fg];' +
-      '[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=6:1,eq=brightness=-0.24,scale=576:1024:flags=fast_bilinear,fps=30,settb=1/30,format=yuv420p,setsar=1[bgblur];' +
-      '[fg]scale=576:-2:force_original_aspect_ratio=decrease,fps=30,settb=1/30,format=yuv420p,setsar=1[fgscaled];' +
-      '[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,fps=30,settb=1/30,format=yuv420p,setsar=1[base]'
-    : '[0:v]scale=1280:720:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=30,settb=1/30,format=yuv420p,setsar=1[base]';
+      '[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=6:1,eq=brightness=-0.24,scale=576:1024:flags=fast_bilinear,setsar=1[bgblur];' +
+      '[fg]scale=576:-2:force_original_aspect_ratio=decrease,fps=25,setsar=1[fgscaled];' +
+      '[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,setsar=1[base]'
+    : '[0:v]scale=1280:720:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#05060A,fps=25,setsar=1[base]';
 
   if (hasLogo) {
     const wmText = buildDrawtextFilter({
@@ -2257,7 +1419,7 @@ async function runSceneTranscodeFfmpeg(opts: {
     });
     vf +=
       `;[base]drawbox=x=16:y=16:w=166:h=40:color=black@0.70:t=fill[bx];` +
-      `[${logoInputIdx}:v]scale=26:26,format=rgba[lg];` +
+      `[1:v]scale=26:26,format=rgba[lg];` +
       `[bx][lg]overlay=23:23[wlg];` +
       `[wlg]${wmText}`;
   } else {
@@ -2342,287 +1504,49 @@ async function runSceneTranscodeFfmpeg(opts: {
     }
   }
 
-  vf += ',format=yuv420p[vout]';
+  vf += '[vout]';
 
-  const buildArgs = (audioFilter: string): string[] => {
-    const cmd: string[] = [
-      '-y',
-      '-threads',
-      '1',
-      ...(isLocalInput
-        ? []
-        : [
-            ...headersArgs,
-            '-reconnect',
-            '1',
-            '-reconnect_streamed',
-            '1',
-            '-reconnect_delay_max',
-            '3',
-          ]),
-      '-ss',
-      String(startSec),
-      '-i',
-      inputPath,
-    ];
-    if (hasSeparateAudio && audioInputPath) {
-      cmd.push('-ss', String(typeof audioStartSec === 'number' ? audioStartSec : startSec), '-i', audioInputPath);
-    }
-    if (hasLogo) {
-      cmd.push('-i', LOGO_MARK_PATH);
-    }
-    cmd.push(
-      '-t',
-      String(durationSec),
-      '-filter_complex',
-      vf,
-      '-map',
-      '[vout]',
-      '-map',
-      audioMapTarget,
-      '-af',
-      audioFilter,
-      '-c:v',
-      'libx264',
-      '-profile:v',
-      'high',
-      '-level:v',
-      '4.1',
-      '-preset',
-      'ultrafast',
-      '-tune',
-      'zerolatency',
-      '-crf',
-      '23',
-      '-pix_fmt',
-      'yuv420p',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '128k',
-      '-ar',
-      '44100',
-      '-ac',
-      '2',
-      '-movflags',
-      '+faststart',
-      '-shortest',
-      outputPath
-    );
-    return cmd;
-  };
+  args.push(
+    '-t',
+    String(durationSec),
+    '-filter_complex',
+    vf,
+    '-map',
+    '[vout]',
+    '-map',
+    '0:a?',
+    '-af',
+    'volume=0.82,loudnorm=I=-16:TP=-1.5:LRA=11',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-tune',
+    'zerolatency',
+    '-crf',
+    '23',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    '-ar',
+    '44100',
+    '-ac',
+    '2',
+    '-movflags',
+    '+faststart',
+    '-shortest',
+    outputPath
+  );
 
-  const renderTimeoutMs = opts.timeoutMs ?? (isLocalInput ? 45_000 : 120_000);
-  try {
-    await runFfmpegClipRenderWithTextFallback(
-      buildArgs('aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=0.82,loudnorm=I=-16:TP=-1.5:LRA=11'),
-      renderTimeoutMs,
-      { signal }
-    );
-  } catch (err) {
-    if (signal?.aborted) throw err;
-    await runFfmpegClipRenderWithTextFallback(
-      buildArgs('aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=0.92'),
-      renderTimeoutMs,
-      { signal }
-    );
-  }
+  await runFfmpegClipRenderWithTextFallback(args, isLocalInput ? 45_000 : 120_000, { signal });
 }
 
-interface LocalRangeProxyTracker {
-  lastFailureStatus?: number;
-  lastFailureReason?: string;
-}
-
-async function withLocalSceneRangeProxy<T>(
-  upstreamUrl: string,
-  upstreamHeaders: Record<string, string>,
-  candidateLabel: string,
-  signal: AbortSignal | undefined,
-  fn: (proxyUrl: string, tracker: LocalRangeProxyTracker) => Promise<T>
-): Promise<T> {
-  const tracker: LocalRangeProxyTracker = {};
-  const headCache = new Map<string, { status: number; headers: Record<string, string>; body: Buffer }>();
-  const isLocal = upstreamUrl.startsWith(getLocalOrigin());
-
-  const fetchUpstreamOnce = async (
-    method: string,
-    rangeHeader: string | undefined,
-    reqAbort: AbortController
-  ): Promise<Response | null> => {
-    const hdrs: Record<string, string> = { ...upstreamHeaders };
-    if (rangeHeader) hdrs.Range = rangeHeader;
-    const timeoutSig = AbortSignal.timeout(45_000);
-    const merged = signal
-      ? AbortSignal.any([signal, reqAbort.signal, timeoutSig])
-      : AbortSignal.any([reqAbort.signal, timeoutSig]);
-
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        let res: Response | null = null;
-        if (isLocal || isAllowedLoopbackRecapUrl(upstreamUrl)) {
-          res = await fetch(upstreamUrl, { method, headers: hdrs, signal: merged });
-        } else {
-          const check = await validateSafeOutboundUrl(upstreamUrl).catch(() => ({ safe: false as const }));
-          if (!check.safe) {
-            tracker.lastFailureStatus = 403;
-            tracker.lastFailureReason = 'blocked_outbound_url';
-            return null;
-          }
-          res = await streamingFetch(check.url.href, {
-            method,
-            headers: hdrs,
-            signal: merged,
-            timeoutMs: 45_000,
-          });
-        }
-        if (method === 'HEAD' && res && (res.status === 405 || res.status === 501 || res.status === 502)) {
-          const getHdrs = { ...hdrs, Range: 'bytes=0-1023' };
-          const getRes = (isLocal || isAllowedLoopbackRecapUrl(upstreamUrl))
-            ? await fetch(upstreamUrl, { method: 'GET', headers: getHdrs, signal: merged })
-            : await streamingFetch(upstreamUrl, { method: 'GET', headers: getHdrs, signal: merged, timeoutMs: 45_000 });
-          if (getRes && (getRes.ok || getRes.status === 206)) {
-            return getRes;
-          }
-        }
-        if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && attempt < 2) {
-          tracker.lastFailureStatus = res.status;
-          await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
-          continue;
-        }
-        return res;
-      } catch {
-        if (signal?.aborted || reqAbort.signal.aborted) return null;
-        if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
-          continue;
-        }
-      }
-    }
-    return null;
-  };
-
-  const server = http.createServer(async (req, res) => {
-    const reqAbort = new AbortController();
-    req.on('close', () => {
-      reqAbort.abort();
-    });
-
-    try {
-      const method = req.method === 'HEAD' ? 'HEAD' : 'GET';
-      const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
-      const cacheKey = method === 'GET' && rangeHeader ? rangeHeader : '';
-      if (cacheKey && headCache.has(cacheKey)) {
-        const cached = headCache.get(cacheKey)!;
-        res.writeHead(cached.status, cached.headers);
-        res.end(cached.body);
-        return;
-      }
-
-      const upRes = await fetchUpstreamOnce(method, rangeHeader, reqAbort);
-      if (!upRes) {
-        const st = tracker.lastFailureStatus || 502;
-        res.writeHead(st, { 'Content-Type': 'text/plain' });
-        res.end(`Upstream unavailable (${st})`);
-        return;
-      }
-
-      const ct = (upRes.headers.get('content-type') || '').toLowerCase();
-      if (!upRes.ok && upRes.status !== 206) {
-        tracker.lastFailureStatus = upRes.status;
-        tracker.lastFailureReason = `${candidateLabel} HTTP ${upRes.status}`;
-        res.writeHead(upRes.status, { 'Content-Type': 'text/plain' });
-        res.end(`Upstream HTTP ${upRes.status}`);
-        return;
-      }
-      if (ct.includes('text/html')) {
-        tracker.lastFailureStatus = 502;
-        tracker.lastFailureReason = `${candidateLabel} returned HTML instead of media`;
-        res.writeHead(502, { 'Content-Type': 'text/plain' });
-        res.end('Upstream HTML response');
-        return;
-      }
-
-      // Upstream succeeded (possibly after a transient 502/503/504 retry); clear stale failure status
-      tracker.lastFailureStatus = undefined;
-      tracker.lastFailureReason = undefined;
-
-      const fwdHeaders: Record<string, string> = {};
-      for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
-        const v = upRes.headers.get(h);
-        if (v) fwdHeaders[h] = v;
-      }
-
-      if (method === 'HEAD') {
-        res.writeHead(upRes.status, fwdHeaders);
-        res.end();
-        return;
-      }
-
-      // Cache tiny header byte-range reads (e.g., moov probe) in memory
-      const rangeMatch = rangeHeader?.match(/^bytes=(\d+)-(\d+)$/i);
-      const rLen = rangeMatch ? Number(rangeMatch[2]) - Number(rangeMatch[1]) + 1 : 0;
-      if (rangeMatch && Number(rangeMatch[1]) <= 262_144 && rLen > 0 && rLen <= 524_288) {
-        const buf = Buffer.from(await upRes.arrayBuffer());
-        if (isLikelyHtmlBuffer(buf)) {
-          tracker.lastFailureStatus = 502;
-          tracker.lastFailureReason = `${candidateLabel} returned HTML payload`;
-          res.writeHead(502, { 'Content-Type': 'text/plain' });
-          res.end('HTML payload rejected');
-          return;
-        }
-        headCache.set(cacheKey, { status: upRes.status, headers: fwdHeaders, body: buf });
-        res.writeHead(upRes.status, fwdHeaders);
-        res.end(buf);
-        return;
-      }
-
-      res.writeHead(upRes.status, fwdHeaders);
-      if (upRes.body) {
-        const nodeStream = Readable.fromWeb(upRes.body as unknown as import('stream/web').ReadableStream);
-        nodeStream.on('error', () => {
-          if (!res.headersSent) res.writeHead(502);
-          res.end();
-        });
-        req.on('close', () => {
-          nodeStream.destroy();
-        });
-        nodeStream.pipe(res);
-      } else {
-        const buf = Buffer.from(await upRes.arrayBuffer());
-        res.end(buf);
-      }
-    } catch {
-      if (!tracker.lastFailureStatus) {
-        tracker.lastFailureStatus = 502;
-        tracker.lastFailureReason = `${candidateLabel} range relay error`;
-      }
-      if (!res.headersSent) {
-        res.writeHead(tracker.lastFailureStatus || 502, { 'Content-Type': 'text/plain' });
-      }
-      res.end();
-    }
-  });
-
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve());
-  });
-  const addr = server.address();
-  const port = typeof addr === 'object' && addr ? addr.port : 0;
-  const proxyUrl = `http://127.0.0.1:${port}/scene.mp4`;
-  try {
-    return await fn(proxyUrl, tracker);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-}
-
-export async function renderSceneSegmentFast(opts: {
+async function renderSceneSegmentFast(opts: {
   streamUrl: string;
-  headers?: Record<string, string>;
   headersArgs: string[];
-  candidateLabel?: string;
   hlsTimeline: HlsMovieTimeline | null;
   speedMode: MovieRecapSpeedMode;
   aspectRatio: MovieRecapAspectRatio;
@@ -2636,9 +1560,7 @@ export async function renderSceneSegmentFast(opts: {
 }): Promise<void> {
   const {
     streamUrl,
-    headers,
     headersArgs,
-    candidateLabel = formatSafeCandidateLabel(streamUrl),
     hlsTimeline,
     speedMode,
     aspectRatio,
@@ -2655,482 +1577,173 @@ export async function renderSceneSegmentFast(opts: {
     throw new Error('FFmpeg render cancelled');
   }
 
-  // Turbo Rápido in 16:9 uses fast local/stream-copy muxing cleanly without slow -threads 1 drawtext burn-in
-  const allowStreamCopy = speedMode === 'turbo' && aspectRatio === '16:9';
+  const hasSubtitles = Boolean(subtitleCues && subtitleCues.length > 0);
+  const allowStreamCopy = speedMode === 'turbo' && aspectRatio === '16:9' && !hasSubtitles;
 
-  // 1) ULTRA-FAST HLS SEGMENT SLICER: download matching chunks locally in Node with HTTP diagnostics
+  // 1) ULTRA-FAST HLS SEGMENT SLICER: download matching chunks directly in Node
   if (hlsTimeline) {
     const endSec = startSec + durationSec;
     const chosen = hlsTimeline.segments.filter(
       (seg) => seg.startSec + seg.durationSec > startSec && seg.startSec < endSec + 2
     );
-    if (chosen.length === 0) {
-      throw new RecapStageError('hls_prefetch', `No se encontraron segmentos HLS para esta escena`, {
-        candidateLabel,
-      });
-    }
-
-    const initRes = hlsTimeline.initUrl
-      ? await fetchBinaryWithStatus(
-          hlsTimeline.initUrl,
-          hlsTimeline.headers,
-          hlsTimeline.initUrl.startsWith(getLocalOrigin()),
-          11_500,
-          undefined,
-          3
-        )
-      : {
-          ok: true,
-          status: 200,
-          data: null,
-          contentType: '',
-          contentRange: '',
-          contentLength: 0,
-        };
-
-    if (hlsTimeline.initUrl && (!initRes.ok || !initRes.data || isLikelyHtmlBuffer(initRes.data))) {
-      throw new RecapStageError('hls_prefetch', `Fallo descargando segmento init HLS (HTTP ${initRes.status || 502})`, {
-        httpStatus: initRes.status || 502,
-        candidateLabel,
-      });
-    }
-
-    // Bounded concurrency (2 workers) with 4 retries avoids saturating CDN/curl proxy with parallel bursts
-    const segResults: FetchBinaryResult[] = new Array(chosen.length);
-    let nextSegIdx = 0;
-    const workerCount = Math.min(2, chosen.length);
-    await Promise.all(
-      Array.from({ length: workerCount }, async () => {
-        while (true) {
-          const curIdx = nextSegIdx;
-          nextSegIdx += 1;
-          if (curIdx >= chosen.length || signal?.aborted) break;
-          const seg = chosen[curIdx];
-          segResults[curIdx] = await fetchBinaryWithStatus(
-            seg.url,
-            hlsTimeline.headers,
-            seg.url.startsWith(getLocalOrigin()),
-            12_000,
-            undefined,
-            4
-          );
-        }
-      })
-    );
-    if (signal?.aborted) {
-      throw new Error('FFmpeg render cancelled');
-    }
-
-    // Fetch and cache any AES-128 decryption keys referenced by the selected segments
-    const aesKeyCache = new Map<string, Buffer>();
-    for (const seg of chosen) {
-      if (!seg.keyUri || aesKeyCache.has(seg.keyUri)) continue;
-      const keyRes = await fetchBinaryWithStatus(
-        seg.keyUri,
-        hlsTimeline.headers,
-        seg.keyUri.startsWith(getLocalOrigin()),
-        8_000,
-        undefined,
-        2
-      );
-      if (!keyRes.ok || !keyRes.data || keyRes.data.length !== 16) {
-        throw new RecapStageError(
-          'hls_prefetch',
-          `Fallo descargando clave AES-128 HLS (HTTP ${keyRes.status || 502})`,
-          {
-            httpStatus: keyRes.status || 502,
-            candidateLabel,
-          }
-        );
-      }
-      aesKeyCache.set(seg.keyUri, keyRes.data);
-    }
-
-    const bufs: Buffer[] = [];
-    if (initRes.data && initRes.data.length > 0) bufs.push(initRes.data);
-    for (let i = 0; i < segResults.length; i += 1) {
-      const sr = segResults[i];
-      if (!sr || !sr.ok || !sr.data || sr.data.length < 512 || sr.contentType.includes('text/html') || isLikelyHtmlBuffer(sr.data)) {
-        throw new RecapStageError(
-          'hls_prefetch',
-          `Segmento HLS ${i + 1} devolvió HTTP ${sr?.status || 502}`,
-          {
-            httpStatus: sr?.status || 502,
-            candidateLabel,
-            detail: `HLS segment prefetch failed with status ${sr?.status || 502}`,
-          }
-        );
-      }
-      const segMeta = chosen[i];
-      if (segMeta.keyUri) {
-        const keyBuf = aesKeyCache.get(segMeta.keyUri);
-        if (!keyBuf) {
-          throw new RecapStageError('hls_prefetch', 'Clave AES-128 HLS no disponible', {
-            candidateLabel,
-          });
-        }
-        try {
-          const ivBuf = buildHlsAes128IvBuffer(segMeta.keyIvHex, segMeta.mediaSequence ?? i);
-          bufs.push(decryptAes128HlsSegment(sr.data, keyBuf, ivBuf));
-        } catch (decErr) {
-          throw new RecapStageError(
-            'hls_prefetch',
-            `Error descifrando segmento HLS AES-128: ${(decErr as Error)?.message || 'decrypt_failed'}`,
-            { candidateLabel }
-          );
-        }
-      } else {
-        bufs.push(sr.data);
-      }
-    }
-
-    const joined = Buffer.concat(bufs);
-    const isTsRaw = !initRes.data && joined.length > 4 && joined[0] === 0x47;
-    const rawPath = path.join(
-      workDir,
-      `hls_raw_${crypto.randomUUID().slice(0, 6)}.${isTsRaw ? 'ts' : 'mp4'}`
-    );
-    await fs.promises.writeFile(rawPath, joined);
-    const localStart = Math.max(0, Number((startSec - chosen[0].startSec).toFixed(2)));
-
-    // If HLS master declared a demuxed #EXT-X-MEDIA:TYPE=AUDIO playlist, download matching audio segments too!
-    let rawAudioPath: string | null = null;
-    let localAudioStart = localStart;
-    if (hlsTimeline.audioTimeline && hlsTimeline.audioTimeline.segments.length > 0) {
+    if (chosen.length > 0) {
       try {
-        const audioChosen = hlsTimeline.audioTimeline.segments.filter(
-          (seg) => seg.startSec + seg.durationSec > startSec && seg.startSec < endSec + 2
-        );
-        if (audioChosen.length > 0) {
-          const audioInitRes = hlsTimeline.audioTimeline.initUrl
-            ? await fetchBinaryWithStatus(
-                hlsTimeline.audioTimeline.initUrl,
-                hlsTimeline.headers,
-                hlsTimeline.audioTimeline.initUrl.startsWith(getLocalOrigin()),
-                10_000,
-                undefined,
-                2
-              )
-            : { ok: true, status: 200, data: null as Buffer | null };
-          const audioSegResults = await Promise.all(
-            audioChosen.map((seg) =>
-              fetchBinaryWithStatus(
-                seg.url,
-                hlsTimeline.headers,
-                seg.url.startsWith(getLocalOrigin()),
-                10_000,
-                undefined,
-                3
-              )
+        const initPromise = hlsTimeline.initUrl
+          ? fetchBinarySafe(
+              hlsTimeline.initUrl,
+              hlsTimeline.headers,
+              hlsTimeline.headers.Referer === undefined
+                ? hlsTimeline.isLocal
+                : hlsTimeline.initUrl.startsWith(getLocalOrigin())
             )
+          : Promise.resolve(null);
+        const segPromises = chosen.map((s) =>
+          fetchBinarySafe(s.url, hlsTimeline.headers, s.url.startsWith(getLocalOrigin()))
+        );
+        const [initBuf, ...segBufs] = await Promise.all([initPromise, ...segPromises]);
+        const bufs: Buffer[] = [];
+        if (initBuf && initBuf.length > 0) bufs.push(initBuf);
+        for (const b of segBufs) {
+          if (b && b.length > 512) bufs.push(b);
+        }
+        if (bufs.length > 0) {
+          const joined = Buffer.concat(bufs);
+          const isTsRaw = !initBuf && joined.length > 4 && joined[0] === 0x47;
+          const rawPath = path.join(
+            workDir,
+            `hls_raw_${crypto.randomUUID().slice(0, 6)}.${isTsRaw ? 'ts' : 'mp4'}`
           );
-          const audioBufs: Buffer[] = [];
-          if (audioInitRes.data && audioInitRes.data.length > 0) audioBufs.push(audioInitRes.data);
-          let allAudioOk = true;
-          for (let i = 0; i < audioSegResults.length; i += 1) {
-            const ar = audioSegResults[i];
-            if (!ar?.ok || !ar.data || ar.data.length < 128 || isLikelyHtmlBuffer(ar.data)) {
-              allAudioOk = false;
-              break;
-            }
-            const segMeta = audioChosen[i];
-            if (segMeta.keyUri) {
-              let kBuf = aesKeyCache.get(segMeta.keyUri);
-              if (!kBuf) {
-                const kr = await fetchBinaryWithStatus(
-                  segMeta.keyUri,
-                  hlsTimeline.headers,
-                  segMeta.keyUri.startsWith(getLocalOrigin()),
-                  8_000,
-                  undefined,
-                  2
-                );
-                if (kr.ok && kr.data && kr.data.length === 16) {
-                  kBuf = kr.data;
-                  aesKeyCache.set(segMeta.keyUri, kBuf);
-                }
-              }
-              if (kBuf) {
-                const ivBuf = buildHlsAes128IvBuffer(segMeta.keyIvHex, segMeta.mediaSequence ?? i);
-                audioBufs.push(decryptAes128HlsSegment(ar.data, kBuf, ivBuf));
-              } else {
-                allAudioOk = false;
-                break;
+          await fs.promises.writeFile(rawPath, joined);
+          try {
+            if (allowStreamCopy) {
+              const muxArgs = [
+                '-y',
+                '-threads',
+                '1',
+                '-i',
+                rawPath,
+                '-t',
+                String(durationSec),
+                '-map',
+                '0:v:0',
+                '-map',
+                '0:a:0?',
+                '-c',
+                'copy',
+                ...(isTsRaw ? ['-bsf:a', 'aac_adtstoasc'] : []),
+                '-avoid_negative_ts',
+                'make_zero',
+                '-movflags',
+                '+faststart',
+                outputPath,
+              ];
+              await runFfmpegClipRender(muxArgs, 25_000, { signal });
+              const spec = await probeClipVideoSpec(outputPath);
+              if (
+                fs.existsSync(outputPath) &&
+                fs.statSync(outputPath).size > 16_384 &&
+                spec &&
+                spec.codec === 'h264'
+              ) {
+                return;
               }
             } else {
-              audioBufs.push(ar.data);
+              // Local chunk-assisted cinema transcode with burned-in subtitles (avoids remote HTTP seek timeouts)
+              const localStart = Math.max(0, startSec - chosen[0].startSec);
+              await runSceneTranscodeFfmpeg({
+                inputPath: rawPath,
+                isLocalInput: true,
+                headersArgs: [],
+                startSec: localStart,
+                durationSec,
+                aspectRatio,
+                badgeText,
+                subtitleCues,
+                outputPath,
+                signal,
+              });
+              if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 16_384) {
+                return;
+              }
             }
-          }
-          if (allAudioOk && audioBufs.length > 0) {
-            const joinedAudio = Buffer.concat(audioBufs);
-            const isAudioTs = !audioInitRes.data && joinedAudio.length > 4 && joinedAudio[0] === 0x47;
-            const isAudioAac = !audioInitRes.data && joinedAudio.length > 2 && joinedAudio[0] === 0xff && (joinedAudio[1] & 0xf0) === 0xf0;
-            rawAudioPath = path.join(
-              workDir,
-              `hls_aud_${crypto.randomUUID().slice(0, 6)}.${isAudioTs ? 'ts' : isAudioAac ? 'aac' : 'm4a'}`
-            );
-            await fs.promises.writeFile(rawAudioPath, joinedAudio);
-            localAudioStart = Math.max(0, Number((startSec - audioChosen[0].startSec).toFixed(2)));
+          } finally {
+            await fs.promises.rm(rawPath, { force: true }).catch(() => {});
           }
         }
-      } catch {
-        rawAudioPath = null;
-      }
-    }
-
-    try {
-      if (allowStreamCopy) {
-        try {
-          const muxArgs: string[] = [
-            '-y',
-            '-threads',
-            '1',
-            '-ss',
-            String(localStart),
-            '-i',
-            rawPath,
-          ];
-          if (rawAudioPath) {
-            muxArgs.push('-ss', String(localAudioStart), '-i', rawAudioPath);
-          }
-          muxArgs.push(
-            '-t',
-            String(durationSec),
-            '-map',
-            '0:v:0',
-            '-map',
-            rawAudioPath ? '1:a:0?' : '0:a:0?',
-            '-c:v',
-            'copy',
-            '-c:a',
-            'aac',
-            '-b:a',
-            '128k',
-            '-ar',
-            '44100',
-            '-ac',
-            '2',
-            '-avoid_negative_ts',
-            'make_zero',
-            '-shortest',
-            '-movflags',
-            '+faststart',
-            outputPath
-          );
-          await runFfmpegClipRender(muxArgs, 30_000, { signal });
-          const [spec, dur] = await Promise.all([
-            probeClipVideoSpec(outputPath),
-            probeClipDurationSec(outputPath),
-          ]);
-          if (
-            fs.existsSync(outputPath) &&
-            fs.statSync(outputPath).size > 8192 &&
-            isBrowserSafeMp4Spec(spec, { requireSquareSar: true }) &&
-            dur !== null &&
-            dur >= Math.max(2, durationSec * 0.45)
-          ) {
-            return;
-          }
-          await fs.promises.rm(outputPath, { force: true }).catch(() => {});
-        } catch (copyErr) {
-          await fs.promises.rm(outputPath, { force: true }).catch(() => {});
-          if (signal?.aborted) throw copyErr;
-          // Fall through to local transcode on already-prefetched rawPath below
-        }
-      }
-
-      try {
-        await runSceneTranscodeFfmpeg({
-          inputPath: rawPath,
-          audioInputPath: rawAudioPath,
-          audioStartSec: localAudioStart,
-          isLocalInput: true,
-          headersArgs: [],
-          startSec: localStart,
-          durationSec,
-          aspectRatio,
-          badgeText,
-          subtitleCues: speedMode === 'turbo' ? undefined : subtitleCues,
-          outputPath,
-          signal,
-        });
-        if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 4096) {
-          return;
-        }
-        if (localStart > 0) {
-          await runSceneTranscodeFfmpeg({
-            inputPath: rawPath,
-            audioInputPath: rawAudioPath,
-            audioStartSec: 0,
-            isLocalInput: true,
-            headersArgs: [],
-            startSec: 0,
-            durationSec,
-            aspectRatio,
-            badgeText,
-            subtitleCues: speedMode === 'turbo' ? undefined : subtitleCues,
-            outputPath,
-            signal,
-          });
-          if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 4096) {
-            return;
-          }
-        }
-        throw new RecapStageError('scene_transcode', 'Escena HLS generada vacía tras transcodificación', {
-          candidateLabel,
-        });
-      } catch (txErr) {
-        if (signal?.aborted || txErr instanceof RecapStageError) throw txErr;
-        const meta = extractFfmpegFailureMeta(txErr);
-        throw new RecapStageError('scene_transcode', (txErr as Error)?.message || 'Fallo transcodificando HLS local', {
-          httpStatus: meta.httpStatus,
-          ffmpegCode: meta.ffmpegCode,
-          candidateLabel,
-          detail: meta.detail,
-        });
-      }
-    } finally {
-      await fs.promises.rm(rawPath, { force: true }).catch(() => {});
-      if (rawAudioPath) {
-        await fs.promises.rm(rawAudioPath, { force: true }).catch(() => {});
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        // Fall through to input-seek stream copy / transcode below
       }
     }
   }
 
-  // 2) DIRECT MP4/MKV THROUGH LOCAL NODE BYTE-RANGE PREFETCH RELAY (retried HTTP + exact status telemetry)
-  const resolvedHeaders: Record<string, string> = headers || { 'User-Agent': CHROME_UA };
-  await withLocalSceneRangeProxy(
-    streamUrl,
-    resolvedHeaders,
-    candidateLabel,
-    signal,
-    async (localProxyUrl, proxyTracker) => {
-      if (allowStreamCopy) {
-        try {
-          await runFfmpegClipRender(
-            [
-              '-y',
-              '-threads',
-              '1',
-              '-ss',
-              String(startSec),
-              '-i',
-              localProxyUrl,
-              '-t',
-              String(durationSec),
-              '-map',
-              '0:v:0',
-              '-map',
-              '0:a:0?',
-              '-c:v',
-              'copy',
-              '-c:a',
-              'aac',
-              '-b:a',
-              '128k',
-              '-ar',
-              '44100',
-              '-ac',
-              '2',
-              '-avoid_negative_ts',
-              'make_zero',
-              '-shortest',
-              '-movflags',
-              '+faststart',
-              outputPath,
-            ],
-            75_000,
-            { signal }
-          );
-          const [spec, dur] = await Promise.all([
-            probeClipVideoSpec(outputPath),
-            probeClipDurationSec(outputPath),
-          ]);
-          if (
-            fs.existsSync(outputPath) &&
-            fs.statSync(outputPath).size > 8192 &&
-            isBrowserSafeMp4Spec(spec, { requireSquareSar: true }) &&
-            dur !== null &&
-            dur >= Math.max(2, durationSec * 0.45)
-          ) {
-            return;
-          }
-          await fs.promises.rm(outputPath, { force: true }).catch(() => {});
-          if (proxyTracker.lastFailureStatus && proxyTracker.lastFailureStatus >= 400) {
-            throw new RecapStageError(
-              'scene_copy',
-              `Error HTTP ${proxyTracker.lastFailureStatus} al leer la escena desde ${candidateLabel}`,
-              {
-                httpStatus: proxyTracker.lastFailureStatus,
-                candidateLabel,
-                detail: proxyTracker.lastFailureReason || `HTTP ${proxyTracker.lastFailureStatus}`,
-              }
-            );
-          }
-        } catch (copyErr) {
-          await fs.promises.rm(outputPath, { force: true }).catch(() => {});
-          if (signal?.aborted) throw copyErr;
-          const meta = extractFfmpegFailureMeta(copyErr);
-          const httpStatus = proxyTracker.lastFailureStatus ?? meta.httpStatus;
-          // Abort immediately if the upstream returned HTTP 4xx/5xx so failover picks another server instead of stalling
-          if (httpStatus && httpStatus >= 400) {
-            throw new RecapStageError(
-              'scene_copy',
-              `Error HTTP ${httpStatus} al leer la escena desde ${candidateLabel}`,
-              {
-                httpStatus,
-                ffmpegCode: meta.ffmpegCode,
-                candidateLabel,
-                detail: proxyTracker.lastFailureReason || meta.detail,
-              }
-            );
-          }
-          // Non-HTTP container/copy incompatibility: fall through to local-relay transcode
-        }
-      }
-
-      // 3) CLEAN GUIDED CINEMA TRANSCODE (against local range relay with full 120s remote budget)
-      try {
-        await runSceneTranscodeFfmpeg({
-          inputPath: localProxyUrl,
-          isLocalInput: true,
-          headersArgs,
-          startSec,
-          durationSec,
-          aspectRatio,
-          badgeText,
-          subtitleCues,
+  // 2) TURBO DIRECT STREAM COPY: input seeking (-ss before -i) + zero re-encode (~1-3s per scene)
+  if (allowStreamCopy) {
+    try {
+      await runFfmpegClipRender(
+        [
+          '-y',
+          '-threads',
+          '1',
+          ...headersArgs,
+          '-reconnect',
+          '1',
+          '-reconnect_streamed',
+          '1',
+          '-reconnect_delay_max',
+          '3',
+          '-ss',
+          String(startSec),
+          '-i',
+          streamUrl,
+          '-t',
+          String(durationSec),
+          '-map',
+          '0:v:0',
+          '-map',
+          '0:a:0?',
+          '-c',
+          'copy',
+          '-avoid_negative_ts',
+          'make_zero',
+          '-movflags',
+          '+faststart',
           outputPath,
-          timeoutMs: 120_000,
-          signal,
-        });
-        if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size <= 4096) {
-          throw new RecapStageError('scene_transcode', 'Escena generada vacía', {
-            httpStatus: proxyTracker.lastFailureStatus,
-            candidateLabel,
-            detail: proxyTracker.lastFailureReason,
-          });
-        }
-      } catch (txErr) {
-        if (signal?.aborted || txErr instanceof RecapStageError) throw txErr;
-        const meta = extractFfmpegFailureMeta(txErr);
-        const httpStatus = proxyTracker.lastFailureStatus ?? meta.httpStatus;
-        throw new RecapStageError(
-          'scene_transcode',
-          (txErr as Error)?.message || 'Error transcodificando escena de vídeo',
-          {
-            httpStatus,
-            ffmpegCode: meta.ffmpegCode,
-            candidateLabel,
-            detail: proxyTracker.lastFailureReason || meta.detail,
-          }
-        );
+        ],
+        45_000,
+        { signal }
+      );
+      const spec = await probeClipVideoSpec(outputPath);
+      if (
+        fs.existsSync(outputPath) &&
+        fs.statSync(outputPath).size > 16_384 &&
+        spec &&
+        spec.codec === 'h264'
+      ) {
+        return;
       }
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      // Fallback to fast transcode below if remote container rejects -c copy
     }
-  );
+  }
+
+  // 3) CLEAN GUIDED CINEMA TRANSCODE (burned-in explanatory subtitles, attenuated balanced audio, -threads 1)
+  await runSceneTranscodeFfmpeg({
+    inputPath: streamUrl,
+    isLocalInput: false,
+    headersArgs,
+    startSec,
+    durationSec,
+    aspectRatio,
+    badgeText,
+    subtitleCues,
+    outputPath,
+    signal,
+  });
 }
 
-export async function renderSceneWithSourceFailover(opts: {
+async function renderSceneWithSourceFailover(opts: {
   candidates: Array<{
     cand: ResolvedRecapStreamCandidate;
     hlsTimeline: HlsMovieTimeline | null;
@@ -3151,9 +1764,7 @@ export async function renderSceneWithSourceFailover(opts: {
     try {
       await renderSceneSegmentFast({
         streamUrl: entry.cand.streamUrl,
-        headers: entry.cand.headers,
         headersArgs: entry.cand.headersArgs,
-        candidateLabel: entry.cand.candidateLabel,
         hlsTimeline: entry.hlsTimeline,
         speedMode: opts.speedMode,
         aspectRatio: opts.aspectRatio,
@@ -3171,19 +1782,7 @@ export async function renderSceneWithSourceFailover(opts: {
       if (opts.signal?.aborted) throw err;
     }
   }
-  if (lastErr instanceof RecapStageError) throw lastErr;
-  const fallbackLabel = opts.candidates[opts.candidates.length - 1]?.cand.candidateLabel;
-  const diag = extractRecapFailureDiagnostics(lastErr, 'scene_transcode', fallbackLabel);
-  throw new RecapStageError(
-    diag.failedStage,
-    lastErr instanceof Error ? lastErr.message : 'No se pudo procesar esta escena',
-    {
-      httpStatus: diag.failureHttpStatus,
-      ffmpegCode: diag.failureFfmpegCode,
-      candidateLabel: diag.failureCandidateLabel,
-      detail: diag.failureDetail,
-    }
-  );
+  throw lastErr instanceof Error ? lastErr : new Error('No se pudo procesar esta escena');
 }
 
 async function concatMp4FilesSafe(
@@ -3204,17 +1803,8 @@ async function concatMp4FilesSafe(
   }
 ): Promise<void> {
   if (inputFiles.length === 1) {
-    const singleSpec = await probeClipVideoSpec(inputFiles[0]);
-    if (isBrowserSafeMp4Spec(singleSpec)) {
-      await runFfmpegClipRender(
-        ['-y', '-i', inputFiles[0], '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', '-movflags', '+faststart', outputPath],
-        30_000,
-        { signal: opts?.signal }
-      ).catch(async () => {
-        await fs.promises.copyFile(inputFiles[0], outputPath);
-      });
-      return;
-    }
+    await fs.promises.copyFile(inputFiles[0], outputPath);
+    return;
   }
   const fastCopy = Boolean(opts?.fastCopy);
   await compileHighlightsConcatTurbo(inputFiles, outputPath, fallbackTitle, workDir, {
@@ -3253,9 +1843,6 @@ async function processMovieRecapJob(
   const spoilerFree = Boolean(params.spoilerFree);
   const narrationEnabled = Boolean(params.narrationEnabled);
 
-  let currentStage: MovieRecapFailedStage = 'resolving';
-  let currentCandidateLabel: string | undefined;
-
   try {
     await fs.promises.mkdir(jobDir, { recursive: true });
     await fs.promises.mkdir(workDir, { recursive: true });
@@ -3264,12 +1851,6 @@ async function processMovieRecapJob(
       j.status = 'resolving';
       j.stageKey = 'narrative_analysis';
       j.progressPct = 4;
-      j.error = undefined;
-      j.failedStage = undefined;
-      j.failureHttpStatus = undefined;
-      j.failureFfmpegCode = undefined;
-      j.failureCandidateLabel = undefined;
-      j.failureDetail = undefined;
       j.statusMessage = `Buscando señal HD de "${params.title}" (${params.preferLang || 'ES'})...`;
     });
 
@@ -3277,74 +1858,31 @@ async function processMovieRecapJob(
 
     const allCandidates = await resolveMovieStreamCandidatesForRecap(params, ctrl.abortController.signal);
     if (allCandidates.length === 0) {
-      throw new RecapStageError(
-        'resolving',
-        'No se encontró un enlace de reproducción compatible para generar el resumen.'
-      );
+      throw new Error('No se encontró un enlace de reproducción compatible para generar el resumen.');
     }
 
-    currentStage = 'probe';
     const healthyEntries: Array<{
       cand: ResolvedRecapStreamCandidate;
       hlsTimeline: HlsMovieTimeline | null;
       durationSec: number | null;
     }> = [];
-    let lastProbeFailure: { status?: number; reason?: string; label?: string } | null = null;
-    const probePool = allCandidates.slice(0, 6);
-    const PROBE_WAVE_SIZE = 3;
-    for (let waveStart = 0; waveStart < probePool.length; waveStart += PROBE_WAVE_SIZE) {
+    for (const cand of allCandidates.slice(0, 4)) {
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
-      const wave = probePool.slice(waveStart, waveStart + PROBE_WAVE_SIZE);
-      currentCandidateLabel = wave[0]?.candidateLabel || currentCandidateLabel;
-      const waveResults = await Promise.all(
-        wave.map(async (cand) => ({
+      const health = await probeRecapStreamCandidateHealth(cand, ctrl.abortController.signal);
+      if (health.healthy) {
+        healthyEntries.push({
           cand,
-          health: await probeRecapStreamCandidateHealth(cand, ctrl.abortController.signal).catch(
-            () => ({
-              healthy: false,
-              hlsTimeline: null,
-              durationSec: null,
-              reason: 'probe_exception',
-              httpStatus: undefined,
-            })
-          ),
-        }))
-      );
-      for (const { cand, health } of waveResults) {
-        if (health.healthy) {
-          healthyEntries.push({
-            cand,
-            hlsTimeline: health.hlsTimeline,
-            durationSec: health.durationSec,
-          });
-        } else {
-          lastProbeFailure = {
-            status: health.httpStatus,
-            reason: health.reason,
-            label: cand.candidateLabel,
-          };
-        }
-      }
-      // Prefer HLS timelines first if one succeeded in the wave, and stop probing extra waves once ready
-      healthyEntries.sort((a, b) => Number(Boolean(b.hlsTimeline)) - Number(Boolean(a.hlsTimeline)));
-      if (healthyEntries.some((e) => Boolean(e.hlsTimeline)) || healthyEntries.length >= 2) {
-        break;
+          hlsTimeline: health.hlsTimeline,
+          durationSec: health.durationSec,
+        });
+        if (healthyEntries.length >= 2) break;
       }
     }
-    if (healthyEntries.length === 0) {
-      throw new RecapStageError(
-        'probe',
-        `No se encontró una señal de vídeo reproducible y completa para "${params.title}". Prueba a seleccionarla desde la pestaña Cine/Series o ingresa un enlace directo.`,
-        {
-          httpStatus: lastProbeFailure?.status,
-          candidateLabel: lastProbeFailure?.label,
-          detail: lastProbeFailure?.reason || 'all_candidates_failed_probe',
-        }
-      );
-    }
-    const activeEntries = healthyEntries;
+    const activeEntries =
+      healthyEntries.length > 0
+        ? healthyEntries
+        : allCandidates.slice(0, 2).map((cand) => ({ cand, hlsTimeline: null, durationSec: null }));
     const resolved = activeEntries[0].cand;
-    currentCandidateLabel = resolved.candidateLabel;
 
     if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
 
@@ -3352,7 +1890,7 @@ async function processMovieRecapJob(
       j.preferLang = resolved.resolvedLang;
       j.stageKey = 'narrative_analysis';
       j.progressPct = 8;
-      j.statusMessage = '1. Análisis narrativo con Gemini IA...';
+      j.statusMessage = '1. Análisis narrativo con Gemini 2.5 Flash...';
     });
 
     const speedMode: MovieRecapSpeedMode = params.speedMode === 'hd' ? 'hd' : 'turbo';
@@ -3390,36 +1928,23 @@ async function processMovieRecapJob(
       aiChapterWindows: aiPlan.chapterWindows,
     });
 
-    // Snap each planned cut to the closest IDR keyframe / HLS segment boundary in parallel (bounded concurrency 3, 10s budget)
-    currentStage = 'keyframe_snap';
+    // Snap each planned cut to the closest IDR keyframe / HLS segment boundary so dialogue/action never cuts mid-frame
     const primaryEntry = activeEntries[0];
     const minBound = Math.max(12, Math.round(sourceDurationSec * 0.04));
     const maxBound = Math.round(sourceDurationSec * (spoilerFree ? 0.68 : 0.94));
-    const allPlannedScenes = plan.flatMap((partPlan) => partPlan.scenes);
-    const snapDeadline = Date.now() + 10_000;
-    let nextSnapIdx = 0;
-    const snapConcurrency = primaryEntry.hlsTimeline ? 1 : Math.min(3, allPlannedScenes.length);
-    await Promise.all(
-      Array.from({ length: Math.max(1, snapConcurrency) }, async () => {
-        while (true) {
-          const idx = nextSnapIdx;
-          nextSnapIdx += 1;
-          if (idx >= allPlannedScenes.length) break;
-          if (ctrl.cancelled || ctrl.abortController.signal.aborted) break;
-          if (!primaryEntry.hlsTimeline && Date.now() >= snapDeadline) break;
-          const sc = allPlannedScenes[idx];
-          sc.startSec = await snapStartToKeyframeAndSceneCut({
-            targetStartSec: sc.startSec,
-            hlsTimeline: primaryEntry.hlsTimeline,
-            streamUrl: primaryEntry.cand.streamUrl,
-            headersArgs: primaryEntry.cand.headersArgs,
-            minSec: minBound,
-            maxSec: Math.max(minBound + 5, maxBound - sc.durationSec),
-          }).catch(() => sc.startSec);
-        }
-      })
-    );
-    if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
+    for (const partPlan of plan) {
+      for (const sc of partPlan.scenes) {
+        if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
+        sc.startSec = await snapStartToKeyframeAndSceneCut({
+          targetStartSec: sc.startSec,
+          hlsTimeline: primaryEntry.hlsTimeline,
+          streamUrl: primaryEntry.cand.streamUrl,
+          headersArgs: primaryEntry.cand.headersArgs,
+          minSec: minBound,
+          maxSec: Math.max(minBound + 5, maxBound - sc.durationSec),
+        });
+      }
+    }
 
     await updateJob((j) => {
       j.stageKey = 'subtitles';
@@ -3461,7 +1986,6 @@ async function processMovieRecapJob(
       const badge = `Acto ${partPlan.partNumber}/${plan.length} · ${partPlan.actTitle}`;
       const partSubtitlePool = aiPlan.subtitles[partPlan.partKey] || [];
       const sceneFiles: string[] = [];
-      let lastSceneError: unknown = null;
       for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
         if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
         const sc = partPlan.scenes[sIdx];
@@ -3472,93 +1996,29 @@ async function processMovieRecapJob(
           partPlan.scenes.length,
           sc.durationSec
         );
-        currentStage = speedMode === 'turbo' && aspectRatio === '16:9' ? 'scene_copy' : 'scene_transcode';
-        let sceneRendered = false;
-        try {
-          await renderSceneWithSourceFailover({
-            candidates: activeEntries,
-            speedMode,
-            aspectRatio,
-            startSec: sc.startSec,
-            durationSec: sc.durationSec,
-            outputPath: sceneOut,
-            workDir,
-            badgeText: badge,
-            subtitleCues: cues,
-            signal: ctrl.abortController.signal,
-          });
-          sceneRendered = true;
-        } catch (primaryErr) {
-          if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
-          // Retry once with a shifted timestamp (+25s or -25s) to route around corrupt ranges/missing HLS segments
-          const shiftedStart =
-            sc.startSec + 25 + sc.durationSec < maxBound
-              ? sc.startSec + 25
-              : Math.max(minBound, sc.startSec - 25);
-          await fs.promises.rm(sceneOut, { force: true }).catch(() => {});
-          try {
-            logger.warn(
-              {
-                jobId,
-                partKey: partPlan.partKey,
-                sceneIdx: sIdx + 1,
-                fromSec: sc.startSec,
-                shiftedStart,
-                err: (primaryErr as Error)?.message,
-              },
-              'movie_recap_scene_shifted_retry'
-            );
-            await renderSceneWithSourceFailover({
-              candidates: activeEntries,
-              speedMode,
-              aspectRatio,
-              startSec: shiftedStart,
-              durationSec: sc.durationSec,
-              outputPath: sceneOut,
-              workDir,
-              badgeText: badge,
-              subtitleCues: cues,
-              signal: ctrl.abortController.signal,
-            });
-            sceneRendered = true;
-          } catch (retryErr) {
-            lastSceneError = retryErr;
-            await fs.promises.rm(sceneOut, { force: true }).catch(() => {});
-            logger.warn(
-              {
-                jobId,
-                partKey: partPlan.partKey,
-                sceneIdx: sIdx + 1,
-                err: (retryErr as Error)?.message,
-              },
-              'movie_recap_scene_skipped_after_retry'
-            );
-          }
-        }
-        if (sceneRendered) {
-          sceneFiles.push(sceneOut);
-        }
+        await renderSceneWithSourceFailover({
+          candidates: activeEntries,
+          speedMode,
+          aspectRatio,
+          startSec: sc.startSec,
+          durationSec: sc.durationSec,
+          outputPath: sceneOut,
+          workDir,
+          badgeText: badge,
+          subtitleCues: cues,
+          signal: ctrl.abortController.signal,
+        });
+        sceneFiles.push(sceneOut);
         completedScenes += 1;
         const pct = Math.min(89, 20 + Math.round((completedScenes / Math.max(1, totalScenes)) * 69));
         await updateJob((j) => {
           j.progressPct = pct;
-          j.statusMessage = `Acto ${partPlan.partNumber}/${plan.length} (${completedScenes}/${totalScenes} escenas)`;
+          j.statusMessage = `Acto ${partPlan.partNumber}/${plan.length} (${completedScenes}/${totalScenes} escenas con subtítulos)`;
         });
-      }
-
-      if (sceneFiles.length === 0) {
-        throw (
-          lastSceneError ||
-          new RecapStageError(
-            'scene_transcode',
-            `No se pudo renderizar ninguna escena válida para el Acto ${partPlan.partNumber}.`
-          )
-        );
       }
 
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
 
-      currentStage = 'concat_part';
       const partOutPath = path.resolve(jobDir, `${partPlan.partKey}.mp4`);
       if (!partOutPath.startsWith(jobDir + path.sep)) {
         throw new Error('Ruta de archivo inválida');
@@ -3568,8 +2028,8 @@ async function processMovieRecapJob(
         aspectRatio,
         resolution: aspectRatio === '9:16' ? '576p' : '720p',
         loudnorm: false,
-        transitionSec: speedMode === 'turbo' ? 0 : 0.35,
-        fastCopy: speedMode === 'turbo' && aspectRatio === '16:9',
+        transitionSec: 0.35,
+        fastCopy: false,
         signal: ctrl.abortController.signal,
       });
       for (const sf of sceneFiles) {
@@ -3634,16 +2094,6 @@ async function processMovieRecapJob(
           partRec.videoUrl = `/api/clips/movie-recap/${encodeURIComponent(jobId)}/video/${partPlan.partKey}.mp4`;
         }
       });
-      const safeMovieName = params.title.replace(/[^\w\s-]/g, '').trim() || 'Pelicula';
-      void enqueueServerDriveUpload({
-        riffanRefId: `${jobId}:${partPlan.partKey}`,
-        filePath: partOutPath,
-        fileName: `${safeMovieName} - Parte ${partPlan.partNumber} - ${partPlan.actTitle}.mp4`,
-        title: `${params.title} · Parte ${partPlan.partNumber}`,
-        folderKind: 'movie_recaps',
-        subfolderName: params.title,
-        mimeType: 'video/mp4',
-      });
     }
 
     if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
@@ -3656,7 +2106,6 @@ async function processMovieRecapJob(
       j.statusMessage = `4. Uniendo actos en Resumen Completo Guiado (${targetDurationMin} min)...`;
     });
 
-    currentStage = 'concat_master';
     const masterOutPath = path.resolve(jobDir, 'master.mp4');
     if (masterOutPath.startsWith(jobDir + path.sep) && readyPartFiles.length > 0) {
       const cardDur = 1.5;
@@ -3664,23 +2113,16 @@ async function processMovieRecapJob(
       await concatMp4FilesSafe(readyPartFiles, masterOutPath, workDir, `Resumen ${params.title}`, {
         aspectRatio,
         resolution: aspectRatio === '9:16' ? '576p' : '720p',
-        fastCopy: speedMode === 'turbo' && aspectRatio === '16:9',
-        insertTitleCards: !(speedMode === 'turbo' && aspectRatio === '16:9'),
+        fastCopy: false,
+        insertTitleCards: true,
         titleCardDurationSec: cardDur,
         loudnorm: false,
-        transitionSec: speedMode === 'turbo' && aspectRatio === '16:9' ? 0 : xfadeDur,
-        chapterLabels:
-          speedMode === 'turbo' && aspectRatio === '16:9'
-            ? undefined
-            : plan.map((p) => sanitizeClipText(`Acto ${p.partNumber} · ${p.actTitle}`, 40)),
+        transitionSec: xfadeDur,
+        chapterLabels: plan.map((p) => sanitizeClipText(`Acto ${p.partNumber} · ${p.actTitle}`, 40)),
         signal: ctrl.abortController.signal,
       });
-      const [masterSpec, initialDur] = await Promise.all([
-        probeClipVideoSpec(masterOutPath),
-        probeClipDurationSec(masterOutPath),
-      ]);
-      if (!isBrowserSafeMp4Spec(masterSpec) || !initialDur || initialDur < 2) {
-        await fs.promises.rm(masterOutPath, { force: true }).catch(() => {});
+      const masterSpec = await probeClipVideoSpec(masterOutPath);
+      if (!masterSpec || masterSpec.codec !== 'h264') {
         await concatMp4FilesSafe(readyPartFiles, masterOutPath, workDir, `Resumen ${params.title}`, {
           aspectRatio,
           resolution: aspectRatio === '9:16' ? '576p' : '720p',
@@ -3696,7 +2138,6 @@ async function processMovieRecapJob(
       // Build interactive chapter jump timestamps matching compiled master.mp4 timeline
       const chapters: MovieRecapChapterMarker[] = [];
       let cursorSec = 0;
-      const usedTitleCards = !(speedMode === 'turbo' && aspectRatio === '16:9');
       for (let i = 0; i < plan.length; i += 1) {
         const p = plan[i];
         const plannedDur = p.scenes.reduce((sum, sc) => sum + sc.durationSec, 0);
@@ -3709,9 +2150,7 @@ async function processMovieRecapJob(
           durationSec: partDur,
           summary: aiPlan.summaries[p.partKey],
         });
-        cursorSec = usedTitleCards
-          ? chapterStart + cardDur - xfadeDur + partDur - xfadeDur
-          : chapterStart + partDur;
+        cursorSec = chapterStart + cardDur - xfadeDur + partDur - xfadeDur;
       }
 
       await updateJob((j) => {
@@ -3725,15 +2164,6 @@ async function processMovieRecapJob(
         j.progressPct = 100;
         j.statusMessage = `Resumen guiado de ${targetDurationMin} min listo (${j.parts.length} actos + completo)`;
       });
-      void enqueueServerDriveUpload({
-        riffanRefId: `${jobId}:master`,
-        filePath: masterOutPath,
-        fileName: `${params.title.replace(/[^\w\s-]/g, '').trim() || 'Pelicula'} - Resumen Completo ${targetDurationMin}min.mp4`,
-        title: `${params.title} · Resumen Completo ${targetDurationMin}min`,
-        folderKind: 'movie_recaps',
-        subfolderName: params.title,
-        mimeType: 'video/mp4',
-      });
     }
   } catch (err) {
     if (ctrl.cancelled || ctrl.abortController.signal.aborted) {
@@ -3745,27 +2175,11 @@ async function processMovieRecapJob(
     }
     const rawMsg = (err as Error)?.message || 'Error generando el resumen de película';
     const msg = sanitizeUserFacingMovieRecapError(rawMsg);
-    const diag = extractRecapFailureDiagnostics(err, currentStage, currentCandidateLabel);
-    logger.warn(
-      {
-        jobId,
-        failedStage: diag.failedStage,
-        failureHttpStatus: diag.failureHttpStatus,
-        failureFfmpegCode: diag.failureFfmpegCode,
-        failureCandidateLabel: diag.failureCandidateLabel,
-        err: rawMsg,
-      },
-      'movie_recap_job_failed'
-    );
+    logger.warn({ jobId, err: rawMsg }, 'movie_recap_job_failed');
     await updateJob((j) => {
       j.status = 'failed';
       j.error = msg;
       j.statusMessage = msg;
-      j.failedStage = diag.failedStage;
-      j.failureHttpStatus = diag.failureHttpStatus;
-      j.failureFfmpegCode = diag.failureFfmpegCode;
-      j.failureCandidateLabel = diag.failureCandidateLabel;
-      j.failureDetail = diag.failureDetail;
       for (const p of j.parts) {
         if (p.status === 'rendering') {
           p.status = 'error';
@@ -4125,15 +2539,6 @@ export async function retryMovieRecapPart(
             j.progressPct = 100;
             j.statusMessage = `Resumen guiado de ${targetDurationMin} min listo (${j.parts.length} actos + completo)`;
           });
-          void enqueueServerDriveUpload({
-            riffanRefId: `${jobId}:master`,
-            filePath: masterOutPath,
-            fileName: `${currentJob.title.replace(/[^\w\s-]/g, '').trim() || 'Pelicula'} - Resumen Completo ${targetDurationMin}min.mp4`,
-            title: `${currentJob.title} · Resumen Completo ${targetDurationMin}min`,
-            folderKind: 'movie_recaps',
-            subfolderName: currentJob.title,
-            mimeType: 'video/mp4',
-          });
           return;
         }
       }
@@ -4145,16 +2550,10 @@ export async function retryMovieRecapPart(
     } catch (err) {
       const rawMsg = (err as Error)?.message || 'Error reintentando el capítulo';
       const msg = sanitizeUserFacingMovieRecapError(rawMsg);
-      const diag = extractRecapFailureDiagnostics(err, 'scene_transcode');
       await updateJob((j) => {
         j.status = ctrl?.cancelled ? 'cancelled' : 'failed';
         j.error = msg;
         j.statusMessage = msg;
-        j.failedStage = diag.failedStage;
-        j.failureHttpStatus = diag.failureHttpStatus;
-        j.failureFfmpegCode = diag.failureFfmpegCode;
-        j.failureCandidateLabel = diag.failureCandidateLabel;
-        j.failureDetail = diag.failureDetail;
         const p = j.parts.find((x) => x.partKey === partKey);
         if (p) {
           p.status = 'error';

@@ -148,17 +148,11 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   const handleStallSignal = (immediate: boolean) => {
     const vNow = p.videoRef.current;
     const waitAtTime = vNow ? vNow.currentTime : 0;
-    const hasStartedPlayback = Boolean(vNow && ((vNow.currentTime || 0) > 0.25 || vNow.readyState >= 2));
-
-    if (immediate && hasStartedPlayback && p.videoState.isLive && vNow && !vNow.paused) {
-      p.setStreamRefreshPhase?.('recovering');
-      p.setIsBuffering(true);
-    }
 
     if (p.bufferingDelayTimerRef.current) {
       clearTimeout(p.bufferingDelayTimerRef.current);
     }
-    const delayMs = p.videoState.isLive ? (immediate ? 250 : 550) : 1500;
+    const delayMs = p.videoState.isLive ? (immediate ? 500 : 650) : 1500;
     p.bufferingDelayTimerRef.current = setTimeout(() => {
       const v = p.videoRef.current;
       if (!v || v.paused) return;
@@ -175,12 +169,12 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
           }
         }
       }
-      if (Math.abs((v.currentTime || 0) - waitAtTime) < 0.08) {
+      if (Math.abs((v.currentTime || 0) - waitAtTime) < 0.08 && v.readyState < 3) {
         if (p.videoState.isLive && ((v.currentTime || 0) > 0.25 || v.readyState >= 2)) {
           p.setStreamRefreshPhase?.('recovering');
         }
         p.setIsBuffering(true);
-      } else if (v.readyState < 3) {
+      } else if (v.readyState < 2) {
         p.setIsBuffering(true);
       }
     }, delayMs);

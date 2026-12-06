@@ -71,6 +71,11 @@ const DriveLibraryWorldView = lazyWithRetry(() =>
     default: m.DriveLibraryWorldView,
   }))
 );
+const ArquiCadPlannerView = lazyWithRetry(() =>
+  import('./planner/ArquiCadPlannerView').then((m) => ({
+    default: m.ArquiCadPlannerView,
+  }))
+);
 
 interface AppWorldsContentProps {
   controller: ReturnType<typeof useAppController>;
@@ -98,7 +103,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     futbolTab,
     setFutbolTab,
     setShowDesignSystem,
-    setIsReactLabPage,
     setProfileHubOpen,
     profileHubOpen,
     setProfileHubTab,
@@ -292,10 +296,21 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'drive') {
       target = { kind: 'world', world: 'drive' };
       title = 'RiffanTV · Mi Drive y Resúmenes';
+    } else if (activeWorld === 'arquicad') {
+      target = { kind: 'world', world: 'arquicad' };
+      title = 'ArquiCAD 3D Pro · Planos Técnicos, Reformas y Diseño 3D';
     }
 
     void shareDedicatedLink({ target, roomId: shareRoomId, title });
   };
+
+  if (activeWorld === 'arquicad') {
+    return (
+      <div className="w-full min-w-0 flex-1 flex flex-col">
+        <ArquiCadPlannerView />
+      </div>
+    );
+  }
 
   if (activeWorld === 'entry') {
     return (
@@ -404,10 +419,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             store.setRequestedMovieModal(seriesItem);
           }}
           onOpenDesignSystem={() => setShowDesignSystem(true)}
-          onOpenReactLab={() => {
-            setIsReactLabPage(true);
-            if (typeof window !== 'undefined') window.history.pushState({}, '', '/react');
-          }}
           onChangeLang={setLang}
           onPlayChannel={(ch) => {
             void playback.handlePlayTdtChannel(ch, 0);

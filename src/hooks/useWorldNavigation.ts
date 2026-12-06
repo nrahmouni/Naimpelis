@@ -167,6 +167,8 @@ export function useWorldNavigation({
       void import('../components/drive/DriveLibraryWorldView').catch(noop);
     } else if (world === 'elecciones29n') {
       void import('../components/elecciones/Elecciones29NWorldView').catch(noop);
+    } else if (world === 'arquicad') {
+      void import('../components/planner/ArquiCadPlannerView').catch(noop);
     }
   }, []);
 
@@ -243,7 +245,8 @@ export function useWorldNavigation({
           nextWorld === 'server' ||
           nextWorld === 'mas' ||
           nextWorld === 'drive' ||
-          nextWorld === 'elecciones29n')
+          nextWorld === 'elecciones29n' ||
+          nextWorld === 'arquicad')
       ) {
         if (nextWorld !== 'sala') preloadWorld(nextWorld);
         playWorldPortalSound(nextWorld);

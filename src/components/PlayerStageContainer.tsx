@@ -337,7 +337,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
             ? `fixed ${miniCornerPositionClasses} ${
                 isDesktopLayout ? 'w-80' : 'w-56'
               } z-[55] touch-none select-none cursor-grab active:cursor-grabbing transition-all duration-300 ease-out`
-            : `shrink-0 w-full min-w-0 ${
+            : `rtv-player-section shrink-0 w-full min-w-0 ${
                 isPlayerActive
                   ? isDesktopLayout
                     ? 'block w-full max-w-none px-2 pt-2 sm:px-4 sm:pt-2 bg-[var(--bg-obsidian)]'
